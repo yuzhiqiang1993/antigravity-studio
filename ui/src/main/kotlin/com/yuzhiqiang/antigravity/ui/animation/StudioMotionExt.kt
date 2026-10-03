@@ -73,7 +73,7 @@ fun Modifier.studioPulse(
     isPulsing: Boolean,
     minScale: Float = 0.95f,
     maxScale: Float = 1.05f,
-    durationMillis: Int = 1000
+    durationMillis: Int = AppTokens.Motion.pulse
 ): Modifier {
     if (!isPulsing || !LocalStudioMotion.current.repeat) return this
 

@@ -261,7 +261,7 @@ internal fun AccountPoolRelayPanel(
                                 imageVector = Icons.AutoMirrored.Outlined.AltRoute,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Column(
@@ -272,7 +272,7 @@ internal fun AccountPoolRelayPanel(
                                 text = s.relayDialogTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp
+                                    fontSize = 18.sp
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -312,7 +312,7 @@ internal fun AccountPoolRelayPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                             // 行 1: 调度策略胶囊组（左）+ 换号桌面通知开关（右）
                             Row(
@@ -370,7 +370,7 @@ internal fun AccountPoolRelayPanel(
                                         ) {
                                             Text(
                                                 text = s.relayDialogCandidateThresholdLabel,
-                                                fontSize = 11.5.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -433,12 +433,12 @@ internal fun AccountPoolRelayPanel(
                                     Icon(
                                         imageVector = Icons.Outlined.Info,
                                         contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
+                                        modifier = Modifier.size(14.dp),
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                                     )
                                     Text(
                                         text = currentStrategyDesc,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -447,7 +447,7 @@ internal fun AccountPoolRelayPanel(
                                     StudioTooltip(text = s.relayDialogSelectionHelpTooltip) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -455,12 +455,12 @@ internal fun AccountPoolRelayPanel(
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
                                                 contentDescription = s.relayDialogSelectionHelpTitle,
-                                                modifier = Modifier.size(12.5.dp),
+                                                modifier = Modifier.size(12.dp),
                                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                                             )
                                             Text(
                                                 text = s.relayDialogSelectionHelpTitle,
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.Medium
                                             )
@@ -492,7 +492,7 @@ internal fun AccountPoolRelayPanel(
                                 text = s.relayDialogCandidateSectionTitle,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
+                                    fontSize = 14.sp
                                 )
                             )
                             Surface(
@@ -502,7 +502,7 @@ internal fun AccountPoolRelayPanel(
                             ) {
                                 Text(
                                     text = s.relayDialogCandidateCount(selectedCandidateCount, candidateAccounts.size),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -530,7 +530,7 @@ internal fun AccountPoolRelayPanel(
                                         Icon(
                                             painter = painterResource(Res.drawable.ic_claude),
                                             contentDescription = null,
-                                            modifier = Modifier.size(13.dp),
+                                            modifier = Modifier.size(14.dp),
                                             tint = Color.Unspecified
                                         )
                                     }
@@ -572,11 +572,11 @@ internal fun AccountPoolRelayPanel(
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.accountsTagSection + ":",
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
@@ -741,7 +741,7 @@ internal fun AccountPoolRelayPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(s.commonCancel, fontSize = 12.5.sp)
+                        Text(s.commonCancel, fontSize = 12.sp)
                     }
 
                     Button(
@@ -759,7 +759,7 @@ internal fun AccountPoolRelayPanel(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text(s.commonSave, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text(s.commonSave, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

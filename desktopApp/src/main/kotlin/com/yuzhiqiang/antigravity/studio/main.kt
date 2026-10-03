@@ -421,7 +421,7 @@ fun main() {
                             val component = event.component ?: return@AWTEventListener
                             if (SwingUtilities.getWindowAncestor(component) == window) {
                                 val pt = SwingUtilities.convertPoint(component, event.point, window)
-                                val isControlArea = pt.x in 0..85
+                                val isControlArea = pt.x in 0..86
                                 // 位于顶部 42px 内且避让系统原生控制按钮区
                                 if (pt.y in 0..42 && !isControlArea) {
                                     SwingUtilities.invokeLater {

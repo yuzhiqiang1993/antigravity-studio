@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 import androidx.compose.animation.core.animateDpAsState
@@ -90,7 +91,7 @@ internal fun ActivityLogRow(
 
     val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "LogRowHoverLift"
     )
 
@@ -108,7 +109,7 @@ internal fun ActivityLogRow(
         shape = RoundedCornerShape(10.dp),
         elevation = CardDefaults.outlinedCardElevation(
             defaultElevation = 0.dp,
-            hoveredElevation = 3.dp
+            hoveredElevation = 4.dp
         ),
         colors = CardDefaults.outlinedCardColors(
             containerColor = if (isSelected) {
@@ -136,7 +137,7 @@ internal fun ActivityLogRow(
                 .drawBehind {
                     drawRect(
                         color = statusColor,
-                        size = Size(3.5.dp.toPx(), size.height)
+                        size = Size(4.dp.toPx(), size.height)
                     )
                 }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -186,7 +187,7 @@ internal fun ActivityLogRow(
                             text = subtitleText,
                             query = searchQuery,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -212,7 +213,7 @@ internal fun ActivityLogRow(
                         Text(
                             text = mainTime,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Medium
                             ),
@@ -286,7 +287,7 @@ internal fun ActivityLogRow(
                     query = searchQuery,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp
+                        fontSize = 12.sp
                     ),
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 3

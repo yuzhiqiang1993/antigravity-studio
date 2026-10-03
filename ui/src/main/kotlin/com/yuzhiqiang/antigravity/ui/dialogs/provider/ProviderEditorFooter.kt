@@ -58,7 +58,7 @@ fun ProviderEditorFooter(
                         onClick = onPrevStep,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text(s.providerPrevStep, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+                        Text(s.providerPrevStep, style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                     }
                 } else if (!isSingleModelMode && currentStep == ProviderEditStep.SELECT_MODELS) {
                     TextButton(
@@ -66,7 +66,7 @@ fun ProviderEditorFooter(
                         onClick = onPrevStep,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text(s.providerPrevStep, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+                        Text(s.providerPrevStep, style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                     }
                 }
             }
@@ -119,13 +119,13 @@ fun ProviderEditorFooter(
                                 Icon(
                                     imageVector = Icons.Outlined.Code,
                                     contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
                                 text = if (isDebugFetching) s.modelsFetchingModels else s.providerViewModelsResponse,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (isDebugFetching) FontWeight.SemiBold else FontWeight.Normal
                                 ),
                                 color = if (isDebugFetching) MaterialTheme.colorScheme.primary else Color.Unspecified
@@ -145,7 +145,7 @@ fun ProviderEditorFooter(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     ) {
-                        Text(s.providerSkipFetchManualAdd, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium))
+                        Text(s.providerSkipFetchManualAdd, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
                     }
                 }
 
@@ -159,7 +159,7 @@ fun ProviderEditorFooter(
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
                 ) {
-                    Text(s.commonCancel, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+                    Text(s.commonCancel, style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                 }
 
                 if (currentStep == ProviderEditStep.CONFIG_CONNECTION) {
@@ -190,14 +190,14 @@ fun ProviderEditorFooter(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(15.dp),
-                                    strokeWidth = 2.2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Text(
                                     text = s.modelsFetchingModels,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onPrimary
@@ -207,7 +207,7 @@ fun ProviderEditorFooter(
                             Text(
                                 text = s.modelsFetchModels,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -218,7 +218,7 @@ fun ProviderEditorFooter(
                         Text(
                             text = s.providerTokenLimitRequiredPrompt,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors.warning
                             ),
                             modifier = Modifier.padding(end = 4.dp)
@@ -236,7 +236,7 @@ fun ProviderEditorFooter(
                             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                         )
                     ) {
-                        Text(s.commonSave, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+                        Text(s.commonSave, style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                     }
                 }
             }

@@ -68,17 +68,17 @@ fun UniversalModelCard(
             isHovered -> state.brand.colors.accent.copy(alpha = 0.45f)
             else -> StudioGlassTokens.cleanBorderColor(isDark, isHovered)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val hoverLift by animateDpAsState(
         targetValue = if (state.isEnabled && isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "ModelCardHoverLift"
     )
     val hoverElevation by animateDpAsState(
-        targetValue = if (state.isEnabled && isHovered) 3.dp else 0.dp,
-        animationSpec = tween(150),
+        targetValue = if (state.isEnabled && isHovered) 4.dp else 0.dp,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "ModelCardHoverElevation"
     )
 
@@ -128,7 +128,7 @@ fun UniversalModelCard(
                                 imageVector = state.brand.iconVector,
                                 contentDescription = state.brand.brandName,
                                 tint = state.brand.colors.accent,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -142,7 +142,7 @@ fun UniversalModelCard(
                                 text = state.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -156,8 +156,8 @@ fun UniversalModelCard(
                                 ) {
                                     Text(
                                         text = s.modelsDisabledDesc,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -167,7 +167,7 @@ fun UniversalModelCard(
                         Text(
                             text = state.subtitle ?: state.brand.brandName,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
@@ -262,7 +262,7 @@ fun UniversalModelCard(
                                             Icon(
                                                 imageVector = Icons.Outlined.Info,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         },
@@ -280,7 +280,7 @@ fun UniversalModelCard(
                                             Icon(
                                                 imageVector = Icons.Outlined.Edit,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         },
@@ -300,7 +300,7 @@ fun UniversalModelCard(
                                             Icon(
                                                 imageVector = Icons.Outlined.Delete,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.error
                                             )
                                         },
@@ -319,7 +319,7 @@ fun UniversalModelCard(
             // Capabilities Section: 多模态、工具调用、思考推理、上下文规格
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // 1. 多模态 (Multimodal)
@@ -388,7 +388,7 @@ fun UniversalModelCard(
                     Text(
                         text = s.modelsReasoningLevelLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
@@ -408,20 +408,20 @@ fun UniversalModelCard(
                                 )
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(5.5.dp)
+                                            .size(6.dp)
                                             .clip(CircleShape)
                                             .background(AppStatusColors.success)
                                     )
                                     Text(
                                         text = variant,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface
@@ -466,12 +466,12 @@ fun UniversalModelCard(
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = state.compressionLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (state.isCompressionCustom) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = if (state.isCompressionCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -501,7 +501,7 @@ private fun CapabilityPill(
     borderColor: Color,
     onClick: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(8.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
@@ -511,7 +511,7 @@ private fun CapabilityPill(
         } else {
             containerColor
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val animatedBorder by animateColorAsState(
@@ -520,7 +520,7 @@ private fun CapabilityPill(
         } else {
             borderColor
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     Surface(
@@ -545,20 +545,20 @@ private fun CapabilityPill(
             )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = contentColor,

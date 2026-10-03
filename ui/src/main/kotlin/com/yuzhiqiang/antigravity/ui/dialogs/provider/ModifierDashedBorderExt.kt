@@ -16,7 +16,7 @@ fun Modifier.dashedBorder(
     color: Color,
     cornerRadius: Dp,
     dashLength: Dp = 4.dp,
-    gapLength: Dp = 3.5.dp
+    gapLength: Dp = 4.dp
 ) = drawWithContent {
     drawContent()
     val stroke = Stroke(

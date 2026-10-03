@@ -175,7 +175,7 @@ fun ProviderModelSelectionStep(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (isTabActive) FontWeight.Bold else FontWeight.Normal
                                     ),
                                     color = when {
@@ -219,7 +219,7 @@ fun ProviderModelSelectionStep(
                     ) {
                         Text(
                             if (isAllSelected) s.providerUnselectAll else s.providerSelectAll(filteredFetchedModels.size),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp)
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
                         )
                     }
 
@@ -244,7 +244,7 @@ fun ProviderModelSelectionStep(
                             )
                             Text(
                                 text = s.providerAddNewModel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             )
                         }
                     }
@@ -258,20 +258,20 @@ fun ProviderModelSelectionStep(
                         .clip(RoundedCornerShape(8.dp))
                         .background(statusColors.warningContainer.copy(alpha = 0.5f))
                         .border(1.dp, statusColors.warning.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = null,
                             tint = statusColors.warning,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = s.providerIncompleteWarningMessage(incompleteCount),
@@ -288,7 +288,7 @@ fun ProviderModelSelectionStep(
                             text = s.providerFilterIncomplete(incompleteCount),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = statusColors.warning
                             )
                         )
@@ -315,7 +315,7 @@ fun ProviderModelSelectionStep(
                             text = s.providerFilterSelected(selectedModelIds.size),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp
+                                fontSize = 12.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -342,12 +342,12 @@ fun ProviderModelSelectionStep(
                                 ) {
                                     Text(
                                         s.providerBatchSetContext,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.ExpandMore,
                                         contentDescription = null,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
@@ -393,12 +393,12 @@ fun ProviderModelSelectionStep(
                                 ) {
                                     Text(
                                         s.providerBatchSetOutput,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.ExpandMore,
                                         contentDescription = null,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
@@ -471,7 +471,7 @@ fun ProviderModelSelectionStep(
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
                                     contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = s.providerAddNewModel,
@@ -683,13 +683,13 @@ private fun ManualAddModelDialog(
                 Text(
                     text = s.providerManualAddModelTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -697,14 +697,14 @@ private fun ManualAddModelDialog(
                         Text(
                             text = "Model ID",
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "*",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -718,11 +718,11 @@ private fun ManualAddModelDialog(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = s.providerModelNamePlaceholder,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
@@ -734,11 +734,11 @@ private fun ManualAddModelDialog(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = s.providerModelVendorPlaceholder,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
@@ -753,7 +753,7 @@ private fun ManualAddModelDialog(
                 if (errorMessage != null) {
                     Text(
                         text = errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -795,7 +795,7 @@ private fun StudioDialogTextField(
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface
         ),
         modifier = modifier
@@ -819,7 +819,7 @@ private fun StudioDialogTextField(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                         )
                     )

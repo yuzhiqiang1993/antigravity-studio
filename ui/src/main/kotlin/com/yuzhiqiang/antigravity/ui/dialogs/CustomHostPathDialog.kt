@@ -121,14 +121,14 @@ fun CustomHostPathDialog(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = s.commonClose,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
                 Text(
                     text = s.hostPathDialogDesc,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -141,7 +141,7 @@ fun CustomHostPathDialog(
                         Text(
                             text = s.hostPathSuggestedTitle,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -163,7 +163,7 @@ fun CustomHostPathDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -189,7 +189,7 @@ fun CustomHostPathDialog(
                                         Text(
                                             text = candidate.path,
                                             style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 12.5.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                             ),
                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -228,7 +228,7 @@ fun CustomHostPathDialog(
                     Text(
                         text = s.hostPathInputLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -247,7 +247,7 @@ fun CustomHostPathDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -263,7 +263,7 @@ fun CustomHostPathDialog(
                                 onValueChange = { pathInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 modifier = Modifier.weight(1f),
@@ -281,7 +281,7 @@ fun CustomHostPathDialog(
                                             Text(
                                                 text = s.reasoningExamplePlaceholder(example),
                                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontSize = 13.sp,
+                                                    fontSize = 14.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                                 )
                                             )
@@ -317,9 +317,9 @@ fun CustomHostPathDialog(
                                 modifier = Modifier.height(30.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.FolderOpen,
@@ -330,7 +330,7 @@ fun CustomHostPathDialog(
                                     Text(
                                         text = s.hostPathSelectFile,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
                                         color = MaterialTheme.colorScheme.primary

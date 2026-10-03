@@ -64,7 +64,7 @@ fun TopModelsBreakdownCard(
                 Text(
                     text = s.usageTopModelsTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = MaterialTheme.colorScheme.onSurface
@@ -76,10 +76,10 @@ fun TopModelsBreakdownCard(
                     Text(
                         text = s.usageModelCount(modelBuckets.size),
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         ),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
@@ -175,7 +175,7 @@ private fun ModelBreakdownRow(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.30f),
         border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
+            1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
         )
     ) {
@@ -253,7 +253,7 @@ private fun ModelBreakdownRow(
                             Text(
                                 text = "≈ ¥$cny",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
@@ -336,7 +336,7 @@ private fun ModelTokenDimensionItem(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier

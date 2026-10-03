@@ -229,7 +229,7 @@ fun DoctorDialog(
                         ) {
                             Text(
                                 text = s.commonClose,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -251,7 +251,7 @@ fun DoctorDialog(
                                 Text(
                                     text = s.doctorScanning,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 )
@@ -265,7 +265,7 @@ fun DoctorDialog(
                                 Text(
                                     text = s.doctorRunAll,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 )
@@ -314,10 +314,10 @@ private fun DoctorScanningView() {
                 CircularProgressIndicator(
                     modifier = Modifier.size(24.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.5.dp
+                    strokeWidth = 2.dp
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = s.doctorScanningTitle,
                         style = MaterialTheme.typography.titleSmall.copy(

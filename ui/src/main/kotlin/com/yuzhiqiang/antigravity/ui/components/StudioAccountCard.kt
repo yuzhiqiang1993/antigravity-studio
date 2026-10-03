@@ -149,7 +149,7 @@ fun StudioAccountCard(
 
     val animatedCardBg by androidx.compose.animation.animateColorAsState(
         targetValue = targetCardBg,
-        animationSpec = tween(durationMillis = 200)
+        animationSpec = tween(durationMillis = AppTokens.Motion.containerEnter)
     )
 
     val cardInteractionSource = remember { MutableInteractionSource() }
@@ -172,7 +172,7 @@ fun StudioAccountCard(
 
     val animatedBorderWidth by animateDpAsState(
         targetValue = targetBorderWidth,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val status = MaterialTheme.statusColors
@@ -223,18 +223,18 @@ fun StudioAccountCard(
 
     val animatedBorderColor by androidx.compose.animation.animateColorAsState(
         targetValue = targetBorderColor,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val hoverLift = animateDpAsState(
         targetValue = if (isCardHovered && motion.animate) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "AccountCardHoverLift"
     )
 
     val cardElevation by animateDpAsState(
-        targetValue = if (isCardHovered) 3.dp else 0.dp,
-        animationSpec = tween(150),
+        targetValue = if (isCardHovered) 4.dp else 0.dp,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "AccountCardElevation"
     )
 
@@ -248,7 +248,7 @@ fun StudioAccountCard(
             initialValue = 0.02f,
             targetValue = 0.055f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "cardBreathingCycle"
@@ -260,7 +260,7 @@ fun StudioAccountCard(
     // 活跃状态变化只控制透明度包络，循环值在绘制阶段读取。
     val activeBreathingAlpha = animateFloatAsState(
         targetValue = if (shouldBreathe) 1f else 0f,
-        animationSpec = tween(durationMillis = motion.duration(180)),
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationShort)),
         label = "activeBreathingAlpha"
     )
     val breathingColor = MaterialTheme.colorScheme.primary
@@ -346,9 +346,8 @@ fun StudioAccountCard(
                                 text = displayEmail,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    letterSpacing = (-0.2).sp
-                                ),
+                                    fontSize = 16.sp,
+                                                                    ),
                                 color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -373,7 +372,7 @@ fun StudioAccountCard(
 
                 // 右侧状态与属性徽章组 (极致紧凑排版)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (state.hasUncertainSession && !isActivelyServing) {
@@ -384,9 +383,9 @@ fun StudioAccountCard(
                             ) {
                                 Text(
                                     text = s.accountsSessionStateUnknown,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -418,10 +417,10 @@ fun StudioAccountCard(
                             ) {
                                 Text(
                                     text = activeHostLabel,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = hostBadgeStyle.text,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -440,10 +439,10 @@ fun StudioAccountCard(
                                 ) {
                                     Text(
                                         text = s.accountsBadgeSuspended,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = suspendedBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -511,11 +510,10 @@ fun StudioAccountCard(
                     ) {
                         Text(
                             text = badgeLabel,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.1.sp,
                             color = tierBadgeStyle.text,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }

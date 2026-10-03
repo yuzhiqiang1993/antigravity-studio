@@ -105,8 +105,8 @@ fun CompactSessionCard(
         session.isPinned -> MaterialTheme.colorScheme.primary.copy(alpha = if (isHovered) 0.55f else 0.30f)
         else -> StudioGlassTokens.cleanBorderColor(isDark, isHovered)
     }
-    val animatedBorderColor by animateColorAsState(targetBorderColor, tween(150), label = "CardBorder")
-    val borderWidth = if (isChecked || isActive) 1.2.dp else 0.8.dp
+    val animatedBorderColor by animateColorAsState(targetBorderColor, tween(AppTokens.Motion.hover), label = "CardBorder")
+    val borderWidth = if (isChecked || isActive) 2.dp else 1.dp
 
     val primaryColor = MaterialTheme.colorScheme.primary
 
@@ -116,16 +116,16 @@ fun CompactSessionCard(
         isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> StudioGlassTokens.cardBackgroundColor(isDark)
     }
-    val animatedBgColor by animateColorAsState(targetBgColor, tween(150), label = "CardBg")
+    val animatedBgColor by animateColorAsState(targetBgColor, tween(AppTokens.Motion.hover), label = "CardBg")
 
     val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "SessionCardHoverLift"
     )
     val hoverElevation by animateDpAsState(
-        targetValue = if (isHovered) 3.dp else 0.dp,
-        animationSpec = tween(150),
+        targetValue = if (isHovered) 4.dp else 0.dp,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "SessionCardHoverElevation"
     )
 
@@ -168,18 +168,18 @@ fun CompactSessionCard(
                         if (isActive) {
                             drawRect(
                                 color = primaryColor,
-                                size = Size(3.5.dp.toPx(), size.height)
+                                size = Size(4.dp.toPx(), size.height)
                             )
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                     // 批量模式下的复选框 (丝滑平滑水平展开与淡入淡出，彻底告别瞬间跳变与掉帧)
                     AnimatedVisibility(
                         visible = isSelectionMode,
-                        enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                        enter = fadeIn(tween(AppTokens.Motion.containerExit, easing = FastOutSlowInEasing)) +
                                 expandHorizontally(
                                     animationSpec = spring(
                                         dampingRatio = 0.88f,
@@ -187,9 +187,9 @@ fun CompactSessionCard(
                                     ),
                                     expandFrom = Alignment.Start
                                 ),
-                        exit = fadeOut(tween(120, easing = FastOutLinearInEasing)) +
+                        exit = fadeOut(tween(AppTokens.Motion.interaction, easing = FastOutLinearInEasing)) +
                                 shrinkHorizontally(
-                                    animationSpec = tween(140, easing = FastOutLinearInEasing),
+                                    animationSpec = tween(AppTokens.Motion.stepTransitionExit, easing = FastOutLinearInEasing),
                                     shrinkTowards = Alignment.Start
                                 )
                     ) {
@@ -205,7 +205,7 @@ fun CompactSessionCard(
                     // 核心卡片信息排布 (双行流式结构，呼吸感充足)
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // 第一行：[置顶] [AI Loading] [主标题 14sp] ............ [操作按钮工具栏] [步数 Badge]
                         Row(
@@ -217,14 +217,14 @@ fun CompactSessionCard(
                                 Icon(
                                     imageVector = Icons.Filled.PushPin,
                                     contentDescription = "Pinned",
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
 
                             if (isGeneratingTitle) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -247,7 +247,7 @@ fun CompactSessionCard(
                             // 操作按钮工具栏 (微边框微背景实体胶囊组，清晰易点击)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 // 1. 📂 修改所属工作区
                                 CardActionIconButton(
@@ -311,7 +311,7 @@ fun CompactSessionCard(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     border = BorderStroke(
-                                        0.8.dp,
+                                        1.dp,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
                                     )
                                 ) {
@@ -354,12 +354,12 @@ fun CompactSessionCard(
                                 Surface(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),
                                     color = sourceColor.copy(alpha = if (isDark) 0.16f else 0.08f),
-                                    border = BorderStroke(0.6.dp, sourceColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                    border = BorderStroke(1.dp, sourceColor.copy(alpha = if (isDark) 0.35f else 0.25f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
                                             imageVector = sourceIcon,
@@ -370,7 +370,7 @@ fun CompactSessionCard(
                                         Text(
                                             text = sourceLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.5.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = sourceColor
@@ -382,7 +382,7 @@ fun CompactSessionCard(
                             // 相对时间带时钟微图标
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Schedule,
@@ -432,17 +432,17 @@ fun CompactSessionCard(
                                 Surface(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),
                                     color = badgeBg,
-                                    border = BorderStroke(0.6.dp, badgeBorder)
+                                    border = BorderStroke(1.dp, badgeBorder)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Storage,
                                             contentDescription = null,
-                                            modifier = Modifier.size(11.dp),
+                                            modifier = Modifier.size(12.dp),
                                             tint = badgeColor
                                         )
                                         Text(
@@ -483,7 +483,7 @@ private fun CardActionIconButton(
     val hoverTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val animatedTint by animateColorAsState(
         if (isHovered) hoverTint else normalTint,
-        tween(120),
+        tween(AppTokens.Motion.interaction),
         label = "CardActionTint"
     )
 
@@ -492,22 +492,22 @@ private fun CardActionIconButton(
         isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val animatedBg by animateColorAsState(targetBg, tween(120), label = "CardActionBg")
+    val animatedBg by animateColorAsState(targetBg, tween(AppTokens.Motion.interaction), label = "CardActionBg")
 
     val targetBorder = when {
         isHovered && isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
         isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
     }
-    val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "CardActionBorder")
+    val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "CardActionBorder")
 
     StudioTooltip(text = tooltip) {
         Box(
             modifier = modifier
                 .size(26.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(6.dp))
                 .background(animatedBg)
-                .border(BorderStroke(0.6.dp, animatedBorder), RoundedCornerShape(5.dp))
+                .border(BorderStroke(1.dp, animatedBorder), RoundedCornerShape(6.dp))
                 .hoverable(interactionSource)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(
@@ -520,7 +520,7 @@ private fun CardActionIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = tooltip,
-                modifier = Modifier.size(14.5.dp),
+                modifier = Modifier.size(14.dp),
                 tint = animatedTint
             )
         }
@@ -551,25 +551,25 @@ private fun SessionIdBadge(
         isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val animatedBg by animateColorAsState(targetBg, tween(120), label = "SessionIdBadgeBg")
+    val animatedBg by animateColorAsState(targetBg, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBg")
 
     val targetBorder = when {
         isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
     }
-    val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "SessionIdBadgeBorder")
+    val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBorder")
 
     val targetColor = when {
         isHovered -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val animatedColor by animateColorAsState(targetColor, tween(120), label = "SessionIdBadgeColor")
+    val animatedColor by animateColorAsState(targetColor, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeColor")
 
     StudioTooltip(text = s.sessionsCopySessionId) {
         Surface(
             shape = RoundedCornerShape(AppTokens.Radius.xs),
             color = animatedBg,
-            border = BorderStroke(0.6.dp, animatedBorder),
+            border = BorderStroke(1.dp, animatedBorder),
             modifier = modifier
                 .hoverable(interactionSource)
                 .pointerHoverIcon(PointerIcon.Hand)
@@ -580,15 +580,15 @@ private fun SessionIdBadge(
                 )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "ID: ${sessionId.take(8)}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = animatedColor,

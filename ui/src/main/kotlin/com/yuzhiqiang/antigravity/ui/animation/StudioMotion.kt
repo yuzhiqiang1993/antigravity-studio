@@ -273,10 +273,10 @@ fun StudioTickerText(
         targetState = text,
         transitionSpec = {
             (slideInVertically { height -> height / 2 } + fadeIn(
-                animationSpec = tween(160)
+                animationSpec = tween(AppTokens.Motion.containerExit)
             )).togetherWith(
                 slideOutVertically { height -> -height / 2 } + fadeOut(
-                    animationSpec = tween(160)
+                    animationSpec = tween(AppTokens.Motion.containerExit)
                 )
             )
         },
@@ -328,7 +328,7 @@ fun StudioCircularGauge(
     modifier: Modifier = Modifier,
     trackColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) 0.45f else 0.65f),
     size: Dp = 22.dp,
-    strokeWidth: Dp = 3.dp
+    strokeWidth: Dp = 4.dp
 ) {
     val targetPct = percentage.coerceIn(0, 100)
     val animatedProgressState = rememberAnimatedQuotaProgress(targetPercentage = targetPct)

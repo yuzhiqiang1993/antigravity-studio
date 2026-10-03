@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 账号池总配额全景大盘 (卡片化微型仪表面板)：
@@ -47,14 +49,14 @@ fun PoolQuotaRunway(
                 text = s.accountsPoolQuotaOverview,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
+                    fontSize = 14.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = s.accountsPoolQuotaKnownOnly,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
             )
@@ -64,7 +66,7 @@ fun PoolQuotaRunway(
         PoolFamilyCard(
             label = "Gemini",
             summary = gemini,
-            accent = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+            accent = AppTokens.Brand.gemini.accent,
             isDark = isDark
         )
 
@@ -72,7 +74,7 @@ fun PoolQuotaRunway(
         PoolFamilyCard(
             label = "Claude",
             summary = claude,
-            accent = if (isDark) Color(0xFFFB923C) else Color(0xFFD97706),
+            accent = AppTokens.Brand.claude.accent,
             isDark = isDark
         )
     }
@@ -119,7 +121,7 @@ private fun PoolFamilyCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(accent)
                     )
@@ -127,7 +129,7 @@ private fun PoolFamilyCard(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp
+                            fontSize = 12.sp
                         ),
                         color = accent
                     )
@@ -136,17 +138,17 @@ private fun PoolFamilyCard(
                 if (validAccountCount > 0) {
                     val isExhaustedAlert = exhaustedCount > 0
                     val badgeBorder = if (isExhaustedAlert) {
-                        (if (isDark) Color(0xFFF87171) else Color(0xFFEF4444)).copy(alpha = 0.4f)
+                        MaterialTheme.statusColors.destructiveBorder
                     } else {
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.5f)
                     }
                     val badgeBg = if (isExhaustedAlert) {
-                        (if (isDark) Color(0xFFF87171) else Color(0xFFEF4444)).copy(alpha = if (isDark) 0.18f else 0.10f)
+                        MaterialTheme.statusColors.destructiveContainer
                     } else {
                         MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.4f else 0.6f)
                     }
                     val badgeTextColor = if (isExhaustedAlert) {
-                        if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                        MaterialTheme.statusColors.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
                     }
@@ -154,7 +156,7 @@ private fun PoolFamilyCard(
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = badgeBg,
-                        border = BorderStroke(0.5.dp, badgeBorder)
+                        border = BorderStroke(1.dp, badgeBorder)
                     ) {
                         Text(
                             text = if (isExhaustedAlert) {
@@ -164,7 +166,7 @@ private fun PoolFamilyCard(
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 10.5.sp
+                                fontSize = 10.sp
                             ),
                             color = badgeTextColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -214,13 +216,13 @@ private fun PoolWindowTile(
     val s = strings()
     val percent = quota?.overallPercentage ?: 0
     val quotaColor = getQuotaColor(percent, isDark)
-    val tileBg = if (isDark) Color(0xFF1E293B).copy(alpha = 0.45f) else Color(0xFFFFFFFF).copy(alpha = 0.65f)
+    val tileBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.45f else 0.65f)
     val tileBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = tileBg,
-        border = BorderStroke(0.5.dp, tileBorder),
+        border = BorderStroke(1.dp, tileBorder),
         modifier = modifier
     ) {
         Column(
@@ -236,7 +238,7 @@ private fun PoolWindowTile(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -245,7 +247,7 @@ private fun PoolWindowTile(
                     text = quota?.let { "$percent%" } ?: "--",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = quotaColor
@@ -266,7 +268,7 @@ private fun PoolWindowTile(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Normal,
-                    fontSize = 10.5.sp
+                    fontSize = 10.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1
@@ -281,8 +283,7 @@ private fun MiniLinearBar(
     barColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val track = if (isDark) Color(0xFF334155).copy(alpha = 0.7f) else Color(0xFFE2E8F0)
+    val track = MaterialTheme.colorScheme.surfaceVariant
     val fraction = (percent / 100f).coerceIn(0f, 1f)
 
     Box(

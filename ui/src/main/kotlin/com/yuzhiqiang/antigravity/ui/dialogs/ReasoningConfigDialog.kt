@@ -204,14 +204,14 @@ fun ReasoningConfigDialog(
                             Text(
                                 text = s.reasoningDialogTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 15.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = modelName,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -268,14 +268,14 @@ fun ReasoningConfigDialog(
                                 Text(
                                     text = s.reasoningEnableTitle,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = s.reasoningEnableSubtitle,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -295,7 +295,7 @@ fun ReasoningConfigDialog(
                             Text(
                                 text = s.reasoningAvailableLevels,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -341,7 +341,7 @@ fun ReasoningConfigDialog(
                                 Text(
                                     text = s.reasoningCustomValue,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -350,12 +350,12 @@ fun ReasoningConfigDialog(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = s.reasoningOptional,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -377,7 +377,7 @@ fun ReasoningConfigDialog(
                             )
                             Text(
                                 text = s.reasoningCustomValueDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
@@ -390,7 +390,7 @@ fun ReasoningConfigDialog(
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = s.reasoningDefaultBudget,
@@ -411,7 +411,7 @@ fun ReasoningConfigDialog(
                                 }
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = s.reasoningMinBudgetTitle,
@@ -443,7 +443,7 @@ fun ReasoningConfigDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -451,11 +451,11 @@ fun ReasoningConfigDialog(
                                         imageVector = Icons.Outlined.ErrorOutline,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     Text(
                                         currentValidationError,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -481,7 +481,7 @@ fun ReasoningConfigDialog(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                     ) {
-                        Text(s.commonCancel, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold))
+                        Text(s.commonCancel, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
                     }
                     Spacer(Modifier.width(10.dp))
                     Button(
@@ -493,7 +493,7 @@ fun ReasoningConfigDialog(
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Text(s.commonConfirm, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold))
+                        Text(s.commonConfirm, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
                     }
                 }
             }
@@ -532,7 +532,7 @@ private fun ReasoningLevelOptionRow(
         modifier = modifier
             .height(38.dp)
             .clip(RoundedCornerShape(8.dp))
-            .border(if (isSelected) 1.2.dp else 1.dp, borderCol, RoundedCornerShape(8.dp))
+            .border(if (isSelected) 2.dp else 1.dp, borderCol, RoundedCornerShape(8.dp))
             .hoverable(interaction)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),
@@ -568,7 +568,7 @@ private fun ReasoningLevelOptionRow(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
@@ -605,7 +605,7 @@ private fun StudioDialogInputField(
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface
         ),
         modifier = modifier
@@ -615,7 +615,7 @@ private fun StudioDialogInputField(
             .onFocusChanged { isFocused = it.isFocused }
             .clip(RoundedCornerShape(8.dp))
             .background(bgCol)
-            .border(if (isFocused) 1.5.dp else 1.dp, borderCol, RoundedCornerShape(8.dp)),
+            .border(if (isFocused) 2.dp else 1.dp, borderCol, RoundedCornerShape(8.dp)),
         decorationBox = { innerTextField ->
             Row(
                 modifier = Modifier
@@ -628,7 +628,7 @@ private fun StudioDialogInputField(
                         Text(
                             text = placeholder,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                             )
                         )

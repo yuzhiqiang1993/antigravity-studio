@@ -27,15 +27,15 @@ object UsageVisualTokens {
 
     // 悬浮气泡 Tooltip 样式令牌
     object Tooltip {
-        val width = 205.dp
+        val width = 206.dp
         val cornerRadius = 8.dp
         val elevation = 8.dp
         val arrowWidth = 10.dp
-        val arrowHeight = 5.dp
+        val arrowHeight = 6.dp
         val borderWidth = 1.dp
         val paddingHorizontal = 12.dp
         val paddingVertical = 8.dp
-        val rowSpacing = 3.dp
+        val rowSpacing = 4.dp
 
         val backgroundColor = StudioThemeColors.TooltipDarkBg.copy(alpha = 0.96f)
         val borderColor = Color.White.copy(alpha = 0.18f)
@@ -47,16 +47,16 @@ object UsageVisualTokens {
     // 字体字号令牌 (Typography Sp)
     object Typography {
         val cardTitle = 14.sp
-        val modelTitle = 13.5.sp
+        val modelTitle = 14.sp
         val legendText = 12.sp
-        val heroSupporting = 11.5.sp
-        val axisTime = 11.sp
-        val axisTokens = 11.5.sp
-        val tooltipTitle = 12.5.sp
-        val tooltipLabel = 11.sp
+        val heroSupporting = 12.sp
+        val axisTime = 10.sp
+        val axisTokens = 12.sp
+        val tooltipTitle = 12.sp
+        val tooltipLabel = 10.sp
         val tooltipValue = 12.sp
-        val badgeText = 10.5.sp
-        val rankNumber = 11.sp
+        val badgeText = 10.sp
+        val rankNumber = 10.sp
     }
 
     // 模型明细列表尺寸

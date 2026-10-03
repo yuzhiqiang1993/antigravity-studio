@@ -147,7 +147,7 @@ fun SpotlightTourOverlay(
         val infiniteTransition = rememberInfiniteTransition()
         val alpha by infiniteTransition.animateFloat(
             initialValue = 0.45f, targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse)
+            animationSpec = infiniteRepeatable(tween(AppTokens.Motion.pulse, easing = FastOutSlowInEasing), RepeatMode.Reverse)
         )
         alpha
     } else 0.65f
@@ -250,7 +250,7 @@ fun SpotlightTourOverlay(
                     topLeft = Offset(animatedLeft, animatedTop),
                     size = Size(animatedRight - animatedLeft, animatedBottom - animatedTop),
                     cornerRadius = CornerRadius(animatedCornerRadius, animatedCornerRadius),
-                    style = Stroke(width = 2.5.dp.toPx())
+                    style = Stroke(width = 2.dp.toPx())
                 )
 
                 // 绘制关联侧边栏导航项的高亮呼吸边框
@@ -442,7 +442,7 @@ fun SpotlightTourOverlay(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
 
@@ -461,8 +461,8 @@ fun SpotlightTourOverlay(
                         AnimatedContent(
                             targetState = currentStep,
                             transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { 10 })
-                                    .togetherWith(fadeOut(tween(140)))
+                                (fadeIn(tween(AppTokens.Motion.containerEnter)) + slideInVertically(tween(AppTokens.Motion.containerEnter)) { 10 })
+                                    .togetherWith(fadeOut(tween(AppTokens.Motion.stepTransitionExit)))
                             },
                             label = "tour_step_content"
                         ) { step ->

@@ -263,7 +263,7 @@ fun ModelLatencyStatsDialog(
                             text = s.commonClose,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
+                                fontSize = 14.sp
                             )
                         )
                     }
@@ -293,12 +293,12 @@ private fun LatencySummaryCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -307,7 +307,7 @@ private fun LatencySummaryCard(
                 text = value,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 16.sp
                 ),
                 color = valueColor ?: MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -356,7 +356,7 @@ private fun MultiMetricModelCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(13.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // 顶行：模型名称 (displayName + cleanModelId) + 状态徽标
@@ -383,7 +383,7 @@ private fun MultiMetricModelCard(
                         Text(
                             text = cleanModelId,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             ),
@@ -395,7 +395,7 @@ private fun MultiMetricModelCard(
 
                 // 调用次数徽标
                 Surface(
-                    shape = RoundedCornerShape(5.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.80f)
                 ) {
                     val badgeText = if (stat.completedCount == stat.totalRequests) {
@@ -406,7 +406,7 @@ private fun MultiMetricModelCard(
                     Text(
                         text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -547,7 +547,7 @@ private fun MetricColumnCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // 1. 顶部：图标 + 标题（单行完整展示）
@@ -559,12 +559,12 @@ private fun MetricColumnCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -578,7 +578,7 @@ private fun MetricColumnCard(
                 text = valueText,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.5.sp
+                    fontSize = 16.sp
                 ),
                 color = valueColor,
                 maxLines = 1,
@@ -589,7 +589,7 @@ private fun MetricColumnCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(4.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f))
             ) {
@@ -608,7 +608,7 @@ private fun MetricColumnCard(
             Text(
                 text = footnoteText,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                 ),
                 maxLines = 1,

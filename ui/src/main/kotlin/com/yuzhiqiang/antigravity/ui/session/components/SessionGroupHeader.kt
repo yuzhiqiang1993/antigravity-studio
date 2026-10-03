@@ -71,7 +71,7 @@ internal fun SessionGroupHeader(
             isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
             else -> StudioGlassTokens.topBarBackgroundColor(isDark)
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "GroupHeaderBg"
     )
 
@@ -87,7 +87,7 @@ internal fun SessionGroupHeader(
             .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onToggleExpand)
             .drawBehind {
                 // 仅保留底部微分割线，彻底消除生硬笨拙的内嵌圆角边框
-                val strokeWidth = 0.8.dp.toPx()
+                val strokeWidth = 1.dp.toPx()
                 drawLine(
                     color = bottomDividerColor,
                     start = Offset(0f, size.height),
@@ -102,7 +102,7 @@ internal fun SessionGroupHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 7.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -113,7 +113,7 @@ internal fun SessionGroupHeader(
             ) {
                 AnimatedVisibility(
                     visible = isSelectionMode,
-                    enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                    enter = fadeIn(tween(AppTokens.Motion.containerExit, easing = FastOutSlowInEasing)) +
                             expandHorizontally(
                                 animationSpec = spring(
                                     dampingRatio = 0.88f,
@@ -121,9 +121,9 @@ internal fun SessionGroupHeader(
                                 ),
                                 expandFrom = Alignment.Start
                             ),
-                    exit = fadeOut(tween(120, easing = FastOutLinearInEasing)) +
+                    exit = fadeOut(tween(AppTokens.Motion.interaction, easing = FastOutLinearInEasing)) +
                             shrinkHorizontally(
-                                animationSpec = tween(140, easing = FastOutLinearInEasing),
+                                animationSpec = tween(AppTokens.Motion.stepTransitionExit, easing = FastOutLinearInEasing),
                                 shrinkTowards = Alignment.Start
                             )
                 ) {
@@ -148,16 +148,16 @@ internal fun SessionGroupHeader(
 
                 // 文件夹专属质感底座 (24dp x 24dp)
                 Surface(
-                    shape = RoundedCornerShape(5.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f),
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                     modifier = Modifier.size(24.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Outlined.Folder,
                             contentDescription = null,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -168,7 +168,7 @@ internal fun SessionGroupHeader(
                     text = group.label,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp
+                        fontSize = 14.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -183,7 +183,7 @@ internal fun SessionGroupHeader(
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.pill),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f),
-                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
                 ) {
                     Text(
                         text = s.sessionsGroupCount(group.items.size),

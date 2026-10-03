@@ -138,7 +138,7 @@ fun CustomProviderView(
                                     }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -146,7 +146,7 @@ fun CustomProviderView(
                                         text = provider.effectiveBaseUrl,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.5.sp
+                                            fontSize = 12.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -199,7 +199,7 @@ fun CustomProviderView(
                                     s.modelsPassedWithFailed(passedCount, models.size, failedCount)
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                                 ),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

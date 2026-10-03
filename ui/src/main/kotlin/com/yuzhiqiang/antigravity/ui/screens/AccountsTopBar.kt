@@ -209,7 +209,7 @@ internal fun AccountsTopBar(
                                             .clickable { sortMenuExpanded = true }
                                             .padding(start = 10.dp, end = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (sortMode == AccountsSortMode.CLAUDE_AVAILABILITY) {
                                             Icon(
@@ -244,7 +244,7 @@ internal fun AccountsTopBar(
                                         Icon(
                                             imageVector = Icons.Outlined.ArrowDropDown,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(16.dp),
                                             tint = chipIconColor
                                         )
                                     }

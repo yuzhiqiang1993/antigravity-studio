@@ -141,7 +141,7 @@ fun PolicyEditorDialog(
                                 Text(
                                     text = cleanDisplayName,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = byokAccent
                                     )
@@ -220,7 +220,7 @@ fun PolicyEditorDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(32.dp)
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(bg)
                                             .clickable(enabled = isEnabled) {
                                                 state.selectPreset(tab)
@@ -367,7 +367,7 @@ fun PolicyEditorDialog(
                             Text(
                                 text = s.commonCancel,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = byokTextMain
                                 )
@@ -397,7 +397,7 @@ fun PolicyEditorDialog(
                             Text(
                                 text = s.policySaveStrategy,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )

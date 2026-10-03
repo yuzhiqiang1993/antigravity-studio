@@ -94,7 +94,7 @@ fun ModelTestFailureDetailDialog(
                                 text = s.providerTestFailureDetailsTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -138,7 +138,7 @@ fun ModelTestFailureDetailDialog(
                             Text(
                                 text = "Model ID",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -147,7 +147,7 @@ fun ModelTestFailureDetailDialog(
                                 text = config.id,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -163,7 +163,7 @@ fun ModelTestFailureDetailDialog(
                                 Text(
                                     text = s.providerTestFailureStatusCode,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -179,7 +179,7 @@ fun ModelTestFailureDetailDialog(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
+                                            fontSize = 10.sp
                                         ),
                                         color = MaterialTheme.colorScheme.error
                                     )
@@ -195,7 +195,7 @@ fun ModelTestFailureDetailDialog(
                         text = s.providerTestFailureErrorDetails,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -219,7 +219,7 @@ fun ModelTestFailureDetailDialog(
                                     text = rawError,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         lineHeight = 16.sp
                                     ),
                                     color = MaterialTheme.colorScheme.error
@@ -256,7 +256,7 @@ fun ModelTestFailureDetailDialog(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
@@ -268,7 +268,7 @@ fun ModelTestFailureDetailDialog(
                                 text = if (isCopied) s.providerTestFailureCopied else s.providerTestFailureCopy,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = if (isCopied) statusColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -302,7 +302,7 @@ fun ModelTestFailureDetailDialog(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,

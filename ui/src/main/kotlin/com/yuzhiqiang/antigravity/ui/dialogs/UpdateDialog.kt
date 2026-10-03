@@ -163,11 +163,11 @@ fun UpdateDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         // Current Version
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = s.updateCurrentVersionLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -176,7 +176,7 @@ fun UpdateDialog(
                                 text = "v$currentVersion",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -201,16 +201,16 @@ fun UpdateDialog(
                         // Latest Version
                         Column(
                             horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = s.updateLatestVersionLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.primary
@@ -224,7 +224,7 @@ fun UpdateDialog(
                                     Text(
                                         text = "NEW",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
                                         color = MaterialTheme.colorScheme.onPrimary
@@ -235,7 +235,7 @@ fun UpdateDialog(
                                 text = "v${release.cleanVersion}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -265,7 +265,7 @@ fun UpdateDialog(
                             text = s.updateChangelogTitle,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 14.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -284,12 +284,12 @@ fun UpdateDialog(
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(if (selectedLangTab == "zh") MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
                                     .clickable { selectedLangTab = "zh" }
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = s.updateChangelogTabZh,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (selectedLangTab == "zh") FontWeight.Bold else FontWeight.Normal
                                     ),
                                     color = if (selectedLangTab == "zh") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -300,12 +300,12 @@ fun UpdateDialog(
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(if (selectedLangTab == "en") MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
                                     .clickable { selectedLangTab = "en" }
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = s.updateChangelogTabEn,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (selectedLangTab == "en") FontWeight.Bold else FontWeight.Normal
                                     ),
                                     color = if (selectedLangTab == "en") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -396,7 +396,7 @@ fun UpdateDialog(
 
                                             Text(
                                                 text = "$sizeText · $speedText",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -433,7 +433,7 @@ fun UpdateDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -468,7 +468,7 @@ fun UpdateDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -507,7 +507,7 @@ fun UpdateDialog(
                                 text = s.updateOpenInBrowser,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     textDecoration = TextDecoration.Underline,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -525,13 +525,13 @@ fun UpdateDialog(
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.FolderOpen,
                                         contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
@@ -559,7 +559,7 @@ fun UpdateDialog(
                                 Text(
                                     text = s.updateIgnoreThisVersion,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
                                     )
                                 )
@@ -577,7 +577,7 @@ fun UpdateDialog(
                                     modifier = Modifier.height(36.dp),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
                                 ) {
-                                    Text(text = s.updateCancelDownload, fontSize = 12.5.sp)
+                                    Text(text = s.updateCancelDownload, fontSize = 12.sp)
                                 }
                             }
 
@@ -589,7 +589,7 @@ fun UpdateDialog(
                                     modifier = Modifier.height(36.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                                 ) {
-                                    Text(text = s.commonCancel, fontSize = 12.5.sp)
+                                    Text(text = s.commonCancel, fontSize = 12.sp)
                                 }
 
                                 if (hasLaunchedInstaller && platform.environment.isMac) {
@@ -605,14 +605,14 @@ fun UpdateDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.Check,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = s.updateQuitAndInstall,
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp
+                                                fontSize = 14.sp
                                             )
                                         )
                                     }
@@ -632,14 +632,14 @@ fun UpdateDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.SystemUpdateAlt,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = s.updateInstallNow,
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp
+                                                fontSize = 14.sp
                                             )
                                         )
                                     }
@@ -671,14 +671,14 @@ fun UpdateDialog(
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
                                         contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = s.updateRetryDownload,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
+                                            fontSize = 14.sp
                                         )
                                     )
                                 }
@@ -691,7 +691,7 @@ fun UpdateDialog(
                                     modifier = Modifier.height(36.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                                 ) {
-                                    Text(text = s.updateLater, fontSize = 12.5.sp)
+                                    Text(text = s.updateLater, fontSize = 12.sp)
                                 }
 
                                 Button(
@@ -706,14 +706,14 @@ fun UpdateDialog(
                                     Icon(
                                         imageVector = Icons.Outlined.Download,
                                         contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = s.updateDownloadNow,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
+                                            fontSize = 14.sp
                                         )
                                     )
                                 }

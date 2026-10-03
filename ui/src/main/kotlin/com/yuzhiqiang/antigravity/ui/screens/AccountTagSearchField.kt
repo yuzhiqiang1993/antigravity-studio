@@ -57,7 +57,7 @@ internal fun AccountTagSearchField(
                         )
                         StudioTooltip(text = s.commonClear) {
                             IconButton(onClick = { onSelectTag(null) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Outlined.Close, contentDescription = s.commonClear, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Outlined.Close, contentDescription = s.commonClear, modifier = Modifier.size(14.dp))
                             }
                         }
                     }
@@ -74,10 +74,10 @@ internal fun AccountTagSearchField(
                         .clickable { expanded = true }
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(s.accountsTagFilter, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 StudioDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 220.dp)) {
                     AccountTagFilterMenuContent(

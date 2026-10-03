@@ -147,7 +147,7 @@ fun GeneralSettingsSection(
                                     .background(bg)
                                     .border(1.dp, border, RoundedCornerShape(AppTokens.Radius.pill))
                                     .clickable { onUpdateThemePalette(paletteId) }
-                                    .padding(horizontal = 9.dp),
+                                    .padding(horizontal = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -157,14 +157,14 @@ fun GeneralSettingsSection(
                                         .clip(RoundedCornerShape(AppTokens.Radius.pill))
                                         .background(if (selected && paletteId != "white") Color.White else colorDot)
                                         .border(
-                                            width = if (paletteId == "white" && !selected) 1.dp else 0.5.dp,
+                                            width = if (paletteId == "white" && !selected) 1.dp else 1.dp,
                                             color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                                             shape = RoundedCornerShape(AppTokens.Radius.pill)
                                         )
                                 )
                                 Text(
                                     text = paletteLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = text
                                 )
@@ -290,7 +290,7 @@ fun GeneralSettingsSection(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                                .padding(2.5.dp),
+                                .padding(2.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -315,12 +315,12 @@ fun GeneralSettingsSection(
                                     modifier = Modifier.fillMaxHeight()
                                 ) {
                                     Box(
-                                        modifier = Modifier.padding(horizontal = 9.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = if (hasCustom) s.settingsHostPathCustom(title) else s.settingsHostPathAuto(title),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                             fontWeight = if (hasCustom) FontWeight.Bold else FontWeight.Medium,
                                             color = text
                                         )

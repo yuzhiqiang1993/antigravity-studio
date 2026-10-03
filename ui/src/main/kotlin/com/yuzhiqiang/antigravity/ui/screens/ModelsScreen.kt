@@ -170,7 +170,7 @@ fun ModelsScreen(
                                 text = s.modelsAddProvider,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 12.sp
                                 )
                             )
                         }

@@ -90,7 +90,7 @@ internal fun RelayDispatchPopoverContent(
                 text = s.accountsPoolRelayDetails,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
+                    fontSize = 14.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -102,7 +102,7 @@ internal fun RelayDispatchPopoverContent(
                 Text(
                     text = if (isRelaying) s.accountsPoolRelayingBadge else s.accountsPoolStrategyRelay,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = if (isRelaying) status.onSuccessContainer else MaterialTheme.colorScheme.primary,
@@ -118,7 +118,7 @@ internal fun RelayDispatchPopoverContent(
                     text = s.accountsPoolRelayServingSection,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
@@ -146,8 +146,8 @@ internal fun RelayDispatchPopoverContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -179,7 +179,7 @@ internal fun RelayDispatchPopoverContent(
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (families.contains("gemini")) {
                                             val geminiBadge = StudioBadgeColors.geminiRelayBadge(isDark)
@@ -192,9 +192,9 @@ internal fun RelayDispatchPopoverContent(
                                                 border = BorderStroke(1.dp, geminiBadge.border)
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Text(
                                                         text = s.accountsPoolRelayTagGemini,
@@ -204,7 +204,7 @@ internal fun RelayDispatchPopoverContent(
                                                     if (geminiQuota != null) {
                                                         Text(
                                                             text = "$geminiQuota%",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                                             color = geminiBadge.text
                                                         )
                                                     }
@@ -222,9 +222,9 @@ internal fun RelayDispatchPopoverContent(
                                                 border = BorderStroke(1.dp, claudeBadge.border)
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Text(
                                                         text = s.accountsPoolRelayTagClaude,
@@ -234,7 +234,7 @@ internal fun RelayDispatchPopoverContent(
                                                     if (claudeQuota != null) {
                                                         Text(
                                                             text = "$claudeQuota%",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                                             color = claudeBadge.text
                                                         )
                                                     }
@@ -250,7 +250,7 @@ internal fun RelayDispatchPopoverContent(
                                                 text = s.accountsPoolRelayingBadge,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                                 color = status.success,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -258,7 +258,7 @@ internal fun RelayDispatchPopoverContent(
 
                                 Text(
                                     text = s.accountsPoolRelayServingRelayDesc,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
                             }
@@ -275,7 +275,7 @@ internal fun RelayDispatchPopoverContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -304,7 +304,7 @@ internal fun RelayDispatchPopoverContent(
                         )
                         Text(
                             text = s.accountsPoolRelayStandbyIdleDesc,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
                     }
@@ -358,7 +358,7 @@ internal fun RoundRobinPoolPopoverContent(
                 text = s.accountsPoolRoundRobinDetails,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
+                    fontSize = 14.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -369,7 +369,7 @@ internal fun RoundRobinPoolPopoverContent(
                 Text(
                     text = s.accountsPoolRoundRobinMemberCount(healthyMembers.size),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.primary,
@@ -379,12 +379,12 @@ internal fun RoundRobinPoolPopoverContent(
         }
 
         // 成员列表
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = s.accountsPoolRoundRobinMembersSection,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
+                    fontSize = 10.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
@@ -395,7 +395,7 @@ internal fun RoundRobinPoolPopoverContent(
                         .fillMaxWidth()
                         .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     healthyMembers.forEachIndexed { index, member ->
                         val emailLabel = if (isPrivacyMode) AppLog.maskEmail(member.email) else member.email
@@ -412,7 +412,7 @@ internal fun RoundRobinPoolPopoverContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -424,14 +424,14 @@ internal fun RoundRobinPoolPopoverContent(
                                     Text(
                                         text = "#${index + 1}",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
                                     Text(
                                         text = emailLabel,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -445,7 +445,7 @@ internal fun RoundRobinPoolPopoverContent(
                                         Text(
                                             text = s.accountsPoolQuotaRemaining(ratio),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.5.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Medium
                                             ),
                                             color = MaterialTheme.colorScheme.primary
@@ -458,7 +458,7 @@ internal fun RoundRobinPoolPopoverContent(
                                         Text(
                                             text = s.accountsPoolStatusReady,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.5.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = MaterialTheme.colorScheme.primary,
@@ -488,19 +488,19 @@ internal fun PopoverTipBar(text: String, isDark: Boolean) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
             )
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
         }
@@ -520,7 +520,7 @@ internal fun PopoverEmptyBanner(text: String, isDark: Boolean) {
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
         }
@@ -556,7 +556,7 @@ internal fun SessionIsolationPopoverContent(
                 text = s.accountsPoolBindingDetails,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
+                    fontSize = 14.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -567,7 +567,7 @@ internal fun SessionIsolationPopoverContent(
                 Text(
                     text = s.accountsPoolBindingAccountCount(bindingCount),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.primary,
@@ -597,13 +597,13 @@ internal fun SessionIsolationPopoverContent(
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 // 第一行：来源客户端微徽章 + 完整会话标题 (整行通栏独占，长标题不截断)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (!item.clientSource.isNullOrBlank()) {
                                         Surface(
@@ -618,7 +618,7 @@ internal fun SessionIsolationPopoverContent(
                                                     fontWeight = FontWeight.Medium
                                                 ),
                                                 color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -627,7 +627,7 @@ internal fun SessionIsolationPopoverContent(
                                             text = item.title,
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 12.5.sp
+                                                fontSize = 12.sp
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -653,18 +653,18 @@ internal fun SessionIsolationPopoverContent(
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(5.dp)
+                                                    .size(6.dp)
                                                     .clip(CircleShape)
                                                     .background(MaterialTheme.colorScheme.secondary)
                                             )
                                             Text(
                                                 text = s.accountsPoolAssignedToAccount(emailLabel),
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.5.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -694,7 +694,7 @@ internal fun SessionIsolationPopoverContent(
                                                 text = "ID: ${item.sessionId}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.5.sp
+                                                    fontSize = 10.sp
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                                 maxLines = 1
@@ -748,7 +748,7 @@ internal fun SessionIsolationPopoverContent(
                             ) {
                                 Text(
                                     text = emailLabel,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -757,7 +757,7 @@ internal fun SessionIsolationPopoverContent(
                                     text = s.accountsPoolBindingAccountCount(count),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp
+                                        fontSize = 10.sp
                                     ),
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -776,7 +776,7 @@ internal fun SessionIsolationPopoverContent(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountTree,
@@ -791,7 +791,7 @@ internal fun SessionIsolationPopoverContent(
                         )
                         Text(
                             text = s.accountsPoolNoAssignedSessionsHint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
                     }

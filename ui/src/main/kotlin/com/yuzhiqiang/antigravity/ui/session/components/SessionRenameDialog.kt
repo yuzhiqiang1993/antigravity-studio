@@ -123,7 +123,7 @@ fun SessionRenameDialog(
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f),
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -198,7 +198,7 @@ fun SessionRenameDialog(
                             Icon(
                                 Icons.Outlined.Close,
                                 contentDescription = s.sessionsClear,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -361,7 +361,7 @@ fun SessionRenameDialog(
                                     ) {
                                         Text(
                                             text = displayLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1

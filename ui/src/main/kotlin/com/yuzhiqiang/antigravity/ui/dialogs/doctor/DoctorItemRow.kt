@@ -144,7 +144,7 @@ fun DoctorItemRow(
             ) {
                 Text(
                     text = s.doctorSuggestionPrefix + item.suggestion,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.primary
                 )
             }

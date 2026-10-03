@@ -206,7 +206,7 @@ fun UsageDateRangePickerDialog(
 
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                    thickness = 0.5.dp
+                    thickness = 1.dp
                 )
 
                 // 2. 主体左右分栏布局
@@ -376,7 +376,7 @@ fun UsageDateRangePickerDialog(
                             Text(
                                 text = "${displayYearMonth.year}年${displayYearMonth.monthValue}月",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -403,7 +403,7 @@ fun UsageDateRangePickerDialog(
                             listOf("日", "一", "二", "三", "四", "五", "六").forEach { weekday ->
                                 Text(
                                     text = weekday,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.width(36.dp),
                                     textAlign = TextAlign.Center
@@ -420,7 +420,7 @@ fun UsageDateRangePickerDialog(
                         val onSurfaceColor = MaterialTheme.colorScheme.onSurface
                         val variantColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             calendarDays.chunked(7).forEach { week ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -586,7 +586,7 @@ private fun DateTimeInputCard(
         isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f)
     }
-    val borderWidth = if (isActive) 1.5.dp else 1.dp
+    val borderWidth = if (isActive) 2.dp else 1.dp
     val bgColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.08f)
         isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.25f else 0.35f)
@@ -606,12 +606,12 @@ private fun DateTimeInputCard(
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.75f else 0.4f)
             )
             Row(
@@ -622,7 +622,7 @@ private fun DateTimeInputCard(
                 Text(
                     text = dateStr,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
@@ -630,7 +630,7 @@ private fun DateTimeInputCard(
                 Text(
                     text = timeStr,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)

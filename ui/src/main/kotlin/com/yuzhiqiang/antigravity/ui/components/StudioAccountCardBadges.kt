@@ -88,6 +88,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.studioRotating
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
@@ -122,7 +123,7 @@ internal fun StudioCardActionButton(
     val hoverTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val animatedTint by animateColorAsState(
         if (isHovered && enabled) hoverTint else baseTint,
-        tween(150),
+        tween(AppTokens.Motion.hover),
         label = "CardActionTint"
     )
 
@@ -173,7 +174,7 @@ internal fun servingBorder(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            animation = tween(durationMillis = AppTokens.Motion.servingBorderCycle, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "servingBorderPhase"
@@ -181,7 +182,7 @@ internal fun servingBorder(
     val radius = StudioDesignTokens.CornerRadius.card
     return Modifier.drawWithCache {
         val coreStrokeWidth = 2.dp.toPx()
-        val glowStrokeWidth = 7.dp.toPx()
+        val glowStrokeWidth = 8.dp.toPx()
         val inset = coreStrokeWidth / 2f
         val path = Path().apply {
             addRoundRect(
@@ -357,8 +358,8 @@ internal fun SessionBoundBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Link,
@@ -368,7 +369,7 @@ internal fun SessionBoundBadge(
                 )
                 Text(
                     text = s.accountsBadgeSessionBound(count),
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -397,8 +398,8 @@ internal fun RoundRobinPoolBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Autorenew,
@@ -408,7 +409,7 @@ internal fun RoundRobinPoolBadge(
                 )
                 Text(
                     text = s.accountsBadgeRoundRobinPool,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -433,10 +434,10 @@ internal fun RelayServingBadge(
     ) {
         Text(
             text = s.accountsBadgeRelayServing,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = servingBadgeStyle.text,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -475,8 +476,8 @@ internal fun ProxyConfigBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Dns,
@@ -486,7 +487,7 @@ internal fun ProxyConfigBadge(
                 )
                 Text(
                     text = "${proxy.protocol.name} ${proxy.port}",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = proxyBadgeStyle.text
                 )
@@ -525,18 +526,18 @@ internal fun UrgencyScoreBadge(
         Surface(
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
             color = badgeStyle.bg,
-            border = BorderStroke(0.5.dp, badgeStyle.border),
+            border = BorderStroke(1.dp, badgeStyle.border),
             modifier = modifier
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 // 紧迫度指示微圆点 (根据紧迫梯队自适应色彩)
                 Box(
                     modifier = Modifier
-                        .size(5.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(badgeStyle.text)
                 )
@@ -544,7 +545,7 @@ internal fun UrgencyScoreBadge(
                 // 核心分数值 (等宽数字加粗)
                 Text(
                     text = diagnosis.formattedCombinedScore(),
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     color = badgeStyle.text
@@ -553,7 +554,7 @@ internal fun UrgencyScoreBadge(
                 // 单位弱化字样
                 Text(
                     text = "分",
-                    fontSize = 9.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Normal,
                     color = badgeStyle.text.copy(alpha = 0.70f)
                 )
@@ -733,7 +734,7 @@ internal fun AccountAnomalyBadge(
 ) {
     val badgeStyle = StudioBadgeColors.errorBadge(isDark)
     val contentColor = MaterialTheme.colorScheme.inverseOnSurface
-    val hintColor = Color(0xFF60A5FA)
+    val hintColor = MaterialTheme.colorScheme.inversePrimary
 
     StudioTooltip(
         tooltip = {
@@ -744,7 +745,7 @@ internal fun AccountAnomalyBadge(
                 Text(
                     text = anomaly.rawError,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         lineHeight = 16.sp
                     ),
                     color = contentColor,
@@ -754,7 +755,7 @@ internal fun AccountAnomalyBadge(
                 Text(
                     text = s.accountsAnomalyViewMoreHint,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = hintColor
@@ -774,8 +775,8 @@ internal fun AccountAnomalyBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ErrorOutline,
@@ -785,7 +786,7 @@ internal fun AccountAnomalyBadge(
                 )
                 Text(
                     text = anomaly.badgeLabel,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = badgeStyle.text
                 )
@@ -878,13 +879,13 @@ internal fun AccountAnomalyDialog(
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = s.accountsAnomalySuggestionLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -920,8 +921,8 @@ internal fun AccountAnomalyDialog(
                                         text = url,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            lineHeight = 15.sp
+                                            fontSize = 10.sp,
+                                            lineHeight = 16.sp
                                         ),
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -948,18 +949,18 @@ internal fun AccountAnomalyDialog(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (isUrlCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                                             contentDescription = null,
                                             tint = if (isUrlCopied) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(13.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = if (isUrlCopied) s.commonCopied else s.accountsAnomalyCopyVerificationUrl,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = if (isUrlCopied) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.onPrimary
@@ -1003,7 +1004,7 @@ internal fun AccountAnomalyDialog(
                                 text = s.accountsAnomalyRawErrorLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1011,7 +1012,7 @@ internal fun AccountAnomalyDialog(
 
                         // 右上角精致复制按钮
                         Surface(
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(6.dp),
                             color = if (isErrorCopied) MaterialTheme.statusColors.successContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             border = BorderStroke(
                                 1.dp,
@@ -1030,7 +1031,7 @@ internal fun AccountAnomalyDialog(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1043,7 +1044,7 @@ internal fun AccountAnomalyDialog(
                                 Text(
                                     text = if (isErrorCopied) s.commonCopied else s.accountsAnomalyCopyError,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = if (isErrorCopied) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1068,7 +1069,7 @@ internal fun AccountAnomalyDialog(
                                 text = anomaly.rawError,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     lineHeight = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,

@@ -87,7 +87,7 @@ fun UpdateRestrictedDialog(
                             Text(
                                 text = "GitHub API Rate Limit",
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
@@ -113,7 +113,7 @@ fun UpdateRestrictedDialog(
                 Text(
                     text = s.updateRestrictedDesc,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.5.sp,
+                        fontSize = 14.sp,
                         lineHeight = 20.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -137,7 +137,7 @@ fun UpdateRestrictedDialog(
                                 text = s.updateRestrictedErrorLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp
+                                    fontSize = 10.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -151,8 +151,8 @@ fun UpdateRestrictedDialog(
                                     text = errorMessage,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp
+                                        fontSize = 10.sp,
+                                        lineHeight = 16.sp
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                                 )
@@ -183,7 +183,7 @@ fun UpdateRestrictedDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Language,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
@@ -208,7 +208,7 @@ fun UpdateRestrictedDialog(
                             modifier = Modifier.height(34.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
-                            Text(text = s.commonCancel, fontSize = 12.5.sp)
+                            Text(text = s.commonCancel, fontSize = 12.sp)
                         }
 
                         Button(
@@ -228,12 +228,12 @@ fun UpdateRestrictedDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = s.updateRestrictedOpenGithub,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 12.sp
                                 )
                             )
                         }

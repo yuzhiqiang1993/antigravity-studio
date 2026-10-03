@@ -125,12 +125,12 @@ private fun IntervalPresetChip(
         border = BorderStroke(1.dp, borderClr)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = textColor
             )
@@ -401,7 +401,7 @@ fun QuotaRefreshConfigPanel(
                                 Text(
                                     text = activeError,
                                     color = MaterialTheme.colorScheme.error,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
@@ -409,7 +409,7 @@ fun QuotaRefreshConfigPanel(
 
                     Text(
                         text = s.quotaRefreshActiveHint,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                     )
                 }
@@ -486,7 +486,7 @@ fun QuotaRefreshConfigPanel(
                                 Text(
                                     text = bgError,
                                     color = MaterialTheme.colorScheme.error,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
@@ -494,7 +494,7 @@ fun QuotaRefreshConfigPanel(
 
                     Text(
                         text = s.quotaRefreshBackgroundHint,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                     )
                 }
@@ -527,7 +527,7 @@ fun QuotaRefreshConfigPanel(
                     ) {
                         Text(
                             text = s.quotaRefreshResetDefault,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -537,7 +537,7 @@ fun QuotaRefreshConfigPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = onDismiss) {
-                            Text(s.commonCancel, fontSize = 13.sp)
+                            Text(s.commonCancel, fontSize = 14.sp)
                         }
 
                         Button(
@@ -552,7 +552,7 @@ fun QuotaRefreshConfigPanel(
                             enabled = canSave,
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(s.commonSave, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(s.commonSave, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

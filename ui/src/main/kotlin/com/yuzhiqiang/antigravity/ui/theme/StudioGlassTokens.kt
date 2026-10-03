@@ -24,7 +24,7 @@ object StudioGlassTokens {
 
     // 2. 卡片与浮岛规范
     val borderWidth: Dp = 1.dp
-    val activeBorderWidth: Dp = 1.5.dp
+    val activeBorderWidth: Dp = 2.dp
     val cardCornerRadius: Dp = 18.dp
     val cardElevation: Dp = 0.dp
     val cardElevationHovered: Dp = 0.dp

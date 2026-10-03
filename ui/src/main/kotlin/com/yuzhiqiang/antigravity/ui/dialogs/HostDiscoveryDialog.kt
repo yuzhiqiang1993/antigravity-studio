@@ -85,7 +85,7 @@ fun HostDiscoveryDialog(
                                 text = s.hostDiscoveryDialogTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp
+                                    fontSize = 18.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )

@@ -56,7 +56,7 @@ fun StudioSwitch(
     Box(
         modifier = modifier
             .size(width = 38.dp, height = 22.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(trackColor)
             .then(
                 if (enabled) {

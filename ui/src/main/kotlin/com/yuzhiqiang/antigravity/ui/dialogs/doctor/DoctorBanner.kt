@@ -111,7 +111,7 @@ fun DoctorBanner(report: DoctorReport) {
                 imageVector = style.icon,
                 contentDescription = null,
                 tint = style.iconColor,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
 
@@ -139,7 +139,7 @@ fun DoctorBanner(report: DoctorReport) {
                     text = s.doctorCheckedAt(timeStr),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )

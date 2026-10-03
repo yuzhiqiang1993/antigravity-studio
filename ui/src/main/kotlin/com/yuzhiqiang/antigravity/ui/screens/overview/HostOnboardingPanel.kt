@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -53,18 +54,18 @@ fun HostOnboardingPanel(
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
     val borderColor by animateColorAsState(
         targetValue = StudioGlassTokens.cleanBorderColor(isDark, isHovered),
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "OnboardingBorderColor"
     )
 
     val hoverLift by animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "OnboardingHoverLift"
     )
     val hoverElevation by animateDpAsState(
-        targetValue = if (isHovered) 3.dp else 0.dp,
-        animationSpec = tween(150),
+        targetValue = if (isHovered) 4.dp else 0.dp,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "OnboardingHoverElevation"
     )
 
@@ -112,13 +113,13 @@ fun HostOnboardingPanel(
                         text = s.hostOnboardingTitle,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
+                            fontSize = 18.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = s.hostOnboardingDesc,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

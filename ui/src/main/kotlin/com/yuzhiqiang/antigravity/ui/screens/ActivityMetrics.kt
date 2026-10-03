@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -189,7 +190,7 @@ private fun ActivityMetricCard(
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
-    val borderWidth = if (selected) 1.5.dp else 1.dp
+    val borderWidth = if (selected) 2.dp else 1.dp
 
     val labelColor = when {
         selected && isWarning -> MaterialTheme.colorScheme.error
@@ -221,7 +222,7 @@ private fun ActivityMetricCard(
 
     val hoverLift by animateDpAsState(
         targetValue = if (isHovered && isClickable) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "MetricCardHoverLift"
     )
 
@@ -234,14 +235,14 @@ private fun ActivityMetricCard(
             shape = RoundedCornerShape(10.dp),
             elevation = CardDefaults.outlinedCardElevation(
                 defaultElevation = 0.dp,
-                hoveredElevation = if (isClickable) 3.dp else 0.dp
+                hoveredElevation = if (isClickable) 4.dp else 0.dp
             ),
             colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
             border = BorderStroke(borderWidth, borderColor)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -255,14 +256,14 @@ private fun ActivityMetricCard(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                             tint = labelColor.copy(alpha = 0.85f)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = labelColor,
@@ -275,7 +276,7 @@ private fun ActivityMetricCard(
                         Icon(
                             imageVector = Icons.Outlined.ArrowOutward,
                             contentDescription = null,
-                            modifier = Modifier.size(10.5.dp),
+                            modifier = Modifier.size(10.dp),
                             tint = labelColor.copy(alpha = if (isHovered) 0.85f else 0.32f)
                         )
                     }
@@ -290,8 +291,7 @@ private fun ActivityMetricCard(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
-                            letterSpacing = (-0.3).sp
-                        ),
+                                                    ),
                         color = valueColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -300,11 +300,11 @@ private fun ActivityMetricCard(
                         Text(
                             text = unit,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = valueColor.copy(alpha = 0.72f),
-                            modifier = Modifier.padding(bottom = 1.5.dp)
+                            modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
                     if (badge != null) {

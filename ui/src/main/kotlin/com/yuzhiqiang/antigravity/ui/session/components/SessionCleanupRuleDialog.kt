@@ -140,7 +140,7 @@ fun SessionCleanupRuleDialog(
                         Icon(
                             if (isAnyRuleActive && matchedCount > 0) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
                             contentDescription = null,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(16.dp),
                             tint = if (isAnyRuleActive && matchedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
@@ -353,7 +353,7 @@ private fun FilterPresetChip(
             isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.65f)
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "presetBg"
     )
     val borderClr by animateColorAsState(
@@ -362,7 +362,7 @@ private fun FilterPresetChip(
             isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "presetBorder"
     )
     val contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -380,7 +380,7 @@ private fun FilterPresetChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.5.sp
+                fontSize = 12.sp
             ),
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
@@ -413,7 +413,7 @@ private fun FilterSegmentChip(
             isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
             else -> Color.Transparent
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "segmentBg"
     )
     val borderClr by animateColorAsState(
@@ -423,7 +423,7 @@ private fun FilterSegmentChip(
             isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "segmentBorder"
     )
     val textColor = when {
@@ -450,7 +450,7 @@ private fun FilterSegmentChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp
+                    fontSize = 12.sp
                 ),
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color = textColor
@@ -487,7 +487,7 @@ private fun FilterRuleCard(
             isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
             else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "cardBg"
     )
     val cardBorder by animateColorAsState(
@@ -496,7 +496,7 @@ private fun FilterRuleCard(
             isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
         },
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "cardBorder"
     )
 
@@ -538,7 +538,7 @@ private fun FilterRuleCard(
                         Icon(
                             icon,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = if (isEnabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -546,7 +546,7 @@ private fun FilterRuleCard(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 13.sp
+                                fontSize = 14.sp
                             ),
                             fontWeight = FontWeight.SemiBold,
                             color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
@@ -554,7 +554,7 @@ private fun FilterRuleCard(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp
+                                fontSize = 10.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )

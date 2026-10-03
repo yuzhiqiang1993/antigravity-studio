@@ -100,7 +100,7 @@ fun StatusBadge(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = FastOutSlowInEasing),
+                animation = tween(AppTokens.Motion.badgePulse, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "pulseAlpha"
@@ -120,20 +120,20 @@ fun StatusBadge(
                 dotColor.copy(alpha = if (isDark) 0.22f else 0.18f),
                 RoundedCornerShape(AppTokens.Radius.pill)
             )
-            .padding(horizontal = 8.dp, vertical = 2.5.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (showDot) {
             val dotModifier = if (pulseAlpha != null) {
                 Modifier
-                    .size(5.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .graphicsLayer { alpha = pulseAlpha.value }
                     .background(dotColor)
             } else {
                 Modifier
-                    .size(5.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             }
@@ -142,9 +142,8 @@ fun StatusBadge(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.1.sp
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
             ),
             color = textColor,
             maxLines = 1,

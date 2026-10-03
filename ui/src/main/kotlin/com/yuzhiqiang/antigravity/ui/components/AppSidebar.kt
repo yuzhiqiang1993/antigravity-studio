@@ -84,32 +84,32 @@ fun AppSidebar(
     val targetWidth = if (isCollapsed) 72.dp else 228.dp
     val sidebarWidth by animateDpAsState(
         targetValue = targetWidth,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
 
     // 水平内边距平滑过渡，防止折叠瞬间产生边距突变
     val horizontalPadding by animateDpAsState(
         targetValue = if (isCollapsed) 8.dp else 12.dp,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
 
     // Logo 尺寸平滑过渡（64dp <-> 44dp）
     val logoSize by animateDpAsState(
         targetValue = if (isCollapsed) 44.dp else 64.dp,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
 
     // 品牌文字透明度与高度收放动画
     val titleAlpha by animateFloatAsState(
         targetValue = if (isCollapsed) 0f else 1f,
         animationSpec = tween(
-            durationMillis = motion.duration(if (isCollapsed) 150 else 240),
+            durationMillis = motion.duration(if (isCollapsed) AppTokens.Motion.hover else AppTokens.Motion.containerEnter),
             easing = FastOutSlowInEasing
         )
     )
     val titleHeight by animateDpAsState(
         targetValue = if (isCollapsed) 0.dp else 22.dp,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
 
     val brandGradient = Brush.horizontalGradient(
@@ -190,9 +190,8 @@ fun AppSidebar(
                                 style = TextStyle(
                                     brush = brandGradient,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp,
-                                    letterSpacing = (-0.3).sp
-                                ),
+                                    fontSize = 16.sp,
+                                                                    ),
                                 maxLines = 1
                             )
                         }
@@ -330,8 +329,8 @@ private fun AppSidebarDrawerItem(
         label = {
             AnimatedVisibility(
                 visible = !isCollapsed,
-                enter = fadeIn(animationSpec = tween(180)) + expandHorizontally(),
-                exit = fadeOut(animationSpec = tween(120))
+                enter = fadeIn(animationSpec = tween(AppTokens.Motion.navigationEnter)) + expandHorizontally(),
+                exit = fadeOut(animationSpec = tween(AppTokens.Motion.navigationExit))
             ) {
                 Text(
                     text = item.title,
@@ -377,26 +376,26 @@ private fun SidebarUnifiedEdgeHandle(
 
     val handleOffsetX = animateDpAsState(
         targetValue = if (isCollapsed) 20.dp else 0.dp,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
     val handleOffsetY = 36.dp
 
     val iconRotation = animateFloatAsState(
         targetValue = if (isCollapsed) 180f else 0f,
-        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(AppTokens.Motion.durationMedium), easing = FastOutSlowInEasing)
     )
 
     val bg by animateColorAsState(
         targetValue = if (isHovered) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
     val borderCol by animateColorAsState(
         targetValue = if (isHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
     val iconTint by animateColorAsState(
         targetValue = if (isHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val shape = if (isCollapsed) {
@@ -420,7 +419,7 @@ private fun SidebarUnifiedEdgeHandle(
         shape = shape,
         color = bg,
         border = BorderStroke(1.dp, borderCol),
-        shadowElevation = if (isHovered) 2.dp else 0.5.dp
+        shadowElevation = if (isHovered) 2.dp else 1.dp
     ) {
         StudioTooltip(
             text = if (isCollapsed) s.sidebarExpand else s.sidebarCollapse,
@@ -435,7 +434,7 @@ private fun SidebarUnifiedEdgeHandle(
                     contentDescription = if (isCollapsed) s.sidebarExpand else s.sidebarCollapse,
                     tint = iconTint,
                     modifier = Modifier
-                        .size(15.dp)
+                        .size(16.dp)
                         .graphicsLayer { rotationZ = iconRotation.value }
                 )
             }

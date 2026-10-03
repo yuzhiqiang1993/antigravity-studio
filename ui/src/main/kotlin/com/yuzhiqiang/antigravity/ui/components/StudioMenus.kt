@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 /**
  * 桌面端高质感统一弹出菜单容器 (StudioDropdownMenu)：
@@ -133,10 +134,10 @@ fun StudioDropdownMenuItem(
             !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             isDestructive -> MaterialTheme.colorScheme.error
             isSelected -> MaterialTheme.colorScheme.primary
-            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-            else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+            isHovered -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(durationMillis = 100),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction),
         label = "itemTextColor"
     )
 
@@ -145,10 +146,10 @@ fun StudioDropdownMenuItem(
             !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             isDestructive -> MaterialTheme.colorScheme.error
             isSelected -> MaterialTheme.colorScheme.primary
-            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-            else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+            isHovered -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(durationMillis = 100),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction),
         label = "itemIconColor"
     )
 
@@ -156,13 +157,13 @@ fun StudioDropdownMenuItem(
         !enabled -> Color.Transparent
         isHovered && isDestructive -> if (isDark) MaterialTheme.colorScheme.error.copy(alpha = 0.16f) else MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
         isHovered && isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        isHovered -> if (isDark) Color(0xFF334155).copy(alpha = 0.65f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+        isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.06f)
         isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
         else -> Color.Transparent
     }
     val animatedItemBg by animateColorAsState(
         targetValue = targetItemBg,
-        animationSpec = tween(durationMillis = 100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "StudioDropdownMenuItemBg"
     )
 
@@ -212,7 +213,7 @@ fun StudioDropdownMenuItem(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -222,7 +223,7 @@ fun StudioDropdownMenuItem(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp
+                            fontSize = 10.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -239,7 +240,7 @@ fun StudioDropdownMenuItem(
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -251,7 +252,7 @@ fun StudioDropdownMenuItem(
                 Icon(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
@@ -283,23 +284,23 @@ fun StudioDropdownCheckboxItem(
         targetValue = when {
             !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             checked -> MaterialTheme.colorScheme.primary
-            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-            else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+            isHovered -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(durationMillis = 100),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction),
         label = "checkboxTextColor"
     )
 
     val targetItemBg = when {
         !enabled -> Color.Transparent
         isHovered && checked -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        isHovered -> if (isDark) Color(0xFF334155).copy(alpha = 0.65f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+        isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.06f)
         checked -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
         else -> Color.Transparent
     }
     val animatedItemBg by animateColorAsState(
         targetValue = targetItemBg,
-        animationSpec = tween(durationMillis = 100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "StudioDropdownCheckboxItemBg"
     )
 
@@ -336,7 +337,7 @@ fun StudioDropdownCheckboxItem(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -346,7 +347,7 @@ fun StudioDropdownCheckboxItem(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp
+                            fontSize = 10.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -359,7 +360,7 @@ fun StudioDropdownCheckboxItem(
             Text(
                 text = trailingText,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -426,7 +427,7 @@ fun StudioDropdownTrigger(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -450,7 +451,7 @@ fun StudioMenuDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier.padding(vertical = 4.dp, horizontal = 4.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.6f),
-        thickness = 0.5.dp
+        thickness = 1.dp
     )
 }
 
@@ -466,9 +467,8 @@ fun StudioMenuSectionHeader(
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = modifier

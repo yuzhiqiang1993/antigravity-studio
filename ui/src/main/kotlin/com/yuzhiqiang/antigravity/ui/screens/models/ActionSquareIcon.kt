@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.models
 
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -42,23 +43,23 @@ fun ActionSquareIcon(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(8.dp)
 
     val animatedBg by animateColorAsState(
         targetValue = if (isHovered && onClick != null) containerColor.copy(alpha = (containerColor.alpha + 0.18f).coerceAtMost(1f)) else containerColor,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "ActionSquareBg"
     )
 
     val animatedBorder by animateColorAsState(
         targetValue = if (isHovered && onClick != null) borderColor.copy(alpha = (borderColor.alpha + 0.35f).coerceAtMost(1f)) else borderColor,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "ActionSquareBorder"
     )
 
     val animatedTint by animateColorAsState(
         targetValue = if (isHovered && onClick != null) tint else tint.copy(alpha = 0.85f),
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "ActionSquareTint"
     )
 
@@ -84,7 +85,7 @@ fun ActionSquareIcon(
                 contentDescription = contentDescription,
                 tint = animatedTint,
                 modifier = Modifier
-                    .size(15.dp)
+                    .size(16.dp)
                     .then(iconModifier)
             )
         }

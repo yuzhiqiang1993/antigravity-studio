@@ -173,7 +173,7 @@ fun AccountSwitchDialog(
                             text = s.accountsSwitchDialogTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp
+                                fontSize = 16.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -190,7 +190,7 @@ fun AccountSwitchDialog(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = s.commonClose,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -221,7 +221,7 @@ fun AccountSwitchDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -270,7 +270,7 @@ fun AccountSwitchDialog(
                                             text = displayEmail,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.5.sp
+                                                fontSize = 14.sp
                                             ),
                                             color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -311,7 +311,7 @@ fun AccountSwitchDialog(
                         Text(
                             text = s.accountsSwitchSelectTargetTitle,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface
@@ -392,7 +392,7 @@ fun AccountSwitchDialog(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(enabled = !isSwitching) { autoRestartRunningHosts = !autoRestartRunningHosts }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -406,13 +406,13 @@ fun AccountSwitchDialog(
                                             text = s.accountsSwitchAutoRestartTitle,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 12.5.sp
+                                                fontSize = 12.sp
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = s.accountsSwitchAutoRestartSubtitle,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -479,7 +479,7 @@ fun AccountSwitchDialog(
                             Text(
                                 text = s.commonCancel,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 maxLines = 1,
@@ -520,7 +520,7 @@ fun AccountSwitchDialog(
                         ) {
                             if (isSwitching) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -529,7 +529,7 @@ fun AccountSwitchDialog(
                             Text(
                                 text = confirmButtonText,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = if (isSwitching) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
@@ -589,7 +589,7 @@ private fun HostOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -608,7 +608,7 @@ private fun HostOptionCard(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         ),
                         color = if (enabled) {
                             if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -618,7 +618,7 @@ private fun HostOptionCard(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -628,7 +628,7 @@ private fun HostOptionCard(
                         )
                         Text(
                             text = statusText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.6f)
                         )
                     }

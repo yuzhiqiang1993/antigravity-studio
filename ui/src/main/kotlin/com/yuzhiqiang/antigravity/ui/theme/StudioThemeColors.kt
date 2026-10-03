@@ -358,7 +358,7 @@ object StudioDesignTokens {
         val sm = 6.dp
         val md = 8.dp
         val card = 12.dp
-        val pill = 999.dp
+        val pill = 1000.dp
     }
 
     object Padding {

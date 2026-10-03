@@ -105,7 +105,7 @@ fun HostCardItem(
     val animAlpha = animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 240,
+            durationMillis = AppTokens.Motion.cardEnter,
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = "HostCardAlpha"
@@ -114,7 +114,7 @@ fun HostCardItem(
     val animOffsetY = animateDpAsState(
         targetValue = if (isVisible) 0.dp else 18.dp,
         animationSpec = tween(
-            durationMillis = 240,
+            durationMillis = AppTokens.Motion.cardEnter,
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = "HostCardOffsetY"
@@ -123,7 +123,7 @@ fun HostCardItem(
     val animScale = animateFloatAsState(
         targetValue = if (isVisible) 1f else 0.96f,
         animationSpec = tween(
-            durationMillis = 240,
+            durationMillis = AppTokens.Motion.cardEnter,
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = "HostCardScale"
@@ -132,13 +132,13 @@ fun HostCardItem(
     // 2. 悬浮物理升沉动效 (Hover Lift & Shadow)
     val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "HostCardHoverLift"
     )
 
     val cardElevation by animateDpAsState(
         targetValue = if (isHovered) StudioGlassTokens.cardElevationHovered else StudioGlassTokens.cardElevation,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "HostCardElevation"
     )
 
@@ -192,7 +192,7 @@ fun HostCardItem(
 
     val borderColor by animateColorAsState(
         targetValue = StudioGlassTokens.cleanBorderColor(isDark, isHovered),
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "HostCardBorderColor"
     )
 
@@ -264,7 +264,7 @@ fun HostCardItem(
                                 modifier = Modifier.weight(1f, fill = false),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = 16.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -282,7 +282,7 @@ fun HostCardItem(
                                     } else {
                                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f)
                                     },
-                                    animationSpec = tween(150),
+                                    animationSpec = tween(AppTokens.Motion.hover),
                                     label = "HostVersionPillBg"
                                 )
 
@@ -292,7 +292,7 @@ fun HostCardItem(
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     },
-                                    animationSpec = tween(150),
+                                    animationSpec = tween(AppTokens.Motion.hover),
                                     label = "HostVersionPillBorder"
                                 )
 
@@ -302,7 +302,7 @@ fun HostCardItem(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    animationSpec = tween(150),
+                                    animationSpec = tween(AppTokens.Motion.hover),
                                     label = "HostVersionTextColor"
                                 )
 
@@ -313,7 +313,7 @@ fun HostCardItem(
                                     Surface(
                                         shape = RoundedCornerShape(AppTokens.Radius.pill),
                                         color = versionBg,
-                                        border = BorderStroke(0.5.dp, versionBorderColor),
+                                        border = BorderStroke(1.dp, versionBorderColor),
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(AppTokens.Radius.pill))
                                             .then(
@@ -332,7 +332,7 @@ fun HostCardItem(
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
@@ -340,7 +340,7 @@ fun HostCardItem(
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontFamily = FontFamily.Monospace
                                                 ),
@@ -371,7 +371,7 @@ fun HostCardItem(
                                     Text(
                                         text = data.subtitle,
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.5.sp
+                                            fontSize = 12.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                         maxLines = 1,
@@ -391,7 +391,7 @@ fun HostCardItem(
                                         } else {
                                             accentColor.copy(alpha = if (isDark) 0.10f else 0.06f)
                                         },
-                                        animationSpec = tween(150),
+                                        animationSpec = tween(AppTokens.Motion.hover),
                                         label = "UpdatePillBg"
                                     )
                                     val pillBorderColor by animateColorAsState(
@@ -400,14 +400,14 @@ fun HostCardItem(
                                         } else {
                                             accentColor.copy(alpha = if (isDark) 0.25f else 0.16f)
                                         },
-                                        animationSpec = tween(150),
+                                        animationSpec = tween(AppTokens.Motion.hover),
                                         label = "UpdatePillBorder"
                                     )
 
                                     Surface(
                                         shape = RoundedCornerShape(AppTokens.Radius.pill),
                                         color = pillBg,
-                                        border = BorderStroke(0.6.dp, pillBorderColor),
+                                        border = BorderStroke(1.dp, pillBorderColor),
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(AppTokens.Radius.pill))
                                             .hoverable(updateInteractionSource)
@@ -425,12 +425,12 @@ fun HostCardItem(
                                         Text(
                                             text = s.hostVersionUpdateAvailable(targetVerText),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = accentColor,
                                             maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -484,7 +484,7 @@ fun HostCardItem(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(7.dp)
+                                    .size(8.dp)
                                     .clip(CircleShape)
                                     .background(dotColor)
                             )
@@ -506,7 +506,7 @@ fun HostCardItem(
                             Text(
                                 text = data.integrationDetail,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
                                 ),
@@ -579,12 +579,12 @@ fun HostCardItem(
                         Icons.Outlined.Folder,
                         contentDescription = null,
                         tint = if (isPathHovered && data.onConfigurePath != null) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = data.customPath,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (isPathHovered && data.onConfigurePath != null) FontWeight.SemiBold else FontWeight.Normal
                         ),

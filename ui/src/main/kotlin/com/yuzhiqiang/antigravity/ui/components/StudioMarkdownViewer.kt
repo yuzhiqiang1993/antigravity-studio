@@ -65,9 +65,9 @@ fun StudioMarkdownViewer(
             when (block) {
                 is MarkdownBlock.Header -> {
                     val (fontSize, topPadding) = when (block.level) {
-                        1 -> 15.sp to 10.dp
+                        1 -> 16.sp to 10.dp
                         2 -> 14.sp to 8.dp
-                        else -> 13.5.sp to 6.dp
+                        else -> 14.sp to 6.dp
                     }
                     val annotated = remember(block.text, onSurface, primary, codeBg, platform) {
                         renderInlineMarkdown(block.text, onSurface, primary, codeBg) { platform.openBrowser(it) }
@@ -97,7 +97,7 @@ fun StudioMarkdownViewer(
                                 text = block.orderedNumber,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = primary,
                                 modifier = Modifier.widthIn(min = 14.dp)
@@ -105,8 +105,8 @@ fun StudioMarkdownViewer(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 7.dp)
-                                    .size(5.dp)
+                                    .padding(top = 8.dp)
+                                    .size(6.dp)
                                     .clip(CircleShape)
                                     .background(primary.copy(alpha = 0.85f))
                             )
@@ -118,8 +118,8 @@ fun StudioMarkdownViewer(
                         RenderInlineText(
                             annotatedText = annotated,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp,
-                                lineHeight = 19.sp
+                                fontSize = 12.sp,
+                                lineHeight = 20.sp
                             ),
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -147,7 +147,7 @@ fun StudioMarkdownViewer(
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(3.5.dp)
+                                .width(4.dp)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(primary.copy(alpha = 0.7f))
@@ -167,7 +167,7 @@ fun StudioMarkdownViewer(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(AppTokens.Radius.small))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                             .border(
@@ -181,7 +181,7 @@ fun StudioMarkdownViewer(
                             text = block.content,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 lineHeight = 16.sp
                             ),
                             color = onSurface
@@ -203,8 +203,8 @@ fun StudioMarkdownViewer(
                     RenderInlineText(
                         annotatedText = annotated,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 19.sp
+                            fontSize = 12.sp,
+                            lineHeight = 20.sp
                         )
                     )
                 }
@@ -371,7 +371,7 @@ private fun renderInlineMarkdown(
                             fontFamily = FontFamily.Monospace,
                             background = codeBackground,
                             color = primaryColor,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         )
                     )
                     append(" $content ")

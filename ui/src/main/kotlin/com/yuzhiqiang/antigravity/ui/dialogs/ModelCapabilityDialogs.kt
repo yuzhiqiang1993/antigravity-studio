@@ -100,7 +100,7 @@ fun ReasoningDetailDialog(
                             Text(
                                 text = modelName,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -124,7 +124,7 @@ fun ReasoningDetailDialog(
 
                 Text(
                     text = s.modelReasoningDesc,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -155,7 +155,7 @@ fun ReasoningDetailDialog(
                                 Text(
                                     text = s.modelReasoningLevel(level),
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -185,7 +185,7 @@ fun ReasoningDetailDialog(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp))
+                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp))
                     }
                 }
             }
@@ -259,7 +259,7 @@ fun MultimodalDetailDialog(
                             Text(
                                 text = modelName,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -283,7 +283,7 @@ fun MultimodalDetailDialog(
 
                 Text(
                     text = s.modelVisionDesc,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -318,7 +318,7 @@ fun MultimodalDetailDialog(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp))
+                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp))
                     }
                 }
             }
@@ -374,7 +374,7 @@ private fun ModalityItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
@@ -457,7 +457,7 @@ fun ModelInfoDialog(
                             Text(
                                 text = modelName,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -508,7 +508,7 @@ fun ModelInfoDialog(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp))
+                        Text(s.commonGotIt, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp))
                     }
                 }
             }
@@ -531,7 +531,7 @@ private fun InfoRow(label: String, value: String, isMonospace: Boolean = false) 
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             ),
             fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default,

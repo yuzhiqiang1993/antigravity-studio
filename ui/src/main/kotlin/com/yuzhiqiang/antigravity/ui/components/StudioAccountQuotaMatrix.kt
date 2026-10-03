@@ -101,7 +101,7 @@ internal fun RingQuotaMatrixBlock(
                         color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(
                             alpha = 0.4f
                         ),
-                        thickness = 0.5.dp
+                        thickness = 1.dp
                     )
 
                     // 下部分: Claude 模型族
@@ -157,7 +157,7 @@ private fun QuotaDashboardSkeleton(
             isError = isError
         )
 
-        HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 0.5.dp)
+        HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 1.dp)
 
         // 2. Claude 模型骨架
         SkeletonFamilyBlock(
@@ -243,7 +243,7 @@ private fun SkeletonQuotaRow(
         // 左侧骨架
         Column(
             modifier = Modifier.weight(1f).padding(end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = title,
@@ -263,7 +263,7 @@ private fun SkeletonQuotaRow(
                         modifier = Modifier
                             .height(10.dp)
                             .width(86.dp)
-                            .studioShimmer(shape = RoundedCornerShape(3.dp), isDark = isDark)
+                            .studioShimmer(shape = RoundedCornerShape(4.dp), isDark = isDark)
                     )
                     Text(
                         text = s.accountsFetchingQuota,
@@ -352,7 +352,7 @@ private fun RingFamilySection(
                     text = s.accountsModelFamily(group.label),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
+                        fontSize = 14.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -556,7 +556,7 @@ private fun RingQuotaRow(
                 percentage = targetPct,
                 barColor = barColor,
                 size = 22.dp,
-                strokeWidth = 3.dp
+                strokeWidth = 4.dp
             )
         }
     }

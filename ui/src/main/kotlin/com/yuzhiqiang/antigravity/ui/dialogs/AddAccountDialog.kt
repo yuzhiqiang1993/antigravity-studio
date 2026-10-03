@@ -132,7 +132,7 @@ fun AddAccountDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(3.dp),
+                        .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     TabButton(
@@ -240,7 +240,7 @@ private fun BrowserOAuthContent(
                 Text(
                     text = if (isAuthorizing) s.accountsAddReopenBrowser else s.accountsAddOpenBrowser,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    fontSize = 13.sp
+                    fontSize = 14.sp
                 )
             }
 
@@ -263,7 +263,7 @@ private fun BrowserOAuthContent(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = s.accountsAddCopyAuthUrl,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -302,7 +302,7 @@ private fun BrowserOAuthContent(
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontSize = 12.5.sp
+                                fontSize = 12.sp
                             )
                         )
                     }
@@ -338,7 +338,7 @@ private fun BrowserOAuthContent(
         ) {
             Text(
                 text = s.accountsAddFallbackManualHint,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -428,7 +428,7 @@ private fun ManualTokenContent(
                 Icon(
                     imageVector = Icons.Outlined.FileOpen,
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(s.accountsAddImportJsonFile, fontSize = 12.sp)
@@ -448,7 +448,7 @@ private fun ManualTokenContent(
                 Icon(
                     imageVector = Icons.Outlined.ContentPaste,
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(s.accountsAddPasteClipboard, fontSize = 12.sp)
@@ -465,7 +465,7 @@ private fun ManualTokenContent(
                     Icon(
                         imageVector = Icons.Outlined.Clear,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(4.dp))
@@ -560,7 +560,7 @@ private fun ManualTokenContent(
             if (isSubmitting) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.2.dp,
+                    strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.onPrimary
                 )
                 Spacer(Modifier.width(8.dp))
@@ -607,7 +607,7 @@ private fun TabButton(
             text = text,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 13.sp
+                fontSize = 14.sp
             ),
             color = contentColor
         )

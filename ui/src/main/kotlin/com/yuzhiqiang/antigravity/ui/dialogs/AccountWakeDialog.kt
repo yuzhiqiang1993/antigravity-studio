@@ -49,6 +49,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 唤醒向导分步阶段（三步走体系）
@@ -250,7 +251,7 @@ fun AccountWakeDialog(
                                 )
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -268,7 +269,7 @@ fun AccountWakeDialog(
                                 ) {
                                     Text(
                                         text = "5H Window",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
@@ -276,7 +277,7 @@ fun AccountWakeDialog(
                             }
                             Text(
                                 text = s.accountsWakeDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -471,7 +472,7 @@ fun AccountWakeDialog(
                             }
                             Text(
                                 text = summaryText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
@@ -545,7 +546,7 @@ fun AccountWakeDialog(
                                     )
                                     Text(
                                         text = s.accountsWakeStatusRunning(progress.finishedCount + 1, progress.totalCount),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -831,7 +832,7 @@ private fun AccountSelectRowCard(
                     text = displayEmail,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 13.5.sp
+                        fontSize = 14.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -849,7 +850,7 @@ private fun AccountSelectRowCard(
                                 text = tag,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = if (isCurrentFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -969,7 +970,7 @@ private fun StepConfigureModelsView(
                     )
                     Text(
                         text = s.accountsWakeConcurrencyLabel,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -986,7 +987,7 @@ private fun StepConfigureModelsView(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         StudioTonalButton(
                             text = "",
@@ -1004,7 +1005,7 @@ private fun StepConfigureModelsView(
 
                         Text(
                             text = "$effectiveConcurrency",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
                             modifier = Modifier.padding(horizontal = 10.dp)
                         )
 
@@ -1053,12 +1054,12 @@ private fun StepConfigureModelsView(
                         Icon(
                             imageVector = Icons.Outlined.ChatBubbleOutline,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = s.accountsWakePromptLabel,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -1092,7 +1093,7 @@ private fun StepConfigureModelsView(
                         if (wakePrompt.isEmpty()) {
                             Text(
                                 text = s.accountsWakePromptPlaceholder,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
                                 color = MaterialTheme.colorScheme.outline
                             )
                         }
@@ -1101,7 +1102,7 @@ private fun StepConfigureModelsView(
                             onValueChange = onPromptChange,
                             textStyle = TextStyle(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 lineHeight = 20.sp
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1176,25 +1177,25 @@ private fun StepExecutionResultsView(
                     ) {
                         if (progress.isRunning) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = s.accountsWakeStep3RunningHint,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF1B873F),
+                                tint = MaterialTheme.statusColors.success,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = s.accountsWakeStep3FinishedSummary(successCount, failedCount, progress.totalCount),
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -1203,11 +1204,11 @@ private fun StepExecutionResultsView(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     ) {
                         Text(
                             text = "${progress.finishedCount} / ${progress.totalCount}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
                             color = if (progress.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
@@ -1223,7 +1224,7 @@ private fun StepExecutionResultsView(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = if (progress.isRunning) MaterialTheme.colorScheme.primary else Color(0xFF1B873F),
+                    color = if (progress.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.statusColors.success,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
             }
@@ -1346,7 +1347,7 @@ private fun ModelDeckCard(
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = if (isChecked) accentColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                    border = BorderStroke(0.5.dp, if (isChecked) accentColor.copy(alpha = 0.35f) else Color.Transparent)
+                    border = BorderStroke(1.dp, if (isChecked) accentColor.copy(alpha = 0.35f) else Color.Transparent)
                 ) {
                     Text(
                         text = badge,
@@ -1379,7 +1380,7 @@ private fun ModelDeckCard(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 11.dp),
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1398,7 +1399,7 @@ private fun ModelDeckCard(
                         Icon(
                             imageVector = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = if (triggerEnabled) accentColor else MaterialTheme.colorScheme.outline
                         )
                     }
@@ -1420,7 +1421,7 @@ private fun ModelDeckCard(
                                         text = opt.displayName,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontWeight = if (isItemCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.5.sp
+                                            fontSize = 12.sp
                                         ),
                                         color = if (isItemCurrent) accentColor else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -1524,14 +1525,14 @@ private fun QuotaStatusPill(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
         color = if (isActive) activeColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = BorderStroke(
-            0.5.dp,
+            1.dp,
             if (isActive) activeColor.copy(alpha = 0.40f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -1542,7 +1543,7 @@ private fun QuotaStatusPill(
             Text(
                 text = if (isActive) "$label 5H: $countdown" else "$label 5H: ${s.accountsWakeWindowInactive}",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
                 ),
                 color = if (isActive) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
@@ -1578,9 +1579,9 @@ private fun AccountAuditCard(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = when (itemState.status) {
-            AccountWakeStatus.SUCCESS -> Color(0xFF1B873F).copy(alpha = if (isDark) 0.12f else 0.08f)
-            AccountWakeStatus.PARTIAL_SUCCESS -> Color(0xFFE68A00).copy(alpha = if (isDark) 0.12f else 0.08f)
-            AccountWakeStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = if (isDark) 0.15f else 0.10f)
+            AccountWakeStatus.SUCCESS -> MaterialTheme.statusColors.success.copy(alpha = if (isDark) 0.12f else 0.08f)
+            AccountWakeStatus.PARTIAL_SUCCESS -> MaterialTheme.statusColors.warning.copy(alpha = if (isDark) 0.12f else 0.08f)
+            AccountWakeStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning.copy(alpha = if (isDark) 0.15f else 0.10f)
             AccountWakeStatus.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = if (isDark) 0.15f else 0.08f)
             AccountWakeStatus.RUNNING -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.15f else 0.08f)
             AccountWakeStatus.PENDING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.18f else 0.28f)
@@ -1588,8 +1589,8 @@ private fun AccountAuditCard(
         border = BorderStroke(
             1.dp,
             when (itemState.status) {
-                AccountWakeStatus.SUCCESS -> Color(0xFF1B873F).copy(alpha = 0.35f)
-                AccountWakeStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = 0.45f)
+                AccountWakeStatus.SUCCESS -> MaterialTheme.statusColors.success.copy(alpha = 0.35f)
+                AccountWakeStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning.copy(alpha = 0.45f)
                 AccountWakeStatus.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 AccountWakeStatus.RUNNING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
@@ -1598,8 +1599,8 @@ private fun AccountAuditCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // 第一行：邮箱标题 + 状态指示徽章 + 展开箭头
             Row(
@@ -1620,7 +1621,7 @@ private fun AccountAuditCard(
                         text = displayEmail,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp
+                            fontSize = 14.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -1637,7 +1638,7 @@ private fun AccountAuditCard(
                                     text = tag,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -1658,14 +1659,14 @@ private fun AccountAuditCard(
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                                     Text(
                                         text = s.accountsWakeStatusRunning(progressFinishedCount + 1, progressTotalCount),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -1681,34 +1682,34 @@ private fun AccountAuditCard(
                             } else {
                                 s.accountsWakeStatusSuccess
                             }
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF1B873F).copy(alpha = 0.15f)) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF1B873F), modifier = Modifier.size(13.dp))
-                                    Text(text = successLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1B873F))
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.statusColors.success.copy(alpha = 0.15f)) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.statusColors.success, modifier = Modifier.size(14.dp))
+                                    Text(text = successLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.statusColors.success)
                                 }
                             }
                         }
                         AccountWakeStatus.PARTIAL_SUCCESS -> {
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFE68A00).copy(alpha = 0.15f)) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFFE68A00), modifier = Modifier.size(13.dp))
-                                    Text(text = s.accountsWakeStatusPartial, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFFE68A00))
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.statusColors.warning.copy(alpha = 0.15f)) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.statusColors.warning, modifier = Modifier.size(14.dp))
+                                    Text(text = s.accountsWakeStatusPartial, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.statusColors.warning)
                                 }
                             }
                         }
                         AccountWakeStatus.RATE_LIMITED -> {
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFD97706).copy(alpha = 0.18f)) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(13.dp))
-                                    Text(text = s.accountsWakeStatusRateLimited, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFFD97706))
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.statusColors.warning.copy(alpha = 0.18f)) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = MaterialTheme.statusColors.warning, modifier = Modifier.size(14.dp))
+                                    Text(text = s.accountsWakeStatusRateLimited, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.statusColors.warning)
                                 }
                             }
                         }
                         AccountWakeStatus.FAILED -> {
                             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f)) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
-                                    Text(text = s.accountsWakeStatusFailed, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.error)
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                    Text(text = s.accountsWakeStatusFailed, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -1763,7 +1764,7 @@ private fun AccountAuditCard(
                             )
                             Text(
                                 text = itemState.prompt ?: wakePrompt,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -1781,7 +1782,7 @@ private fun AccountAuditCard(
                                     if (itemState.geminiModel != null) {
                                         Text(
                                             text = "${s.accountsWakeDetailsModel}: ${itemState.geminiModel}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
@@ -1794,16 +1795,16 @@ private fun AccountAuditCard(
                                     }
                                     Text(
                                         text = geminiDisplay.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                         color = if (itemState.geminiSuccess == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (itemState.geminiAssignedStatus != null) {
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
                                             color = when (itemState.geminiAssignedStatus) {
-                                                ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F).copy(alpha = 0.15f)
+                                                ModelAvailabilityStatus.AVAILABLE -> MaterialTheme.statusColors.success.copy(alpha = 0.15f)
                                                 ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                                                ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = 0.15f)
+                                                ModelAvailabilityStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning.copy(alpha = 0.15f)
                                                 else -> MaterialTheme.colorScheme.surfaceVariant
                                             },
                                             modifier = Modifier.padding(top = 2.dp)
@@ -1817,12 +1818,12 @@ private fun AccountAuditCard(
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                                 color = when (itemState.geminiAssignedStatus) {
-                                                    ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F)
+                                                    ModelAvailabilityStatus.AVAILABLE -> MaterialTheme.statusColors.success
                                                     ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error
-                                                    ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706)
+                                                    ModelAvailabilityStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -1843,7 +1844,7 @@ private fun AccountAuditCard(
                                     if (itemState.claudeModel != null) {
                                         Text(
                                             text = "${s.accountsWakeDetailsModel}: ${itemState.claudeModel}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.secondary
                                         )
                                     }
@@ -1856,16 +1857,16 @@ private fun AccountAuditCard(
                                     }
                                     Text(
                                         text = claudeDisplay.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                         color = if (itemState.claudeSuccess == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (itemState.claudeAssignedStatus != null) {
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
                                             color = when (itemState.claudeAssignedStatus) {
-                                                ClaudeStatus.AVAILABLE -> Color(0xFF1B873F).copy(alpha = 0.15f)
+                                                ClaudeStatus.AVAILABLE -> MaterialTheme.statusColors.success.copy(alpha = 0.15f)
                                                 ClaudeStatus.RESTRICTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                                                ClaudeStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = 0.15f)
+                                                ClaudeStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning.copy(alpha = 0.15f)
                                                 else -> MaterialTheme.colorScheme.surfaceVariant
                                             },
                                             modifier = Modifier.padding(top = 2.dp)
@@ -1879,12 +1880,12 @@ private fun AccountAuditCard(
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                                 color = when (itemState.claudeAssignedStatus) {
-                                                    ClaudeStatus.AVAILABLE -> Color(0xFF1B873F)
+                                                    ClaudeStatus.AVAILABLE -> MaterialTheme.statusColors.success
                                                     ClaudeStatus.RESTRICTED -> MaterialTheme.colorScheme.error
-                                                    ClaudeStatus.RATE_LIMITED -> Color(0xFFD97706)
+                                                    ClaudeStatus.RATE_LIMITED -> MaterialTheme.statusColors.warning
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }

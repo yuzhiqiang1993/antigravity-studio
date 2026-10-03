@@ -74,13 +74,13 @@ internal fun ActionTypeBadge(
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
         color = containerColor,
-        border = BorderStroke(0.6.dp, borderColor),
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -91,9 +91,8 @@ internal fun ActionTypeBadge(
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium,
-                    letterSpacing = 0.15.sp
+                    fontSize = 10.sp,
+                    fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = contentColor,
                 maxLines = 1
@@ -114,24 +113,24 @@ internal fun MetricPill(
         Surface(
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
             color = color.copy(alpha = 0.10f),
-            border = BorderStroke(0.5.dp, color.copy(alpha = 0.22f)),
+            border = BorderStroke(1.dp, color.copy(alpha = 0.22f)),
             modifier = modifier
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(11.5.dp),
+                    modifier = Modifier.size(12.dp),
                     tint = color
                 )
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = color
@@ -200,23 +199,23 @@ internal fun ClientSourceBadge(
     Surface(
         color = bg,
         shape = RoundedCornerShape(AppTokens.Radius.pill),
-        border = BorderStroke(0.5.dp, textColor.copy(alpha = 0.15f)),
+        border = BorderStroke(1.dp, textColor.copy(alpha = 0.15f)),
         modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(12.dp),
                 tint = textColor
             )
             Text(
                 text = displayLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = textColor
             )
@@ -266,9 +265,9 @@ internal fun AccountBadge(
     }
 
     val border = when {
-        isFailoverRelayed -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
-        isRoundRobin -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        isStickySession -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+        isFailoverRelayed -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+        isRoundRobin -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        isStickySession -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
         else -> null
     }
 
@@ -289,18 +288,18 @@ internal fun AccountBadge(
             Row(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(12.dp),
                     tint = contentColor
                 )
                 Text(
                     text = displayEmail,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = contentColor,
@@ -329,25 +328,25 @@ internal fun SessionBadge(
         isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val animatedBg by animateColorAsState(targetBg, tween(120), label = "SessionIdBadgeBg")
+    val animatedBg by animateColorAsState(targetBg, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBg")
 
     val targetBorder = when {
         isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
     }
-    val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "SessionIdBadgeBorder")
+    val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBorder")
 
     val targetColor = when {
         isHovered -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val animatedColor by animateColorAsState(targetColor, tween(120), label = "SessionIdBadgeColor")
+    val animatedColor by animateColorAsState(targetColor, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeColor")
 
     StudioTooltip(text = s.sessionsCopySessionId) {
         Surface(
             shape = RoundedCornerShape(AppTokens.Radius.xs),
             color = animatedBg,
-            border = BorderStroke(0.6.dp, animatedBorder),
+            border = BorderStroke(1.dp, animatedBorder),
             modifier = modifier
                 .hoverable(interactionSource)
                 .pointerHoverIcon(PointerIcon.Hand)
@@ -361,15 +360,15 @@ internal fun SessionBadge(
                 )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "ID: ${sessionId.take(8)}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = animatedColor,
@@ -515,23 +514,23 @@ internal fun ActivityEndpointBadge(
             Surface(
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f),
-                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = null,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
                         text = s.activityRetryBadge(log.retryCount),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -558,7 +557,7 @@ internal fun ActivityTokenMetricsRow(
         StudioTooltip(activityTokenDetails(log, s)) {
             Text(
                 text = formatActivityTokens(total),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -566,7 +565,7 @@ internal fun ActivityTokenMetricsRow(
             StudioTooltip(activityCostTooltip(cost, s)) {
                 Text(
                     text = formatActivityCost(cost, s),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -594,7 +593,7 @@ internal fun ActivityRowMetricsSummary(
                 StudioTooltip(s.activityFirstTextExplanation) {
                     Text(
                         text = text,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                         color = color
                     )
                 }
@@ -606,7 +605,7 @@ internal fun ActivityRowMetricsSummary(
                 val color = getDurationLatencyTier(log.durationMs).toColor(defaultColor = MaterialTheme.colorScheme.primary)
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                     color = color
                 )
             }
@@ -623,7 +622,7 @@ internal fun ActivityRowMetricsSummary(
                         StudioTooltip(activityTokenDetails(log, s)) {
                             Text(
                                 text = formatActivityTokens(total),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -632,7 +631,7 @@ internal fun ActivityRowMetricsSummary(
                         StudioTooltip(activityCostTooltip(cost, s)) {
                             Text(
                                 text = formatActivityCost(cost, s),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -653,7 +652,7 @@ internal fun ActivityRowMetricsSummary(
             if (index > 0) {
                 Text(
                     text = "·",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
                 )
             }

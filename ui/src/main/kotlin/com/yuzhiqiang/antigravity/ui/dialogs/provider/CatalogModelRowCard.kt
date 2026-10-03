@@ -136,8 +136,8 @@ fun CatalogModelRowCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,7 +150,7 @@ fun CatalogModelRowCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     if (!isSingleMode) {
-                        val selectionShape = RoundedCornerShape(7.dp)
+                        val selectionShape = RoundedCornerShape(8.dp)
                         Box(
                             modifier = Modifier
                                 .size(22.dp)
@@ -160,7 +160,7 @@ fun CatalogModelRowCard(
                                     else MaterialTheme.colorScheme.surface
                                 )
                                 .border(
-                                    width = if (isChecked) 1.dp else 1.5.dp,
+                                    width = if (isChecked) 1.dp else 2.dp,
                                     color = if (isChecked) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
                                     shape = selectionShape
@@ -172,14 +172,14 @@ fun CatalogModelRowCard(
                                     imageVector = Icons.Outlined.Check,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
 
                     config.vendor?.takeIf { it.isNotBlank() }?.let { vendor ->
-                        val vendorShape = RoundedCornerShape(7.dp)
+                        val vendorShape = RoundedCornerShape(8.dp)
                         Box(
                             modifier = Modifier
                                 .height(26.dp)
@@ -197,7 +197,7 @@ fun CatalogModelRowCard(
                                 text = vendor,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
+                                    fontSize = 10.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -227,7 +227,7 @@ fun CatalogModelRowCard(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(statusColors.warning.copy(alpha = 0.12f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
                                 ) {
                                     Text(
                                         text = s.providerUnprobedCatalog,
@@ -242,7 +242,7 @@ fun CatalogModelRowCard(
                             text = config.id,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp
+                                fontSize = 12.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             maxLines = 1,
@@ -266,16 +266,16 @@ fun CatalogModelRowCard(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(11.dp),
+                                    modifier = Modifier.size(12.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     s.providerTesting,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -321,7 +321,7 @@ fun CatalogModelRowCard(
                                         config.testStatusText,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp
+                                            fontSize = 10.sp
                                         ),
                                         color = pillText
                                     )
@@ -330,7 +330,7 @@ fun CatalogModelRowCard(
                                             imageVector = Icons.Outlined.Info,
                                             contentDescription = s.providerTestFailureDetailsTitle,
                                             tint = pillText.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(13.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
                                     }
                                 }
@@ -371,7 +371,7 @@ fun CatalogModelRowCard(
                         ) {
                             Text(
                                 s.providerTestBtn,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
                             )
                         }
                     }
@@ -406,18 +406,18 @@ fun CatalogModelRowCard(
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable { expandedInputMenu = true }
-                                .padding(horizontal = 7.dp),
+                                .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     if (isInputMissing) "${s.providerInputTokenPrefix(inputLabel)} *"
                                     else s.providerInputTokenPrefix(inputLabel),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (isInputMissing) FontWeight.SemiBold else FontWeight.Normal
                                     ),
                                     color = if (isInputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
@@ -510,18 +510,18 @@ fun CatalogModelRowCard(
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable { expandedOutputMenu = true }
-                                .padding(horizontal = 7.dp),
+                                .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     if (isOutputMissing) "${s.providerOutputTokenPrefix(outputLabel)} *"
                                     else s.providerOutputTokenPrefix(outputLabel),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (isOutputMissing) FontWeight.SemiBold else FontWeight.Normal
                                     ),
                                     color = if (isOutputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
@@ -621,7 +621,7 @@ fun CatalogModelRowCard(
                         Text(
                             text = s.modelsVision,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (visionActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (visionActive) featureColors.vision.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(
@@ -654,7 +654,7 @@ fun CatalogModelRowCard(
                         Text(
                             text = s.modelsTools,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (toolsActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (toolsActive) featureColors.tools.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(
@@ -712,7 +712,7 @@ fun CatalogModelRowCard(
                         Text(
                             text = reasoningText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (reasoningActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (reasoningActive) featureColors.reasoning.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(

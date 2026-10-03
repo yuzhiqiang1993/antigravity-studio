@@ -215,9 +215,9 @@ fun ActivityScreen(
                             Icon(
                                 imageVector = if (autoScroll) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = s.activityAutoScroll,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -237,9 +237,9 @@ fun ActivityScreen(
                             Icon(
                                 imageVector = Icons.Outlined.DeleteSweep,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = s.activityClear,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -451,7 +451,7 @@ private fun ActivityPaginationBar(
     Column(modifier = modifier.fillMaxWidth()) {
         HorizontalDivider(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-            thickness = 0.8.dp
+            thickness = 1.dp
         )
         Row(
             modifier = Modifier
@@ -487,7 +487,7 @@ private fun ActivityPaginationBar(
                                 text = "⚡ " + s.activityBackToLive,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                             )
@@ -516,7 +516,7 @@ private fun ActivityPaginationBar(
                             Text(
                                 text = "$size",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 ),
@@ -527,7 +527,7 @@ private fun ActivityPaginationBar(
                     Text(
                         text = s.activityItemsPerPage,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         ),
                         modifier = Modifier.padding(start = 2.dp)

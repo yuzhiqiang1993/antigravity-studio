@@ -137,11 +137,11 @@ fun UsageKpiGrid(
                                     value = stats.totalTokens,
                                     formatter = { "≈ ${tokenFormatter.formatTokens(it, language)}" },
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                    modifier = Modifier.padding(bottom = 3.dp)
+                                    modifier = Modifier.padding(bottom = 4.dp)
                                 )
                             }
                         }
@@ -170,14 +170,14 @@ fun UsageKpiGrid(
                             Text(
                                 text = s.usageKpiCallsTitle,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 @Suppress("DEPRECATION")
                                 Icon(
@@ -211,14 +211,14 @@ fun UsageKpiGrid(
                             Text(
                                 text = s.usageKpiCostTitle,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Row(
                                 verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 StudioTickerText(
                                     text = costValue,
@@ -232,7 +232,7 @@ fun UsageKpiGrid(
                                     Text(
                                         text = "≈ ¥${tokenFormatter.formatCnyAmount(stats.estimatedCostUsd * stats.cnyRate)}",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 13.5.sp,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Normal
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
@@ -295,7 +295,7 @@ fun UsageKpiGrid(
                                 Text(
                                     text = s.usageTotalInputTitle,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -376,7 +376,7 @@ fun UsageKpiGrid(
                                 Text(
                                     text = s.usageTotalOutputTitle,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -470,7 +470,7 @@ fun UsageKpiGrid(
                                 Text(
                                     text = s.usageCacheCardTitle,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -532,7 +532,7 @@ private fun SubmetricTag(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
@@ -542,7 +542,7 @@ private fun SubmetricTag(
         )
         Text(
             text = "$label: $value",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

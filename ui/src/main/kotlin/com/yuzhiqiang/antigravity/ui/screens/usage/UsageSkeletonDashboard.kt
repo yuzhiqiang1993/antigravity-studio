@@ -160,18 +160,18 @@ private fun SkeletonDualCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SkeletonBox(width = 15.dp, height = 15.dp, radius = 4.dp, brush = brush)
+                    SkeletonBox(width = 16.dp, height = 16.dp, radius = 4.dp, brush = brush)
                     SkeletonBox(width = 110.dp, height = 14.dp, brush = brush)
                 }
-                SkeletonBox(width = 36.dp, height = 13.dp, brush = brush)
+                SkeletonBox(width = 36.dp, height = 14.dp, brush = brush)
             }
             SkeletonBox(width = 100.dp, height = 24.dp, brush = brush)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SkeletonBox(width = 70.dp, height = 11.dp, brush = brush)
-                SkeletonBox(width = 70.dp, height = 11.dp, brush = brush)
+                SkeletonBox(width = 70.dp, height = 12.dp, brush = brush)
+                SkeletonBox(width = 70.dp, height = 12.dp, brush = brush)
             }
         }
     }
@@ -217,7 +217,7 @@ fun UsageTrendChartSkeleton(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 SkeletonBox(width = 8.dp, height = 8.dp, radius = 4.dp, brush = brush)
-                                SkeletonBox(width = 42.dp, height = 11.dp, brush = brush)
+                                SkeletonBox(width = 42.dp, height = 12.dp, brush = brush)
                             }
                         }
                     }
@@ -265,10 +265,10 @@ fun UsageTrendChartSkeleton(
                 repeat(7) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        SkeletonBox(width = 38.dp, height = 11.dp, brush = brush)
-                        SkeletonBox(width = 24.dp, height = 11.dp, brush = brush)
+                        SkeletonBox(width = 38.dp, height = 12.dp, brush = brush)
+                        SkeletonBox(width = 24.dp, height = 12.dp, brush = brush)
                     }
                 }
             }
@@ -331,7 +331,7 @@ private fun TopModelsBreakdownSkeleton(brush: Brush) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SkeletonBox(width = 100.dp, height = 18.dp, brush = brush)
-                SkeletonBox(width = 46.dp, height = 13.dp, brush = brush)
+                SkeletonBox(width = 46.dp, height = 14.dp, brush = brush)
             }
 
             repeat(4) { index ->
@@ -355,7 +355,7 @@ private fun TopModelsBreakdownSkeleton(brush: Brush) {
                     }
                     SkeletonBox(
                         modifier = Modifier.fillMaxWidth().height(6.dp),
-                        radius = 3.dp,
+                        radius = 4.dp,
                         brush = brush
                     )
                     Row(
@@ -363,14 +363,14 @@ private fun TopModelsBreakdownSkeleton(brush: Brush) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         repeat(4) {
-                            SkeletonBox(width = 48.dp, height = 11.dp, brush = brush)
+                            SkeletonBox(width = 48.dp, height = 12.dp, brush = brush)
                         }
                     }
                 }
                 if (index < 3) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                        thickness = 0.5.dp
+                        thickness = 1.dp
                     )
                 }
             }
@@ -399,18 +399,18 @@ private fun SourceBreakdownSkeleton(brush: Brush) {
             repeat(3) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         SkeletonBox(width = 48.dp, height = 14.dp, brush = brush)
-                        SkeletonBox(width = 80.dp, height = 13.dp, brush = brush)
+                        SkeletonBox(width = 80.dp, height = 14.dp, brush = brush)
                     }
                     SkeletonBox(
                         modifier = Modifier.fillMaxWidth().height(6.dp),
-                        radius = 3.dp,
+                        radius = 4.dp,
                         brush = brush
                     )
                 }

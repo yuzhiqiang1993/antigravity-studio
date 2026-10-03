@@ -179,7 +179,7 @@ fun SessionMoveWorkspaceDialog(
                                 Icon(
                                     Icons.Outlined.Close,
                                     contentDescription = s.sessionsClear,
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -273,7 +273,7 @@ fun SessionMoveWorkspaceDialog(
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                         },
                         border = BorderStroke(
-                            if (isCustomSelected) 1.5.dp else 1.dp,
+                            if (isCustomSelected) 2.dp else 1.dp,
                             if (isCustomSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                         ),
                         modifier = Modifier
@@ -316,7 +316,7 @@ fun SessionMoveWorkspaceDialog(
                                 }
                                 Text(
                                     text = formatDisplayPath(sanitizedCustomInput, userHome),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -363,7 +363,7 @@ fun SessionMoveWorkspaceDialog(
                                 else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
                             },
                             border = BorderStroke(
-                                if (isSelected) 1.5.dp else 1.dp,
+                                if (isSelected) 2.dp else 1.dp,
                                 when {
                                     isSelected -> MaterialTheme.colorScheme.primary
                                     isCurrent -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
@@ -390,7 +390,7 @@ fun SessionMoveWorkspaceDialog(
                                 Icon(
                                     Icons.Outlined.Folder,
                                     contentDescription = null,
-                                    modifier = Modifier.size(17.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = when {
                                         isSelected -> MaterialTheme.colorScheme.primary
                                         isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -424,7 +424,7 @@ fun SessionMoveWorkspaceDialog(
                                                     text = s.sessionsMoveWorkspaceCurrentBadge,
                                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                 )
                                             }
                                         }
@@ -432,7 +432,7 @@ fun SessionMoveWorkspaceDialog(
                                     Spacer(Modifier.height(1.dp))
                                     Text(
                                         text = displayPath,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = when {
                                             isSelected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
                                             isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)

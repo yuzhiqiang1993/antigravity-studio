@@ -387,7 +387,7 @@ private fun AboutActionCard(
         } else {
             MaterialTheme.colorScheme.surface
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val borderColor by animateColorAsState(
@@ -396,7 +396,7 @@ private fun AboutActionCard(
         } else {
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val iconBgColor by animateColorAsState(
@@ -405,7 +405,7 @@ private fun AboutActionCard(
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         },
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val shape = RoundedCornerShape(AppTokens.Radius.large)

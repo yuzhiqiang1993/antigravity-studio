@@ -99,13 +99,13 @@ fun ProviderPresetStep(
                             )
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { presetCategory = cat }
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -124,8 +124,8 @@ fun ProviderPresetStep(
 
        LazyVerticalGrid(
            columns = GridCells.Fixed(5),
-           verticalArrangement = Arrangement.spacedBy(9.5.dp),
-           horizontalArrangement = Arrangement.spacedBy(9.5.dp),
+           verticalArrangement = Arrangement.spacedBy(10.dp),
+           horizontalArrangement = Arrangement.spacedBy(10.dp),
            contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
            modifier = Modifier.fillMaxSize()
        ) {
@@ -155,23 +155,23 @@ fun ProviderPresetStep(
                                     shape
                                 )
                                 .dashedBorder(
-                                    width = 1.3.dp,
+                                    width = 2.dp,
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                                     cornerRadius = 10.dp,
-                                    dashLength = 4.5.dp,
-                                    gapLength = 3.5.dp
+                                    dashLength = 4.dp,
+                                    gapLength = 4.dp
                                 )
                             isSelected -> Modifier
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), shape)
-                                .border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+                                .border(2.dp, MaterialTheme.colorScheme.primary, shape)
                             else -> Modifier
                                 .background(MaterialTheme.colorScheme.surface, shape)
                                 .dashedBorder(
-                                    width = 1.2.dp,
+                                    width = 2.dp,
                                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
                                     cornerRadius = 10.dp,
-                                    dashLength = 4.5.dp,
-                                    gapLength = 3.5.dp
+                                    dashLength = 4.dp,
+                                    gapLength = 4.dp
                                 )
                         }
                     )
@@ -192,14 +192,14 @@ fun ProviderPresetStep(
                     Box(
                         modifier = Modifier
                             .size(24.dp)
-                            .clip(RoundedCornerShape(6.5.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .background(preset.iconBgColor),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = preset.displayIconChar(isZh),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = preset.iconColor
@@ -209,7 +209,7 @@ fun ProviderPresetStep(
                     Text(
                         text = if (preset.isCustomCard || preset.id == "custom_openai") s.providerPresetCustomName else preset.displayName(isZh),
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface,

@@ -41,7 +41,7 @@ fun DetailSectionCard(
                 text = title,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp
+                    fontSize = 12.sp
                 ),
                 color = headerColor
             )
@@ -73,7 +73,7 @@ fun DetailItemRow(
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp
+                fontSize = 12.sp
             ),
             color = highlightColor ?: MaterialTheme.colorScheme.onSurface
         )
@@ -98,14 +98,14 @@ fun TokenMetricBadge(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    fontSize = 14.sp
                 ),
                 color = when {
                     customValueColor != null -> customValueColor

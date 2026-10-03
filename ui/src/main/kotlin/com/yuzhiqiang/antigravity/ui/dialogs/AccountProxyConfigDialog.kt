@@ -187,7 +187,7 @@ fun AccountProxyConfigDialog(
                                 imageVector = Icons.Outlined.Public,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -195,13 +195,13 @@ fun AccountProxyConfigDialog(
                                 text = s.accountsProxyInheritGlobal,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
+                                    fontSize = 14.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = s.accountsProxyInheritGlobalDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -270,7 +270,7 @@ fun AccountProxyConfigDialog(
                                         imageVector = Icons.Outlined.Dns,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 },
                                 singleLine = true,
@@ -305,7 +305,7 @@ fun AccountProxyConfigDialog(
                                         imageVector = Icons.Outlined.PersonOutline,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 },
                                 singleLine = true,
@@ -321,7 +321,7 @@ fun AccountProxyConfigDialog(
                                         imageVector = Icons.Outlined.Lock,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 },
                                 singleLine = true,
@@ -362,12 +362,12 @@ fun AccountProxyConfigDialog(
                                                 imageVector = if (isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
                                                 contentDescription = null,
                                                 tint = badgeColor,
-                                                modifier = Modifier.size(13.dp)
+                                                modifier = Modifier.size(14.dp)
                                             )
                                             Text(
                                                 text = testResultText.orEmpty(),
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 11.5.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium
                                                 ),
                                                 color = badgeColor,

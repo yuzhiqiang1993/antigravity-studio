@@ -152,7 +152,7 @@ internal fun ActivityFilterDialog(
                             Text(
                                 text = s.activityFilterMatches(matchingCount, totalCount),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = if (isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,7 +317,7 @@ internal fun ActivityFilterDialog(
                                     Text(
                                         text = "${s.activityFilterTabAll} (${endpointCounts.size})",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = if (selectedCategoryTab == null) FontWeight.Bold else FontWeight.Normal
                                         ),
                                         color = if (selectedCategoryTab == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -335,7 +335,7 @@ internal fun ActivityFilterDialog(
                                     Text(
                                         text = "${s.activityFilterTabAiChat} ($aiChatEndpointCount)",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = if (selectedCategoryTab == ActivityEndpointCategory.AI_CHAT) FontWeight.Bold else FontWeight.Normal
                                         ),
                                         color = if (selectedCategoryTab == ActivityEndpointCategory.AI_CHAT) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -353,7 +353,7 @@ internal fun ActivityFilterDialog(
                                     Text(
                                         text = "${s.activityFilterTabSystem} ($systemEndpointCount)",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = if (selectedCategoryTab == ActivityEndpointCategory.SYSTEM) FontWeight.Bold else FontWeight.Normal
                                         ),
                                         color = if (selectedCategoryTab == ActivityEndpointCategory.SYSTEM) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -375,7 +375,7 @@ internal fun ActivityFilterDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(265.dp)
+                                        .height(266.dp)
                                         .verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {

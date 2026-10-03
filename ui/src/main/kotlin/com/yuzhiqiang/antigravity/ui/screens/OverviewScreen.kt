@@ -442,8 +442,8 @@ fun OverviewScreen(
             AnimatedContent(
                 targetState = currentGridState,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(180, easing = AppTokens.Motion.fastOutSlowIn))
-                        .togetherWith(fadeOut(animationSpec = tween(140)))
+                    fadeIn(animationSpec = tween(AppTokens.Motion.navigationEnter, easing = AppTokens.Motion.fastOutSlowIn))
+                        .togetherWith(fadeOut(animationSpec = tween(AppTokens.Motion.stepTransitionExit)))
                 },
                 label = "HostCardsGridAnimation"
             ) { gridState ->
@@ -714,16 +714,16 @@ private fun EcosystemCockpitBanner(
                             Surface(
                                 shape = RoundedCornerShape(AppTokens.Radius.pill),
                                 color = brandColor.copy(alpha = if (isDark) 0.18f else 0.10f),
-                                border = BorderStroke(0.5.dp, brandColor.copy(alpha = 0.3f))
+                                border = BorderStroke(1.dp, brandColor.copy(alpha = 0.3f))
                             ) {
                                 Text(
                                     text = feature,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -830,7 +830,7 @@ private fun ExternalEnvironmentNoticeBanner(
                 )
                 Text(
                     text = s.hostExternalEnvironmentNotice(endpoint),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -845,7 +845,7 @@ private fun ExternalEnvironmentNoticeBanner(
                 Text(
                     text = s.hostMigrateSharedEnvironment,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = warningColor

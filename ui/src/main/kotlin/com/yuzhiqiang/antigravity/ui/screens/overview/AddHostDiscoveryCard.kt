@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
@@ -58,7 +59,7 @@ fun AddHostDiscoveryCard(
         MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
     }
     val targetBorderColor = if (isHovered) primaryColor.copy(alpha = 0.65f) else baseBorderColor
-    val borderColor by animateColorAsState(targetBorderColor, tween(180))
+    val borderColor by animateColorAsState(targetBorderColor, tween(AppTokens.Motion.navigationEnter))
 
     val baseCardBg = if (isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
@@ -70,11 +71,11 @@ fun AddHostDiscoveryCard(
     } else {
         baseCardBg
     }
-    val cardBg by animateColorAsState(targetCardBg, tween(180))
+    val cardBg by animateColorAsState(targetCardBg, tween(AppTokens.Motion.navigationEnter))
 
     val hoverLift by animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "DiscoveryCardHoverLift"
     )
 
@@ -84,7 +85,7 @@ fun AddHostDiscoveryCard(
             .offset { IntOffset(0, hoverLift.roundToPx()) }
             .clip(RoundedCornerShape(14.dp))
             .dashedBorder(
-                width = 1.2.dp,
+                width = 2.dp,
                 color = borderColor,
                 cornerRadius = 14.dp,
                 dashLength = 6.dp,
@@ -129,7 +130,7 @@ fun AddHostDiscoveryCard(
                 text = s.hostDiscoverMoreTitle,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 16.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
@@ -141,7 +142,7 @@ fun AddHostDiscoveryCard(
                 text = s.hostDiscoverMoreSubtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    lineHeight = 18.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

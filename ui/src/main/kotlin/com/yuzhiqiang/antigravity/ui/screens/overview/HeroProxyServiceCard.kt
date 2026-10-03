@@ -31,6 +31,7 @@ import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -60,18 +61,18 @@ fun HeroProxyServiceCard(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val borderColor by animateColorAsState(
         targetValue = StudioGlassTokens.cleanBorderColor(isDark, isHovered),
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
     val hoverLift by animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "HeroCardHoverLift"
     )
     val hoverElevation by animateDpAsState(
-        targetValue = if (isHovered) 3.dp else 0.dp,
-        animationSpec = tween(150),
+        targetValue = if (isHovered) 4.dp else 0.dp,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "HeroCardHoverElevation"
     )
 
@@ -138,7 +139,7 @@ fun HeroProxyServiceCard(
                                 text = s.overviewProxyCardTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp
+                                    fontSize = 18.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -170,7 +171,7 @@ fun HeroProxyServiceCard(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -178,12 +179,12 @@ fun HeroProxyServiceCard(
                                     imageVector = Icons.Outlined.Link,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = address,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     ),
@@ -193,7 +194,7 @@ fun HeroProxyServiceCard(
                                     imageVector = if (isRecentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                                     contentDescription = s.overviewCopyAddress,
                                     tint = if (isRecentlyCopied) AppStatusColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -315,7 +316,7 @@ private fun HeroStatItem(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

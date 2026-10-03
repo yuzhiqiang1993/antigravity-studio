@@ -67,7 +67,7 @@ fun PolicyCapacityBarCard(
                 Text(
                     text = s.policyDistribution,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -129,14 +129,14 @@ fun PolicyCapacityBarCard(
                 Text(
                     text = "0",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
                 Text(
                     text = formatTokenDisplay(threshold),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.statusColors.warning
                     )
@@ -144,7 +144,7 @@ fun PolicyCapacityBarCard(
                 Text(
                     text = formatTokenDisplay(limit),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.statusColors.info
                     )
@@ -152,7 +152,7 @@ fun PolicyCapacityBarCard(
                 Text(
                     text = formatTokenDisplay(capacity),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
@@ -176,7 +176,7 @@ fun PolicyLegendDot(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

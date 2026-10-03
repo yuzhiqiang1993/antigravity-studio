@@ -56,8 +56,10 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
 import com.yuzhiqiang.antigravity.ui.animation.rememberAnimatedNumberLong
-import androidx.compose.ui.graphics.luminance
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -161,7 +163,7 @@ fun UsageTrendChart(
                     Text(
                         text = if (isHourlyTrend) s.usageHourlyTrendChartTitle else s.usageTrendChartTitle,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
@@ -267,6 +269,7 @@ private fun SmoothUsagePlot(
     val currentAnimatedMaxTokens = remember { mutableStateOf(maxTokens) }
     val isFirstRender = remember { mutableStateOf(true) }
     val animProgress = remember { Animatable(1f) }
+    val motion = LocalStudioMotion.current
 
     // 【核心修复】：在重组期确保 currentRatios 的大小与 targetRatios.size 严格对齐！
     // 如果点数量变化（如 7 桶与 24 桶相互切换），立即基于当前视觉曲线进行平滑重采样，
@@ -299,7 +302,13 @@ private fun SmoothUsagePlot(
             return@LaunchedEffect
         }
 
-        val animDuration = 350
+        val animDuration = motion.duration(AppTokens.Motion.dataUpdate)
+        if (animDuration <= 0) {
+            currentRatios.value = toRatios
+            currentAnimatedMaxTokens.value = toMaxTokens
+            animProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
         try {
             currentRatios.value = fromRatios
             animProgress.snapTo(0f)
@@ -333,7 +342,7 @@ private fun SmoothUsagePlot(
         color = yLabelColor
     )
     val nodeBadgeStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 9.sp,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
         color = lineColor
     )
@@ -361,7 +370,7 @@ private fun SmoothUsagePlot(
     }
     val indicatorDashEffect = remember(density) {
         with(density) {
-            PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()), 0f)
+            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
         }
     }
 
@@ -445,8 +454,8 @@ private fun SmoothUsagePlot(
                 val measured = cachedMeasuredBadges.getOrNull(idx) ?: continue
                 val pt = points.getOrNull(idx) ?: continue
                 val isPeak = idx == peakIndex
-                val paddingH = if (isPeak) 6.dp.toPx() else 4.5.dp.toPx()
-                val paddingV = if (isPeak) 2.dp.toPx() else 1.5.dp.toPx()
+                val paddingH = if (isPeak) 6.dp.toPx() else 4.dp.toPx()
+                val paddingV = if (isPeak) 2.dp.toPx() else 2.dp.toPx()
                 val badgeW = measured.size.width + paddingH * 2
                 val badgeH = measured.size.height + paddingV * 2
 
@@ -461,8 +470,8 @@ private fun SmoothUsagePlot(
 
                 if (!collides) {
                     occupiedRanges.add(candidateRange)
-                    val badgeTop = (pt.y - badgeH - 7.dp.toPx()).coerceAtLeast(plotTop)
-                    val cornerRadius = if (isPeak) 5.dp.toPx() else 4.dp.toPx()
+                    val badgeTop = (pt.y - badgeH - 8.dp.toPx()).coerceAtLeast(plotTop)
+                    val cornerRadius = if (isPeak) 6.dp.toPx() else 4.dp.toPx()
                     cachedBadges.add(
                         CachedBadgeLayout(
                             boundsLeft = badgeLeft,
@@ -490,7 +499,7 @@ private fun SmoothUsagePlot(
                         color = if (isBaseline) baselineColor else gridColor,
                         start = Offset(plotStart, y),
                         end = Offset(plotEnd, y),
-                        strokeWidth = if (isBaseline) 1.dp.toPx() else 0.8.dp.toPx(),
+                        strokeWidth = if (isBaseline) 1.dp.toPx() else 1.dp.toPx(),
                         pathEffect = if (isBaseline) null else dashEffect
                     )
 
@@ -550,23 +559,23 @@ private fun SmoothUsagePlot(
                             if (isPeak || isSelected) {
                                 drawCircle(
                                     lineColor.copy(alpha = 0.25f),
-                                    radius = 5.dp.toPx(),
+                                    radius = 6.dp.toPx(),
                                     center = pt
                                 )
-                                drawCircle(Color.White, radius = 3.2.dp.toPx(), center = pt)
+                                drawCircle(Color.White, radius = 4.dp.toPx(), center = pt)
                                 drawCircle(
                                     lineColor,
-                                    radius = 3.2.dp.toPx(),
+                                    radius = 4.dp.toPx(),
                                     center = pt,
-                                    style = Stroke(1.4.dp.toPx())
+                                    style = Stroke(2.dp.toPx())
                                 )
                             } else {
-                                drawCircle(Color.White, radius = 2.4.dp.toPx(), center = pt)
+                                drawCircle(Color.White, radius = 2.dp.toPx(), center = pt)
                                 drawCircle(
                                     lineColor,
-                                    radius = 2.4.dp.toPx(),
+                                    radius = 2.dp.toPx(),
                                     center = pt,
-                                    style = Stroke(1.2.dp.toPx())
+                                    style = Stroke(2.dp.toPx())
                                 )
                             }
                         }
@@ -598,7 +607,7 @@ private fun SmoothUsagePlot(
                             topLeft = Offset(badge.boundsLeft, badge.boundsTop),
                             size = Size(badge.width, badge.height),
                             cornerRadius = CornerRadius(badge.cornerRadius, badge.cornerRadius),
-                            style = Stroke(if (badge.isPeak) 1.2.dp.toPx() else 0.9.dp.toPx())
+                            style = Stroke(if (badge.isPeak) 2.dp.toPx() else 1.dp.toPx())
                         )
 
                         // 6.4 Sharp Text

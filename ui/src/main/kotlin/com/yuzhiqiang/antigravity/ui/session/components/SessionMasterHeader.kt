@@ -191,10 +191,10 @@ internal fun SessionMasterHeader(
                                             else Color.Transparent
                                         )
                                         .clickable { if (isGrouped) onIntent(SessionIntent.ToggleGroupByPath) }
-                                        .padding(horizontal = 9.dp)
+                                        .padding(horizontal = 10.dp)
                                         .pointerHoverIcon(PointerIcon.Hand),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
@@ -224,10 +224,10 @@ internal fun SessionMasterHeader(
                                             else Color.Transparent
                                         )
                                         .clickable { if (!isGrouped) onIntent(SessionIntent.ToggleGroupByPath) }
-                                        .padding(horizontal = 9.dp)
+                                        .padding(horizontal = 10.dp)
                                         .pointerHoverIcon(PointerIcon.Hand),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.AccountTree,
@@ -291,7 +291,7 @@ internal fun SessionMasterHeader(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -331,7 +331,7 @@ internal fun SessionMasterHeader(
                                 ) {
                                     if (state.isScanning) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -365,7 +365,7 @@ internal fun SessionMasterHeader(
                                                 else Color.Transparent
                                             )
                                             .clickable { showAutoRefreshDropdown = !showAutoRefreshDropdown }
-                                            .padding(horizontal = 7.dp)
+                                            .padding(horizontal = 8.dp)
                                             .pointerHoverIcon(PointerIcon.Hand),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)

@@ -78,12 +78,12 @@ fun StudioCard(
 
     val hoverLift by animateDpAsState(
         targetValue = if (enableHoverFloat && isHovered) (-2).dp else 0.dp,
-        animationSpec = tween(150),
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "StudioCardHoverLift"
     )
     val hoverElevation by animateDpAsState(
-        targetValue = if (enableHoverFloat && isHovered) 3.dp else elevation,
-        animationSpec = tween(150),
+        targetValue = if (enableHoverFloat && isHovered) 4.dp else elevation,
+        animationSpec = tween(AppTokens.Motion.hover),
         label = "StudioCardHoverElevation"
     )
 

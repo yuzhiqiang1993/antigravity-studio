@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Antigravity Studio 的跨平台视觉令牌（Material Design 3 标准）。
@@ -15,10 +16,12 @@ object AppTokens {
 
     object Motion {
         const val interaction = 120
+        const val hover = 150
         const val navigationEnter = 180
         const val navigationExit = 120
         const val containerEnter = 220
         const val containerExit = 160
+        const val stepTransitionExit = 140
         const val dataUpdate = 320
         const val pressScale = 0.98f
         val navigationOffset = 8.dp
@@ -27,6 +30,12 @@ object AppTokens {
         const val durationLong = 400
         const val durationShimmer = 1200
         const val durationRotate = 800
+        const val pulse = 1000
+        const val badgePulse = 900
+        const val cardEnter = 240
+        const val tabScroll = 240
+        const val cardBreathing = 1800
+        const val servingBorderCycle = 3200
 
         val standardEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val decelerateEasing = androidx.compose.animation.core.CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
@@ -97,13 +106,13 @@ object AppTokens {
         val large = 16.dp
         val xl = 20.dp
         val dialog = 24.dp
-        val pill = 999.dp
+        val pill = 1000.dp
     }
 
     object Elevation {
         val level0 = 0.dp
-        val level1 = 1.dp
-        val level2 = 3.dp
+        val level1 = 2.dp
+        val level2 = 4.dp
         val level3 = 6.dp
         val level4 = 8.dp
         val level5 = 12.dp
@@ -111,6 +120,22 @@ object AppTokens {
         val card = 0.dp
         val floating = 2.dp
         val dialog = 6.dp
+    }
+
+    object Typography {
+        val display = 32.sp
+        val headline = 24.sp
+        val titleLarge = 20.sp
+        val title = 16.sp
+        val titleSmall = 14.sp
+        val bodyLarge = 16.sp
+        val body = 14.sp
+        val bodySmall = 12.sp
+        val labelLarge = 14.sp
+        val label = 12.sp
+        val labelSmall = 10.sp
+        val caption = 10.sp
+        val micro = 10.sp
     }
 
     // =========================================================================
@@ -286,6 +311,28 @@ object AppTokens {
         val xcode = Color(0xFF147EFB)
         val zed = Color(0xFF4A90E2)
         val extension = Color(0xFF8B5CF6)
+    }
+
+    object PresetColors {
+        val blue = Color(0xFF2563EB)
+        val blueAlt = Color(0xFF3B82F6)
+        val sky = Color(0xFF0284C7)
+        val cyan = Color(0xFF0891B2)
+        val indigo = Color(0xFF4F46E5)
+        val indigoLight = Color(0xFF6366F1)
+        val purple = Color(0xFF9333EA)
+        val purpleDark = Color(0xFF7C3AED)
+        val violet = Color(0xFF8B5CF6)
+        val amber = Color(0xFFD97706)
+        val amberLight = Color(0xFFF59E0B)
+        val orange = Color(0xFFEA580C)
+        val rose = Color(0xFFE11D48)
+        val red = Color(0xFFDC2626)
+        val emerald = Color(0xFF059669)
+        val emeraldLight = Color(0xFF10B981)
+        val teal = Color(0xFF0D9488)
+        val slate = Color(0xFF475569)
+        val darkSlate = Color(0xFF0F172A)
     }
 }
 

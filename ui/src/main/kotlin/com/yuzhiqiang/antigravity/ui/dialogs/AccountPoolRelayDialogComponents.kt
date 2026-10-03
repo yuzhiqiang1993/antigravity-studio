@@ -199,13 +199,13 @@ internal fun RelayPresetChip(
             border = BorderStroke(1.dp, borderClr)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = label,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = textColor,
                     maxLines = 1,
@@ -214,7 +214,7 @@ internal fun RelayPresetChip(
                 if (isRecommended) {
                     Text(
                         text = "★",
-                        fontSize = 9.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.statusColors.success
                     )
@@ -260,13 +260,13 @@ internal fun RelayModelQuotaCapsule(
     val borderClr = if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Surface(
-        shape = RoundedCornerShape(5.dp),
+        shape = RoundedCornerShape(6.dp),
         color = bg,
         border = BorderStroke(1.dp, borderClr)
     ) {
         Text(
             text = text,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
             color = textColor,
@@ -328,7 +328,7 @@ internal fun RelayToolbarButton(
         ) {
             Text(
                 text = label,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -376,7 +376,7 @@ internal fun RelayFilterChip(
             border = BorderStroke(1.dp, borderClr)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -385,7 +385,7 @@ internal fun RelayFilterChip(
                 }
                 Text(
                     text = label,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = textColor,
                     maxLines = 1,
@@ -394,7 +394,7 @@ internal fun RelayFilterChip(
                 if (count != null) {
                     Text(
                         text = "($count)",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         color = textColor.copy(alpha = 0.75f)
                     )
                 }
@@ -428,7 +428,7 @@ internal fun RelaySearchField(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodySmall.copy(
             color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 11.5.sp
+            fontSize = 12.sp
         ),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier,
@@ -443,7 +443,7 @@ internal fun RelaySearchField(
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f),
                         RoundedCornerShape(6.dp)
                     )
-                    .padding(horizontal = 7.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -451,13 +451,13 @@ internal fun RelaySearchField(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
                             text = placeholder,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -530,7 +530,7 @@ internal fun CandidateAccountRow(
             ) { onToggleIncluded(!isIncluded) }
             .hoverable(rowInteractionSource)
             .pointerHoverIcon(PointerIcon.Hand)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -554,7 +554,7 @@ internal fun CandidateAccountRow(
                 ) {
                     Text(
                         text = displayEmail,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (isIncluded) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isIncluded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
@@ -573,7 +573,7 @@ internal fun CandidateAccountRow(
                         ) {
                             Text(
                                 text = note,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 maxLines = 1,
@@ -606,7 +606,7 @@ internal fun CandidateAccountRow(
                     if (account.tags.size > 2) {
                         Text(
                             text = "+${account.tags.size - 2}",
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -623,7 +623,7 @@ internal fun CandidateAccountRow(
                     ) {
                         Text(
                             text = if (isPro) "Pro" else "Free",
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = tierStyle.text,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)

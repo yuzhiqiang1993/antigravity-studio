@@ -128,7 +128,7 @@ fun AccountTagsDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
                                             contentDescription = "Remove $tag",
-                                            modifier = Modifier.size(11.dp),
+                                            modifier = Modifier.size(12.dp),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
@@ -176,7 +176,7 @@ fun AccountTagsDialog(
                     Text(
                         text = s.accountsAvailableTagsLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -201,20 +201,20 @@ fun AccountTagsDialog(
                                     }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Add,
                                         contentDescription = null,
-                                        modifier = Modifier.size(11.dp),
+                                        modifier = Modifier.size(12.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         text = tag,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Normal
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -38,42 +38,42 @@ import javax.swing.KeyStroke
 import javax.swing.border.EmptyBorder
 
 private object WindowsTrayColors {
-    val Transparent = Color(0, 0, 0, 0)
-    fun shadow(i: Int) = Color(0, 0, 0, (3 - i) * 6)
+    val Transparent = Color(0x00000000, true)
+    fun shadow(i: Int) = Color(((2 - i) * 12) shl 24, true)
 
-    val BgDark = Color(30, 32, 38, 252)
-    val BgLight = Color(255, 255, 255, 252)
+    val BgDark = Color(0xFC1E2026.toInt(), true)
+    val BgLight = Color(0xFCFFFFFF.toInt(), true)
 
-    val BorderDark = Color(60, 64, 76)
-    val BorderLight = Color(226, 232, 240)
+    val BorderDark = Color(0xFF3C404C.toInt())
+    val BorderLight = Color(0xFFE2E8F0.toInt())
 
-    val TitleForegroundDark = Color(156, 163, 175)
-    val TitleForegroundLight = Color(100, 116, 139)
+    val TitleForegroundDark = Color(0xFF9CA3AF.toInt())
+    val TitleForegroundLight = Color(0xFF64748B.toInt())
 
-    val StatusOnline = Color(34, 197, 94)
+    val StatusOnline = Color(0xFF22C55E.toInt())
 
-    val SeparatorDark = Color(50, 54, 64)
-    val SeparatorLight = Color(241, 245, 249)
+    val SeparatorDark = Color(0xFF323640.toInt())
+    val SeparatorLight = Color(0xFFF1F5F9.toInt())
 
-    val ItemHoverDangerBgDark = Color(69, 26, 30)
-    val ItemHoverDangerBgLight = Color(254, 242, 242)
-    val ItemHoverBgDark = Color(48, 52, 62)
-    val ItemHoverBgLight = Color(241, 245, 249)
+    val ItemHoverDangerBgDark = Color(0xFF451A1E.toInt())
+    val ItemHoverDangerBgLight = Color(0xFFFEF2F2.toInt())
+    val ItemHoverBgDark = Color(0xFF30343E.toInt())
+    val ItemHoverBgLight = Color(0xFFF1F5F9.toInt())
 
-    val ItemDangerHoverTextDark = Color(248, 113, 113)
-    val ItemDangerHoverTextLight = Color(225, 29, 72)
-    val ItemDangerMutedTextDark = Color(156, 163, 175)
-    val ItemDangerMutedTextLight = Color(148, 163, 184)
+    val ItemDangerHoverTextDark = Color(0xFFF87171.toInt())
+    val ItemDangerHoverTextLight = Color(0xFFE11D48.toInt())
+    val ItemDangerMutedTextDark = Color(0xFF9CA3AF.toInt())
+    val ItemDangerMutedTextLight = Color(0xFF94A3B8.toInt())
 
-    val ItemPrimaryHoverIconDark = Color(96, 165, 250)
-    val ItemPrimaryHoverIconLight = Color(37, 99, 235)
-    val ItemPrimaryMutedIconDark = Color(156, 163, 175)
-    val ItemPrimaryMutedIconLight = Color(100, 116, 139)
+    val ItemPrimaryHoverIconDark = Color(0xFF60A5FA.toInt())
+    val ItemPrimaryHoverIconLight = Color(0xFF2563EB.toInt())
+    val ItemPrimaryMutedIconDark = Color(0xFF9CA3AF.toInt())
+    val ItemPrimaryMutedIconLight = Color(0xFF64748B.toInt())
 
-    val ItemHoverTextDark = Color(243, 244, 246)
-    val ItemHoverTextLight = Color(15, 23, 42)
-    val ItemMutedTextDark = Color(209, 213, 219)
-    val ItemMutedTextLight = Color(51, 65, 85)
+    val ItemHoverTextDark = Color(0xFFF3F4F6.toInt())
+    val ItemHoverTextLight = Color(0xFF0F172A.toInt())
+    val ItemMutedTextDark = Color(0xFFD1D5DB.toInt())
+    val ItemMutedTextLight = Color(0xFF334155.toInt())
 }
 
 /**
@@ -252,29 +252,29 @@ private object ModernTrayMenu {
                 val w = width
                 val h = height
 
-                // 柔和外阴影
-                for (i in 0 until 3) {
+                // 柔和外阴影 (2 阶外阴影)
+                for (i in 0 until 2) {
                     g2.color = WindowsTrayColors.shadow(i)
                     g2.drawRoundRect(i, i, w - 1 - i * 2, h - 1 - i * 2, 14, 14)
                 }
 
-                // 主体背景
+                // 主体背景 (2px 偶数内缩起始)
                 g2.color = if (isDark) WindowsTrayColors.BgDark else WindowsTrayColors.BgLight
-                g2.fillRoundRect(3, 3, w - 6, h - 6, 12, 12)
+                g2.fillRoundRect(2, 2, w - 4, h - 4, 12, 12)
 
                 // 极细微边框
                 g2.color = if (isDark) WindowsTrayColors.BorderDark else WindowsTrayColors.BorderLight
-                g2.drawRoundRect(3, 3, w - 7, h - 7, 12, 12)
+                g2.drawRoundRect(2, 2, w - 5, h - 5, 12, 12)
                 g2.dispose()
             }
         }
         container.layout = BoxLayout(container, BoxLayout.Y_AXIS)
-        container.border = EmptyBorder(7, 7, 7, 7)
+        container.border = EmptyBorder(8, 8, 8, 8)
         container.isOpaque = false
 
         // Header 标题
         val titleLabel = JLabel(appName).apply {
-            font = Font("Microsoft YaHei UI", Font.BOLD, 11)
+            font = Font("Microsoft YaHei UI", Font.BOLD, 12)
             foreground = if (isDark) WindowsTrayColors.TitleForegroundDark else WindowsTrayColors.TitleForegroundLight
             border = EmptyBorder(2, 6, 4, 6)
             icon = object : Icon {
@@ -285,7 +285,7 @@ private object ModernTrayMenu {
                     val g2 = g.create() as Graphics2D
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
                     g2.color = WindowsTrayColors.StatusOnline
-                    g2.fillOval(x + 1, y + 2, 7, 7)
+                    g2.fillOval(x + 2, y + 2, 8, 8)
                     g2.dispose()
                 }
             }
@@ -343,25 +343,25 @@ private object ModernTrayMenu {
                     g2.fillRoundRect(2, 2, w - 4, h - 4, 8, 8)
                 }
 
-                val iconY = (h - 13) / 2
+                val iconY = (h - 12) / 2
                 if (isDanger) {
                     g2.color = if (isHovered) {
                         if (isDark) WindowsTrayColors.ItemDangerHoverTextDark else WindowsTrayColors.ItemDangerHoverTextLight
                     } else {
                         if (isDark) WindowsTrayColors.ItemDangerMutedTextDark else WindowsTrayColors.ItemDangerMutedTextLight
                     }
-                    g2.stroke = BasicStroke(1.3f)
+                    g2.stroke = BasicStroke(1.0f)
                     g2.drawArc(8, iconY, 12, 12, 130, 280)
-                    g2.drawLine(14, iconY, 14, iconY + 5)
+                    g2.drawLine(14, iconY, 14, iconY + 6)
                 } else {
                     g2.color = if (isHovered) {
                         if (isDark) WindowsTrayColors.ItemPrimaryHoverIconDark else WindowsTrayColors.ItemPrimaryHoverIconLight
                     } else {
                         if (isDark) WindowsTrayColors.ItemPrimaryMutedIconDark else WindowsTrayColors.ItemPrimaryMutedIconLight
                     }
-                    g2.stroke = BasicStroke(1.3f)
-                    g2.drawRoundRect(8, iconY, 12, 11, 2, 2)
-                    g2.drawLine(8, iconY + 3, 20, iconY + 3)
+                    g2.stroke = BasicStroke(1.0f)
+                    g2.drawRoundRect(8, iconY, 12, 12, 2, 2)
+                    g2.drawLine(8, iconY + 4, 20, iconY + 4)
                 }
 
                 g2.font = Font("Microsoft YaHei UI", Font.PLAIN, 12)
@@ -383,8 +383,8 @@ private object ModernTrayMenu {
 
         item.isOpaque = false
         item.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-        item.preferredSize = Dimension(176, 30)
-        item.maximumSize = Dimension(Int.MAX_VALUE, 30)
+        item.preferredSize = Dimension(176, 32)
+        item.maximumSize = Dimension(Int.MAX_VALUE, 32)
 
         item.addMouseListener(object : MouseAdapter() {
             override fun mouseEntered(e: MouseEvent) {

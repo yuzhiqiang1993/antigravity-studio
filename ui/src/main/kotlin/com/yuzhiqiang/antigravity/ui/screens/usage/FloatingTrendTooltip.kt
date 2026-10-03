@@ -182,7 +182,7 @@ internal fun FloatingTrendTooltip(
         // 气泡底部向下小三角形箭头
         Canvas(
             modifier = Modifier
-                .offset { IntOffset(arrowOffsetX.roundToPx(), (-1).dp.roundToPx()) }
+                .offset { IntOffset(arrowOffsetX.roundToPx(), (-2).dp.roundToPx()) }
                 .size(width = arrowWidth, height = arrowHeight)
         ) {
             val arrowPath = Path().apply {

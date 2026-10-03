@@ -143,7 +143,7 @@ fun SessionMasterList(
         // 2. 批量多选浮动操作栏 (卡片圆角、高度与内边距与顶栏保持一致，统一 50dp 规格)
         AnimatedVisibility(
             visible = state.isSelectionMode,
-            enter = fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+            enter = fadeIn(animationSpec = tween(AppTokens.Motion.navigationEnter, easing = FastOutSlowInEasing)) +
                     expandVertically(
                         animationSpec = spring(
                             dampingRatio = 0.86f,
@@ -152,9 +152,9 @@ fun SessionMasterList(
                         expandFrom = Alignment.Top,
                         clip = true
                     ),
-            exit = fadeOut(animationSpec = tween(120, easing = FastOutLinearInEasing)) +
+            exit = fadeOut(animationSpec = tween(AppTokens.Motion.navigationExit, easing = FastOutLinearInEasing)) +
                    shrinkVertically(
-                       animationSpec = tween(150, easing = FastOutLinearInEasing),
+                       animationSpec = tween(AppTokens.Motion.hover, easing = FastOutLinearInEasing),
                        shrinkTowards = Alignment.Top,
                        clip = true
                    )
@@ -188,7 +188,7 @@ fun SessionMasterList(
                         )
                         Text(
                             text = s.sessionsBatchSelectedCount(state.selectedSessionIds.size),
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -199,7 +199,7 @@ fun SessionMasterList(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.40f else 0.30f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -211,7 +211,7 @@ fun SessionMasterList(
                                     )
                                     Text(
                                         text = s.sessionsQuickFilterActiveBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -317,7 +317,7 @@ fun SessionMasterList(
                             imageVector = Icons.Outlined.FilterAlt,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "${s.sessionsCleanupActiveBanner} (${state.filteredSessions.size})",

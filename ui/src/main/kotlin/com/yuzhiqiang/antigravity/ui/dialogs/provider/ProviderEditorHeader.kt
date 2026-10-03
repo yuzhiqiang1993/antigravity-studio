@@ -65,7 +65,7 @@ fun ProviderEditorHeader(
                             else -> s.modelsAddProvider
                         },
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -116,7 +116,7 @@ fun ProviderEditorHeader(
                                 Text(
                                     num.toString(),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
@@ -125,7 +125,7 @@ fun ProviderEditorHeader(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = when {

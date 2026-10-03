@@ -134,7 +134,7 @@ fun ActivityDetailDialog(
                             text = log.id,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
+                                fontSize = 10.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                         )
@@ -593,7 +593,7 @@ fun ActivityDetailDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = s.activityDetailCopyJson,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
@@ -616,7 +616,7 @@ fun ActivityDetailDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = s.activityDetailCopyCurl,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
@@ -642,7 +642,7 @@ fun ActivityDetailDialog(
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(14.dp)
                                 )
-                                Spacer(Modifier.width(5.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = s.activityDetailCopyError,
                                     style = MaterialTheme.typography.labelMedium.copy(
@@ -668,7 +668,7 @@ fun ActivityDetailDialog(
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp)
                                 )
-                                Spacer(Modifier.width(5.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = s.settingsOpenNetworkSettings,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)

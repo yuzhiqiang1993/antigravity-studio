@@ -71,13 +71,13 @@ internal fun OutboundProxyModePillGroup(
                     .clip(RoundedCornerShape(AppTokens.Radius.pill))
                     .background(bg)
                     .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 9.dp),
+                    .padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = text
                 )
@@ -90,7 +90,7 @@ internal fun OutboundProxyModePillGroup(
                     ) {
                         Text(
                             text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium
                         )
@@ -161,7 +161,7 @@ internal fun CompactManualProxyForm(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = textColor
                     )
@@ -373,13 +373,13 @@ internal fun OutboundProxyStatusBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(8.dp)
                         .clip(RoundedCornerShape(AppTokens.Radius.pill))
                         .background(statusDotColor)
                 )
                 Text(
                     text = displayText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = when {
                         isSuccess -> statusColors.onSuccessContainer
                         isFallback -> statusColors.onWarningContainer
@@ -410,13 +410,13 @@ internal fun OutboundProxyStatusBar(
                     if (isTesting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(10.dp),
-                            strokeWidth = 1.5.dp,
+                            strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Text(
                         text = if (isTesting) s.settingsOutboundTesting else s.settingsOutboundTest,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

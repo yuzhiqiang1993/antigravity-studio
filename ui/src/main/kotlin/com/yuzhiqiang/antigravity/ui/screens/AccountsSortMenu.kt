@@ -117,7 +117,7 @@ internal fun ColumnScope.AccountsSortMenuContent(
                         Icons.Outlined.ArrowDownward
                     },
                     contentDescription = null,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(14.dp),
                     tint = contentColor
                 )
                 Spacer(modifier = Modifier.width(4.dp))

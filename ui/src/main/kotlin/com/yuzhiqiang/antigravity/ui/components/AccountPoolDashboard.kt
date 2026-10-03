@@ -34,6 +34,7 @@ import com.yuzhiqiang.antigravity.ui.animation.StudioCircularGauge
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
 import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
@@ -214,7 +215,7 @@ private fun PoolControls(
         // 标题与图标
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -231,14 +232,14 @@ private fun PoolControls(
                     contentDescription = null,
                     tint = if (relayConfig.enabled) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
             Text(
                 text = if (showTitle) s.accountsAggregatePoolTitle else s.accountsAggregatePoolShortTitle,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp
+                    fontSize = 12.sp
                 ),
                 maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurface
@@ -273,7 +274,7 @@ private fun PoolControls(
                         text = strategyName,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -385,7 +386,7 @@ private fun PoolThresholdBadge(
                         text = s.accountsPoolThresholdBadge(relayConfig.candidateMinPercent),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -672,7 +673,7 @@ private fun PoolStatus(
                 Box {
                     StatusPill(
                         text = s.accountsPoolBindingCount(bindingCount),
-                        leadingDotColor = Color(0xFF8B5CF6),
+                        leadingDotColor = AppTokens.Brand.extension,
                         trailingContent = {
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
@@ -737,12 +738,12 @@ private fun StatusPill(
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (leadingDotColor != null) {
                 Box(
                     modifier = Modifier
-                        .size(5.5.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(leadingDotColor)
                 )
@@ -750,7 +751,7 @@ private fun StatusPill(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = defaultText,
@@ -798,7 +799,7 @@ private fun PoolQuotaAction(
                     PoolModelCompactIndicator(
                         label = "Gemini",
                         quota = gemini,
-                        accent = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                        accent = AppTokens.Brand.gemini.accent,
                         isDark = isDark
                     )
 
@@ -806,7 +807,7 @@ private fun PoolQuotaAction(
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(11.dp)
+                            .height(12.dp)
                             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f))
                     )
 
@@ -814,7 +815,7 @@ private fun PoolQuotaAction(
                     PoolModelCompactIndicator(
                         label = "Claude",
                         quota = claude,
-                        accent = if (isDark) Color(0xFFFB923C) else Color(0xFFD97706),
+                        accent = AppTokens.Brand.claude.accent,
                         isDark = isDark
                     )
 
@@ -857,7 +858,7 @@ private fun PoolModelCompactIndicator(
         // 品牌微圆点
         Box(
             modifier = Modifier
-                .size(5.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(accent)
         )
@@ -867,7 +868,7 @@ private fun PoolModelCompactIndicator(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp
+                fontSize = 10.sp
             ),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
             maxLines = 1
@@ -878,7 +879,7 @@ private fun PoolModelCompactIndicator(
             text = quota?.let { "$percent%" } ?: "--",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = if (quota != null) quotaColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -890,14 +891,14 @@ private fun PoolModelCompactIndicator(
             StudioCircularGauge(
                 percentage = percent,
                 barColor = quotaColor,
-                size = 13.dp,
+                size = 14.dp,
                 strokeWidth = 2.dp
             )
         } else {
             StudioCircularGauge(
                 percentage = 0,
                 barColor = Color.Transparent,
-                size = 13.dp,
+                size = 14.dp,
                 strokeWidth = 2.dp
             )
         }

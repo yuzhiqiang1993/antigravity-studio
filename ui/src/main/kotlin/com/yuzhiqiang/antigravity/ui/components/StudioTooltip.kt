@@ -37,7 +37,7 @@ object StudioTooltipDefaults {
     val ContentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
 
     /** 精致圆角 */
-    val Shape: Shape = RoundedCornerShape(7.dp)
+    val Shape: Shape = RoundedCornerShape(8.dp)
 
     /** 阴影高度 */
     val ShadowElevation: Dp = 4.dp
@@ -68,7 +68,7 @@ fun StudioTooltip(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -117,7 +117,7 @@ fun StudioTooltip(
                     contentColor = contentColor,
                     shadowElevation = StudioTooltipDefaults.ShadowElevation,
                     border = BorderStroke(
-                        width = 0.5.dp,
+                        width = 1.dp,
                         color = contentColor.copy(alpha = 0.14f)
                     )
                 ) {

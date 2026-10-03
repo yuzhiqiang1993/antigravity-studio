@@ -166,7 +166,7 @@ internal fun WorkspaceFilterDropdown(
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                thickness = 0.8.dp
+                thickness = 1.dp
             )
 
             // 列表
@@ -194,7 +194,7 @@ internal fun WorkspaceFilterDropdown(
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 2.dp, horizontal = 4.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                        thickness = 0.5.dp
+                        thickness = 1.dp
                     )
                 }
 
@@ -320,14 +320,14 @@ private fun WorkspaceMenuItemRow(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                 )
             }
             if (isSelected) {
                 Icon(
                     Icons.Outlined.Check,
                     contentDescription = null,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
             }

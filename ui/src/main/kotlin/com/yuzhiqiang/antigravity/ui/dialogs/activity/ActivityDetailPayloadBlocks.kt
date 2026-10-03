@@ -57,7 +57,7 @@ fun HeadersDisplayBlock(
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = s.activityDetailCopyHeaders,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                 )
             }
         }
@@ -82,7 +82,7 @@ fun HeadersDisplayBlock(
                                 text = "$key:",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -92,7 +92,7 @@ fun HeadersDisplayBlock(
                                 text = value,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -167,7 +167,7 @@ fun PayloadDisplayBlock(
                     ) {
                         Text(
                             text = if (isFormatted) s.activityDetailRawText else s.activityDetailFormatJson,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                         )
                     }
                 }
@@ -184,7 +184,7 @@ fun PayloadDisplayBlock(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = s.activityDetailCopyBody,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                     )
                 }
             }
@@ -205,7 +205,7 @@ fun PayloadDisplayBlock(
                         text = textToRender,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             lineHeight = 16.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface
@@ -226,7 +226,7 @@ fun PayloadDisplayBlock(
             ) {
                 Text(
                     text = s.activityDetailPayloadTruncated(displayedText.length, textToRender.length),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
@@ -237,7 +237,7 @@ fun PayloadDisplayBlock(
                 ) {
                     Text(
                         text = s.activityDetailShowFullPayload,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }

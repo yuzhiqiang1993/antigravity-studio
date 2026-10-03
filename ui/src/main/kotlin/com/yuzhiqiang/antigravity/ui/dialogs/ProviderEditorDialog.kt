@@ -300,11 +300,11 @@ fun ProviderEditorDialog(
                         targetState = currentStep,
                         transitionSpec = {
                             if (targetState.ordinal > initialState.ordinal) {
-                                (slideInHorizontally { width -> width / 3 } + fadeIn(tween(180)))
-                                    .togetherWith(slideOutHorizontally { width -> -width / 3 } + fadeOut(tween(140)))
+                                (slideInHorizontally { width -> width / 3 } + fadeIn(tween(AppTokens.Motion.navigationEnter)))
+                                    .togetherWith(slideOutHorizontally { width -> -width / 3 } + fadeOut(tween(AppTokens.Motion.stepTransitionExit)))
                             } else {
-                                (slideInHorizontally { width -> -width / 3 } + fadeIn(tween(180)))
-                                    .togetherWith(slideOutHorizontally { width -> width / 3 } + fadeOut(tween(140)))
+                                (slideInHorizontally { width -> -width / 3 } + fadeIn(tween(AppTokens.Motion.navigationEnter)))
+                                    .togetherWith(slideOutHorizontally { width -> width / 3 } + fadeOut(tween(AppTokens.Motion.stepTransitionExit)))
                             }
                         },
                         label = "ProviderEditorStepAnimation"

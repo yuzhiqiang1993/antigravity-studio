@@ -69,12 +69,12 @@ fun HostCardSkeleton(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(width = 110.dp, height = 15.dp)
+                                .size(width = 110.dp, height = 16.dp)
                                 .studioShimmer(brush, RoundedCornerShape(4.dp))
                         )
                         Box(
                             modifier = Modifier
-                                .size(width = 80.dp, height = 11.dp)
+                                .size(width = 80.dp, height = 12.dp)
                                 .studioShimmer(brush, RoundedCornerShape(4.dp))
                         )
                     }
@@ -118,12 +118,12 @@ fun HostCardSkeleton(
                             Box(
                                 modifier = Modifier
                                     .size(width = 70.dp, height = 12.dp)
-                                    .studioShimmer(brush, RoundedCornerShape(3.dp))
+                                    .studioShimmer(brush, RoundedCornerShape(4.dp))
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(width = 160.dp, height = 11.dp)
-                                    .studioShimmer(brush, RoundedCornerShape(3.dp))
+                                    .size(width = 160.dp, height = 12.dp)
+                                    .studioShimmer(brush, RoundedCornerShape(4.dp))
                             )
                         }
                     }
@@ -168,12 +168,12 @@ fun HostCardSkeleton(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .studioShimmer(brush, RoundedCornerShape(7.dp))
+                            .studioShimmer(brush, RoundedCornerShape(8.dp))
                     )
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .studioShimmer(brush, RoundedCornerShape(7.dp))
+                            .studioShimmer(brush, RoundedCornerShape(8.dp))
                     )
                 }
             }

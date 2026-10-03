@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
@@ -281,7 +282,7 @@ fun StudioSelectField(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(150)
+        animationSpec = tween(AppTokens.Motion.hover)
     )
     val borderColor = when {
         isExpanded -> MaterialTheme.colorScheme.primary
@@ -301,7 +302,7 @@ fun StudioSelectField(
             .hoverable(interactionSource)
             .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.sm))
             .border(
-                if (isExpanded) 1.5.dp else 1.dp,
+                if (isExpanded) 2.dp else 1.dp,
                 borderColor,
                 RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
             )
@@ -362,7 +363,7 @@ fun StudioCheckbox(
     }
     val animatedBg by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = AppTokens.Motion.hover),
         label = "StudioCheckboxBg"
     )
 
@@ -375,7 +376,7 @@ fun StudioCheckbox(
     }
     val animatedBorder by animateColorAsState(
         targetValue = targetBorder,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = AppTokens.Motion.hover),
         label = "StudioCheckboxBorder"
     )
 
@@ -387,7 +388,7 @@ fun StudioCheckbox(
 
     val checkmarkAlpha by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction),
         label = "StudioCheckboxCheckAlpha"
     )
 

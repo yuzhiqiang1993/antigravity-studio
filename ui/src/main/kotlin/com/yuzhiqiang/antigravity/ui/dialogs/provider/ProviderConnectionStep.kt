@@ -116,14 +116,14 @@ fun ProviderConnectionStep(
                     Text(
                         text = s.providerNameLabel,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "*",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -135,7 +135,7 @@ fun ProviderConnectionStep(
                 )
                 Text(
                     text = s.providerNameDesc,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
@@ -147,7 +147,7 @@ fun ProviderConnectionStep(
                 Text(
                     text = s.providerProtocolLabel,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface
@@ -193,7 +193,7 @@ fun ProviderConnectionStep(
                         ProviderProtocol.GEMINI_GENERATE_CONTENT -> s.providerProtocolGeminiDesc
                         ProviderProtocol.OPENAI_RESPONSES -> s.providerProtocolOpenAIResponsesDesc
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
@@ -215,14 +215,14 @@ fun ProviderConnectionStep(
                     Text(
                         text = s.providerBaseUrlLabel,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "*",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -242,7 +242,7 @@ fun ProviderConnectionStep(
                 )
                 Text(
                     text = s.providerBaseUrlDesc,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
@@ -258,7 +258,7 @@ fun ProviderConnectionStep(
                     Text(
                         text = s.providerApiKeyLabel,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface
@@ -267,12 +267,12 @@ fun ProviderConnectionStep(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = s.reasoningOptional,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,7 +291,7 @@ fun ProviderConnectionStep(
                 )
                 Text(
                     text = s.providerApiKeyDesc,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
@@ -304,12 +304,12 @@ fun ProviderConnectionStep(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(9.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(
                     1.dp,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    RoundedCornerShape(9.dp)
+                    RoundedCornerShape(10.dp)
                 )
         ) {
             Row(
@@ -340,7 +340,7 @@ fun ProviderConnectionStep(
                         Text(
                             s.providerAdvancedSettings,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface
@@ -348,7 +348,7 @@ fun ProviderConnectionStep(
                     }
                     Text(
                         text = if (showAdvancedEndpoints) s.providerAdvancedCollapse else s.providerAdvancedAutoGenerated,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                     )
                 }
@@ -376,7 +376,7 @@ fun ProviderConnectionStep(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerCustomModelsEndpoint,
@@ -396,7 +396,7 @@ fun ProviderConnectionStep(
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerCustomCompletionsEndpoint,
@@ -432,7 +432,7 @@ fun ProviderConnectionStep(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerConnectTimeoutLabel,
@@ -454,14 +454,14 @@ fun ProviderConnectionStep(
                             )
                             Text(
                                 text = s.providerConnectTimeoutDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerStreamIdleTimeoutLabel,
@@ -483,7 +483,7 @@ fun ProviderConnectionStep(
                             )
                             Text(
                                 text = s.providerStreamIdleTimeoutDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
@@ -495,7 +495,7 @@ fun ProviderConnectionStep(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerRequestTimeoutLabel,
@@ -517,14 +517,14 @@ fun ProviderConnectionStep(
                             )
                             Text(
                                 text = s.providerRequestTimeoutDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = s.providerMaxRetriesLabel,
@@ -546,7 +546,7 @@ fun ProviderConnectionStep(
                             )
                             Text(
                                 text = s.providerMaxRetriesDesc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
@@ -606,7 +606,7 @@ fun ProviderConnectionStep(
                                 Text(
                                     text = s.providerSkipFetchManualAdd,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 )
@@ -656,7 +656,7 @@ private fun StudioCustomTextField(
         enabled = enabled,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         ),
         visualTransformation = if (isPassword && !isPasswordVisible) PasswordVisualTransformation() else VisualTransformation.None,
@@ -668,7 +668,7 @@ private fun StudioCustomTextField(
             .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
+                width = if (isFocused) 2.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(8.dp)
             ),
@@ -676,7 +676,7 @@ private fun StudioCustomTextField(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
@@ -684,7 +684,7 @@ private fun StudioCustomTextField(
                         Text(
                             text = placeholder,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                             )
                         )

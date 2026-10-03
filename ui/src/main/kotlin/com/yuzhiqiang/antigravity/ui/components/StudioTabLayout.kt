@@ -93,7 +93,7 @@ fun <T> StudioSlidingTabLayout(
                     centerOffset.toPx().toInt().coerceAtLeast(0)
                 }
                 coroutineScope.launch {
-                    scrollState.animateScrollTo(targetScroll, animationSpec = tween(motion.duration(240)))
+                    scrollState.animateScrollTo(targetScroll, animationSpec = tween(motion.duration(AppTokens.Motion.tabScroll)))
                 }
             }
         }
@@ -101,33 +101,33 @@ fun <T> StudioSlidingTabLayout(
 
     val cornerRadius = when {
         tabHeight <= 30.dp -> 8.dp
-        tabHeight <= 36.dp -> 9.dp
+        tabHeight <= 36.dp -> 10.dp
         else -> 10.dp
     }
     val pillCornerRadius = when {
         tabHeight <= 30.dp -> 6.dp
-        tabHeight <= 36.dp -> 6.5.dp
-        else -> 7.dp
+        tabHeight <= 36.dp -> 6.dp
+        else -> 8.dp
     }
     val containerPadding = when {
-        tabHeight <= 30.dp -> 2.5.dp
-        tabHeight <= 36.dp -> 3.dp
-        else -> 3.5.dp
+        tabHeight <= 30.dp -> 2.dp
+        tabHeight <= 36.dp -> 4.dp
+        else -> 4.dp
     }
     val tabHorizontalPadding = when {
         tabHeight <= 30.dp -> 10.dp
-        tabHeight <= 36.dp -> 11.dp
+        tabHeight <= 36.dp -> 12.dp
         else -> 14.dp
     }
     val iconSize = when {
-        tabHeight <= 30.dp -> 13.dp
+        tabHeight <= 30.dp -> 14.dp
         tabHeight <= 36.dp -> 14.dp
-        else -> 15.dp
+        else -> 16.dp
     }
     val fontSize = when {
-        tabHeight <= 30.dp -> 11.5.sp
-        tabHeight <= 36.dp -> 12.5.sp
-        else -> 13.sp
+        tabHeight <= 30.dp -> 12.sp
+        tabHeight <= 36.dp -> 12.sp
+        else -> 14.sp
     }
 
     Surface(
@@ -189,7 +189,7 @@ fun <T> StudioSlidingTabLayout(
                             isHovered -> MaterialTheme.colorScheme.onSurface
                             else -> inactiveContentColor
                         },
-                        animationSpec = tween(150)
+                        animationSpec = tween(AppTokens.Motion.hover)
                     )
 
                     val itemModifier = if (equalWidth) {
@@ -270,7 +270,7 @@ fun <T> StudioSlidingTabLayout(
                                         isSelected -> activeContentColor.copy(alpha = 0.14f)
                                         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f)
                                     },
-                                    animationSpec = tween(150)
+                                    animationSpec = tween(AppTokens.Motion.hover)
                                 )
                                 val badgeTextColor by animateColorAsState(
                                     targetValue = when {
@@ -278,7 +278,7 @@ fun <T> StudioSlidingTabLayout(
                                         isSelected -> activeContentColor
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    animationSpec = tween(150)
+                                    animationSpec = tween(AppTokens.Motion.hover)
                                 )
 
                                 Surface(
@@ -293,7 +293,7 @@ fun <T> StudioSlidingTabLayout(
                                         Text(
                                             text = item.badge,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                             ),
                                             color = badgeTextColor
