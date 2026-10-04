@@ -4,15 +4,15 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostType
 
 fun createDefaultHostNodes(): List<HostCompactNodeState> = listOf(
     HostCompactNodeState(
-        hostType = HostType.IDE,
-        title = "Antigravity IDE",
-        portOrEndpoint = "端口: 5173",
-        isProxyActive = true
-    ),
-    HostCompactNodeState(
         hostType = HostType.APP,
         title = "Antigravity 2.0",
         portOrEndpoint = "端口: 8080",
+        isProxyActive = true
+    ),
+    HostCompactNodeState(
+        hostType = HostType.EXTENSION,
+        title = "VS Code 插件",
+        portOrEndpoint = "端口: 3000",
         isProxyActive = true
     ),
     HostCompactNodeState(
@@ -22,9 +22,9 @@ fun createDefaultHostNodes(): List<HostCompactNodeState> = listOf(
         isProxyActive = true
     ),
     HostCompactNodeState(
-        hostType = HostType.EXTENSION,
-        title = "VS Code 插件",
-        portOrEndpoint = "端口: 3000",
+        hostType = HostType.IDE,
+        title = "Antigravity IDE",
+        portOrEndpoint = "端口: 5173",
         isProxyActive = true
     )
 )

@@ -64,9 +64,14 @@ fun OverviewTopologySection(
     val targetCardAnchors = remember { mutableStateMapOf<String, Offset>() }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
 
+    // 宿主节点严格按固定顺序由上而下展示：2.0 -> VS Code -> CLI -> IDE
+    val sortedHosts = remember(state.hosts) {
+        state.hosts.sortedBy { it.hostType.displayOrder }
+    }
+
     // 索引映射与定向链路计算（精确匹配宿主类型，严禁未匹配时 fallback 到 0 造成张冠李戴）
-    val hostTypeToIndex = remember(state.hosts) {
-        state.hosts.mapIndexed { index, host -> host.hostType to index }.toMap()
+    val hostTypeToIndex = remember(sortedHosts) {
+        sortedHosts.mapIndexed { index, host -> host.hostType to index }.toMap()
     }
     val sessionSourceHostIndices = remember(state.activeSessions, hostTypeToIndex) {
         state.activeSessions.map { session ->
@@ -191,7 +196,7 @@ fun OverviewTopologySection(
     // 响应式单调高度计算：中枢左侧宿主接入点
     val (hubLeftAnchors, sessionHubLeftAnchors) = remember(
         hubBounds,
-        state.hosts.size,
+        sortedHosts.size,
         state.activeSessions,
         sessionSourceHostIndices
     ) {
@@ -200,7 +205,7 @@ fun OverviewTopologySection(
         val leftX = hubCenter.x - hubW / 2f
         val spanH = hubH * 0.44f
 
-        val hostCount = state.hosts.size
+        val hostCount = sortedHosts.size
         val leftPins = when (hostCount) {
             0 -> emptyList()
             1 -> listOf(Offset(leftX, hubCenter.y))
@@ -307,7 +312,7 @@ fun OverviewTopologySection(
             }
 
             TopologyCanvas(
-                hostAnchors = (0 until state.hosts.size).map { hostAnchors[it] ?: Offset.Zero },
+                hostAnchors = (0 until sortedHosts.size).map { hostAnchors[it] ?: Offset.Zero },
                 sessionHostAnchors = sessionHostAnchors,
                 hubLeftAnchors = hubLeftAnchors,
                 sessionHubLeftAnchors = sessionHubLeftAnchors,
@@ -329,7 +334,7 @@ fun OverviewTopologySection(
             ) {
                 // 左列：仅展示已开启代理的宿主微卡（宽度 210dp）
                 HostCompactColumn(
-                    hosts = state.hosts,
+                    hosts = sortedHosts,
                     isDark = isDark,
                     onAnchorPositioned = { idx, coords ->
                         boxCoordinates?.let { box ->

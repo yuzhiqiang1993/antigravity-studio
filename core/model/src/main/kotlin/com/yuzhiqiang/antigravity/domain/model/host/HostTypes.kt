@@ -1,10 +1,21 @@
 package com.yuzhiqiang.antigravity.domain.model.host
 
 enum class HostType(val officialUrl: String) {
-    IDE("https://antigravity.google/product/antigravity-ide"),
     APP("https://antigravity.google/product/antigravity-2"),
+    EXTENSION("https://marketplace.visualstudio.com/items?itemName=google.google-antigravity"),
     CLI("https://antigravity.google/product/antigravity-cli"),
-    EXTENSION("https://marketplace.visualstudio.com/items?itemName=google.google-antigravity")
+    IDE("https://antigravity.google/product/antigravity-ide");
+
+    /**
+     * 拓扑大盘与宿主看板固定自上而下的视觉展示优先级：2.0 -> VS Code -> CLI -> IDE
+     */
+    val displayOrder: Int
+        get() = when (this) {
+            APP -> 0
+            EXTENSION -> 1
+            CLI -> 2
+            IDE -> 3
+        }
 }
 
 

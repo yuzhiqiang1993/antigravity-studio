@@ -141,18 +141,6 @@ class RouteTopologyCoordinator(
 
         val allCandidateHosts = listOf(
             HostCompactNodeState(
-                hostType = HostType.IDE,
-                title = "Antigravity IDE",
-                portOrEndpoint = "端口: ${if (port > 0) port else 5173}",
-                isProxyActive = true,
-                isStreaming = hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
-                        hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
-                        streamingMap[HostType.IDE] == true,
-                isDelivered = deliveredMap[HostType.IDE] ?: false,
-                latencyMs = 120L,
-                phase = hostPhases[HostType.IDE]
-            ),
-            HostCompactNodeState(
                 hostType = HostType.APP,
                 title = "Antigravity 2.0",
                 portOrEndpoint = "端口: ${if (port > 0) port else 8080}",
@@ -163,6 +151,18 @@ class RouteTopologyCoordinator(
                 isDelivered = deliveredMap[HostType.APP] ?: false,
                 latencyMs = 90L,
                 phase = hostPhases[HostType.APP]
+            ),
+            HostCompactNodeState(
+                hostType = HostType.EXTENSION,
+                title = "VS Code 插件",
+                portOrEndpoint = "端口: ${if (port > 0) port else 3000}",
+                isProxyActive = true,
+                isStreaming = hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.EXTENSION] == true,
+                isDelivered = deliveredMap[HostType.EXTENSION] ?: false,
+                latencyMs = 310L,
+                phase = hostPhases[HostType.EXTENSION]
             ),
             HostCompactNodeState(
                 hostType = HostType.CLI,
@@ -177,28 +177,29 @@ class RouteTopologyCoordinator(
                 phase = hostPhases[HostType.CLI]
             ),
             HostCompactNodeState(
-                hostType = HostType.EXTENSION,
-                title = "VS Code 插件",
-                portOrEndpoint = "端口: ${if (port > 0) port else 3000}",
+                hostType = HostType.IDE,
+                title = "Antigravity IDE",
+                portOrEndpoint = "端口: ${if (port > 0) port else 5173}",
                 isProxyActive = true,
-                isStreaming = hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
-                        hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
-                        streamingMap[HostType.EXTENSION] == true,
-                isDelivered = deliveredMap[HostType.EXTENSION] ?: false,
-                latencyMs = 310L,
-                phase = hostPhases[HostType.EXTENSION]
+                isStreaming = hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.IDE] == true,
+                isDelivered = deliveredMap[HostType.IDE] ?: false,
+                latencyMs = 120L,
+                phase = hostPhases[HostType.IDE]
             )
         )
 
         // 核心设计原则：只有开启了代理的宿主才展示；未开启代理绝不走中枢，不可在拓扑中展示。
         // 但如果有宿主正在通过中枢进行活跃会话通信或刚完成交付，说明其当前必然经过了中枢，必须在左侧展示！
+        // 展示顺序严格固定为自上而下：2.0 -> VS Code -> CLI -> IDE
         val activeHostsInSessions = sessions.map { it.sourceHost }.toSet()
         val hosts = allCandidateHosts.filter { candidate ->
             proxyActiveMap[candidate.hostType] == true ||
                     activeHostsInSessions.contains(candidate.hostType) ||
                     streamingMap[candidate.hostType] == true ||
                     deliveredMap[candidate.hostType] == true
-        }
+        }.sortedBy { it.hostType.displayOrder }
 
         RouteTopologyState(
             hosts = hosts,
