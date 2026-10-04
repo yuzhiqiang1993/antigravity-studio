@@ -36,6 +36,7 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 
 @Composable
 internal fun ActivityFilterSectionHeader(
@@ -239,7 +240,7 @@ internal fun EndpointFilterOptionRow(
                         ) {
                             Text(
                                 text = s.activityFilterCoreBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro, fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
@@ -249,10 +250,10 @@ internal fun EndpointFilterOptionRow(
                 Text(
                     text = cleanEndpointDisplayPath(path),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = StudioDesignTokens.TextSize.micro,
                         fontFamily = FontFamily.Monospace
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = MaterialTheme.textColors.tertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -265,8 +266,8 @@ internal fun EndpointFilterOptionRow(
         ) {
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro, fontWeight = FontWeight.SemiBold),
+                color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.secondary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }

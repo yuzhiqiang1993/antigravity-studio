@@ -40,9 +40,11 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
 
 @Immutable
@@ -263,10 +265,10 @@ fun HostCardItem(
                                 text = data.title,
                                 modifier = Modifier.weight(1f, fill = false),
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = StudioDesignTokens.TextSize.cardTitle
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.textColors.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -340,7 +342,7 @@ fun HostCardItem(
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.sp,
+                                                    fontSize = StudioDesignTokens.TextSize.micro,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontFamily = FontFamily.Monospace
                                                 ),
@@ -371,9 +373,9 @@ fun HostCardItem(
                                     Text(
                                         text = data.subtitle,
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 12.sp
+                                            fontSize = StudioDesignTokens.TextSize.bodySecondary
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                        color = MaterialTheme.textColors.secondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -425,7 +427,7 @@ fun HostCardItem(
                                         Text(
                                             text = s.hostVersionUpdateAvailable(targetVerText),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
+                                                fontSize = StudioDesignTokens.TextSize.micro,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = accentColor,
@@ -584,11 +586,11 @@ fun HostCardItem(
                     Text(
                         text = data.customPath,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = StudioDesignTokens.TextSize.micro,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (isPathHovered && data.onConfigurePath != null) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (isPathHovered && data.onConfigurePath != null) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isPathHovered && data.onConfigurePath != null) primaryColor else MaterialTheme.textColors.tertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

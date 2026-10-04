@@ -28,6 +28,7 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
@@ -90,9 +91,9 @@ internal fun OutboundProxyModePillGroup(
                     ) {
                         Text(
                             text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -161,7 +162,7 @@ internal fun CompactManualProxyForm(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = textColor
                     )
@@ -416,7 +417,7 @@ internal fun OutboundProxyStatusBar(
                     }
                     Text(
                         text = if (isTesting) s.settingsOutboundTesting else s.settingsOutboundTest,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

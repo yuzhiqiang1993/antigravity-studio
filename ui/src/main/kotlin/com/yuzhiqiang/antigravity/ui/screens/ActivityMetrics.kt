@@ -241,8 +241,8 @@ private fun ActivityMetricCard(
             border = BorderStroke(borderWidth, borderColor)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -256,14 +256,14 @@ private fun ActivityMetricCard(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                             tint = labelColor.copy(alpha = 0.85f)
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = labelColor,
@@ -276,7 +276,7 @@ private fun ActivityMetricCard(
                         Icon(
                             imageVector = Icons.Outlined.ArrowOutward,
                             contentDescription = null,
-                            modifier = Modifier.size(10.dp),
+                            modifier = Modifier.size(12.dp),
                             tint = labelColor.copy(alpha = if (isHovered) 0.85f else 0.32f)
                         )
                     }
@@ -284,14 +284,14 @@ private fun ActivityMetricCard(
 
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = value,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                                                    ),
+                            fontSize = 18.sp,
+                        ),
                         color = valueColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -300,7 +300,7 @@ private fun ActivityMetricCard(
                         Text(
                             text = unit,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = valueColor.copy(alpha = 0.72f),
@@ -315,7 +315,7 @@ private fun ActivityMetricCard(
                         ) {
                             Text(
                                 text = badge,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )

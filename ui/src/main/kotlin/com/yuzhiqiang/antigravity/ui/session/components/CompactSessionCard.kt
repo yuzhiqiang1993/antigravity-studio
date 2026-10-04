@@ -63,6 +63,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 /**
  * 桌面端紧凑会话卡片 (CompactSessionCard):
@@ -370,7 +371,7 @@ fun CompactSessionCard(
                                         Text(
                                             text = sourceLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
+                                                fontSize = StudioDesignTokens.TextSize.micro,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = sourceColor
@@ -588,7 +589,7 @@ private fun SessionIdBadge(
                     text = "ID: ${sessionId.take(8)}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = StudioDesignTokens.TextSize.micro,
                         fontWeight = FontWeight.Medium
                     ),
                     color = animatedColor,

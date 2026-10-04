@@ -29,6 +29,8 @@ import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -611,8 +613,8 @@ private fun DateTimeInputCard(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.75f else 0.4f)
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
+                color = if (isActive) MaterialTheme.colorScheme.primary else if (enabled) MaterialTheme.textColors.tertiary else MaterialTheme.textColors.muted
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

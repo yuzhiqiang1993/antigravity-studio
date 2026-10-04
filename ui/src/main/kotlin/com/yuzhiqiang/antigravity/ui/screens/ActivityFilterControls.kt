@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -206,12 +207,12 @@ internal fun ActivityFilterSummaryRow(
         ) {
             Text(
                 text = s.activityFilterMatches(shownCount, totalCount),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = s.activityFilterResetAll,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .pointerHoverIcon(PointerIcon.Hand)
@@ -235,7 +236,7 @@ private fun ActivityFilterSummaryChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = StudioDesignTokens.TextSize.badge,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 maxLines = 1,
@@ -252,7 +253,7 @@ private fun ActivityFilterSummaryChip(
             )
         },
         modifier = Modifier
-            .height(28.dp)
+            .height(30.dp)
             .widthIn(max = maxWidth)
             .pointerHoverIcon(PointerIcon.Hand),
         shape = RoundedCornerShape(AppTokens.Radius.pill),

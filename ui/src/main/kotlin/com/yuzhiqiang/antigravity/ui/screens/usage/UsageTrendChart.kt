@@ -58,6 +58,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
 import com.yuzhiqiang.antigravity.ui.animation.rememberAnimatedNumberLong
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import androidx.compose.ui.graphics.luminance
 import kotlin.math.ceil
@@ -333,21 +334,21 @@ private fun SmoothUsagePlot(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
     val baselineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    val yLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
+    val yLabelColor = MaterialTheme.textColors.tertiary
     val highlightSliceColor = UsageVisualTokens.Tooltip.sliceHighlightColor
     val textMeasurer = rememberTextMeasurer()
     val yAxisTextStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
         color = yLabelColor
     )
     val nodeBadgeStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
         color = lineColor
     )
     val peakBadgeStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = lineColor
     )

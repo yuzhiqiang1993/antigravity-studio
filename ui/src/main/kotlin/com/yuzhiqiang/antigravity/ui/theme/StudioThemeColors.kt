@@ -306,10 +306,18 @@ object StudioThemeColors {
     val HostExtension = AppTokens.Brand.extension
 
     // 文字色彩 (方案 A 科技石板黑体系：全面达到 WCAG AAA/AA 级高对比度)
-    val TextMuted = Color(0xFF475569)       // Slate-600 (7.1:1 扎实辅助文本，拒绝发灰发虚)
+    val TextMuted = Color(0xFF475569)       // Slate-600 (7.1:1 扎实辅助文本，浅色模式默认)
     val TextPlaceholder = Color(0xFF94A3B8) // Slate-400 (仅限占位提示)
 
     val IconMuted = Color(0xFF64748B)         // Slate-500 (次要/禁用状态图标与未选中态)
+
+    /**
+     * 高对比度分级文字色彩自适应快捷获取 (基于明暗主题，绝不发灰发虚)
+     */
+    fun textPrimary(isDark: Boolean): Color = if (isDark) AppTokens.darkTextColors.primary else AppTokens.lightTextColors.primary
+    fun textSecondary(isDark: Boolean): Color = if (isDark) AppTokens.darkTextColors.secondary else AppTokens.lightTextColors.secondary
+    fun textTertiary(isDark: Boolean): Color = if (isDark) AppTokens.darkTextColors.tertiary else AppTokens.lightTextColors.tertiary
+    fun textMuted(isDark: Boolean): Color = if (isDark) AppTokens.darkTextColors.muted else AppTokens.lightTextColors.muted
 
     /**
      * 根据百分比与明暗模式计算健康的配额颜色 (独立暗色调体系)
@@ -322,21 +330,44 @@ object StudioThemeColors {
            else             -> scheme.critical.main
        }
    }
+
+    /**
+     * 根据模型名称推导品牌色（用于拓扑卡片文字、边框等视觉区分）
+     */
+    fun modelBrandColor(modelName: String, isDark: Boolean): Color {
+        val lower = modelName.lowercase()
+        return when {
+            lower.contains("gemini") -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)      // Google Blue
+            lower.contains("claude") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)      // Anthropic Amber
+            lower.contains("gpt") -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)           // OpenAI Green
+            lower.contains("deepseek") -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)    // DeepSeek Indigo
+            lower.contains("qwen") || lower.contains("通义")
+                -> if (isDark) Color(0xFFC084FC) else Color(0xFF7C3AED)                            // Qwen Purple
+            lower.contains("llama") || lower.contains("meta")
+                -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)                            // Meta Sky Blue
+            else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)                           // Neutral Slate
+        }
+    }
 }
 
 /**
  * Antigravity Studio 原生设计规范令牌 (StudioDesignTokens)
- * 严格遵循 Material Design 3 偶数与 4dp/8dp 网格体系，严禁奇数与小数
+ * 严格遵循 Material Design 3 与跨模块 7 级统一排版规范，消灭模块间割裂与极小字号
  */
 object StudioDesignTokens {
     object TextSize {
-        val pageTitle = 24.sp      // MD3 Title Large
-        val cardTitle = 14.sp      // MD3 Title Small (纯偶数)
-        val body = 12.sp           // MD3 Body Medium (纯偶数)
-        val label = 12.sp          // MD3 Label Medium (纯偶数)
-        val badge = 10.sp          // MD3 Label Small (纯偶数)
-        val caption = 10.sp        // MD3 Caption (纯偶数)
-        val resetCountdown = 10.sp // MD3 Mono Micro Text (纯偶数)
+        val pageTitle = 24.sp      // L1 页面标题 (MD3 Title Large / Headline Small)
+        val sectionTitle = 18.sp   // L2 分区/弹窗标题
+        val cardTitle = 15.sp      // L3 卡片主标题 (全 App 统一为 15sp，消灭模块间撕裂)
+        val bodyPrimary = 14.sp    // L4 标准主要正文
+        val body = 14.sp           // L4 兼容旧代码标准正文 (14sp)
+        val bodySecondary = 13.sp  // L5 次要辅助正文 (13sp)
+        val bodySmall = 12.sp      // L5 兼容旧代码次级正文 (12sp)
+        val label = 12.sp          // L6 交互标签/按钮 (MD3 Label Medium)
+        val micro = 11.sp          // L7 微型徽章/代码/时间 (MD3 Label Small)
+        val badge = 11.sp          // L7 兼容旧代码徽章 (11sp)
+        val caption = 11.sp        // L7 兼容旧代码说明 (11sp)
+        val resetCountdown = 11.sp // L7 兼容旧代码倒计时 (11sp)
     }
 
     object Sizes {

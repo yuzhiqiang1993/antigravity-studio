@@ -211,7 +211,7 @@ fun SessionMasterList(
                                     )
                                     Text(
                                         text = s.sessionsQuickFilterActiveBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )

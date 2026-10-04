@@ -34,6 +34,7 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 
 /**
  * 快速筛选与清理规则对话框 (SessionCleanupRuleDialog):
@@ -554,9 +555,9 @@ private fun FilterRuleCard(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 10.sp
+                                fontSize = StudioDesignTokens.TextSize.micro
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            color = MaterialTheme.textColors.secondary
                         )
                     }
                 }

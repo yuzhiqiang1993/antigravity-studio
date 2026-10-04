@@ -6,6 +6,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.ui.screens.usage.UsageVisualTokens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,12 +25,25 @@ class DesignTokensComplianceTest {
         assertTrue(intVal >= 0, "[$name] $value must be non-negative")
     }
 
-    private fun assertEvenIntegerSp(name: String, value: TextUnit) {
+    private fun assertEvenIntegerSp(name: String, value: TextUnit, allowMd3SmallException: Boolean = false) {
         assertEquals(TextUnitType.Sp, value.type, "[$name] must be in sp units")
         val floatVal = value.value
         assertEquals(0f, floatVal % 1f, "[$name] $value must be an integer, but has decimal remainder")
         val intVal = floatVal.toInt()
+        assertTrue(intVal >= 11, "[$name] $value must be at least 11.sp to guarantee readability on desktop (disallowed <= 10.sp)")
+        if (allowMd3SmallException && intVal == 11) {
+            return
+        }
         assertEquals(0, intVal % 2, "[$name] $value must be an even integer (received odd $intVal)")
+        assertTrue(intVal > 0, "[$name] $value must be strictly positive")
+    }
+
+    private fun assertValidTypographySp(name: String, value: TextUnit) {
+        assertEquals(TextUnitType.Sp, value.type, "[$name] must be in sp units")
+        val floatVal = value.value
+        assertEquals(0f, floatVal % 1f, "[$name] $value must be an integer, but has decimal remainder")
+        val intVal = floatVal.toInt()
+        assertTrue(intVal >= 11, "[$name] $value must be at least 11.sp to guarantee readability on desktop (disallowed <= 10.sp)")
         assertTrue(intVal > 0, "[$name] $value must be strictly positive")
     }
 
@@ -114,7 +129,7 @@ class DesignTokensComplianceTest {
     }
 
     @Test
-    fun `verify AppTokens Typography tokens are all even integers in sp`() {
+    fun `verify AppTokens Typography tokens comply with desktop scale and even integer rule with MD3 exception`() {
         assertEvenIntegerSp("Typography.display", AppTokens.Typography.display)
         assertEvenIntegerSp("Typography.headline", AppTokens.Typography.headline)
         assertEvenIntegerSp("Typography.titleLarge", AppTokens.Typography.titleLarge)
@@ -125,9 +140,9 @@ class DesignTokensComplianceTest {
         assertEvenIntegerSp("Typography.bodySmall", AppTokens.Typography.bodySmall)
         assertEvenIntegerSp("Typography.labelLarge", AppTokens.Typography.labelLarge)
         assertEvenIntegerSp("Typography.label", AppTokens.Typography.label)
-        assertEvenIntegerSp("Typography.labelSmall", AppTokens.Typography.labelSmall)
-        assertEvenIntegerSp("Typography.caption", AppTokens.Typography.caption)
-        assertEvenIntegerSp("Typography.micro", AppTokens.Typography.micro)
+        assertEvenIntegerSp("Typography.labelSmall", AppTokens.Typography.labelSmall, allowMd3SmallException = true)
+        assertEvenIntegerSp("Typography.caption", AppTokens.Typography.caption, allowMd3SmallException = true)
+        assertEvenIntegerSp("Typography.micro", AppTokens.Typography.micro, allowMd3SmallException = true)
     }
 
     @Test
@@ -189,13 +204,78 @@ class DesignTokensComplianceTest {
         assertEvenIntegerDp("Padding.topBarHorizontal", StudioDesignTokens.Padding.topBarHorizontal)
         assertEvenIntegerDp("Padding.topBarVertical", StudioDesignTokens.Padding.topBarVertical)
 
-        assertEvenIntegerSp("TextSize.pageTitle", StudioDesignTokens.TextSize.pageTitle)
-        assertEvenIntegerSp("TextSize.cardTitle", StudioDesignTokens.TextSize.cardTitle)
-        assertEvenIntegerSp("TextSize.body", StudioDesignTokens.TextSize.body)
-        assertEvenIntegerSp("TextSize.label", StudioDesignTokens.TextSize.label)
-        assertEvenIntegerSp("TextSize.badge", StudioDesignTokens.TextSize.badge)
-        assertEvenIntegerSp("TextSize.caption", StudioDesignTokens.TextSize.caption)
-        assertEvenIntegerSp("TextSize.resetCountdown", StudioDesignTokens.TextSize.resetCountdown)
+        assertValidTypographySp("TextSize.pageTitle", StudioDesignTokens.TextSize.pageTitle)
+        assertValidTypographySp("TextSize.sectionTitle", StudioDesignTokens.TextSize.sectionTitle)
+        assertValidTypographySp("TextSize.cardTitle", StudioDesignTokens.TextSize.cardTitle)
+        assertValidTypographySp("TextSize.bodyPrimary", StudioDesignTokens.TextSize.bodyPrimary)
+        assertValidTypographySp("TextSize.body", StudioDesignTokens.TextSize.body)
+        assertValidTypographySp("TextSize.bodySecondary", StudioDesignTokens.TextSize.bodySecondary)
+        assertValidTypographySp("TextSize.bodySmall", StudioDesignTokens.TextSize.bodySmall)
+        assertValidTypographySp("TextSize.label", StudioDesignTokens.TextSize.label)
+        assertValidTypographySp("TextSize.micro", StudioDesignTokens.TextSize.micro)
+        assertValidTypographySp("TextSize.badge", StudioDesignTokens.TextSize.badge)
+        assertValidTypographySp("TextSize.caption", StudioDesignTokens.TextSize.caption)
+        assertValidTypographySp("TextSize.resetCountdown", StudioDesignTokens.TextSize.resetCountdown)
+    }
+
+    @Test
+    fun `verify all typography tokens eliminate under 10sp and meet minimum 11sp desktop readability threshold`() {
+        val appTokens = listOf(
+            "Typography.display" to AppTokens.Typography.display,
+            "Typography.headline" to AppTokens.Typography.headline,
+            "Typography.titleLarge" to AppTokens.Typography.titleLarge,
+            "Typography.title" to AppTokens.Typography.title,
+            "Typography.titleSmall" to AppTokens.Typography.titleSmall,
+            "Typography.bodyLarge" to AppTokens.Typography.bodyLarge,
+            "Typography.body" to AppTokens.Typography.body,
+            "Typography.bodySmall" to AppTokens.Typography.bodySmall,
+            "Typography.labelLarge" to AppTokens.Typography.labelLarge,
+            "Typography.label" to AppTokens.Typography.label,
+            "Typography.labelSmall" to AppTokens.Typography.labelSmall,
+            "Typography.caption" to AppTokens.Typography.caption,
+            "Typography.micro" to AppTokens.Typography.micro
+        )
+        for ((name, token) in appTokens) {
+            assertTrue(
+                token.value >= 11f,
+                "[$name] $token must be at least 11.sp to guarantee readability on desktop (disallowed <= 10.sp)"
+            )
+        }
+
+        val studioTokens = listOf(
+            "TextSize.pageTitle" to StudioDesignTokens.TextSize.pageTitle,
+            "TextSize.cardTitle" to StudioDesignTokens.TextSize.cardTitle,
+            "TextSize.body" to StudioDesignTokens.TextSize.body,
+            "TextSize.bodySmall" to StudioDesignTokens.TextSize.bodySmall,
+            "TextSize.label" to StudioDesignTokens.TextSize.label,
+            "TextSize.badge" to StudioDesignTokens.TextSize.badge,
+            "TextSize.caption" to StudioDesignTokens.TextSize.caption,
+            "TextSize.resetCountdown" to StudioDesignTokens.TextSize.resetCountdown
+        )
+        for ((name, token) in studioTokens) {
+            assertTrue(
+                token.value >= 11f,
+                "[$name] $token must be at least 11.sp to guarantee readability on desktop (disallowed <= 10.sp)"
+            )
+        }
+
+        // 验证 AntigravityTheme 中的 MD3 labelSmall 标准
+        assertEquals(11.sp, AppTypography.labelSmall.fontSize, "AppTypography.labelSmall fontSize must be 11.sp")
+        assertEquals(16.sp, AppTypography.labelSmall.lineHeight, "AppTypography.labelSmall lineHeight must be 16.sp")
+
+        // 验证 UsageVisualTokens 图表令牌
+        val usageTokens = listOf(
+            "UsageVisualTokens.axisTime" to UsageVisualTokens.Typography.axisTime,
+            "UsageVisualTokens.tooltipLabel" to UsageVisualTokens.Typography.tooltipLabel,
+            "UsageVisualTokens.badgeText" to UsageVisualTokens.Typography.badgeText,
+            "UsageVisualTokens.rankNumber" to UsageVisualTokens.Typography.rankNumber
+        )
+        for ((name, token) in usageTokens) {
+            assertTrue(
+                token.value >= 11f,
+                "[$name] $token must be at least 11.sp to guarantee readability on desktop (disallowed <= 10.sp)"
+            )
+        }
     }
 
     @Test
@@ -232,5 +312,18 @@ class DesignTokensComplianceTest {
             )
             assertEquals(Color.White, lightScheme.onError, "[$palette Light] onError must be pure white")
         }
+    }
+
+    @Test
+    fun `verify StudioTextColors provide WCAG compliant high contrast in light and dark modes`() {
+        val light = AppTokens.lightTextColors
+        assertTrue(light.primary.luminance() < 0.05f, "Light primary text must be deep ink Slate-900 (was ${light.primary.luminance()})")
+        assertTrue(light.secondary.luminance() < 0.15f, "Light secondary text must have high contrast Slate-700 (was ${light.secondary.luminance()})")
+        assertTrue(light.tertiary.luminance() < 0.25f, "Light tertiary text must maintain readability Slate-600 (was ${light.tertiary.luminance()})")
+
+        val dark = AppTokens.darkTextColors
+        assertTrue(dark.primary.luminance() > 0.90f, "Dark primary text must be crisp white Slate-50 (was ${dark.primary.luminance()})")
+        assertTrue(dark.secondary.luminance() > 0.60f, "Dark secondary text must be bright light slate Slate-300 (was ${dark.secondary.luminance()})")
+        assertTrue(dark.tertiary.luminance() > 0.25f, "Dark tertiary text must be clearly readable Slate-400 (was ${dark.tertiary.luminance()})")
     }
 }

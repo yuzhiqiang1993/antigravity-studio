@@ -47,6 +47,7 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -345,10 +346,10 @@ fun StudioAccountCard(
                             Text(
                                 text = displayEmail,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                                                    ),
-                                color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = StudioDesignTokens.TextSize.cardTitle,
+                                ),
+                                color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -358,10 +359,10 @@ fun StudioAccountCard(
                                 Text(
                                     text = "($customNote)",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 12.sp,
+                                        fontSize = StudioDesignTokens.TextSize.bodySecondary,
                                         fontWeight = FontWeight.Medium
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.textColors.secondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -383,7 +384,7 @@ fun StudioAccountCard(
                             ) {
                                 Text(
                                     text = s.accountsSessionStateUnknown,
-                                    fontSize = 10.sp,
+                                    fontSize = StudioDesignTokens.TextSize.micro,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -417,7 +418,7 @@ fun StudioAccountCard(
                             ) {
                                 Text(
                                     text = activeHostLabel,
-                                    fontSize = 10.sp,
+                                    fontSize = StudioDesignTokens.TextSize.micro,
                                     fontWeight = FontWeight.Bold,
                                     color = hostBadgeStyle.text,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -439,7 +440,7 @@ fun StudioAccountCard(
                                 ) {
                                     Text(
                                         text = s.accountsBadgeSuspended,
-                                        fontSize = 10.sp,
+                                        fontSize = StudioDesignTokens.TextSize.micro,
                                         fontWeight = FontWeight.Bold,
                                         color = suspendedBadgeStyle.text,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -510,7 +511,7 @@ fun StudioAccountCard(
                     ) {
                         Text(
                             text = badgeLabel,
-                            fontSize = 10.sp,
+                            fontSize = StudioDesignTokens.TextSize.micro,
                             fontWeight = FontWeight.SemiBold,
                             color = tierBadgeStyle.text,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

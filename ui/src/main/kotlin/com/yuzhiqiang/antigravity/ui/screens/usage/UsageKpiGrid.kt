@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,8 +26,9 @@ import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.animation.*
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
 
-import androidx.compose.ui.graphics.luminance
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 
 /**
 
@@ -542,8 +544,8 @@ private fun SubmetricTag(
         )
         Text(
             text = "$label: $value",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
+            color = MaterialTheme.textColors.secondary
         )
     }
 }

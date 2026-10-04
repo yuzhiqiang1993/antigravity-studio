@@ -284,7 +284,7 @@ fun <T> StudioSlidingTabLayout(
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = badgeBg,
-                                    modifier = Modifier.height(18.dp)
+                                    modifier = Modifier.height(20.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 6.dp),
@@ -293,7 +293,6 @@ fun <T> StudioSlidingTabLayout(
                                         Text(
                                             text = item.badge,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                             ),
                                             color = badgeTextColor

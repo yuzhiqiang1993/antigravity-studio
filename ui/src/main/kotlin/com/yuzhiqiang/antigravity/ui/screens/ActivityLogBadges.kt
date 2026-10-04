@@ -79,19 +79,19 @@ internal fun ActionTypeBadge(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = contentColor
             )
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = contentColor,
@@ -117,20 +117,20 @@ internal fun MetricPill(
             modifier = modifier
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(13.dp),
                     tint = color
                 )
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = color
@@ -203,19 +203,19 @@ internal fun ClientSourceBadge(
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = textColor
             )
             Text(
                 text = displayLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = textColor
             )
@@ -286,26 +286,26 @@ internal fun AccountBadge(
             modifier = modifier
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(13.dp),
                     tint = contentColor
                 )
                 Text(
                     text = displayEmail,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 160.dp)
+                    modifier = Modifier.widthIn(max = 220.dp)
                 )
             }
         }
@@ -360,7 +360,7 @@ internal fun SessionBadge(
                 )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -368,7 +368,7 @@ internal fun SessionBadge(
                     text = "ID: ${sessionId.take(8)}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = animatedColor,
@@ -377,7 +377,7 @@ internal fun SessionBadge(
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = null,
-                    modifier = Modifier.size(10.dp),
+                    modifier = Modifier.size(12.dp),
                     tint = animatedColor.copy(alpha = if (isHovered) 1f else 0.65f)
                 )
             }
@@ -519,18 +519,18 @@ internal fun ActivityEndpointBadge(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = null,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(13.dp),
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
                         text = s.activityRetryBadge(log.retryCount),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -557,7 +557,7 @@ internal fun ActivityTokenMetricsRow(
         StudioTooltip(activityTokenDetails(log, s)) {
             Text(
                 text = formatActivityTokens(total),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -565,7 +565,7 @@ internal fun ActivityTokenMetricsRow(
             StudioTooltip(activityCostTooltip(cost, s)) {
                 Text(
                     text = formatActivityCost(cost, s),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -593,7 +593,7 @@ internal fun ActivityRowMetricsSummary(
                 StudioTooltip(s.activityFirstTextExplanation) {
                     Text(
                         text = text,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                         color = color
                     )
                 }
@@ -605,7 +605,7 @@ internal fun ActivityRowMetricsSummary(
                 val color = getDurationLatencyTier(log.durationMs).toColor(defaultColor = MaterialTheme.colorScheme.primary)
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     color = color
                 )
             }
@@ -622,7 +622,7 @@ internal fun ActivityRowMetricsSummary(
                         StudioTooltip(activityTokenDetails(log, s)) {
                             Text(
                                 text = formatActivityTokens(total),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -631,7 +631,7 @@ internal fun ActivityRowMetricsSummary(
                         StudioTooltip(activityCostTooltip(cost, s)) {
                             Text(
                                 text = formatActivityCost(cost, s),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -645,14 +645,14 @@ internal fun ActivityRowMetricsSummary(
 
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalArrangement = Arrangement.Center
     ) {
         items.forEachIndexed { index, item ->
             if (index > 0) {
                 Text(
                     text = "·",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
                 )
             }

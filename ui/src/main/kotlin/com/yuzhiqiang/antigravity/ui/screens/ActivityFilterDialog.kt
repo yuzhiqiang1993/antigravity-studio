@@ -27,6 +27,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 
 @Composable
 internal fun ActivityFilterDialog(
@@ -152,10 +153,10 @@ internal fun ActivityFilterDialog(
                             Text(
                                 text = s.activityFilterMatches(matchingCount, totalCount),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = StudioDesignTokens.TextSize.micro,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = if (isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.secondary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }

@@ -196,8 +196,7 @@ fun CatalogModelRowCard(
                             Text(
                                 text = vendor,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 10.sp
+                                    fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -231,7 +230,7 @@ fun CatalogModelRowCard(
                                 ) {
                                     Text(
                                         text = s.providerUnprobedCatalog,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = statusColors.warning
                                     )
                                 }
@@ -275,7 +274,7 @@ fun CatalogModelRowCard(
                                 )
                                 Text(
                                     s.providerTesting,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -320,8 +319,7 @@ fun CatalogModelRowCard(
                                     Text(
                                         config.testStatusText,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 10.sp
+                                            fontWeight = FontWeight.SemiBold
                                         ),
                                         color = pillText
                                     )
@@ -417,7 +415,6 @@ fun CatalogModelRowCard(
                                     if (isInputMissing) "${s.providerInputTokenPrefix(inputLabel)} *"
                                     else s.providerInputTokenPrefix(inputLabel),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
                                         fontWeight = if (isInputMissing) FontWeight.SemiBold else FontWeight.Normal
                                     ),
                                     color = if (isInputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
@@ -521,7 +518,6 @@ fun CatalogModelRowCard(
                                     if (isOutputMissing) "${s.providerOutputTokenPrefix(outputLabel)} *"
                                     else s.providerOutputTokenPrefix(outputLabel),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
                                         fontWeight = if (isOutputMissing) FontWeight.SemiBold else FontWeight.Normal
                                     ),
                                     color = if (isOutputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
@@ -621,7 +617,6 @@ fun CatalogModelRowCard(
                         Text(
                             text = s.modelsVision,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
                                 fontWeight = if (visionActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (visionActive) featureColors.vision.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(
@@ -654,7 +649,6 @@ fun CatalogModelRowCard(
                         Text(
                             text = s.modelsTools,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
                                 fontWeight = if (toolsActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (toolsActive) featureColors.tools.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(
@@ -712,7 +706,6 @@ fun CatalogModelRowCard(
                         Text(
                             text = reasoningText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
                                 fontWeight = if (reasoningActive) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (reasoningActive) featureColors.reasoning.foreground else MaterialTheme.colorScheme.onSurfaceVariant.copy(

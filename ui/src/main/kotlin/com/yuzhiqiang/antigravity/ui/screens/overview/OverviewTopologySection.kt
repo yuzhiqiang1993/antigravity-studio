@@ -26,9 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
-import com.yuzhiqiang.antigravity.ui.components.StudioButton
-import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
-import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.HostCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.SessionCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.StudioGatewayHub
@@ -40,24 +37,16 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
 /**
  * 概览页顶部核心调度拓扑驾驶舱
  *
- * 融合实时三阶贝塞尔光纤管线流向动效、常驻客户端状态与中枢核心监控，
- * 右上角内嵌集成操作控制组（零外部高度占用）。
+ * 融合实时三阶贝塞尔光纤管线流向动效、常驻客户端状态与中枢核心监控。
+ * 全局操作按钮已提升至外部调度模块上方 Header，避免大盘内部空间挤占。
  */
 @Composable
 fun OverviewTopologySection(
     state: RouteTopologyState,
-    isRunning: Boolean,
-    isDemo: Boolean,
-    isPrivacy: Boolean,
-    onToggleDemo: () -> Unit,
-    onTogglePrivacy: () -> Unit,
-    onStartProxy: () -> Unit,
-    onStopProxy: () -> Unit,
-    onDiagnostics: () -> Unit,
     onCopyAddress: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPrivacy: Boolean = state.isPrivacyMode
 ) {
-    val s = strings()
     val isDark = MaterialTheme.isDark
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -310,12 +299,11 @@ fun OverviewTopologySection(
             }
 
             // 1. 底层全链路动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
-            // 当卡片因对齐排序产生换位动画时，连线端点严格绑定 sessionId，400ms 同频丝滑平滑过渡，杜绝突兀跳变与飘线
-            val animatedSessionAnchors = state.activeSessions.mapIndexed { sIdx, session ->
-                key(session.sessionId) {
-                    val rawOffset = sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
-                    rememberAnimatedOffset(rawOffset)
-                }
+            // 连线端点直接读取 onGloballyPositioned 每帧实时坐标，与 animateItem 零延迟同帧同步
+            // 之前 rememberAnimatedOffset 对已经在 animateItem 动画中的坐标又叠了一层 400ms 追赶动画，
+            // 导致连线比卡片滞后 1~2 帧；移除该中间层后连线与卡片完全同步
+            val animatedSessionAnchors = state.activeSessions.mapIndexed { sIdx, _ ->
+                sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
             }
 
             TopologyCanvas(
@@ -378,6 +366,7 @@ fun OverviewTopologySection(
                 SessionCompactColumn(
                     cards = targetCards,
                     isDark = isDark,
+                    isPrivacy = isPrivacy,
                     onAnchorPositioned = { key, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
@@ -403,82 +392,36 @@ fun OverviewTopologySection(
                 )
             }
 
-            // 3. 右上角内嵌全局操作组（零外部垂直空间占用）
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // 隐私脱敏开关
-                IconButton(
-                    onClick = onTogglePrivacy,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPrivacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = "隐私脱敏",
-                        tint = if (isPrivacy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                // 演练模式小胶囊
-                FilterChip(
-                    selected = isDemo,
-                    onClick = onToggleDemo,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (isDemo) "正在演练" else "演练模式",
-                            fontSize = 11.sp
-                        )
-                    },
-                    modifier = Modifier.height(28.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
-                        selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
-                    )
-                )
-
-                // 健康诊断按钮
-                StudioTonalButton(
-                    text = s.overviewDiagnostics,
-                    onClick = onDiagnostics,
-                    icon = Icons.Outlined.HealthAndSafety,
-                    height = 28.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                )
-
-                // 启动 / 停止代理按钮
-                if (isRunning) {
-                    StudioButton(
-                        text = s.overviewStopProxy,
-                        onClick = onStopProxy,
-                        icon = Icons.Outlined.PowerSettingsNew,
-                        isDestructive = true,
-                        height = 28.dp,
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    )
-                } else {
-                    StudioButton(
-                        text = s.overviewStartProxy,
-                        onClick = onStartProxy,
-                        icon = Icons.Outlined.PlayArrow,
-                        height = 28.dp,
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    )
-                }
-            }
         }
     }
+}
+
+/**
+ * 针对旧调用点提供向后兼容重载（操作组已提升至 Header）。
+ */
+@Deprecated(
+    message = "操作控制组已提升至调度模块上方 Header，请直接使用精简版 OverviewTopologySection(state, onCopyAddress, modifier)",
+    replaceWith = ReplaceWith("OverviewTopologySection(state, onCopyAddress, modifier)")
+)
+@Composable
+fun OverviewTopologySection(
+    state: RouteTopologyState,
+    isRunning: Boolean = false,
+    isDemo: Boolean = false,
+    isPrivacy: Boolean = false,
+    onToggleDemo: () -> Unit = {},
+    onTogglePrivacy: () -> Unit = {},
+    onStartProxy: () -> Unit = {},
+    onStopProxy: () -> Unit = {},
+    onDiagnostics: () -> Unit = {},
+    onCopyAddress: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    OverviewTopologySection(
+        state = state,
+        onCopyAddress = onCopyAddress,
+        modifier = modifier
+    )
 }
 
 /**

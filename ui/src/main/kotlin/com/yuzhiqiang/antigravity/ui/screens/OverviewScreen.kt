@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.BuildInfo
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +59,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardSkeleton
+import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
@@ -68,7 +70,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
 import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
-import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.presentation.RouteTopologyViewModel
 import com.yuzhiqiang.antigravity.ui.screens.overview.OverviewTopologySection
@@ -76,7 +77,9 @@ import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -89,7 +92,6 @@ fun OverviewScreen(
     val platform = LocalDesktopPlatform.current
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val isRunning by hostViewModel.isProxyRunning.collectAsState()
     val actualPort by hostViewModel.actualProxyPort.collectAsState()
     val isInitialDetecting by hostViewModel.isInitialHostDetecting.collectAsState()
     val isIdeActive by hostViewModel.isIdeHostActive.collectAsState()
@@ -138,7 +140,65 @@ fun OverviewScreen(
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
     ) {
-        // 主体内容滚动容器（置顶大盘，省去外部标题栏高度）
+        // 顶部紧凑单行 Header: 页面标题及全局操作控制栏 (固定在顶部，不参与上下滚动)
+        PageHeader(
+            title = s.navOverview,
+            action = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // 隐私脱敏开关 (32.dp 标准规格)
+                    IconButton(
+                        onClick = { routeTopologyViewModel.togglePrivacyMode() },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPrivacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = "隐私脱敏",
+                            tint = if (isPrivacy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    // 演练模式小胶囊（仅在 Debug 构建包下可见，32.dp 统一高度）
+                    if (BuildInfo.DEBUG) {
+                        FilterChip(
+                            selected = isDemo,
+                            onClick = { routeTopologyViewModel.toggleDemoMode() },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isDemo) "正在演练" else "演练模式",
+                                    fontSize = 12.sp
+                                )
+                            },
+                            modifier = Modifier.height(32.dp),
+                            shape = RoundedCornerShape(AppTokens.Radius.small),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
+                                selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
+                            )
+                        )
+                    }
+
+                    // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
+                    StudioTonalButton(
+                        text = s.overviewDiagnostics,
+                        onClick = onOpenDiagnostics,
+                        icon = Icons.Outlined.HealthAndSafety
+                    )
+                }
+            }
+        )
+
+        // 主体内容滚动容器
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -146,22 +206,15 @@ fun OverviewScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
         ) {
-            // 顶部核心调度拓扑驾驶舱大盘（内嵌右上角全局操作组，零外部高度消耗）
+            // 顶部核心调度拓扑驾驶舱大盘
             OverviewTopologySection(
                 state = topologyState,
-                isRunning = isRunning,
-                isDemo = isDemo,
-                isPrivacy = isPrivacy,
-                onToggleDemo = { routeTopologyViewModel.toggleDemoMode() },
-                onTogglePrivacy = { routeTopologyViewModel.togglePrivacyMode() },
-                onStartProxy = { hostViewModel.startProxy() },
-                onStopProxy = { hostViewModel.stopProxy() },
-                onDiagnostics = onOpenDiagnostics,
                 onCopyAddress = {
                     if (platform.copyToClipboard("http://$address")) {
                         UiEventBus.showNotice(s.overviewCopiedProxyAddress)
                     }
                 },
+                isPrivacy = isPrivacy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
@@ -690,17 +743,17 @@ private fun EcosystemCockpitBanner(
                     Text(
                         text = s.ecosystemCockpitTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = StudioDesignTokens.TextSize.cardTitle
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.textColors.primary
                     )
                     Text(
                         text = s.ecosystemCockpitSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp
+                            fontSize = StudioDesignTokens.TextSize.bodySecondary
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.textColors.secondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -723,8 +776,8 @@ private fun EcosystemCockpitBanner(
                                 Text(
                                     text = feature,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontSize = StudioDesignTokens.TextSize.micro,
+                                        fontWeight = FontWeight.SemiBold
                                     ),
                                     color = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -834,8 +887,11 @@ private fun ExternalEnvironmentNoticeBanner(
                 )
                 Text(
                     text = s.hostExternalEnvironmentNotice(endpoint),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = StudioDesignTokens.TextSize.bodySecondary,
+                        lineHeight = 18.sp
+                    ),
+                    color = MaterialTheme.textColors.primary
                 )
             }
             Spacer(Modifier.width(12.dp))

@@ -50,13 +50,13 @@ object UsageVisualTokens {
         val modelTitle = 14.sp
         val legendText = 12.sp
         val heroSupporting = 12.sp
-        val axisTime = 10.sp
+        val axisTime = 11.sp
         val axisTokens = 12.sp
         val tooltipTitle = 12.sp
-        val tooltipLabel = 10.sp
+        val tooltipLabel = 11.sp
         val tooltipValue = 12.sp
-        val badgeText = 10.sp
-        val rankNumber = 10.sp
+        val badgeText = 11.sp
+        val rankNumber = 11.sp
     }
 
     // 模型明细列表尺寸

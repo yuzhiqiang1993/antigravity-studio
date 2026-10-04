@@ -122,14 +122,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = dummyState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }
@@ -231,14 +223,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = invertedState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }
@@ -308,14 +292,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = idleState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }
@@ -402,14 +378,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = userCaseState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }
@@ -512,14 +480,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = streamingState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }
@@ -643,14 +603,6 @@ class HubCompactPreviewTest {
                     ) {
                         OverviewTopologySection(
                             state = userCrossCaseState,
-                            isRunning = true,
-                            isDemo = false,
-                            isPrivacy = false,
-                            onToggleDemo = {},
-                            onTogglePrivacy = {},
-                            onStartProxy = {},
-                            onStopProxy = {},
-                            onDiagnostics = {},
                             onCopyAddress = {}
                         )
                     }

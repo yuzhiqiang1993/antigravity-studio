@@ -100,7 +100,7 @@ fun HostCompactColumn(
                         Text(
                             text = "未接入代理宿主",
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
@@ -110,7 +110,6 @@ fun HostCompactColumn(
                         Text(
                             text = "在下方卡片接入后展示",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                             ),
                             maxLines = 1
@@ -289,11 +288,10 @@ private fun HostCompactCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (statusText != null) {
-                    Spacer(Modifier.height(1.5.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = statusColor
                         ),

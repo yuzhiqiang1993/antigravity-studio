@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.Res
 import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
 
 /**
@@ -93,8 +95,8 @@ fun PageHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = StudioDesignTokens.TextSize.bodySecondary),
+                    color = MaterialTheme.textColors.secondary
                 )
             }
         }
@@ -157,15 +159,15 @@ fun EmptyStateView(
         Spacer(Modifier.height(AppTokens.Spacing.md))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = StudioDesignTokens.TextSize.cardTitle),
+            color = MaterialTheme.textColors.primary
         )
         if (description != null) {
             Spacer(Modifier.height(AppTokens.Spacing.xs))
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = StudioDesignTokens.TextSize.bodySecondary),
+                color = MaterialTheme.textColors.secondary
             )
         }
         if (action != null) {

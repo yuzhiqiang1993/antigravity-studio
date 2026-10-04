@@ -31,6 +31,8 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 
 
 /**
@@ -308,7 +310,7 @@ fun SessionMoveWorkspaceDialog(
                                     ) {
                                         Text(
                                             text = s.sessionsMoveWorkspaceCustomProject,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                         )
@@ -316,8 +318,8 @@ fun SessionMoveWorkspaceDialog(
                                 }
                                 Text(
                                     text = formatDisplayPath(sanitizedCustomInput, userHome),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
+                                    color = MaterialTheme.textColors.secondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -422,7 +424,7 @@ fun SessionMoveWorkspaceDialog(
                                             ) {
                                                 Text(
                                                     text = s.sessionsMoveWorkspaceCurrentBadge,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                 )
@@ -432,7 +434,7 @@ fun SessionMoveWorkspaceDialog(
                                     Spacer(Modifier.height(1.dp))
                                     Text(
                                         text = displayPath,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
                                         color = when {
                                             isSelected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
                                             isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)

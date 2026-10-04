@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 // =========================================================================
 // Material Design 3 官方标准字阶 (Typography Scale)
 // =========================================================================
-private val AppTypography = Typography(
+internal val AppTypography = Typography(
     headlineLarge = TextStyle(
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
@@ -71,8 +71,8 @@ private val AppTypography = Typography(
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp
+        fontSize = 11.sp,
+        lineHeight = 16.sp
     )
 )
 
@@ -111,12 +111,14 @@ fun AntigravityTheme(
     val statusColors = if (isDark) AppTokens.darkStatusColors else AppTokens.lightStatusColors
     val featureColors = if (isDark) AppTokens.darkFeatureColors else AppTokens.lightFeatureColors
     val quotaColors = if (isDark) StudioThemeColors.darkQuotaColors else StudioThemeColors.lightQuotaColors
+    val textColors = if (isDark) AppTokens.darkTextColors else AppTokens.lightTextColors
 
     CompositionLocalProvider(
         LocalAppThemeIsDark provides isDark,
         LocalAppStatusColors provides statusColors,
         LocalAppFeatureColors provides featureColors,
-        LocalAppQuotaColors provides quotaColors
+        LocalAppQuotaColors provides quotaColors,
+        LocalAppTextColors provides textColors
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

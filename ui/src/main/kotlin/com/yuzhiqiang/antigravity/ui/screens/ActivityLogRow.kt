@@ -18,6 +18,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,6 +99,7 @@ internal fun ActivityLogRow(
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 72.dp)
             .offset { IntOffset(0, hoverLift.value.roundToPx()) }
             .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(PointerIcon.Hand)
@@ -140,8 +142,8 @@ internal fun ActivityLogRow(
                         size = Size(4.dp.toPx(), size.height)
                     )
                 }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName
             ?: log.modelIdentity?.primaryModelId
@@ -173,7 +175,7 @@ internal fun ActivityLogRow(
                             text = log.path,
                             query = searchQuery,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -187,7 +189,7 @@ internal fun ActivityLogRow(
                             text = subtitleText,
                             query = searchQuery,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -198,7 +200,7 @@ internal fun ActivityLogRow(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val (mainTime, millisPart) = remember(log.timestamp) {
                         val time = formatLogTime(log.timestamp)
@@ -213,7 +215,7 @@ internal fun ActivityLogRow(
                         Text(
                             text = mainTime,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Medium
                             ),
@@ -223,7 +225,7 @@ internal fun ActivityLogRow(
                             Text(
                                 text = millisPart,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
@@ -249,12 +251,12 @@ internal fun ActivityLogRow(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val client = log.resolveEffectiveClientSource()
@@ -275,8 +277,7 @@ internal fun ActivityLogRow(
                     log = log,
                     s = s,
                     requestPending = requestPending,
-                    cost = cost,
-                    modifier = Modifier.weight(1f)
+                    cost = cost
                 )
             }
 
@@ -287,7 +288,7 @@ internal fun ActivityLogRow(
                     query = searchQuery,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp
+                        fontSize = 13.sp
                     ),
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 3

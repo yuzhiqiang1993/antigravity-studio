@@ -42,7 +42,9 @@ import com.yuzhiqiang.antigravity.ui.presentation.ModelTestStatusKind
 import com.yuzhiqiang.antigravity.ui.theme.AppFeatureColors
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import androidx.compose.ui.graphics.luminance
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -141,10 +143,10 @@ fun UniversalModelCard(
                             Text(
                                 text = state.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = StudioDesignTokens.TextSize.cardTitle
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.textColors.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -157,8 +159,8 @@ fun UniversalModelCard(
                                     Text(
                                         text = s.modelsDisabledDesc,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
+                                        color = MaterialTheme.textColors.secondary
                                     )
                                 }
                             }
@@ -167,10 +169,10 @@ fun UniversalModelCard(
                         Text(
                             text = state.subtitle ?: state.brand.brandName,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
+                                fontSize = StudioDesignTokens.TextSize.bodySecondary,
                                 fontFamily = FontFamily.Monospace
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            color = MaterialTheme.textColors.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -421,10 +423,10 @@ fun UniversalModelCard(
                                     Text(
                                         text = variant,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
+                                            fontSize = StudioDesignTokens.TextSize.micro,
                                             fontWeight = FontWeight.SemiBold
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.textColors.primary
                                     )
                                 }
                             }

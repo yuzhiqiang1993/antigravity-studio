@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.routing
 
+import com.yuzhiqiang.antigravity.BuildInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -275,28 +276,30 @@ fun RouteTopologyScreen(
                     )
                 }
 
-                // 拟真演练开关
-                FilterChip(
-                    selected = isDemo,
-                    onClick = { viewModel.toggleDemoMode() },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                // 拟真演练开关（仅 Debug 构建包显示）
+                if (BuildInfo.DEBUG) {
+                    FilterChip(
+                        selected = isDemo,
+                        onClick = { viewModel.toggleDemoMode() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isDemo) "正在演练中" else "演示模式",
+                                fontSize = 12.sp
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
+                            selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
                         )
-                    },
-                    label = {
-                        Text(
-                            text = if (isDemo) "正在演练中" else "演示模式",
-                            fontSize = 12.sp
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
-                        selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
                     )
-                )
+                }
             }
         }
 
@@ -368,6 +371,7 @@ fun RouteTopologyScreen(
                 SessionCompactColumn(
                     cards = targetCards,
                     isDark = isDark,
+                    isPrivacy = state.isPrivacyMode,
                     onAnchorPositioned = { key, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
@@ -401,6 +405,7 @@ fun RouteTopologyScreen(
             selectedStatusFilter = selectedStatusFilter,
             hoveredLogId = hoveredLogId,
             isDark = isDark,
+            isPrivacy = isPrivacy,
             onHostFilterSelected = { viewModel.setHostFilter(it) },
             onStatusFilterSelected = { viewModel.setStatusFilter(it) },
             onLogHovered = { viewModel.setHoveredTraceLog(it) },

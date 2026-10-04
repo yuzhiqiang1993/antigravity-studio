@@ -45,6 +45,7 @@ fun DecisionTracePanel(
     onHostFilterSelected: (HostType?) -> Unit,
     onStatusFilterSelected: (String) -> Unit,
     onLogHovered: (String?) -> Unit,
+    isPrivacy: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -79,12 +80,11 @@ fun DecisionTracePanel(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "${traceLogs.size} 条记录",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -188,6 +188,7 @@ fun DecisionTracePanel(
                             item = log,
                             isDark = isDark,
                             isHovered = hoveredLogId == log.id,
+                            isPrivacy = isPrivacy,
                             onHoverChange = { hovered -> onLogHovered(if (hovered) log.id else null) }
                         )
                     }
@@ -202,6 +203,7 @@ private fun DecisionTraceRow(
     item: DecisionTraceItem,
     isDark: Boolean,
     isHovered: Boolean,
+    isPrivacy: Boolean = false,
     onHoverChange: (Boolean) -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -265,8 +267,15 @@ private fun DecisionTraceRow(
         )
 
         // 目标账号/供应商
+        val displayAccount = remember(item.accountOrProvider, isPrivacy, item.isOfficial) {
+            if (isPrivacy && (item.isOfficial || item.accountOrProvider.contains("@"))) {
+                com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(item.accountOrProvider)
+            } else {
+                item.accountOrProvider
+            }
+        }
         Text(
-            text = item.accountOrProvider,
+            text = displayAccount,
             modifier = Modifier.weight(1.2f),
             style = CellStyle.copy(
                 fontWeight = FontWeight.Medium,
@@ -313,11 +322,11 @@ private fun DecisionTraceRow(
 }
 
 private val HeaderStyle = androidx.compose.ui.text.TextStyle(
-    fontSize = 10.5.sp,
+    fontSize = 11.sp,
     fontWeight = FontWeight.SemiBold,
     color = Color.Gray
 )
 
 private val CellStyle = androidx.compose.ui.text.TextStyle(
-    fontSize = 11.5.sp
+    fontSize = 12.sp
 )

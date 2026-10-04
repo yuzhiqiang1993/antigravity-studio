@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 /**
  * 右侧目标节点微卡列表（按 账号 + 模型 聚合，宽度 340dp，高度 52dp，自适应垂直居中）
@@ -52,6 +53,7 @@ fun SessionCompactColumn(
     isDark: Boolean,
     onAnchorPositioned: (key: String, coordinates: LayoutCoordinates) -> Unit,
     onIdleAnchorPositioned: ((LayoutCoordinates) -> Unit)? = null,
+    isPrivacy: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
@@ -118,12 +120,12 @@ fun SessionCompactColumn(
                         Text(
                             text = s.routingIdleTitle,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
                             )
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = s.routingIdleDesc,
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -155,6 +157,7 @@ fun SessionCompactColumn(
                         TargetCardItem(
                             state = card,
                             isDark = isDark,
+                            isPrivacy = isPrivacy,
                             onAnchorPositioned = { coords -> onAnchorPositioned(card.key, coords) }
                         )
                     }
@@ -168,17 +171,21 @@ fun SessionCompactColumn(
 private fun TargetCardItem(
     state: TargetAccountModelNodeState,
     isDark: Boolean,
+    isPrivacy: Boolean,
     onAnchorPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val themePrimary = MaterialTheme.colorScheme.primary
+    val modelColor = remember(state.modelName, isDark) {
+        StudioThemeColors.modelBrandColor(state.modelName, isDark)
+    }
 
     val borderColor by animateColorAsState(
         targetValue = when (state.phase) {
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399).copy(alpha = 0.65f) else Color(0xFF059669).copy(alpha = 0.40f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> modelColor.copy(alpha = if (isDark) 0.55f else 0.35f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981).copy(alpha = 0.65f) else Color(0xFF047857).copy(alpha = 0.45f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = if (isDark) 0.50f else 0.35f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF0284C7).copy(alpha = 0.35f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> modelColor.copy(alpha = if (isDark) 0.50f else 0.30f)
         },
         animationSpec = tween(AppTokens.Motion.hover)
     )
@@ -191,10 +198,10 @@ private fun TargetCardItem(
     }
 
     val statusColor = when (state.phase) {
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> modelColor
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981) else Color(0xFF047857)
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> modelColor
     }
 
 
@@ -345,59 +352,67 @@ private fun TargetCardItem(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 【上层：账号 / 邮箱（核心主视觉 1，移除表情图标）】
+                // 【上层：账号/邮箱（左） + 阶段状态标签（右上角）】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 左：账号/邮箱 + 并发徽标
-                    Row(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // 账号/邮箱名称：自适应展示，空间充足单行舒展，极小空间支持折行撑高
-                        Text(
-                            text = state.accountEmailOrProvider,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-
-                        // 若存在多会话并发，展示简洁的并发微标
-                        if (state.activeSessionCount > 1) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.6f) else Color(0xFFE0F2FE))
-                                    .border(
-                                        0.6.dp,
-                                        if (isDark) Color(0xFF38BDF8).copy(alpha = 0.6f) else Color(0xFF0284C7),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .padding(horizontal = 4.5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "${state.activeSessionCount} 并发",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
+                    val displayAccount = remember(state.accountEmailOrProvider, isPrivacy, state.isOfficial) {
+                        if (isPrivacy && state.isOfficial) {
+                            com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(state.accountEmailOrProvider)
+                        } else {
+                            state.accountEmailOrProvider
                         }
+                    }
+                    // 左：账号/邮箱
+                    Text(
+                        text = displayAccount,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    Spacer(Modifier.width(8.dp))
+
+                    // 右上角：阶段状态微标签
+                    val phaseLabel = when (state.phase) {
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> "发送中"
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> "处理中"
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> "回复中"
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> "已完成"
+                    }
+                    val phaseColor = when (state.phase) {
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = phaseColor.copy(alpha = if (isDark) 0.15f else 0.10f),
+                        border = BorderStroke(1.dp, phaseColor.copy(alpha = if (isDark) 0.40f else 0.25f))
+                    ) {
+                        Text(
+                            text = phaseLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = phaseColor,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
                     }
                 }
 
-                // 【下层：模型名称（与日志一致） + 纯粹耗时】
+                // 【下层：模型名称 + 耗时】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -416,25 +431,21 @@ private fun TargetCardItem(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = displayModelText,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.95f else 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = displayModelText,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = modelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
 
                     Spacer(Modifier.width(8.dp))
 
-                    // 右：耗时（精简纯粹，移除非必要的“等待返回...”杂音）
+                    // 右：耗时
                     val tokens = state.tokenCount
                     val subInfoText = if (tokens != null && tokens > 0) {
                         "${state.elapsedSeconds}s · $tokens tokens"

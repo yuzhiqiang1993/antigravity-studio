@@ -33,13 +33,22 @@ import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import org.jetbrains.compose.resources.painterResource
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import kotlin.math.cos
+import kotlin.math.sin
+
 /**
  * 中间 Studio 本地调度中枢组件（高长型科技控制塔卡片：宽 184dp x 高 256dp）
  *
  * 核心设计：
  * 1. 【高长型科技外框】：优雅的 184dp x 256dp 比例，带有发光科技外边框与深邃背景；
- * 2. 【中央 Logo 醒目放大与声呐波纹】：白底应用图标，工作态产生双层声呐扩散雷达波；
- * 3. 【状态呼吸灯与网关胶囊】：居中显示呼吸绿点与网关地址标签，支持点击复制；
+ * 2. 【无边框放大 Logo 与灵动动效】：品牌 Logo 放大透视，具备空闲态呼吸微光/轨道粒子、工作态高能声呐脉冲与双轨流光；
+ * 3. 【极简网关胶囊】：居中显示网关地址标签，去除冗余标题与小胶囊，支持点击复制；
  * 4. 【紧凑 2x2 统计大盘】：并发通道、调度策略、今日调用、平均延迟，排版规整，色彩分明。
  */
 @Composable
@@ -54,42 +63,87 @@ fun StudioGatewayHub(
     val motion = LocalStudioMotion.current
     val isWorking = state.activeSessions.isNotEmpty() || state.activeChannelsCount > 0
 
-    // 工作态声呐雷达扩散双层波纹动画
-    val infiniteTransition = rememberInfiniteTransition(label = "hubWorkingRippleClock")
+    val infiniteTransition = rememberInfiniteTransition(label = "hubAnimationClock")
 
-    val rippleProgress1 by infiniteTransition.animateFloat(
+    // 工作态高能雷达双层波纹（放缓至 3600ms 舒缓扩散，间隔 1800ms）
+    val activePulse1 by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (motion.repeat && isWorking) 2200 else 1, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "rippleProgress1"
+        label = "activePulse1"
     )
 
-    val rippleProgress2 by infiniteTransition.animateFloat(
+    val activePulse2 by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (motion.repeat && isWorking) 2200 else 1,
-                delayMillis = 1100,
+                durationMillis = 3600,
+                delayMillis = 1800,
                 easing = FastOutSlowInEasing
             ),
             repeatMode = RepeatMode.Restart
         ),
-        label = "rippleProgress2"
+        label = "activePulse2"
     )
 
-    // 状态呼吸小点
-    val dotAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1.0f,
+    // 工作态能量流转光弧旋转（放缓至 5400ms，从容旋转，消除眩晕与电风扇感）
+    val activeRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (motion.repeat) 1200 else 1, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 5400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "activeRotation"
+    )
+
+    // 工作态 Logo 核心共鸣微震（放缓至 2400ms，极轻微 1.0f ~ 1.03f 呼吸，消除高频抽搐抖动）
+    val activeResonance by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "statusDotAlpha"
+        label = "activeResonance"
+    )
+
+    // 空闲态慢速呼吸光晕（放缓至 4200ms，一呼一吸深邃自然）
+    val idleBreath by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "idleBreath"
+    )
+
+    // 空闲态待机轨道微粒慢速公转（放缓至 12000ms，12 秒优雅巡航一圈）
+    val idleRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "idleRotation"
+    )
+
+    // 状态切换平滑交叉淡入淡出（400ms 丝滑过渡，避免突兀瞬变或 1ms 重绘 Bug）
+    val workingAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isWorking) 1f else 0f,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "hubWorkingAlpha"
+    )
+    val idleAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isWorking) 0f else 1f,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "hubIdleAlpha"
     )
 
     val cardBg = if (isDark) {
@@ -136,153 +190,167 @@ fun StudioGatewayHub(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. 顶部：白底 Logo + 工作态双层声波扩散（尺寸精致 46dp，释放下方看板空间）
+            val themeBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+
+            // 1. 顶部：无边框放大 Logo + 灵动状态动效（空闲待机呼吸微光与轨道粒子 / 工作态高能雷达声波与双轨流光）
             Box(
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier
+                    .size(80.dp)
+                    .padding(top = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (isWorking && motion.repeat) {
-                    val scale1 = 1.0f + rippleProgress1 * 0.35f
-                    val alpha1 = (1f - rippleProgress1) * 0.65f
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .graphicsLayer {
-                                scaleX = scale1
-                                scaleY = scale1
-                                alpha = alpha1
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                color = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.25f) else Color(0xFF0284C7).copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                    )
+                // 底层 Canvas：绘制状态光环与粒子能量场
+                if (motion.repeat) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
 
-                    val scale2 = 1.0f + rippleProgress2 * 0.35f
-                    val alpha2 = (1f - rippleProgress2) * 0.65f
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .graphicsLayer {
-                                scaleX = scale2
-                                scaleY = scale2
-                                alpha = alpha2
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                color = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.25f) else Color(0xFF0284C7).copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(14.dp)
+                        // 1. 【工作状态】：高能雷达声波双层扩散 + 从容流转能量光弧（柔和扩散，拒绝高频眩晕）
+                        if (workingAlpha > 0.01f) {
+                            val pulseBaseRadius = 26.dp.toPx()
+                            val pulseMaxSpread = 16.dp.toPx()
+
+                            // 雷达波 1（舒缓向外延展）
+                            val r1 = pulseBaseRadius + pulseMaxSpread * activePulse1
+                            val a1 = (1f - activePulse1) * 0.35f * workingAlpha
+                            drawCircle(
+                                color = themeBlue.copy(alpha = a1),
+                                radius = r1,
+                                center = center,
+                                style = Stroke(width = 1.2.dp.toPx())
                             )
-                    )
+
+                            // 雷达波 2
+                            val r2 = pulseBaseRadius + pulseMaxSpread * activePulse2
+                            val a2 = (1f - activePulse2) * 0.35f * workingAlpha
+                            drawCircle(
+                                color = themeBlue.copy(alpha = a2),
+                                radius = r2,
+                                center = center,
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+
+                            // 反应堆外层能量光弧（主弧 75 度，辅弧 30 度，从容平稳旋转）
+                            rotate(activeRotation, pivot = center) {
+                                val arcRadius = 35.dp.toPx()
+                                val arcStroke = Stroke(
+                                    width = 1.8.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                                drawArc(
+                                    color = themeBlue.copy(alpha = 0.80f * workingAlpha),
+                                    startAngle = 0f,
+                                    sweepAngle = 75f,
+                                    useCenter = false,
+                                    topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                                    size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
+                                    style = arcStroke
+                                )
+                                drawArc(
+                                    color = themeBlue.copy(alpha = 0.30f * workingAlpha),
+                                    startAngle = 180f,
+                                    sweepAngle = 30f,
+                                    useCenter = false,
+                                    topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                                    size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
+                                    style = arcStroke
+                                )
+                            }
+                        }
+
+                        // 2. 【空闲状态】：待机柔和微光呼吸光晕 + 极简虚线轨道与慢速巡航微粒
+                        if (idleAlpha > 0.01f) {
+                            val haloRadius = 28.dp.toPx() + 4.dp.toPx() * idleBreath
+                            val haloAlpha = (0.08f + 0.10f * idleBreath) * idleAlpha
+                            drawCircle(
+                                color = themeBlue.copy(alpha = haloAlpha),
+                                radius = haloRadius,
+                                center = center
+                            )
+
+                            // 极简虚线待机轨道
+                            val orbitRadius = 35.dp.toPx()
+                            drawCircle(
+                                color = themeBlue.copy(alpha = (if (isDark) 0.16f else 0.10f) * idleAlpha),
+                                radius = orbitRadius,
+                                center = center,
+                                style = Stroke(
+                                    width = 1.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f))
+                                )
+                            )
+
+                            // 待机公转微粒（12s 慢速优雅巡航）
+                            val rad = Math.toRadians(idleRotation.toDouble())
+                            val px = center.x + orbitRadius * cos(rad).toFloat()
+                            val py = center.y + orbitRadius * sin(rad).toFloat()
+                            // 粒子光晕
+                            drawCircle(
+                                color = themeBlue.copy(alpha = 0.30f * idleAlpha),
+                                radius = 3.5.dp.toPx(),
+                                center = Offset(px, py)
+                            )
+                            // 粒子实心核
+                            drawCircle(
+                                color = themeBlue.copy(alpha = 0.85f * idleAlpha),
+                                radius = 1.8.dp.toPx(),
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
                 }
 
-                Surface(
+                // 上层：放大后的 Studio 品牌 Logo（无边框、无白底方块拘束，原生透视居中）
+                Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(54.dp)
                         .onGloballyPositioned { iconCoords ->
                             onCenterIconPositioned(iconCoords)
                         }
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = RoundedCornerShape(14.dp),
-                            spotColor = if (isWorking) Color(0xFF38BDF8).copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.15f)
-                        ),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.White,
-                    border = BorderStroke(
-                        width = 1.2.dp,
-                        color = if (isWorking) Color(0xFF38BDF8) else Color(0xFFE2E8F0)
-                    )
+                        .graphicsLayer {
+                            val targetScale = if (motion.repeat) {
+                                1.0f + (activeResonance - 1.0f) * workingAlpha
+                            } else {
+                                1.0f
+                            }
+                            scaleX = targetScale
+                            scaleY = targetScale
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_logo_transparent),
-                            contentDescription = "Studio 调度中枢",
-                            tint = Color(0xFF0284C7),
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_logo_transparent),
+                        contentDescription = "Studio 调度中枢",
+                        tint = themeBlue,
+                        modifier = Modifier.size(52.dp)
+                    )
                 }
             }
 
-            // 2. 中部：状态绿点 + 标题 + 网关地址胶囊
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+            // 2. 中部：网关地址胶囊（移除冗余标题与右侧胶囊，居中紧凑展示，支持点击复制）
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .then(if (onCopyAddress != null) Modifier.clickable { onCopyAddress() } else Modifier),
+                shape = RoundedCornerShape(6.dp),
+                color = if (isDark) Color(0xFF080D1A) else Color(0xFFF1F5F9),
+                border = BorderStroke(
+                    0.8.dp,
+                    if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                )
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .graphicsLayer { alpha = dotAlpha }
-                            .background(Color(0xFF22C55E), CircleShape)
-                    )
                     Text(
-                        text = "Studio 调度中枢",
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = valueColor,
-                        maxLines = 1
+                        text = "127.0.0.1:${state.gatewayPort}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                        softWrap = false
                     )
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(if (onCopyAddress != null) Modifier.clickable { onCopyAddress() } else Modifier),
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isDark) Color(0xFF080D1A) else Color(0xFFF1F5F9),
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = "127.0.0.1:${state.gatewayPort}",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
-                            softWrap = false
-                        )
-                        val isRelayActive = !strategyName.contains("未启用")
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (isRelayActive) {
-                                        if (isDark) Color(0xFF0369A1).copy(alpha = 0.35f) else Color(0xFFE0F2FE)
-                                    } else {
-                                        if (isDark) Color(0xFF334155).copy(alpha = 0.40f) else Color(0xFFF1F5F9)
-                                    },
-                                    RoundedCornerShape(3.dp)
-                                )
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = if (isRelayActive) "智能" else "直连",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isRelayActive) {
-                                    if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
-                                } else {
-                                    if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-                                },
-                                softWrap = false
-                            )
-                        }
-                    }
                 }
             }
 
@@ -337,7 +405,7 @@ fun StudioGatewayHub(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = strategyName,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = valueColor,
                             maxLines = 1,
