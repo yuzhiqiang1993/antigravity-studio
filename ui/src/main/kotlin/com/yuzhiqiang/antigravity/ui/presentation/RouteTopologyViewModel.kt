@@ -23,7 +23,6 @@ class RouteTopologyViewModel(
 ) : ViewModel() {
 
     val topologyState: StateFlow<RouteTopologyState> = coordinator.topologyState
-    val isDemoMode: StateFlow<Boolean> = coordinator.isDemoMode
     val isPrivacyMode: StateFlow<Boolean> = activityRepository.isPrivacyMode
 
     // 筛选状态
@@ -56,14 +55,6 @@ class RouteTopologyViewModel(
             matchHost && matchStatus
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-
-    fun toggleDemoMode() {
-        coordinator.setDemoMode(!isDemoMode.value)
-    }
-
-    fun setDemoMode(enabled: Boolean) {
-        coordinator.setDemoMode(enabled)
-    }
 
     fun updateHostProxyActiveStates(activeStates: Map<HostType, Boolean>) {
         coordinator.updateHostProxyActiveStates(activeStates)

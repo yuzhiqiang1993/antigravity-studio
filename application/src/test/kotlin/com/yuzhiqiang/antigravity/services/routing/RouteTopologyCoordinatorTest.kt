@@ -76,12 +76,6 @@ class RouteTopologyCoordinatorTest {
         assertEquals(HostType.IDE, stateFiltered.hosts[0].hostType)
         assertEquals(HostType.EXTENSION, stateFiltered.hosts[1].hostType)
 
-        // 开启演练模式时，展示演练宿主
-        coordinator.setDemoMode(true)
-        kotlinx.coroutines.delay(50L)
-        val stateDemo = coordinator.topologyState.value
-        assertEquals(4, stateDemo.hosts.size)
-
         coordinator.close()
     }
 

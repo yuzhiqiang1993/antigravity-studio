@@ -407,9 +407,7 @@ fun OverviewTopologySection(
 fun OverviewTopologySection(
     state: RouteTopologyState,
     isRunning: Boolean = false,
-    isDemo: Boolean = false,
     isPrivacy: Boolean = false,
-    onToggleDemo: () -> Unit = {},
     onTogglePrivacy: () -> Unit = {},
     onStartProxy: () -> Unit = {},
     onStopProxy: () -> Unit = {},

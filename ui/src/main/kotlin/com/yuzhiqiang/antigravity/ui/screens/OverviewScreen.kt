@@ -120,7 +120,6 @@ fun OverviewScreen(
 
     val isDark = MaterialTheme.isDark
     val topologyState by routeTopologyViewModel.topologyState.collectAsState()
-    val isDemo by routeTopologyViewModel.isDemoMode.collectAsState()
     val isPrivacy by routeTopologyViewModel.isPrivacyMode.collectAsState()
 
     LaunchedEffect(isIdeActive, isAppActive, isCliActive, isExtensionActive) {
@@ -161,32 +160,6 @@ fun OverviewScreen(
                         )
                     }
 
-                    // 演练模式小胶囊（仅在 Debug 构建包下可见，32.dp 统一高度）
-                    if (BuildInfo.DEBUG) {
-                        FilterChip(
-                            selected = isDemo,
-                            onClick = { routeTopologyViewModel.toggleDemoMode() },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (isDemo) "正在演练" else "演练模式",
-                                    fontSize = 12.sp
-                                )
-                            },
-                            modifier = Modifier.height(32.dp),
-                            shape = RoundedCornerShape(AppTokens.Radius.small),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
-                                selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
-                            )
-                        )
-                    }
 
                     // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
                     StudioTonalButton(

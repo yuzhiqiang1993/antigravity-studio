@@ -17,8 +17,6 @@ interface CoreStrings {
 
     val routingTitle: String
     val routingSubtitle: String
-    val routingDemoMode: String
-    val routingDemoModeDesc: String
     val routingTraceTitle: String
     val routingTraceEmpty: String
     val routingIdleTitle: String

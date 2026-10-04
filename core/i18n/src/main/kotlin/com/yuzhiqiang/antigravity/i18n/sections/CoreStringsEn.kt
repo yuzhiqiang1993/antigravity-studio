@@ -16,8 +16,6 @@ object CoreStringsEn : CoreStrings {
 
     override val routingTitle = "Routing Topology"
     override val routingSubtitle = "Real-time request dispatching, model routing and decision telemetry"
-    override val routingDemoMode = "Demo Mode"
-    override val routingDemoModeDesc = "Simulate requests to demonstrate full-link topology motion"
     override val routingTraceTitle = "Realtime Routing Decision Traces"
     override val routingTraceEmpty = "No routing traces recorded"
     override val routingIdleTitle = "Waiting for Sessions"

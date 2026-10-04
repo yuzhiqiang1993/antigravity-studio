@@ -16,8 +16,6 @@ object CoreStringsZh : CoreStrings {
 
     override val routingTitle = "路由状态全景"
     override val routingSubtitle = "全链路实时请求调度、模型分流与决策追踪"
-    override val routingDemoMode = "演练模式"
-    override val routingDemoModeDesc = "自动模拟拟真请求以演练全链路拓扑动效"
     override val routingTraceTitle = "实时调度决策流水"
     override val routingTraceEmpty = "暂无路由决策流水"
     override val routingIdleTitle = "静待调用"

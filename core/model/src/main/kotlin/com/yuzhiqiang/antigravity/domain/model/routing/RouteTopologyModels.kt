@@ -41,7 +41,6 @@ data class RouteTopologyState(
     val activeChannelsCount: Int = 0,
     val routingStrategyName: String = "智能接力",
     val activeSessions: List<ActiveSessionNodeState> = emptyList(),
-    val isDemoModeActive: Boolean = false,
     val isPrivacyMode: Boolean = false
 )
 

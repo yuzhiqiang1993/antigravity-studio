@@ -11,10 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface RouteTopologyService {
     val topologyState: StateFlow<RouteTopologyState>
-    val isDemoMode: StateFlow<Boolean>
     val activeSessions: StateFlow<List<ActiveSessionNodeState>>
     val traceLogs: StateFlow<List<DecisionTraceItem>>
-    fun setDemoMode(enabled: Boolean)
     fun updateHostProxyActiveStates(activeStates: Map<HostType, Boolean>)
     fun close()
 }

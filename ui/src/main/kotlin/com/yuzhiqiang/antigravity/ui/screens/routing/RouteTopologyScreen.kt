@@ -42,7 +42,6 @@ fun RouteTopologyScreen(
     val s = strings()
     val isDark = MaterialTheme.isDark
     val state by viewModel.topologyState.collectAsState()
-    val isDemo by viewModel.isDemoMode.collectAsState()
     val isPrivacy by viewModel.isPrivacyMode.collectAsState()
     val traceLogs by viewModel.filteredTraceLogs.collectAsState()
     val selectedHostFilter by viewModel.selectedHostFilter.collectAsState()
@@ -276,30 +275,6 @@ fun RouteTopologyScreen(
                     )
                 }
 
-                // 拟真演练开关（仅 Debug 构建包显示）
-                if (BuildInfo.DEBUG) {
-                    FilterChip(
-                        selected = isDemo,
-                        onClick = { viewModel.toggleDemoMode() },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (isDemo) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (isDemo) "正在演练中" else "演示模式",
-                                fontSize = 12.sp
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (isDark) Color(0xFF0C4A6E) else Color(0xFFBAE6FD),
-                            selectedLabelColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
-                        )
-                    )
-                }
             }
         }
 

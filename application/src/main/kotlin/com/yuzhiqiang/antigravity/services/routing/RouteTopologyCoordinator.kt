@@ -22,8 +22,7 @@ import kotlinx.coroutines.flow.*
  * 路由状态全景与链路协调器
  *
  * 聚合 ActivityRepository 与 HostService，
- * 维系活跃模型会话的生命周期（0~4 个动态展开与平滑退场），
- * 并提供拟真演练模式（Demo Simulator）。
+ * 维系活跃模型会话的生命周期（0~4 个动态展开与平滑退场）。
  */
 class RouteTopologyCoordinator(
     private val activityRepository: ActivityRepository,
@@ -35,9 +34,6 @@ class RouteTopologyCoordinator(
     private val scope = CoroutineScope(
         (externalScope?.coroutineContext ?: Dispatchers.Default) + coordinatorJob
     )
-
-    private val _isDemoMode = MutableStateFlow(false)
-    override val isDemoMode: StateFlow<Boolean> = _isDemoMode.asStateFlow()
 
     // 活跃会话与决策日志的原始邮箱映射（保证脱敏开关任意切换时可无损还原与切换）
     private val sessionRawAccounts = ConcurrentHashMap<String, String>()
@@ -60,38 +56,24 @@ class RouteTopologyCoordinator(
         hostProxyActiveMap.value = activeStates
     }
 
-    private var demoJob: Job? = null
-
     init {
         // 1. 监听真实日志变化，更新 traceLogs
         scope.launch {
             activityRepository.liveLogs.collect { logs ->
-                if (!_isDemoMode.value) {
-                    val privacy = activityRepository.isPrivacyMode.value
-                    val traces = logs.take(50).map { log ->
-                        logToTraceItem(log, privacy)
-                    }
-                    _traceLogs.value = traces
-                    updateRealActiveSessions(logs, privacy)
+                val privacy = activityRepository.isPrivacyMode.value
+                val traces = logs.take(50).map { log ->
+                    logToTraceItem(log, privacy)
                 }
+                _traceLogs.value = traces
+                updateRealActiveSessions(logs, privacy)
             }
         }
 
-        // 2. 监听脱敏模式变化（无论是真实会话还是演练模式，均即时重算所有活跃会话与决策日志）
+        // 2. 监听脱敏模式变化，即时重算所有活跃会话与决策日志
         scope.launch {
             activityRepository.isPrivacyMode.collect { privacy ->
-                if (!_isDemoMode.value) {
-                    val logs = activityRepository.liveLogs.value
-                    _traceLogs.value = logs.take(50).map { logToTraceItem(it, privacy) }
-                } else {
-                    _traceLogs.update { list ->
-                        list.map { item ->
-                            val raw = traceRawAccounts[item.id] ?: item.accountOrProvider
-                            val masked = if (privacy && (item.isOfficial || raw.contains("@"))) maskEmail(raw) else raw
-                            item.copy(accountOrProvider = masked)
-                        }
-                    }
-                }
+                val logs = activityRepository.liveLogs.value
+                _traceLogs.value = logs.take(50).map { logToTraceItem(it, privacy) }
                 _activeSessions.update { list ->
                     list.map { s ->
                         val raw = sessionRawAccounts[s.sessionId] ?: s.accountEmailOrProvider
@@ -106,7 +88,7 @@ class RouteTopologyCoordinator(
         scope.launch {
             while (isActive) {
                 delay(120L)
-                if (!_isDemoMode.value && _activeSessions.value.any { it.isStreaming }) {
+                if (_activeSessions.value.any { it.isStreaming }) {
                     val logs = activityRepository.liveLogs.value
                     val privacy = activityRepository.isPrivacyMode.value
                     updateRealActiveSessions(logs, privacy)
@@ -124,7 +106,6 @@ class RouteTopologyCoordinator(
         activityRepository.proxySummaryMetrics,
         activityRepository.isPrivacyMode,
         _activeSessions,
-        _isDemoMode,
         hostStreamingMap,
         hostDeliveredMap,
         hostProxyActiveMap,
@@ -136,14 +117,13 @@ class RouteTopologyCoordinator(
         val privacy = args[3] as Boolean
         @Suppress("UNCHECKED_CAST")
         val sessions = args[4] as List<ActiveSessionNodeState>
-        val demo = args[5] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val streamingMap = args[6] as Map<HostType, Boolean>
+        val streamingMap = args[5] as Map<HostType, Boolean>
         @Suppress("UNCHECKED_CAST")
-        val deliveredMap = args[7] as Map<HostType, Boolean>
+        val deliveredMap = args[6] as Map<HostType, Boolean>
         @Suppress("UNCHECKED_CAST")
-        val proxyActiveMap = args[8] as Map<HostType, Boolean>
-        val appConfig = args[9] as? AppConfig
+        val proxyActiveMap = args[7] as Map<HostType, Boolean>
+        val appConfig = args[8] as? AppConfig
 
         val relayConfig = appConfig?.accountPoolRelayConfig
         val strategyName = if (relayConfig?.enabled == false) {
@@ -213,27 +193,22 @@ class RouteTopologyCoordinator(
         // 核心设计原则：只有开启了代理的宿主才展示；未开启代理绝不走中枢，不可在拓扑中展示。
         // 但如果有宿主正在通过中枢进行活跃会话通信或刚完成交付，说明其当前必然经过了中枢，必须在左侧展示！
         val activeHostsInSessions = sessions.map { it.sourceHost }.toSet()
-        val hosts = if (demo) {
-            allCandidateHosts
-        } else {
-            allCandidateHosts.filter { candidate ->
-                proxyActiveMap[candidate.hostType] == true ||
-                        activeHostsInSessions.contains(candidate.hostType) ||
-                        streamingMap[candidate.hostType] == true ||
-                        deliveredMap[candidate.hostType] == true
-            }
+        val hosts = allCandidateHosts.filter { candidate ->
+            proxyActiveMap[candidate.hostType] == true ||
+                    activeHostsInSessions.contains(candidate.hostType) ||
+                    streamingMap[candidate.hostType] == true ||
+                    deliveredMap[candidate.hostType] == true
         }
 
         RouteTopologyState(
             hosts = hosts,
             gatewayPort = if (port > 0) port else 8045,
             isGatewayRunning = isRunning,
-            totalRequestsToday = if (demo && metrics.totalRequests == 0) 1104L else metrics.totalRequests.toLong(),
-            avgLatencyText = if (demo && metrics.totalRequests == 0) "142 ms" else metrics.avgLatencyText,
+            totalRequestsToday = metrics.totalRequests.toLong(),
+            avgLatencyText = metrics.avgLatencyText,
             activeChannelsCount = sessions.count { it.isStreaming },
-            routingStrategyName = if (demo) "智能接力" else strategyName,
+            routingStrategyName = strategyName,
             activeSessions = sessions,
-            isDemoModeActive = demo,
             isPrivacyMode = privacy
         )
     }.stateIn(
@@ -241,229 +216,6 @@ class RouteTopologyCoordinator(
         SharingStarted.Eagerly,
         RouteTopologyState(hosts = emptyList())
     )
-
-    /**
-     * 切换拟真演练模式
-     */
-    override fun setDemoMode(enabled: Boolean) {
-        if (_isDemoMode.value == enabled) return
-        _isDemoMode.value = enabled
-        if (enabled) {
-            startDemoSimulation()
-        } else {
-            demoJob?.cancel()
-            demoJob = null
-            _activeSessions.value = emptyList()
-            hostStreamingMap.value = emptyMap()
-            hostDeliveredMap.value = emptyMap()
-            // 恢复真实数据
-            val logs = activityRepository.liveLogs.value
-            val privacy = activityRepository.isPrivacyMode.value
-            _traceLogs.value = logs.take(50).map { logToTraceItem(it, privacy) }
-            updateRealActiveSessions(logs, privacy)
-        }
-    }
-
-    private fun startDemoSimulation() {
-        demoJob?.cancel()
-        demoJob = scope.launch {
-            val scenarios = listOf(
-                DemoScenario(
-                    host = HostType.IDE,
-                    isOfficial = true,
-                    accountOrProvider = "demo044@lab.test",
-                    quotaText = "94% 配额",
-                    model = "Gemini 3.8 Flash (High)",
-                    tier = "High 推理",
-                    durationMs = 2800L,
-                    tokens = 842L
-                ),
-                DemoScenario(
-                    host = HostType.EXTENSION,
-                    isOfficial = false,
-                    accountOrProvider = "magpie 供应商",
-                    quotaText = "BYOK",
-                    model = "GPT-6.1 Sol",
-                    tier = "",
-                    durationMs = 3600L,
-                    tokens = 1120L
-                ),
-                DemoScenario(
-                    host = HostType.APP,
-                    isOfficial = true,
-                    accountOrProvider = "workspace-ai@google.com",
-                    quotaText = "88% 配额",
-                    model = "Gemini 2.5 Pro (Medium)",
-                    tier = "Medium 推理",
-                    durationMs = 3200L,
-                    tokens = 690L
-                ),
-                DemoScenario(
-                    host = HostType.CLI,
-                    isOfficial = false,
-                    accountOrProvider = "magpie 供应商",
-                    quotaText = "BYOK",
-                    model = "Grok 4.7",
-                    tier = "",
-                    durationMs = 4200L,
-                    tokens = 1450L
-                )
-            )
-
-            var scenarioIndex = 0
-
-            // 初始时先注入 1 个，随后依次流动
-            while (isActive) {
-                val current = scenarios[scenarioIndex % scenarios.size]
-                scenarioIndex++
-
-                val sessionId = "demo-${System.currentTimeMillis()}"
-
-                val privacy = activityRepository.isPrivacyMode.value
-                sessionRawAccounts[sessionId] = current.accountOrProvider
-                val displayAccount = if (privacy && (current.isOfficial || current.accountOrProvider.contains("@"))) maskEmail(current.accountOrProvider) else current.accountOrProvider
-
-                // 1. 发起会话（阶段 1：DISPATCHING 请求发射期，前 400ms）
-                val newSession = ActiveSessionNodeState(
-                    sessionId = sessionId,
-                    sourceHost = current.host,
-                    isOfficial = current.isOfficial,
-                    accountEmailOrProvider = displayAccount,
-                    quotaBadgeText = current.quotaText,
-                    modelName = current.model,
-                    inferenceTier = current.tier,
-                    isStreaming = true,
-                    isCompleted = false,
-                    elapsedSeconds = 0.1f,
-                    tokenCount = null,
-                    exitAlpha = 1.0f,
-                    startedAtMs = System.currentTimeMillis(),
-                    completedAtMs = null,
-                    phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
-                )
-
-                // FIFO 保证最多 4 个
-                val existing = _activeSessions.value.filter { it.exitAlpha > 0.05f }
-                val updated = (existing + newSession).takeLast(4)
-                _activeSessions.value = updated
-
-                // 更新宿主状态为发流中
-                hostStreamingMap.value = hostStreamingMap.value + (current.host to true)
-                hostDeliveredMap.value = hostDeliveredMap.value + (current.host to false)
-
-                // 启动单会话生命周期
-                launch {
-                    simulateSessionLifecycle(sessionId, current)
-                }
-
-                delay(3200L) // 间隔 3.2 秒触发下一条场景
-            }
-        }
-    }
-
-    private suspend fun simulateSessionLifecycle(
-        sessionId: String,
-        scenario: DemoScenario
-    ) {
-        // 阶段 1：请求发射期（持续 500ms，天蓝单次脉冲从宿主飞向模型）
-        delay(500L)
-
-        // 阶段 2：模型思考与首字等待期（持续 1400ms，宿主静默等待，模型端闪烁呼吸）
-        _activeSessions.update { list ->
-            list.map { s ->
-                if (s.sessionId == sessionId) {
-                    s.copy(
-                        phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING,
-                        elapsedSeconds = 0.8f
-                    )
-                } else s
-            }
-        }
-        // 宿主发流状态关闭，进入静默等待
-        hostStreamingMap.update { it + (scenario.host to false) }
-        delay(1400L)
-
-        // 阶段 3：流式回传期（核心主阶段，极光绿粒子由模型源源不断飞回宿主）
-        val streamingDurationMs = (scenario.durationMs - 1900L).coerceAtLeast(1000L)
-        val stepDelayMs = 250L
-        val totalSteps = (streamingDurationMs / stepDelayMs).toInt().coerceAtLeast(1)
-
-        for (i in 1..totalSteps) {
-            delay(stepDelayMs)
-            _activeSessions.update { list ->
-                list.map { s ->
-                    if (s.sessionId == sessionId) {
-                        s.copy(
-                            phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK,
-                            elapsedSeconds = 1.9f + (i * stepDelayMs / 1000f),
-                            tokenCount = (scenario.tokens * i / totalSteps)
-                        )
-                    } else s
-                }
-            }
-        }
-
-        // 阶段 4：回答完毕与交付留存
-        _activeSessions.update { list ->
-            list.map { s ->
-                if (s.sessionId == sessionId) {
-                    s.copy(
-                        isStreaming = false,
-                        isCompleted = true,
-                        phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED,
-                        elapsedSeconds = scenario.durationMs / 1000f,
-                        tokenCount = scenario.tokens
-                    )
-                } else s
-            }
-        }
-
-        // 宿主标记为交付成功
-        hostStreamingMap.update { it + (scenario.host to false) }
-        hostDeliveredMap.update { it + (scenario.host to true) }
-
-        // 追加一条决策日志
-        val privacy = activityRepository.isPrivacyMode.value
-        traceRawAccounts[sessionId] = scenario.accountOrProvider
-        val displayAccount = if (privacy && (scenario.isOfficial || scenario.accountOrProvider.contains("@"))) maskEmail(scenario.accountOrProvider) else scenario.accountOrProvider
-
-        val traceItem = DecisionTraceItem(
-            id = sessionId,
-            timestamp = System.currentTimeMillis(),
-            sourceHost = scenario.host,
-            strategy = "智能接力调度",
-            accountOrProvider = displayAccount,
-            modelName = scenario.model,
-            inferenceTier = scenario.tier,
-            statusCode = 200,
-            firstTokenMs = 1400L,
-            durationMs = scenario.durationMs,
-            isOfficial = scenario.isOfficial,
-            isPending = false
-        )
-        _traceLogs.update { (listOf(traceItem) + it).take(50) }
-
-        // 交付后停留 2.5 秒供观察
-        delay(2500L)
-
-        // 平滑淡出（exitAlpha 1.0f -> 0.0f）
-        val fadeSteps = 5
-        for (f in 1..fadeSteps) {
-            delay(50L)
-            _activeSessions.update { list ->
-                list.map { s ->
-                    if (s.sessionId == sessionId) {
-                        s.copy(exitAlpha = 1.0f - (f.toFloat() / fadeSteps))
-                    } else s
-                }
-            }
-        }
-
-        // 移除卡片
-        _activeSessions.update { list -> list.filterNot { it.sessionId == sessionId } }
-        sessionRawAccounts.remove(sessionId)
-        hostDeliveredMap.update { it + (scenario.host to false) }
-    }
 
     private val realSessionJobs = mutableMapOf<String, Job>()
 
@@ -724,20 +476,8 @@ class RouteTopologyCoordinator(
     }
 
     override fun close() {
-        demoJob?.cancel()
         realSessionJobs.values.forEach { it.cancel() }
         realSessionJobs.clear()
         coordinatorJob.cancel()
     }
-
-    private data class DemoScenario(
-        val host: HostType,
-        val isOfficial: Boolean,
-        val accountOrProvider: String,
-        val quotaText: String,
-        val model: String,
-        val tier: String,
-        val durationMs: Long,
-        val tokens: Long
-    )
 }
