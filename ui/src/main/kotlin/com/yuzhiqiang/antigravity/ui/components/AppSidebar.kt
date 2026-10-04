@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -312,7 +313,7 @@ private fun AppSidebarDrawerItem(
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.title,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(AppTokens.Size.navigationItemIconSize)
                     )
                     if (showBadge) {
                         Box(
@@ -335,8 +336,8 @@ private fun AppSidebarDrawerItem(
             ) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     maxLines = 1,
@@ -348,16 +349,16 @@ private fun AppSidebarDrawerItem(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(AppTokens.Size.navigationItemHeight)
             .pointerHoverIcon(PointerIcon.Hand),
         shape = itemShape,
         colors = NavigationDrawerItemDefaults.colors(
             selectedContainerColor = if (drawSelection) MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f) else Color.Transparent,
             unselectedContainerColor = Color.Transparent,
             selectedIconColor = MaterialTheme.colorScheme.primary,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+            unselectedIconColor = MaterialTheme.textColors.primary,
             selectedTextColor = MaterialTheme.colorScheme.primary,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurface
+            unselectedTextColor = MaterialTheme.textColors.primary
         )
     )
 }

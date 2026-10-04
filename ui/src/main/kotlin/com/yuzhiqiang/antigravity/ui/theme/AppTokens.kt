@@ -68,8 +68,8 @@ object AppTokens {
         val sidebarWidth = 224.dp
         val sidebarTopPadding = 48.dp
         val sidebarBottomPadding = 20.dp
-        val navigationItemHeight = 44.dp
-        val navigationItemIconSize = 20.dp
+        val navigationItemHeight = 46.dp
+        val navigationItemIconSize = 22.dp
 
         val dialogWidth = 880.dp
         val dialogHeight = 650.dp
