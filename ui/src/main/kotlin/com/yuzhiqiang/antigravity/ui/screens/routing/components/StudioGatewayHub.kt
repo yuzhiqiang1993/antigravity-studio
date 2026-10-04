@@ -4,6 +4,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,8 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
 
 import androidx.compose.foundation.Canvas
@@ -63,14 +69,49 @@ fun StudioGatewayHub(
     val motion = LocalStudioMotion.current
     val isWorking = state.activeSessions.isNotEmpty() || state.activeChannelsCount > 0
 
+    // 建议 3: 鼠标悬停微交互
+    val hoverInteractionSource = remember { MutableInteractionSource() }
+    val isHovered by hoverInteractionSource.collectIsHoveredAsState()
+    val hoverScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.04f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "hubHoverScale"
+    )
+
+    // 建议 4: 数据激波（Blast Wave）- 当新请求穿梭中枢时瞬态扩散能量激波
+    val blastProgress = remember { Animatable(0f) }
+    val blastAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(state.totalRequestsToday) {
+        if (state.totalRequestsToday > 0 && motion.repeat) {
+            blastProgress.snapTo(0f)
+            blastAlpha.snapTo(0.65f)
+            launch {
+                blastProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                blastAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 650, easing = LinearEasing)
+                )
+            }
+        }
+    }
+
     val infiniteTransition = rememberInfiniteTransition(label = "hubAnimationClock")
 
-    // 工作态高能雷达双层波纹（放缓至 3600ms 舒缓扩散，间隔 1800ms）
+    // 工作态高能雷达双层波纹（速度加倍：1800ms 舒缓扩散，间隔 900ms）
     val activePulse1 by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "activePulse1"
@@ -81,8 +122,8 @@ fun StudioGatewayHub(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = 3600,
-                delayMillis = 1800,
+                durationMillis = 1800,
+                delayMillis = 900,
                 easing = FastOutSlowInEasing
             ),
             repeatMode = RepeatMode.Restart
@@ -90,45 +131,45 @@ fun StudioGatewayHub(
         label = "activePulse2"
     )
 
-    // 工作态能量流转光弧旋转（放缓至 5400ms，从容旋转，消除眩晕与电风扇感）
+    // 工作态能量流转光弧旋转（速度加倍：2700ms 灵动流转）
     val activeRotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5400, easing = LinearEasing),
+            animation = tween(durationMillis = 2700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "activeRotation"
     )
 
-    // 工作态 Logo 核心共鸣微震（放缓至 2400ms，极轻微 1.0f ~ 1.03f 呼吸，消除高频抽搐抖动）
+    // 工作态 Logo 核心共鸣微震（速度加倍：1200ms）
     val activeResonance by infiniteTransition.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.03f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "activeResonance"
     )
 
-    // 空闲态慢速呼吸光晕（放缓至 4200ms，一呼一吸深邃自然）
+    // 空闲态慢速呼吸光晕（速度加倍：2100ms 柔和呼吸）
     val idleBreath by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "idleBreath"
     )
 
-    // 空闲态待机轨道微粒慢速公转（放缓至 12000ms，12 秒优雅巡航一圈）
+    // 空闲态待机轨道微粒公转（速度加倍：6000ms 优雅巡航一圈）
     val idleRotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "idleRotation"
@@ -158,8 +199,9 @@ fun StudioGatewayHub(
         if (isWorking) Color(0xFF0284C7).copy(alpha = 0.55f) else Color(0xFFCBD5E1)
     }
 
-    val labelColor = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
-    val valueColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val labelColor = MaterialTheme.textColors.secondary
+    val valueColor = MaterialTheme.textColors.primary
+    val unitColor = MaterialTheme.textColors.tertiary
     val accentBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     val accentGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
     val strategyName = remember(state.routingStrategyName) {
@@ -192,11 +234,12 @@ fun StudioGatewayHub(
         ) {
             val themeBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
 
-            // 1. 顶部：无边框放大 Logo + 灵动状态动效（空闲待机呼吸微光与轨道粒子 / 工作态高能雷达声波与双轨流光）
+            // 1. 顶部：无边框放大 Logo + 灵动状态动效（建议 3: 附带鼠标悬停微交互）
             Box(
                 modifier = Modifier
                     .size(80.dp)
-                    .padding(top = 2.dp),
+                    .padding(top = 2.dp)
+                    .hoverable(hoverInteractionSource),
                 contentAlignment = Alignment.Center
             ) {
                 // 底层 Canvas：绘制状态光环与粒子能量场
@@ -257,12 +300,21 @@ fun StudioGatewayHub(
                             }
                         }
 
-                        // 2. 【空闲状态】：待机柔和微光呼吸光晕 + 极简虚线轨道与慢速巡航微粒
+                        // 2. 【空闲状态】：待机柔和光学径向羽化辉光 + 虚线轨道与彗星流光尾迹微粒
                         if (idleAlpha > 0.01f) {
-                            val haloRadius = 28.dp.toPx() + 4.dp.toPx() * idleBreath
-                            val haloAlpha = (0.08f + 0.10f * idleBreath) * idleAlpha
+                            // 建议 1: 光学径向羽化辉光 (Soft Diffuse Radial Glow)
+                            val haloRadius = (30.dp + 5.dp * idleBreath + if (isHovered) 4.dp else 0.dp).toPx()
+                            val peakAlpha = (0.24f + 0.12f * idleBreath + if (isHovered) 0.08f else 0.0f) * idleAlpha
                             drawCircle(
-                                color = themeBlue.copy(alpha = haloAlpha),
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        themeBlue.copy(alpha = peakAlpha),
+                                        themeBlue.copy(alpha = peakAlpha * 0.40f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = haloRadius
+                                ),
                                 radius = haloRadius,
                                 center = center
                             )
@@ -270,7 +322,7 @@ fun StudioGatewayHub(
                             // 极简虚线待机轨道
                             val orbitRadius = 35.dp.toPx()
                             drawCircle(
-                                color = themeBlue.copy(alpha = (if (isDark) 0.16f else 0.10f) * idleAlpha),
+                                color = themeBlue.copy(alpha = (if (isDark) 0.18f else 0.12f) * idleAlpha),
                                 radius = orbitRadius,
                                 center = center,
                                 style = Stroke(
@@ -279,27 +331,55 @@ fun StudioGatewayHub(
                                 )
                             )
 
-                            // 待机公转微粒（12s 慢速优雅巡航）
+                            // 建议 2: 彗星流光尾迹 (Comet Tail: 3 个渐隐衰减的伴生流光微粒)
+                            val tailOffsets = listOf(
+                                -8.0 to (0.45f to 1.4.dp.toPx()),
+                                -16.0 to (0.25f to 1.1.dp.toPx()),
+                                -24.0 to (0.10f to 0.8.dp.toPx())
+                            )
+                            for ((degOffset, style) in tailOffsets) {
+                                val tailRad = Math.toRadians(idleRotation.toDouble() + degOffset)
+                                val tx = center.x + orbitRadius * cos(tailRad).toFloat()
+                                val ty = center.y + orbitRadius * sin(tailRad).toFloat()
+                                drawCircle(
+                                    color = themeBlue.copy(alpha = style.first * idleAlpha),
+                                    radius = style.second,
+                                    center = Offset(tx, ty)
+                                )
+                            }
+
+                            // 主巡航微粒（粒子外圈柔光 + 实心能量核）
                             val rad = Math.toRadians(idleRotation.toDouble())
                             val px = center.x + orbitRadius * cos(rad).toFloat()
                             val py = center.y + orbitRadius * sin(rad).toFloat()
-                            // 粒子光晕
                             drawCircle(
-                                color = themeBlue.copy(alpha = 0.30f * idleAlpha),
-                                radius = 3.5.dp.toPx(),
+                                color = themeBlue.copy(alpha = (0.35f + if (isHovered) 0.15f else 0f) * idleAlpha),
+                                radius = (3.5.dp + if (isHovered) 1.dp else 0.dp).toPx(),
                                 center = Offset(px, py)
                             )
-                            // 粒子实心核
                             drawCircle(
-                                color = themeBlue.copy(alpha = 0.85f * idleAlpha),
+                                color = themeBlue.copy(alpha = 0.95f * idleAlpha),
                                 radius = 1.8.dp.toPx(),
                                 center = Offset(px, py)
+                            )
+                        }
+
+                        // 3. 【建议 4: 数据激波 (Blast Wave)】：新请求通过中枢时的瞬态扩散能量激波环
+                        if (blastAlpha.value > 0.01f) {
+                            val blastRadius = 24.dp.toPx() + 24.dp.toPx() * blastProgress.value
+                            drawCircle(
+                                color = themeBlue.copy(alpha = blastAlpha.value * (if (isDark) 0.85f else 0.65f)),
+                                radius = blastRadius,
+                                center = center,
+                                style = Stroke(
+                                    width = (2.2.dp - 1.2.dp * blastProgress.value).toPx()
+                                )
                             )
                         }
                     }
                 }
 
-                // 上层：放大后的 Studio 品牌 Logo（无边框、无白底方块拘束，原生透视居中）
+                // 上层：放大后的 Studio 品牌 Logo（支持悬停微弹动交互）
                 Box(
                     modifier = Modifier
                         .size(54.dp)
@@ -308,9 +388,9 @@ fun StudioGatewayHub(
                         }
                         .graphicsLayer {
                             val targetScale = if (motion.repeat) {
-                                1.0f + (activeResonance - 1.0f) * workingAlpha
+                                (1.0f + (activeResonance - 1.0f) * workingAlpha) * hoverScale
                             } else {
-                                1.0f
+                                hoverScale
                             }
                             scaleX = targetScale
                             scaleY = targetScale
@@ -381,7 +461,7 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "活跃会话", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Text(text = "活跃会话", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val activeCount = state.activeSessions.size
@@ -395,13 +475,13 @@ fun StudioGatewayHub(
                             Text(
                                 text = "个",
                                 fontSize = 11.sp,
-                                color = labelColor
+                                color = unitColor
                             )
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "账号池策略", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Text(text = "账号池策略", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = strategyName,
@@ -420,7 +500,7 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "最近调用", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Text(text = "最近调用", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val formattedCount = remember(state.totalRequestsToday) {
@@ -433,12 +513,12 @@ fun StudioGatewayHub(
                                 color = valueColor
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text(text = "次", fontSize = 11.sp, color = labelColor)
+                            Text(text = "次", fontSize = 11.sp, color = unitColor)
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "平均耗时", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Text(text = "平均耗时", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val rawLatency = state.avgLatencyText.trim()
@@ -457,7 +537,7 @@ fun StudioGatewayHub(
                                 color = accentGreen
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text(text = latUnit, fontSize = 11.sp, color = labelColor)
+                            Text(text = latUnit, fontSize = 11.sp, color = unitColor)
                         }
                     }
                 }
