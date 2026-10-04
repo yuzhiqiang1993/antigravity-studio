@@ -14,6 +14,7 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -37,6 +38,10 @@ class RouteTopologyCoordinator(
 
     private val _isDemoMode = MutableStateFlow(false)
     override val isDemoMode: StateFlow<Boolean> = _isDemoMode.asStateFlow()
+
+    // 活跃会话与决策日志的原始邮箱映射（保证脱敏开关任意切换时可无损还原与切换）
+    private val sessionRawAccounts = ConcurrentHashMap<String, String>()
+    private val traceRawAccounts = ConcurrentHashMap<String, String>()
 
     private val _activeSessions = MutableStateFlow<List<ActiveSessionNodeState>>(emptyList())
     override val activeSessions: StateFlow<List<ActiveSessionNodeState>> = _activeSessions.asStateFlow()
@@ -72,12 +77,27 @@ class RouteTopologyCoordinator(
             }
         }
 
-        // 2. 监听脱敏模式变化
+        // 2. 监听脱敏模式变化（无论是真实会话还是演练模式，均即时重算所有活跃会话与决策日志）
         scope.launch {
             activityRepository.isPrivacyMode.collect { privacy ->
                 if (!_isDemoMode.value) {
                     val logs = activityRepository.liveLogs.value
                     _traceLogs.value = logs.take(50).map { logToTraceItem(it, privacy) }
+                } else {
+                    _traceLogs.update { list ->
+                        list.map { item ->
+                            val raw = traceRawAccounts[item.id] ?: item.accountOrProvider
+                            val masked = if (privacy && (item.isOfficial || raw.contains("@"))) maskEmail(raw) else raw
+                            item.copy(accountOrProvider = masked)
+                        }
+                    }
+                }
+                _activeSessions.update { list ->
+                    list.map { s ->
+                        val raw = sessionRawAccounts[s.sessionId] ?: s.accountEmailOrProvider
+                        val masked = if (privacy && (s.isOfficial || raw.contains("@"))) maskEmail(raw) else raw
+                        s.copy(accountEmailOrProvider = masked)
+                    }
                 }
             }
         }
@@ -298,12 +318,10 @@ class RouteTopologyCoordinator(
                 scenarioIndex++
 
                 val sessionId = "demo-${System.currentTimeMillis()}"
+
                 val privacy = activityRepository.isPrivacyMode.value
-                val displayAccount = if (privacy && current.isOfficial) {
-                    maskEmail(current.accountOrProvider)
-                } else {
-                    current.accountOrProvider
-                }
+                sessionRawAccounts[sessionId] = current.accountOrProvider
+                val displayAccount = if (privacy && (current.isOfficial || current.accountOrProvider.contains("@"))) maskEmail(current.accountOrProvider) else current.accountOrProvider
 
                 // 1. 发起会话（阶段 1：DISPATCHING 请求发射期，前 400ms）
                 val newSession = ActiveSessionNodeState(
@@ -335,7 +353,7 @@ class RouteTopologyCoordinator(
 
                 // 启动单会话生命周期
                 launch {
-                    simulateSessionLifecycle(sessionId, current, displayAccount)
+                    simulateSessionLifecycle(sessionId, current)
                 }
 
                 delay(3200L) // 间隔 3.2 秒触发下一条场景
@@ -345,8 +363,7 @@ class RouteTopologyCoordinator(
 
     private suspend fun simulateSessionLifecycle(
         sessionId: String,
-        scenario: DemoScenario,
-        displayAccount: String
+        scenario: DemoScenario
     ) {
         // 阶段 1：请求发射期（持续 500ms，天蓝单次脉冲从宿主飞向模型）
         delay(500L)
@@ -406,6 +423,10 @@ class RouteTopologyCoordinator(
         hostDeliveredMap.update { it + (scenario.host to true) }
 
         // 追加一条决策日志
+        val privacy = activityRepository.isPrivacyMode.value
+        traceRawAccounts[sessionId] = scenario.accountOrProvider
+        val displayAccount = if (privacy && (scenario.isOfficial || scenario.accountOrProvider.contains("@"))) maskEmail(scenario.accountOrProvider) else scenario.accountOrProvider
+
         val traceItem = DecisionTraceItem(
             id = sessionId,
             timestamp = System.currentTimeMillis(),
@@ -440,6 +461,7 @@ class RouteTopologyCoordinator(
 
         // 移除卡片
         _activeSessions.update { list -> list.filterNot { it.sessionId == sessionId } }
+        sessionRawAccounts.remove(sessionId)
         hostDeliveredMap.update { it + (scenario.host to false) }
     }
 
@@ -492,7 +514,8 @@ class RouteTopologyCoordinator(
                 val host = parseHostType(log.clientSource)
                 val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
                 val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
-                val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
+                sessionRawAccounts[log.id] = rawAccount
+                val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
                 val modelName = resolveLogModelDisplayName(log)
                 val inferenceTier = resolveLogInferenceTier(log)
 
@@ -531,7 +554,8 @@ class RouteTopologyCoordinator(
                     val host = parseHostType(log.clientSource)
                     val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
                     val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
-                    val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
+                    sessionRawAccounts[log.id] = rawAccount
+                    val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
                     val modelName = resolveLogModelDisplayName(log)
                     val inferenceTier = resolveLogInferenceTier(log)
 
@@ -589,13 +613,15 @@ class RouteTopologyCoordinator(
                 hostDeliveredMap.update { it + (host to false) }
             }
             realSessionJobs.remove(sessionId)
+            sessionRawAccounts.remove(sessionId)
         }
     }
 
-    private fun logToTraceItem(log: ActivityLog, isPrivacy: Boolean): DecisionTraceItem {
+    private fun logToTraceItem(log: ActivityLog, isPrivacy: Boolean = false): DecisionTraceItem {
         val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
         val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
-        val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
+        traceRawAccounts[log.id] = rawAccount
+        val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
         val model = resolveLogModelDisplayName(log)
         val tier = resolveLogInferenceTier(log)
 
