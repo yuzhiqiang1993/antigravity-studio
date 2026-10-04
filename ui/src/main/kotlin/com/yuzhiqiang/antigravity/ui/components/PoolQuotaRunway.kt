@@ -56,7 +56,7 @@ fun PoolQuotaRunway(
             Text(
                 text = s.accountsPoolQuotaKnownOnly,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
             )
@@ -166,7 +166,7 @@ private fun PoolFamilyCard(
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp
+                                fontSize = 11.sp
                             ),
                             color = badgeTextColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -238,7 +238,7 @@ private fun PoolWindowTile(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -268,7 +268,7 @@ private fun PoolWindowTile(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Normal,
-                    fontSize = 10.sp
+                    fontSize = 11.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1

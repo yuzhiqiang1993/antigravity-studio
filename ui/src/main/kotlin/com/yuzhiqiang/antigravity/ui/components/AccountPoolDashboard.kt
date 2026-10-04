@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
+import com.yuzhiqiang.antigravity.ui.theme.textColors
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import kotlinx.coroutines.CancellationException
@@ -868,9 +869,9 @@ private fun PoolModelCompactIndicator(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp
+                fontSize = 12.sp
             ),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+            color = MaterialTheme.textColors.primary,
             maxLines = 1
         )
 
@@ -879,7 +880,7 @@ private fun PoolModelCompactIndicator(
             text = quota?.let { "$percent%" } ?: "--",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = if (quota != null) quotaColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -891,14 +892,14 @@ private fun PoolModelCompactIndicator(
             StudioCircularGauge(
                 percentage = percent,
                 barColor = quotaColor,
-                size = 14.dp,
+                size = 16.dp,
                 strokeWidth = 2.dp
             )
         } else {
             StudioCircularGauge(
                 percentage = 0,
                 barColor = Color.Transparent,
-                size = 14.dp,
+                size = 16.dp,
                 strokeWidth = 2.dp
             )
         }

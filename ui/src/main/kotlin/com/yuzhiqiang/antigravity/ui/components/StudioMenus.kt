@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 /**
  * 桌面端高质感统一弹出菜单容器 (StudioDropdownMenu)：
@@ -170,7 +171,7 @@ fun StudioDropdownMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (subtitle.isNullOrBlank()) 32.dp else 40.dp)
+            .height(if (subtitle.isNullOrBlank()) 36.dp else 46.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(animatedItemBg)
             .hoverable(interactionSource = interactionSource)
@@ -199,7 +200,7 @@ fun StudioDropdownMenuItem(
                         Icon(
                             imageVector = Icons.Outlined.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -213,7 +214,7 @@ fun StudioDropdownMenuItem(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.sp,
+                        fontSize = StudioDesignTokens.TextSize.body,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -222,8 +223,8 @@ fun StudioDropdownMenuItem(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = StudioDesignTokens.TextSize.bodySmall
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -240,7 +241,7 @@ fun StudioDropdownMenuItem(
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = StudioDesignTokens.TextSize.bodySmall,
                         fontFamily = FontFamily.Monospace
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -307,7 +308,7 @@ fun StudioDropdownCheckboxItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (subtitle.isNullOrBlank()) 32.dp else 40.dp)
+            .height(if (subtitle.isNullOrBlank()) 36.dp else 46.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(animatedItemBg)
             .hoverable(interactionSource = interactionSource)
@@ -337,7 +338,7 @@ fun StudioDropdownCheckboxItem(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.sp,
+                        fontSize = StudioDesignTokens.TextSize.body,
                         fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -346,8 +347,8 @@ fun StudioDropdownCheckboxItem(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = StudioDesignTokens.TextSize.bodySmall
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -360,7 +361,7 @@ fun StudioDropdownCheckboxItem(
             Text(
                 text = trailingText,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = StudioDesignTokens.TextSize.bodySmall,
                     fontFamily = FontFamily.Monospace
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -408,7 +409,7 @@ fun StudioDropdownTrigger(
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         interactionSource = interactionSource,
         modifier = modifier
-            .height(34.dp)
+            .height(StudioDesignTokens.Sizes.topButtonHeight)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         Row(
@@ -420,14 +421,14 @@ fun StudioDropdownTrigger(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
                     tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp,
+                    fontSize = StudioDesignTokens.TextSize.body,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -435,7 +436,7 @@ fun StudioDropdownTrigger(
             Icon(
                 imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
                 tint = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
             )
         }
@@ -467,13 +468,13 @@ fun StudioMenuSectionHeader(
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 10.sp,
+            fontSize = StudioDesignTokens.TextSize.micro,
             fontWeight = FontWeight.SemiBold
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         maxLines = 1
     )
 }

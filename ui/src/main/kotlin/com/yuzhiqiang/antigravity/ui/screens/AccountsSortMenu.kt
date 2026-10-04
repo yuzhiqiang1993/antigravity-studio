@@ -138,8 +138,11 @@ internal fun ColumnScope.AccountsSortMenuContent(
 private fun MenuSectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = StudioDesignTokens.TextSize.micro,
+            fontWeight = FontWeight.SemiBold
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }

@@ -1421,7 +1421,7 @@ private fun ModelDeckCard(
                                         text = opt.displayName,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontWeight = if (isItemCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
+                                            fontSize = 14.sp
                                         ),
                                         color = if (isItemCurrent) accentColor else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -1430,7 +1430,7 @@ private fun ModelDeckCard(
                                     if (opt.displayName != opt.id && opt.id.isNotBlank()) {
                                         Text(
                                             text = opt.id,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
