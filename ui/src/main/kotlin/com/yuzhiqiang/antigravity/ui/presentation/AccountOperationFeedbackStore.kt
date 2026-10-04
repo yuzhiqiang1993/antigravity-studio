@@ -13,7 +13,10 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /** UI feedback only; expiry never changes the account or execution state. */
-class AccountOperationFeedbackStore(private val scope: CoroutineScope) {
+class AccountOperationFeedbackStore(
+    private val scope: CoroutineScope,
+    private val autoDismissDelayMs: Long = 2400L
+) {
     private val sequence = AtomicLong()
     private val entries = MutableStateFlow<Map<Pair<String, AccountOperation>, AccountOperationFeedback>>(emptyMap())
     val state = entries.asStateFlow()
@@ -28,7 +31,7 @@ class AccountOperationFeedbackStore(private val scope: CoroutineScope) {
         val key = accountId to operation
         entries.update { if (it[key]?.id == id) it + (key to AccountOperationFeedback(id, message, kind)) else it }
         scope.launch {
-            delay(2400.milliseconds)
+            delay(autoDismissDelayMs.milliseconds)
             entries.update { if (it[key]?.id == id) it - key else it }
         }
     }

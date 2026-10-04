@@ -77,18 +77,16 @@ class AccountDelegateQuotaNoticeTest {
 
         // 1. 自动/定时/静默调用 (isManual = false)
         UiEventBus.dismissNotice()
-        delegate.refreshSingleAccountQuota("acc_test", isManual = false)
-        delay(600.milliseconds)
+        val finishLatch1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        delegate.refreshSingleAccountQuota("acc_test", isManual = false) { finishLatch1.complete(Unit) }
+        finishLatch1.await()
         assertTrue(UiEventBus.notice.value == null, "自动或定时刷新配额时，绝对不能弹出任何通知")
 
         // 2. 手动调用 (isManual = true)
         UiEventBus.dismissNotice()
-        delegate.refreshSingleAccountQuota("acc_test", isManual = true)
-        var waited = 0
-        while (UiEventBus.notice.value == null && waited < 6000) {
-            delay(50.milliseconds)
-            waited += 50
-        }
+        val finishLatch2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        delegate.refreshSingleAccountQuota("acc_test", isManual = true) { finishLatch2.complete(Unit) }
+        finishLatch2.await()
         assertTrue(UiEventBus.notice.value != null, "手动刷新配额时，必须弹出对应通知")
         UiEventBus.dismissNotice()
     }
@@ -120,18 +118,16 @@ class AccountDelegateQuotaNoticeTest {
 
         // 1. 自动调用 (isManual = false)
         UiEventBus.dismissNotice()
-        delegate.refreshAllQuotas(isManual = false)
-        delay(600.milliseconds)
+        val finishLatchAll1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        delegate.refreshAllQuotas(isManual = false) { finishLatchAll1.complete(Unit) }
+        finishLatchAll1.await()
         assertTrue(UiEventBus.notice.value == null, "自动刷新全部配额时，绝对不能弹出通知")
 
         // 2. 手动调用 (isManual = true)
         UiEventBus.dismissNotice()
-        delegate.refreshAllQuotas(isManual = true)
-        var waited = 0
-        while (UiEventBus.notice.value == null && waited < 6000) {
-            delay(50.milliseconds)
-            waited += 50
-        }
+        val finishLatchAll2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        delegate.refreshAllQuotas(isManual = true) { finishLatchAll2.complete(Unit) }
+        finishLatchAll2.await()
         assertTrue(UiEventBus.notice.value != null, "手动刷新全部配额时，必须弹出通知")
         UiEventBus.dismissNotice()
     }

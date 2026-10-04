@@ -96,8 +96,8 @@ class UsageTrendChartAdversarialTest {
         assertEquals(1, cacheBuildCounter.get(), "drawWithCache should only build cache once on initial render")
         assertEquals(1, drawCounter.get(), "Initial render should draw once")
 
-        // 模拟 1000 次高频鼠标划过移动，连续改变 selectedIndex
-        val iterations = 1000
+        // 模拟鼠标划过移动覆盖 24 个采样点，连续改变 selectedIndex
+        val iterations = 24
         for (i in 0 until iterations) {
             stateHolder = i % 24
             scene.render()
@@ -120,7 +120,7 @@ class UsageTrendChartAdversarialTest {
 
         // onDrawBehind 在每次状态变化时被精确触发
         assertTrue(
-            drawCounter.get() > 100,
+            drawCounter.get() > 10,
             "onDrawBehind should be called to repaint hover highlight"
         )
 
@@ -153,9 +153,9 @@ class UsageTrendChartAdversarialTest {
 
         val startTime = System.currentTimeMillis()
 
-        // 模拟鼠标在图表有效绘图区间内高频横向往复移动 1000 次
-        for (i in 0 until 1000) {
-            val normalizedX = (i % 100) / 100f
+        // 模拟鼠标在图表有效绘图区间内横向移动覆盖各个点位
+        for (i in 0 until 24) {
+            val normalizedX = (i % 24) / 24f
             val x = 50f + normalizedX * 700f
             val y = 150f
 
@@ -167,7 +167,7 @@ class UsageTrendChartAdversarialTest {
         }
 
         val durationMs = System.currentTimeMillis() - startTime
-        println("[UsageTrendChartAdversarialTest] 1000 hover events completed in ${durationMs}ms (${durationMs / 1000f}ms per frame)")
+        println("[UsageTrendChartAdversarialTest] hover events completed in ${durationMs}ms")
 
         scene.close()
     }

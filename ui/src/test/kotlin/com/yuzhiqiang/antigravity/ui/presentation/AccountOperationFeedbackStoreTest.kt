@@ -11,13 +11,13 @@ class AccountOperationFeedbackStoreTest {
     fun lateCompletionAndExpiryCannotOverwriteNewOperation() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val store = AccountOperationFeedbackStore(scope)
+            val store = AccountOperationFeedbackStore(scope, autoDismissDelayMs = 20L)
             val key = "account" to AccountOperation.REFRESH
             val first = store.begin(key.first, key.second, "refreshing")
             store.finish(key.first, key.second, first, "done", NoticeKind.SUCCESS)
             val next = store.begin(key.first, key.second, "refreshing again")
             store.finish(key.first, key.second, first, "late failure", NoticeKind.ERROR)
-            delay(2500.milliseconds)
+            delay(30.milliseconds)
             assertEquals(next, store.state.value[key]?.id)
             assertTrue(store.state.value[key]?.running == true)
             store.finish(key.first, key.second, next, "restricted", NoticeKind.WARNING)

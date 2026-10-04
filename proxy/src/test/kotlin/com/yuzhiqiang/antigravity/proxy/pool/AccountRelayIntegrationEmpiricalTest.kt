@@ -345,7 +345,7 @@ class AccountRelayIntegrationEmpiricalTest {
             "500 触发 handle429AndSelectNext 后，由于复用了 record429 机制，acc_a 被标记进入冷却"
         )
 
-        poolManager.closeAndJoin()
+        poolManager.closeAndJoin(drainTimeoutMs = 10L)
     }
 
     /**

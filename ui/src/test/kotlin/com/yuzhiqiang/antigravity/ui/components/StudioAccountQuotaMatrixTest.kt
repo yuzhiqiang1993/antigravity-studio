@@ -47,7 +47,7 @@ class StudioAccountQuotaMatrixTest {
             for (theme in listOf("light", "dark")) {
                 val strings = if (english) StringsEn else StringsZh
                 val heights = mutableMapOf<String, Int>()
-                val scene = ImageComposeScene(width = 1760, height = 2200, density = Density(2f)) {
+                val scene = ImageComposeScene(width = 880, height = 1100, density = Density(1f)) {
                     CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides strings) {
                         AntigravityTheme(themeMode = theme) {
                             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(16.dp),

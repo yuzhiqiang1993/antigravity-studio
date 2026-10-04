@@ -116,7 +116,7 @@ class AccountPoolManagerTest {
     @After
     fun tearDown() {
         runBlocking {
-            poolManager.closeAndJoin()
+            poolManager.closeAndJoin(drainTimeoutMs = 10L)
         }
     }
 

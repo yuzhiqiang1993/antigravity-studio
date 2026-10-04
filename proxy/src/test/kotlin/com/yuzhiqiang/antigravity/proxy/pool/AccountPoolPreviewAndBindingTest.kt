@@ -60,7 +60,7 @@ class AccountPoolPreviewAndBindingTest {
     @After
     fun tearDown() {
         runBlocking {
-            manager.closeAndJoin()
+            manager.closeAndJoin(drainTimeoutMs = 10L)
         }
         parentMap.clear()
     }

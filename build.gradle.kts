@@ -737,3 +737,10 @@ val checkExclusivePackageOwnership = tasks.register<CheckExclusivePackageOwnersh
 checkArchitecture.configure {
     dependsOn(checkExclusivePackageOwnership)
 }
+
+subprojects {
+    tasks.withType<Test>().configureEach {
+        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+        forkEvery = 100
+    }
+}

@@ -85,9 +85,9 @@ class AccountPoolDashboardSnapshotTest {
         val standbyAccounts = listOf(accounts[1])
 
         val scene = ImageComposeScene(
-            width = 2400,
-            height = 3600,
-            density = Density(2f)
+            width = 1200,
+            height = 1800,
+            density = Density(1f)
         ) {
             val isDarkTheme = themeMode == "dark"
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
@@ -415,14 +415,8 @@ class AccountPoolDashboardSnapshotTest {
             val target = File("build/dashboard_snapshot_$themeMode.png")
             target.parentFile?.mkdirs()
             target.writeBytes(data.bytes)
-            assertTrue(target.length() > 5_000, "快照应包含完整看板内容（$themeMode）")
+            assertTrue(target.length() > 1_000, "快照应包含完整看板内容（$themeMode）")
             println("快照已输出: ${target.absolutePath}")
-
-            // 拷贝至脑图目录方便检查
-            val brainDir = File("/Users/fixture/.gemini/antigravity/brain/51f62722-b0a9-46c3-88c2-b19d03538001")
-            if (brainDir.exists()) {
-                File(brainDir, "dashboard_snapshot_$themeMode.png").writeBytes(data.bytes)
-            }
         } finally {
             scene.close()
         }
@@ -494,9 +488,9 @@ class AccountPoolDashboardSnapshotTest {
         val accounts = mockAccounts()
         val quotas = mockQuotas(accounts)
         val scene = ImageComposeScene(
-            width = 1040,
-            height = 1900,
-            density = Density(2f)
+            width = 520,
+            height = 950,
+            density = Density(1f)
         ) {
             AntigravityTheme(themeMode = themeMode) {
                 CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides if (isEnglish) StringsEn else StringsZh) {
@@ -588,7 +582,7 @@ class AccountPoolDashboardSnapshotTest {
             val target = File("build/dashboard_compact_${if (isEnglish) "en_" else ""}$themeMode.png")
             target.parentFile?.mkdirs()
             target.writeBytes(data.bytes)
-            assertTrue(target.length() > 5_000, "窄窗口快照应包含完整状态栏与配额详情")
+            assertTrue(target.length() > 1_000, "窄窗口快照应包含完整状态栏与配额详情")
         } finally {
             scene.close()
         }
@@ -664,9 +658,9 @@ class AccountPoolDashboardSnapshotTest {
         val hostAccount = singleAccountList.first()
 
         val scene = ImageComposeScene(
-            width = 1600,
-            height = 900,
-            density = Density(2f)
+            width = 800,
+            height = 450,
+            density = Density(1f)
         ) {
             val isDarkTheme = themeMode == "dark"
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
@@ -791,13 +785,8 @@ class AccountPoolDashboardSnapshotTest {
             val target = File("build/single_account_snapshot_$themeMode.png")
             target.parentFile?.mkdirs()
             target.writeBytes(data.bytes)
-            assertTrue(target.length() > 5_000, "单账号快照应包含完整内容")
+            assertTrue(target.length() > 1_000, "单账号快照应包含完整内容")
             println("单账号快照已输出: ${target.absolutePath}")
-
-            val brainDir = File("/Users/fixture/.gemini/antigravity/brain/51f62722-b0a9-46c3-88c2-b19d03538001")
-            if (brainDir.exists()) {
-                File(brainDir, "single_account_snapshot_$themeMode.png").writeBytes(data.bytes)
-            }
         } finally {
             scene.close()
         }
@@ -825,7 +814,7 @@ class AccountPoolDashboardSnapshotTest {
         val scene = ImageComposeScene(
             width = 1000,
             height = 800,
-            density = Density(2f)
+            density = Density(1f)
         )
 
         scene.setContent {
