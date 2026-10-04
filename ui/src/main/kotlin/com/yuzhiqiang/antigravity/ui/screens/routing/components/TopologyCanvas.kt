@@ -77,7 +77,9 @@ fun TopologyCanvas(
         val pathMeasure = PathMeasure()
         val pathDash = Path()
         val pathThrough = Path()
-        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+        val dashCyclePx = 9.dp.toPx()
+        val dashPhase = if (motion.repeat) ((currentWallClockMs * 0.016f) % dashCyclePx) else 0f
+        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), -dashPhase)
 
         val hostCount = min(hostAnchors.size, hubLeftAnchors.size)
         val sessionCount = minOf(
@@ -217,46 +219,43 @@ fun TopologyCanvas(
                 drawPath(path = pathThrough, color = Color.White.copy(alpha = coreAlpha), style = Stroke(width = 0.6.dp.toPx(), cap = StrokeCap.Round))
             }
 
-            // 宿主端点接收响应时的向内微光吸收波纹（生动呈现数据已送达宿主）
-            if (isStreamingBack && motion.repeat) {
-                val recvT = ((currentWallClockMs % 2400L).toFloat() / 2400L)
-                val recvAlpha = (1f - recvT) * 0.35f * alpha
-                val recvRadius = 3.dp.toPx() + 6.dp.toPx() * (1f - recvT)
-                drawCircle(
-                    color = returnPipeColor.copy(alpha = recvAlpha),
-                    radius = recvRadius,
-                    center = hp0,
-                    style = Stroke(width = 1.2.dp.toPx())
-                )
-            }
-
             // ====================================================
-            // 3. 全链路端到端粒子流转（真实生命周期，一贯到底）：
-            //    - 阶段 1 (DISPATCHING)：平稳天蓝脉冲从宿主一气呵成穿透中枢飞向模型（放慢至 1800ms，优雅沉稳）
-            //    - 阶段 2 (THINKING)：彻底取消高频狂奔圆点，整条光缆与目标节点温和深沉长呼吸（主题色联动）
-            //    - 阶段 3 (STREAMING_BACK)：多脉冲极光绿 Token 数据流（Pulse Train，4000ms 大周期），源源不断逆流回传宿主
-            //    - 阶段 4 (COMPLETED)：交付完成留存期平滑收尾收敛（2200ms 内优雅过渡，绝不骤停掐断）
+            // 3. 全链路单光球连贯流转（去时一个球从左到右，回时一个球从右到左，极致连贯协调）：
+            //    - 阶段 1 (DISPATCHING)：单一高能天蓝脉冲从宿主端点出发，穿透中枢飞向模型（周期 1200ms）
+            //    - 阶段 2 (THINKING)：模型端点微幅聚能呼吸，光缆保持平稳静候（无飞行杂球，通道不中断）
+            //    - 阶段 3 (STREAMING_BACK)：单一高能翡翠绿脉冲严格从模型端点出发，穿透中枢回传宿主（周期 1400ms）
+            //    - 阶段 4 (COMPLETED)：交付完成收尾期平滑滑入宿主端点优雅淡出（1600ms 内连贯完成）
             // ====================================================
             if (!motion.repeat) continue
 
             when (phase) {
                 com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> {
-                    // 阶段 1：发流穿透期（放缓至 1800ms，从容穿透中枢飞向模型）
-                    val dispatchDurationMs = 1800L
+                    // 阶段 1：发流穿透期（单一流光球严格从左向右流向目标模型，周期 1200ms）
+                    val dispatchCycleMs = 1200L
                     val elapsed = (currentWallClockMs - session.startedAtMs).coerceAtLeast(0L)
-                    if (elapsed <= dispatchDurationMs) {
-                        val t = (elapsed.toFloat() / dispatchDurationMs).coerceIn(0f, 1f)
-                        pathMeasure.setPath(pathThrough, false)
-                        val len = pathMeasure.length
-                        if (len > 0f) {
-                            drawCometPacket(pathMeasure, t * len, forwardPipeColor.copy(alpha = alpha), true)
+                    val pPhase = (elapsed % dispatchCycleMs).toFloat() / dispatchCycleMs
+
+                    pathMeasure.setPath(pathThrough, false)
+                    val len = pathMeasure.length
+                    if (len > 0f) {
+                        // 顺向正流：从 0 到 len（从左向右）
+                        val currentDist = pPhase * len
+                        val edgeFade = when {
+                            pPhase < 0.06f -> pPhase / 0.06f
+                            pPhase > 0.94f -> (1f - pPhase) / 0.06f
+                            else -> 1f
                         }
+                        drawCometPacket(
+                            pathMeasure = pathMeasure,
+                            distance = currentDist,
+                            color = forwardPipeColor.copy(alpha = alpha * edgeFade),
+                            isForward = true
+                        )
                     }
                 }
                 com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> {
-                    // 阶段 2：等待处理中
-                    // 彻底移除高频跑动的微光圆点！通过整条光缆的平缓长呼吸与端点的主题色聚能光环表达静候返回
-                    val pulseT = ((currentWallClockMs % 3200L).toFloat() / 3200L)
+                    // 阶段 2：模型推理思考中（无飞行球体干扰，仅模型卡片接入端点柔和聚能呼吸，静待吐字）
+                    val pulseT = ((currentWallClockMs % 2000L).toFloat() / 2000L)
                     val pulseAlpha = (0.25f + 0.60f * kotlin.math.sin(pulseT * 2f * Math.PI.toFloat())).coerceIn(0.1f, 0.85f)
                     val waveRadius = 4.dp.toPx() + 5.dp.toPx() * pulseT
                     val haloColor = themePrimary
@@ -274,61 +273,52 @@ fun TopologyCanvas(
                     )
                 }
                 com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> {
-                    // 阶段 3：流式响应回传期（放缓至 4000ms 大周期，三颗均匀错开的彗星脉冲构成连绵不断的极光绿数据流）
-                    val returnCycleMs = 4000L
+                    // 阶段 3：流式响应回传期（单一翡翠绿流星球严格从右向左流回宿主，周期 1400ms，绝不突兀出现多球）
+                    val returnCycleMs = 1400L
                     val elapsed = (currentWallClockMs - session.startedAtMs).coerceAtLeast(0L)
-                    val baseRt = (elapsed % returnCycleMs).toFloat() / returnCycleMs
+                    val pPhase = (elapsed % returnCycleMs).toFloat() / returnCycleMs
 
                     pathMeasure.setPath(pathThrough, false)
                     val len = pathMeasure.length
                     if (len > 0f) {
-                        val pulseOffsets = floatArrayOf(0f, 0.333f, 0.667f)
-                        for (pOffset in pulseOffsets) {
-                            val pPhase = (baseRt + pOffset) % 1f
-                            // 反向逆流：pPhase 从 0 到 1，距离从 len 到 0
-                            val currentDist = (1f - pPhase) * len
-                            // 两端平滑淡入淡出（避免在端点突兀闪现）
-                            val edgeFade = when {
-                                pPhase < 0.10f -> pPhase / 0.10f
-                                pPhase > 0.90f -> (1f - pPhase) / 0.10f
-                                else -> 1f
-                            }
-                            drawCometPacket(
-                                pathMeasure = pathMeasure,
-                                distance = currentDist,
-                                color = returnPipeColor.copy(alpha = alpha * edgeFade),
-                                isForward = false
-                            )
+                        // 反向逆流：严格从右向左，距离从 len 递减到 0
+                        val currentDist = (1f - pPhase) * len
+                        val edgeFade = when {
+                            pPhase < 0.06f -> pPhase / 0.06f
+                            pPhase > 0.94f -> (1f - pPhase) / 0.06f
+                            else -> 1f
                         }
+                        drawCometPacket(
+                            pathMeasure = pathMeasure,
+                            distance = currentDist,
+                            color = returnPipeColor.copy(alpha = alpha * edgeFade),
+                            isForward = false
+                        )
                     }
                 }
                 com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> {
-                    // 阶段 4：交付完成留存期（刚完成的 2200ms 内，最后一组数据流平滑收尾滑入宿主端点，绝不骤停）
+                    // 阶段 4：交付完成收尾期（单一脉冲平滑滑入宿主端点优雅淡出，1600ms 内连贯完成）
                     val completeElapsed = currentWallClockMs - (session.completedAtMs ?: session.startedAtMs)
-                    if (completeElapsed in 0L..2200L) {
-                        val fadeFactor = (1f - (completeElapsed.toFloat() / 2200L)).coerceIn(0f, 1f)
-                        val returnCycleMs = 4000L
+                    if (completeElapsed in 0L..1600L) {
+                        val fadeFactor = (1f - (completeElapsed.toFloat() / 1600L)).coerceIn(0f, 1f)
+                        val returnCycleMs = 1400L
                         val baseRt = (completeElapsed % returnCycleMs).toFloat() / returnCycleMs
 
                         pathMeasure.setPath(pathThrough, false)
                         val len = pathMeasure.length
                         if (len > 0f) {
-                            val pulseOffsets = floatArrayOf(0f, 0.333f, 0.667f)
-                            for (pOffset in pulseOffsets) {
-                                val pPhase = (baseRt + pOffset) % 1f
-                                val currentDist = (1f - pPhase) * len
-                                val edgeFade = when {
-                                    pPhase < 0.10f -> pPhase / 0.10f
-                                    pPhase > 0.90f -> (1f - pPhase) / 0.10f
-                                    else -> 1f
-                                }
-                                drawCometPacket(
-                                    pathMeasure = pathMeasure,
-                                    distance = currentDist,
-                                    color = returnPipeColor.copy(alpha = alpha * edgeFade * fadeFactor),
-                                    isForward = false
-                                )
+                            val currentDist = (1f - baseRt) * len
+                            val edgeFade = when {
+                                baseRt < 0.06f -> baseRt / 0.06f
+                                baseRt > 0.94f -> (1f - baseRt) / 0.06f
+                                else -> 1f
                             }
+                            drawCometPacket(
+                                pathMeasure = pathMeasure,
+                                distance = currentDist,
+                                color = returnPipeColor.copy(alpha = alpha * edgeFade * fadeFactor),
+                                isForward = false
+                            )
                         }
                     }
                 }
@@ -338,7 +328,7 @@ fun TopologyCanvas(
 }
 
 /**
- * 绘制高亮彗星光脉冲粒子（包含核心纯白高光与三级递减拖尾）
+ * 绘制高亮流星光脉冲粒子（严密遵循流向：顺流向左拖尾、逆流向右拖尾，无端点死点堆叠）
  */
 private fun DrawScope.drawCometPacket(
     pathMeasure: PathMeasure,
@@ -352,44 +342,40 @@ private fun DrawScope.drawCometPacket(
     val clampedDist = distance.coerceIn(0f, totalLen)
     val headPos = pathMeasure.getPosition(clampedDist)
 
-    // 1. 拖尾点 3（最长残影）
-    val tailDist3 = if (isForward) max(0f, clampedDist - 20.dp.toPx()) else min(totalLen, clampedDist + 20.dp.toPx())
-    val tailPos3 = pathMeasure.getPosition(tailDist3)
-    drawCircle(
-        color = color.copy(alpha = color.alpha * 0.15f),
-        radius = 2.0.dp.toPx(),
-        center = tailPos3
+    // 严谨计算沿切线反向拖尾的微光粒子（越界自动略过，消除死点堆叠）
+    // isForward = true（从左向右运动）：拖尾在后方，距离为 clampedDist - offset
+    // isForward = false（从右向左运动）：拖尾在后方，距离为 clampedDist + offset
+    val tailSpecs = listOf(
+        3.5.dp.toPx() to (4.0.dp.toPx() to 0.60f),
+        7.5.dp.toPx() to (3.2.dp.toPx() to 0.42f),
+        12.0.dp.toPx() to (2.5.dp.toPx() to 0.28f),
+        17.5.dp.toPx() to (1.8.dp.toPx() to 0.16f),
+        23.0.dp.toPx() to (1.2.dp.toPx() to 0.08f)
     )
 
-    // 2. 拖尾点 2（中距残影）
-    val tailDist2 = if (isForward) max(0f, clampedDist - 12.dp.toPx()) else min(totalLen, clampedDist + 12.dp.toPx())
-    val tailPos2 = pathMeasure.getPosition(tailDist2)
-    drawCircle(
-        color = color.copy(alpha = color.alpha * 0.35f),
-        radius = 3.2.dp.toPx(),
-        center = tailPos2
-    )
+    for ((offset, spec) in tailSpecs) {
+        val tailDist = if (isForward) clampedDist - offset else clampedDist + offset
+        if (tailDist in 0f..totalLen) {
+            val tailPos = pathMeasure.getPosition(tailDist)
+            drawCircle(
+                color = color.copy(alpha = color.alpha * spec.second),
+                radius = spec.first,
+                center = tailPos
+            )
+        }
+    }
 
-    // 3. 拖尾点 1（近身残影）
-    val tailDist1 = if (isForward) max(0f, clampedDist - 6.dp.toPx()) else min(totalLen, clampedDist + 6.dp.toPx())
-    val tailPos1 = pathMeasure.getPosition(tailDist1)
+    // 核心外圈主色晕轮
     drawCircle(
-        color = color.copy(alpha = color.alpha * 0.55f),
-        radius = 4.5.dp.toPx(),
-        center = tailPos1
-    )
-
-    // 4. 核心头部外晕（高亮主色晕轮）
-    drawCircle(
-        color = color.copy(alpha = color.alpha * 0.75f),
-        radius = 7.0.dp.toPx(),
+        color = color.copy(alpha = color.alpha * 0.85f),
+        radius = 5.8.dp.toPx(),
         center = headPos
     )
 
-    // 5. 核心高光纯白核（聚焦光斑）
+    // 核心纯白高光聚焦核
     drawCircle(
-        color = Color.White.copy(alpha = color.alpha),
-        radius = 3.0.dp.toPx(),
+        color = Color.White.copy(alpha = color.alpha * 0.95f),
+        radius = 2.8.dp.toPx(),
         center = headPos
     )
 }
