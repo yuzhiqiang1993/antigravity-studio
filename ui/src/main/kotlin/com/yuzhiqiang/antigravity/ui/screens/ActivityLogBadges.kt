@@ -42,6 +42,7 @@ import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.ui.components.StudioSessionIdBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -313,69 +314,15 @@ internal fun SessionBadge(
     modifier: Modifier = Modifier
 ) {
     val platform = LocalDesktopPlatform.current
-    val isDark = MaterialTheme.isDark
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-
-    val targetBg = when {
-        isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val animatedBg by animateColorAsState(targetBg, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBg")
-
-    val targetBorder = when {
-        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
-    }
-    val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBorder")
-
-    val targetColor = when {
-        isHovered -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val animatedColor by animateColorAsState(targetColor, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeColor")
-
-    StudioTooltip(text = s.sessionsCopySessionId) {
-        Surface(
-            shape = RoundedCornerShape(AppTokens.Radius.xs),
-            color = animatedBg,
-            border = BorderStroke(1.dp, animatedBorder),
-            modifier = modifier
-                .hoverable(interactionSource)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    onClick = {
-                        platform.copyToClipboard(sessionId)
-                        onCopyNotice?.invoke(s.sessionsCopySessionIdSuccess)
-                    }
-                )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "ID: ${sessionId.take(8)}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = animatedColor,
-                    maxLines = 1
-                )
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = animatedColor.copy(alpha = if (isHovered) 1f else 0.65f)
-                )
-            }
-        }
-    }
+    StudioSessionIdBadge(
+        sessionId = sessionId,
+        onClick = {
+            platform.copyToClipboard(sessionId)
+            onCopyNotice?.invoke(s.sessionsCopySessionIdSuccess)
+        },
+        tooltip = s.sessionsCopySessionId,
+        modifier = modifier
+    )
 }
 
 @Composable

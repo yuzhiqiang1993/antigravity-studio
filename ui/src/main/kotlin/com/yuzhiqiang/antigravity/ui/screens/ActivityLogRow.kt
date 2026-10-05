@@ -176,7 +176,7 @@ internal fun ActivityLogRow(
                             text = log.path,
                             query = searchQuery,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -216,7 +216,7 @@ internal fun ActivityLogRow(
                         Text(
                             text = mainTime,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Medium
                             ),
@@ -289,7 +289,7 @@ internal fun ActivityLogRow(
                     query = searchQuery,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     ),
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 3
