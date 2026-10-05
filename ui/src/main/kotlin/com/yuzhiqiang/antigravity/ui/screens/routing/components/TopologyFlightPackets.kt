@@ -29,6 +29,42 @@ internal data class TopologyFlightPacket(
         ((nowMs - startedAtMs).coerceAtLeast(0L).toFloat() / durationMs).coerceIn(0f, 1f)
 }
 
+internal data class TopologyCableTrack(
+    val requestId: String,
+    val sourceHost: HostType?,
+    val phase: SessionFlowPhase,
+    val exitAlpha: Float,
+    val from: Offset,
+    val to: Offset
+)
+
+internal fun topologyCableTracks(
+    sessions: List<ActiveSessionNodeState>,
+    hostAnchors: List<Offset>,
+    targetAnchors: List<Offset>,
+    packets: List<TopologyFlightPacket>
+): List<TopologyCableTrack> {
+    val tracks = sessions.mapIndexedNotNull { index, session ->
+        val from = hostAnchors.getOrNull(index) ?: return@mapIndexedNotNull null
+        val to = targetAnchors.getOrNull(index) ?: return@mapIndexedNotNull null
+        if (from == Offset.Zero || to == Offset.Zero || from.x >= to.x) return@mapIndexedNotNull null
+        TopologyCableTrack(session.requestId, session.sourceHost, session.phase, session.exitAlpha, from, to)
+    }.toMutableList()
+    for (packet in packets) {
+        val index = tracks.indexOfFirst {
+            it.requestId == packet.requestId && it.from == packet.from && it.to == packet.to
+        }
+        if (index >= 0) {
+            tracks[index] = tracks[index].copy(exitAlpha = 1f)
+        } else {
+            tracks.add(TopologyCableTrack(packet.requestId, packet.host,
+                if (packet.isForward) SessionFlowPhase.DISPATCHING else SessionFlowPhase.COMPLETED,
+                1f, packet.from, packet.to))
+        }
+    }
+    return tracks
+}
+
 /** 每个光球独立持有起点和飞行时钟；阶段切换只控制发球，不销毁已在途光球。 */
 internal class TopologyFlightPackets {
     private data class RequestKey(val requestId: String)

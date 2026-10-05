@@ -79,16 +79,12 @@ fun TopologyCanvas(
             sessions, sessionHostAnchors, sessionAnchors,
             if (motion.repeat) currentWallClockMs else System.currentTimeMillis(), motion.repeat
         )
+        val cableTracks = topologyCableTracks(sessions, sessionHostAnchors, sessionAnchors, packets)
         val dashCyclePx = 9.dp.toPx()
         val dashPhase = if (motion.repeat) ((currentWallClockMs * 0.016f) % dashCyclePx) else 0f
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), -dashPhase)
 
         val hostCount = min(hostAnchors.size, hubLeftAnchors.size)
-        val sessionCount = minOf(
-            sessions.size,
-            sessionHostAnchors.size,
-            sessionAnchors.size
-        )
 
         // ========================================================
         // 1. 底层待机占位虚线（按宿主独立判定：仅对无活跃会话的宿主常驻保留；有活跃会话的宿主精准隐藏）
@@ -125,7 +121,7 @@ fun TopologyCanvas(
         }
 
         // 2. 右侧静息待机虚线（中枢中心图标 -> 待命卡片，仅在全场无任何活跃会话时展示）
-        if (sessionCount == 0 && idleSessionAnchor != null && idleSessionAnchor != Offset.Zero && hubRightAnchors.isNotEmpty()) {
+        if (cableTracks.isEmpty() && idleSessionAnchor != null && idleSessionAnchor != Offset.Zero && hubRightAnchors.isNotEmpty()) {
             val p0 = hubRightAnchors.first()
             val p1 = idleSessionAnchor
             if (p0.x < p1.x) {
@@ -149,13 +145,12 @@ fun TopologyCanvas(
         // ========================================================
         // 3. 多会话端到端完整贯通光缆（宿主 -> 穿透中枢 -> 目标节点，绝不断裂）
         // ========================================================
-        for (sIdx in 0 until sessionCount) {
-            val session = sessions[sIdx]
+        for (session in cableTracks) {
             val alpha = session.exitAlpha
             if (alpha <= 0.02f) continue
 
-            val hp0 = sessionHostAnchors[sIdx]      // 宿主侧专属引出端点
-            val sp1 = sessionAnchors[sIdx]          // 目标卡片专属接入点
+            val hp0 = session.from
+            val sp1 = session.to
 
             val hasValidTrack = hp0 != Offset.Zero && sp1 != Offset.Zero && hp0.x < sp1.x
             if (!hasValidTrack) continue
