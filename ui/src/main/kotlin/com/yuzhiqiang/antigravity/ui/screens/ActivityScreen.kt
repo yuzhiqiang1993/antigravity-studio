@@ -119,7 +119,11 @@ fun ActivityScreen(
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
     ) {
-        PageHeader(title = s.activityTitle)
+        PageHeader(
+            title = s.activityTitle,
+            subtitle = s.activitySubtitle,
+            badge = if (logs.isNotEmpty()) "${logs.size}" else null
+        )
 
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 

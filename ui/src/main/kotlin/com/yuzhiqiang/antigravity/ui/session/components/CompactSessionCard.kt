@@ -59,6 +59,7 @@ import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
+import com.yuzhiqiang.antigravity.ui.components.StudioSessionIdBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -317,19 +318,21 @@ fun CompactSessionCard(
                                     )
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Folder,
                                             contentDescription = null,
-                                            modifier = Modifier.size(12.dp),
+                                            modifier = Modifier.size(13.dp),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
                                             text = session.workspaceName.ifBlank { s.sessionsGeneralWorkspace },
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = StudioDesignTokens.TextSize.label
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -358,20 +361,20 @@ fun CompactSessionCard(
                                     border = BorderStroke(1.dp, sourceColor.copy(alpha = if (isDark) 0.35f else 0.25f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
                                             imageVector = sourceIcon,
                                             contentDescription = null,
-                                            modifier = Modifier.size(10.dp),
+                                            modifier = Modifier.size(12.dp),
                                             tint = sourceColor
                                         )
                                         Text(
                                             text = sourceLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = StudioDesignTokens.TextSize.micro,
+                                                fontSize = StudioDesignTokens.TextSize.label,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = sourceColor
@@ -388,7 +391,7 @@ fun CompactSessionCard(
                                 Icon(
                                     imageVector = Icons.Outlined.Schedule,
                                     contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
+                                    modifier = Modifier.size(13.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 SessionRelativeTimeText(
@@ -396,17 +399,17 @@ fun CompactSessionCard(
                                 )
                             }
 
-                            // 紧凑 Monospace 会话 ID 药丸微徽章（严格对齐插件 conv-id-badge 体验）
-                            SessionIdBadge(
+                            // 紧凑 Monospace 会话 ID 药丸微徽章（严格对齐全工程统一规范）
+                            StudioSessionIdBadge(
                                 sessionId = session.id,
-                                brainPath = session.brainPath,
                                 onClick = {
                                     if (onCopySessionId != null) {
                                         onCopySessionId(session.id)
                                     } else {
                                         platform.copyToClipboard(session.copyText)
                                     }
-                                }
+                                },
+                                tooltip = s.sessionsCopySessionId
                             )
 
                             // 物理存储体积微徽章
@@ -436,7 +439,7 @@ fun CompactSessionCard(
                                     border = BorderStroke(1.dp, badgeBorder)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -448,12 +451,15 @@ fun CompactSessionCard(
                                         )
                                         Text(
                                             text = formatBytes(session.sizeBytes),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = StudioDesignTokens.TextSize.label
+                                            ),
                                             color = badgeColor,
                                             maxLines = 1
                                         )
                                     }
-                                }
+                            }
                         }
                     }
                 }
@@ -524,84 +530,6 @@ private fun CardActionIconButton(
                 modifier = Modifier.size(14.dp),
                 tint = animatedTint
             )
-        }
-    }
-}
-
-/**
- * 紧凑 Monospace 会话 ID 药丸微徽章 (SessionIdBadge):
- * - 严格对齐 IDE 插件 conv-id-badge 样式与交互规范
- * - 采用 Monospace 字体呈现截取的前 8 位 ID，尾部内嵌复制微小图标
- * - 悬停时平滑过渡为主题主色浅底与主色边框，点击一键复制完整会话 ID 及其实体绝对物理路径
- */
-@Composable
-private fun SessionIdBadge(
-    sessionId: String,
-    brainPath: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val s = strings()
-    val platform = LocalDesktopPlatform.current
-    val scope = rememberCoroutineScope()
-    val isDark = MaterialTheme.isDark
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-
-    val targetBg = when {
-        isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val animatedBg by animateColorAsState(targetBg, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBg")
-
-    val targetBorder = when {
-        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
-        else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    }
-    val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBorder")
-
-    val targetColor = when {
-        isHovered -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val animatedColor by animateColorAsState(targetColor, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeColor")
-
-    StudioTooltip(text = s.sessionsCopySessionId) {
-        Surface(
-            shape = RoundedCornerShape(AppTokens.Radius.xs),
-            color = animatedBg,
-            border = BorderStroke(1.dp, animatedBorder),
-            modifier = modifier
-                .hoverable(interactionSource)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    onClick = onClick
-                )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "ID: ${sessionId.take(8)}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = StudioDesignTokens.TextSize.micro,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = animatedColor,
-                    maxLines = 1
-                )
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(10.dp),
-                    tint = animatedColor.copy(alpha = if (isHovered) 1f else 0.65f)
-                )
-            }
         }
     }
 }

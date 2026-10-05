@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.HostToolStatus
 interface ActivityStrings {
     // Activity Screen & Detail Dialog
     val activityTitle: String
+    val activitySubtitle: String
     val activityClear: String
     val activityClearConfirmTitle: String
     val activityClearConfirmMessage: String
@@ -206,6 +207,7 @@ interface ActivityStrings {
 object ActivityStringsZh : ActivityStrings {
     // Activity Screen & Detail Dialog
     override val activityTitle = "调用日志"
+    override val activitySubtitle = "跨端请求审计、流式链路耗时与模型调用诊断"
     override val activityClear = "清空日志"
     override val activityClearConfirmTitle = "清空调用日志"
     override val activityClearConfirmMessage = "确定要清空全部调用日志吗？此操作不可恢复。"
@@ -471,6 +473,7 @@ object ActivityStringsZh : ActivityStrings {
 object ActivityStringsEn : ActivityStrings {
     // Activity Screen & Detail Dialog
     override val activityTitle = "Activity Logs"
+    override val activitySubtitle = "Cross-client request auditing, streaming latency, and model invocation diagnostics"
     override val activityClear = "Clear Logs"
     override val activityClearConfirmTitle = "Clear Activity Logs"
     override val activityClearConfirmMessage =
