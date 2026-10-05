@@ -223,10 +223,12 @@ class AccountWakeServiceTest {
     @Test
     fun testStopWakeupMidway() = runBlocking {
         val startedCount = AtomicInteger(0)
+        val firstStarted = CompletableDeferred<Unit>()
 
         val service = createService(
             wakeHandler = { _, _, _ ->
                 startedCount.incrementAndGet()
+                firstStarted.complete(Unit)
                 delay(300.milliseconds)
                 Result.success(
                     com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult("model", "ok")
@@ -243,12 +245,88 @@ class AccountWakeServiceTest {
             concurrency = 1
         )
 
-        delay(50.milliseconds)
+        withTimeout(10000.milliseconds) { firstStarted.await() }
         service.stopWakeup()
         job?.join()
 
         assertFalse(service.progress.value.isRunning)
-        assertTrue(startedCount.get() < 10, "停止后不应继续执行剩余账号任务")
+        assertTrue(startedCount.get() in 1..9, "停止后不应继续执行剩余账号任务")
+    }
+
+    @Test
+    fun testStopWakeupCancelsCleanlyWithoutCallingOnCompleteOrStuckRunningState() = runBlocking {
+        var onCompleteCalled = false
+        val wakeStarted = CompletableDeferred<String>()
+        val service = createService(
+            wakeHandler = { account, _, _ ->
+                wakeStarted.complete(account.id)
+                awaitCancellation()
+            }
+        )
+
+        val accounts = listOf(createAccount("1", "user1@example.com"), createAccount("2", "user2@example.com"))
+        service.prepareWakeup(accounts)
+
+        val job = service.startWakeup(
+            accounts = accounts,
+            targets = setOf(AccountWakeTarget.GEMINI),
+            concurrency = 1,
+            onComplete = { _, _ -> onCompleteCalled = true }
+        )
+
+        // 等待任意首个并发调度的账号进入唤醒挂起点（避免多线程调度下假设特定账号 ID 先到达导致的调度顺序竞态）
+        val runningAccountId = withTimeout(10000.milliseconds) { wakeStarted.await() }
+        assertEquals(AccountWakeStatus.RUNNING, service.progress.value.states[runningAccountId]?.status)
+
+        // 触发主动停止
+        service.stopWakeup()
+        job?.join()
+
+        assertFalse(service.progress.value.isRunning, "停止后 isRunning 应为 false")
+        assertFalse(onCompleteCalled, "主动停止任务时不应触发 onComplete 回调")
+        // 关键防护：正在运行中的账号必须被安全复位至 PENDING，不可永远卡在 RUNNING 导致 UI 转圈
+        assertEquals(AccountWakeStatus.PENDING, service.progress.value.states["1"]?.status)
+        assertEquals(AccountWakeStatus.PENDING, service.progress.value.states["2"]?.status)
+    }
+
+    @Test
+    fun testWakeupCoroutinesPropagateCancellationWithoutSwallowing() = runBlocking {
+        val cancelledAuth = object : AccountTokenRefresher {
+            override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> {
+                throw CancellationException("Scope cancelled")
+            }
+        }
+        val port = object : AccountWakePort {
+            override suspend fun wakeAccount(
+                account: AccountInfo,
+                target: AccountWakeTarget,
+                model: String,
+                token: String,
+                projectId: String,
+                prompt: String
+            ): Result<com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult> {
+                throw CancellationException("Operation cancelled")
+            }
+            override suspend fun resolveProjectId(account: AccountInfo, token: String): String = "test-project"
+        }
+
+        val service = AccountWakeService(
+            googleAuthService = cancelledAuth,
+            wakePort = port,
+            dispatcher = Dispatchers.IO
+        )
+        services += service
+
+        val account = createAccount("c1", "cancel@example.com")
+        service.prepareWakeup(listOf(account))
+        val job = service.startWakeup(
+            accounts = listOf(account),
+            targets = setOf(AccountWakeTarget.GEMINI),
+            concurrency = 1
+        )
+        job?.join()
+        assertFalse(service.progress.value.isRunning)
+        assertEquals(AccountWakeStatus.PENDING, service.progress.value.states["c1"]?.status)
     }
 
     @Test

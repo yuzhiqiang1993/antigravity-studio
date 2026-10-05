@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 import kotlinx.serialization.Serializable
@@ -233,6 +234,8 @@ class GoogleAuthService(
                 status = AccountStatus.ACTIVE
             )
             Result.success(accountInfo)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -359,6 +362,8 @@ class GoogleAuthService(
                     idToken = idToken
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(IllegalStateException(e.message ?: "换取 OAuth Token 失败", e))
         }
@@ -453,6 +458,8 @@ class GoogleAuthService(
             val picture = root["picture"]?.jsonPrimitive?.contentOrNull
 
             Result.success(GoogleUserInfo(email, name, picture))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(IllegalStateException(e.message ?: "获取用户信息失败", e))
         }

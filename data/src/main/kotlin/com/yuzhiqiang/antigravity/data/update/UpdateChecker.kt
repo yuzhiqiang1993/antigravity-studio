@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.update.SemVer
 
 import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -55,7 +56,7 @@ object UpdateChecker {
             } else {
                 null
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun fetchUrlWithRedirects(initialUrl: String, userAgent: String): String {
@@ -69,32 +70,32 @@ object UpdateChecker {
             connection.setRequestProperty("Accept", "application/json, text/plain, */*")
             connection.setRequestProperty("User-Agent", userAgent)
 
-            val status = connection.responseCode
-            when (status) {
-                in 200..299 -> {
-                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    connection.disconnect()
-                    return body
-                }
-                HttpURLConnection.HTTP_MOVED_TEMP,
-                HttpURLConnection.HTTP_MOVED_PERM,
-                HttpURLConnection.HTTP_SEE_OTHER,
-                307, 308 -> {
-                    val location = connection.getHeaderField("Location")
-                        ?: error("Redirect location missing")
-                    currentUrl = URI(currentUrl).resolve(location).toString()
-                    connection.disconnect()
-                }
-                else -> {
-                    val errorMsg = try {
-                        connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    } catch (_: Exception) {
-                        null
+            try {
+                val status = connection.responseCode
+                when (status) {
+                    in 200..299 -> {
+                        return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     }
-                    val msg = connection.responseMessage
-                    connection.disconnect()
-                    throw IllegalStateException("HTTP $status: ${errorMsg ?: msg}")
+                    HttpURLConnection.HTTP_MOVED_TEMP,
+                    HttpURLConnection.HTTP_MOVED_PERM,
+                    HttpURLConnection.HTTP_SEE_OTHER,
+                    307, 308 -> {
+                        val location = connection.getHeaderField("Location")
+                            ?: error("Redirect location missing")
+                        currentUrl = URI(currentUrl).resolve(location).toString()
+                    }
+                    else -> {
+                        val errorMsg = try {
+                            connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val msg = connection.responseMessage
+                        throw IllegalStateException("HTTP $status: ${errorMsg ?: msg}")
+                    }
                 }
+            } finally {
+                connection.disconnect()
             }
         }
         throw IllegalStateException("Too many redirects while fetching update metadata")

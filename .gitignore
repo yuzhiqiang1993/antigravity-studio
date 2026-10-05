@@ -114,3 +114,5 @@ temp/
 __pycache__/
 *.pyc
 .codegraph/
+docs/
+
