@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface LiveActivityBuffer {
     val logs: StateFlow<List<ActivityLog>>
+    /** 全部网络请求快照与最近终态，不受展示缓冲淘汰影响。 */
+    val requestLogs: StateFlow<List<ActivityLog>>
     /** 日志请求 ID 对应的执行证据；不受日志缓存淘汰影响。 */
     val executionStates: StateFlow<Map<String, ActivityExecutionState>>
     val capacity: Int

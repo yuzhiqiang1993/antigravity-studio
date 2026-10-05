@@ -44,6 +44,22 @@ object ActivityRecorder : LiveActivityBuffer {
     override val capacity: Int get() = MAX_LOGS
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
+    private val _requestLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
+    override val requestLogs: StateFlow<List<ActivityLog>> = _requestLogs.asStateFlow()
+
+    private fun publishRequest(log: ActivityLog) {
+        _requestLogs.update { current ->
+            val next = listOf(log) + current.filterNot { it.id == log.id }
+            next.filter { it.isPending } + next.filterNot { it.isPending }.take(MAX_LOGS)
+        }
+    }
+
+    private fun updateRequest(id: String, transform: (ActivityLog) -> ActivityLog) {
+        _requestLogs.update { current ->
+            val next = current.map { if (it.id == id) transform(it) else it }
+            next.filter { it.isPending } + next.filterNot { it.isPending }.take(MAX_LOGS)
+        }
+    }
 
     // ── 在途请求解耦存储（无论是否被 50 条展示缓冲淘汰，全量保留在途记录） ──
     private val inFlightLogs = ConcurrentHashMap<String, ActivityLog>()
@@ -61,6 +77,7 @@ object ActivityRecorder : LiveActivityBuffer {
     private const val MAX_IN_FLIGHT_LOGS = 500
     private const val IN_FLIGHT_TTL_MS = 600_000L // 10 分钟超时，防止孤儿连接永久滞留
 
+    @Synchronized
     internal fun pruneInFlightCaches(now: Long = System.currentTimeMillis()) {
         val cutoff = now - IN_FLIGHT_TTL_MS
         val iterator = inFlightLogs.entries.iterator()
@@ -77,6 +94,10 @@ object ActivityRecorder : LiveActivityBuffer {
             for (e in toRemove) {
                 inFlightLogs.remove(e.key)
             }
+        }
+
+        _requestLogs.update { current ->
+            current.filter { !it.isPending || inFlightLogs.containsKey(it.id) }
         }
 
         val perfIterator = pendingPerformanceLogs.entries.iterator()
@@ -97,15 +118,18 @@ object ActivityRecorder : LiveActivityBuffer {
     }
 
     /** 普通代理停止可 reset 后重用；应用永久退出由 probe.close 释放 scope。 */
+    @Synchronized
     fun resetActiveTracking() {
         sessionTracker.reset()
         inFlightLogs.clear()
         pendingPerformanceLogs.clear()
+        _requestLogs.value = emptyList()
     }
 
     private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
     private const val IGNORED_LOG_ID = "__ignored_probe__"
 
+    // 公共写入口在同一对象锁内同步三种保留窗口；快照变换不携带外部副作用。
     private inline fun updateLogById(id: String, crossinline transform: (ActivityLog) -> ActivityLog): ActivityLog? {
         if (id == IGNORED_LOG_ID) return null
         var updatedLog: ActivityLog? = null
@@ -136,6 +160,7 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 请求刚到达时立即调用，生成一条处于 isPending = true 状态的日志并推送到列表头部
      */
+    @Synchronized
     fun startActivity(
         method: String,
         path: String,
@@ -185,6 +210,7 @@ object ActivityRecorder : LiveActivityBuffer {
             requestBody = sanitizePayload(requestBody)
         )
         inFlightLogs[id] = newLog
+        publishRequest(newLog)
         if (inFlightLogs.size > MAX_IN_FLIGHT_LOGS) {
             pruneInFlightCaches()
         }
@@ -217,12 +243,16 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 流式产生首字时，原位更新首字耗时
      */
+    @Synchronized
     fun updateFirstText(id: String, firstTextMs: Long) {
+        updateRequest(id) { it.copy(firstTextMs = firstTextMs) }
         inFlightLogs.computeIfPresent(id) { _, log -> log.copy(firstTextMs = firstTextMs) }
         updateLogById(id) { it.copy(firstTextMs = firstTextMs) }
     }
 
+    @Synchronized
     fun updateFirstToken(id: String, firstTokenMs: Long) {
+        updateRequest(id) { it.copy(firstTokenMs = firstTokenMs) }
         inFlightLogs.computeIfPresent(id) { _, log -> log.copy(firstTokenMs = firstTokenMs) }
         updateLogById(id) { it.copy(firstTokenMs = firstTokenMs) }
     }
@@ -230,7 +260,9 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 流式传输中途检测到工具调用时，原位更新工具名称
      */
+    @Synchronized
     fun updateToolCallName(id: String, toolCallName: String) {
+        updateRequest(id) { if (it.toolCallName == null) it.copy(toolCallName = toolCallName) else it }
         sessionTracker.tool(id)
         inFlightLogs.computeIfPresent(id) { _, current ->
             if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
@@ -243,21 +275,26 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 触发重试时，原位更新该条请求的已重试次数
      */
+    @Synchronized
     fun updateRetryCount(id: String, retryCount: Int) {
+        updateRequest(id) { it.copy(retryCount = retryCount) }
         inFlightLogs.computeIfPresent(id) { _, log -> log.copy(retryCount = retryCount) }
         updateLogById(id) { it.copy(retryCount = retryCount) }
     }
 
     private fun updateProgress(id: String, transform: (ActivityLog) -> ActivityLog) {
+        updateRequest(id, transform)
         inFlightLogs.computeIfPresent(id) { _, log -> transform(log) }
         updateLogById(id, transform)
     }
 
+    @Synchronized
     fun updateRequestPhase(id: String, phase: ActivityRequestPhase) {
         updateProgress(id) { it.copy(requestPhase = phase) }
     }
 
     /** 未交付的尝试重试时，清除其工具身份，避免旧名称污染下一次响应。 */
+    @Synchronized
     fun beginStreamAttempt(id: String, afterTools: Boolean = false) {
         sessionTracker.resetTools(id)
         updateProgress(id) { log ->
@@ -266,6 +303,7 @@ object ActivityRecorder : LiveActivityBuffer {
         }
     }
 
+    @Synchronized
     fun updateToolProgress(id: String, tool: ActivityToolCall) {
         updateProgress(id) { log ->
             val index = log.toolCalls.indexOfFirst { it.choiceIndex == tool.choiceIndex && it.index == tool.index }
@@ -286,6 +324,7 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 触发故障转移换号重试时，原位更新该条请求的服务账号与接力状态
      */
+    @Synchronized
     fun updateRoutedAccount(
         id: String,
         accountId: String?,
@@ -293,6 +332,8 @@ object ActivityRecorder : LiveActivityBuffer {
         isRelayed: Boolean,
         routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null
     ) {
+        updateRequest(id) { it.copy(routedAccountId = accountId, routedAccountEmail = accountEmail,
+            isRelayed = isRelayed, routingStrategy = routingStrategy ?: it.routingStrategy) }
         inFlightLogs.computeIfPresent(id) { _, current ->
             current.copy(
                 routedAccountId = accountId,
@@ -319,7 +360,9 @@ object ActivityRecorder : LiveActivityBuffer {
      * 异步端口反查完成后，原位更新日志的客户端来源标识。
      * 若日志已完成流式并落库，同步更新 SQLite 数据库。
      */
+    @Synchronized
     fun updateClientSource(id: String, clientSource: String) {
+        updateRequest(id) { it.copy(clientSource = clientSource) }
         val inFlight = inFlightLogs.computeIfPresent(id) { _, log ->
             log.copy(clientSource = clientSource)
         }
@@ -401,8 +444,10 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 请求完成或异常中断时，原位更新该条日志为完成态（强类型参数对象）。
      */
+    @Synchronized
     fun finishActivity(params: ActivityFinishParams) {
         val id = params.id
+        updateRequest(id) { buildFinishedLog(it, params) }
         val previousLog = _logs.value.firstOrNull { it.id == id }
         val inFlight = if (params.observationComplete) inFlightLogs.remove(id) else inFlightLogs[id]
         val inLogsFinished = updateLogById(id) { buildFinishedLog(it, params) }
@@ -430,8 +475,10 @@ object ActivityRecorder : LiveActivityBuffer {
         }
     }
 
+    @Synchronized
     fun completeObservation(id: String, lost: Boolean) {
         if (!sessionTracker.observationEnded(id, lost)) return
+        if (lost) updateRequest(id) { it.copy(speedUnmeasurableReason = SpeedUnmeasurableReason.OBSERVATION_LOST) }
         // 取消路径没有第二次统计回填，仍要释放已结束 HTTP 的记录。
         val ended = inFlightLogs[id]?.takeUnless { it.isPending }
         if (ended != null && inFlightLogs.remove(id, ended) && lost) {
@@ -442,6 +489,7 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 请求完成或异常中断时，原位更新该条日志为完成态（参数委托兼容方法）。
      */
+    @Synchronized
     fun finishActivity(
         id: String,
         statusCode: Int,
@@ -560,7 +608,9 @@ object ActivityRecorder : LiveActivityBuffer {
         )
     }
 
+    @Synchronized
     private fun updatePerformance(id: String, total: Long?, first: Long?, reason: String?, meaningfulChunkCount: Int? = null) {
+        updateRequest(id) { applyPerformance(it, total, first, reason, meaningfulChunkCount) }
         val updated = updateLogById(id) { log ->
             applyPerformance(log, total, first, reason, meaningfulChunkCount)
         }
@@ -571,6 +621,7 @@ object ActivityRecorder : LiveActivityBuffer {
         finalLog?.let(::persist)
     }
 
+    @Synchronized
     fun record(
         method: String,
         path: String,
@@ -676,6 +727,7 @@ object ActivityRecorder : LiveActivityBuffer {
             }
             next
         }
+        publishRequest(newLog)
         persist(newLog)
     }
 
@@ -708,7 +760,9 @@ object ActivityRecorder : LiveActivityBuffer {
         }
     }
 
+    @Synchronized
     override fun clear() {
+        _requestLogs.value = _requestLogs.value.filter { it.isPending }
         _logs.value = emptyList()
         // 在途记录与会话贡献继续存在，后续结束仍能正常统计。
     }

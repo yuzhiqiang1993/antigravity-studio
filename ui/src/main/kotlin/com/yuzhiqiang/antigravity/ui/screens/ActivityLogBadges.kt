@@ -153,15 +153,17 @@ internal fun ClientSourceBadge(
     clientSource: String,
     modifier: Modifier = Modifier
 ) {
-    val lower = clientSource.lowercase()
-    val isVsCode = "vscode" in lower || "vs code" in lower
-    val isJetBrains = "jetbrains" in lower || "idea" in lower || "pycharm" in lower || "webstorm" in lower || "android studio" in lower
-    val isZed = "zed" in lower
-    val isXcode = "xcode" in lower
-    val isPlugin = "plugin" in lower || "cockpit" in lower
-    val isIde = "ide" in clientSource && !isVsCode && !isJetBrains
-    val isApp = "app" in lower || "2.0" in lower
-    val isCli = "cli" in clientSource || "agy" in lower
+    val source = com.yuzhiqiang.antigravity.domain.model.resolveActivityClientSource(clientSource)
+    val type = source.type
+    val isVsCode = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE
+    val isJetBrains = type in setOf(com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.JETBRAINS,
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.INTELLIJ_IDEA,
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.ANDROID_STUDIO)
+    val isZed = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.ZED
+    val isXcode = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.XCODE
+    val isIde = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.IDE
+    val isApp = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.STANDALONE_APP
+    val isCli = type == com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.CLI
 
     val icon = when {
         isVsCode -> Icons.Outlined.Extension
@@ -170,7 +172,6 @@ internal fun ClientSourceBadge(
         isXcode -> Icons.Outlined.DesktopMac
         isApp -> Icons.Outlined.DesktopMac
         isIde -> Icons.Outlined.Code
-        isPlugin -> Icons.Outlined.Extension
         isCli -> Icons.Outlined.Terminal
         else -> Icons.Outlined.Apps
     }
@@ -180,21 +181,13 @@ internal fun ClientSourceBadge(
         isJetBrains -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
         isZed -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.secondary
         isXcode -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f) to MaterialTheme.colorScheme.primary
-        isPlugin -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
         isIde -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onPrimaryContainer
         isApp -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onSecondaryContainer
         isCli -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f) to MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f) to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val displayLabel = when {
-        isVsCode -> "VS Code"
-        isJetBrains -> "JetBrains"
-        isZed -> "Zed"
-        isXcode -> "Xcode"
-        isApp -> "Antigravity 2.0"
-        else -> clientSource
-    }
+    val displayLabel = source.displayName
 
     Surface(
         color = bg,
@@ -585,7 +578,7 @@ internal fun ActivityRowMetricsSummary(
     modifier: Modifier = Modifier
 ) {
     val items = buildList<@Composable () -> Unit> {
-        val firstMs = log.firstTextMs ?: log.firstTokenMs
+        val firstMs = log.firstTokenMs ?: log.firstTextMs
         if (firstMs != null && firstMs >= 0L) {
             add {
                 val text = "${s.activityFirstTokenLabel} ${formatDuration(firstMs)}"

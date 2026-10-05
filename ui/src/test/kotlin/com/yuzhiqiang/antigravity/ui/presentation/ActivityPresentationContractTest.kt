@@ -131,6 +131,7 @@ class ActivityPresentationContractTest {
         override val officialModels = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
         override val liveLogCapacity = 2
         override val liveLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
+        override val requestLogs = liveLogs
         override val executionStates = MutableStateFlow<Map<String, com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState>>(emptyMap())
         override val totalCount = MutableStateFlow(0)
         override val proxySummaryMetrics = MutableStateFlow(ProxySummaryMetrics())

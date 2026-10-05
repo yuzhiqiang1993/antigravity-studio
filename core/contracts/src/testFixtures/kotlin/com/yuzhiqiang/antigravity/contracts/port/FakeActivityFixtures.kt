@@ -12,6 +12,7 @@ class FakeLiveActivityBuffer(
 ) : LiveActivityBuffer {
     private val _logs = MutableStateFlow(initialLogs)
     override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
+    override val requestLogs = MutableStateFlow(initialLogs)
     override val executionStates = MutableStateFlow<Map<String, ActivityExecutionState>>(emptyMap())
     override val activeServingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
     override val activeSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
@@ -37,6 +38,7 @@ class FakeLiveActivityBuffer(
     }
 
     fun emitLog(log: ActivityLog) {
+        requestLogs.value = listOf(log) + requestLogs.value.filterNot { it.id == log.id }
         _logs.value = (listOf(log) + _logs.value).take(capacity)
         persistenceSink?.invoke(log)
     }

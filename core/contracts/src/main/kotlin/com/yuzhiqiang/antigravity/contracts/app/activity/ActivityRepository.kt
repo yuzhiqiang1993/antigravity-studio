@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface ActivityRepository {
     /** 响应式内存活跃日志流 */
     val liveLogs: StateFlow<List<ActivityLog>>
+    /** 全部网络请求快照与最近终态，不受展示缓冲淘汰影响。 */
+    val requestLogs: StateFlow<List<ActivityLog>>
     /** 按日志请求 ID 关联的实时执行状态，日志与账号展示共用。 */
     val executionStates: StateFlow<Map<String, ActivityExecutionState>>
 

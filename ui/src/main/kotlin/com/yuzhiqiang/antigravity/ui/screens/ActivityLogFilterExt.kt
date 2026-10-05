@@ -2,32 +2,19 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
-import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
+import com.yuzhiqiang.antigravity.domain.model.resolvedClientSource
 
 internal fun ActivityLog.clientKind(): ActivityClientKind {
-    val src = resolveEffectiveClientSource()
-    if (src.isEmpty() || src == "Unknown Client") return ActivityClientKind.OTHER
-
-    val lower = src.lowercase()
-    if ("vscode" in lower || "vs code" in lower) return ActivityClientKind.VSCODE
-
-    var i = 0
-    val len = src.length
-    while (i < len) {
-        while (i < len && !src[i].isLetterOrDigit()) i++
-        val start = i
-        while (i < len && src[i].isLetterOrDigit()) i++
-        if (start < i) {
-            val token = src.substring(start, i).lowercase()
-            when (token) {
-                "cockpit", "plugin" -> return ActivityClientKind.PLUGIN
-                "ide", "codeium" -> return ActivityClientKind.IDE
-                "cli", "agy", "terminal" -> return ActivityClientKind.CLI
-                "app", "hub", "desktop", "electron", "2" -> return ActivityClientKind.APP
-            }
-        }
+    val source = resolvedClientSource()
+    return when (source.type) {
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.STANDALONE_APP -> ActivityClientKind.APP
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.CLI -> ActivityClientKind.CLI
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE -> ActivityClientKind.VSCODE
+        com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.IDE ->
+            if (source.isPlugin)
+                ActivityClientKind.PLUGIN else ActivityClientKind.IDE
+        else -> ActivityClientKind.OTHER
     }
-    return ActivityClientKind.OTHER
 }
 
 internal fun ActivityLog.isAiChatRequest(): Boolean {

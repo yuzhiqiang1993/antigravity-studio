@@ -272,39 +272,8 @@ object ClientSourceDetector {
         }.getOrDefault(false)
     }
 
-    private fun normalizeExplicitClient(client: String): String {
-        val lower = client.lowercase()
-        val tokens = lower.split(NON_ALPHANUMERIC_REGEX)
-        return when {
-            "cockpit" in tokens ||
-                    "plugin" in tokens -> CLIENT_PLUGIN
-
-            lower.contains("vscode") ||
-                    lower.contains("visual_studio_code") -> CLIENT_VSCODE
-
-            "jetbrains" in tokens ||
-                    "intellij" in tokens ||
-                    "idea" in tokens ||
-                    "pycharm" in tokens -> CLIENT_JETBRAINS
-
-            "zed" in tokens -> CLIENT_ZED
-
-            "xcode" in tokens -> CLIENT_XCODE
-
-            "ide" in tokens -> CLIENT_IDE
-
-            "app" in tokens ||
-                    "hub" in tokens ||
-                    "desktop" in tokens ||
-                    "electron" in tokens -> CLIENT_APP
-
-            "cli" in tokens ||
-                    "agy" in tokens ||
-                    "terminal" in tokens -> CLIENT_CLI
-
-            else -> client
-        }
-    }
+    private fun normalizeExplicitClient(client: String): String =
+        com.yuzhiqiang.antigravity.domain.model.resolveActivityClientSource(client).displayName
 
     private const val MAX_FALLBACK_LENGTH = 64
     private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]+")

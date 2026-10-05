@@ -137,6 +137,7 @@ class AppRuntime(
             activityRepository = activityRepository,
             hostService = hostService,
             configRepository = configStore,
+            quotaService = quotaPoller,
             externalScope = scope
         ).also { coordinator ->
             scope.launch {
