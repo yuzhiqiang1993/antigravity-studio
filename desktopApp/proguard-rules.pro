@@ -75,7 +75,7 @@
 -keep class com.yuzhiqiang.antigravity.core.platform.** { *; }
 
 # 流式诊断以 simpleName 作为事件计数键，只固定名称，不保留无用成员。
--keepnames class com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk$*
+-keepnames class com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk$*
 
 # OkHttp 的可选 Android/TLS provider 与 GraalVM native image 分支；桌面使用 JDK TLS，不引入这些实现。
 -dontwarn android.os.Build**

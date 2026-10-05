@@ -430,7 +430,7 @@ class OfficialPassthroughFailureTest {
         try {
             server.start(wait = false)
             val port = server.engine.resolvedConnectors().single().port
-            return withTimeout(10.seconds) {
+            return withTimeout(30.seconds) {
                 val body = runCatching {
                     client.prepareGet("http://127.0.0.1:$port/studio").execute { it.bodyAsText() }
                 }

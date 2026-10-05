@@ -306,6 +306,16 @@ class CliHostManagerTest {
         assertEquals(0, environment.environmentClears)
     }
 
+    @Test
+    fun customInstallationIsolatesFromSystemPath() {
+        val nonExistentPath = environment.root.resolve("non-existent-agy").absolutePath
+        assertFalse(CliHostManager.isInstalled(nonExistentPath), "不存在的自定义路径不应判定为已安装")
+        val candidates = CliHostManager.getCandidateInstallations(nonExistentPath)
+        assertEquals(1, candidates.size)
+        assertEquals(nonExistentPath, candidates.single().absolutePath)
+        kotlin.test.assertNull(CliHostManager.detectVersion(nonExistentPath), "不存在的自定义路径不应回退到系统 PATH 探测版本")
+    }
+
     private fun assertSettingsPreserved(action: () -> Boolean) {
         val configFile = CliHostManager.getConfigFile()
         assertTrue(configFile.toPath().startsWith(environment.root.toPath()), "测试只能写入临时配置目录")

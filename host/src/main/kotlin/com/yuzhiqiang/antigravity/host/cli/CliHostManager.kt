@@ -45,13 +45,15 @@ object CliHostManager {
                 else it
             } else it
         }
+        if (customBin != null) {
+            return listOf(customBin)
+        }
         val userHome = System.getProperty("user.home", "")
         val os = System.getProperty("os.name", "").lowercase()
         val candidates = if (os.contains("win")) {
             val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
             val programFiles = System.getenv("ProgramFiles") ?: "C:\\Program Files"
             buildList {
-                customBin?.let(::add)
                 findExecutableInPath("agy")?.let(::add)
                 findExecutableInPath("agy.exe")?.let(::add)
                 add(File(localAppData, "Programs/Antigravity/agy.exe"))
@@ -62,7 +64,6 @@ object CliHostManager {
             }
         } else {
             buildList {
-                customBin?.let(::add)
                 findExecutableInPath("agy")?.let(::add)
                 add(File("/usr/local/bin/agy"))
                 add(File("/opt/homebrew/bin/agy"))
@@ -105,10 +106,11 @@ object CliHostManager {
             val file = File(customInstallation.trim())
             if (file.exists()) {
                 if (file.isFile) return true
-                if (file.isDirectory && (File(file, "agy").isFile || File(file, "agy.exe").isFile)) return true
+                if (file.isDirectory && (File(file, "agy").isFile || File(file, "agy.exe").isFile || File(file, "agy.cmd").isFile)) return true
             }
+            return false
         }
-        return getCandidateInstallations(customInstallation).any { it.exists() && it.isFile }
+        return getCandidateInstallations().any { it.exists() && it.isFile }
     }
 
     /**
@@ -134,17 +136,19 @@ object CliHostManager {
                     add(listOf(file.absolutePath, "--version"))
                 }
             }
-            if (isWindows) {
-                add(listOf("cmd.exe", "/c", "agy", "--version"))
-                add(listOf("cmd.exe", "/c", "antigravity", "--version"))
-            } else {
-                add(listOf("agy", "--version"))
-                add(listOf("antigravity", "--version"))
+            if (customInstallation.isNullOrBlank()) {
+                if (isWindows) {
+                    add(listOf("cmd.exe", "/c", "agy", "--version"))
+                    add(listOf("cmd.exe", "/c", "antigravity", "--version"))
+                } else {
+                    add(listOf("agy", "--version"))
+                    add(listOf("antigravity", "--version"))
+                }
             }
         }.distinct()
         for (cmd in commands) {
             val version = runCatching {
-                val result = ProcessCommand.runCommand(*cmd.toTypedArray(), timeoutSeconds = 2, mergeStderr = true)
+                val result = ProcessCommand.runCommand(*cmd.toTypedArray(), timeoutSeconds = 5, mergeStderr = true)
                 if (result.isSuccess) {
                     val line = result.output.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
                     val match = Regex("(\\d+\\.\\d+\\.\\d+)").find(line)

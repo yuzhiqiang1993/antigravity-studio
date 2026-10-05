@@ -209,6 +209,8 @@ class AccountWakeService(
                             try {
                                 accountStore?.updateGeminiStatus(account.id, result.geminiAssignedStatus)
                                 AppLog.i(TAG) { "已同步账号 [${account.email}] 的 Gemini 可用性状态: ${result.geminiAssignedStatus}" }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 AppLog.w(TAG) { "同步账号 [${account.email}] Gemini 状态异常: ${e.message}" }
                             }
@@ -217,6 +219,8 @@ class AccountWakeService(
                             try {
                                 accountStore?.updateClaudeStatus(account.id, result.claudeAssignedStatus)
                                 AppLog.i(TAG) { "已同步账号 [${account.email}] 的 Claude 可用性状态: ${result.claudeAssignedStatus}" }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 AppLog.w(TAG) { "同步账号 [${account.email}] Claude 状态异常: ${e.message}" }
                             }
@@ -251,6 +255,8 @@ class AccountWakeService(
                         if (result.geminiSuccess == true || result.claudeSuccess == true) {
                             try {
                                 quotaService?.refreshSingle(account, isActive = false)
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 AppLog.d(TAG) { "唤醒成功后静默拉取账号配额异常: ${e.message}" }
                             }
@@ -261,11 +267,21 @@ class AccountWakeService(
 
             try {
                 jobs.joinAll()
-            } finally {
-                _progress.update { it.copy(isRunning = false) }
                 val finalProgress = _progress.value
                 AppLog.i(TAG) { "账号唤醒任务结束：成功 ${finalProgress.successCount}，失败 ${finalProgress.failedCount}，总计 ${finalProgress.finishedCount}" }
                 onComplete?.invoke(finalProgress.successCount, finalProgress.failedCount)
+            } catch (e: CancellationException) {
+                AppLog.i(TAG) { "账号唤醒任务已取消或终止" }
+                throw e
+            } finally {
+                _progress.update { cur ->
+                    val resetStates = cur.states.mapValues { (_, item) ->
+                        if (item.status == AccountWakeStatus.RUNNING) {
+                            item.copy(status = AccountWakeStatus.PENDING)
+                        } else item
+                    }
+                    cur.copy(isRunning = false, states = resetStates)
+                }
             }
         }
 
@@ -275,7 +291,14 @@ class AccountWakeService(
     override fun stopWakeup() {
         wakeJob?.cancel()
         wakeJob = null
-        _progress.update { it.copy(isRunning = false) }
+        _progress.update { cur ->
+            val resetStates = cur.states.mapValues { (_, item) ->
+                if (item.status == AccountWakeStatus.RUNNING) {
+                    item.copy(status = AccountWakeStatus.PENDING)
+                } else item
+            }
+            cur.copy(isRunning = false, states = resetStates)
+        }
         AppLog.i(TAG) { "已主动停止账号唤醒任务" }
     }
 

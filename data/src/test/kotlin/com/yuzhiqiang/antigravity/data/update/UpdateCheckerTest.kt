@@ -160,4 +160,15 @@ class UpdateCheckerTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun testCheckUpdateRethrowsCancellationException(): Unit = runBlocking {
+        UpdateChecker.httpFetcher = { _, _ ->
+            throw kotlinx.coroutines.CancellationException("check cancelled")
+        }
+
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            UpdateChecker.checkUpdate(currentVersion = "1.3.3")
+        }
+    }
 }

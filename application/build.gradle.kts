@@ -16,7 +16,6 @@ dependencies {
     // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.kotlinx.datetime)
 
     testImplementation(libs.bundles.jvm.test)
     testImplementation(libs.kotlinx.coroutines.test)
