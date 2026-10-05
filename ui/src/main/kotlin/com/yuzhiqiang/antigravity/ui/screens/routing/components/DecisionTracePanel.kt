@@ -246,12 +246,7 @@ private fun DecisionTraceRow(
 
         // 发起端
         Text(
-            text = when (item.sourceHost) {
-                HostType.IDE -> "Antigravity IDE"
-                HostType.APP -> "Antigravity 2.0"
-                HostType.CLI -> "Antigravity CLI"
-                HostType.EXTENSION -> "VS Code"
-            },
+            text = item.clientSourceName,
             modifier = Modifier.width(100.dp),
             style = CellStyle.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,

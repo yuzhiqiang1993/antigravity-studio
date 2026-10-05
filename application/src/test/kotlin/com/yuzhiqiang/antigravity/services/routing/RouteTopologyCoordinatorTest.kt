@@ -7,9 +7,17 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
+import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,6 +28,7 @@ class RouteTopologyCoordinatorTest {
     private class TestActivityRepository : ActivityRepository {
         val liveLogsFlow = MutableStateFlow<List<ActivityLog>>(emptyList())
         override val liveLogs: StateFlow<List<ActivityLog>> = liveLogsFlow
+        override val requestLogs: StateFlow<List<ActivityLog>> = liveLogs
         override val executionStates: StateFlow<Map<String, ActivityExecutionState>> = MutableStateFlow(emptyMap())
         override val activeServingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
         override val activeSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
@@ -117,7 +126,7 @@ class RouteTopologyCoordinatorTest {
         val state = coordinator.topologyState.value
         assertEquals(1, state.activeSessions.size)
         assertEquals("demo045@lab.test", state.activeSessions.first().accountEmailOrProvider)
-        assertTrue(state.hosts.first { it.hostType == HostType.IDE }.isStreaming)
+        assertFalse(state.hosts.first { it.hostType == HostType.IDE }.isStreaming)
 
         coordinator.close()
     }
@@ -191,11 +200,12 @@ class RouteTopologyCoordinatorTest {
         assertEquals(1, stateStreaming.activeSessions.size)
         assertTrue(stateStreaming.activeSessions.first().isStreaming)
         assertFalse(stateStreaming.activeSessions.first().isCompleted)
-        assertTrue(stateStreaming.hosts.first { it.hostType == HostType.IDE }.isStreaming)
+        assertFalse(stateStreaming.hosts.first { it.hostType == HostType.IDE }.isStreaming)
 
         // 请求返回：完成交付
         val completedLog = pendingLog.copy(
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 1200L,
             outputTokens = 450L
@@ -227,10 +237,10 @@ class RouteTopologyCoordinatorTest {
         assertEquals(HostType.EXTENSION, coordinator.parseHostType("vscode"))
         assertEquals(HostType.EXTENSION, coordinator.parseHostType("Visual Studio Code"))
         assertEquals(HostType.EXTENSION, coordinator.parseHostType("visual_studio_code"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("Cockpit Plugin"))
+        assertEquals(HostType.IDE, coordinator.parseHostType("Cockpit Plugin"))
         assertEquals(HostType.EXTENSION, coordinator.parseHostType("Antigravity Extension"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("intellij"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("Zed"))
+        assertEquals(null, coordinator.parseHostType("intellij"))
+        assertEquals(null, coordinator.parseHostType("Zed"))
 
         // CLI 系列
         assertEquals(HostType.CLI, coordinator.parseHostType("Antigravity CLI"))
@@ -305,7 +315,7 @@ class RouteTopologyCoordinatorTest {
         // 3. 验证左侧宿主列表动态包含了 EXTENSION 宿主，且 VS Code 宿主正处于发流中
         assertTrue(stateWithSession.hosts.any { it.hostType == HostType.EXTENSION })
         val extHost = stateWithSession.hosts.first { it.hostType == HostType.EXTENSION }
-        assertTrue(extHost.isStreaming)
+        assertFalse(extHost.isStreaming)
 
         // 4. 验证 APP 宿主绝未被误判为发流
         val appHost = stateWithSession.hosts.first { it.hostType == HostType.APP }
@@ -354,6 +364,7 @@ class RouteTopologyCoordinatorTest {
         // 第一轮完成
         val logTurn1Completed = logTurn1.copy(
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 1200L,
             outputTokens = 300L
@@ -421,6 +432,7 @@ class RouteTopologyCoordinatorTest {
             routedAccountEmail = "demo045@lab.test",
             modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 150L,
             outputTokens = 100L
@@ -448,6 +460,7 @@ class RouteTopologyCoordinatorTest {
             routedAccountEmail = "demo045@lab.test",
             modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 200L,
             outputTokens = 250L
@@ -539,6 +552,7 @@ class RouteTopologyCoordinatorTest {
         // 请求交付完成
         val completedLog = pendingLog.copy(
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 1200L,
             outputTokens = 200L
@@ -595,6 +609,7 @@ class RouteTopologyCoordinatorTest {
         // 请求交付完成
         val completedLog = pendingLog.copy(
             isPending = false,
+            firstTokenMs = 50L,
             statusCode = 200,
             durationMs = 600L,
             outputTokens = 200L
@@ -691,6 +706,153 @@ class RouteTopologyCoordinatorTest {
         assertEquals("sess-shared-123", activeSession.sessionId)
         assertTrue(activeSession.isStreaming, "正在流式输出的主会话绝不可被并发标题提炼任务误杀")
         assertFalse(activeSession.isCompleted)
+
+        coordinator.close()
+    }
+
+    private class FakeTestQuotaService(
+        snapshotsMap: Map<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> = emptyMap()
+    ) : com.yuzhiqiang.antigravity.contracts.app.account.QuotaService {
+        val snapshotsFlow = MutableStateFlow(snapshotsMap)
+        override val quotaSnapshots: StateFlow<Map<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>> = snapshotsFlow
+        override val isRefreshing: StateFlow<Boolean> = MutableStateFlow(false)
+        override val refreshingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+        override fun refreshActiveAccountsNow() {}
+        override suspend fun refreshAllNow(
+            accounts: List<com.yuzhiqiang.antigravity.domain.model.account.AccountInfo>,
+            activeAccounts: List<com.yuzhiqiang.antigravity.domain.model.account.AccountInfo>
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun refreshSingle(
+            account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo,
+            isActive: Boolean
+        ): Result<com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> = Result.failure(NotImplementedError())
+        override fun restart() {}
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun quotaAttributionUsesExactAccountAndStableModelIdentity() = runTest {
+        val repo = TestActivityRepository()
+        val snapshot = AccountQuotaSnapshot("account-id", "test@example.com", models = listOf(
+            ModelQuotaInfo("gemini-2.5-pro", "Gemini Pro", "gemini", remainingFraction = 0.10),
+            ModelQuotaInfo("gemini-2.5-flash", "Gemini Flash", "gemini", remainingFraction = 0.60),
+            ModelQuotaInfo("claude-sonnet-4", "Claude Sonnet", "claude", remainingFraction = 0.80)
+        ))
+        val quotas = FakeTestQuotaService(mapOf(snapshot.accountId to snapshot))
+        val coordinator = RouteTopologyCoordinator(repo, FakeHostService(), quotaService = quotas, externalScope = backgroundScope)
+        try {
+            val base = ActivityLog("quota", timestamp = System.currentTimeMillis(), method = "POST",
+                path = "/v1/chat/completions", isPending = true, isOfficialPassthrough = true,
+                routedAccountEmail = "test@example.com",
+                modelIdentity = ActivityModelIdentity(catalogModelId = "claude-sonnet-4"))
+            fun checkQuota(log: ActivityLog, expected: Int?) {
+                repo.liveLogsFlow.value = listOf(log)
+                runCurrent()
+                val node = coordinator.activeSessions.value.single()
+                assertEquals(expected, node.fiveHourQuotaPercent)
+                assertEquals(if (node.isOfficial) expected?.let { "5h $it%" } ?: "官方池" else "BYOK", node.quotaBadgeText)
+            }
+            checkQuota(base.copy(routedAccountEmail = "contest@example.com"), null)
+            checkQuota(base.copy(routedAccountEmail = " TEST@EXAMPLE.COM "), 80)
+            checkQuota(base.copy(routedAccountId = "account-id", routedAccountEmail = null), 80)
+            checkQuota(base.copy(routedAccountId = "other-account"), null)
+            checkQuota(base.copy(modelIdentity = base.modelIdentity!!.copy(displayName = "Gemini Pro")), 80)
+            checkQuota(base.copy(modelIdentity = ActivityModelIdentity(catalogModelId = "gemini-2.5-flash")), 60)
+            checkQuota(base.copy(modelIdentity = ActivityModelIdentity(catalogModelId = "unknown", displayName = "Gemini Pro")), null)
+            checkQuota(base.copy(modelIdentity = null), null)
+            checkQuota(base.copy(providerName = "BYOK", isOfficialPassthrough = false), null)
+            quotas.snapshotsFlow.value = mapOf(snapshot.accountId to snapshot.copy(models = snapshot.models.filter { it.family == "gemini" }))
+            checkQuota(base, null)
+            quotas.snapshotsFlow.value = mapOf(snapshot.accountId to snapshot.copy(models = snapshot.models.filter { it.id.contains("pro") }))
+            checkQuota(base.copy(modelIdentity = ActivityModelIdentity(catalogModelId = "gemini-2.5-flash")), null)
+        } finally { coordinator.close() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun sharedClaudeQuotaUpdatesWithoutUsingWeeklyOrGeminiBuckets() = runTest {
+        val repo = TestActivityRepository()
+        val bucket = ModelQuotaInfo("claude-shared", "Claude", "claude", remainingFraction = 0.72)
+        val group = QuotaGroup("claude", "Claude", "Claude", listOf(bucket))
+        val snapshot = AccountQuotaSnapshot("id", "account@example.com", groups = listOf(group))
+        val quotas = FakeTestQuotaService(mapOf("id" to snapshot))
+        val coordinator = RouteTopologyCoordinator(repo, FakeHostService(), quotaService = quotas, externalScope = backgroundScope)
+        try {
+            repo.liveLogsFlow.value = listOf(ActivityLog("quota", timestamp = System.currentTimeMillis(),
+                method = "POST", path = "/v1/responses", isPending = true, isOfficialPassthrough = true,
+                routedAccountEmail = snapshot.email, modelIdentity = ActivityModelIdentity(catalogModelId = "claude-opus-4")))
+            runCurrent()
+            assertEquals(72, coordinator.activeSessions.value.single().fiveHourQuotaPercent)
+            quotas.snapshotsFlow.value = mapOf("id" to snapshot.copy(groups = listOf(group.copy(buckets = listOf(bucket.copy(percentage = 31))))))
+            runCurrent()
+            assertEquals(31, coordinator.activeSessions.value.single().fiveHourQuotaPercent)
+            quotas.snapshotsFlow.value = mapOf("id" to snapshot.copy(groups = listOf(group.copy(buckets = listOf(bucket.copy(window = QuotaWindow.WEEKLY))))))
+            runCurrent()
+            assertEquals(null, coordinator.activeSessions.value.single().fiveHourQuotaPercent)
+        } finally { coordinator.close() }
+    }
+
+    @Test
+    fun testOfficialSessionResolvesAndDisplaysFiveHourQuota() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val quotaService = FakeTestQuotaService(
+            mapOf(
+                "dev-acc-1" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                    accountId = "dev-acc-1",
+                    email = "demo045@lab.test",
+                    models = listOf(
+                        com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                            id = "gemini-2.5-flash",
+                            displayName = "Gemini Flash",
+                            family = "gemini",
+                            window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR,
+                            remainingFraction = 0.92,
+                            percentage = 92
+                        )
+                    )
+                )
+            )
+        )
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            quotaService = quotaService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val now = System.currentTimeMillis()
+        val officialLog = ActivityLog(
+            id = "req-quota-1",
+            sessionId = "sess-quota-1",
+            timestamp = now - 100L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 100L
+        )
+
+        repo.liveLogsFlow.value = listOf(officialLog)
+        kotlinx.coroutines.delay(50L)
+
+        val sessions = coordinator.topologyState.value.activeSessions
+        assertEquals(1, sessions.size)
+        val session = sessions.first()
+        assertTrue(session.isOfficial)
+        assertEquals(92, session.fiveHourQuotaPercent, "官方模型应精确匹配并解析出对应账号的 5 小时额度百分比")
+        assertEquals("5h 92%", session.quotaBadgeText)
+
+        // 验证聚合为 TargetAccountModelNodeState 时保留 5 小时配额
+        val aggregatedCards = sessions.aggregateByAccountAndModel()
+        assertEquals(1, aggregatedCards.size)
+        val targetCard = aggregatedCards.first()
+        assertEquals(92, targetCard.fiveHourQuotaPercent)
+        assertEquals("5h 92%", targetCard.quotaBadgeText)
 
         coordinator.close()
     }

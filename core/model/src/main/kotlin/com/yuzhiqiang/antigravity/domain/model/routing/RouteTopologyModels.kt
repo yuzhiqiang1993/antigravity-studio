@@ -58,32 +58,40 @@ data class HostCompactNodeState(
     val phase: SessionFlowPhase? = null
 )
 
-/**
- * 大模型会话生命周期四阶段（100% 还原真实流式数据流向）
- */
+/** 请求阶段仅来自代理观察；代理写出不能证明宿主已经渲染。 */
 enum class SessionFlowPhase {
-    /** 阶段 1：请求发射期（0.0s ~ 0.4s），宿主发出 Prompt，天蓝粒子顺流经中枢飞向模型 */
-    DISPATCHING,
+    DISPATCHING, THINKING, STREAMING_BACK, COMPLETED,
+    FINISHED, FAILED, CANCELLED, INTERRUPTED, UNKNOWN;
 
-    /** 阶段 2：思考与首字等待期（0.4s ~ 1.5s），宿主发流完毕、静默等待，管线就绪，模型端思考 */
-    THINKING,
+    val isInFlight: Boolean get() = this in setOf(DISPATCHING, THINKING, STREAMING_BACK)
+    val hasDeliveredReply: Boolean get() = this == STREAMING_BACK || this == COMPLETED
 
-    /** 阶段 3：流式响应回传期（1.5s ~ 结束），模型持续吐字，极光绿 Token 光斑反向回传宿主 */
-    STREAMING_BACK,
-
-    /** 阶段 4：生成完毕交付留存期（留存 1.5s），回答完毕，已交付，光缆平滑淡出退出 */
-    COMPLETED
 }
+
+/** 宿主、会话与模型卡片使用相同优先级，活跃传输优先于终态。 */
+fun Iterable<SessionFlowPhase>.dominantFlowPhase(): SessionFlowPhase? =
+    minByOrNull { when (it) {
+        SessionFlowPhase.STREAMING_BACK -> 0
+        SessionFlowPhase.THINKING -> 1
+        SessionFlowPhase.DISPATCHING -> 2
+        SessionFlowPhase.INTERRUPTED -> 3
+        SessionFlowPhase.FAILED -> 4
+        SessionFlowPhase.CANCELLED -> 5
+        SessionFlowPhase.UNKNOWN -> 6
+        SessionFlowPhase.COMPLETED -> 7
+        SessionFlowPhase.FINISHED -> 8
+    } }
 
 /**
  * 右侧活跃模型会话微卡状态
  */
 data class ActiveSessionNodeState(
     val sessionId: String,
-    val sourceHost: HostType,
+    val sourceHost: HostType?,
     val isOfficial: Boolean,
     val accountEmailOrProvider: String,
-    val quotaBadgeText: String, // 如 "92% 配额" 或 "BYOK"
+    val quotaBadgeText: String, // 如 "5h 92%" 或 "BYOK"
+    val fiveHourQuotaPercent: Int? = null, // 官方模型 5 小时额度百分比 (0~100)
     val modelName: String,     // 如 "gemini-3.8-flash"
     val inferenceTier: String,  // 如 "Fast 推理"
     val isStreaming: Boolean,
@@ -95,9 +103,11 @@ data class ActiveSessionNodeState(
     val completedAtMs: Long? = null,
     val phase: SessionFlowPhase = when {
         isCompleted -> SessionFlowPhase.COMPLETED
-        isStreaming -> SessionFlowPhase.STREAMING_BACK
+        isStreaming -> SessionFlowPhase.DISPATCHING
         else -> SessionFlowPhase.THINKING
-    }
+    },
+    val clientSourceName: String = "Unknown Client",
+    val requestId: String = sessionId
 )
 
 /**
@@ -111,6 +121,7 @@ data class TargetAccountModelNodeState(
     val inferenceTier: String,
     val isOfficial: Boolean,
     val quotaBadgeText: String,
+    val fiveHourQuotaPercent: Int? = null, // 官方模型 5 小时额度百分比 (0~100)
     val activeSessionCount: Int,
     val isStreaming: Boolean,
     val isCompleted: Boolean,
@@ -118,7 +129,8 @@ data class TargetAccountModelNodeState(
     val tokenCount: Long? = null,
     val exitAlpha: Float = 1.0f,
     val sessionIds: List<String> = emptyList(),
-    val phase: SessionFlowPhase = if (isCompleted) SessionFlowPhase.COMPLETED else SessionFlowPhase.STREAMING_BACK
+    val phase: SessionFlowPhase = if (isCompleted) SessionFlowPhase.COMPLETED else SessionFlowPhase.STREAMING_BACK,
+    val clientSourceNames: List<String> = emptyList()
 )
 
 /**
@@ -138,13 +150,9 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
         val maxElapsed = sessionList.maxOfOrNull { it.elapsedSeconds } ?: first.elapsedSeconds
         val totalTokens = sessionList.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum()
         val maxAlpha = sessionList.maxOfOrNull { it.exitAlpha } ?: 1.0f
+        val quotaPercent = sessionList.mapNotNull { it.fiveHourQuotaPercent }.firstOrNull()
 
-        val dominantPhase = when {
-            sessionList.any { it.phase == SessionFlowPhase.STREAMING_BACK } -> SessionFlowPhase.STREAMING_BACK
-            sessionList.any { it.phase == SessionFlowPhase.THINKING } -> SessionFlowPhase.THINKING
-            sessionList.any { it.phase == SessionFlowPhase.DISPATCHING } -> SessionFlowPhase.DISPATCHING
-            else -> SessionFlowPhase.COMPLETED
-        }
+        val dominantPhase = sessionList.map { it.phase }.dominantFlowPhase() ?: first.phase
 
         TargetAccountModelNodeState(
             key = key,
@@ -153,6 +161,7 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
             inferenceTier = first.inferenceTier,
             isOfficial = first.isOfficial,
             quotaBadgeText = first.quotaBadgeText,
+            fiveHourQuotaPercent = quotaPercent,
             activeSessionCount = sessionList.size,
             isStreaming = isAnyStreaming,
             isCompleted = !isAnyStreaming && isAllCompleted,
@@ -160,7 +169,8 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
             tokenCount = totalTokens,
             exitAlpha = maxAlpha,
             sessionIds = sessionList.map { it.sessionId },
-            phase = dominantPhase
+            phase = dominantPhase,
+            clientSourceNames = sessionList.map { it.clientSourceName }.distinct()
         )
     }
 }
@@ -190,7 +200,7 @@ enum class PacketPhase {
 data class DecisionTraceItem(
     val id: String,
     val timestamp: Long,
-    val sourceHost: HostType,
+    val sourceHost: HostType?,
     val strategy: String,
     val accountOrProvider: String,
     val modelName: String,
@@ -199,5 +209,6 @@ data class DecisionTraceItem(
     val firstTokenMs: Long? = null,
     val durationMs: Long = 0L,
     val isOfficial: Boolean = true,
-    val isPending: Boolean = false
+    val isPending: Boolean = false,
+    val clientSourceName: String = "Unknown Client"
 )

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
+import com.yuzhiqiang.antigravity.i18n.topologyPhaseLabel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
@@ -171,6 +172,9 @@ private fun TargetCardItem(
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981).copy(alpha = 0.65f) else Color(0xFF047857).copy(alpha = 0.45f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = if (isDark) 0.50f else 0.35f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> modelColor.copy(alpha = if (isDark) 0.50f else 0.30f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.FAILED,
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.INTERRUPTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
         },
         animationSpec = tween(AppTokens.Motion.hover)
     )
@@ -187,6 +191,9 @@ private fun TargetCardItem(
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981) else Color(0xFF047857)
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> modelColor
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.FAILED,
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.INTERRUPTED -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
 
@@ -214,6 +221,7 @@ private fun TargetCardItem(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 68.dp)
             .wrapContentHeight()
+            .onGloballyPositioned(onAnchorPositioned)
             .graphicsLayer { alpha = state.exitAlpha }
             .then(
                 if (isThinking) {
@@ -338,17 +346,15 @@ private fun TargetCardItem(
                     Spacer(Modifier.width(8.dp))
 
                     // 右上角：阶段状态微标签
-                    val phaseLabel = when (state.phase) {
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> "发送中"
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> "处理中"
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> "回复中"
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> "已完成"
-                    }
+                    val phaseLabel = LocalStrings.current.topologyPhaseLabel(state.phase)
                     val phaseColor = when (state.phase) {
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.FAILED,
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.INTERRUPTED -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
                     Surface(
@@ -369,7 +375,7 @@ private fun TargetCardItem(
                     }
                 }
 
-                // 【下层：模型名称 + 耗时】
+                // 【下层：模型名称 + 5小时额度 + 耗时】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -388,17 +394,53 @@ private fun TargetCardItem(
                         }
                     }
 
-                    Text(
-                        text = displayModelText,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = modelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f, fill = false)
-                    )
+                    ) {
+                        Text(
+                            text = if (state.clientSourceNames.isNotEmpty()) "${state.clientSourceNames.joinToString()} · $displayModelText" else displayModelText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = modelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        // 官方模型展示 5 小时配额徽章
+                        val quotaPercent = state.fiveHourQuotaPercent ?: run {
+                            if (state.quotaBadgeText.startsWith("5h ")) {
+                                state.quotaBadgeText.removePrefix("5h ").removeSuffix("%").trim().toIntOrNull()
+                            } else null
+                        }
+                        if (state.isOfficial && quotaPercent != null) {
+                            val quotaColor = when {
+                                quotaPercent <= 20 -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                                quotaPercent <= 50 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                                else -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = quotaColor.copy(alpha = if (isDark) 0.15f else 0.10f),
+                                border = BorderStroke(1.dp, quotaColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                            ) {
+                                Text(
+                                    text = "5h $quotaPercent%",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = quotaColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(Modifier.width(8.dp))
 
@@ -422,16 +464,6 @@ private fun TargetCardItem(
                 }
             }
         }
-
-            // 左边缘无形物理接入端点：精准贴齐卡片最左侧边框外沿（CenterStart），0 像素内嵌
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(1.dp)
-                    .onGloballyPositioned { coordinates ->
-                        onAnchorPositioned(coordinates)
-                    }
-            )
         }
     }
 }

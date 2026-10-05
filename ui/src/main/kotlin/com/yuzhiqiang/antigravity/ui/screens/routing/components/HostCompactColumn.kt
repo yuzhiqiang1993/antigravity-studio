@@ -42,6 +42,8 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import org.jetbrains.compose.resources.painterResource
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
+import com.yuzhiqiang.antigravity.i18n.topologyPhaseLabel
 
 /**
  * 左侧宿主微卡列表（仅展示开启了代理的宿主，宽度 210dp，自适应垂直居中）
@@ -157,13 +159,12 @@ private fun HostCompactCard(
     onAnchorPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isThinking = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
-    val isStreaming = state.isStreaming || state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
-    val isCompleted = state.isDelivered || state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED
-    val isDispatching = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
-    val isWaitingModel = isThinking || isDispatching
-    val isReplyReceived = isStreaming || isCompleted
-    val hasActiveSession = isWaitingModel || isReplyReceived
+    val isWaitingModel = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING ||
+        state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
+    val isReplyReceived = state.phase?.hasDeliveredReply == true
+    val hasActiveSession = state.phase != null
+    val isFailure = state.phase in setOf(com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.FAILED,
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.INTERRUPTED)
 
     val motion = LocalStudioMotion.current
 
@@ -201,6 +202,7 @@ private fun HostCompactCard(
 
     val borderColor by animateColorAsState(
         targetValue = when {
+            isFailure -> MaterialTheme.colorScheme.error
             isReplyReceived -> topologyColors.returnPipe.copy(alpha = if (isDark) 0.85f else 0.65f)
             isWaitingModel -> hostBrandColor.copy(alpha = if (isDark) 0.75f else 0.60f)
             else -> StudioGlassTokens.cleanBorderColor(isDark, false)
@@ -231,21 +233,19 @@ private fun HostCompactCard(
     }
 
     val statusColor = when {
+        isFailure -> MaterialTheme.colorScheme.error
         isReplyReceived -> topologyColors.returnPipe
         isWaitingModel -> hostBrandColor
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
-    val statusText = when {
-        isWaitingModel -> "等待模型处理"
-        isReplyReceived -> "收到回复"
-        else -> null // 静息态保持清爽无杂音
-    }
+    val statusText = state.phase?.let { LocalStrings.current.topologyPhaseLabel(it) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(52.dp)
+            .onGloballyPositioned(onAnchorPositioned),
         shape = RoundedCornerShape(12.dp),
         color = cardBg,
         border = BorderStroke(if (hasActiveSession) 1.2.dp else 1.dp, borderColor)
@@ -334,16 +334,6 @@ private fun HostCompactCard(
                     }
                 }
             }
-
-            // 3. 右边缘无形物理锚点：精准贴齐卡片最右侧边框外沿（CenterEnd），0 像素内嵌
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(1.dp)
-                    .onGloballyPositioned { coordinates ->
-                        onAnchorPositioned(coordinates)
-                    }
-            )
         }
     }
 }

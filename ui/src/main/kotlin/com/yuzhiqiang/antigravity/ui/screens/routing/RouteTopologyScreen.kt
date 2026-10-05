@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,6 +30,7 @@ import com.yuzhiqiang.antigravity.ui.screens.routing.components.DecisionTracePan
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.HostCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.SessionCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.StudioGatewayHub
+import com.yuzhiqiang.antigravity.ui.screens.routing.components.TopologyAnchorGeometry
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.TopologyCanvas
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import org.koin.compose.viewmodel.koinViewModel
@@ -42,6 +45,7 @@ fun RouteTopologyScreen(
 ) {
     val s = strings()
     val isDark = MaterialTheme.isDark
+    val density = LocalDensity.current
     val state by viewModel.topologyState.collectAsState()
     val isPrivacy by viewModel.isPrivacyMode.collectAsState()
     val traceLogs by viewModel.filteredTraceLogs.collectAsState()
@@ -51,9 +55,9 @@ fun RouteTopologyScreen(
 
     // 锚点坐标状态
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val hostAnchors = remember { mutableStateMapOf<HostType, Offset>() }
+    val hostBounds = remember { mutableStateMapOf<HostType, Rect>() }
     var hubBounds by remember { mutableStateOf<Triple<Offset, Float, Float>?>(null) }
-    val targetCardAnchors = remember { mutableStateMapOf<String, Offset>() }
+    val targetCardBounds = remember { mutableStateMapOf<String, Rect>() }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
 
     // 宿主节点严格按固定顺序由上而下展示：2.0 -> VS Code -> CLI -> IDE
@@ -133,7 +137,7 @@ fun RouteTopologyScreen(
     val sessionTargetSlotMap = remember { mutableMapOf<String, Int>() }
 
     // 计算每个会话专属的宿主引出端点（同一宿主多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
-    val sessionHostAnchors = remember(state.activeSessions, hostAnchors.toMap()) {
+    val sessionHostAnchors = remember(state.activeSessions, hostBounds.toMap(), density) {
         val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
         sessionHostSlotMap.keys.retainAll(currentSessionIds)
 
@@ -150,21 +154,14 @@ fun RouteTopologyScreen(
         }
 
         state.activeSessions.map { session ->
-            val baseAnchor = hostAnchors[session.sourceHost] ?: Offset.Zero
+            val bounds = hostBounds[session.sourceHost] ?: return@map Offset.Zero
             val slot = sessionHostSlotMap[session.sessionId] ?: 0
-            val offsetPx = when {
-                slot == 0 -> 0f
-                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
-                else -> -(16f + ((slot - 2) / 2) * 14f)
-            }
-            if (baseAnchor != Offset.Zero) {
-                Offset(baseAnchor.x, baseAnchor.y + offsetPx)
-            } else Offset.Zero
+            bounds.centerRight + TopologyAnchorGeometry.calculateHostAnchorOffset(slot, bounds.size, density)
         }
     }
 
-    // 计算每个会话在目标卡片上的专属接入端点（同一卡片多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
-    val sessionTargetAnchors = remember(state.activeSessions, targetCardAnchors.toMap()) {
+    // 计算每个会话在目标卡片上的专属接入端点（根据实测边界分散，超出时向顶边/底边延展，生命周期内静止不变）
+    val sessionTargetAnchors = remember(state.activeSessions, targetCardBounds.toMap(), density) {
         val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
         sessionTargetSlotMap.keys.retainAll(currentSessionIds)
 
@@ -185,16 +182,9 @@ fun RouteTopologyScreen(
         state.activeSessions.indices.map { sIdx ->
             val sNode = state.activeSessions[sIdx]
             val cardKey = "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
-            val baseAnchor = targetCardAnchors[cardKey] ?: Offset.Zero
+            val bounds = targetCardBounds[cardKey] ?: return@map Offset.Zero
             val slot = sessionTargetSlotMap[sNode.sessionId] ?: 0
-            val offsetPx = when {
-                slot == 0 -> 0f
-                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
-                else -> -(16f + ((slot - 2) / 2) * 14f)
-            }
-            if (baseAnchor != Offset.Zero) {
-                Offset(baseAnchor.x, baseAnchor.y + offsetPx)
-            } else Offset.Zero
+            bounds.centerLeft + TopologyAnchorGeometry.calculateTargetAnchorOffset(slot, bounds.size, density)
         }
     }
 
@@ -326,7 +316,7 @@ fun RouteTopologyScreen(
 
             // 底层动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
             TopologyCanvas(
-                hostAnchors = sortedHosts.map { hostAnchors[it.hostType] ?: Offset.Zero },
+                hostAnchors = sortedHosts.map { hostBounds[it.hostType]?.centerRight ?: Offset.Zero },
                 sessionHostAnchors = sessionHostAnchors,
                 hubLeftAnchors = hubLeftAnchors,
                 sessionHubLeftAnchors = sessionHubLeftAnchors,
@@ -355,11 +345,7 @@ fun RouteTopologyScreen(
                     onAnchorPositioned = { hostType, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
-                                val offset = box.localPositionOf(
-                                    coords,
-                                    Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                )
-                                hostAnchors[hostType] = offset
+                                hostBounds[hostType] = box.localBoundingBoxOf(coords, clipBounds = false)
                             }
                         }
                     },
@@ -390,11 +376,7 @@ fun RouteTopologyScreen(
                     onAnchorPositioned = { key, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
-                                val offset = box.localPositionOf(
-                                    coords,
-                                    Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                )
-                                targetCardAnchors[key] = offset
+                                targetCardBounds[key] = box.localBoundingBoxOf(coords, clipBounds = false)
                             }
                         }
                     },
