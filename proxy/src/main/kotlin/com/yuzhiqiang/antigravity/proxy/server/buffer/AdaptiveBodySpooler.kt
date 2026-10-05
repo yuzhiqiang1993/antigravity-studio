@@ -58,34 +58,44 @@ object AdaptiveBodySpooler {
 
     private suspend fun spoolExactDirect(channel: ByteReadChannel, length: Int): ReplayableRequestBody {
         val direct = ByteBuffer.allocateDirect(length)
-        val chunk = ByteArray(minOf(length, READ_CHUNK_SIZE))
-        var offset = 0
-        while (offset < length && !channel.isClosedForRead) {
-            val toRead = minOf(chunk.size, length - offset)
-            val read = channel.readAvailable(chunk, 0, toRead)
-            if (read <= 0) break
-            direct.put(chunk, 0, read)
-            offset += read
-        }
-        if (!channel.isClosedForRead) {
-            val probe = ByteArray(1)
-            val extra = channel.readAvailable(probe, 0, 1)
-            if (extra > 0) {
-                return spillFromDirectToFile(channel, direct, probe, extra)
+        var releasedDirect = false
+        try {
+            val chunk = ByteArray(minOf(length, READ_CHUNK_SIZE))
+            var offset = 0
+            while (offset < length && !channel.isClosedForRead) {
+                val toRead = minOf(chunk.size, length - offset)
+                val read = channel.readAvailable(chunk, 0, toRead)
+                if (read <= 0) break
+                direct.put(chunk, 0, read)
+                offset += read
             }
+            if (!channel.isClosedForRead) {
+                val probe = ByteArray(1)
+                val extra = channel.readAvailable(probe, 0, 1)
+                if (extra > 0) {
+                    releasedDirect = true
+                    return spillFromDirectToFile(channel, direct, probe, extra)
+                }
+            }
+            val finalBuffer = if (offset == length) {
+                direct.flip()
+                direct
+            } else {
+                direct.flip()
+                val exact = ByteBuffer.allocateDirect(offset)
+                exact.put(direct)
+                exact.flip()
+                DirectBufferCleaner.clean(direct)
+                exact
+            }
+            releasedDirect = true
+            return DirectReplayableRequestBody(finalBuffer)
+        } catch (t: Throwable) {
+            if (!releasedDirect) {
+                DirectBufferCleaner.clean(direct)
+            }
+            throw t
         }
-        val finalBuffer = if (offset == length) {
-            direct.flip()
-            direct
-        } else {
-            direct.flip()
-            val exact = ByteBuffer.allocateDirect(offset)
-            exact.put(direct)
-            exact.flip()
-            DirectBufferCleaner.clean(direct)
-            exact
-        }
-        return DirectReplayableRequestBody(finalBuffer)
     }
 
     private suspend fun spoolExactFile(channel: ByteReadChannel, declaredLength: Long): ReplayableRequestBody {
@@ -183,28 +193,39 @@ object AdaptiveBodySpooler {
     ): ReplayableRequestBody {
         val tempFile = createTempSpoolFile()
         var total = 0L
-        FileOutputStream(tempFile).use { fos ->
-            direct.flip()
-            val chunk = ByteArray(READ_CHUNK_SIZE)
-            while (direct.hasRemaining()) {
-                val toRead = minOf(chunk.size, direct.remaining())
-                direct.get(chunk, 0, toRead)
-                fos.write(chunk, 0, toRead)
-                total += toRead
-            }
-            DirectBufferCleaner.clean(direct)
+        var directCleaned = false
+        try {
+            FileOutputStream(tempFile).use { fos ->
+                direct.flip()
+                val chunk = ByteArray(READ_CHUNK_SIZE)
+                while (direct.hasRemaining()) {
+                    val toRead = minOf(chunk.size, direct.remaining())
+                    direct.get(chunk, 0, toRead)
+                    fos.write(chunk, 0, toRead)
+                    total += toRead
+                }
+                DirectBufferCleaner.clean(direct)
+                directCleaned = true
 
-            fos.write(probe, 0, probeLen)
-            total += probeLen
-            val buf = ByteArray(READ_CHUNK_SIZE)
-            while (!channel.isClosedForRead) {
-                val read = channel.readAvailable(buf, 0, buf.size)
-                if (read <= 0) break
-                fos.write(buf, 0, read)
-                total += read
+                fos.write(probe, 0, probeLen)
+                total += probeLen
+                val buf = ByteArray(READ_CHUNK_SIZE)
+                while (!channel.isClosedForRead) {
+                    val read = channel.readAvailable(buf, 0, buf.size)
+                    if (read <= 0) break
+                    fos.write(buf, 0, read)
+                    total += read
+                }
+                fos.flush()
             }
-            fos.flush()
+            return SpooledFileReplayableRequestBody(tempFile, total)
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
+        } finally {
+            if (!directCleaned) {
+                DirectBufferCleaner.clean(direct)
+            }
         }
-        return SpooledFileReplayableRequestBody(tempFile, total)
     }
 }

@@ -472,8 +472,6 @@ internal class OfficialPassthroughForwarder(
                         // 3. 首包前遭遇 400 INVALID_ARGUMENT（跨模型切换脏历史/未签名 tool call）：触发强制全量消毒自愈重试
                         if (lastStatus == 400 && !forceSanitized) {
                             forceSanitized = true
-                            val sanitizedBytes = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(currentRawBody.toByteArray())
-                            currentRawBody = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(sanitizedBytes)
                             AppLog.i("Proxy/Forwarder") { "官方返回 400 INVALID_ARGUMENT，检测到跨模型上下文异常，触发强制深度消毒自愈重试..." }
                             return@execute OfficialResponseHandlingResult(
                                 status = 400,

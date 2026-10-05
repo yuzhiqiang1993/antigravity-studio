@@ -628,5 +628,71 @@ class RouteTopologyCoordinatorTest {
 
         coordinator.close()
     }
+
+    @Test
+    fun testConcurrentAuxiliaryTaskDoesNotKillMainStreamingSession() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val now = System.currentTimeMillis()
+        val mainSessionLog = ActivityLog(
+            id = "req-main-1",
+            sessionId = "sess-shared-123",
+            timestamp = now - 200L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 200L
+        )
+
+        repo.liveLogsFlow.value = listOf(mainSessionLog)
+        kotlinx.coroutines.delay(50L)
+
+        val sessionsBefore = coordinator.topologyState.value.activeSessions
+        assertEquals(1, sessionsBefore.size)
+        assertTrue(sessionsBefore.first().isStreaming)
+        assertFalse(sessionsBefore.first().isCompleted)
+
+        // 并发触发辅助任务（标题生成），具有相同的 sessionId，但已完成 (isPending = false)
+        val auxTaskLog = ActivityLog(
+            id = "req-aux-title-1",
+            sessionId = "sess-shared-123",
+            timestamp = now - 50L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = false,
+            compressionState = com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION,
+            durationMs = 150L,
+            statusCode = 200
+        )
+
+        // 辅助任务排在日志最前部，但主请求仍在 pending
+        repo.liveLogsFlow.value = listOf(auxTaskLog, mainSessionLog)
+        kotlinx.coroutines.delay(80L)
+
+        // 关键断言：主会话必须继续保持 isStreaming=true，绝不可被并发辅助任务的完成状态提前误杀为 COMPLETED！
+        val sessionsAfter = coordinator.topologyState.value.activeSessions
+        assertEquals(1, sessionsAfter.size)
+        val activeSession = sessionsAfter.first()
+        assertEquals("sess-shared-123", activeSession.sessionId)
+        assertTrue(activeSession.isStreaming, "正在流式输出的主会话绝不可被并发标题提炼任务误杀")
+        assertFalse(activeSession.isCompleted)
+
+        coordinator.close()
+    }
 }
 

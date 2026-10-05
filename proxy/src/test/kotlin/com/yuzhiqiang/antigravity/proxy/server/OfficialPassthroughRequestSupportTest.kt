@@ -51,7 +51,8 @@ class OfficialPassthroughRequestSupportTest {
             """{"parts":[{"functionCall":{"name":"bash"}}]}""",
             """{"parts":[{"function_call":{"name":"bash"}}]}""",
             """{"parts":[{"functionResponse":{"name":"bash"}}]}""",
-            """{"parts":[{"function_response":{"name":"bash"}}]}"""
+            """{"parts":[{"function_response":{"name":"bash"}}]}""",
+            """{"parts":[{"text":"[上游返回错误 (429)]: 账号额度已见底"}]}"""
         )
         for (json in triggers) {
             val bytes = json.encodeToByteArray()
@@ -64,6 +65,37 @@ class OfficialPassthroughRequestSupportTest {
         // 验证首尾双锚点短路不会因首尾相同而误判中间不同字节
         val nearMiss = """{"parts":[{"t_______":true,"f___________":1,"[S_____]":2}]}""".encodeToByteArray()
         kotlin.test.assertFalse(OfficialPassthroughRequestSupport.containsAnySanitizeTriggerBytes(nearMiss))
+    }
+
+    @Test
+    fun sanitizeOfficialRequestBodyRemovesSyntheticErrorFramesFromHistory() {
+        val payloadWithErrors = """
+        {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [{"text": "写一个快排"}]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {"text": "\n\n[上游返回错误 (429)]: 账号池所有账号针对 [Gemini] 的 5 小时额度均已见底，请稍候重试。"}
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [{"text": "重试一次"}]
+            }
+          ]
+        }
+        """.trimIndent().encodeToByteArray()
+
+        val sanitized = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(payloadWithErrors, forceSanitize = false)
+        val sanitizedText = sanitized.decodeToString()
+
+        kotlin.test.assertFalse(sanitizedText.contains("[上游返回错误"))
+        kotlin.test.assertTrue(sanitizedText.contains("写一个快排"))
+        kotlin.test.assertTrue(sanitizedText.contains("重试一次"))
     }
 
     @Test

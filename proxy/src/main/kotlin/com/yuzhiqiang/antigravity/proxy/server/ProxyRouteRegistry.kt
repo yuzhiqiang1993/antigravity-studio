@@ -225,8 +225,8 @@ class ProxyRouteRegistry(
             // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
             val canFastPathOfficial = !isOfficialCatalogFetchPath(path) &&
                 !initialModelId.isNullOrBlank() &&
-                (requestBody.size == 0L || sniffedModelId != null) &&
-                !RouteResolver.isPotentialCustomModelId(config, initialModelId)
+                !RouteResolver.isPotentialCustomModelId(config, initialModelId) &&
+                (sniffedModelId == null || !RouteResolver.isPotentialCustomModelId(config, sniffedModelId))
             if (canFastPathOfficial) {
                 officialForwarder.forwardOfficial(
                     call = call,
@@ -500,16 +500,6 @@ class ProxyRouteRegistry(
                     ?: throw IllegalArgumentException("Invalid Content-Length header: $contentLengthHeader")
             } else null
             AdaptiveBodySpooler.spool(call.receiveChannel(), contentLength)
-        }
-    }
-
-    private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
-        return readReplayableRequestBody(call).map { body ->
-            try {
-                body.toByteArray()
-            } finally {
-                body.close()
-            }
         }
     }
 

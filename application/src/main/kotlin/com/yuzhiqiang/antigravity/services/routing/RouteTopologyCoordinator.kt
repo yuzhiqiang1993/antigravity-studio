@@ -237,10 +237,16 @@ class RouteTopologyCoordinator(
     private fun ActivityLog.effectiveSessionId(): String =
         sessionId?.trim()?.takeIf { it.isNotBlank() } ?: id
 
+    private fun ActivityLog.isAuxiliaryTask(): Boolean =
+        compressionState == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION ||
+            compressionState == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TERMINAL_CLASSIFIER ||
+            compressionState == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.WEB_SEARCH
+
     private fun updateRealActiveSessions(logs: List<ActivityLog>, isPrivacy: Boolean) {
         val now = System.currentTimeMillis()
-        val latestLogMap = logs.distinctBy { it.effectiveSessionId() }.associateBy { it.effectiveSessionId() }
-        val latestLogById = logs.distinctBy { it.id }.associateBy { it.id }
+        val mainLogs = logs.filterNot { it.isAuxiliaryTask() }
+        val latestLogMap = mainLogs.distinctBy { it.effectiveSessionId() }.associateBy { it.effectiveSessionId() }
+        val latestLogById = mainLogs.distinctBy { it.id }.associateBy { it.id }
         val currentList = _activeSessions.value.toMutableList()
 
         // 1. 处理已经在列表中的会话状态流转
@@ -276,11 +282,35 @@ class RouteTopologyCoordinator(
                     elapsedSeconds = elapsed,
                     tokenCount = log.outputTokens ?: session.tokenCount
                 )
+            } else if (session.isStreaming && log == null) {
+                // 日志已经被展示缓冲淘汰，检查是否已达到最大超时阈值（10分钟）
+                val sessionElapsed = now - session.startedAtMs
+                if (sessionElapsed > MAX_SESSION_TIMEOUT_MS) {
+                    currentList[i] = session.copy(
+                        isStreaming = false,
+                        isCompleted = true,
+                        phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED,
+                        completedAtMs = now
+                    )
+                    hostStreamingMap.update { it + (session.sourceHost to false) }
+                    scheduleSessionRetirement(session.sessionId, session.sourceHost)
+                } else {
+                    val elapsedSec = (sessionElapsed / 1000f).coerceAtLeast(0.1f)
+                    val currentPhase = when {
+                        elapsedSec < 0.5f -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
+                        elapsedSec < 1.8f -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
+                        else -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
+                    }
+                    currentList[i] = session.copy(
+                        phase = currentPhase,
+                        elapsedSeconds = elapsedSec
+                    )
+                }
             }
         }
 
-        // 2. 检查是否有新增的 Pending 日志需要入池（不做并发数量上限截断）
-        val pendingLogs = logs.filter { it.isPending }.distinctBy { it.effectiveSessionId() }
+        // 2. 检查是否有新增的 Pending 日志需要入池（不做并发数量上限截断，过滤辅助任务）
+        val pendingLogs = mainLogs.filter { it.isPending }.distinctBy { it.effectiveSessionId() }
         for (log in pendingLogs) {
             val sid = log.effectiveSessionId()
             val existingIndex = currentList.indexOfFirst { it.sessionId == sid }
@@ -541,5 +571,9 @@ class RouteTopologyCoordinator(
         handledCompletedLogIds.clear()
         sessionRawAccounts.clear()
         coordinatorJob.cancel()
+    }
+
+    companion object {
+        private const val MAX_SESSION_TIMEOUT_MS = 600_000L
     }
 }

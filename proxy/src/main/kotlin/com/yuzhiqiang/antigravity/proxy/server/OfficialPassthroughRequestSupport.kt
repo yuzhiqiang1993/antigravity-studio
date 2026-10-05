@@ -78,7 +78,7 @@ internal object OfficialPassthroughRequestSupport {
         if (body.size > 0L && builder.method != HttpMethod.Head) {
             builder.contentType(targetContentType)
 
-            val needsSanitize = forceSanitize || (body.size <= 2 * 1024 * 1024L && containsAsciiBytes(body.sniffPrefix(minOf(body.size, 64 * 1024L).toInt()), STUDIO_WAIT_BYTES))
+            val needsSanitize = forceSanitize || (body.size <= 2 * 1024 * 1024L && containsAnySanitizeTriggerBytes(body.sniffPrefix(minOf(body.size, 64 * 1024L).toInt())))
             if (needsSanitize) {
                 val sanitizedBytes = sanitizeOfficialRequestBody(body.toByteArray(), forceSanitize = forceSanitize)
                 builder.setBody(sanitizedBytes)
@@ -119,6 +119,7 @@ internal object OfficialPassthroughRequestSupport {
 
     private val THOUGHT_BYTES = "\"thought\"".toByteArray(Charsets.US_ASCII)
     private val STUDIO_WAIT_BYTES = "[Studio]".toByteArray(Charsets.US_ASCII)
+    private val UPSTREAM_ERROR_BYTES = "[上游".toByteArray(Charsets.UTF_8)
     private val FUNCTION_CALL_BYTES = "\"functionCall\"".toByteArray(Charsets.US_ASCII)
     private val FUNCTION_CALL_UNDERSCORE_BYTES = "\"function_call\"".toByteArray(Charsets.US_ASCII)
     private val FUNCTION_RESPONSE_BYTES = "\"functionResponse\"".toByteArray(Charsets.US_ASCII)
@@ -146,15 +147,16 @@ internal object OfficialPassthroughRequestSupport {
         return false
     }
 
+    private val MIN_TRIGGER_LEN = minOf(STUDIO_WAIT_BYTES.size, UPSTREAM_ERROR_BYTES.size)
+
     internal fun containsAnySanitizeTriggerBytes(source: ByteArray): Boolean {
         val len = source.size
-        if (len < STUDIO_WAIT_BYTES.size) return false
+        if (len < MIN_TRIGGER_LEN) return false
         val quoteByte = '"'.code.toByte()
         val bracketByte = '['.code.toByte()
         val tByte = 't'.code.toByte()
         val fByte = 'f'.code.toByte()
-        val sByte = 'S'.code.toByte()
-        val limit = len - STUDIO_WAIT_BYTES.size
+        val limit = len - MIN_TRIGGER_LEN
         var i = 0
         while (i <= limit) {
             val b = source[i]
@@ -171,8 +173,8 @@ internal object OfficialPassthroughRequestSupport {
                         return true
                     }
                 }
-            } else if (b == bracketByte && source[i + 1] == sByte) {
-                if (matchesAt(source, i, STUDIO_WAIT_BYTES)) return true
+            } else if (b == bracketByte) {
+                if (matchesAt(source, i, STUDIO_WAIT_BYTES) || matchesAt(source, i, UPSTREAM_ERROR_BYTES)) return true
             }
             i++
         }
@@ -183,11 +185,19 @@ internal object OfficialPassthroughRequestSupport {
         if (offset + target.size > source.size) return false
         val lastIdx = target.size - 1
         if (source[offset + lastIdx] != target[lastIdx]) return false
-        for (j in 2 until lastIdx) {
+        for (j in 1 until lastIdx) {
             if (source[offset + j] != target[j]) return false
         }
         return true
     }
+
+    private fun isSyntheticErrorText(text: String): Boolean =
+        text.contains("[Studio] 正在等待模型响应") ||
+            text.contains("[上游返回错误") ||
+            text.contains("[上游连接异常") ||
+            text.contains("[上游响应格式异常") ||
+            text.contains("[Studio 协议适配异常") ||
+            text.contains("[Studio 代理内部异常")
 
     internal fun forceSanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray =
         sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
@@ -222,7 +232,7 @@ internal object OfficialPassthroughRequestSupport {
                             !part["thought_signature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
                     val textContent = part["text"]?.jsonPrimitive?.contentOrNull
 
-                    if (textContent != null && textContent.contains("[Studio] 正在等待模型响应")) {
+                    if (textContent != null && isSyntheticErrorText(textContent)) {
                         modified = true
                         continue
                     }
