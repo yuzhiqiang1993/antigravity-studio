@@ -41,6 +41,40 @@ class TopologyFlightPacketsTest {
     }
 
     @Test
+    fun cableWaitsForLastParticleDespiteSessionFadeAndRetirement() {
+        val packets = TopologyFlightPackets()
+        val streaming = request("request", 1000L, SessionFlowPhase.STREAMING_BACK)
+        val flights = update(packets, streaming, 1000L)
+        val completed = streaming.copy(phase = SessionFlowPhase.COMPLETED, exitAlpha = 0f)
+        val fading = topologyCableTracks(listOf(completed), listOf(host), listOf(target), flights)
+        assertEquals(1, fading.size)
+        assertEquals(1f, fading.single().exitAlpha)
+
+        val retiredFlights = packets.update(emptyList(), emptyList(), emptyList(), 2100L, animate = true)
+        assertEquals(1, retiredFlights.size)
+        assertFalse(retiredFlights.single().isForward)
+        val retained = topologyCableTracks(emptyList(), emptyList(), emptyList(), retiredFlights)
+        assertEquals(host to target, retained.single().from to retained.single().to)
+        assertEquals(1f, retained.single().exitAlpha)
+
+        val arrived = packets.update(emptyList(), emptyList(), emptyList(), 2200L, animate = true)
+        assertTrue(topologyCableTracks(emptyList(), emptyList(), emptyList(), arrived).isEmpty())
+    }
+
+    @Test
+    fun replacedRequestKeepsOriginalCableUntilItsReplyArrives() {
+        val packets = TopologyFlightPackets()
+        update(packets, request("first", 0L, SessionFlowPhase.STREAMING_BACK), 1100L)
+        val replacement = request("second", 1700L, SessionFlowPhase.DISPATCHING)
+        val newTarget = Offset(500f, 220f)
+        val flights = packets.update(listOf(replacement), listOf(host), listOf(newTarget), 1700L, animate = true)
+        val tracks = topologyCableTracks(listOf(replacement), listOf(host), listOf(newTarget), flights)
+        assertEquals(2, tracks.size)
+        assertEquals(host to target, tracks.single { it.requestId == "first" }.let { it.from to it.to })
+        assertEquals(host to newTarget, tracks.single { it.requestId == "second" }.let { it.from to it.to })
+    }
+
+    @Test
     fun quickResponseDoesNotCancelForwardPacket() {
         val packets = TopologyFlightPackets()
         update(packets, request("request", 500L, SessionFlowPhase.DISPATCHING), 500L)
