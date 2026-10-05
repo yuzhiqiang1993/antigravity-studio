@@ -15,8 +15,8 @@ object CoreStringsEn : CoreStrings {
 
     override val routingTitle = "Routing Topology"
     override val routingSubtitle = "Real-time request dispatching, model routing and decision telemetry"
-    override val routingIdleTitle = "Waiting for Sessions"
-    override val routingIdleDesc = "Start a chat in any client to view active routing here"
+    override val routingIdleTitle = "Awaiting Sessions"
+    override val routingIdleDesc = "Active model routes will appear here once a session begins"
 
     override val accountsStorageWarning = "Account file could not be loaded. The original will be preserved before writing; see diagnostics and backup location below."
     override val accountsSubtitle = "Manage multiple accounts, monitor AI quotas, and switch on demand"

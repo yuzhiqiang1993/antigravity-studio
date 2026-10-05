@@ -11,8 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -97,9 +97,9 @@ fun SessionCompactColumn(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.HourglassEmpty,
-                            contentDescription = "待命",
-                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                            contentDescription = s.routingIdleTitle,
+                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.80f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f),
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.height(6.dp))
