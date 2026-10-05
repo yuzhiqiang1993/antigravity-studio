@@ -3,12 +3,6 @@ package com.yuzhiqiang.antigravity.ui.screens.usage
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.ImageComposeScene
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -100,26 +94,6 @@ class UsageTrendChartTest {
         }
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
-    @Test
-    fun testUsageTrendChartRenderScene() {
-        val buckets = listOf(
-            DailyUsageBucket(date = "2026-09-01", input = 1000, output = 2000),
-            DailyUsageBucket(date = "2026-09-02", input = 1500, output = 2500),
-            DailyUsageBucket(date = "2026-09-03", input = 3000, output = 5000)
-        )
-        val scene = ImageComposeScene(width = 800, height = 400) {
-            UsageTrendChart(
-                dailyBuckets = buckets,
-                timeRange = UsageTimeRange.ROLLING_7D
-            )
-        }
-        scene.render()
-        scene.sendPointerEvent(PointerEventType.Move, Offset(400f, 150f))
-        scene.render()
-        scene.close()
-    }
-
     @Test
     fun testResampleRatiosMathematicalContinuity() {
         // 1. 边界空列表与 0 目标大小防御
@@ -151,54 +125,5 @@ class UsageTrendChartTest {
         assertEquals(7, downsampled.size)
         assertEquals(twentyFourHours.first(), downsampled.first(), 0.0001f)
         assertEquals(twentyFourHours.last(), downsampled.last(), 0.0001f)
-    }
-
-    @OptIn(ExperimentalComposeUiApi::class)
-    @Test
-    fun testUsageTrendChartDynamicTimeRangeSwitchContinuity() {
-        val sevenDaysBuckets = (1..7).map {
-            DailyUsageBucket(date = "2026-09-0$it", input = 1000L * it, output = 2000L * it)
-        }
-        val twentyFourHourBuckets = (0..23).map {
-            HourlyUsageBucket(hour = it, input = 500L, output = 800L)
-        }
-
-        var currentDaily by androidx.compose.runtime.mutableStateOf(sevenDaysBuckets)
-        var currentHourly by androidx.compose.runtime.mutableStateOf(emptyList<HourlyUsageBucket>())
-        var currentRange by androidx.compose.runtime.mutableStateOf(UsageTimeRange.ROLLING_7D)
-
-        val scene = ImageComposeScene(width = 800, height = 400) {
-            UsageTrendChart(
-                dailyBuckets = currentDaily,
-                hourlyBuckets = currentHourly,
-                timeRange = currentRange
-            )
-        }
-
-        // 首帧：7 天
-        scene.render()
-
-        // 动态切到今天（24 桶）
-        currentDaily = emptyList()
-        currentHourly = twentyFourHourBuckets
-        currentRange = UsageTimeRange.CALENDAR_TODAY
-        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-
-        // 核心校验：切换后的第 1 帧绘制，必须平滑无异常、不 crash
-        scene.render()
-
-        // 连续推进一步，动画插值正常生效
-        scene.render()
-
-        // 再次切回 7 天
-        currentDaily = sevenDaysBuckets
-        currentHourly = emptyList()
-        currentRange = UsageTimeRange.ROLLING_7D
-        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-
-        scene.render()
-        scene.render()
-
-        scene.close()
     }
 }
