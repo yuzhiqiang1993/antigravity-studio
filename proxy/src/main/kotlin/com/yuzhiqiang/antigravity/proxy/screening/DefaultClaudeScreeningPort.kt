@@ -45,8 +45,7 @@ class DefaultClaudeScreeningPort(
         fun getEndpoints(): List<String> {
             val envUrl = System.getenv("ANTIGRAVITY_CLOUD_CODE_URL")?.trim()?.trimEnd('/')
             val defaultEndpoints = listOf(
-                "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
-                "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
+                "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
             )
             return if (!envUrl.isNullOrBlank()) {
                 listOf("$envUrl/v1internal:streamGenerateContent") + defaultEndpoints.filterNot { it.startsWith(envUrl) }

@@ -37,8 +37,9 @@ class SessionRepositoryImpl(
         planFile: File?,
         walkthroughFile: File?,
         workspaceName: String?,
-        languageCode: String
-    ) -> String)? = null
+        languageCode: String,
+        rejectedTitles: List<String>
+    ) -> List<String>)? = null
 ) : SessionRepository {
 
     private val userHome = customUserHome ?: File(System.getProperty("user.home") ?: "")
@@ -281,8 +282,9 @@ class SessionRepositoryImpl(
 
     override suspend fun suggestAiTitle(
         sessionId: String,
-        languageCode: String
-    ): Result<String> = withContext(dispatchers.io) {
+        languageCode: String,
+        rejectedTitles: List<String>
+    ): Result<List<String>> = withContext(dispatchers.io) {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
@@ -309,9 +311,11 @@ class SessionRepositoryImpl(
                 if (sessionBrainDir.exists()) File(sessionBrainDir, "implementation_plan.md") else null,
                 if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
                 summary.workspaceName.takeIf { it.isNotBlank() },
-                languageCode
-            ) ?: summary.title
+                languageCode,
+                (listOf(summary.title) + rejectedTitles.takeLast(20)).distinct()
+            ) ?: return@withContext Result.failure(IllegalStateException("标题生成服务不可用"))
 
+            if (suggested.isEmpty()) return@withContext Result.failure(IllegalStateException("未生成有效标题候选"))
             Result.success(suggested)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce

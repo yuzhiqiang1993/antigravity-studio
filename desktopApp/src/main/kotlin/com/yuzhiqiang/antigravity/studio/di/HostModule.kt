@@ -83,7 +83,7 @@ val hostModule = module {
         val titleService = get<SessionAiTitleService>()
         SessionRepositoryImpl(
             dispatchers = get(),
-            aiTitleSuggester = { sessionId, currentTitle, transcriptFile, taskFile, dbFile, cliHistoryFile, planFile, walkthroughFile, workspaceName, languageCode ->
+            aiTitleSuggester = { sessionId, currentTitle, transcriptFile, taskFile, dbFile, cliHistoryFile, planFile, walkthroughFile, workspaceName, languageCode, rejectedTitles ->
                 titleService.suggestTitle(
                     sessionId = sessionId,
                     currentTitle = currentTitle,
@@ -94,7 +94,8 @@ val hostModule = module {
                     planFile = planFile,
                     walkthroughFile = walkthroughFile,
                     workspaceName = workspaceName,
-                    isZh = languageCode.startsWith("zh", ignoreCase = true)
+                    isZh = languageCode.startsWith("zh", ignoreCase = true),
+                    rejectedTitles = rejectedTitles
                 )
             }
         )

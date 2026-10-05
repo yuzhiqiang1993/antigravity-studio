@@ -67,6 +67,9 @@ class ConversationContextExtractor(
     companion object {
         private const val TAG = "ConversationContextExtractor"
         private val CODE_BLOCK_REGEX = Regex("""```[\s\S]*?```""")
+        private val REQUEST_CLAUSE_REGEX = Regex("""(?<=[。！？])|[\r\n]+|(?<=[.!?])\s+""")
+        private val INTENT_REGEX = Regex("""我想|我希望|需要|目标|改成|改为|不要|请|修复|实现|增加|合并|排查|分析|设计|instead|want|need|please|fix|implement|change|investigate|goal|build|add|support""", RegexOption.IGNORE_CASE)
+        private val SYSTEM_MESSAGE_REGEX = Regex("""<SYSTEM_MESSAGE>[\s\S]*?</SYSTEM_MESSAGE>""", RegexOption.IGNORE_CASE)
         private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
         private val GIT_COMMIT_MSG_REGEX = Regex("""commit\s+-m\s+["']([^"'\r\n]+)["']""")
         private val CODE_FILE_EXT_REGEX = Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""")
@@ -89,11 +92,18 @@ class ConversationContextExtractor(
         var latestGitCommit: String? = null
 
         fun addUserInput(content: String) {
-            val cleaned = SessionTitleRules.cleanPromptLines(content).joinToString("\n")
+            // 先剥离大段代码和系统通知，再分配预算，避免正文中间的目标被挤掉。
+            val cleaned = SessionTitleRules.cleanPromptLines(
+                content.replace(CODE_BLOCK_REGEX, "\n").replace(SYSTEM_MESSAGE_REGEX, "")
+            ).filterNot { it.startsWith("The following is a <SYSTEM_MESSAGE>") ||
+                it.startsWith("The following is a  not actually sent by the user") ||
+                it.startsWith("Created At:") || it.startsWith("Completed At:")
+            }.joinToString("\n")
             if (cleaned.length < 3 || SessionTitleRules.isTrivialPrompt(cleaned)) return
-            // 先过滤确认、提交等指令，避免它们挤掉有意义的需求。
-            if (userInputs.size >= 20) userInputs.removeAt(5)
+            // 重复请求只保留最后一次出现的位置，仍保留其最新时序。
+            userInputs.remove(cleaned)
             userInputs.add(cleaned)
+            if (userInputs.size > 256) userInputs.removeAt(0)
         }
 
         // 0. 优先提取工程规划或成果总结文档中的核心标题
@@ -104,6 +114,7 @@ class ConversationContextExtractor(
         // 1. 深度遍历 transcript.jsonl，同时提取用户诉求、AI落地分析与修改的核心代码文件
         if (transcriptFile != null && transcriptFile.exists() && transcriptFile.length() > 0L) {
             try {
+                val transcriptRequests = mutableListOf<Pair<String?, String>>()
                 transcriptFile.useLines { lines ->
                     for (line in lines) {
                         val cleaned = line.removePrefix("\uFEFF").trim()
@@ -113,8 +124,14 @@ class ConversationContextExtractor(
                             runCatching {
                                 val jsonElement = json.parseToJsonElement(cleaned).jsonObject
                                 val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                                addUserInput(content)
-                            }
+                                val truncated = (jsonElement["truncated_fields"] as? JsonArray)
+                                    ?.any { (it as? JsonPrimitive)?.contentOrNull == "content" } == true
+                                val stepIndex = if (truncated) jsonElement["step_index"]?.jsonPrimitive?.contentOrNull else null
+                                if (stepIndex != null || !SessionTitleRules.isTrivialPrompt(content)) {
+                                    transcriptRequests.add(stepIndex to content)
+                                    if (transcriptRequests.size > 256) transcriptRequests.removeAt(0)
+                                }
+                            }.onFailure { AppLog.d(TAG) { "读取用户步骤失败: ${it.message}" } }
                         } else if (cleaned.contains("\"PLANNER_RESPONSE\"") || cleaned.contains("\"MODEL\"")) {
                             runCatching {
                                 val jsonElement = json.parseToJsonElement(cleaned).jsonObject
@@ -195,6 +212,8 @@ class ConversationContextExtractor(
                         }
                     }
                 }
+                val fullContents = readTruncatedRequests(transcriptFile, transcriptRequests.mapNotNull { it.first }.toSet())
+                transcriptRequests.forEach { (stepIndex, content) -> addUserInput(fullContents[stepIndex] ?: content) }
             } catch (e: Exception) {
                 AppLog.d(TAG) { "解析 transcript.jsonl 异常: ${e.message}" }
             }
@@ -208,22 +227,18 @@ class ConversationContextExtractor(
             }
         }
 
-        // 3. 尝试从 task.md 提取
-        if (userInputs.isEmpty() && taskFile != null && taskFile.exists()) {
-            MarkdownTitleReader.extract(taskFile, isZh)?.let(::addUserInput)
-        }
-
-        // 4. 尝试从 cli history 提取
+        // 3. CLI 也是用户来源，文档标题始终只作为辅助资料。
+        // 必须按字段精确匹配，不能把正文或其他会话 ID 的子串误认成本会话。
         if (userInputs.isEmpty() && cliHistoryFile != null && cliHistoryFile.exists()) {
             try {
                 cliHistoryFile.useLines { lines ->
                     for (line in lines) {
-                        if (line.contains(sessionId)) {
+                        runCatching {
                             val obj = json.parseToJsonElement(line.removePrefix("\uFEFF").trim()).jsonObject
-                            val display = obj["display"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            addUserInput(display)
-                            if (userInputs.isNotEmpty()) break
-                        }
+                            if (obj["sessionId"]?.jsonPrimitive?.contentOrNull == sessionId) {
+                                addUserInput(obj["display"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                            }
+                        }.onFailure { AppLog.d(TAG) { "读取 CLI 历史行失败: ${it.message}" } }
                     }
                 }
             } catch (e: Exception) {
@@ -231,19 +246,20 @@ class ConversationContextExtractor(
             }
         }
 
+        // 工程名、助手回复和工具文件不能独立构成用户任务。
+        if (userInputs.isEmpty() && docTitle.isNullOrBlank()) return ""
+
         val resultBuilder = StringBuilder()
         if (userInputs.isNotEmpty()) {
-            // 为每条诉求保留空间，不能只取首尾而丢掉中途的目标修正。
-            val separator = "\n---\n"
-            val perInputLimit = ((3000 - separator.length * (userInputs.size - 1)) / userInputs.size).coerceAtMost(900)
-            val requests = userInputs.map { input ->
-                if (input.length <= perInputLimit) input else {
-                    val headLength = perInputLimit * 2 / 3
-                    input.take(headLength) + " … " + input.takeLast(perInputLimit - headLength - 3)
-                }
-            }
+            val recent = selectRequests(userInputs, 4000)
+            val earlier = selectRequests(userInputs.take(userInputs.size - recent.size), 1500)
             resultBuilder.append(if (isZh) "【用户诉求脉络】：\n" else "[User Request Context]:\n")
-            resultBuilder.append(requests.joinToString(separator))
+            if (earlier.isNotEmpty()) {
+                resultBuilder.append(if (isZh) "【较早背景】：\n" else "[Earlier Background]:\n")
+                resultBuilder.append(earlier.joinToString("\n---\n")).append("\n")
+            }
+            resultBuilder.append(if (isZh) "【近期用户请求（由早到晚，最后一条最新）】：\n" else "[Recent User Requests (oldest to newest)]:\n")
+            resultBuilder.append(recent.joinToString("\n---\n"))
         }
 
         val references = StringBuilder()
@@ -267,14 +283,69 @@ class ConversationContextExtractor(
 
         if (references.isNotEmpty() || assistantSummaries.isNotEmpty()) {
             resultBuilder.append(if (isZh) "\n\n【辅助参考】：\n" else "\n\n[Supporting Context]:\n")
-            resultBuilder.append(references.take(400))
+            val assistantText = assistantSummaries.takeLast(2).joinToString("\n") { it.take(120) }
+            if (assistantText.isNotBlank()) {
+                references.append(if (isZh) "【助手回复摘录】：\n$assistantText" else "[Assistant Excerpts]:\n$assistantText")
+            }
+            resultBuilder.append(references.take(350))
         }
 
-        if (assistantSummaries.isNotEmpty()) {
-            val summaryText = assistantSummaries.takeLast(3).joinToString("\n") { it.take(150) }
-            resultBuilder.append(if (isZh) "\n\n【助手回复摘录】：\n$summaryText" else "\n\n[Assistant Excerpts]:\n$summaryText")
-        }
+        return resultBuilder.toString().take(6000)
+    }
 
-        return resultBuilder.toString()
+    /** 流式匹配指定步骤，仅解析需要补读的用户行；不把完整 full 日志载入内存。 */
+    private fun readTruncatedRequests(transcriptFile: File, stepIndices: Set<String>): Map<String, String> {
+        val fullFile = File(transcriptFile.parentFile, "transcript_full.jsonl")
+        if (stepIndices.isEmpty() || !fullFile.isFile || fullFile == transcriptFile) return emptyMap()
+        val result = mutableMapOf<String, String>()
+        val stepPattern = Regex("\"step_index\"\\s*:\\s*(\\d+)")
+        try {
+            fullFile.useLines { lines ->
+                for (line in lines) {
+                    val index = stepPattern.find(line)?.groupValues?.get(1) ?: continue
+                    if (index !in stepIndices) continue
+                    runCatching {
+                        val obj = json.parseToJsonElement(line).jsonObject
+                        if (obj["type"]?.jsonPrimitive?.contentOrNull == "USER_INPUT") {
+                            obj["content"]?.jsonPrimitive?.contentOrNull?.let { result[index] = it }
+                        }
+                    }.onFailure { AppLog.d(TAG) { "补读完整用户步骤失败: ${it.message}" } }
+                    if (result.size == stepIndices.size) break
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.d(TAG) { "读取完整用户记录失败: ${e.message}" }
+        }
+        return result
+    }
+
+    private fun selectRequests(inputs: List<String>, budget: Int): List<String> {
+        val selected = mutableListOf<String>()
+        var remaining = budget
+        for (input in inputs.asReversed()) {
+            if (remaining < 100 && selected.isNotEmpty()) break
+            val excerpt = summarizeRequest(input, remaining)
+            selected.add(excerpt)
+            remaining -= excerpt.length + 5
+            if (remaining <= 0) break
+        }
+        return selected.asReversed()
+    }
+
+    /** 超长纯文本按完整句子挑选目标语句，避免机械首尾截断漏掉中间的真实诉求。 */
+    private fun summarizeRequest(input: String, budget: Int): String {
+        if (input.length <= budget) return input
+        val clauses = input.split(REQUEST_CLAUSE_REGEX).map { it.trim() }.filter { it.isNotBlank() }
+        val selected = sortedMapOf<Int, String>()
+        var remaining = budget
+        val ranked = clauses.indices.sortedWith(compareByDescending<Int> { INTENT_REGEX.containsMatchIn(clauses[it]) }.thenBy { it })
+        for (index in ranked) {
+            val clause = clauses[index]
+            if (clause.length <= remaining) {
+                selected[index] = clause
+                remaining -= clause.length + 1
+            }
+        }
+        return selected.values.joinToString("\n").ifBlank { input.take(budget) }
     }
 }

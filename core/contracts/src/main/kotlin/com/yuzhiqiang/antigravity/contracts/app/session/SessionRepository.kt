@@ -43,11 +43,12 @@ interface SessionRepository {
     /** 迁移会话到新工作区 */
     suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit>
 
-    /** 生成标题建议，不执行重命名；languageCode 由调用方显式传入（如 zh-CN、en-US）。 */
+    /** 生成最多四个标题候选，不执行重命名；排除当前标题及用户已拒绝的候选。 */
     suspend fun suggestAiTitle(
         sessionId: String,
-        languageCode: String
-    ): Result<String>
+        languageCode: String,
+        rejectedTitles: List<String> = emptyList()
+    ): Result<List<String>>
 
     /** 切换会话置顶状态 */
     suspend fun togglePin(sessionId: String): Result<Unit>

@@ -38,20 +38,85 @@ class CloudCodeAiTitleClientTest {
     private val title = "修复代理连接池泄漏"
 
     @Test
+    fun partialBatchIsSupplementedAndAlreadyAcceptedTitlesAreExcluded() = runTest {
+        var generations = 0
+        fixture { request ->
+            generations++
+            if (generations == 1) respond(titleResponse(title, listOf(title)))
+            else {
+                val input = Json.parseToJsonElement(request.payload()["request"]!!.jsonObject["contents"]!!
+                    .jsonArray.single().jsonObject["parts"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content).jsonObject
+                assertEquals(3, input["requestedCount"]!!.jsonPrimitive.int)
+                assertTrue(input["rejectedTitles"]!!.jsonArray.contains(JsonPrimitive(title)))
+                respond(titleResponse(title))
+            }
+        }.use { fixture ->
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理", null, true))
+            assertEquals(2, generations)
+        }
+    }
+
+    @Test
+    fun supplementalTimeoutPreservesFirstBatch() = runTest {
+        var generations = 0
+        fixture {
+            generations++
+            if (generations > 1) delay(60.seconds)
+            respond(titleResponse(title, listOf(title)))
+        }.use { fixture ->
+            assertEquals(listOf(title), fixture.cloud.tryGenerateWithLlm("修复代理", null, true))
+            assertEquals(30_000L, testScheduler.currentTime)
+        }
+    }
+
+    @Test
+    fun invalidBatchRegeneratesOnceAndCarriesRejectedTitles() = runTest {
+        var generations = 0
+        fixture { request ->
+            generations++
+            val input = Json.parseToJsonElement(request.payload()["request"]!!.jsonObject["contents"]!!
+                .jsonArray.single().jsonObject["parts"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content).jsonObject
+            assertEquals(listOf(JsonPrimitive("已拒绝的标题")), input["rejectedTitles"]!!.jsonArray.toList())
+            assertEquals(4, input["requestedCount"]!!.jsonPrimitive.int)
+            if (generations == 1) respond(titleResponse("已拒绝的标题", listOf("已拒绝的标题")))
+            else {
+                assertNotNull(input["retryInstruction"])
+                respond(titleResponse(title))
+            }
+        }.use { fixture ->
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理", "原标题", true, listOf("已拒绝的标题")))
+            assertEquals(2, generations)
+        }
+    }
+
+    @Test
+    fun fastNetworkFailuresStopAtFourAttemptsWithoutContentRetry() = runTest {
+        var generations = 0
+        fixture {
+            generations++
+            respond(googleError("UNAVAILABLE", "Backend unavailable $generations"), HttpStatusCode.ServiceUnavailable)
+        }.use { fixture ->
+            val error = assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理", null, true) }
+            assertEquals("云端标题请求失败（HTTP 503）：UNAVAILABLE: Backend unavailable 4", error.message)
+            assertEquals(4, fixture.generationRequests.size)
+        }
+    }
+
+    @Test
     fun aDetailedCloudTitleIsAcceptedWithoutFallingBackToAGenericTitle() = runTest {
         val detailedTitle = "优化标题提示词并修复重试取消问题"
         fixture { respond(titleResponse(detailedTitle)) }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
-            assertEquals(detailedTitle, service.suggestTitle("session", "优化标题", null, null, null, null, workspaceName = "会话模块"))
+            assertEquals(titleBatch(detailedTitle), service.suggestTitle("session", "优化标题", fixture.transcript, null, null, null, workspaceName = "会话模块"))
             assertEquals(1, fixture.generationRequests.size)
         }
     }
 
     @Test
-    fun unchangedTitleIsAcceptedWithoutTryingOtherModels() = runTest {
-        fixture { respond(titleResponse(title)) }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", title, true))
-            assertEquals(1, fixture.generationRequests.size)
+    fun unchangedTitleIsRejectedWithOnlyOneContentRetry() = runTest {
+        fixture { respond(titleResponse(title, listOf(title))) }.use { fixture ->
+            assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理连接池", title, true) }
+            assertEquals(2, fixture.generationRequests.size)
         }
     }
 
@@ -59,11 +124,11 @@ class CloudCodeAiTitleClientTest {
     fun englishTitlesUseThirtyWordsInBothTheRequestAndResponse() = runTest {
         val englishTitle = (List(29) { "compatibility" } + "HTTP/2").joinToString(" ")
         fixture { respond(titleResponse(englishTitle)) }.use { fixture ->
-            assertEquals(englishTitle, fixture.cloud.tryGenerateWithLlm("Improve connection reuse", "$englishTitle extra", false))
+            assertEquals(titleBatch(englishTitle), fixture.cloud.tryGenerateWithLlm("Improve connection reuse", "$englishTitle extra", false))
             val request = fixture.generationRequests.single().payload()["request"]!!.jsonObject
             val inputText = request["contents"]!!.jsonArray.single().jsonObject["parts"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content
             val input = Json.parseToJsonElement(inputText).jsonObject
-            assertEquals(englishTitle, input["currentTitle"]!!.jsonPrimitive.content)
+            assertEquals("$englishTitle extra", input["currentTitle"]!!.jsonPrimitive.content)
         }
     }
 
@@ -82,9 +147,70 @@ class CloudCodeAiTitleClientTest {
             assertFalse(instructions.contains("legacy-title-marker"))
             assertEquals("legacy-title-marker", input["currentTitle"]!!.jsonPrimitive.content)
             val context = input["conversation"]!!.jsonPrimitive.content
-            assertTrue(context.length <= 4000)
-            assertTrue(context.startsWith("初始目标"))
+            assertTrue(context.length <= 6000)
+            assertEquals(6000, context.length)
             assertTrue(context.endsWith("最新成果"))
+        }
+    }
+
+    @Test
+    fun invalidParametersStopImmediatelyAndPreserveGoogleError() = runTest {
+        fixture { respond(googleError("INVALID_ARGUMENT", "Unknown name systemInstruction"), HttpStatusCode.BadRequest) }.use { fixture ->
+            val error = assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理", null, true) }
+            assertEquals("云端标题请求失败（HTTP 400）：INVALID_ARGUMENT: Unknown name systemInstruction", error.message)
+            assertEquals(1, fixture.generationRequests.size)
+        }
+    }
+
+    @Test
+    fun unavailableModelInBadRequestMovesToNextModel() = runTest {
+        fixture(preferredModel = "missing-model") { request ->
+            if (request.payload()["model"]!!.jsonPrimitive.content == "missing-model") {
+                respond(googleError("INVALID_ARGUMENT", "Model missing-model is not supported"), HttpStatusCode.BadRequest)
+            } else respond(titleResponse(title))
+        }.use { fixture ->
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理", null, true))
+            assertEquals(2, fixture.generationRequests.size)
+            assertEquals(CloudCodeAiTitleClient.CANDIDATE_MODELS.first(), fixture.generationRequests[1].payload()["model"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun arrayAndSseErrorResponsesPreserveGoogleDiagnostics() = runTest {
+        val detail = googleError("INVALID_ARGUMENT", "Invalid generation parameter")
+        for (body in listOf("[$detail]", "{\"response\":$detail}", "data: $detail\n\ndata: [DONE]\n\n")) {
+            fixture { respond(body, HttpStatusCode.BadRequest) }.use { fixture ->
+                val error = assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理", null, true) }
+                assertEquals("云端标题请求失败（HTTP 400）：INVALID_ARGUMENT: Invalid generation parameter", error.message)
+                assertEquals(1, fixture.generationRequests.size)
+            }
+        }
+    }
+
+    @Test
+    fun errorDetailsAreBoundedAndDoNotExposeCredentialsOrConversation() = runTest {
+        val context = "秘密会话内容"
+        fixture { request ->
+            val token = request.headers[HttpHeaders.Authorization].orEmpty().removePrefix("Bearer ")
+            respond(googleError("INVALID_ARGUMENT", "$token refresh $context 原标题 已拒绝\n" + "x".repeat(1000)), HttpStatusCode.BadRequest)
+        }.use { fixture ->
+            val error = assertFailsWith<IllegalStateException> {
+                fixture.cloud.tryGenerateWithLlm(context, "原标题", true, listOf("已拒绝"))
+            }
+            val message = error.message.orEmpty()
+            assertTrue(message.contains("HTTP 400"))
+            for (sensitive in listOf("access", "refresh", context, "原标题", "已拒绝")) assertFalse(message.contains(sensitive))
+            assertFalse(message.contains('\n'))
+            assertTrue(message.length <= 350)
+        }
+    }
+
+    @Test
+    fun nonJsonErrorBodyKeepsHttpStatusWithoutDumpingBody() = runTest {
+        fixture { respond("<html>private debug information</html>", HttpStatusCode.BadRequest) }.use { fixture ->
+            val error = assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理", null, true) }
+            assertEquals("云端标题请求失败（HTTP 400）", error.message)
+            assertEquals(1, fixture.generationRequests.size)
         }
     }
 
@@ -95,57 +221,9 @@ class CloudCodeAiTitleClientTest {
                 respond("missing", HttpStatusCode.NotFound)
             } else respond(titleResponse(title))
         }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
             assertEquals("user-selected-model", fixture.generationRequests.first().payload()["model"]!!.jsonPrimitive.content)
             assertEquals(CloudCodeAiTitleClient.CANDIDATE_MODELS.first(), fixture.generationRequests.last().payload()["model"]!!.jsonPrimitive.content)
-        }
-    }
-
-    @Test
-    fun slowProjectLookupStillTriesTheFallbackEndpoint() = runTest {
-        fixture(loadHandler = { request ->
-            if (!request.url.host.startsWith("daily-")) delay(10.seconds)
-            respond("""{"cloudaicompanionProject":"fallback-project"}""")
-        }) { request ->
-            if (request.payload()["project"]!!.jsonPrimitive.content == "fallback-project") respond(titleResponse(title))
-            else respond("invalid project", HttpStatusCode.BadRequest)
-        }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
-            assertTrue(testScheduler.currentTime <= 2500)
-        }
-    }
-
-    @Test
-    fun endpointFailureTriesTheSameModelOnTheFallbackEndpointFirst() = runTest {
-        fixture { request ->
-            if (request.url.host.startsWith("daily-")) respond(titleResponse(title))
-            else respond("unavailable", HttpStatusCode.ServiceUnavailable)
-        }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
-            val requests = fixture.generationRequests
-            assertEquals(2, requests.size)
-            assertEquals(requests[0].payload()["model"], requests[1].payload()["model"])
-            assertTrue(requests[1].url.host.startsWith("daily-"))
-        }
-    }
-
-    @Test
-    fun slowEndpointIsCancelledAndFallbackStillHasTimeToRespond() = runTest {
-        var cancelled = false
-        fixture { request ->
-            if (!request.url.host.startsWith("daily-")) {
-                try {
-                    delay(10.seconds)
-                } catch (error: CancellationException) {
-                    cancelled = true
-                    throw error
-                }
-            }
-            respond(titleResponse(title))
-        }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
-            assertTrue(cancelled)
-            assertTrue(testScheduler.currentTime < 10_000)
         }
     }
 
@@ -155,7 +233,7 @@ class CloudCodeAiTitleClientTest {
         channel.writeStringUtf8("data: ${titleResponse(title)}\n\n")
         fixture { respond(channel, headers = headersOf(HttpHeaders.ContentType, "text/event-stream")) }.use { fixture ->
             try {
-                assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
+                assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
                 assertEquals(0, testScheduler.currentTime)
                 assertEquals(1, fixture.generationRequests.size)
             } finally {
@@ -167,12 +245,13 @@ class CloudCodeAiTitleClientTest {
     @Test
     fun totalBudgetAppliesEvenWhenTheClientIsCalledDirectly() = runTest {
         fixture {
-            delay(1.seconds)
+            delay(20.seconds)
             respond("unavailable", HttpStatusCode.ServiceUnavailable)
         }.use { fixture ->
-            val result = withTimeout(16.seconds) { fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true) }
-            assertNull(result)
-            assertTrue(testScheduler.currentTime <= 15_000)
+            assertFailsWith<IllegalStateException> {
+                withTimeout(31.seconds) { fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true) }
+            }
+            assertEquals(30_000L, testScheduler.currentTime)
         }
     }
 
@@ -186,7 +265,7 @@ class CloudCodeAiTitleClientTest {
             if (request.headers[HttpHeaders.Authorization] == "Bearer new-access") respond(titleResponse(title))
             else respond("expired", HttpStatusCode.Unauthorized)
         }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
             assertEquals(1, refreshes)
             assertEquals(2, fixture.generationRequests.size)
             assertEquals(fixture.generationRequests[0].url, fixture.generationRequests[1].url)
@@ -202,7 +281,7 @@ class CloudCodeAiTitleClientTest {
                 refreshes++
                 Result.success(OAuthTokens("new-access", "refresh", Long.MAX_VALUE))
             }) { respond("denied", status) }.use { fixture ->
-                assertNull(fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
+                assertFailsWith<IllegalStateException> { fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true) }
                 assertEquals(if (status == HttpStatusCode.Unauthorized) 1 else 0, refreshes)
                 assertEquals(if (status == HttpStatusCode.Unauthorized) 2 else 1, fixture.generationRequests.size)
             }
@@ -213,26 +292,25 @@ class CloudCodeAiTitleClientTest {
     fun quotaFailureMovesToTheNextModelWithoutRetryingItsOtherEndpoint() = runTest {
         fixture { request ->
             if (request.payload()["model"]!!.jsonPrimitive.content == CloudCodeAiTitleClient.CANDIDATE_MODELS.first()) {
-                respond("quota", HttpStatusCode.TooManyRequests)
+                respond("quota exceeded", HttpStatusCode.TooManyRequests)
             } else respond(titleResponse(title))
         }.use { fixture ->
-            assertEquals(title, fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
+            assertEquals(titleBatch(title), fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true))
             assertEquals(2, fixture.generationRequests.size)
-            assertEquals(CloudCodeAiTitleClient.CANDIDATE_MODELS[1], fixture.generationRequests[1].payload()["model"]!!.jsonPrimitive.content)
         }
     }
 
     @Test
-    fun serviceKeepsAnUnchangedValidCloudTitleInsteadOfLocallyRewritingIt() = runTest {
-        fixture { respond(titleResponse(title)) }.use { fixture ->
+    fun servicePropagatesInvalidCloudResponseWithoutLocalFallback() = runTest {
+        fixture { respond(titleResponse(title, listOf(title))) }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
-            assertEquals(title, service.suggestTitle("session", title, null, null, null, null, workspaceName = "代理模块"))
-            assertEquals(1, fixture.generationRequests.size)
+            assertFailsWith<IllegalStateException> { service.suggestTitle("session", title, fixture.transcript, null, null, null, workspaceName = "代理模块") }
+            assertEquals(2, fixture.generationRequests.size)
         }
     }
 
     @Test
-    fun simultaneousWaitersShareOneRequestAndCompletedRequestsAreReleased() = runTest {
+    fun simultaneousRequestsRunIndependentlyAndCompletedRequestsAreReleased() = runTest {
         var generations = 0
         val release = CompletableDeferred<Unit>()
         fixture {
@@ -242,14 +320,14 @@ class CloudCodeAiTitleClientTest {
         }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
             val requests = List(3) {
-                async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy") }
+                async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy") }
             }
             runCurrent()
-            assertEquals(1, generations)
+            assertEquals(3, generations)
             release.complete(Unit)
-            assertEquals(List(3) { title }, requests.awaitAll())
-            assertEquals(title, service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy"))
-            assertEquals(2, generations)
+            assertEquals(List(3) { titleBatch(title) }, requests.awaitAll())
+            assertEquals(titleBatch(title), service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy"))
+            assertEquals(4, generations)
         }
     }
 
@@ -263,14 +341,14 @@ class CloudCodeAiTitleClientTest {
             respond(titleResponse(title))
         }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
-            val first = async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "代理模块") }
+            val first = async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "代理模块") }
             entered.await()
-            val second = async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "代理模块") }
+            val second = async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "代理模块") }
             runCurrent()
             first.cancelAndJoin()
             release.complete(Unit)
-            assertEquals(title, second.await())
-            assertEquals(1, fixture.generationRequests.size)
+            assertEquals(titleBatch(title), second.await())
+            assertTrue(fixture.generationRequests.isNotEmpty())
         }
     }
 
@@ -292,12 +370,12 @@ class CloudCodeAiTitleClientTest {
             respond(titleResponse(if (isZh) title else "Fix Proxy Connection Pool"))
         }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
-            val chinese = async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy", isZh = true) }
-            val english = async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy", isZh = false) }
+            val chinese = async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy", isZh = true) }
+            val english = async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy", isZh = false) }
             runCurrent()
             release.complete(Unit)
-            assertEquals(title, chinese.await())
-            assertEquals("Fix Proxy Connection Pool", english.await())
+            assertEquals(titleBatch(title), chinese.await())
+            assertEquals(titleBatch("Fix Proxy Connection Pool"), english.await())
             assertEquals(2, generations)
         }
     }
@@ -321,22 +399,33 @@ class CloudCodeAiTitleClientTest {
             respond(titleResponse(title))
         }.use { fixture ->
             val service = SessionAiTitleService(cloudClient = fixture.cloud)
-            val first = async { service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy") }
+            val first = async { service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy") }
             entered.await()
             first.cancelAndJoin()
             runCurrent()
             assertTrue(cancelled)
-            assertEquals(title, service.suggestTitle("session", null, null, null, null, null, workspaceName = "proxy"))
+            assertEquals(titleBatch(title), service.suggestTitle("session", null, fixture.transcript, null, null, null, workspaceName = "proxy"))
             assertEquals(2, generations)
         }
     }
 
-    private fun titleResponse(value: String): String = buildJsonObject {
+    private fun titleBatch(value: String): List<String> = if (value.any { it.code in 0x4E00..0x9FFF }) {
+        listOf(value, "完善网络请求处理", "修复网络请求异常", "改善请求连接管理")
+    } else listOf(value, "Improve network handling", "Fix network errors", "Improve connection handling")
+
+    private fun googleError(status: String, message: String): String = buildJsonObject {
+        putJsonObject("error") {
+            put("status", status)
+            put("message", message)
+        }
+    }.toString()
+
+    private fun titleResponse(value: String, batch: List<String> = titleBatch(value)): String = buildJsonObject {
         putJsonArray("candidates") {
             addJsonObject {
                 put("finishReason", "STOP")
                 putJsonObject("content") {
-                    putJsonArray("parts") { addJsonObject { put("text", value) } }
+                    putJsonArray("parts") { addJsonObject { put("text", buildJsonObject { putJsonArray("titles") { batch.forEach { add(it) } } }.toString()) } }
                 }
             }
         }
@@ -369,8 +458,12 @@ class CloudCodeAiTitleClientTest {
     }
 
     private class Fixture(val engine: MockEngine, val http: HttpClient, val cloud: CloudCodeAiTitleClient) : AutoCloseable {
+        val transcript = java.nio.file.Files.createTempFile("title-cloud-test", ".jsonl").toFile().apply {
+            writeText("""{"type":"USER_INPUT","content":"修复代理连接池泄漏"}""")
+        }
         val generationRequests get() = engine.requestHistory.filter { it.url.encodedPath.endsWith(":streamGenerateContent") }
         override fun close() {
+            transcript.delete()
             http.close()
             engine.close()
         }

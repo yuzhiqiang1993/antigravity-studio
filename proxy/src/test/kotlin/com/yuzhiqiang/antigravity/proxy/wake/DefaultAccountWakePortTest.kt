@@ -65,7 +65,6 @@ class DefaultAccountWakePortTest {
         val endpoints = DefaultAccountWakePort.getEndpoints()
         assertTrue(endpoints.isNotEmpty())
         assertTrue(endpoints.any { it.contains("daily-cloudcode-pa.googleapis.com") })
-        assertTrue(endpoints.any { it.contains("cloudcode-pa.googleapis.com") })
     }
 
     @Test

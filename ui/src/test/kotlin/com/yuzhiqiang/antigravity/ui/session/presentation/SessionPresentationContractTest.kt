@@ -73,7 +73,7 @@ class SessionPresentationContractTest {
                 I18nManager.currentLanguage = language
                 page.onIntent(SessionIntent.SuggestAiTitle("session", language.code))
                 val state = withTimeout(3.seconds) {
-                    page.uiState.first { it.suggestedTitles["session"] == "title-${language.code}" }
+                    page.uiState.first { it.suggestedTitles["session"] == listOf("title-${language.code}") }
                 }
                 assertEquals(language.code, service.titleLanguages.last())
                 assertEquals("Original", state.sessions.single().title)
@@ -130,6 +130,71 @@ class SessionPresentationContractTest {
             assertTrue(page.uiState.value.suggestedTitles.isEmpty())
             assertEquals(0, service.renameCalls)
             assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun regenerationExcludesOriginalAndSeenTitlesAndKeepsCandidatesOnFailure() = runBlocking {
+        withPage { service, page, _ ->
+            val candidates = listOf("One", "Two", "Three", "Four")
+            service.title = { Result.success(candidates) }
+            page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            assertEquals(listOf("Original"), service.titleExclusions.last())
+            service.title = { Result.failure(IllegalStateException("unavailable")) }
+            page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            assertEquals(listOf("Original") + candidates, service.titleExclusions.last())
+            assertEquals(candidates, page.uiState.value.suggestedTitles["session"])
+            assertTrue(page.uiState.value.titleSuggestionErrors["session"].orEmpty().contains("unavailable"))
+            assertTrue(page.uiState.value.generatingTitleSessionIds.isEmpty())
+            service.title = { error("thrown failure") }
+            page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            assertEquals(candidates, page.uiState.value.suggestedTitles["session"])
+            assertTrue(page.uiState.value.titleSuggestionErrors["session"].orEmpty().contains("thrown failure"))
+            assertTrue(page.uiState.value.generatingTitleSessionIds.isEmpty())
+            assertEquals(0, service.renameCalls)
+        }
+    }
+
+    @Test
+    fun lateCancelledRequestCannotReplaceCandidatesOrClearNewBusyState() = runBlocking {
+        withPage { service, page, _ ->
+            val oldRelease = CompletableDeferred<Unit>()
+            val newRelease = CompletableDeferred<Unit>()
+            service.title = {
+                withContext(NonCancellable) { oldRelease.await() }
+                Result.success(listOf("Late"))
+            }
+            page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            page.onIntent(SessionIntent.CancelAiTitle("session"))
+            assertTrue(page.uiState.value.generatingTitleSessionIds.isEmpty())
+            service.title = { newRelease.await(); Result.success(listOf("Current")) }
+            page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            oldRelease.complete(Unit)
+            yield()
+            assertEquals(setOf("session"), page.uiState.value.generatingTitleSessionIds)
+            assertTrue(page.uiState.value.suggestedTitles.isEmpty())
+            newRelease.complete(Unit)
+            withTimeout(3.seconds) { page.uiState.first { it.generatingTitleSessionIds.isEmpty() } }
+            assertEquals(listOf("Current"), page.uiState.value.suggestedTitles["session"])
+            page.onIntent(SessionIntent.CancelAiTitle("session"))
+            assertTrue(page.uiState.value.suggestedTitles.isEmpty())
+        }
+    }
+
+    @Test
+    fun candidateHistoryIsBoundedAndIsolatedPerSession() = runBlocking {
+        withPage { service, page, _ ->
+            repeat(8) { batch ->
+                service.title = { Result.success(List(4) { "Batch-$batch-$it" }) }
+                page.onIntent(SessionIntent.SuggestAiTitle("session"))
+            }
+            assertEquals(21, service.titleExclusions.last().size)
+            assertEquals("Original", service.titleExclusions.last().first())
+            page.onIntent(SessionIntent.SuggestAiTitle("other"))
+            assertTrue(service.titleExclusions.last().isEmpty())
+            assertEquals(2, page.uiState.value.suggestedTitles.size)
+            page.onIntent(SessionIntent.CancelAiTitle("session"))
+            assertEquals(setOf("other"), page.uiState.value.suggestedTitles.keys)
         }
     }
 
@@ -247,7 +312,8 @@ class SessionPresentationContractTest {
         var movedPath: String? = null
         var renameCalls = 0
         val titleLanguages = mutableListOf<String>()
-        var title: suspend (String) -> Result<String> = { Result.success("title-$it") }
+        val titleExclusions = mutableListOf<List<String>>()
+        var title: suspend (String) -> Result<List<String>> = { Result.success(listOf("title-$it")) }
         var rename: suspend (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) }
 
         override suspend fun updateAiTitleModel(model: String) { config.value = config.value.copy(aiTitleModel = model) }
@@ -269,7 +335,8 @@ class SessionPresentationContractTest {
             movedPath = newWorkspacePath
             return Result.success(Unit)
         }
-        override suspend fun suggestAiTitle(sessionId: String, languageCode: String): Result<String> {
+        override suspend fun suggestAiTitle(sessionId: String, languageCode: String, rejectedTitles: List<String>): Result<List<String>> {
+            titleExclusions += rejectedTitles
             titleLanguages += languageCode
             return title(languageCode)
         }

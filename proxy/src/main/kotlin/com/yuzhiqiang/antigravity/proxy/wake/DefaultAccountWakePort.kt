@@ -42,8 +42,7 @@ class DefaultAccountWakePort(
                     .map { if (it.endsWith("/v1internal:streamGenerateContent")) it else "$it/v1internal:streamGenerateContent" }
             }
             return listOf(
-                "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
-                "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
+                "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
             )
         }
     }

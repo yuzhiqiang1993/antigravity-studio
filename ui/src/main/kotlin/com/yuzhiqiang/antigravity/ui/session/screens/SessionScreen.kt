@@ -96,12 +96,16 @@ fun SessionScreen(
 
     // 3. 交互动作对话框挂载 (一体化修改标题与 AI 智能生成)
     StudioDialogHost(value = renameTargetSession) { targetSession ->
+        DisposableEffect(targetSession.id, currentLang.code, appConfig.aiTitleModel) {
+            onDispose { sessionViewModel.onIntent(SessionIntent.CancelAiTitle(targetSession.id)) }
+        }
         val isAiGenerating =
             targetSession.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == targetSession.id
         SessionRenameDialog(
             targetSession = targetSession,
             isAiGenerating = isAiGenerating,
-            suggestedTitle = state.suggestedTitles[targetSession.id],
+            suggestedTitles = state.suggestedTitles[targetSession.id].orEmpty(),
+            suggestionError = state.titleSuggestionErrors[targetSession.id],
             currentAiTitleModel = appConfig.aiTitleModel,
             availableGeminiModels = availableGeminiModels,
             hasLoggedInAccount = hasLoggedInAccount,

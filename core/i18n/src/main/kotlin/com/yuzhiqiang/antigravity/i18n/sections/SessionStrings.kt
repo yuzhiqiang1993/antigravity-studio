@@ -44,6 +44,8 @@ interface SessionStrings {
     val sessionsRenameNotLoggedIn: String
     val sessionsRenameGoToLogin: String
     val sessionsRenameAiGenerating: String
+    fun sessionsRenameAiCandidateCount(count: Int): String
+    val sessionsRenameAiSelected: String
     val sessionsRenameAiAutoFilled: String
     fun sessionsRenameAiSuggested(title: String): String
     val sessionsRenameAiAdopt: String
@@ -178,25 +180,27 @@ object SessionStringsZh : SessionStrings {
     override val sessionsCollapseAll = "全部折叠"
 
     // 1. 重命名与 AI 智能提炼弹窗
-    override val sessionsRenameDialogSubtitle = "可以手动输入，也可以让 AI 根据内容自动起名"
+    override val sessionsRenameDialogSubtitle = "支持手动输入，也可让 AI 根据对话内容提炼"
     override val sessionsRenameRestoreOriginal = "恢复原标题"
     override val sessionsRenameConfirm = "确认修改"
     override fun sessionsRenameOriginalLabel(original: String) = "原标题: $original"
-    override val sessionsRenameInputLabel = "新会话标题"
-    override val sessionsRenameInputPlaceholder = "请输入会话标题..."
-    override val sessionsRenameNotLoggedIn = "未登录账号，无法使用 AI 起名"
+    override val sessionsRenameInputLabel = "会话标题"
+    override val sessionsRenameInputPlaceholder = "输入会话标题..."
+    override val sessionsRenameNotLoggedIn = "未登录账号，暂无法使用 AI 提炼标题"
     override val sessionsRenameGoToLogin = "去登录"
-    override val sessionsRenameAiGenerating = "AI 正在阅读对话，起标题中..."
+    override val sessionsRenameAiGenerating = "正在分析会话内容，提炼标题中..."
+    override fun sessionsRenameAiCandidateCount(count: Int) = if (count < 4) "已生成 $count 个标题（未满 4 个），不满意可换一批" else "已生成 $count 个标题，点击即可填入"
+    override val sessionsRenameAiSelected = "已选择"
     override val sessionsRenameAiAutoFilled = "已自动填入新标题，可直接保存或修改"
     override fun sessionsRenameAiSuggested(title: String) = "AI 建议: $title"
     override val sessionsRenameAiAdopt = "(点击采纳)"
-    override val sessionsRenameAiHint = "不知道叫什么好？让 AI 帮你起一个"
-    override fun sessionsRenameModelTooltip(model: String) = "起名模型: $model (点击可切换)"
+    override val sessionsRenameAiHint = "让 AI 提炼 4 个候选标题，点击即可填入微调"
+    override fun sessionsRenameModelTooltip(model: String) = "提炼模型: $model（点击切换）"
     override val sessionsRenameAiButtonLoginRequired = "未登录账号，请先登录"
-    override val sessionsRenameAiButtonGenerating = "起名中..."
-    override val sessionsRenameAiButtonGenerate = "✨ 让 AI 起名"
-    override val sessionsRenameAiButtonRegenerate = "重新起名"
-    override val sessionsRenameAiButtonAiGenerate = "✨ AI 起名"
+    override val sessionsRenameAiButtonGenerating = "提炼中..."
+    override val sessionsRenameAiButtonGenerate = "让 AI 提炼"
+    override val sessionsRenameAiButtonRegenerate = "换一批"
+    override val sessionsRenameAiButtonAiGenerate = "AI 提炼"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "批量迁移工作区"
@@ -321,25 +325,27 @@ object SessionStringsEn : SessionStrings {
     override val sessionsCollapseAll = "Collapse All"
 
     // 1. 重命名与 AI 智能提炼弹窗
-    override val sessionsRenameDialogSubtitle = "Enter manually or let AI generate a title based on conversation context"
+    override val sessionsRenameDialogSubtitle = "Type a title manually or let AI draft one from the chat"
     override val sessionsRenameRestoreOriginal = "Restore Original"
     override val sessionsRenameConfirm = "Save"
     override fun sessionsRenameOriginalLabel(original: String) = "Original: $original"
-    override val sessionsRenameInputLabel = "New Session Title"
+    override val sessionsRenameInputLabel = "Session Title"
     override val sessionsRenameInputPlaceholder = "Enter session title..."
-    override val sessionsRenameNotLoggedIn = "Not signed in. AI naming is unavailable."
+    override val sessionsRenameNotLoggedIn = "Not signed in. AI title generation is unavailable."
     override val sessionsRenameGoToLogin = "Sign In"
-    override val sessionsRenameAiGenerating = "AI is analyzing conversation and generating title..."
+    override val sessionsRenameAiGenerating = "Analyzing conversation and drafting titles..."
+    override fun sessionsRenameAiCandidateCount(count: Int) = if (count < 4) "Generated $count ideas (fewer than 4). Click \"More ideas\" to retry." else "Generated $count ideas — click any title to apply"
+    override val sessionsRenameAiSelected = "Selected"
     override val sessionsRenameAiAutoFilled = "New title applied. Save or edit as needed."
     override fun sessionsRenameAiSuggested(title: String) = "AI Suggestion: $title"
     override val sessionsRenameAiAdopt = "(Click to adopt)"
-    override val sessionsRenameAiHint = "Need ideas? Let AI name this session"
-    override fun sessionsRenameModelTooltip(model: String) = "Naming Model: $model (click to switch)"
+    override val sessionsRenameAiHint = "Generate 4 title ideas to pick and refine"
+    override fun sessionsRenameModelTooltip(model: String) = "Model: $model (click to switch)"
     override val sessionsRenameAiButtonLoginRequired = "Not signed in. Please sign in first."
-    override val sessionsRenameAiButtonGenerating = "Naming..."
-    override val sessionsRenameAiButtonGenerate = "✨ Name with AI"
-    override val sessionsRenameAiButtonRegenerate = "Rename with AI"
-    override val sessionsRenameAiButtonAiGenerate = "✨ AI Name"
+    override val sessionsRenameAiButtonGenerating = "Drafting..."
+    override val sessionsRenameAiButtonGenerate = "Generate with AI"
+    override val sessionsRenameAiButtonRegenerate = "More ideas"
+    override val sessionsRenameAiButtonAiGenerate = "AI Draft"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "Batch Move Workspace"
