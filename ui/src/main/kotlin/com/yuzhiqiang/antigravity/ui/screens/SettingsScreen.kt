@@ -88,7 +88,7 @@ fun SettingsScreen(
             items = tabItems,
             selectedKey = selectedSection,
             onSelect = { selectedSection = it },
-            tabHeight = 40.dp
+            tabHeight = 36.dp
         )
 
         // 通栏内容区（带 ViewPager 级方向感知水平滑动动画）

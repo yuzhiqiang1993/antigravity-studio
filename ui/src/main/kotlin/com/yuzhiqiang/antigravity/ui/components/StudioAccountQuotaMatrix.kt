@@ -350,9 +350,9 @@ private fun RingFamilySection(
             ) {
                 Text(
                     text = s.accountsModelFamily(group.label),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = StudioDesignTokens.TextSize.label
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )

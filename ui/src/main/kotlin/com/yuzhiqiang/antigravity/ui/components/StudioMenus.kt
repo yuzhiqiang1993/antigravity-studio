@@ -27,7 +27,9 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
@@ -124,7 +126,8 @@ fun StudioDropdownMenuItem(
     isSelected: Boolean = false,
     showCheckSlot: Boolean = false,
     isDestructive: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -213,8 +216,8 @@ fun StudioDropdownMenuItem(
             Column(verticalArrangement = Arrangement.Center) {
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = StudioDesignTokens.TextSize.body,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = fontSize,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -223,8 +226,8 @@ fun StudioDropdownMenuItem(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = StudioDesignTokens.TextSize.bodySmall
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = StudioDesignTokens.TextSize.caption
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -241,7 +244,7 @@ fun StudioDropdownMenuItem(
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = StudioDesignTokens.TextSize.bodySmall,
+                        fontSize = StudioDesignTokens.TextSize.caption,
                         fontFamily = FontFamily.Monospace
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -275,7 +278,8 @@ fun StudioDropdownCheckboxItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     trailingText: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -337,8 +341,8 @@ fun StudioDropdownCheckboxItem(
             Column(verticalArrangement = Arrangement.Center) {
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = StudioDesignTokens.TextSize.body,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = fontSize,
                         fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
                     ),
                     color = textColor,
@@ -347,8 +351,8 @@ fun StudioDropdownCheckboxItem(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = StudioDesignTokens.TextSize.bodySmall
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = StudioDesignTokens.TextSize.caption
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -361,7 +365,7 @@ fun StudioDropdownCheckboxItem(
             Text(
                 text = trailingText,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = StudioDesignTokens.TextSize.bodySmall,
+                    fontSize = StudioDesignTokens.TextSize.caption,
                     fontFamily = FontFamily.Monospace
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -372,7 +376,7 @@ fun StudioDropdownCheckboxItem(
 
 /**
  * 桌面端高质感统一弹出触发按钮 (StudioDropdownTrigger)：
- * 遵循 MD3 FilterChip / Outlined Dropdown 规范
+ * 遵循 MD3 FilterChip / Outlined Dropdown 规范 (12sp 交互标签)
  */
 @Composable
 fun StudioDropdownTrigger(
@@ -381,7 +385,9 @@ fun StudioDropdownTrigger(
     modifier: Modifier = Modifier,
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     isActive: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    height: Dp = StudioDesignTokens.Sizes.topButtonHeight,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -409,7 +415,7 @@ fun StudioDropdownTrigger(
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         interactionSource = interactionSource,
         modifier = modifier
-            .height(StudioDesignTokens.Sizes.topButtonHeight)
+            .height(height)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         Row(
@@ -428,7 +434,7 @@ fun StudioDropdownTrigger(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = StudioDesignTokens.TextSize.body,
+                    fontSize = fontSize,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface

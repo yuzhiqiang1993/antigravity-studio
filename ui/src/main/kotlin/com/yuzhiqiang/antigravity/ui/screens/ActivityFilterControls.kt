@@ -79,9 +79,9 @@ internal fun ActivityOnlyAiChatToggleButton(
         Spacer(Modifier.width(AppTokens.Spacing.xs))
         Text(
             text = s.activityFilterOnlyAiChat,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = StudioDesignTokens.TextSize.body,
-                fontWeight = if (isOnlyAiChat) FontWeight.Bold else FontWeight.Medium
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = StudioDesignTokens.TextSize.label,
+                fontWeight = if (isOnlyAiChat) FontWeight.SemiBold else FontWeight.Medium
             ),
             maxLines = 1
         )
@@ -137,9 +137,9 @@ internal fun ActivityFilterButton(
         Spacer(Modifier.width(AppTokens.Spacing.xs))
         Text(
             text = buttonLabel,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = StudioDesignTokens.TextSize.body,
-                fontWeight = if (isFiltered) FontWeight.SemiBold else FontWeight.Normal
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = StudioDesignTokens.TextSize.label,
+                fontWeight = if (isFiltered) FontWeight.SemiBold else FontWeight.Medium
             ),
             maxLines = 1
         )

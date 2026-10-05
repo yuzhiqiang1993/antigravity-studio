@@ -31,6 +31,7 @@ import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -151,6 +152,8 @@ fun ActivityScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = s.activitySearchPlaceholder,
+                            height = StudioDesignTokens.Sizes.topButtonHeight,
+                            fontSize = StudioDesignTokens.TextSize.label,
                             modifier = Modifier.width(280.dp)
                         )
 

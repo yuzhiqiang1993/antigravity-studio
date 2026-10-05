@@ -25,10 +25,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import kotlinx.coroutines.launch
 
 data class StudioTabItem<T>(
@@ -56,9 +58,10 @@ fun <T> StudioSlidingTabLayout(
     selectedKey: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    tabHeight: Dp = 40.dp,
+    tabHeight: Dp = 36.dp,
     scrollable: Boolean = true,
     equalWidth: Boolean = false,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
     activePillColor: Color = MaterialTheme.colorScheme.surface,
     activeContentColor: Color = MaterialTheme.colorScheme.primary,
@@ -123,11 +126,6 @@ fun <T> StudioSlidingTabLayout(
         tabHeight <= 30.dp -> 14.dp
         tabHeight <= 36.dp -> 14.dp
         else -> 16.dp
-    }
-    val fontSize = when {
-        tabHeight <= 30.dp -> 12.sp
-        tabHeight <= 36.dp -> 12.sp
-        else -> 14.sp
     }
 
     Surface(

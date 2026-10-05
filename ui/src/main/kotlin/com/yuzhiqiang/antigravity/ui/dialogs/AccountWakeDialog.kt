@@ -699,6 +699,8 @@ private fun StepSelectAccountsView(
                 value = searchQuery,
                 onValueChange = onSearchQueryChanged,
                 placeholder = s.commonSearch,
+                height = 28.dp,
+                fontSize = StudioDesignTokens.TextSize.label,
                 modifier = Modifier.width(180.dp)
             )
         }

@@ -724,7 +724,7 @@ private fun EcosystemCockpitBanner(
                     Text(
                         text = s.ecosystemCockpitSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = StudioDesignTokens.TextSize.bodySecondary
+                            fontSize = StudioDesignTokens.TextSize.bodySmall
                         ),
                         color = MaterialTheme.textColors.secondary,
                         maxLines = 2,

@@ -363,7 +363,7 @@ fun SessionRenameDialog(
                                     ) {
                                         Text(
                                             text = displayLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = StudioDesignTokens.TextSize.label),
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.textColors.secondary,
                                             maxLines = 1

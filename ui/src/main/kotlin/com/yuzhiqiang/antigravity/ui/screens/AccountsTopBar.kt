@@ -319,8 +319,8 @@ internal fun AccountsTopBar(
                                 Spacer(modifier = Modifier.width(AppTokens.Spacing.xs))
                                 Text(
                                     text = s.accountsAddAccount,
-                                    fontSize = StudioDesignTokens.TextSize.body,
-                                    fontWeight = FontWeight.Bold
+                                    fontSize = StudioDesignTokens.TextSize.label,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }

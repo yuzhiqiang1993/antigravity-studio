@@ -397,7 +397,7 @@ fun HostCardItem(
                                     Text(
                                         text = data.subtitle,
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = StudioDesignTokens.TextSize.bodySecondary
+                                            fontSize = StudioDesignTokens.TextSize.bodySmall
                                         ),
                                         color = MaterialTheme.textColors.secondary,
                                         maxLines = 1,

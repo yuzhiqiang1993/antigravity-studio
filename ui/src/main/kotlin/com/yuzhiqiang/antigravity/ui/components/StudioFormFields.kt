@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -63,6 +65,7 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
  * - 统一边框 BorderCardLight，聚焦时高亮 Primary 色
  * - 文字垂直 100% 居中，彻底消除裁切或偏移
  * - 支持左侧 Search 图标、右侧一键清空 Close 图标
+ * - 支持外部按需传入紧凑高度与字阶规格（如顶栏 34dp + 12sp 规格）
  */
 @Composable
 fun StudioSearchField(
@@ -70,6 +73,8 @@ fun StudioSearchField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
+    height: Dp = StudioDesignTokens.Sizes.searchFieldHeight,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.body,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
@@ -95,17 +100,17 @@ fun StudioSearchField(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             color = MaterialTheme.colorScheme.onSurface,
-            fontSize = StudioDesignTokens.TextSize.body
+            fontSize = fontSize
         ),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier
-            .height(StudioDesignTokens.Sizes.searchFieldHeight)
+            .height(height)
             .onFocusChanged { isFocused = it.isFocused },
         decorationBox = { innerTextField ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(StudioDesignTokens.Sizes.searchFieldHeight)
+                    .height(height)
                     .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.sm))
                     .background(bg)
                     .border(
@@ -132,7 +137,7 @@ fun StudioSearchField(
                         Text(
                             text = effectivePlaceholder,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = StudioDesignTokens.TextSize.body
+                                fontSize = fontSize
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             maxLines = 1,
@@ -274,7 +279,8 @@ fun StudioSelectField(
     modifier: Modifier = Modifier,
     isExpanded: Boolean = false,
     enabled: Boolean = true,
-    placeholder: String? = null
+    placeholder: String? = null,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -319,12 +325,12 @@ fun StudioSelectField(
         ) {
             Text(
                 text = label.ifBlank { placeholder ?: "" },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = StudioDesignTokens.TextSize.body,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = fontSize,
                     color = if (label.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                         alpha = 0.7f
                     ),
-                    fontWeight = FontWeight.Normal
+                    fontWeight = FontWeight.Medium
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

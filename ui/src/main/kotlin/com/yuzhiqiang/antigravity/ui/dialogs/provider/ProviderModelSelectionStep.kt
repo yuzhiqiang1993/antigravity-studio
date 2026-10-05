@@ -35,6 +35,7 @@ import com.yuzhiqiang.antigravity.domain.model.ModelConnectionResult
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import com.yuzhiqiang.antigravity.ui.dialogs.ReasoningConfigDraft
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -136,6 +137,8 @@ fun ProviderModelSelectionStep(
                         value = modelSearchQuery,
                         onValueChange = { modelSearchQuery = it },
                         placeholder = s.providerSearchModelsPlaceholder,
+                        height = StudioDesignTokens.Sizes.topButtonHeight,
+                        fontSize = StudioDesignTokens.TextSize.label,
                         modifier = Modifier.width(200.dp)
                     )
 

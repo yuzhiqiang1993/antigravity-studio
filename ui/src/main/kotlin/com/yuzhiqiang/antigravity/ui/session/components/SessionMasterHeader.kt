@@ -69,9 +69,9 @@ internal fun SessionMasterHeader(
                         value = state.currentFilter.query,
                         onValueChange = { onIntent(SessionIntent.SearchQueryChanged(it)) },
                         placeholder = s.sessionsSearchPlaceholder,
-                        modifier = Modifier
-                            .widthIn(min = 180.dp, max = 240.dp)
-                            .height(34.dp)
+                        height = 34.dp,
+                        fontSize = StudioDesignTokens.TextSize.label,
+                        modifier = Modifier.widthIn(min = 180.dp, max = 240.dp)
                     )
 
                     // 1. 规范工程工作区下拉选择器 (解决 30+ 工程挤压横条的痛点，支持秒搜与一键重置)
@@ -90,6 +90,7 @@ internal fun SessionMasterHeader(
                             text = wsLabel,
                             leadingIcon = Icons.Outlined.Folder,
                             isActive = currentCleanWs != null,
+                            height = 34.dp,
                             onClick = { showWorkspaceDropdown = !showWorkspaceDropdown }
                         )
 
@@ -129,6 +130,7 @@ internal fun SessionMasterHeader(
                                 text = sortLabel,
                                 leadingIcon = Icons.AutoMirrored.Outlined.Sort,
                                 isActive = isSortCustom,
+                                height = 34.dp,
                                 onClick = { showSortMenu = !showSortMenu }
                             )
                         }
@@ -204,8 +206,8 @@ internal fun SessionMasterHeader(
                                     )
                                     Text(
                                         text = s.sessionsViewFlat,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = StudioDesignTokens.TextSize.label,
                                             fontWeight = if (!isGrouped) FontWeight.SemiBold else FontWeight.Medium
                                         ),
                                         color = if (!isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -237,8 +239,8 @@ internal fun SessionMasterHeader(
                                     )
                                     Text(
                                         text = s.sessionsViewGrouped,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = StudioDesignTokens.TextSize.label,
                                             fontWeight = if (isGrouped) FontWeight.SemiBold else FontWeight.Medium
                                         ),
                                         color = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -296,8 +298,10 @@ internal fun SessionMasterHeader(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = s.sessionsBatchModeExit + countText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = StudioDesignTokens.TextSize.label,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             )
                         }
                     } else {
@@ -379,7 +383,10 @@ internal fun SessionMasterHeader(
                                         if (isAutoRefreshActive) {
                                             Text(
                                                 text = "${state.autoRefreshIntervalSeconds}s",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = StudioDesignTokens.TextSize.label,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         }

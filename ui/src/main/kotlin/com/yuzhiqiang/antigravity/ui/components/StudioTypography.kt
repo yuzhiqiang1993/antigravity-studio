@@ -95,7 +95,7 @@ fun PageHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = StudioDesignTokens.TextSize.bodySecondary),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = StudioDesignTokens.TextSize.bodySmall),
                     color = MaterialTheme.textColors.secondary
                 )
             }

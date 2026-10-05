@@ -359,7 +359,7 @@ fun StudioAccountCard(
                                 Text(
                                     text = "($customNote)",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = StudioDesignTokens.TextSize.bodySecondary,
+                                        fontSize = StudioDesignTokens.TextSize.bodySmall,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = MaterialTheme.textColors.secondary,

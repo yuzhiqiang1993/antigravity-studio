@@ -172,7 +172,7 @@ fun UsageKpiGrid(
                             Text(
                                 text = s.usageKpiCallsTitle,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = StudioDesignTokens.TextSize.label,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -213,7 +213,7 @@ fun UsageKpiGrid(
                             Text(
                                 text = s.usageKpiCostTitle,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = StudioDesignTokens.TextSize.label,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -306,7 +306,7 @@ fun UsageKpiGrid(
                             StudioTickerText(
                                 text = "${tokenFormatter.formatPercent(inputPct)}%",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = StudioDesignTokens.TextSize.label,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = colors.input
@@ -387,7 +387,7 @@ fun UsageKpiGrid(
                             StudioTickerText(
                                 text = "${tokenFormatter.formatPercent(outputPct)}%",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = StudioDesignTokens.TextSize.label,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = colors.output
@@ -481,7 +481,7 @@ fun UsageKpiGrid(
                             StudioTickerText(
                                 text = cacheHitRatioText,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = StudioDesignTokens.TextSize.label,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = colors.cacheRead

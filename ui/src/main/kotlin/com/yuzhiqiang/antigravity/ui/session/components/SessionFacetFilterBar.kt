@@ -59,7 +59,7 @@ private fun FacetDimensionLabel(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    fontSize = StudioDesignTokens.TextSize.label
                 ),
                 color = MaterialTheme.colorScheme.primary
             )

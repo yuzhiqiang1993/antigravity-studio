@@ -507,7 +507,7 @@ object StudioDesignTokens {
         val cardTitle = 15.sp      // L3 卡片主标题 (全 App 统一为 15sp，消灭模块间撕裂)
         val bodyPrimary = 14.sp    // L4 标准主要正文
         val body = 14.sp           // L4 兼容旧代码标准正文 (14sp)
-        val bodySecondary = 13.sp  // L5 次要辅助正文 (13sp)
+        val bodySecondary = 12.sp  // L5 次要辅助正文 (收拢至 12sp，消除与 14sp/15sp 的黏连)
         val bodySmall = 12.sp      // L5 兼容旧代码次级正文 (12sp)
         val label = 12.sp          // L6 交互标签/按钮 (MD3 Label Medium)
         val micro = 11.sp          // L7 微型徽章/代码/时间 (MD3 Label Small)

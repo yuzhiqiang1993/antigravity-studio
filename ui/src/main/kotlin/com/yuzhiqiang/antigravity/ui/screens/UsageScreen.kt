@@ -151,6 +151,7 @@ fun UsageScreen(
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger(
                             text = currentModelLabel,
                             isActive = isModelCustom,
+                            height = 34.dp,
                             onClick = { showModelDropdown = !showModelDropdown }
                         )
                     }
@@ -204,6 +205,7 @@ fun UsageScreen(
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger(
                             text = currentSourceLabel,
                             isActive = isSourceCustom,
+                            height = 34.dp,
                             onClick = { showSourceDropdown = !showSourceDropdown }
                         )
                     }
@@ -266,6 +268,7 @@ fun UsageScreen(
                             text = autoRefreshLabel,
                             leadingIcon = Icons.Outlined.Refresh,
                             isActive = isAutoRefreshActive,
+                            height = 34.dp,
                             onClick = { showAutoRefreshDropdown = !showAutoRefreshDropdown }
                         )
                     }

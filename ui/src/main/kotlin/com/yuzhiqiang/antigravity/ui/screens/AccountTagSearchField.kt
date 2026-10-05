@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.*
@@ -29,13 +31,17 @@ internal fun AccountTagSearchField(
     totalCount: Int,
     onManageTags: () -> Unit,
     s: Strings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp = StudioDesignTokens.Sizes.searchFieldHeight,
+    fontSize: TextUnit = StudioDesignTokens.TextSize.body
 ) {
     var expanded by remember { mutableStateOf(false) }
     StudioSearchField(
         value = searchQuery,
         onValueChange = onSearchQueryChange,
         placeholder = s.accountsSearchPlaceholder,
+        height = height,
+        fontSize = fontSize,
         modifier = modifier,
         leadingContent = if (selectedTag != null) {
             {

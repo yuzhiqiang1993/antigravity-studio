@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.textColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -193,8 +194,8 @@ fun AppSidebar(
                                 style = TextStyle(
                                     brush = brandGradient,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                                                    ),
+                                    fontSize = StudioDesignTokens.TextSize.cardTitle,
+                                ),
                                 maxLines = 1
                             )
                         }
@@ -338,7 +339,7 @@ private fun AppSidebarDrawerItem(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.sp,
+                        fontSize = StudioDesignTokens.TextSize.body,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     maxLines = 1,

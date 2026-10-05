@@ -367,6 +367,8 @@ internal fun ActivityFilterDialog(
                                 value = endpointSearch,
                                 onValueChange = { endpointSearch = it },
                                 placeholder = s.activityFilterEndpointSearch,
+                                height = StudioDesignTokens.Sizes.topButtonHeight,
+                                fontSize = StudioDesignTokens.TextSize.label,
                                 modifier = Modifier.fillMaxWidth()
                             )
 

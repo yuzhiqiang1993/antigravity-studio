@@ -169,7 +169,7 @@ fun UniversalModelCard(
                         Text(
                             text = state.subtitle ?: state.brand.brandName,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = StudioDesignTokens.TextSize.bodySecondary,
+                                fontSize = StudioDesignTokens.TextSize.bodySmall,
                                 fontFamily = FontFamily.Monospace
                             ),
                             color = MaterialTheme.textColors.secondary,

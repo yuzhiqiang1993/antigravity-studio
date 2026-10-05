@@ -24,6 +24,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import com.yuzhiqiang.antigravity.ui.presets.PresetCategory
 import com.yuzhiqiang.antigravity.ui.presets.PresetProviderTemplate
 import com.yuzhiqiang.antigravity.ui.presets.ProviderPresets
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 @Composable
 fun ProviderPresetStep(
@@ -118,6 +119,8 @@ fun ProviderPresetStep(
                 value = presetSearchQuery,
                 onValueChange = { presetSearchQuery = it },
                 placeholder = s.providerSearchPlaceholder,
+                height = StudioDesignTokens.Sizes.topButtonHeight,
+                fontSize = StudioDesignTokens.TextSize.label,
                 modifier = Modifier.width(220.dp)
             )
         }
