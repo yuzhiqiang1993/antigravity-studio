@@ -123,6 +123,7 @@ fun AppSidebar(
     )
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val outline = MaterialTheme.colorScheme.outline
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
 
     Box(
@@ -138,7 +139,7 @@ fun AppSidebar(
                 .drawBehind {
                     val strokeW = 1.dp.toPx()
                     drawLine(
-                        color = outlineVariant.copy(alpha = if (isDark) 0.55f else 0.85f),
+                        color = if (isDark) outline.copy(alpha = 0.55f) else outlineVariant.copy(alpha = 0.85f),
                         start = Offset(size.width - strokeW / 2, 0f),
                         end = Offset(size.width - strokeW / 2, size.height),
                         strokeWidth = strokeW

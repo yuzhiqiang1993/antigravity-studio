@@ -129,6 +129,7 @@ fun ActivityScreen(
                 .tourAnchor(TourStep.ACTIVITY_LOGS, tourManager),
             shape = RoundedCornerShape(14.dp),
             color = StudioGlassTokens.cardBackgroundColor(isDark),
+            border = BorderStroke(StudioGlassTokens.borderWidth, StudioGlassTokens.cleanBorderColor(isDark, false)),
             shadowElevation = StudioGlassTokens.cardElevation
         ) {
             Column(
@@ -197,7 +198,7 @@ fun ActivityScreen(
                                 if (autoScroll) {
                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                                 } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    StudioGlassTokens.cleanBorderColor(isDark, false)
                                 }
                             )
                         ) {
@@ -232,7 +233,7 @@ fun ActivityScreen(
                             modifier = Modifier.height(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.Sizes.topButtonHeight),
                             shape = RoundedCornerShape(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.CornerRadius.sm),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark, false))
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteSweep,

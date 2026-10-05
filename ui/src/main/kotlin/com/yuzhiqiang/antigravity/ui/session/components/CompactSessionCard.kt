@@ -498,7 +498,7 @@ private fun CardActionIconButton(
     val targetBorder = when {
         isHovered && isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
         isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
+        else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
     }
     val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "CardActionBorder")
 
@@ -556,7 +556,7 @@ private fun SessionIdBadge(
 
     val targetBorder = when {
         isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
+        else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
     val animatedBorder by animateColorAsState(targetBorder, tween(AppTokens.Motion.interaction), label = "SessionIdBadgeBorder")
 

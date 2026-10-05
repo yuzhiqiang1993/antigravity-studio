@@ -361,7 +361,7 @@ private fun FilterPresetChip(
         when {
             isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
             isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+            else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "presetBorder"
@@ -422,7 +422,7 @@ private fun FilterSegmentChip(
             isSelected && isParentActive -> activeColor.copy(alpha = 0.55f)
             isSelected -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.60f)
             isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "segmentBorder"
@@ -493,9 +493,9 @@ private fun FilterRuleCard(
     )
     val cardBorder by animateColorAsState(
         when {
-            isEnabled -> accentColor.copy(alpha = if (isDark) 0.45f else 0.35f)
-            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+            isEnabled -> accentColor.copy(alpha = if (isDark) 0.55f else 0.40f)
+            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "cardBorder"

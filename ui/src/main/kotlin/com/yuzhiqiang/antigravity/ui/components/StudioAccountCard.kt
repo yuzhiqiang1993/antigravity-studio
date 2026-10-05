@@ -211,7 +211,7 @@ fun StudioAccountCard(
         isStickyIdle -> {
             // 会话待分配账号: 优雅灰色边框
             if (isDark) {
-                if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderLight.copy(alpha = 0.50f)
+                if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderDark.copy(alpha = 0.65f)
             } else {
                 if (isCardHovered) StudioThemeColors.NeutralBorderLight else StudioThemeColors.NeutralBorderDark.copy(alpha = 0.50f)
             }

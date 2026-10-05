@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 import androidx.compose.animation.core.animateDpAsState
@@ -127,9 +128,9 @@ internal fun ActivityLogRow(
             if (isSelected) {
                 MaterialTheme.colorScheme.primary
             } else if (isHovered) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                StudioGlassTokens.cleanBorderColor()
             }
         )
     ) {

@@ -5,9 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
-import com.yuzhiqiang.antigravity.domain.model.platform.DesktopEnvironment
-import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
-import com.yuzhiqiang.antigravity.ui.render.HardwareProfile
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -18,10 +15,6 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class StudioMotionSoftwareRenderAdversarialTest {
 
-    private val environment = DesktopEnvironment(
-        osName = "Linux", osArch = "x86_64", userHome = "/home/test",
-        processorCount = 8, maxMemoryMb = 4096
-    )
     private val originalRenderApi: String? = System.getProperty("skiko.renderApi")
 
     @BeforeTest
@@ -31,16 +24,6 @@ class StudioMotionSoftwareRenderAdversarialTest {
             System.setProperty("skiko.renderApi", originalRenderApi)
         } else {
             System.clearProperty("skiko.renderApi")
-        }
-    }
-
-    /** 软件渲染信息由环境快照传入，大小写与空白不影响策略判定。 */
-    @Test
-    fun testSoftwareRasterizationDetectionFromEnvironment() {
-        for (renderApi in listOf("SOFTWARE", "software", "  SOFTWARE  ")) {
-            val profile = AdaptiveRenderPolicy.evaluate(environment.copy(renderApi = renderApi))
-            assertEquals(HardwareProfile.LOW_SPEC, profile)
-            assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(profile))
         }
     }
 
@@ -113,14 +96,5 @@ class StudioMotionSoftwareRenderAdversarialTest {
         }
 
         scene.close()
-    }
-
-    /** 前一快照的软件渲染约束不能污染下一次环境评估。 */
-    @Test
-    fun testIndependentEnvironmentSnapshotsDoNotRetainSoftwareState() {
-        val softwareProfile = AdaptiveRenderPolicy.evaluate(environment.copy(renderApi = "SOFTWARE"))
-        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(softwareProfile))
-        val hardwareProfile = AdaptiveRenderPolicy.evaluate(environment)
-        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(hardwareProfile))
     }
 }

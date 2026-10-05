@@ -7,7 +7,6 @@ object CoreStringsEn : CoreStrings {
     override val navOverview = "Overview"
     override val navAccounts = "Accounts"
     override val navModels = "Models"
-    override val navRouting = "Routing"
     override val navActivity = "Activity"
     override val navSessions = "Sessions"
     override val navSettings = "Settings"
@@ -16,8 +15,6 @@ object CoreStringsEn : CoreStrings {
 
     override val routingTitle = "Routing Topology"
     override val routingSubtitle = "Real-time request dispatching, model routing and decision telemetry"
-    override val routingTraceTitle = "Realtime Routing Decision Traces"
-    override val routingTraceEmpty = "No routing traces recorded"
     override val routingIdleTitle = "Waiting for Sessions"
     override val routingIdleDesc = "Start a chat in any client to view active routing here"
 

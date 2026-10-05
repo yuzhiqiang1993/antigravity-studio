@@ -7,7 +7,6 @@ object CoreStringsZh : CoreStrings {
     override val navOverview = "概览"
     override val navAccounts = "账号"
     override val navModels = "模型"
-    override val navRouting = "路由"
     override val navSessions = "会话"
     override val navActivity = "日志"
     override val navSettings = "设置"
@@ -16,8 +15,6 @@ object CoreStringsZh : CoreStrings {
 
     override val routingTitle = "路由状态全景"
     override val routingSubtitle = "全链路实时请求调度、模型分流与决策追踪"
-    override val routingTraceTitle = "实时调度决策流水"
-    override val routingTraceEmpty = "暂无路由决策流水"
     override val routingIdleTitle = "静待调用"
     override val routingIdleDesc = "在客户端发起对话后，这里会实时显示分流账号与模型"
 

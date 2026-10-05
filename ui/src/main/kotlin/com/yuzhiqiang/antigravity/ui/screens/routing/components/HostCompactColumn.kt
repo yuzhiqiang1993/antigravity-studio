@@ -20,9 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -34,7 +37,9 @@ import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.HostCompactNodeState
+import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import org.jetbrains.compose.resources.painterResource
 
@@ -64,7 +69,7 @@ fun HostCompactColumn(
                 color = if (isDark) Color(0xFF0F172A).copy(alpha = 0.40f) else Color(0xFFF8FAFC),
                 border = BorderStroke(
                     1.dp,
-                    if (isDark) Color(0xFF38BDF8).copy(alpha = 0.20f) else Color(0xFFE2E8F0)
+                    if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else Color(0xFFE2E8F0)
                 )
             ) {
                 Row(
@@ -160,21 +165,31 @@ private fun HostCompactCard(
     val isReplyReceived = isStreaming || isCompleted
     val hasActiveSession = isWaitingModel || isReplyReceived
 
-    // 活跃等待处理状态下的柔和呼吸动效（1800ms 平缓长波）
-    val infiniteTransition = rememberInfiniteTransition(label = "HostCardAnim")
-    val breathProgress by if (isThinking) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.15f,
-            targetValue = 0.90f,
+    val motion = LocalStudioMotion.current
+
+    // 活跃等待处理状态下的柔和呼吸动效（与 StudioAccountCard 激活账号方案对齐）
+    val shouldBreathe = isWaitingModel && motion.repeat
+    val breathingCycle = if (shouldBreathe) {
+        val breathingTransition = rememberInfiniteTransition(label = "HostCardBreathing")
+        breathingTransition.animateFloat(
+            initialValue = 0.02f,
+            targetValue = 0.055f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1800, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
-            label = "HostBreath"
+            label = "HostBreathingCycle"
         )
     } else {
-        remember { mutableStateOf(0f) }
+        rememberUpdatedState(0.02f)
     }
+
+    // 活跃状态变化控制透明度包络，循环值在绘制阶段读取
+    val activeBreathingAlpha by animateFloatAsState(
+        targetValue = if (shouldBreathe) 1f else 0f,
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationShort)),
+        label = "activeBreathingAlpha"
+    )
 
     val hostBrandColor = remember(state.hostType, isDark) {
         StudioThemeColors.hostBrandColor(state.hostType, isDark)
@@ -187,24 +202,17 @@ private fun HostCompactCard(
     val borderColor by animateColorAsState(
         targetValue = when {
             isReplyReceived -> topologyColors.returnPipe.copy(alpha = if (isDark) 0.85f else 0.65f)
-            isWaitingModel -> hostBrandColor.copy(alpha = if (isDark) 0.45f + 0.45f * breathProgress else 0.35f + 0.35f * breathProgress)
-            else -> if (isDark) Color(0xFF334155).copy(alpha = 0.45f) else Color(0xFFE2E8F0)
+            isWaitingModel -> hostBrandColor.copy(alpha = if (isDark) 0.75f else 0.60f)
+            else -> StudioGlassTokens.cleanBorderColor(isDark, false)
         },
         animationSpec = tween(AppTokens.Motion.hover)
     )
 
+    // 底色与全局卡片规范严格保持一致（浅色清透白底，深色面板深灰），杜绝大面积纯色染色
     val cardBg = if (isDark) {
-        when {
-            isWaitingModel -> lerp(Color(0xFF0F172A), hostBrandColor.copy(alpha = 0.22f), breathProgress)
-            isReplyReceived -> lerp(Color(0xFF0F172A), topologyColors.returnPipe.copy(alpha = 0.20f), 1f)
-            else -> Color(0xFF0F172A).copy(alpha = 0.65f)
-        }
+        Color(0xFF0F172A).copy(alpha = 0.65f)
     } else {
-        when {
-            isWaitingModel -> lerp(Color.White, hostBrandColor.copy(alpha = 0.12f), breathProgress)
-            isReplyReceived -> lerp(Color.White, topologyColors.returnPipe.copy(alpha = 0.10f), 1f)
-            else -> Color.White
-        }
+        Color.White
     }
 
     // 图标与底色（与各宿主专属品牌色对齐）
@@ -242,7 +250,38 @@ private fun HostCompactCard(
         color = cardBg,
         border = BorderStroke(if (hasActiveSession) 1.2.dp else 1.dp, borderColor)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val alpha = activeBreathingAlpha * breathingCycle.value
+                    if (alpha > 0.001f) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    hostBrandColor.copy(alpha = alpha * 1.25f),
+                                    hostBrandColor.copy(alpha = alpha * 0.40f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.85f
+                            )
+                        )
+                    } else if (isReplyReceived) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    topologyColors.returnPipe.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                    topologyColors.returnPipe.copy(alpha = if (isDark) 0.02f else 0.01f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.85f
+                            )
+                        )
+                    }
+                }
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()

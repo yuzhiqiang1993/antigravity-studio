@@ -66,8 +66,8 @@ fun UniversalModelCard(
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            !state.isEnabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            isHovered -> state.brand.colors.accent.copy(alpha = 0.45f)
+            !state.isEnabled -> if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.40f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            isHovered -> state.brand.colors.accent.copy(alpha = if (isDark) 0.65f else 0.50f)
             else -> StudioGlassTokens.cleanBorderColor(isDark, isHovered)
         },
         animationSpec = tween(AppTokens.Motion.hover)

@@ -8,7 +8,6 @@ interface CoreStrings {
     val navOverview: String
     val navAccounts: String
     val navModels: String
-    val navRouting: String
     val navActivity: String
     val navSessions: String
     val navSettings: String
@@ -17,8 +16,6 @@ interface CoreStrings {
 
     val routingTitle: String
     val routingSubtitle: String
-    val routingTraceTitle: String
-    val routingTraceEmpty: String
     val routingIdleTitle: String
     val routingIdleDesc: String
 

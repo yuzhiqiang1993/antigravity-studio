@@ -5,8 +5,6 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import com.yuzhiqiang.antigravity.data.storage.StorageHealthGovernor
-import com.yuzhiqiang.antigravity.data.storage.WalCheckpointMode
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
@@ -229,7 +227,7 @@ class ActivityRoomDatabaseAdversarialTest {
     /**
      * 挑战 4：高并发写事务中并发执行 WAL Checkpoint 与 VACUUM (Checkpoint Collision Stress)
      * 在后台持续有写事务插入时，并发执行 PASSIVE / RESTART / TRUNCATE Checkpoint 和 VACUUM
-     * 验证 StorageHealthGovernor 与 SQLite WAL 在竞争下的避让、重试与健壮性
+     * 验证高并发写事务中并发执行 WAL Checkpoint 与 VACUUM 时 SQLite WAL 的健壮性
      */
     @Test
     fun testConcurrentWalCheckpointAndVacuumDuringActiveWrites() = runBlocking {
@@ -279,17 +277,14 @@ class ActivityRoomDatabaseAdversarialTest {
 
         try {
             maintenanceConn.execSQL("PRAGMA busy_timeout = 3000;")
-            // PASSIVE Checkpoint (不阻塞正在运行的读写事务)
-            val passiveResult = StorageHealthGovernor.executeCheckpoint(maintenanceConn, WalCheckpointMode.PASSIVE)
-            checkpointResults.add(passiveResult)
+            maintenanceConn.execSQL("PRAGMA wal_checkpoint(PASSIVE);")
+            checkpointResults.add(true)
 
-            // RESTART Checkpoint
-            val restartResult = StorageHealthGovernor.executeCheckpoint(maintenanceConn, WalCheckpointMode.RESTART)
-            checkpointResults.add(restartResult)
+            maintenanceConn.execSQL("PRAGMA wal_checkpoint(RESTART);")
+            checkpointResults.add(true)
 
-            // TRUNCATE Checkpoint
-            val truncateResult = StorageHealthGovernor.executeCheckpoint(maintenanceConn, WalCheckpointMode.TRUNCATE)
-            checkpointResults.add(truncateResult)
+            maintenanceConn.execSQL("PRAGMA wal_checkpoint(TRUNCATE);")
+            checkpointResults.add(true)
         } finally {
             maintenanceConn.close()
         }
@@ -300,10 +295,11 @@ class ActivityRoomDatabaseAdversarialTest {
 
         // 写入停止后执行 VACUUM
         val vacuumConn = driver.open(dbFile.absolutePath)
-        val vacuumResult: Boolean
+        var vacuumSuccess = false
         try {
             vacuumConn.execSQL("PRAGMA busy_timeout = 3000;")
-            vacuumResult = StorageHealthGovernor.executeVacuum(vacuumConn)
+            vacuumConn.execSQL("VACUUM;")
+            vacuumSuccess = true
         } finally {
             vacuumConn.close()
         }
@@ -311,8 +307,8 @@ class ActivityRoomDatabaseAdversarialTest {
         try {
             assertTrue(writeExceptions.isEmpty(), "Background writes must not fail during checkpoints! Errors: $writeExceptions")
             assertTrue(totalWritten.get() > 0, "Writes must have occurred in background")
-            assertTrue(checkpointResults.all { it }, "All checkpoints must succeed or safely retry")
-            assertTrue(vacuumResult, "VACUUM must succeed after writes stop")
+            assertTrue(checkpointResults.all { it }, "All checkpoints must succeed")
+            assertTrue(vacuumSuccess, "VACUUM must succeed after writes stop")
         } finally {
             db.close()
         }

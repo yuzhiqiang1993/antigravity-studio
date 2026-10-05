@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.DecisionTraceItem
+import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -54,7 +55,7 @@ fun DecisionTracePanel(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.50f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark, false))
     ) {
         Column(
             modifier = Modifier

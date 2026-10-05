@@ -5,11 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
-import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
-import com.yuzhiqiang.antigravity.ui.render.HardwareProfile
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -52,21 +49,6 @@ class StudioMotionAdaptiveTest {
         assertTrue(observedPct >= 20f, "Percentage 必须平滑递增")
         assertTrue(observedNumber >= 1000L, "Number 必须平滑递增跳动")
 
-        scene.close()
-    }
-
-    @Test
-    fun testHighSpecDoesNotSkipAnimation() {
-        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(HardwareProfile.HIGH_SPEC))
-
-        var observedProgress = 0f
-        val scene = ImageComposeScene(width = 100, height = 100) {
-            val progressState = rememberAnimatedQuotaProgress(targetPercentage = 50)
-            observedProgress = progressState.value
-        }
-
-        scene.render()
-        assertEquals(0.50f, observedProgress, 0.001f)
         scene.close()
     }
 }

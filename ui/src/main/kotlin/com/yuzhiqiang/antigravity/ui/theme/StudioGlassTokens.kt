@@ -29,12 +29,12 @@ object StudioGlassTokens {
     val cardElevation: Dp = 0.dp
     val cardElevationHovered: Dp = 0.dp
 
-    // 3. 智能微轮廓 (未悬停使用主题专属 outlineVariant，悬停使用 Primary 主色高光)
+    // 3. 智能微轮廓 (未悬停使用主题专属轮廓色，悬停使用 Primary 主色高光)
     @Composable
     fun cleanBorderColor(isDark: Boolean = MaterialTheme.isDark, isHovered: Boolean = false): Color {
         return if (isDark) {
-            if (isHovered) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
         } else {
             if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
             else MaterialTheme.colorScheme.outlineVariant
@@ -45,9 +45,9 @@ object StudioGlassTokens {
     @Composable
     fun innerPanelBorderColor(isDark: Boolean = MaterialTheme.isDark): Color {
         return if (isDark) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.60f)
         }
     }
 

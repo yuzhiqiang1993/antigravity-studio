@@ -60,7 +60,6 @@ interface ActivityStrings {
     val activityCacheWriteLabel: String
     val activityFirstTokenLabel: String
     val activityDurationLabel: String
-    val activityTpsTooltip: String
     val activityPending: String
     val activityProcessing: String
     val activityToolProgressTitle: String
@@ -265,7 +264,6 @@ object ActivityStringsZh : ActivityStrings {
     override val activityCacheWriteLabel = "缓存写入"
     override val activityFirstTokenLabel = "首字"
     override val activityDurationLabel = "总耗时"
-    override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
     override val activityToolProgressTitle = "工具调用与执行"
@@ -536,7 +534,6 @@ object ActivityStringsEn : ActivityStrings {
     override val activityCacheWriteLabel = "Cache write"
     override val activityFirstTokenLabel = "TTFT"
     override val activityDurationLabel = "Total"
-    override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
     override val activityToolProgressTitle = "Tool calls and execution"

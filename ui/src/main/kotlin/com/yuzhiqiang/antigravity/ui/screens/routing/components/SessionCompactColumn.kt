@@ -72,7 +72,7 @@ fun SessionCompactColumn(
                 color = if (isDark) Color(0xFF0F172A).copy(alpha = 0.40f) else Color(0xFFF8FAFC),
                 border = BorderStroke(
                     1.dp,
-                    if (isDark) Color(0xFF38BDF8).copy(alpha = 0.20f) else Color(0xFFE2E8F0)
+                    if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.50f) else Color(0xFFE2E8F0)
                 )
             ) {
                 Row(
