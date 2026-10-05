@@ -15,8 +15,8 @@ object CoreStringsZh : CoreStrings {
 
     override val routingTitle = "路由状态全景"
     override val routingSubtitle = "全链路实时请求调度、模型分流与决策追踪"
-    override val routingIdleTitle = "静待调用"
-    override val routingIdleDesc = "在客户端发起对话后，这里会实时显示分流账号与模型"
+    override val routingIdleTitle = "等待会话接入"
+    override val routingIdleDesc = "客户端发送请求时，实时动态展示目标模型与路由策略"
 
     override val accountsStorageWarning = "账号文件读取异常。写入前会保全原文件；请查看下方诊断和备份位置。"
     override val accountsSubtitle = "管理多个账号的额度与重置时间，按需一键切换"
