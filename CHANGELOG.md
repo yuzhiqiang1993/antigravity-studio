@@ -2,6 +2,30 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.9.0] - 2026-10-05
+
+### 🇨🇳 中文
+
+- **概览页面顶部改版**：新增路由可视化模块。
+- **解除 32MB 请求限制**：大上下文请求不再溢出报错。
+- **优化执行状态显示**：细分模型等待与本地工具运行，长任务状态更准确。
+- **完善指标统计**：新增单次费用估算，优化首字延迟（TTFT）统计。
+- **界面与交互微调**：放大侧边栏字体，统一字阶，弹窗支持 Esc / Enter 等常用快捷键。
+- **稳定性修复**：解决正式包偶发启动卡死，修复代理密码更新未同步等问题。
+
+---
+
+### 🌐 English
+
+- **Overview Top Redesign**: Added a live routing visualization module.
+- **Removed 32MB Request Limit**: Large-context prompts no longer trigger overflow errors.
+- **Improved Status Tracking**: Separated model waiting from local tool runs for clearer progress.
+- **Enhanced Metrics**: Added per-request cost estimates and refined TTFT calculations.
+- **UI & Shortcut Polish**: Enlarged sidebar font, unified typography, and added dialog keyboard shortcuts.
+- **Stability Fixes**: Fixed startup freezes in release builds and resolved proxy credential sync issues.
+
+---
+
 ## [1.8.0] - 2026-10-01
 
 ### 🇨🇳 中文
