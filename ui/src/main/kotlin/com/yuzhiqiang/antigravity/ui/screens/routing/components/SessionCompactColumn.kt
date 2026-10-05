@@ -59,7 +59,7 @@ fun SessionCompactColumn(
     val s = LocalStrings.current
 
     Box(
-        modifier = modifier,
+        modifier = modifier.fillMaxHeight(),
         contentAlignment = Alignment.Center
     ) {
         if (cards.isEmpty()) {
@@ -79,29 +79,14 @@ fun SessionCompactColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 左边缘物理接入点
+                    // 左边缘无形物理接入点
                     Box(
                         modifier = Modifier
-                            .padding(start = 6.dp)
-                            .size(14.dp)
+                            .size(1.dp)
                             .onGloballyPositioned { coordinates ->
                                 onIdleAnchorPositioned?.invoke(coordinates)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(13.dp)
-                                .clip(CircleShape)
-                                .border(1.2.dp, if (isDark) Color(0xFF38BDF8).copy(alpha = 0.35f) else Color(0xFF94A3B8), CircleShape)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(if (isDark) Color(0xFF38BDF8).copy(alpha = 0.45f) else Color(0xFF94A3B8))
-                        )
-                    }
+                            }
+                    )
 
                     Column(
                         modifier = Modifier
@@ -312,46 +297,18 @@ private fun TargetCardItem(
         color = cardBg,
         border = BorderStroke(1.2.dp, borderColor)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 1. 左边缘物理接入端点 ◎
-            Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
                 modifier = Modifier
-                    .size(14.dp)
-                    .onGloballyPositioned { coordinates ->
-                        onAnchorPositioned(coordinates)
-                    },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 1.3.dp,
-                            color = statusColor.copy(alpha = 0.90f),
-                            shape = CircleShape
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            // 2. 主体纯粹上下结构：上层聚焦账号/邮箱，下层聚焦模型名称（舒适间距 8dp）
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                // 主体纯粹上下结构：上层聚焦账号/邮箱，下层聚焦模型名称（舒适间距 8dp）
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 // 【上层：账号/邮箱（左） + 阶段状态标签（右上角）】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -464,6 +421,17 @@ private fun TargetCardItem(
                     )
                 }
             }
+        }
+
+            // 左边缘无形物理接入端点：精准贴齐卡片最左侧边框外沿（CenterStart），0 像素内嵌
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(1.dp)
+                    .onGloballyPositioned { coordinates ->
+                        onAnchorPositioned(coordinates)
+                    }
+            )
         }
     }
 }

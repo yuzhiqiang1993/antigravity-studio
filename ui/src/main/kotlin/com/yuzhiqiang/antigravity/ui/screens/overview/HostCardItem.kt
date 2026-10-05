@@ -145,49 +145,73 @@ fun HostCardItem(
     )
 
     // 根据宿主类型确定官方专属矢量图标与品牌色彩
-    val (hostDrawableRes, hostIconTint, hostIconBg) = remember(data.hostType, data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
+    val (hostDrawableRes, hostIconTint, hostIconBg) = remember(data.hostType, data.title, isDark) {
         when (data.hostType) {
-            com.yuzhiqiang.antigravity.domain.model.host.HostType.APP -> Triple(
-                Res.drawable.ic_host_antigravity_app,
-                primaryColor,
-                primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI -> Triple(
-                Res.drawable.ic_host_antigravity_cli,
-                secondaryColor,
-                secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION -> Triple(
-                Res.drawable.ic_host_antigravity_extension,
-                StudioThemeColors.HostExtension,
-                StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE -> Triple(
-                Res.drawable.ic_host_antigravity_ide,
-                tertiaryColor,
-                tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            null -> when {
-                data.title.contains("扩展", ignoreCase = true) || data.title.contains("Plugin", ignoreCase = true) || data.title.contains("Extension", ignoreCase = true) -> Triple(
-                    Res.drawable.ic_host_antigravity_extension,
-                    StudioThemeColors.HostExtension,
-                    StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
-                )
-                data.title.contains("IDE", ignoreCase = true) -> Triple(
-                    Res.drawable.ic_host_antigravity_ide,
-                    tertiaryColor,
-                    tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-                )
-                data.title.contains("App", ignoreCase = true) || data.title.contains("2.0", ignoreCase = true) -> Triple(
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.APP -> {
+                val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.APP, isDark)
+                Triple(
                     Res.drawable.ic_host_antigravity_app,
-                    primaryColor,
-                    primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    color,
+                    color.copy(alpha = if (isDark) 0.18f else 0.10f)
                 )
-                else -> Triple(
+            }
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI -> {
+                val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI, isDark)
+                Triple(
                     Res.drawable.ic_host_antigravity_cli,
-                    secondaryColor,
-                    secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    color,
+                    color.copy(alpha = if (isDark) 0.18f else 0.10f)
                 )
+            }
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION -> {
+                val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION, isDark)
+                Triple(
+                    Res.drawable.ic_host_antigravity_extension,
+                    color,
+                    color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+            }
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE -> {
+                val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE, isDark)
+                Triple(
+                    Res.drawable.ic_host_antigravity_ide,
+                    color,
+                    color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+            }
+            null -> when {
+                data.title.contains("扩展", ignoreCase = true) || data.title.contains("Plugin", ignoreCase = true) || data.title.contains("Extension", ignoreCase = true) -> {
+                    val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION, isDark)
+                    Triple(
+                        Res.drawable.ic_host_antigravity_extension,
+                        color,
+                        color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    )
+                }
+                data.title.contains("IDE", ignoreCase = true) -> {
+                    val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE, isDark)
+                    Triple(
+                        Res.drawable.ic_host_antigravity_ide,
+                        color,
+                        color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    )
+                }
+                data.title.contains("App", ignoreCase = true) || data.title.contains("2.0", ignoreCase = true) -> {
+                    val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.APP, isDark)
+                    Triple(
+                        Res.drawable.ic_host_antigravity_app,
+                        color,
+                        color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    )
+                }
+                else -> {
+                    val color = StudioThemeColors.hostBrandColor(com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI, isDark)
+                    Triple(
+                        Res.drawable.ic_host_antigravity_cli,
+                        color,
+                        color.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    )
+                }
             }
         }
     }

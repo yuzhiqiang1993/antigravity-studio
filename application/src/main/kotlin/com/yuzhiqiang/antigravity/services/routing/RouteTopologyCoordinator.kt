@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.*
  * 路由状态全景与链路协调器
  *
  * 聚合 ActivityRepository 与 HostService，
- * 维系活跃模型会话的生命周期（0~4 个动态展开与平滑退场）。
+ * 维系活跃模型会话的生命周期（动态展开与即时平滑退场，无并发上限）。
  */
 class RouteTopologyCoordinator(
     private val activityRepository: ActivityRepository,
@@ -219,19 +219,38 @@ class RouteTopologyCoordinator(
     )
 
     private val realSessionJobs = mutableMapOf<String, Job>()
+    private val handledCompletedLogIds = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+    private fun markLogCompleted(logId: String) {
+        if (handledCompletedLogIds.size > 300) {
+            val iterator = handledCompletedLogIds.iterator()
+            repeat(100) {
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+        }
+        handledCompletedLogIds.add(logId)
+    }
+
+    private fun ActivityLog.effectiveSessionId(): String =
+        sessionId?.trim()?.takeIf { it.isNotBlank() } ?: id
 
     private fun updateRealActiveSessions(logs: List<ActivityLog>, isPrivacy: Boolean) {
         val now = System.currentTimeMillis()
-        val latestLogMap = logs.distinctBy { it.id }.associateBy { it.id }
+        val latestLogMap = logs.distinctBy { it.effectiveSessionId() }.associateBy { it.effectiveSessionId() }
+        val latestLogById = logs.distinctBy { it.id }.associateBy { it.id }
         val currentList = _activeSessions.value.toMutableList()
 
         // 1. 处理已经在列表中的会话状态流转
         for (i in currentList.indices) {
             val session = currentList[i]
-            val log = latestLogMap[session.sessionId]
+            val log = latestLogMap[session.sessionId] ?: latestLogById[session.sessionId]
 
             if (session.isStreaming && log != null && !log.isPending) {
                 // 请求刚完成：进入交付完成态
+                markLogCompleted(log.id)
                 currentList[i] = session.copy(
                     isStreaming = false,
                     isCompleted = true,
@@ -260,20 +279,52 @@ class RouteTopologyCoordinator(
             }
         }
 
-        // 2. 检查是否有新增的 Pending 日志需要入池（最多保留 4 个并发会话）
-        val pendingLogs = logs.filter { it.isPending }.distinctBy { it.id }.take(4)
+        // 2. 检查是否有新增的 Pending 日志需要入池（不做并发数量上限截断）
+        val pendingLogs = logs.filter { it.isPending }.distinctBy { it.effectiveSessionId() }
         for (log in pendingLogs) {
-            if (currentList.none { it.sessionId == log.id }) {
+            val sid = log.effectiveSessionId()
+            val existingIndex = currentList.indexOfFirst { it.sessionId == sid }
+            if (existingIndex >= 0) {
+                val existing = currentList[existingIndex]
+                // 仅当会话原先处于非发流态（如已完成态交付中或空闲）时，才作为新一轮发流重置 DISPATCHING
+                // 若已处于正在发流状态，Step 1 已在实时推演其 phase 与 elapsedSeconds，绝不可在此处倒退重置为 DISPATCHING！
+                if (!existing.isStreaming || existing.isCompleted) {
+                    realSessionJobs[sid]?.cancel()
+                    val host = parseHostType(log.clientSource)
+                    val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
+                    val rawAccount = if (isOfficial) (log.routedAccountEmail ?: sessionRawAccounts[sid] ?: "google-account") else (log.providerName ?: sessionRawAccounts[sid] ?: "BYOK")
+                    sessionRawAccounts[sid] = rawAccount
+                    val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
+                    val modelName = resolveLogModelDisplayName(log)
+                    val inferenceTier = resolveLogInferenceTier(log)
+
+                    currentList[existingIndex] = existing.copy(
+                        sourceHost = host,
+                        isOfficial = isOfficial,
+                        accountEmailOrProvider = displayAccount,
+                        quotaBadgeText = if (isOfficial) "官方池" else "BYOK",
+                        modelName = modelName,
+                        inferenceTier = inferenceTier,
+                        isStreaming = true,
+                        isCompleted = false,
+                        phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING,
+                        startedAtMs = if (log.timestamp > 0 && kotlin.math.abs(now - log.timestamp) < 30_000L) log.timestamp else now,
+                        completedAtMs = null,
+                        tokenCount = log.outputTokens ?: existing.tokenCount,
+                        exitAlpha = 1.0f
+                    )
+                }
+            } else {
                 val host = parseHostType(log.clientSource)
                 val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
                 val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
-                sessionRawAccounts[log.id] = rawAccount
+                sessionRawAccounts[sid] = rawAccount
                 val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
                 val modelName = resolveLogModelDisplayName(log)
                 val inferenceTier = resolveLogInferenceTier(log)
 
                 val newSession = ActiveSessionNodeState(
-                    sessionId = log.id,
+                    sessionId = sid,
                     sourceHost = host,
                     isOfficial = isOfficial,
                     accountEmailOrProvider = displayAccount,
@@ -285,53 +336,63 @@ class RouteTopologyCoordinator(
                     elapsedSeconds = 0.1f,
                     tokenCount = log.outputTokens,
                     exitAlpha = 1.0f,
-                    startedAtMs = if (log.timestamp > 0) log.timestamp else now,
+                    startedAtMs = if (log.timestamp > 0 && kotlin.math.abs(now - log.timestamp) < 30_000L) log.timestamp else now,
                     completedAtMs = null,
                     phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
                 )
-                // 保证最多 4 个
-                if (currentList.size >= 4) {
-                    currentList.removeAt(0)
-                }
                 currentList.add(newSession)
             }
         }
 
-        // 3. 兜底保护：若刚刚完成了极快请求（小于 1.5 秒内发生且从未进过 pending），也允许其显化反向回传
-        if (currentList.size < 4) {
-            val recentlyCompletedLogs = logs.filter { !it.isPending && (now - it.timestamp) < 1500L }
-                .distinctBy { it.id }
-                .take(4 - currentList.size)
-            for (log in recentlyCompletedLogs) {
-                if (currentList.none { it.sessionId == log.id }) {
-                    val host = parseHostType(log.clientSource)
-                    val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
-                    val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
-                    sessionRawAccounts[log.id] = rawAccount
-                    val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
-                    val modelName = resolveLogModelDisplayName(log)
-                    val inferenceTier = resolveLogInferenceTier(log)
-
-                    val completedSession = ActiveSessionNodeState(
-                        sessionId = log.id,
-                        sourceHost = host,
-                        isOfficial = isOfficial,
-                        accountEmailOrProvider = displayAccount,
-                        quotaBadgeText = if (isOfficial) "官方池" else "BYOK",
-                        modelName = modelName,
-                        inferenceTier = inferenceTier,
-                        isStreaming = false,
-                        isCompleted = true,
+        // 3. 兜底保护：若刚刚完成了极快请求（小于 1.5 秒内发生且从未进过 pending），也允许其显化反向回传（不做并发数量上限截断）
+        val recentlyCompletedLogs = logs.filter { !it.isPending && (now - it.timestamp) < 1500L && it.id !in handledCompletedLogIds }
+            .distinctBy { it.effectiveSessionId() }
+        for (log in recentlyCompletedLogs) {
+            markLogCompleted(log.id)
+            val sid = log.effectiveSessionId()
+            val existingIndex = currentList.indexOfFirst { it.sessionId == sid }
+            if (existingIndex >= 0) {
+                val existing = currentList[existingIndex]
+                if (!existing.isStreaming) {
+                    // 该会话已在完成态，原位刷新其最新完成指标并重置退休计划
+                    realSessionJobs[sid]?.cancel()
+                    currentList[existingIndex] = existing.copy(
                         elapsedSeconds = (log.durationMs / 1000f).coerceAtLeast(0.5f),
-                        tokenCount = log.outputTokens,
-                        exitAlpha = 1.0f,
-                        startedAtMs = log.timestamp,
-                        completedAtMs = now
+                        tokenCount = log.outputTokens ?: existing.tokenCount,
+                        completedAtMs = now,
+                        exitAlpha = 1.0f
                     )
-                    currentList.add(completedSession)
-                    hostDeliveredMap.update { it + (host to true) }
-                    scheduleSessionRetirement(log.id, host)
+                    scheduleSessionRetirement(sid, existing.sourceHost)
                 }
+            } else {
+                val host = parseHostType(log.clientSource)
+                val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
+                val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
+                sessionRawAccounts[sid] = rawAccount
+                val displayAccount = if (isPrivacy && (isOfficial || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount
+                val modelName = resolveLogModelDisplayName(log)
+                val inferenceTier = resolveLogInferenceTier(log)
+
+                val completedSession = ActiveSessionNodeState(
+                    sessionId = sid,
+                    sourceHost = host,
+                    isOfficial = isOfficial,
+                    accountEmailOrProvider = displayAccount,
+                    quotaBadgeText = if (isOfficial) "官方池" else "BYOK",
+                    modelName = modelName,
+                    inferenceTier = inferenceTier,
+                    isStreaming = false,
+                    isCompleted = true,
+                    elapsedSeconds = (log.durationMs / 1000f).coerceAtLeast(0.5f),
+                    tokenCount = log.outputTokens,
+                    exitAlpha = 1.0f,
+                    startedAtMs = if (log.timestamp > 0 && kotlin.math.abs(now - log.timestamp) < 30_000L) log.timestamp else now,
+                    completedAtMs = now,
+                    phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED
+                )
+                currentList.add(completedSession)
+                hostDeliveredMap.update { it + (host to true) }
+                scheduleSessionRetirement(sid, host)
             }
         }
 
@@ -345,9 +406,7 @@ class RouteTopologyCoordinator(
     private fun scheduleSessionRetirement(sessionId: String, host: HostType) {
         realSessionJobs[sessionId]?.cancel()
         realSessionJobs[sessionId] = scope.launch {
-            // 反向回传阶段保留 2400ms，保证绿色响应脉冲完整飞回宿主
-            delay(2400L)
-            // 平滑淡出 300ms (5 步)
+            // 平滑淡出 300ms (5 步) 后立即退场，不额外延时留存
             val fadeSteps = 5
             for (f in 1..fadeSteps) {
                 delay(60L)
@@ -479,6 +538,8 @@ class RouteTopologyCoordinator(
     override fun close() {
         realSessionJobs.values.forEach { it.cancel() }
         realSessionJobs.clear()
+        handledCompletedLogIds.clear()
+        sessionRawAccounts.clear()
         coordinatorJob.cancel()
     }
 }

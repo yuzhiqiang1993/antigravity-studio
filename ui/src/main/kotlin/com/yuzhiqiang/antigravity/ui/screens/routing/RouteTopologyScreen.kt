@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
+import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.i18n.strings
@@ -50,19 +51,19 @@ fun RouteTopologyScreen(
 
     // 锚点坐标状态
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val hostAnchors = remember { mutableStateMapOf<Int, Offset>() }
+    val hostAnchors = remember { mutableStateMapOf<HostType, Offset>() }
     var hubBounds by remember { mutableStateOf<Triple<Offset, Float, Float>?>(null) }
     val targetCardAnchors = remember { mutableStateMapOf<String, Offset>() }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
 
-    // 右侧目标节点卡片聚合（同一个账号和模型只聚合展示一张卡片，无论并发多少个会话）
-    val targetCards = remember(state.activeSessions) {
-        state.activeSessions.aggregateByAccountAndModel()
+    // 宿主节点严格按固定顺序由上而下展示：2.0 -> VS Code -> CLI -> IDE
+    val sortedHosts = remember(state.hosts) {
+        state.hosts.sortedBy { it.hostType.displayOrder }
     }
 
     // 索引映射与定向链路计算（精确匹配宿主类型，严禁未匹配时 fallback 到 0 造成张冠李戴）
-    val hostTypeToIndex = remember(state.hosts) {
-        state.hosts.mapIndexed { index, host -> host.hostType to index }.toMap()
+    val hostTypeToIndex = remember(sortedHosts) {
+        sortedHosts.mapIndexed { index, host -> host.hostType to index }.toMap()
     }
     val sessionSourceHostIndices = remember(state.activeSessions, hostTypeToIndex) {
         state.activeSessions.map { session ->
@@ -70,57 +71,126 @@ fun RouteTopologyScreen(
         }
     }
 
-    // 计算每个会话专属的宿主引出端点（同宿主多并发会话垂直错开引出，绝不重合）
-    val sessionHostAnchors = remember(state.activeSessions, hostAnchors.toMap(), sessionSourceHostIndices) {
-        val hostSessionGroups = state.activeSessions.indices.groupBy { sessionSourceHostIndices.getOrNull(it) }
-        state.activeSessions.indices.map { sIdx ->
-            val hIdx = sessionSourceHostIndices.getOrNull(sIdx)
-            if (hIdx != null) {
-                val baseAnchor = hostAnchors[hIdx] ?: Offset.Zero
-                val group = hostSessionGroups[hIdx] ?: listOf(sIdx)
-                val indexInGroup = group.indexOf(sIdx)
-                val count = group.size
-                val offsetPx = when (count) {
-                    1 -> 0f
-                    2 -> if (indexInGroup == 0) -8f else 8f
-                    3 -> when (indexInGroup) {
-                        0 -> -10f
-                        1 -> 0f
-                        else -> 10f
-                    }
-                    else -> -12f + (24f * indexInGroup / (count - 1).coerceAtLeast(1))
-                }
-                if (baseAnchor != Offset.Zero) {
-                    Offset(baseAnchor.x, baseAnchor.y + offsetPx)
-                } else Offset.Zero
+    // 稳定卡片槽位保持器：保证同一个客户端的卡片一旦展示，位置绝对稳定，绝不频繁乱跳
+    val stableCardKeys = remember { mutableListOf<String>() }
+
+    // 右侧目标节点卡片聚合（同一个账号和模型只聚合展示一张卡片，无论并发多少个会话）
+    val targetCards = remember(state.activeSessions, hostTypeToIndex) {
+        val rawCards = state.activeSessions.aggregateByAccountAndModel()
+        if (rawCards.isEmpty()) {
+            stableCardKeys.clear()
+            return@remember emptyList()
+        }
+
+        val currentKeys = rawCards.map { it.key }.toSet()
+        // 1. 清理已完全退场消失的卡片 key
+        stableCardKeys.removeAll { it !in currentKeys }
+
+        // 2. 检查是否有新出现的卡片
+        val newCards = rawCards.filter { it.key !in stableCardKeys }
+        if (newCards.isNotEmpty()) {
+            if (stableCardKeys.isEmpty()) {
+                // 初次加载：按宿主在左侧的垂直顺序（从上到下）初始定序，彻底避免连线交叉
+                val sortedInitial = newCards.sortedWith(
+                    compareBy<TargetAccountModelNodeState> { card ->
+                        val matching = state.activeSessions.filter { "${it.accountEmailOrProvider}@@${it.modelName}" == card.key }
+                        matching.mapNotNull { hostTypeToIndex[it.sourceHost] }.minOrNull() ?: 999
+                    }.thenBy { it.key }
+                )
+                stableCardKeys.addAll(sortedInitial.map { it.key })
             } else {
-                Offset.Zero
+                // 已有卡片正在稳定展示：根据新卡片关联宿主在左侧的高度，将其平稳插入到对应合理区间，已有卡片绝不随意互换乱跳
+                for (newCard in newCards) {
+                    val newHostIdx = state.activeSessions
+                        .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == newCard.key }
+                        .mapNotNull { hostTypeToIndex[it.sourceHost] }
+                        .minOrNull() ?: 999
+
+                    var insertPos = stableCardKeys.size
+                    for (i in stableCardKeys.indices) {
+                        val existingKey = stableCardKeys[i]
+                        val existingHostIdx = state.activeSessions
+                            .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == existingKey }
+                            .mapNotNull { hostTypeToIndex[it.sourceHost] }
+                            .minOrNull() ?: 999
+                        if (newHostIdx < existingHostIdx) {
+                            insertPos = i
+                            break
+                        }
+                    }
+                    stableCardKeys.add(insertPos, newCard.key)
+                }
             }
+        }
+
+        // 3. 按照固定的 stableCardKeys 顺序输出，最新状态实时响应，但位置稳如泰山！
+        val rawCardMap = rawCards.associateBy { it.key }
+        stableCardKeys.mapNotNull { rawCardMap[it] }
+    }
+
+    // 稳定槽位保持器：给每个会话在宿主端点和目标卡片端点分配唯一的固定 slot，生命周期内绝对静止，并发增减绝不跳动
+    val sessionHostSlotMap = remember { mutableMapOf<String, Int>() }
+    val sessionTargetSlotMap = remember { mutableMapOf<String, Int>() }
+
+    // 计算每个会话专属的宿主引出端点（同一宿主多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
+    val sessionHostAnchors = remember(state.activeSessions, hostAnchors.toMap()) {
+        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        sessionHostSlotMap.keys.retainAll(currentSessionIds)
+
+        val sessionsByHost = state.activeSessions.groupBy { it.sourceHost }
+        for ((_, hostSessions) in sessionsByHost) {
+            val usedSlots = hostSessions.mapNotNull { sessionHostSlotMap[it.sessionId] }.toMutableSet()
+            for (s in hostSessions) {
+                if (s.sessionId !in sessionHostSlotMap) {
+                    val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
+                    sessionHostSlotMap[s.sessionId] = nextSlot
+                    usedSlots.add(nextSlot)
+                }
+            }
+        }
+
+        state.activeSessions.map { session ->
+            val baseAnchor = hostAnchors[session.sourceHost] ?: Offset.Zero
+            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
+                else -> -(16f + ((slot - 2) / 2) * 14f)
+            }
+            if (baseAnchor != Offset.Zero) {
+                Offset(baseAnchor.x, baseAnchor.y + offsetPx)
+            } else Offset.Zero
         }
     }
 
-    // 计算每个会话在目标卡片上的专属接入端点（同一账号模型的多个并发会话连入同一卡片，端点微错开）
+    // 计算每个会话在目标卡片上的专属接入端点（同一卡片多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
     val sessionTargetAnchors = remember(state.activeSessions, targetCardAnchors.toMap()) {
-        val cardSessionGroups = state.activeSessions.indices.groupBy { s ->
-            val sNode = state.activeSessions[s]
-            "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
+        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        sessionTargetSlotMap.keys.retainAll(currentSessionIds)
+
+        val sessionsByCard = state.activeSessions.groupBy {
+            "${it.accountEmailOrProvider}@@${it.modelName}"
         }
+        for ((_, cardSessions) in sessionsByCard) {
+            val usedSlots = cardSessions.mapNotNull { sessionTargetSlotMap[it.sessionId] }.toMutableSet()
+            for (s in cardSessions) {
+                if (s.sessionId !in sessionTargetSlotMap) {
+                    val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
+                    sessionTargetSlotMap[s.sessionId] = nextSlot
+                    usedSlots.add(nextSlot)
+                }
+            }
+        }
+
         state.activeSessions.indices.map { sIdx ->
             val sNode = state.activeSessions[sIdx]
             val cardKey = "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
             val baseAnchor = targetCardAnchors[cardKey] ?: Offset.Zero
-            val group = cardSessionGroups[cardKey] ?: listOf(sIdx)
-            val groupIndex = group.indexOf(sIdx)
-            val count = group.size
-            val offsetPx = when (count) {
-                1 -> 0f
-                2 -> if (groupIndex == 0) -6f else 6f
-                3 -> when (groupIndex) {
-                    0 -> -8f
-                    1 -> 0f
-                    else -> 8f
-                }
-                else -> -10f + (20f * groupIndex / (count - 1).coerceAtLeast(1))
+            val slot = sessionTargetSlotMap[sNode.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
+                else -> -(16f + ((slot - 2) / 2) * 14f)
             }
             if (baseAnchor != Offset.Zero) {
                 Offset(baseAnchor.x, baseAnchor.y + offsetPx)
@@ -131,7 +201,7 @@ fun RouteTopologyScreen(
     // 响应式单调高度计算：中枢左侧宿主接入点
     val (hubLeftAnchors, sessionHubLeftAnchors) = remember(
         hubBounds,
-        state.hosts.size,
+        sortedHosts.size,
         state.activeSessions,
         sessionSourceHostIndices
     ) {
@@ -140,7 +210,7 @@ fun RouteTopologyScreen(
         val leftX = hubCenter.x - hubW / 2f
         val spanH = hubH * 0.44f
 
-        val hostCount = state.hosts.size
+        val hostCount = sortedHosts.size
         val leftPins = when (hostCount) {
             0 -> emptyList()
             1 -> listOf(Offset(leftX, hubCenter.y))
@@ -161,26 +231,18 @@ fun RouteTopologyScreen(
             }
         }
 
-        val hostSessionGroups = state.activeSessions.indices.groupBy { sessionSourceHostIndices.getOrNull(it) }
-        val sessionLeftPins = state.activeSessions.mapIndexed { sIdx, _ ->
+        val sessionLeftPins = state.activeSessions.mapIndexed { sIdx, session ->
             val hIdx = sessionSourceHostIndices.getOrNull(sIdx)
             val baseAnchor = if (hIdx != null && hIdx in leftPins.indices) {
                 leftPins[hIdx]
             } else {
                 Offset(leftX, hubCenter.y)
             }
-            val group = hostSessionGroups[hIdx] ?: listOf(sIdx)
-            val indexInGroup = group.indexOf(sIdx)
-            val count = group.size
-            val offsetPx = when (count) {
-                1 -> 0f
-                2 -> if (indexInGroup == 0) -4f else 4f
-                3 -> when (indexInGroup) {
-                    0 -> -5f
-                    1 -> 0f
-                    else -> 5f
-                }
-                else -> -6f + (12f * indexInGroup / (count - 1).coerceAtLeast(1))
+            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 4f + ((slot - 1) / 2) * 4f
+                else -> -(4f + ((slot - 2) / 2) * 4f)
             }
             Offset(baseAnchor.x, baseAnchor.y + offsetPx)
         }
@@ -188,56 +250,25 @@ fun RouteTopologyScreen(
         Pair(leftPins, sessionLeftPins)
     }
 
-    // 核心单调保序拓扑映射：中枢右侧引出通道点（数学级杜绝空中交叉缠绕与打结）
+    // 核心连贯直通拓扑映射：中枢右侧引出通道点与左侧入点 Y 坐标严格贯通对齐，彻底消除中断与错位
     val hubRightAnchors = remember(
         hubBounds,
         state.activeSessions,
-        sessionTargetAnchors
+        sessionHubLeftAnchors
     ) {
         val bounds = hubBounds ?: return@remember emptyList<Offset>()
-        val (hubCenter, hubW, hubH) = bounds
+        val (hubCenter, hubW, _) = bounds
         val rightX = hubCenter.x + hubW / 2f
-        val spanH = hubH * 0.44f
 
         val sessionCount = state.activeSessions.size
         if (sessionCount == 0) {
             listOf(Offset(rightX, hubCenter.y))
-        } else if (sessionCount == 1) {
-            listOf(Offset(rightX, hubCenter.y))
         } else {
-            // 1. 生成按 Y 升序排布（从上到下）的标准引出插孔集合
-            val orderedPins = if (sessionCount == 2) {
-                listOf(
-                    Offset(rightX, hubCenter.y - spanH * 0.35f),
-                    Offset(rightX, hubCenter.y + spanH * 0.35f)
-                )
-            } else if (sessionCount == 3) {
-                listOf(
-                    Offset(rightX, hubCenter.y - spanH * 0.45f),
-                    Offset(rightX, hubCenter.y),
-                    Offset(rightX, hubCenter.y + spanH * 0.45f)
-                )
-            } else {
-                val step = spanH / (sessionCount - 1).coerceAtLeast(1)
-                (0 until sessionCount).map { i ->
-                    Offset(rightX, (hubCenter.y - spanH / 2f) + i * step)
-                }
+            // 每个会话右侧引出点的 Y 坐标，严格与该会话在中枢左侧的接入点 Y 坐标水平贯通对齐
+            state.activeSessions.indices.map { sIdx ->
+                val leftInY = sessionHubLeftAnchors.getOrNull(sIdx)?.y ?: hubCenter.y
+                Offset(rightX, leftInY)
             }
-
-            // 2. 依据各会话右侧目标卡片的实际物理 Y 坐标升序排序
-            // 目标卡片越靠上，所获中枢引脚必定越靠上，空中交叉概率严格为 0
-            val sortedIndices = (0 until sessionCount).sortedWith(
-                compareBy(
-                    { sessionTargetAnchors.getOrNull(it)?.y ?: 0f },
-                    { it }
-                )
-            )
-
-            val result = MutableList(sessionCount) { Offset(rightX, hubCenter.y) }
-            sortedIndices.forEachIndexed { rank, sIdx ->
-                result[sIdx] = orderedPins[rank]
-            }
-            result
         }
     }
 
@@ -286,9 +317,16 @@ fun RouteTopologyScreen(
                 .onGloballyPositioned { boxCoordinates = it },
             contentAlignment = Alignment.Center
         ) {
+            val activeHostIndices = remember(state.activeSessions, sortedHosts) {
+                val activeHostTypes = state.activeSessions.map { it.sourceHost }.toSet()
+                sortedHosts.mapIndexedNotNull { index, host ->
+                    if (host.hostType in activeHostTypes) index else null
+                }.toSet()
+            }
+
             // 底层动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
             TopologyCanvas(
-                hostAnchors = (0 until state.hosts.size).map { hostAnchors[it] ?: Offset.Zero },
+                hostAnchors = sortedHosts.map { hostAnchors[it.hostType] ?: Offset.Zero },
                 sessionHostAnchors = sessionHostAnchors,
                 hubLeftAnchors = hubLeftAnchors,
                 sessionHubLeftAnchors = sessionHubLeftAnchors,
@@ -297,6 +335,8 @@ fun RouteTopologyScreen(
                 sessions = state.activeSessions,
                 idleSessionAnchor = idleSessionAnchor,
                 isDark = isDark,
+                activeHostIndices = activeHostIndices,
+                hostTypes = sortedHosts.map { it.hostType },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -310,16 +350,16 @@ fun RouteTopologyScreen(
             ) {
                 // 左列：常驻宿主微卡（宽度 210dp）
                 HostCompactColumn(
-                    hosts = state.hosts,
+                    hosts = sortedHosts,
                     isDark = isDark,
-                    onAnchorPositioned = { idx, coords ->
+                    onAnchorPositioned = { hostType, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
                                 val offset = box.localPositionOf(
                                     coords,
                                     Offset(coords.size.width / 2f, coords.size.height / 2f)
                                 )
-                                hostAnchors[idx] = offset
+                                hostAnchors[hostType] = offset
                             }
                         }
                     },

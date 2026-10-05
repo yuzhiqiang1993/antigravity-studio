@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 
 /**
  * 独立的配额进度条暗色调色彩体系 (Independent Dark-Toned Quota Palette)
@@ -210,6 +211,30 @@ object StudioBadgeColors {
 }
 
 /**
+ * 拓扑大盘宿主专属光缆与流光球色彩规范 (HostTopologyColors)
+ * 赋予四大宿主（APP / EXTENSION / CLI / IDE）独立的主色调、回传响应色调、思考聚能光环与待机虚线
+ */
+@Immutable
+data class HostTopologyColors(
+    /** 发流穿透期光缆主管道颜色（从左到右） */
+    val forwardPipe: Color,
+    /** 发流穿透期微柔光外晕 */
+    val forwardGlow: Color,
+    /** 发流穿透期高能流光球粒子颜色 */
+    val forwardBall: Color,
+    /** 模型思考期端点聚能呼吸光环色 */
+    val thinking: Color,
+    /** 响应回传期光缆主管道颜色（从右到左） */
+    val returnPipe: Color,
+    /** 响应回传期微柔光外晕 */
+    val returnGlow: Color,
+    /** 响应回传期高能流光球粒子颜色 */
+    val returnBall: Color,
+    /** 该宿主静息时的底层占位虚线颜色 */
+    val passiveDash: Color
+)
+
+/**
  * Antigravity Studio 原生设计系统的色彩规范 (StudioThemeColors)
  * 进度条与徽章拥有独立的暗色调色彩体系，不随主题主色干扰
  */
@@ -346,6 +371,127 @@ object StudioThemeColors {
             lower.contains("llama") || lower.contains("meta")
                 -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)                            // Meta Sky Blue
             else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)                           // Neutral Slate
+        }
+    }
+
+    /**
+     * 宿主官方品牌基准色（用于宿主卡片图标、文字强调等，在明暗主题下均具备高对比度）
+     */
+    fun hostBrandColor(hostType: HostType, isDark: Boolean): Color {
+        return when (hostType) {
+            HostType.APP -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+            HostType.EXTENSION -> if (isDark) Color(0xFFA855F7) else Color(0xFF7C3AED)
+            HostType.CLI -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+            HostType.IDE -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        }
+    }
+
+    /**
+     * 获取指定宿主的拓扑大盘光缆与流光球色彩配置
+     *
+     * 色彩设计原则：
+     * 1. APP (Antigravity 2.0)：靛青紫蓝 (Indigo)，发流 818CF8/4F46E5，回传 柔光高亮靛紫 A5B4FC/4338CA；
+     * 2. EXTENSION (VS Code 插件)：炫彩亮紫 (Purple/Violet)，发流 A855F7/7C3AED，回传 极光亮紫 C084FC/6D28D9；
+     * 3. CLI (命令行终端)：极客终端绿 (Emerald)，发流 34D399/059669，回传 极光薄荷 6EE7B7/047857；
+     * 4. IDE (核心 IDE)：蔚蓝天蓝 (Sky Blue/Cyan)，发流 38BDF8/0284C7，回传 极光冰蓝 7DD3FC/0369A1。
+     */
+    fun hostTopologyColors(hostType: HostType?, isDark: Boolean): HostTopologyColors {
+        return when (hostType) {
+            HostType.APP -> if (isDark) {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF818CF8),
+                    forwardGlow = Color(0xFF818CF8).copy(alpha = 0.35f),
+                    forwardBall = Color(0xFF818CF8),
+                    thinking = Color(0xFF818CF8),
+                    returnPipe = Color(0xFFA5B4FC),
+                    returnGlow = Color(0xFFA5B4FC).copy(alpha = 0.35f),
+                    returnBall = Color(0xFFA5B4FC),
+                    passiveDash = Color(0xFF818CF8).copy(alpha = 0.48f)
+                )
+            } else {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF4F46E5),
+                    forwardGlow = Color(0xFF4F46E5).copy(alpha = 0.25f),
+                    forwardBall = Color(0xFF4F46E5),
+                    thinking = Color(0xFF4F46E5),
+                    returnPipe = Color(0xFF4338CA),
+                    returnGlow = Color(0xFF4338CA).copy(alpha = 0.25f),
+                    returnBall = Color(0xFF4338CA),
+                    passiveDash = Color(0xFF4F46E5).copy(alpha = 0.52f)
+                )
+            }
+
+            HostType.EXTENSION -> if (isDark) {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFFA855F7),
+                    forwardGlow = Color(0xFFA855F7).copy(alpha = 0.35f),
+                    forwardBall = Color(0xFFA855F7),
+                    thinking = Color(0xFFA855F7),
+                    returnPipe = Color(0xFFC084FC),
+                    returnGlow = Color(0xFFC084FC).copy(alpha = 0.35f),
+                    returnBall = Color(0xFFC084FC),
+                    passiveDash = Color(0xFFA855F7).copy(alpha = 0.48f)
+                )
+            } else {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF7C3AED),
+                    forwardGlow = Color(0xFF7C3AED).copy(alpha = 0.25f),
+                    forwardBall = Color(0xFF7C3AED),
+                    thinking = Color(0xFF7C3AED),
+                    returnPipe = Color(0xFF6D28D9),
+                    returnGlow = Color(0xFF6D28D9).copy(alpha = 0.25f),
+                    returnBall = Color(0xFF6D28D9),
+                    passiveDash = Color(0xFF7C3AED).copy(alpha = 0.52f)
+                )
+            }
+
+            HostType.CLI -> if (isDark) {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF34D399),
+                    forwardGlow = Color(0xFF34D399).copy(alpha = 0.35f),
+                    forwardBall = Color(0xFF34D399),
+                    thinking = Color(0xFF34D399),
+                    returnPipe = Color(0xFF6EE7B7),
+                    returnGlow = Color(0xFF6EE7B7).copy(alpha = 0.35f),
+                    returnBall = Color(0xFF6EE7B7),
+                    passiveDash = Color(0xFF34D399).copy(alpha = 0.48f)
+                )
+            } else {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF059669),
+                    forwardGlow = Color(0xFF059669).copy(alpha = 0.25f),
+                    forwardBall = Color(0xFF059669),
+                    thinking = Color(0xFF059669),
+                    returnPipe = Color(0xFF047857),
+                    returnGlow = Color(0xFF047857).copy(alpha = 0.25f),
+                    returnBall = Color(0xFF047857),
+                    passiveDash = Color(0xFF059669).copy(alpha = 0.52f)
+                )
+            }
+
+            HostType.IDE, null -> if (isDark) {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF38BDF8),
+                    forwardGlow = Color(0xFF38BDF8).copy(alpha = 0.35f),
+                    forwardBall = Color(0xFF38BDF8),
+                    thinking = Color(0xFF38BDF8),
+                    returnPipe = Color(0xFF7DD3FC),
+                    returnGlow = Color(0xFF7DD3FC).copy(alpha = 0.35f),
+                    returnBall = Color(0xFF7DD3FC),
+                    passiveDash = Color(0xFF38BDF8).copy(alpha = 0.48f)
+                )
+            } else {
+                HostTopologyColors(
+                    forwardPipe = Color(0xFF0284C7),
+                    forwardGlow = Color(0xFF0284C7).copy(alpha = 0.25f),
+                    forwardBall = Color(0xFF0284C7),
+                    thinking = Color(0xFF0284C7),
+                    returnPipe = Color(0xFF0369A1),
+                    returnGlow = Color(0xFF0369A1).copy(alpha = 0.25f),
+                    returnBall = Color(0xFF0369A1),
+                    passiveDash = Color(0xFF0284C7).copy(alpha = 0.52f)
+                )
+            }
         }
     }
 }

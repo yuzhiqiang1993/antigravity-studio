@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
@@ -59,7 +60,7 @@ fun OverviewTopologySection(
 
     // 锚点与流向坐标管理
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val hostAnchors = remember { mutableStateMapOf<Int, Offset>() }
+    val hostAnchors = remember { mutableStateMapOf<HostType, Offset>() }
     var hubBounds by remember { mutableStateOf<Triple<Offset, Float, Float>?>(null) }
     val targetCardAnchors = remember { mutableStateMapOf<String, Offset>() }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
@@ -135,57 +136,69 @@ fun OverviewTopologySection(
         stableCardKeys.mapNotNull { rawCardMap[it] }
     }
 
-    // 计算每个会话专属的宿主引出端点（同宿主多并发会话垂直错开引出，绝不重合）
-    val sessionHostAnchors = remember(state.activeSessions, hostAnchors.toMap(), sessionSourceHostIndices) {
-        val hostSessionGroups = state.activeSessions.indices.groupBy { sessionSourceHostIndices.getOrNull(it) }
-        state.activeSessions.indices.map { sIdx ->
-            val hIdx = sessionSourceHostIndices.getOrNull(sIdx)
-            if (hIdx != null) {
-                val baseAnchor = hostAnchors[hIdx] ?: Offset.Zero
-                val group = hostSessionGroups[hIdx] ?: listOf(sIdx)
-                val indexInGroup = group.indexOf(sIdx)
-                val count = group.size
-                val offsetPx = when (count) {
-                    1 -> 0f
-                    2 -> if (indexInGroup == 0) -8f else 8f
-                    3 -> when (indexInGroup) {
-                        0 -> -10f
-                        1 -> 0f
-                        else -> 10f
-                    }
-                    else -> -12f + (24f * indexInGroup / (count - 1).coerceAtLeast(1))
+    // 稳定槽位保持器：给每个会话在宿主端点和目标卡片端点分配唯一的固定 slot，生命周期内绝对静止，并发增减绝不跳动
+    val sessionHostSlotMap = remember { mutableMapOf<String, Int>() }
+    val sessionTargetSlotMap = remember { mutableMapOf<String, Int>() }
+
+    // 计算每个会话专属的宿主引出端点（同一宿主多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
+    val sessionHostAnchors = remember(state.activeSessions, hostAnchors.toMap()) {
+        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        sessionHostSlotMap.keys.retainAll(currentSessionIds)
+
+        val sessionsByHost = state.activeSessions.groupBy { it.sourceHost }
+        for ((_, hostSessions) in sessionsByHost) {
+            val usedSlots = hostSessions.mapNotNull { sessionHostSlotMap[it.sessionId] }.toMutableSet()
+            for (s in hostSessions) {
+                if (s.sessionId !in sessionHostSlotMap) {
+                    val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
+                    sessionHostSlotMap[s.sessionId] = nextSlot
+                    usedSlots.add(nextSlot)
                 }
-                if (baseAnchor != Offset.Zero) {
-                    Offset(baseAnchor.x, baseAnchor.y + offsetPx)
-                } else Offset.Zero
-            } else {
-                Offset.Zero
             }
+        }
+
+        state.activeSessions.map { session ->
+            val baseAnchor = hostAnchors[session.sourceHost] ?: Offset.Zero
+            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
+                else -> -(16f + ((slot - 2) / 2) * 14f)
+            }
+            if (baseAnchor != Offset.Zero) {
+                Offset(baseAnchor.x, baseAnchor.y + offsetPx)
+            } else Offset.Zero
         }
     }
 
-    // 计算每个会话在目标卡片上的专属接入端点（同一账号模型的多个并发会话连入同一卡片，端点微错开）
+    // 计算每个会话在目标卡片上的专属接入端点（同一卡片多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
     val sessionTargetAnchors = remember(state.activeSessions, targetCardAnchors.toMap()) {
-        val cardSessionGroups = state.activeSessions.indices.groupBy { s ->
-            val sNode = state.activeSessions[s]
-            "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
+        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        sessionTargetSlotMap.keys.retainAll(currentSessionIds)
+
+        val sessionsByCard = state.activeSessions.groupBy {
+            "${it.accountEmailOrProvider}@@${it.modelName}"
         }
+        for ((_, cardSessions) in sessionsByCard) {
+            val usedSlots = cardSessions.mapNotNull { sessionTargetSlotMap[it.sessionId] }.toMutableSet()
+            for (s in cardSessions) {
+                if (s.sessionId !in sessionTargetSlotMap) {
+                    val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
+                    sessionTargetSlotMap[s.sessionId] = nextSlot
+                    usedSlots.add(nextSlot)
+                }
+            }
+        }
+
         state.activeSessions.indices.map { sIdx ->
             val sNode = state.activeSessions[sIdx]
             val cardKey = "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
             val baseAnchor = targetCardAnchors[cardKey] ?: Offset.Zero
-            val group = cardSessionGroups[cardKey] ?: listOf(sIdx)
-            val groupIndex = group.indexOf(sIdx)
-            val count = group.size
-            val offsetPx = when (count) {
-                1 -> 0f
-                2 -> if (groupIndex == 0) -6f else 6f
-                3 -> when (groupIndex) {
-                    0 -> -8f
-                    1 -> 0f
-                    else -> 8f
-                }
-                else -> -10f + (20f * groupIndex / (count - 1).coerceAtLeast(1))
+            val slot = sessionTargetSlotMap[sNode.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 16f + ((slot - 1) / 2) * 14f
+                else -> -(16f + ((slot - 2) / 2) * 14f)
             }
             if (baseAnchor != Offset.Zero) {
                 Offset(baseAnchor.x, baseAnchor.y + offsetPx)
@@ -226,26 +239,18 @@ fun OverviewTopologySection(
             }
         }
 
-        val hostSessionGroups = state.activeSessions.indices.groupBy { sessionSourceHostIndices.getOrNull(it) }
-        val sessionLeftPins = state.activeSessions.mapIndexed { sIdx, _ ->
+        val sessionLeftPins = state.activeSessions.mapIndexed { sIdx, session ->
             val hIdx = sessionSourceHostIndices.getOrNull(sIdx)
             val baseAnchor = if (hIdx != null && hIdx in leftPins.indices) {
                 leftPins[hIdx]
             } else {
                 Offset(leftX, hubCenter.y)
             }
-            val group = hostSessionGroups[hIdx] ?: listOf(sIdx)
-            val indexInGroup = group.indexOf(sIdx)
-            val count = group.size
-            val offsetPx = when (count) {
-                1 -> 0f
-                2 -> if (indexInGroup == 0) -4f else 4f
-                3 -> when (indexInGroup) {
-                    0 -> -5f
-                    1 -> 0f
-                    else -> 5f
-                }
-                else -> -6f + (12f * indexInGroup / (count - 1).coerceAtLeast(1))
+            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val offsetPx = when {
+                slot == 0 -> 0f
+                slot % 2 == 1 -> 4f + ((slot - 1) / 2) * 4f
+                else -> -(4f + ((slot - 2) / 2) * 4f)
             }
             Offset(baseAnchor.x, baseAnchor.y + offsetPx)
         }
@@ -311,8 +316,15 @@ fun OverviewTopologySection(
                 sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
             }
 
+            val activeHostIndices = remember(state.activeSessions, sortedHosts) {
+                val activeHostTypes = state.activeSessions.map { it.sourceHost }.toSet()
+                sortedHosts.mapIndexedNotNull { index, host ->
+                    if (host.hostType in activeHostTypes) index else null
+                }.toSet()
+            }
+
             TopologyCanvas(
-                hostAnchors = (0 until sortedHosts.size).map { hostAnchors[it] ?: Offset.Zero },
+                hostAnchors = sortedHosts.map { hostAnchors[it.hostType] ?: Offset.Zero },
                 sessionHostAnchors = sessionHostAnchors,
                 hubLeftAnchors = hubLeftAnchors,
                 sessionHubLeftAnchors = sessionHubLeftAnchors,
@@ -321,6 +333,8 @@ fun OverviewTopologySection(
                 sessions = state.activeSessions,
                 idleSessionAnchor = idleSessionAnchor,
                 isDark = isDark,
+                activeHostIndices = activeHostIndices,
+                hostTypes = sortedHosts.map { it.hostType },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -336,14 +350,14 @@ fun OverviewTopologySection(
                 HostCompactColumn(
                     hosts = sortedHosts,
                     isDark = isDark,
-                    onAnchorPositioned = { idx, coords ->
+                    onAnchorPositioned = { hostType, coords ->
                         boxCoordinates?.let { box ->
                             if (box.isAttached && coords.isAttached) {
                                 val offset = box.localPositionOf(
                                     coords,
                                     Offset(coords.size.width / 2f, coords.size.height / 2f)
                                 )
-                                hostAnchors[idx] = offset
+                                hostAnchors[hostType] = offset
                             }
                         }
                     },

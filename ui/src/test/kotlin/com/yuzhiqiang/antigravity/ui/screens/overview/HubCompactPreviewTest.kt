@@ -624,4 +624,87 @@ class HubCompactPreviewTest {
             }
         }
     }
+
+    @Test
+    fun testHighConcurrencyTopologyRendering() {
+        val highConcurrencyState = RouteTopologyState(
+            hosts = listOf(
+                HostCompactNodeState(
+                    hostType = HostType.IDE,
+                    title = "Antigravity IDE",
+                    portOrEndpoint = "处理中...",
+                    isProxyActive = true,
+                    isStreaming = true,
+                    isDelivered = false,
+                    phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
+                ),
+                HostCompactNodeState(
+                    hostType = HostType.CLI,
+                    title = "Antigravity CLI",
+                    portOrEndpoint = "处理中...",
+                    isProxyActive = true,
+                    isStreaming = true,
+                    isDelivered = false,
+                    phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
+                )
+            ),
+            gatewayPort = 8045,
+            isGatewayRunning = true,
+            totalRequestsToday = 120L,
+            avgLatencyText = "1.2 s",
+            activeChannelsCount = 6,
+            routingStrategyName = "高并发链路",
+            activeSessions = (1..6).map { i ->
+                ActiveSessionNodeState(
+                    sessionId = "sess-high-$i",
+                    sourceHost = if (i <= 3) HostType.IDE else HostType.CLI,
+                    isOfficial = true,
+                    accountEmailOrProvider = if (i % 2 == 0) "dev-pool@google.com" else "team-byok@company.com",
+                    quotaBadgeText = if (i % 2 == 0) "官方池" else "BYOK",
+                    modelName = if (i % 3 == 0) "claude-3-7-sonnet" else "gemini-3.8-flash",
+                    inferenceTier = "High 推理",
+                    isStreaming = true,
+                    isCompleted = false,
+                    phase = if (i % 2 == 0) com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
+                    else com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING,
+                    elapsedSeconds = i * 0.8f,
+                    tokenCount = i * 150L,
+                    exitAlpha = 1.0f
+                )
+            }
+        )
+
+        val width = 1040
+        val height = 360
+
+        ImageComposeScene(width, height) {
+            CompositionLocalProvider(
+                LocalStrings provides StringsZh,
+                LocalDesktopPlatform provides FakeDesktopPlatform()
+            ) {
+                AntigravityTheme(themeMode = "dark") {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(16.dp)
+                    ) {
+                        OverviewTopologySection(
+                            state = highConcurrencyState,
+                            onCopyAddress = {}
+                        )
+                    }
+                }
+            }
+        }.use { scene ->
+            scene.render().close()
+            scene.render().use { image ->
+                val targetFile = File("build/reports/hub_high_concurrency_preview.png")
+                targetFile.parentFile.mkdirs()
+                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
+                targetFile.writeBytes(data.bytes)
+                assertTrue(targetFile.exists() && targetFile.length() > 0)
+            }
+        }
+    }
 }

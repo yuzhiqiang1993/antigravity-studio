@@ -73,8 +73,8 @@ class RouteTopologyCoordinatorTest {
 
         val stateFiltered = coordinator.topologyState.value
         assertEquals(2, stateFiltered.hosts.size)
-        assertEquals(HostType.IDE, stateFiltered.hosts[0].hostType)
-        assertEquals(HostType.EXTENSION, stateFiltered.hosts[1].hostType)
+        assertEquals(HostType.EXTENSION, stateFiltered.hosts[0].hostType)
+        assertEquals(HostType.IDE, stateFiltered.hosts[1].hostType)
 
         coordinator.close()
     }
@@ -313,4 +313,320 @@ class RouteTopologyCoordinatorTest {
 
         coordinator.close()
     }
+
+    @Test
+    fun testSameSessionIdProducesExactlyOneActiveSessionAndUpdatesInPlace() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val sharedSessionId = "chat-session-uuid-12345"
+
+        val logTurn1 = ActivityLog(
+            id = "req-1",
+            sessionId = sharedSessionId,
+            timestamp = 1000L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 500L
+        )
+
+        repo.liveLogsFlow.value = listOf(logTurn1)
+        kotlinx.coroutines.delay(100L)
+
+        val stateTurn1 = coordinator.topologyState.value
+        assertEquals(1, stateTurn1.activeSessions.size)
+        val session1 = stateTurn1.activeSessions.first()
+        assertEquals(sharedSessionId, session1.sessionId)
+        assertTrue(session1.isStreaming)
+        assertFalse(session1.isCompleted)
+
+        // 第一轮完成
+        val logTurn1Completed = logTurn1.copy(
+            isPending = false,
+            statusCode = 200,
+            durationMs = 1200L,
+            outputTokens = 300L
+        )
+        repo.liveLogsFlow.value = listOf(logTurn1Completed)
+        kotlinx.coroutines.delay(100L)
+
+        val stateTurn1Done = coordinator.topologyState.value
+        assertEquals(1, stateTurn1Done.activeSessions.size)
+        val session1Done = stateTurn1Done.activeSessions.first()
+        assertEquals(sharedSessionId, session1Done.sessionId)
+        assertTrue(session1Done.isCompleted)
+
+        // 同一会话发起第二轮请求（新的 request id，但相同的 sessionId）
+        val logTurn2 = ActivityLog(
+            id = "req-2",
+            sessionId = sharedSessionId,
+            timestamp = 2500L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 200L
+        )
+        repo.liveLogsFlow.value = listOf(logTurn2, logTurn1Completed)
+        kotlinx.coroutines.delay(200L)
+
+        val stateTurn2 = coordinator.topologyState.value
+        // 关键断言：绝对不能生成两条线或两个 activeSessions，必须原位更新
+        assertEquals(1, stateTurn2.activeSessions.size)
+        val session2 = stateTurn2.activeSessions.first()
+        assertEquals(sharedSessionId, session2.sessionId)
+        assertTrue(session2.isStreaming)
+        assertFalse(session2.isCompleted)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING, session2.phase)
+
+        coordinator.close()
+    }
+
+    @Test
+    fun testFastCompletedLogRefreshesInPlaceWithoutDuplicateSession() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val sharedSessionId = "fast-session-uuid-999"
+
+        // 初始完成态日志（例如请求极快直接完成，从未进入 pending）
+        val logCompleted1 = ActivityLog(
+            id = "req-fast-1",
+            sessionId = sharedSessionId,
+            timestamp = System.currentTimeMillis() - 200L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = false,
+            statusCode = 200,
+            durationMs = 150L,
+            outputTokens = 100L
+        )
+
+        repo.liveLogsFlow.value = listOf(logCompleted1)
+        kotlinx.coroutines.delay(100L)
+
+        val state1 = coordinator.topologyState.value
+        assertEquals(1, state1.activeSessions.size)
+        val session1 = state1.activeSessions.first()
+        assertEquals(sharedSessionId, session1.sessionId)
+        assertTrue(session1.isCompleted)
+        assertEquals(100L, session1.tokenCount)
+
+        // 同一会话又来一个极快请求（也未进入 pending，直接完成）
+        val logCompleted2 = ActivityLog(
+            id = "req-fast-2",
+            sessionId = sharedSessionId,
+            timestamp = System.currentTimeMillis() - 50L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = false,
+            statusCode = 200,
+            durationMs = 200L,
+            outputTokens = 250L
+        )
+
+        repo.liveLogsFlow.value = listOf(logCompleted2, logCompleted1)
+        kotlinx.coroutines.delay(100L)
+
+        val state2 = coordinator.topologyState.value
+        // 关键断言：绝对不能生成第二个 session 导致画出两条线，必须原位更新 token 和交付耗时
+        assertEquals(1, state2.activeSessions.size)
+        val session2 = state2.activeSessions.first()
+        assertEquals(sharedSessionId, session2.sessionId)
+        assertTrue(session2.isCompleted)
+        assertEquals(250L, session2.tokenCount)
+
+        coordinator.close()
+    }
+
+    @Test
+    fun testUnlimitedConcurrentSessionsTrackedWithoutFourSessionCap() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true, HostType.CLI to true))
+
+        val count = 8
+        val pendingLogs = (1..count).map { i ->
+            ActivityLog(
+                id = "req-multi-$i",
+                sessionId = "session-multi-$i",
+                timestamp = 1000L + i * 10L,
+                method = "POST",
+                path = "/v1/chat/completions",
+                clientSource = if (i % 2 == 0) "Antigravity IDE" else "Antigravity CLI",
+                isOfficialPassthrough = true,
+                routedAccountEmail = "user$demo047@lab.test",
+                modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+                isPending = true,
+                durationMs = 100L
+            )
+        }
+
+        repo.liveLogsFlow.value = pendingLogs
+        kotlinx.coroutines.delay(100L)
+
+        val state = coordinator.topologyState.value
+        // 关键断言：不再受 4 个上限截断，8 个并发全部展示
+        assertEquals(count, state.activeSessions.size)
+        assertTrue(state.activeSessions.all { it.isStreaming })
+        assertEquals(count, state.activeSessions.distinctBy { it.sessionId }.size)
+
+        coordinator.close()
+    }
+
+    @Test
+    fun testSessionRetiresPromptlyWithout3200msDelay() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val pendingLog = ActivityLog(
+            id = "req-retire-1",
+            sessionId = "session-retire-1",
+            timestamp = 1000L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 500L
+        )
+
+        repo.liveLogsFlow.value = listOf(pendingLog)
+        kotlinx.coroutines.delay(100L)
+        assertEquals(1, coordinator.topologyState.value.activeSessions.size)
+
+        // 请求交付完成
+        val completedLog = pendingLog.copy(
+            isPending = false,
+            statusCode = 200,
+            durationMs = 1200L,
+            outputTokens = 200L
+        )
+        repo.liveLogsFlow.value = listOf(completedLog)
+        kotlinx.coroutines.delay(100L)
+
+        // 100ms 时处于完成态退场过渡中
+        val midState = coordinator.topologyState.value
+        assertEquals(1, midState.activeSessions.size)
+        assertTrue(midState.activeSessions.first().isCompleted)
+
+        // 额外等待 350ms（总计交付后 450ms，远小于原先的 3200ms 滞留）
+        kotlinx.coroutines.delay(350L)
+
+        // 关键断言：会话已被彻底清理出 activeSessions，无需滞留 3200ms
+        val finalState = coordinator.topologyState.value
+        assertTrue(finalState.activeSessions.isEmpty())
+        assertFalse(finalState.hosts.first { it.hostType == HostType.IDE }.isDelivered)
+
+        coordinator.close()
+    }
+
+    @Test
+    fun testCompletedSessionDoesNotResurrectOnNextLog() = runBlocking {
+        val repo = TestActivityRepository()
+        val hostService = FakeHostService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = hostService,
+            externalScope = this
+        )
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val now = System.currentTimeMillis()
+        val pendingLog = ActivityLog(
+            id = "req-zombie-1",
+            sessionId = "session-zombie-1",
+            timestamp = now - 100L,
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 500L
+        )
+
+        repo.liveLogsFlow.value = listOf(pendingLog)
+        kotlinx.coroutines.delay(50L)
+        assertEquals(1, coordinator.topologyState.value.activeSessions.size)
+
+        // 请求交付完成
+        val completedLog = pendingLog.copy(
+            isPending = false,
+            statusCode = 200,
+            durationMs = 600L,
+            outputTokens = 200L
+        )
+        repo.liveLogsFlow.value = listOf(completedLog)
+        // 等待会话完成退场 (300ms 退场期，总计等待 400ms)
+        kotlinx.coroutines.delay(400L)
+        assertTrue(coordinator.topologyState.value.activeSessions.isEmpty())
+
+        // 此时另外来了一个日志更新，但列表中仍然包含 completedLog（由于日志仓储尚未清理最近日志）
+        val anotherPendingLog = ActivityLog(
+            id = "req-zombie-2",
+            sessionId = "session-zombie-2",
+            timestamp = System.currentTimeMillis(),
+            method = "POST",
+            path = "/v1/chat/completions",
+            clientSource = "Antigravity IDE",
+            isOfficialPassthrough = true,
+            routedAccountEmail = "demo045@lab.test",
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
+            isPending = true,
+            durationMs = 50L
+        )
+        repo.liveLogsFlow.value = listOf(anotherPendingLog, completedLog)
+        kotlinx.coroutines.delay(50L)
+
+        // 关键断言：此时活跃会话中应该只有 session-zombie-2，已退场的 session-zombie-1 绝对不能被 Step 3 僵尸复活！
+        val currentSessions = coordinator.topologyState.value.activeSessions
+        assertEquals(1, currentSessions.size)
+        assertEquals("session-zombie-2", currentSessions.first().sessionId)
+
+        coordinator.close()
+    }
 }
+

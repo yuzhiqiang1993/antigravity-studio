@@ -14,10 +14,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.ActiveSessionNodeState
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import kotlin.math.max
 import kotlin.math.min
+
+private const val FORWARD_DURATION_MS = 2200L
+private const val RETURN_DURATION_MS = 2400L
 
 /**
  * 科技感全链路定向流转拓扑画布（单会话单光缆 · 色彩流向生命周期演变）
@@ -27,12 +32,13 @@ import kotlin.math.min
  *    - 每一个会话连接一条端到端极致平顺的 S 阶贝塞尔光缆；
  *    - 消除双轨分叉占用，画布极致通透优雅；
  * 2. 【去时天蓝发流，回时翡翠响应（同线因果色彩演变）】：
- *    - 请求发流期（isStreaming）：光缆亮起科技天蓝，天蓝光脉冲由左向右顺流而下；
- *    - 响应交付期（isCompleted）：同一根光缆瞬时演变为高亮翡翠绿，翡翠绿光脉冲由右向左逆流回传交付宿主；
+ *    - 请求发流期：光缆亮起科技天蓝，天蓝光脉冲由左向右顺流而下（2200ms 完整贯通，绝不半途蒸发）；
+ *    - 模型思考期：去程光球抵达模型端点，端点柔和聚能呼吸静待吐字；
+ *    - 响应交付期：同一根光缆演变为高亮翡翠绿，翡翠绿光脉冲由右向左逆流回传交付宿主（2400ms 严格匀速，连贯完整）；
  * 3. 【多会话独立物理引出与接入】：
  *    - 同一宿主的并发会话端点错开引出；同一目标卡片的并发会话端点错开接入；
  *    - 各会话独立时钟驱动，互不干扰；
- * 4. 【底层微光常驻虚线】：已开启代理的宿主常驻微光虚线，标识网络链路就绪。
+ * 4. 【精准宿主待机虚线】：仅对无活跃会话的宿主常驻微光虚线；一旦该宿主有活跃会话，仅该宿主虚线隐藏，其余宿主虚线继续保留。
  */
 @Composable
 fun TopologyCanvas(
@@ -45,6 +51,8 @@ fun TopologyCanvas(
     sessions: List<ActiveSessionNodeState>,
     idleSessionAnchor: Offset?,
     isDark: Boolean,
+    activeHostIndices: Set<Int> = emptySet(),
+    hostTypes: List<HostType> = emptyList(),
     themePrimary: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
@@ -62,16 +70,17 @@ fun TopologyCanvas(
         }
     }
 
-    // 色彩规范
-    val passiveDashColor = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.22f) else Color(0xFF0284C7).copy(alpha = 0.18f)
+    // 独立维护每个会话的回程起始时间与完成周期边界，杜绝状态切换时的突变或重叠出球
+    val returnStartMap = remember { mutableMapOf<String, Long>() }
+    val finalCycleMap = remember { mutableMapOf<String, Long>() }
 
-    // 正向流蓝色调（发流穿透）
-    val forwardPipeColor = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.95f) else Color(0xFF0284C7).copy(alpha = 0.90f)
-    val forwardGlowColor = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.35f) else Color(0xFF0284C7).copy(alpha = 0.25f)
+    // 周期性清理已彻底退场的会话状态
+    val activeSessionIds = remember(sessions) { sessions.map { it.sessionId }.toSet() }
+    returnStartMap.keys.retainAll(activeSessionIds)
+    finalCycleMap.keys.retainAll(activeSessionIds)
 
-    // 反向流绿色调（响应回传）
-    val returnPipeColor = if (isDark) Color(0xFF34D399).copy(alpha = 0.95f) else Color(0xFF059669).copy(alpha = 0.90f)
-    val returnGlowColor = if (isDark) Color(0xFF34D399).copy(alpha = 0.35f) else Color(0xFF059669).copy(alpha = 0.25f)
+    // 色彩规范：底层待机虚线高对比度调优（加深颜色与不透明度，清晰可辨）
+    val passiveDashColor = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.48f) else Color(0xFF0284C7).copy(alpha = 0.52f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val pathMeasure = PathMeasure()
@@ -85,15 +94,16 @@ fun TopologyCanvas(
         val sessionCount = minOf(
             sessions.size,
             sessionHostAnchors.size,
-            sessionHubLeftAnchors.size,
-            hubRightAnchors.size,
             sessionAnchors.size
         )
 
         // ========================================================
-        // 1. 底层常驻虚线（已开启代理的宿主 -> 中枢中心图标）
+        // 1. 底层待机占位虚线（按宿主独立判定：仅对无活跃会话的宿主常驻保留；有活跃会话的宿主精准隐藏）
         // ========================================================
         for (i in 0 until hostCount) {
+            // 当该宿主当前存在活跃会话时，精准隐藏该宿主的占位虚线；其他无活跃会话的宿主继续展示虚线！
+            if (i in activeHostIndices) continue
+
             val p0 = hostAnchors[i]
             val p1 = hubLeftAnchors[i]
             if (p0 == Offset.Zero || p1 == Offset.Zero || p0.x >= p1.x) continue
@@ -103,20 +113,25 @@ fun TopologyCanvas(
             val dx = (p1.x - p0.x) * 0.48f
             pathDash.cubicTo(p0.x + dx, p0.y, p1.x - dx, p1.y, p1.x, p1.y)
 
+            val hostType = hostTypes.getOrNull(i)
+            val currentDashColor = if (hostType != null) {
+                StudioThemeColors.hostTopologyColors(hostType, isDark).passiveDash
+            } else {
+                passiveDashColor
+            }
+
             drawPath(
                 path = pathDash,
-                color = passiveDashColor,
+                color = currentDashColor,
                 style = Stroke(
-                    width = 1.4.dp.toPx(),
+                    width = 1.5.dp.toPx(),
                     cap = StrokeCap.Round,
                     pathEffect = dashEffect
                 )
             )
         }
 
-        // ========================================================
-        // 2. 右侧静息待机虚线（中枢中心图标 -> 待命卡片）
-        // ========================================================
+        // 2. 右侧静息待机虚线（中枢中心图标 -> 待命卡片，仅在全场无任何活跃会话时展示）
         if (sessionCount == 0 && idleSessionAnchor != null && idleSessionAnchor != Offset.Zero && hubRightAnchors.isNotEmpty()) {
             val p0 = hubRightAnchors.first()
             val p1 = idleSessionAnchor
@@ -128,9 +143,9 @@ fun TopologyCanvas(
 
                 drawPath(
                     path = pathDash,
-                    color = passiveDashColor.copy(alpha = passiveDashColor.alpha * 0.7f),
+                    color = passiveDashColor,
                     style = Stroke(
-                        width = 1.4.dp.toPx(),
+                        width = 1.5.dp.toPx(),
                         cap = StrokeCap.Round,
                         pathEffect = dashEffect
                     )
@@ -147,68 +162,91 @@ fun TopologyCanvas(
             if (alpha <= 0.02f) continue
 
             val hp0 = sessionHostAnchors[sIdx]      // 宿主侧专属引出端点
-            val hp1 = sessionHubLeftAnchors[sIdx]   // 中枢左侧专属接入点
-            val sp0 = hubRightAnchors[sIdx]         // 中枢右侧专属引出点（与 hp1 水平对齐）
             val sp1 = sessionAnchors[sIdx]          // 目标卡片专属接入点
 
-            val hasLeft = hp0 != Offset.Zero && hp1 != Offset.Zero && hp0.x < hp1.x
-            val hasRight = sp0 != Offset.Zero && sp1 != Offset.Zero && sp0.x < sp1.x
-            if (!hasLeft || !hasRight) continue
+            val hasValidTrack = hp0 != Offset.Zero && sp1 != Offset.Zero && hp0.x < sp1.x
+            if (!hasValidTrack) continue
 
-            // 确定当前生命周期的光缆颜色与光晕（四阶段真实流向建模）
-            val phase = session.phase
+            // 获取该会话源宿主专属拓扑色彩规范（发流穿透、思考聚能、响应回传）
+            val hostColors = StudioThemeColors.hostTopologyColors(session.sourceHost, isDark)
 
-            // 等待处理期长呼吸参数（周期放慢至 4000ms，极度舒缓安宁）
-            // 等待处理期长呼吸参数（周期 3600ms，微幅静谧起伏，彻底消除剧烈大喘气感）
-            val isThinking = phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
-            val isStreamingBack = phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
-            val thinkingCycleMs = 3600L
+            // 1. 构建端到端纯粹 S 阶贝塞尔光缆（宿主专属点直接连到目标卡片专属点，浑然天成连贯贯通）
+            pathThrough.reset()
+            pathThrough.moveTo(hp0.x, hp0.y)
+            val dx = (sp1.x - hp0.x) * 0.5f
+            pathThrough.cubicTo(hp0.x + dx, hp0.y, sp1.x - dx, sp1.y, sp1.x, sp1.y)
+
+            pathMeasure.setPath(pathThrough, false)
+            val totalLen = pathMeasure.length
+            if (totalLen <= 0f) continue
+
+            // 2. 状态与时钟判定
+            val forwardElapsed = (currentWallClockMs - session.startedAtMs).coerceAtLeast(0L)
+
+            val isResponsePhase = session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                    session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED ||
+                    session.isCompleted
+
+            // 当进入响应回传阶段时，去程飞行立即结束，严禁同一条光缆上同时出现去程球与回程球！
+            val isForwardFlying = !isResponsePhase && (forwardElapsed in 0L..FORWARD_DURATION_MS)
+
+            if (session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING) {
+                // 新发流轮次：重置该会话的回程时间基准与完结标记
+                returnStartMap.remove(session.sessionId)
+                finalCycleMap.remove(session.sessionId)
+            }
+
+            // 注册回程起始基准时间戳（必须在去程球到达右端之后才可出发，因果严密）
+            if (isResponsePhase && !returnStartMap.containsKey(session.sessionId)) {
+                val earliestReturnStart = session.startedAtMs + FORWARD_DURATION_MS
+                returnStartMap[session.sessionId] = max(currentWallClockMs, earliestReturnStart)
+            }
+
+            // 记录完成阶段对应的最终周期索引（杜绝重复产球）
+            if ((session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED || session.isCompleted) &&
+                !finalCycleMap.containsKey(session.sessionId)
+            ) {
+                val returnStart = returnStartMap[session.sessionId] ?: currentWallClockMs
+                val elapsedReturn = (currentWallClockMs - returnStart).coerceAtLeast(0L)
+                finalCycleMap[session.sessionId] = elapsedReturn / RETURN_DURATION_MS
+            }
+
+            val isStreamingBack = session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
+            val isCompleted = session.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED || session.isCompleted
+            val isThinking = !isForwardFlying && !isResponsePhase
+
+            // 3. 动态光缆颜色与微柔光
             val thinkingSin = if (isThinking) {
-                val t = ((currentWallClockMs % thinkingCycleMs).toFloat() / thinkingCycleMs)
+                val t = ((currentWallClockMs % 3600L).toFloat() / 3600L)
                 kotlin.math.sin(t * 2f * Math.PI.toFloat())
             } else 0f
 
-            // 流式回传期翡翠绿微流动（周期 2600ms，细腻沉稳）
             val returnSin = if (isStreamingBack) {
                 val t = ((currentWallClockMs % 2600L).toFloat() / 2600L)
                 kotlin.math.sin(t * 2f * Math.PI.toFloat())
             } else 0f
 
-            // 1. 全面跟随全局主题色：处理中状态微幅呼吸（振幅仅 ±0.08~0.10，极致克制、沉稳安定）
             val thinkingAlpha = if (isDark) (0.68f + 0.10f * thinkingSin) else (0.62f + 0.08f * thinkingSin)
             val thinkingGlowAlpha = if (isDark) (0.16f + 0.04f * thinkingSin) else 0.08f
 
-            val pipeColor = when (phase) {
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> forwardPipeColor.copy(alpha = if (isDark) 0.85f else 0.75f)
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = thinkingAlpha)
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> {
+            val pipeColor = when {
+                isForwardFlying -> hostColors.forwardPipe.copy(alpha = if (isDark) 0.85f else 0.75f)
+                isThinking -> hostColors.thinking.copy(alpha = thinkingAlpha)
+                isStreamingBack -> {
                     val pulseAlpha = if (isDark) (0.85f + 0.10f * returnSin) else (0.75f + 0.08f * returnSin)
-                    returnPipeColor.copy(alpha = pulseAlpha)
+                    hostColors.returnPipe.copy(alpha = pulseAlpha)
                 }
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> returnPipeColor.copy(alpha = if (isDark) 0.65f else 0.55f)
+                else -> hostColors.returnPipe.copy(alpha = if (isDark) 0.65f else 0.55f)
             }
 
-            // 2. 外层柔光收敛（浅色模式仅保留轻微边缘柔和，告别厚重蓝胶带视觉）
-            val glowColor = when (phase) {
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> forwardPipeColor.copy(alpha = if (isDark) 0.15f else 0.08f)
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = thinkingGlowAlpha)
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> returnPipeColor.copy(alpha = if (isDark) 0.20f else 0.10f)
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> returnPipeColor.copy(alpha = if (isDark) 0.12f else 0.06f)
+            val glowColor = when {
+                isForwardFlying -> hostColors.forwardGlow.copy(alpha = hostColors.forwardGlow.alpha * (if (isDark) 0.45f else 0.32f))
+                isThinking -> hostColors.thinking.copy(alpha = thinkingGlowAlpha)
+                isStreamingBack -> hostColors.returnGlow.copy(alpha = hostColors.returnGlow.alpha * (if (isDark) 0.55f else 0.40f))
+                else -> hostColors.returnGlow.copy(alpha = hostColors.returnGlow.alpha * (if (isDark) 0.35f else 0.25f))
             }
 
-            // 1. 构建全链路贯通几何路径（宿主 -> 中枢左入点 -> 中枢水平贯通 -> 中枢右出点 -> 目标节点）
-            pathThrough.reset()
-            pathThrough.moveTo(hp0.x, hp0.y)
-            // 左段：宿主 -> 中枢左侧接入点
-            val hdx = (hp1.x - hp0.x) * 0.48f
-            pathThrough.cubicTo(hp0.x + hdx, hp0.y, hp1.x - hdx, hp1.y, hp1.x, hp1.y)
-            // 中段：中枢内部水平连贯直穿（hp1 -> sp0）
-            pathThrough.lineTo(sp0.x, sp0.y)
-            // 右段：中枢右侧引出点 -> 目标卡片接入点
-            val sdx = (sp1.x - sp0.x) * 0.48f
-            pathThrough.cubicTo(sp0.x + sdx, sp0.y, sp1.x - sdx, sp1.y, sp1.x, sp1.y)
-
-            // 2. 绘制整条精致光缆（纤细主管道 + 收敛微柔光，浅色背景下绝不繁杂厚重）
+            // 绘制整条精致光缆（纤细主管道 + 收敛微柔光，浅色背景下绝不繁杂厚重）
             val mainStrokeWidth = if (isStreamingBack) 1.8.dp.toPx() else 1.6.dp.toPx()
             val glowWidth = if (isDark) 3.6.dp.toPx() else 2.8.dp.toPx()
             val coreAlpha = if (isDark && isStreamingBack) (0.30f * alpha) else 0f
@@ -219,108 +257,80 @@ fun TopologyCanvas(
                 drawPath(path = pathThrough, color = Color.White.copy(alpha = coreAlpha), style = Stroke(width = 0.6.dp.toPx(), cap = StrokeCap.Round))
             }
 
-            // ====================================================
-            // 3. 全链路单光球连贯流转（去时一个球从左到右，回时一个球从右到左，极致连贯协调）：
-            //    - 阶段 1 (DISPATCHING)：单一高能天蓝脉冲从宿主端点出发，穿透中枢飞向模型（周期 1200ms）
-            //    - 阶段 2 (THINKING)：模型端点微幅聚能呼吸，光缆保持平稳静候（无飞行杂球，通道不中断）
-            //    - 阶段 3 (STREAMING_BACK)：单一高能翡翠绿脉冲严格从模型端点出发，穿透中枢回传宿主（周期 1400ms）
-            //    - 阶段 4 (COMPLETED)：交付完成收尾期平滑滑入宿主端点优雅淡出（1600ms 内连贯完成）
-            // ====================================================
             if (!motion.repeat) continue
 
-            when (phase) {
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> {
-                    // 阶段 1：发流穿透期（单一流光球严格从左向右流向目标模型，周期 1200ms）
-                    val dispatchCycleMs = 1200L
-                    val elapsed = (currentWallClockMs - session.startedAtMs).coerceAtLeast(0L)
-                    val pPhase = (elapsed % dispatchCycleMs).toFloat() / dispatchCycleMs
+            // ====================================================
+            // 4. 全链路单一光球物理匀速流转（完整物理连续光缆，中枢实体自然遮挡）：
+            //    - 去程：单一宿主主色高能脉冲从左端启程，以恒定线速度顺流滑入模型（2200ms 完整走完，绝不中途蒸发）
+            //    - 思考：模型端点微幅聚能呼吸，光缆保持平稳静候（宿主专属微光，通道不中断）
+            //    - 回程：单一宿主响应高能脉冲从右端启程，以恒定线速度逆流滑回宿主（2400ms 完整走完，绝不中途消失或分裂）
+            // ====================================================
 
-                    pathMeasure.setPath(pathThrough, false)
-                    val len = pathMeasure.length
-                    if (len > 0f) {
-                        // 顺向正流：从 0 到 len（从左向右）
-                        val currentDist = pPhase * len
-                        val edgeFade = when {
-                            pPhase < 0.06f -> pPhase / 0.06f
-                            pPhase > 0.94f -> (1f - pPhase) / 0.06f
-                            else -> 1f
-                        }
-                        drawCometPacket(
-                            pathMeasure = pathMeasure,
-                            distance = currentDist,
-                            color = forwardPipeColor.copy(alpha = alpha * edgeFade),
-                            isForward = true
-                        )
-                    }
+            // A. 去程单球（宿主专属主色光脉冲严格匀速顺流而下）
+            if (isForwardFlying) {
+                val forwardProgress = (forwardElapsed.toFloat() / FORWARD_DURATION_MS).coerceIn(0f, 1f)
+                val currentDist = forwardProgress * totalLen
+                val edgeFade = when {
+                    forwardProgress < 0.04f -> forwardProgress / 0.04f
+                    forwardProgress > 0.96f -> (1f - forwardProgress) / 0.04f
+                    else -> 1f
                 }
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> {
-                    // 阶段 2：模型推理思考中（无飞行球体干扰，仅模型卡片接入端点柔和聚能呼吸，静待吐字）
-                    val pulseT = ((currentWallClockMs % 2000L).toFloat() / 2000L)
-                    val pulseAlpha = (0.25f + 0.60f * kotlin.math.sin(pulseT * 2f * Math.PI.toFloat())).coerceIn(0.1f, 0.85f)
-                    val waveRadius = 4.dp.toPx() + 5.dp.toPx() * pulseT
-                    val haloColor = themePrimary
+                drawCometPacket(
+                    pathMeasure = pathMeasure,
+                    distance = currentDist,
+                    color = hostColors.forwardBall.copy(alpha = alpha * edgeFade),
+                    isForward = true,
+                    isDark = isDark
+                )
+            }
 
-                    drawCircle(
-                        color = haloColor.copy(alpha = (1f - pulseT) * 0.35f * alpha),
-                        radius = waveRadius,
-                        center = sp1,
-                        style = Stroke(width = 1.2.dp.toPx())
+            // B. 模型思考期（去程球已入轨模型，接入端点柔和聚能呼吸）
+            if (isThinking) {
+                val pulseT = ((currentWallClockMs % 2400L).toFloat() / 2400L)
+                val pulseAlpha = (0.25f + 0.60f * kotlin.math.sin(pulseT * 2f * Math.PI.toFloat())).coerceIn(0.1f, 0.85f)
+                val waveRadius = 4.dp.toPx() + 5.dp.toPx() * pulseT
+                val haloColor = hostColors.thinking
+
+                drawCircle(
+                    color = haloColor.copy(alpha = (1f - pulseT) * 0.35f * alpha),
+                    radius = waveRadius,
+                    center = sp1,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+                drawCircle(
+                    color = haloColor.copy(alpha = pulseAlpha * alpha * (if (isDark) 1.0f else 0.85f)),
+                    radius = 4.5.dp.toPx(),
+                    center = sp1
+                )
+            }
+
+            // C. 回程单球（宿主专属响应高能脉冲严格匀速逆流回传宿主）
+            val returnStart = returnStartMap[session.sessionId]
+            if (returnStart != null && currentWallClockMs >= returnStart) {
+                val returnElapsed = currentWallClockMs - returnStart
+                val currentCycle = returnElapsed / RETURN_DURATION_MS
+                val maxAllowedCycle = finalCycleMap[session.sessionId]
+
+                if (maxAllowedCycle == null || currentCycle <= maxAllowedCycle) {
+                    val cycleProgress = (returnElapsed % RETURN_DURATION_MS).toFloat() / RETURN_DURATION_MS
+                    val currentDist = (1f - cycleProgress) * totalLen
+                    val edgeFade = when {
+                        cycleProgress < 0.04f -> cycleProgress / 0.04f
+                        cycleProgress > 0.96f -> (1f - cycleProgress) / 0.04f
+                        else -> 1f
+                    }
+                    val fadeFactor = if (isCompleted) {
+                        val completeElapsed = currentWallClockMs - (session.completedAtMs ?: returnStart)
+                        (1f - (completeElapsed.toFloat() / 300L)).coerceIn(0.2f, 1f)
+                    } else 1f
+
+                    drawCometPacket(
+                        pathMeasure = pathMeasure,
+                        distance = currentDist,
+                        color = hostColors.returnBall.copy(alpha = alpha * edgeFade * fadeFactor),
+                        isForward = false,
+                        isDark = isDark
                     )
-                    drawCircle(
-                        color = haloColor.copy(alpha = pulseAlpha * alpha * (if (isDark) 1.0f else 0.85f)),
-                        radius = 4.5.dp.toPx(),
-                        center = sp1
-                    )
-                }
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> {
-                    // 阶段 3：流式响应回传期（单一翡翠绿流星球严格从右向左流回宿主，周期 1400ms，绝不突兀出现多球）
-                    val returnCycleMs = 1400L
-                    val elapsed = (currentWallClockMs - session.startedAtMs).coerceAtLeast(0L)
-                    val pPhase = (elapsed % returnCycleMs).toFloat() / returnCycleMs
-
-                    pathMeasure.setPath(pathThrough, false)
-                    val len = pathMeasure.length
-                    if (len > 0f) {
-                        // 反向逆流：严格从右向左，距离从 len 递减到 0
-                        val currentDist = (1f - pPhase) * len
-                        val edgeFade = when {
-                            pPhase < 0.06f -> pPhase / 0.06f
-                            pPhase > 0.94f -> (1f - pPhase) / 0.06f
-                            else -> 1f
-                        }
-                        drawCometPacket(
-                            pathMeasure = pathMeasure,
-                            distance = currentDist,
-                            color = returnPipeColor.copy(alpha = alpha * edgeFade),
-                            isForward = false
-                        )
-                    }
-                }
-                com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> {
-                    // 阶段 4：交付完成收尾期（单一脉冲平滑滑入宿主端点优雅淡出，1600ms 内连贯完成）
-                    val completeElapsed = currentWallClockMs - (session.completedAtMs ?: session.startedAtMs)
-                    if (completeElapsed in 0L..1600L) {
-                        val fadeFactor = (1f - (completeElapsed.toFloat() / 1600L)).coerceIn(0f, 1f)
-                        val returnCycleMs = 1400L
-                        val baseRt = (completeElapsed % returnCycleMs).toFloat() / returnCycleMs
-
-                        pathMeasure.setPath(pathThrough, false)
-                        val len = pathMeasure.length
-                        if (len > 0f) {
-                            val currentDist = (1f - baseRt) * len
-                            val edgeFade = when {
-                                baseRt < 0.06f -> baseRt / 0.06f
-                                baseRt > 0.94f -> (1f - baseRt) / 0.06f
-                                else -> 1f
-                            }
-                            drawCometPacket(
-                                pathMeasure = pathMeasure,
-                                distance = currentDist,
-                                color = returnPipeColor.copy(alpha = alpha * edgeFade * fadeFactor),
-                                isForward = false
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -334,7 +344,8 @@ private fun DrawScope.drawCometPacket(
     pathMeasure: PathMeasure,
     distance: Float,
     color: Color,
-    isForward: Boolean
+    isForward: Boolean,
+    isDark: Boolean
 ) {
     val totalLen = pathMeasure.length
     if (totalLen <= 0f) return
@@ -367,15 +378,24 @@ private fun DrawScope.drawCometPacket(
 
     // 核心外圈主色晕轮
     drawCircle(
-        color = color.copy(alpha = color.alpha * 0.85f),
+        color = color.copy(alpha = color.alpha * (if (isDark) 0.85f else 0.95f)),
         radius = 5.8.dp.toPx(),
         center = headPos
     )
 
-    // 核心纯白高光聚焦核
-    drawCircle(
-        color = Color.White.copy(alpha = color.alpha * 0.95f),
-        radius = 2.8.dp.toPx(),
-        center = headPos
-    )
+    if (isDark) {
+        // 深色模式：纯白高光聚焦核，产生璀璨聚变发光感
+        drawCircle(
+            color = Color.White.copy(alpha = color.alpha * 0.95f),
+            radius = 2.8.dp.toPx(),
+            center = headPos
+        )
+    } else {
+        // 浅色模式：以宿主高对比纯色为核心质感，辅以精巧高光微核（消除白底空心甜甜圈视觉缺陷）
+        drawCircle(
+            color = Color.White.copy(alpha = color.alpha * 0.60f),
+            radius = 1.6.dp.toPx(),
+            center = headPos
+        )
+    }
 }

@@ -48,7 +48,7 @@ import org.jetbrains.compose.resources.painterResource
 fun HostCompactColumn(
     hosts: List<HostCompactNodeState>,
     isDark: Boolean,
-    onAnchorPositioned: (index: Int, coordinates: LayoutCoordinates) -> Unit,
+    onAnchorPositioned: (hostType: HostType, coordinates: LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -136,7 +136,7 @@ fun HostCompactColumn(
                         HostCompactCard(
                             state = host,
                             isDark = isDark,
-                            onAnchorPositioned = { coords -> onAnchorPositioned(index, coords) }
+                            onAnchorPositioned = { coords -> onAnchorPositioned(host.hostType, coords) }
                         )
                     }
                 }
@@ -176,12 +176,18 @@ private fun HostCompactCard(
         remember { mutableStateOf(0f) }
     }
 
-    val themePrimary = MaterialTheme.colorScheme.primary
+    val hostBrandColor = remember(state.hostType, isDark) {
+        StudioThemeColors.hostBrandColor(state.hostType, isDark)
+    }
+
+    val topologyColors = remember(state.hostType, isDark) {
+        StudioThemeColors.hostTopologyColors(state.hostType, isDark)
+    }
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            isReplyReceived -> if (isDark) Color(0xFF34D399).copy(alpha = 0.85f) else Color(0xFF059669).copy(alpha = 0.65f)
-            isWaitingModel -> themePrimary.copy(alpha = if (isDark) 0.45f + 0.45f * breathProgress else 0.35f + 0.35f * breathProgress)
+            isReplyReceived -> topologyColors.returnPipe.copy(alpha = if (isDark) 0.85f else 0.65f)
+            isWaitingModel -> hostBrandColor.copy(alpha = if (isDark) 0.45f + 0.45f * breathProgress else 0.35f + 0.35f * breathProgress)
             else -> if (isDark) Color(0xFF334155).copy(alpha = 0.45f) else Color(0xFFE2E8F0)
         },
         animationSpec = tween(AppTokens.Motion.hover)
@@ -189,48 +195,36 @@ private fun HostCompactCard(
 
     val cardBg = if (isDark) {
         when {
-            isWaitingModel -> lerp(Color(0xFF0F172A), themePrimary.copy(alpha = 0.22f), breathProgress)
-            isReplyReceived -> Color(0xFF062319).copy(alpha = 0.88f)
+            isWaitingModel -> lerp(Color(0xFF0F172A), hostBrandColor.copy(alpha = 0.22f), breathProgress)
+            isReplyReceived -> lerp(Color(0xFF0F172A), topologyColors.returnPipe.copy(alpha = 0.20f), 1f)
             else -> Color(0xFF0F172A).copy(alpha = 0.65f)
         }
     } else {
         when {
-            isWaitingModel -> lerp(Color.White, themePrimary.copy(alpha = 0.12f), breathProgress)
-            isReplyReceived -> Color(0xFFECFDF5)
+            isWaitingModel -> lerp(Color.White, hostBrandColor.copy(alpha = 0.12f), breathProgress)
+            isReplyReceived -> lerp(Color.White, topologyColors.returnPipe.copy(alpha = 0.10f), 1f)
             else -> Color.White
         }
     }
 
-    // 图标与底色（与下方卡片保持 100% 一致）
-    val (drawableRes, iconTint, iconBg) = remember(state.hostType, isDark) {
-        when (state.hostType) {
-            HostType.APP -> Triple(
-                Res.drawable.ic_host_antigravity_app,
-                Color(0xFF818CF8),
-                Color(0xFF818CF8).copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            HostType.CLI -> Triple(
-                Res.drawable.ic_host_antigravity_cli,
-                Color(0xFF34D399),
-                Color(0xFF34D399).copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            HostType.EXTENSION -> Triple(
-                Res.drawable.ic_host_antigravity_extension,
-                StudioThemeColors.HostExtension,
-                StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            HostType.IDE -> Triple(
-                Res.drawable.ic_host_antigravity_ide,
-                Color(0xFF60A5FA),
-                Color(0xFF60A5FA).copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
+    // 图标与底色（与各宿主专属品牌色对齐）
+    val (drawableRes, iconTint, iconBg) = remember(state.hostType, isDark, hostBrandColor) {
+        val drawable = when (state.hostType) {
+            HostType.APP -> Res.drawable.ic_host_antigravity_app
+            HostType.CLI -> Res.drawable.ic_host_antigravity_cli
+            HostType.EXTENSION -> Res.drawable.ic_host_antigravity_extension
+            HostType.IDE -> Res.drawable.ic_host_antigravity_ide
         }
+        Triple(
+            drawable,
+            hostBrandColor,
+            hostBrandColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+        )
     }
 
-
     val statusColor = when {
-        isReplyReceived -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-        isWaitingModel -> themePrimary
+        isReplyReceived -> topologyColors.returnPipe
+        isWaitingModel -> hostBrandColor
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
@@ -248,88 +242,69 @@ private fun HostCompactCard(
         color = cardBg,
         border = BorderStroke(if (hasActiveSession) 1.2.dp else 1.dp, borderColor)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 1. 品牌矢量图标容器（圆角方形，与下方卡片 100% 对齐）
-            Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(drawableRes),
-                    contentDescription = state.title,
-                    tint = iconTint,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Spacer(Modifier.width(9.dp))
-
-            // 2. 标题与状态（未活跃时单行纯净居中，活跃时展示极简状态）
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = state.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (statusText != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            color = statusColor
-                        ),
-                        maxLines = 1
+                // 1. 品牌矢量图标容器（圆角方形，与下方卡片 100% 对齐）
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(drawableRes),
+                        contentDescription = state.title,
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp)
                     )
+                }
+
+                Spacer(Modifier.width(9.dp))
+
+                // 2. 标题与状态（未活跃时单行纯净居中，活跃时展示极简状态）
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (statusText != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = statusColor
+                            ),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.width(6.dp))
-
-            // 3. 右边缘高科技同心发光圆环锚点 ◎（精准上报中心物理坐标）
+            // 3. 右边缘无形物理锚点：精准贴齐卡片最右侧边框外沿（CenterEnd），0 像素内嵌
             Box(
                 modifier = Modifier
-                    .size(14.dp)
+                    .align(Alignment.CenterEnd)
+                    .size(1.dp)
                     .onGloballyPositioned { coordinates ->
                         onAnchorPositioned(coordinates)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                // 外层细发光圆环
-                Box(
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 1.3.dp,
-                            color = if (hasActiveSession) statusColor.copy(alpha = 0.90f) else Color(0xFF334155).copy(alpha = 0.65f),
-                            shape = CircleShape
-                        )
-                )
-                // 内层实心点
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (hasActiveSession) statusColor else Color(0xFF475569).copy(alpha = 0.85f))
-                )
-            }
+                    }
+            )
         }
     }
 }
