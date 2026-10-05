@@ -60,8 +60,10 @@ internal class StreamTimingTracker(
         val observed = snapshot()
         if (observed.meaningfulEventCount == 0 ||
             !deliversBufferedContent && observed.meaningfulEventCount == (delivered?.meaningfulEventCount ?: 0)) return
+        val resolvedFirstTokenMs = delivered?.firstTokenMs
+            ?: if (deliversBufferedContent) (observed.firstTokenMs ?: elapsed(atMs)) else elapsed(atMs)
         delivered = observed.copy(
-            firstTokenMs = delivered?.firstTokenMs ?: elapsed(atMs),
+            firstTokenMs = resolvedFirstTokenMs,
             lastTokenMs = elapsed(atMs),
             firstTextMs = delivered?.firstTextMs ?: elapsed(atMs).takeIf { deliversText }
         )

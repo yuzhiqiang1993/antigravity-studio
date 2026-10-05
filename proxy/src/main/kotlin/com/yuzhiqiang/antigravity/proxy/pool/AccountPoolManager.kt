@@ -360,30 +360,14 @@ class AccountPoolManager(
             return allAccounts.firstOrNull { it.id == hintAccount.id } ?: hintAccount
         }
 
-        if (!clientSource.isNullOrBlank()) {
-            val isAppOrCli = clientSource.contains("App", ignoreCase = true) ||
-                    clientSource.contains("CLI", ignoreCase = true) ||
-                    clientSource.contains("2.0", ignoreCase = true) ||
-                    clientSource.contains("VS Code", ignoreCase = true) ||
-                    clientSource.contains("vscode", ignoreCase = true)
-            val isIde = clientSource.contains("IDE", ignoreCase = true) ||
-                    clientSource.contains("Plugin", ignoreCase = true) ||
-                    clientSource.contains("Cockpit", ignoreCase = true) ||
-                    clientSource.contains("JetBrains", ignoreCase = true) ||
-                    clientSource.contains("Zed", ignoreCase = true) ||
-                    clientSource.contains("Xcode", ignoreCase = true)
-
-            if (isAppOrCli) {
-                val appCliEmail = accountOperations.appCliActiveEmail.value
-                if (!appCliEmail.isNullOrBlank()) {
-                    allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { return it }
-                }
-            } else if (isIde) {
-                val ideEmail = accountOperations.ideActiveEmail.value
-                if (!ideEmail.isNullOrBlank()) {
-                    allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { return it }
-                }
-            }
+        val usesAppCli = com.yuzhiqiang.antigravity.domain.model.resolveActivityClientSource(clientSource).usesAppCliCredentials
+        val sourceEmail = when (usesAppCli) {
+            true -> accountOperations.appCliActiveEmail.value
+            false -> accountOperations.ideActiveEmail.value
+            null -> null
+        }
+        if (!sourceEmail.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.email.equals(sourceEmail, ignoreCase = true) }?.let { return it }
         }
 
         val hosts = accountOperations.resolveActiveHostAccounts()

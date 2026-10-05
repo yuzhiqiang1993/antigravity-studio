@@ -232,7 +232,7 @@ internal object OfficialPassthroughRequestSupport {
                             !part["thought_signature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
                     val textContent = part["text"]?.jsonPrimitive?.contentOrNull
 
-                    if (textContent != null && isSyntheticErrorText(textContent)) {
+                    if (rawRole != "user" && textContent != null && isSyntheticErrorText(textContent)) {
                         modified = true
                         continue
                     }

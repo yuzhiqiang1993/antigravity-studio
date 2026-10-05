@@ -294,4 +294,37 @@ class OfficialPassthroughRequestSanitizerTest {
         assertTrue(toolRespText.contains("文件实际正文内容"))
         assertEquals("总结一下", userParts[1].jsonObject["text"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun preservesUserPromptContainingUpstreamErrorLog() {
+        val userPrompt = "[上游返回错误 (400)]: OpenAI Responses API error (400): Codex: Invalid schema for function 'list_resources': '1' is not of type 'integer'.\\n\\n我在一个 gemini 的会话中途切换到了 gpt，会提示上述错误，请排查原因"
+        val rawJson = """
+        {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "$userPrompt"
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+        val contents = sanitizedJson["contents"]!!.jsonArray
+
+        assertEquals(1, contents.size)
+        assertEquals("user", contents[0].jsonObject["role"]?.jsonPrimitive?.content)
+        val parts = contents[0].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, parts.size)
+        val text = parts[0].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(text.contains("[上游返回错误 (400)]"))
+        assertTrue(text.contains("list_resources"))
+        assertFalse(text.isEmpty(), "User prompt must not be reduced to an empty string")
+    }
 }
+

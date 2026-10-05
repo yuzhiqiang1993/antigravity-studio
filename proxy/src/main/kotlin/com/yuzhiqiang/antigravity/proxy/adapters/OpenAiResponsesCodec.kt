@@ -124,7 +124,7 @@ object OpenAiResponsesCodec {
                         schema.exceptionOrNull() ?: IllegalArgumentException("工具参数不是有效 JSON 对象")
                     )
                 }
-                val result = normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(schema.getOrThrow()) as JsonObject
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }
@@ -660,21 +660,6 @@ object OpenAiResponsesCodec {
             Result.success(parsed)
         } else {
             Result.failure(IllegalArgumentException("$label 必须是 JSON 对象"))
-        }
-    }
-
-    private fun normalizeJsonSchema(value: JsonElement): JsonElement {
-        return when (value) {
-            is JsonObject -> JsonObject(value.mapValues { (key, child) ->
-                if (key == "type" && child is JsonPrimitive && child.isString) {
-                    JsonPrimitive(child.content.lowercase())
-                } else {
-                    normalizeJsonSchema(child)
-                }
-            })
-
-            is JsonArray -> JsonArray(value.map(::normalizeJsonSchema))
-            else -> value
         }
     }
 

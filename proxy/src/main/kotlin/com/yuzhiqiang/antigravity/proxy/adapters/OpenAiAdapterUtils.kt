@@ -54,4 +54,73 @@ internal object OpenAiAdapterUtils {
             )
         ))
     }
+
+    private val INTEGER_SCHEMA_KEYS = setOf(
+        "minLength", "maxLength",
+        "minItems", "maxItems",
+        "minProperties", "maxProperties"
+    )
+
+    private val NUMBER_SCHEMA_KEYS = setOf(
+        "minimum", "maximum", "multipleOf"
+    )
+
+    private val SCHEMA_MAP_KEYS = setOf(
+        "properties", "patternProperties", "definitions", "\$defs", "dependentSchemas"
+    )
+
+    private val SCHEMA_KEYS = setOf(
+        "additionalProperties", "additionalItems", "items", "contains", "propertyNames",
+        "not", "if", "then", "else", "unevaluatedProperties", "unevaluatedItems", "contentSchema"
+    )
+
+    private val SCHEMA_ARRAY_KEYS = setOf("allOf", "anyOf", "oneOf", "prefixItems")
+
+    // Only schema positions are traversed; annotations and instance values remain verbatim.
+    fun normalizeJsonSchema(value: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        return when (value) {
+            is JsonObject -> JsonObject(value.mapValues { (key, child) ->
+                when {
+                    key == "type" -> normalizeTypeElement(child)
+                    key in INTEGER_SCHEMA_KEYS && child is kotlinx.serialization.json.JsonPrimitive && child.isString -> {
+                        child.content.toLongOrNull()?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: child
+                    }
+                    key in NUMBER_SCHEMA_KEYS && child is kotlinx.serialization.json.JsonPrimitive && child.isString -> {
+                        child.content.toLongOrNull()?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                            ?: child.content.toDoubleOrNull()?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                            ?: child
+                    }
+                    key in SCHEMA_MAP_KEYS && child is JsonObject ->
+                        JsonObject(child.mapValues { (_, schema) -> normalizeJsonSchema(schema) })
+                    key == "dependencies" && child is JsonObject ->
+                        JsonObject(child.mapValues { (_, dependency) ->
+                            if (dependency is JsonObject) normalizeJsonSchema(dependency) else dependency
+                        })
+                    key in SCHEMA_ARRAY_KEYS && child is kotlinx.serialization.json.JsonArray ->
+                        kotlinx.serialization.json.JsonArray(child.map(::normalizeJsonSchema))
+                    key == "items" && child is kotlinx.serialization.json.JsonArray ->
+                        kotlinx.serialization.json.JsonArray(child.map(::normalizeJsonSchema))
+                    key in SCHEMA_KEYS -> normalizeJsonSchema(child)
+                    else -> child
+                }
+            })
+            else -> value
+        }
+    }
+
+    private fun normalizeTypeElement(child: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        return when {
+            child is kotlinx.serialization.json.JsonPrimitive && child.isString ->
+                kotlinx.serialization.json.JsonPrimitive(child.content.lowercase())
+            child is kotlinx.serialization.json.JsonArray ->
+                kotlinx.serialization.json.JsonArray(child.map { item ->
+                    if (item is kotlinx.serialization.json.JsonPrimitive && item.isString) {
+                        kotlinx.serialization.json.JsonPrimitive(item.content.lowercase())
+                    } else {
+                        item
+                    }
+                })
+            else -> child
+        }
+    }
 }

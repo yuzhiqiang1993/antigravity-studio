@@ -458,10 +458,10 @@ class ByokStreamAttemptTest {
         )
         assertTrue(result.isSuccessful)
         assertTrue(frames.any { it.contains("functionCall") })
-        assertEquals(4000L, result.firstTokenMs)
+        assertEquals(0L, result.firstTokenMs)
         assertEquals(null, result.firstTextMs)
         assertEquals(4000L, result.lastTokenMs)
-        assertEquals(listOf(4000L), firstTokens)
+        assertEquals(listOf(0L), firstTokens)
     }
 
     @Test
@@ -514,9 +514,9 @@ class ByokStreamAttemptTest {
             val result = withTimeout(2.seconds) { attempt.await() }
             assertTrue(result.committed)
             assertFalse(result.isSuccessful)
-            assertEquals(1000L, result.firstTokenMs)
+            assertEquals(0L, result.firstTokenMs)
             assertEquals(1000L, result.lastTokenMs)
-            assertEquals(listOf(1000L), firstTokens)
+            assertEquals(listOf(0L), firstTokens)
             assertTrue(emitted.receive().any { it.contains("late failure") })
         }
     }
@@ -679,7 +679,7 @@ class ByokStreamAttemptTest {
         val expectedTokens = StandardPerformanceTokenizer.countTokens("search:{\"query\":\"hello\"}")
         assertEquals(expectedTokens, result.performanceText?.countTokens())
         assertEquals(expectedTokens, result.firstChunkText?.countTokens())
-        assertEquals(1100L, result.firstTokenMs)
+        assertEquals(100L, result.firstTokenMs)
         assertEquals(1100L, result.lastTokenMs)
     }
 
@@ -751,7 +751,7 @@ class ByokStreamAttemptTest {
         assertFalse(frames.first().contains("retrieve_weather"))
         assertEquals(StandardPerformanceTokenizer.countTokens("search:{}"), result.firstChunkText?.countTokens())
         assertEquals(StandardPerformanceTokenizer.countTokens("search:{}retrieve_weather:{}"), result.performanceText?.countTokens())
-        assertEquals(1100L, result.firstTokenMs)
+        assertEquals(100L, result.firstTokenMs)
         assertEquals(1200L, result.lastTokenMs)
     }
 
@@ -840,6 +840,183 @@ class ByokStreamAttemptTest {
         assertTrue(result.isSuccessful)
         assertEquals("grep_search", result.toolCallName)
         assertEquals(listOf("grep_search"), notifiedToolCalls)
+    }
+
+    @Test
+    fun toolCallChunksPreserveFirstTokenArrivalTimeInBufferedDelivery() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        val publishedTokens = mutableListOf<Long>()
+        var clockTime = 3000L
+
+        // 请求在 1000L 发起
+        // 首个工具 chunk 在 1200L 到达（TTFT 应为 200ms）
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(index = 0, id = "call_1", name = "read_file", argsText = "{\"path\":"), 1200L))
+        // 第二个 chunk 在 1800L 到达，不应冲刷首包时间
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(index = 0, id = "call_1", name = null, argsText = "\"main.kt\"}"), 1800L))
+        // 尾包与完成在 3000L 到达
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed(finishReason = "tool_calls"), 3000L))
+        channel.close()
+
+        val result = streamProviderAttempt(
+            channel = channel,
+            encoder = ResponseEncoder.newStreamEncoder(),
+            requestStartTimeMs = 1000L,
+            idleTimeoutMs = 60_000L,
+            clockMs = { clockTime },
+            onFrames = { clockTime += 100L },
+            onFirstToken = { publishedTokens += it }
+        )
+
+        assertTrue(result.isSuccessful)
+        assertEquals(200L, result.firstTokenMs, "工具调用的首包耗时应以首个 chunk 到达时间 (1200 - 1000 = 200ms) 为准，不应为流尾时间")
+        assertEquals(listOf(200L), publishedTokens)
+    }
+
+    @Test
+    fun laterToolDeliveriesUseTheirOwnObservationAcrossCandidatesAndFlushPaths() = runBlocking {
+        for (flushMode in listOf("complete", "candidate_finish", "stream_finish")) {
+            for ((choiceIndex, toolIndex) in listOf(0 to 1, 1 to 0)) {
+                val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                    0, "first", "search", "{}", isComplete = true), 1100L))
+                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                    toolIndex, "second", "search", "{", choiceIndex = choiceIndex), 4100L))
+                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                    toolIndex, null, null, "}", choiceIndex = choiceIndex,
+                    isComplete = flushMode == "complete"), 4500L))
+                channel.send(ObservedChunk(NeutralStreamChunk.Completed(
+                    finishReason = "tool_calls".takeIf { flushMode == "candidate_finish" },
+                    choiceIndex = choiceIndex), 4800L))
+                channel.close()
+                var now = 5000L
+                val tracker = StreamTimingTracker(1000L)
+                val observations = mutableListOf<Long?>()
+                val published = mutableListOf<Long>()
+                val result = streamProviderAttempt(
+                    channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+                    clockMs = { now }, timingTracker = tracker,
+                    onFrames = { now += 100L },
+                    onToolsDelivered = { observations += tracker.snapshot().lastTokenMs },
+                    onFirstToken = { published += it }
+                )
+                val scenario = "$flushMode choice=$choiceIndex tool=$toolIndex"
+                assertTrue(result.isSuccessful, scenario)
+                assertEquals(listOf<Long?>(100L, 3100L), observations, scenario)
+                assertEquals(listOf(100L), published, scenario)
+                assertEquals(100L, result.firstTokenMs, scenario)
+                assertEquals(4200L, result.lastTokenMs, scenario)
+                assertEquals(3000L, result.maxChunkGapMs, scenario)
+                assertEquals(1, result.stallCount, scenario)
+                assertEquals(3000L, result.stallDurationMs, scenario)
+                assertEquals(2, result.meaningfulEventCount, scenario)
+            }
+        }
+    }
+
+    @Test
+    fun parallelToolsUseDeliveredCandidateObservationAndKeepOtherToolsBuffered() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, "first", "search", "{", choiceIndex = 0), 1100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, "second", "search", "{", choiceIndex = 1), 3100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, null, null, "}", choiceIndex = 1, isComplete = true), 4100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, null, null, "}", choiceIndex = 0, isComplete = true), 5100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
+        channel.close()
+        var now = 6000L
+        val tracker = StreamTimingTracker(1000L)
+        val observations = mutableListOf<Long?>()
+        val deliveredChoices = mutableListOf<Int>()
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+            clockMs = { now }, timingTracker = tracker, onFrames = { now += 100L },
+            onToolsDelivered = { tools ->
+                deliveredChoices += tools.single().choiceIndex
+                observations += tracker.snapshot().lastTokenMs
+            }
+        )
+        assertTrue(result.isSuccessful)
+        assertEquals(listOf(1, 0), deliveredChoices)
+        assertEquals(listOf<Long?>(2100L, 100L), observations)
+        assertEquals(2100L, result.firstTokenMs)
+        assertEquals(5200L, result.lastTokenMs)
+        assertEquals(2, result.meaningfulEventCount)
+    }
+
+    @Test
+    fun toolBatchUsesEarliestObservationOfOnlyTheToolsBeingDelivered() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, "other", "search", "{}", choiceIndex = 1), 1100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            0, "later", "search", "{}", choiceIndex = 0), 4100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+            1, "earlier", "search", "{}", choiceIndex = 0), 3100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls", choiceIndex = 0), 5100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
+        channel.close()
+        val tracker = StreamTimingTracker(1000L)
+        val observations = mutableListOf<Long?>()
+        val batches = mutableListOf<List<String?>>()
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+            clockMs = { 6000L }, timingTracker = tracker, onFrames = {},
+            onToolsDelivered = { tools ->
+                batches += tools.map { it.id }
+                observations += tracker.snapshot().lastTokenMs
+            }
+        )
+        assertTrue(result.isSuccessful)
+        assertEquals(listOf(listOf<String?>("later", "earlier"), listOf<String?>("other")), batches)
+        assertEquals(listOf<Long?>(2100L, 100L), observations)
+        assertEquals(2100L, result.firstTokenMs)
+    }
+
+    @Test
+    fun unobservedToolDeliveryDoesNotReuseDeliveredToolOrCompletionTimestamp() = runBlocking {
+        for (flushMode in listOf("complete", "candidate_finish", "stream_finish")) {
+            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, "first", "search", "{}", isComplete = true), 1100L))
+            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                1, "local", "search", "{}", isComplete = flushMode == "complete")))
+            channel.send(ObservedChunk(NeutralStreamChunk.Completed(
+                "tool_calls".takeIf { flushMode == "candidate_finish" }), 4100L))
+            channel.close()
+            var now = 5000L
+            val tracker = StreamTimingTracker(1000L)
+            val counts = mutableListOf<Int>()
+            val result = streamProviderAttempt(
+                channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+                clockMs = { now }, timingTracker = tracker, onFrames = { now += 100L },
+                onToolsDelivered = { counts += tracker.snapshot().meaningfulEventCount }
+            )
+            assertTrue(result.isSuccessful, flushMode)
+            assertEquals(listOf(1, 1), counts, flushMode)
+            assertEquals(1, result.meaningfulEventCount, flushMode)
+            assertEquals(100L, result.firstTokenMs, flushMode)
+            assertEquals(4200L, result.lastTokenMs, flushMode)
+            assertEquals(null, result.maxChunkGapMs, flushMode)
+        }
+    }
+
+    @Test
+    fun bufferedDeliveryPrefersObservedFirstTokenOverStreamEndTime() {
+        val tracker = StreamTimingTracker(requestStartTimeMs = 1000L)
+        // 模拟首包在 1200L (200ms) 观测到
+        tracker.recordMeaningfulContent(1200L)
+        // 后续数据在 2500L 观测到
+        tracker.recordMeaningfulContent(2500L)
+
+        // 流结束交付发生在 3100L (2100ms)
+        tracker.recordDelivery(atMs = 3100L, deliversBufferedContent = true)
+
+        val snapshot = tracker.deliveredSnapshot()
+        assertEquals(200L, snapshot.firstTokenMs, "缓冲交付时应采用首个有效内容的到达耗时")
+        assertEquals(2100L, snapshot.lastTokenMs, "尾包耗时应采用交付完成时间")
     }
 }
 

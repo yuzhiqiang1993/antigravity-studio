@@ -284,7 +284,7 @@ class AnthropicAdapter : ProviderAdapter {
                 if (parsed.isFailure) {
                     return Result.failure(parsed.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
                 }
-                val result = parsed.getOrThrow()
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(parsed.getOrThrow()) as JsonObject
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }

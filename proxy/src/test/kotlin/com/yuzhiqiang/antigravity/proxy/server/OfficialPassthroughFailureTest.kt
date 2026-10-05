@@ -114,6 +114,12 @@ class OfficialPassthroughFailureTest {
             assertEquals(499, result.status)
             assertEquals(StreamErrorSource.DOWNSTREAM_TRANSPORT, result.errorSource)
             assertEquals(1, outcome.flushAttempts, "写不通的渠道不能继续 flush SSE 错误帧")
+            outcome.logId?.let { id ->
+                val snapshot = ActivityRecorder.requestLogs.value.first { it.id == id }
+                kotlin.test.assertNull(snapshot.firstTokenMs)
+                kotlin.test.assertNull(snapshot.firstTextMs)
+                kotlin.test.assertFalse(snapshot.isPending)
+            }
             outcome.assertBackfilledFailure(499, StreamErrorSource.DOWNSTREAM_TRANSPORT)
             assertTrue(ByteArrayPool.availableBuffers(ByteArrayPool.BUCKET_8K) >= 8)
         }
@@ -131,6 +137,12 @@ class OfficialPassthroughFailureTest {
         assertEquals(StreamErrorSource.DOWNSTREAM_TRANSPORT, result.errorSource)
         assertEquals(1, outcome.rejectedWrites)
         assertEquals(0, outcome.flushAttempts)
+        outcome.logId?.let { id ->
+            val snapshot = ActivityRecorder.requestLogs.value.first { it.id == id }
+            kotlin.test.assertNull(snapshot.firstTokenMs)
+            kotlin.test.assertNull(snapshot.firstTextMs)
+            kotlin.test.assertFalse(snapshot.isPending)
+        }
         outcome.assertBackfilledFailure(499, StreamErrorSource.DOWNSTREAM_TRANSPORT)
         assertTrue(ByteArrayPool.availableBuffers(ByteArrayPool.BUCKET_8K) >= 8)
     }
@@ -279,6 +291,19 @@ class OfficialPassthroughFailureTest {
         } finally {
             server.stop(100, 500)
             client.close()
+        }
+    }
+
+    @Test
+    fun nonStreamingSuccessfulWritePublishesDeliveryButEmptyBodyDoesNot() = runBlocking {
+        for (body in listOf("{\"reply\":\"ok\"}", "")) {
+            val outcome = exercise(observed = true, source = ByteReadChannel(body.toByteArray()), streaming = false)
+            assertEquals(200, outcome.result.getOrThrow().status)
+            withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
+            val snapshot = ActivityRecorder.requestLogs.value.first { it.id == outcome.logId }
+            kotlin.test.assertFalse(snapshot.isPending)
+            assertEquals(if (body.isNotEmpty()) com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase.RECEIVING_RESPONSE else null,
+                snapshot.requestPhase)
         }
     }
 

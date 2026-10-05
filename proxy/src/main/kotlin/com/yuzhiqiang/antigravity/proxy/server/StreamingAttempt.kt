@@ -83,13 +83,16 @@ internal suspend fun streamProviderAttempt(
     val totalContentText = PerformanceTextBuffer()
     var firstContentDelivered = false
     var hasUnsupportedContent = false
-    var bufferedToolObservedAtMs: Long? = null
+    val bufferedToolObservedAtMs = mutableMapOf<Pair<Int, Int>, Long>()
     val eventFrames = mutableListOf<String>()
     val eventTextParts = mutableListOf<String>()
     val eventTools = mutableListOf<ResponseEncoder.EncodedToolContent>()
     var eventHasOtherContent = false
     var eventHasText = false
     var eventObservedAtMs: Long? = null
+
+    fun toolObservedAtMs(tools: List<ResponseEncoder.EncodedToolContent>): Long? =
+        tools.mapNotNull { bufferedToolObservedAtMs[it.choiceIndex to it.index] }.minOrNull()
 
     suspend fun emitFrames(
         frames: List<String>,
@@ -103,6 +106,7 @@ internal suspend fun streamProviderAttempt(
         val deliversContent = textParts.isNotEmpty() || tools.isNotEmpty() || hasOtherContent
         if (deliversContent) observedAtMs?.let(timingTracker::recordMeaningfulContent)
         onFrames(frames)
+        tools.forEach { bufferedToolObservedAtMs.remove(it.choiceIndex to it.index) }
         committed = true
         if (deliversContent) onContentDelivered()
         if (tools.isNotEmpty()) onToolsDelivered(tools)
@@ -221,7 +225,7 @@ internal suspend fun streamProviderAttempt(
             emitFrames(
                 frames,
                 tools = encoder.encodedToolContent,
-                observedAtMs = bufferedToolObservedAtMs
+                observedAtMs = toolObservedAtMs(encoder.encodedToolContent)
             )
         }
         if (failure != null) return result(error = mapError(failure), errorFrames = frames)
@@ -297,7 +301,9 @@ internal suspend fun streamProviderAttempt(
                 is NeutralStreamChunk.ReasoningDelta -> eventTextParts += chunk.thinkingText
                 is NeutralStreamChunk.InlineDataDelta -> eventHasOtherContent = true
                 is NeutralStreamChunk.ToolCallDelta -> {
-                    bufferedToolObservedAtMs = observed.observedAtMs
+                    observed.observedAtMs?.let { atMs ->
+                        bufferedToolObservedAtMs.putIfAbsent(chunk.choiceIndex to chunk.index, atMs)
+                    }
                     val chunkName = chunk.name
                     if (capturedToolCallName == null && !chunkName.isNullOrBlank()) {
                         val name = chunkName.trim()
@@ -322,7 +328,7 @@ internal suspend fun streamProviderAttempt(
         if (frames.isNotEmpty()) eventFrames += frames
         if (encoder.encodedToolContent.isNotEmpty()) {
             eventTools += encoder.encodedToolContent
-            eventObservedAtMs = eventObservedAtMs ?: observed.observedAtMs ?: bufferedToolObservedAtMs
+            eventObservedAtMs = eventObservedAtMs ?: toolObservedAtMs(encoder.encodedToolContent)
         }
         if (observed.isLastInEvent) flushEvent()
         if (frames.isEmpty() && chunk is NeutralStreamChunk.ToolCallDelta) {

@@ -119,6 +119,9 @@ class HttpStreamingTimingTest {
             )
             // 后台统计被闸门暂停时，真实 HTTP 已经读到 EOF 且转发 handler 已返回。
             assertFalse(ActivityRecorder.logs.value.first { it.id == logId }.isPending)
+            val snapshot = ActivityRecorder.requestLogs.value.first { it.id == logId }
+            assertFalse(snapshot.isPending)
+            assertTrue(snapshot.firstTokenMs != null)
             release.complete(Unit)
             withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
             val log = ActivityRecorder.logs.value.first { it.id == logId }

@@ -41,7 +41,7 @@ internal object OpenAiChatCompletionsCodec {
                 if (schema.isFailure) {
                     return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
                 }
-                val result = normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(schema.getOrThrow()) as JsonObject
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }
@@ -303,21 +303,6 @@ internal object OpenAiChatCompletionsCodec {
             }
         } catch (error: Exception) {
             Result.failure(IllegalArgumentException(label + " is invalid JSON: " + error.message, error))
-        }
-    }
-
-    private fun normalizeJsonSchema(value: JsonElement): JsonElement {
-        return when (value) {
-            is JsonObject -> JsonObject(value.mapValues { (key, child) ->
-                if (key == "type" && child is JsonPrimitive && child.isString) {
-                    JsonPrimitive(child.content.lowercase())
-                } else {
-                    normalizeJsonSchema(child)
-                }
-            })
-
-            is JsonArray -> JsonArray(value.map(::normalizeJsonSchema))
-            else -> value
         }
     }
 

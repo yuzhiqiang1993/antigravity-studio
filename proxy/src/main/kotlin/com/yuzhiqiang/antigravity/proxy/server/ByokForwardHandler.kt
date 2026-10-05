@@ -141,6 +141,7 @@ class ByokForwardHandler(
             if (attempt > 1) {
                 ActivityRecorder.updateRetryCount(logId, attempt - 1)
             }
+            ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.WAITING_UPSTREAM)
             collected = try {
                 collectProviderChunks(route, timing)
             } catch (error: Throwable) {
@@ -184,6 +185,9 @@ class ByokForwardHandler(
             ?: encoded.getOrThrow()
         try {
             call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
+            if (errorChunk == null && body.isNotEmpty()) {
+                ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RECEIVING_RESPONSE)
+            }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             throw DownstreamWriteException(error)

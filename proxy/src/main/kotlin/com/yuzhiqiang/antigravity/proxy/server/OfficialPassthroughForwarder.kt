@@ -283,6 +283,8 @@ internal class OfficialPassthroughForwarder(
                     } else {
                         null
                     }
+                    logId?.let { ActivityRecorder.updateRequestPhase(it,
+                        com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase.WAITING_UPSTREAM) }
                     val officialClient = gatewayClientProvider(currentAccount)
                     val result = officialClient.prepareRequest(officialUrl) {
                         OfficialPassthroughRequestSupport.applyRequest(

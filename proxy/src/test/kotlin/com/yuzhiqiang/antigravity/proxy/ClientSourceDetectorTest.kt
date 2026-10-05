@@ -17,12 +17,12 @@ class ClientSourceDetectorTest {
         val cases = listOf(
             "Antigravity CLI" to ClientSourceDetector.CLIENT_CLI,
             "Antigravity Desktop" to ClientSourceDetector.CLIENT_APP,
-            "IntelliJ IDEA" to ClientSourceDetector.CLIENT_JETBRAINS,
+            "IntelliJ IDEA" to "IntelliJ IDEA",
             "VS Code" to ClientSourceDetector.CLIENT_VSCODE,
             "my-vscode-client" to ClientSourceDetector.CLIENT_VSCODE,
-            "customvscodeclient" to ClientSourceDetector.CLIENT_VSCODE,
+            "customvscodeclient" to "customvscodeclient",
             "visual_studio_code" to ClientSourceDetector.CLIENT_VSCODE,
-            "  PYCHARM  " to ClientSourceDetector.CLIENT_JETBRAINS,
+            "  PYCHARM  " to "PyCharm",
             "my-zed-client" to ClientSourceDetector.CLIENT_ZED,
             "Xcode extension" to ClientSourceDetector.CLIENT_XCODE,
             "plugin cli app ide" to ClientSourceDetector.CLIENT_PLUGIN,
@@ -310,7 +310,7 @@ class ClientSourceDetectorTest {
         val jetbrainsUa = ClientSourceDetector.detect(null, "antigravity-jetbrains-plugin/1.0.0")
         val jetbrainsHeader = ClientSourceDetector.detect("IntelliJ IDEA", null)
         assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, jetbrainsUa)
-        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, jetbrainsHeader)
+        assertEquals("IntelliJ IDEA", jetbrainsHeader)
 
         // Zed
         val zedUa = ClientSourceDetector.detect(null, "zed-editor/0.150.0")

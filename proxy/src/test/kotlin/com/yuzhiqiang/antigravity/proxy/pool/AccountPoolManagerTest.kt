@@ -1132,6 +1132,23 @@ class AccountPoolManagerTest {
     }
 
     @Test
+    fun explicitClientAliasesKeepCredentialSlotsAndSpecificBrands() = runBlocking {
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+        for (source in listOf("visual_studio_code", "VS Code", "Antigravity Extension", "agy", "Antigravity App")) {
+            val detected = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(source, null)
+            assertEquals(accountB.id, poolManager.getEffectiveHostAccount(clientSource = detected)?.id, source)
+        }
+        for (source in listOf("IntelliJ IDEA", "Android Studio", "JetBrains", "Zed", "Xcode", "Cockpit Plugin")) {
+            val detected = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(source, null)
+            assertEquals(accountA.id, poolManager.getEffectiveHostAccount(clientSource = detected)?.id, source)
+        }
+        val unknown = "company-client/1.0"
+        assertEquals(unknown, com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(unknown, null))
+        assertEquals(accountA.id, poolManager.getEffectiveHostAccount(hintAccount = accountA, clientSource = "VS Code")?.id)
+    }
+
+    @Test
     fun testNoModelIdRequestDoesNotClearSpecificFamilyRelay() = runBlocking {
         configStore.saveConfig(
             configStore.currentConfig.copy(

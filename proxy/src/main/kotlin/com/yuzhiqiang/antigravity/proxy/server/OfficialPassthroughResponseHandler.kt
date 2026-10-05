@@ -133,6 +133,10 @@ internal class OfficialPassthroughResponseHandler(
                 bodyBytes
             }
             call.respondBytes(responseBody, responseContentType, response.status)
+            if (status in 200..299 && responseBody.isNotEmpty()) {
+                logId?.let { ActivityRecorder.updateRequestPhase(it,
+                    com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase.RECEIVING_RESPONSE) }
+            }
         } catch (error: Throwable) {
             deliveryFailure =
                 logFailure(requestId, "downstream-delivery", error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
@@ -141,6 +145,9 @@ internal class OfficialPassthroughResponseHandler(
             if (logId != null) {
                 val durationMs = timing.elapsedMs()
                 val failure = deliveryFailure
+                ActivityRecorder.finishActivity(id = logId, statusCode = failure?.statusCode ?: status,
+                    durationMs = durationMs, errorMessage = failure?.message, errorSource = failure?.source?.name,
+                    isStreaming = false, persistToDatabase = false, observationComplete = false)
                 ActivityStatisticsWorker.observationScope.launch {
                     val json = responseBodyString?.let { text ->
                         runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()
