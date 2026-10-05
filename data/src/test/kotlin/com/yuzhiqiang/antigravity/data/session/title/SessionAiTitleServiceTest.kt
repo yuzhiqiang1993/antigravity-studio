@@ -45,7 +45,7 @@ class SessionAiTitleServiceTest {
     }
 
     @Test
-    fun longContextRetainsInitialRequestsLatestInstructionsAndOutcomes() {
+    fun longContextPrioritizesRecentRequestsAndLabelsAssistantReferences() {
         val root = java.nio.file.Files.createTempDirectory("title-context-budget-").toFile()
         try {
             val transcript = java.io.File(root, "transcript.jsonl")
@@ -57,10 +57,10 @@ class SessionAiTitleServiceTest {
             }
             transcript.writeText(lines.joinToString("\n"))
             val context = titleService.extractConversationContext(transcript, null, null, null, "session", isZh = true)
-            assertTrue(context.length <= 4000)
-            assertTrue(context.contains("第1轮修复连接池"))
+            assertTrue(context.length <= 6000)
+            assertTrue(!context.contains("第1轮修复连接池"))
             assertTrue(context.contains("第8轮修复连接池"))
-            assertTrue(context.contains("第8轮验证成果"))
+            assertTrue(context.substringAfter("【辅助参考】").contains("第8轮验证成果"))
         } finally {
             root.deleteRecursively()
         }
@@ -339,29 +339,9 @@ class SessionAiTitleServiceTest {
     }
 
     @Test
-    fun testSuggestTitleInflightDeduplication() = kotlinx.coroutines.runBlocking {
-        val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "title_dedup_test_${System.currentTimeMillis()}").apply { mkdirs() }
-        try {
-            val transcript = java.io.File(tempDir, "transcript.jsonl")
-            transcript.writeText("""{"type":"USER_INPUT","content":"优化代理性能并重构连接池"}""" + "\n")
-
-            val titleService = SessionAiTitleService()
-
-            // 并发发起 3 次同一 sessionId 的建议请求
-            val results = coroutineScope {
-                listOf(
-                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },
-                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },
-                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) }
-                ).awaitAll()
-            }
-
-            assertEquals(3, results.size)
-            assertEquals(results[0], results[1])
-            assertEquals(results[1], results[2])
-            assertTrue(results[0].contains("优化") || results[0].contains("代理") || results[0].contains("连接池"))
-        } finally {
-            tempDir.deleteRecursively()
+    fun suggestTitleWithoutAccountFailsInsteadOfReturningLocalTitle() = kotlinx.coroutines.test.runTest {
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            titleService.suggestTitle("session", "优化代理", null, null, null, null, workspaceName = "代理模块")
         }
     }
 

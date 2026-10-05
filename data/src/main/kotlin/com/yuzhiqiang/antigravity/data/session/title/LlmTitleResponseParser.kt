@@ -29,11 +29,15 @@ class LlmTitleResponseParser(
     }
 
     internal suspend fun parseLlmTitleStream(channel: ByteReadChannel, isZh: Boolean): String? {
+        return parseLlmTitleResponse(readStream(channel), isZh)
+    }
+
+    private suspend fun readStream(channel: ByteReadChannel): String {
         val body = StringBuilder()
         while (true) {
             val line = channel.readUTF8Line(MAX_STREAM_CHARS) ?: break
             if (!line.startsWith("data:")) continue
-            if (body.length + line.length + 1 > MAX_STREAM_CHARS) return null
+            if (body.length + line.length + 1 > MAX_STREAM_CHARS) return ""
             body.append(line).append('\n')
             val data = line.removePrefix("data:").trim()
             if (data == "[DONE]") break
@@ -48,13 +52,40 @@ class LlmTitleResponseParser(
             }
             if (finished) break
         }
-        return parseLlmTitleResponse(body.toString(), isZh)
+        return body.toString()
     }
 
-    /**
-     * 解析云端大模型响应文本（支持 SSE 流式协议与标准 JSON 数组，过滤 Thought 思考过程）
-     */
-    fun parseLlmTitleResponse(bodyText: String, isZh: Boolean = (java.util.Locale.getDefault().language == "zh")): String? {
+    internal suspend fun parseLlmTitlesStream(
+        channel: ByteReadChannel, isZh: Boolean, excludedTitles: List<String>
+    ): List<String> = parseLlmTitlesResponse(readStream(channel), isZh, excludedTitles)
+
+    fun parseLlmTitlesResponse(
+        bodyText: String, isZh: Boolean = true, excludedTitles: List<String> = emptyList()
+    ): List<String> {
+        val text = extractResponseText(bodyText)?.replace(THOUGHT_BLOCK_REGEX, "")?.trim()
+            ?.removePrefix("```json")?.removePrefix("```")?.removeSuffix("```")?.trim()
+            ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+            ?: return emptyList()
+        val titles = root["titles"] as? JsonArray ?: return emptyList()
+        val seen = excludedTitles.map(SessionTitleRules::normalizeAiTitleForComparison).toMutableSet()
+        return titles.mapNotNull { element ->
+            val value = (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                ?: return@mapNotNull null
+            // 不做破坏性的清洗或截断，C#、C++ 等技术名称必须原样保留。
+            if (value.isBlank() || value.any { it == '\n' || it == '\r' } ||
+                !SessionTitleRules.isWithinAiTitleLimit(value, isZh) ||
+                SessionTitleRules.isTrivialPrompt(value) || value.startsWith("<") ||
+                value.codePoints().noneMatch { Character.isLetter(it) } || (isZh && value.codePoints().noneMatch {
+                    Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN
+                })
+                || (!isZh && value.none { it in 'a'..'z' || it in 'A'..'Z' })
+            ) return@mapNotNull null
+            value.takeIf { seen.add(SessionTitleRules.normalizeAiTitleForComparison(it)) }
+        }.take(4)
+    }
+
+    private fun extractResponseText(bodyText: String): String? {
         val trimmed = bodyText.trim()
         if (trimmed.isBlank()) return null
 
@@ -105,6 +136,15 @@ class LlmTitleResponseParser(
 
         val rawText = collectedText.toString()
         if (rawText.isBlank()) return null
+
+        return rawText
+    }
+
+    /**
+     * 解析云端大模型响应文本（支持 SSE 流式协议与标准 JSON 数组，过滤 Thought 思考过程）
+     */
+    fun parseLlmTitleResponse(bodyText: String, isZh: Boolean = (java.util.Locale.getDefault().language == "zh")): String? {
+        val rawText = extractResponseText(bodyText) ?: return null
 
         val unfenced = rawText.replace(THOUGHT_BLOCK_REGEX, "").trim()
             .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()

@@ -33,8 +33,7 @@ object OfficialCatalogProbe {
             ?.takeIf { it.isNotEmpty() }
             ?.trimEnd('/')
         val defaultHosts = listOf(
-            "https://daily-cloudcode-pa.googleapis.com",
-            "https://cloudcode-pa.googleapis.com"
+            "https://daily-cloudcode-pa.googleapis.com"
         )
         return if (envUrl != null) {
             listOf(envUrl) + defaultHosts.filterNot { it.equals(envUrl, ignoreCase = true) }

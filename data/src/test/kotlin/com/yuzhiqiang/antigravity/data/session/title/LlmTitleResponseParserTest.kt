@@ -11,6 +11,56 @@ class LlmTitleResponseParserTest {
     private val parser = LlmTitleResponseParser()
 
     @Test
+    fun candidateBatchPreservesTechnicalNamesAndRejectsExcludedAndOverlongTitles() {
+        val candidates = listOf(
+            "修复C#解析器", "修复C#解析器！", "修改旧标题", "用户已拒绝", "English only",
+            "中文" + "x".repeat(19), "重构C++模块", "修复HTTP/2连接", "完善标题候选", "第五个有效标题"
+        )
+        val text = buildJsonObject { putJsonArray("titles") { candidates.forEach { add(it) } } }.toString()
+        assertEquals(
+            listOf("修复C#解析器", "重构C++模块", "修复HTTP/2连接", "完善标题候选"),
+            parser.parseLlmTitlesResponse(batchResponse(text), true, listOf("修改旧标题！", "用户已拒绝"))
+        )
+    }
+
+    @Test
+    fun candidateLengthCountsUnicodeCodePointsAndNeverTruncates() {
+        val exact = "𠀀".repeat(20)
+        val text = buildJsonObject { putJsonArray("titles") { add(exact); add(exact + "超") } }.toString()
+        assertEquals(listOf(exact), parser.parseLlmTitlesResponse(batchResponse(text)))
+        assertEquals(emptyList(), parser.parseLlmTitlesResponse(batchResponse("修复C#解析器")))
+        assertEquals(emptyList(), parser.parseLlmTitlesResponse(batchResponse("{\"titles\":[null,42,{},true]}")))
+    }
+
+    @Test
+    fun splitSseJsonBatchIgnoresThoughtParts() {
+        val text = "{\"titles\":[\"修复C#解析器\",\"重构C++模块\"]}"
+        val stream = "data: " + batchResponse(text.take(15)) + "\n\n" +
+            "data: " + batchResponse(text.drop(15)) + "\n\ndata: [DONE]\n"
+        assertEquals(listOf("修复C#解析器", "重构C++模块"), parser.parseLlmTitlesResponse(stream))
+    }
+
+    @Test
+    fun englishCandidatesRequireEnglishAndCandidateJsonMustBeValid() {
+        val text = buildJsonObject { putJsonArray("titles") {
+            add("修复上传问题")
+            add("中".repeat(1000))
+            add("Fix upload failures")
+        } }.toString()
+        assertEquals(listOf("Fix upload failures"), parser.parseLlmTitlesResponse(batchResponse(text), false))
+        assertEquals(emptyList(), parser.parseLlmTitlesResponse(batchResponse("{titles:[修复上传问题]}")))
+    }
+
+    private fun batchResponse(text: String): String = buildJsonObject {
+        putJsonArray("candidates") { addJsonObject {
+            putJsonObject("content") { putJsonArray("parts") {
+                addJsonObject { put("thought", true); put("text", "不可输出的思考") }
+                addJsonObject { put("text", text) }
+            } }
+        } }
+    }.toString()
+
+    @Test
     fun detailedTitlesKeepMultipleGoalsAndTechnicalNames() {
         val cases = listOf(
             "优化标题提示词并修复重试取消问题" to true,

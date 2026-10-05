@@ -36,13 +36,14 @@ import com.yuzhiqiang.antigravity.ui.theme.textColors
  * 1. 会话重命名与 AI 智能生成一体化对话框 (SessionRenameDialog):
  * - 支持用户手动键入与编辑微调
  * - 无缝集成 AI 智能提炼大模型能力，直接在当前弹窗中生成
- * - AI 提炼完成后自动填入输入框，提供重新生成、恢复原标题等多维支持
+ * - AI 生成候选标题，用户选择后填入输入框，确认后才保存
  */
 @Composable
 fun SessionRenameDialog(
     targetSession: SessionSummary,
     isAiGenerating: Boolean = false,
-    suggestedTitle: String? = null,
+    suggestedTitles: List<String> = emptyList(),
+    suggestionError: String? = null,
     currentAiTitleModel: String = "gemini-3.8-flash-high",
     availableGeminiModels: List<AiTitleModelOption> = DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS,
     hasLoggedInAccount: Boolean = true,
@@ -55,21 +56,7 @@ fun SessionRenameDialog(
     val s = strings()
     val language = LocalAppLanguage.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    var renameText by remember { mutableStateOf(targetSession.title) }
-
-    // 1. 打开弹窗时，如果检测到已登录账号，默认自动调用大模型智能提炼
-    LaunchedEffect(targetSession.id, hasLoggedInAccount) {
-        if (hasLoggedInAccount) {
-            onTriggerAiSuggest()
-        }
-    }
-
-    // 当 AI 提炼出新标题时，自动智能填入输入框供用户检阅与微调
-    LaunchedEffect(suggestedTitle) {
-        if (!suggestedTitle.isNullOrBlank()) {
-            renameText = suggestedTitle
-        }
-    }
+    var renameText by remember(targetSession.id) { mutableStateOf(targetSession.title) }
 
     StudioDialogScaffold(
         title = s.sessionsRenameDialogTitle,
@@ -212,7 +199,7 @@ fun SessionRenameDialog(
                 )
             )
 
-            // 3. AI 智能提炼微浮岛 (高度严格固定为单行稳定布局，消除生成前后高度跳变)
+            // 3. AI 候选区：生成状态、可选标题与操作按钮纵向排列。
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (isDark) {
@@ -222,24 +209,21 @@ fun SessionRenameDialog(
                 },
                 border = BorderStroke(
                     1.dp,
-                    if (!suggestedTitle.isNullOrBlank()) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                    if (suggestedTitles.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
                     else MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         if (!hasLoggedInAccount) {
                             Icon(
@@ -293,46 +277,44 @@ fun SessionRenameDialog(
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
-                            if (!suggestedTitle.isNullOrBlank()) {
-                                if (renameText == suggestedTitle) {
-                                    Text(
-                                        text = s.sessionsRenameAiAutoFilled,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                } else {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable { renameText = suggestedTitle }
-                                    ) {
-                                        Text(
-                                            text = s.sessionsRenameAiSuggested(suggestedTitle),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Text(
-                                            text = s.sessionsRenameAiAdopt,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                            Text(
+                                text = s.sessionsRenameAiHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    suggestionError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (suggestedTitles.isNotEmpty()) {
+                        Text(
+                            s.sessionsRenameAiCandidateCount(suggestedTitles.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    suggestedTitles.forEach { title ->
+                        Surface(
+                            onClick = { renameText = title },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (renameText == title) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                if (renameText == title) {
+                                    Icon(Icons.Outlined.Check, contentDescription = s.sessionsRenameAiSelected, modifier = Modifier.size(18.dp))
                                 }
-                            } else {
-                                Text(
-                                    text = s.sessionsRenameAiHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -390,9 +372,6 @@ fun SessionRenameDialog(
                                         onClick = {
                                             onUpdateAiTitleModel?.invoke(option.id)
                                             showModelMenu = false
-                                            if (hasLoggedInAccount) {
-                                                onTriggerAiSuggest()
-                                            }
                                         }
                                     )
                                 }
@@ -405,8 +384,12 @@ fun SessionRenameDialog(
                             enabled = !canGenerate
                         ) {
                             StudioTonalButton(
-                                text = if (isAiGenerating) s.sessionsRenameAiButtonGenerating else if (!suggestedTitle.isNullOrBlank()) s.sessionsRenameAiButtonRegenerate else s.sessionsRenameAiButtonAiGenerate,
-                                icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
+                                text = if (isAiGenerating) s.sessionsRenameAiButtonGenerating else if (suggestedTitles.isNotEmpty()) s.sessionsRenameAiButtonRegenerate else s.sessionsRenameAiButtonAiGenerate,
+                                icon = when {
+                                    isAiGenerating -> null
+                                    suggestedTitles.isNotEmpty() -> Icons.Outlined.Refresh
+                                    else -> Icons.Outlined.AutoAwesome
+                                },
                                 enabled = canGenerate,
                                 onClick = {
                                     if (hasLoggedInAccount) onTriggerAiSuggest()

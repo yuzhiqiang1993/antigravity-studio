@@ -32,9 +32,9 @@ class SessionServiceBoundaryTest {
         override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = Result.success(emptyList())
         override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = Result.success(Unit)
         override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = Result.success(Unit)
-        override suspend fun suggestAiTitle(sessionId: String, languageCode: String): Result<String> {
+        override suspend fun suggestAiTitle(sessionId: String, languageCode: String, rejectedTitles: List<String>): Result<List<String>> {
             val isZh = languageCode.startsWith("zh", ignoreCase = true)
-            return Result.success(if (isZh) "研发任务 session-" else "Dev Task session-")
+            return Result.success(listOf(if (isZh) "分析会话标题生成" else "Analyze session title generation"))
         }
         override suspend fun togglePin(sessionId: String): Result<Unit> = Result.success(Unit)
         override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = Result.success(sessionIds)
@@ -42,11 +42,11 @@ class SessionServiceBoundaryTest {
     }
 
     @Test
-    fun explicitLanguageControlsLocalFallbackWithoutRenamingOrReadingGlobalLanguage() = runBlocking {
+    fun explicitLanguageControlsCandidatesWithoutRenamingOrReadingGlobalLanguage() = runBlocking {
         val repository: SessionRepository = FakeSessionRepository(listOf(summary))
-        assertEquals("Dev Task session-", repository.suggestAiTitle(summary.id, "en-US").getOrThrow())
-        assertEquals("研发任务 session-", repository.suggestAiTitle(summary.id, "zh-CN").getOrThrow())
-        assertEquals("Dev Task session-", repository.suggestAiTitle(summary.id, "EN-us").getOrThrow())
+        assertEquals(listOf("Analyze session title generation"), repository.suggestAiTitle(summary.id, "en-US").getOrThrow())
+        assertEquals(listOf("分析会话标题生成"), repository.suggestAiTitle(summary.id, "zh-CN").getOrThrow())
+        assertEquals(listOf("Analyze session title generation"), repository.suggestAiTitle(summary.id, "EN-us").getOrThrow())
         assertEquals(summary, repository.sessionsFlow.first().single())
     }
 

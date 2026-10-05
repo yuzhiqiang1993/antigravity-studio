@@ -9,10 +9,16 @@ object SessionTitleRules {
     private val TITLE_WORD_REGEX = Regex("""\S+""")
 
     fun isWithinAiTitleLimit(text: String, isZh: Boolean): Boolean = if (isZh) {
-        text.length <= MAX_AI_TITLE_LENGTH_ZH
+        text.codePointCount(0, text.length) <= MAX_AI_TITLE_LENGTH_ZH
     } else {
         TITLE_WORD_REGEX.findAll(text).count() <= MAX_AI_TITLE_WORDS_EN
     }
+
+    /** 比较时忽略排版差异；不修改实际展示的标题或技术名称。 */
+    fun normalizeAiTitleForComparison(text: String): String =
+        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(Regex("""[\s\p{P}]+"""), "")
 
     /** 本地兜底使用字符或单词边界收尾，英文不再按字符数截断。 */
     fun formatAiTitle(text: String, isZh: Boolean): String {

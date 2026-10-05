@@ -36,7 +36,8 @@ data class SessionUiState(
     val isFixing: Boolean = false,
     val isGeneratingTitleId: String? = null,
     val generatingTitleSessionIds: Set<String> = emptySet(),
-    val suggestedTitles: Map<String, String> = emptyMap(),
+    val titleSuggestionErrors: Map<String, String> = emptyMap(),
+    val suggestedTitles: Map<String, List<String>> = emptyMap(),
     val autoRefreshIntervalSeconds: Int = 60,
     val currentTimeEpochMillis: Long = 0L,
     val errorMessage: String? = null
@@ -82,6 +83,8 @@ sealed interface SessionIntent {
     data class RenameSession(val sessionId: String, val newTitle: String) : SessionIntent
     data class MoveWorkspace(val sessionId: String, val newWorkspacePath: String) : SessionIntent
     data class BatchMoveWorkspace(val sessionIds: List<String>, val newWorkspacePath: String) : SessionIntent
+    data class CancelAiTitle(val sessionId: String) : SessionIntent
+
     data class SuggestAiTitle(
         val sessionId: String,
         val languageCode: String = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN.code

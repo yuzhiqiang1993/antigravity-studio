@@ -38,8 +38,7 @@ class QuotaFetchService(
 
     companion object {
         private val CLOUD_CODE_HOSTS = listOf(
-            "https://daily-cloudcode-pa.googleapis.com",
-            "https://cloudcode-pa.googleapis.com"
+            "https://daily-cloudcode-pa.googleapis.com"
         )
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"

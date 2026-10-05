@@ -25,7 +25,7 @@ import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 专职管理 Google Cloud Code streamGenerateContent 端点请求体构造、双端点轮询与 OAuth Token 自动刷新。
+ * 专职管理 Google Cloud Code streamGenerateContent 请求体构造、模型回退与 OAuth Token 自动刷新。
  */
 class CloudCodeAiTitleClient(
     private val accountStore: AccountPersistence? = null,
@@ -47,9 +47,8 @@ class CloudCodeAiTitleClient(
 
         private val cachedProjectIds = ConcurrentHashMap<String, String>()
 
-        // 真实 Cloud Code streamGenerateContent 接口端点（优先正式生产环境，次选 daily 降级）
+        // 标题生成与项目查询统一使用 daily Cloud Code 端点。
         val STREAM_GENERATE_ENDPOINTS = listOf(
-            "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
             "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
         )
 
@@ -62,8 +61,8 @@ class CloudCodeAiTitleClient(
         private val NEWLINE_CONSECUTIVE_REGEX = Regex("""\n{3,}""")
         private const val CLIENT_HEADER = "antigravity-cockpit"
 
-        private const val TOTAL_TIMEOUT_MS = 15_000L
-        private const val ATTEMPT_TIMEOUT_MS = 4_000L
+        private const val TOTAL_TIMEOUT_MS = 30_000L
+        private const val ATTEMPT_TIMEOUT_MS = 12_000L
 
         private val titlePromptTemplate by lazy {
             requireNotNull(CloudCodeAiTitleClient::class.java.getResourceAsStream("/prompts/session-title.txt")) {
@@ -87,15 +86,41 @@ class CloudCodeAiTitleClient(
     suspend fun tryGenerateWithLlm(
         contextText: String,
         currentTitle: String?,
-        isZh: Boolean = (java.util.Locale.getDefault().language == "zh")
-    ): String? = withTimeoutOrNull(TOTAL_TIMEOUT_MS.milliseconds) {
-        generateWithLlm(contextText, currentTitle, isZh)
+        isZh: Boolean = (java.util.Locale.getDefault().language == "zh"),
+        rejectedTitles: List<String> = emptyList()
+    ): List<String> {
+        val accepted = mutableListOf<String>()
+        val result = withTimeoutOrNull(TOTAL_TIMEOUT_MS.milliseconds) {
+            // 不足四条时仅补一次，补生成排除已有候选并共享总预算。
+            repeat(2) { round ->
+                try {
+                    accepted += generateWithLlm(
+                        contextText, currentTitle, isZh, rejectedTitles + accepted,
+                        round > 0, 4 - accepted.size
+                    ).take(4 - accepted.size)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (error: Exception) {
+                    if (accepted.isEmpty()) throw error
+                    AppLog.w(TAG, error) { "补生成失败，保留已生成的候选标题" }
+                    return@withTimeoutOrNull accepted.toList()
+                }
+                if (accepted.size == 4) return@withTimeoutOrNull accepted.toList()
+            }
+            check(accepted.isNotEmpty()) { "云端未返回有效的新标题" }
+            accepted.toList()
+        }
+        return result ?: accepted.takeIf { it.isNotEmpty() }?.toList()
+            ?: error("云端标题生成超过30秒")
     }
 
-    private suspend fun generateWithLlm(contextText: String, currentTitle: String?, isZh: Boolean): String? {
+    private suspend fun generateWithLlm(
+        contextText: String, currentTitle: String?, isZh: Boolean,
+        rejectedTitles: List<String>, regenerate: Boolean, requestedCount: Int
+    ): List<String> {
         val account = resolveAvailableAccount() ?: run {
             AppLog.w(TAG) { "未检测到已登录的有效账号，无法发起云端 AI 提炼标题请求" }
-            return null
+            error("没有可用的登录账号")
         }
         var token = account.tokens.accessToken
 
@@ -118,9 +143,9 @@ class CloudCodeAiTitleClient(
 
         val nowSec = System.currentTimeMillis() / 1000L
         if (token.isBlank() || account.tokens.expiryTimestamp <= nowSec + 60L) refreshToken()
-        if (token.isBlank()) return null
+        if (token.isBlank()) error("没有可用的访问凭据")
 
-        val prompt = buildPrompt(contextText, currentTitle, isZh)
+        val prompt = buildPrompt(contextText, currentTitle, isZh, rejectedTitles, regenerate, requestedCount)
         val preferredModel = configStore?.currentConfig?.aiTitleModel?.trim()
         val modelsToTry = if (!preferredModel.isNullOrBlank()) {
             listOf(preferredModel) + (CANDIDATE_MODELS - preferredModel)
@@ -134,8 +159,11 @@ class CloudCodeAiTitleClient(
             httpClient
         }
         var authRetried = false
+        var attempts = 0
+        var lastHttpError: String? = null
+        var lastFailure = "云端标题服务暂时不可用"
 
-        // 先为同一模型切换端点，避免不可用端点耗尽全部标题生成预算。
+        // 模型不可用、限流或网络故障时，在同一 daily 端点内有限切换模型。
         modelLoop@ for (model in modelsToTry) {
             val requestPayload = buildJsonObject {
                 put("project", projectId)
@@ -161,6 +189,9 @@ class CloudCodeAiTitleClient(
             }
             for (endpoint in STREAM_GENERATE_ENDPOINTS) {
                 while (true) {
+                    if (attempts >= 4) error(lastHttpError ?: lastFailure)
+                    attempts++
+                    AppLog.d(TAG) { "标题请求第 $attempts 次：模型=$model，端点=${endpoint.substringBefore("/v1internal")}" }
                     val result = try {
                         withTimeoutOrNull(ATTEMPT_TIMEOUT_MS.milliseconds) {
                             client.preparePost(endpoint) {
@@ -170,43 +201,96 @@ class CloudCodeAiTitleClient(
                                 header("X-Goog-Api-Client", CLIENT_HEADER)
                                 setBody(requestPayload.toString())
                             }.execute { response ->
-                                response.status to if (response.status == HttpStatusCode.OK) {
-                                    if (response.contentType()?.match(ContentType.Text.EventStream) == true) {
-                                        responseParser.parseLlmTitleStream(response.bodyAsChannel(), isZh)
+                                if (response.status == HttpStatusCode.OK) {
+                                    val titles = if (response.contentType()?.match(ContentType.Text.EventStream) == true) {
+                                        responseParser.parseLlmTitlesStream(response.bodyAsChannel(), isZh, rejectedTitles + listOfNotNull(currentTitle))
                                     } else {
-                                        responseParser.parseLlmTitleResponse(response.bodyAsText(), isZh)
+                                        responseParser.parseLlmTitlesResponse(response.bodyAsText(), isZh, rejectedTitles + listOfNotNull(currentTitle))
                                     }
-                                } else null
+                                    GenerationResponse(response.status, titles)
+                                } else {
+                                    parseErrorResponse(
+                                        response.status, response.bodyAsText(),
+                                        listOf(token, account.tokens.accessToken, account.tokens.refreshToken, contextText, prompt) +
+                                            listOfNotNull(currentTitle) + rejectedTitles
+                                    )
+                                }
                             }
+                        }.also {
+                            if (it == null) lastFailure = "云端标题请求超过12秒"
                         }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (error: Exception) {
-                        AppLog.d(TAG) { "标题模型 $model 请求失败: ${error.message}" }
+                        // 网络异常可能包含请求内容，只记录异常类型。
+                        lastFailure = "云端标题请求失败（${error.javaClass.simpleName}）"
+                        AppLog.d(TAG) { lastFailure }
                         null
                     }
-                    when (result?.first) {
-                        HttpStatusCode.OK -> {
-                            result.second?.let { return it }
-                        }
+                    if (result != null && result.status != HttpStatusCode.OK) {
+                        lastHttpError = result.errorDescription
+                        AppLog.w(TAG) { "标题请求第 $attempts 次失败：${result.errorDescription}" }
+                    }
+                    when (result?.status) {
+                        HttpStatusCode.OK -> return result.titles
                         HttpStatusCode.Unauthorized -> {
-                            if (authRetried) return null
+                            if (authRetried) error(result.errorDescription)
                             authRetried = true
-                            if (!refreshToken()) return null
+                            if (!refreshToken()) error("${result.errorDescription}；刷新标题请求凭据失败")
                             continue
                         }
-                        HttpStatusCode.Forbidden -> {
-                            AppLog.w(TAG) { "云端标题请求被拒绝（HTTP 403）" }
-                            return null
+                        HttpStatusCode.Forbidden -> error(result.errorDescription)
+                        HttpStatusCode.BadRequest -> {
+                            if (result.modelUnavailable) continue@modelLoop
+                            error(result.errorDescription)
                         }
-                        HttpStatusCode.TooManyRequests, HttpStatusCode.BadRequest -> continue@modelLoop
+                        HttpStatusCode.NotFound -> if (result.modelUnavailable) continue@modelLoop
                         else -> Unit
                     }
                     break
                 }
             }
         }
-        return null
+        error(lastHttpError ?: lastFailure)
+    }
+
+    private data class GenerationResponse(
+        val status: HttpStatusCode,
+        val titles: List<String> = emptyList(),
+        val errorDescription: String = "",
+        val modelUnavailable: Boolean = false
+    )
+
+    private fun parseErrorResponse(status: HttpStatusCode, body: String, sensitiveValues: List<String>): GenerationResponse {
+        fun findError(element: JsonElement): JsonObject? = when (element) {
+            is JsonObject -> element["error"] as? JsonObject ?: element["response"]?.let(::findError)
+            is JsonArray -> element.firstNotNullOfOrNull(::findError)
+            else -> null
+        }
+        val documents = if (body.trimStart().startsWith("data:")) {
+            body.lineSequence().map { it.trim() }.filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }
+        } else sequenceOf(body)
+        val error = documents.firstNotNullOfOrNull { document ->
+            try {
+                findError(json.parseToJsonElement(document))
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+        val errorStatus = (error?.get("status") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val modelUnavailable = Regex("\\bmodels?\\b", RegexOption.IGNORE_CASE).containsMatchIn(message) &&
+            listOf("not found", "not supported", "unsupported", "unavailable", "does not exist")
+                .any { message.contains(it, ignoreCase = true) }
+        val detail = "$errorStatus: $message".trim(':', ' ')
+        val safeDetail = sensitiveValues.filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }
+            .fold(detail) { text, value -> text.replace(value, "[已隐藏]") }
+            .replace(Regex("[\\r\\n\\t]+"), " ").take(300)
+        return GenerationResponse(
+            status = status,
+            errorDescription = "云端标题请求失败（HTTP ${status.value}）" + if (safeDetail.isBlank()) "" else "：$safeDetail",
+            modelUnavailable = modelUnavailable
+        )
     }
 
     private suspend fun resolveProjectId(account: AccountInfo, token: String): String {
@@ -262,22 +346,24 @@ class CloudCodeAiTitleClient(
             ?: readExternalAccount()
     }.getOrNull()
 
-    private fun buildPrompt(context: String, currentTitle: String?, isZh: Boolean): String = buildJsonObject {
+    private fun buildPrompt(
+        context: String, currentTitle: String?, isZh: Boolean,
+        rejectedTitles: List<String>, regenerate: Boolean, requestedCount: Int
+    ): String = buildJsonObject {
         put("conversation", compactConversationContext(context, isZh))
-        put("currentTitle", SessionTitleRules.formatAiTitle(currentTitle.orEmpty(), isZh))
+        put("currentTitle", currentTitle.orEmpty())
+        putJsonArray("rejectedTitles") { rejectedTitles.forEach { add(it) } }
+        put("requestedCount", requestedCount)
+        if (regenerate) put("retryInstruction", "上一批有效候选不足4个，请补充 requestedCount 个新候选。已接受项已加入 rejectedTitles，请严格遵守长度、语言及排除规则。")
     }.toString()
 
     private fun compactConversationContext(raw: String, isZh: Boolean): String {
         val codeBlockPlaceholder = if (isZh) "\n[代码块已省略]\n" else "\n[Code block omitted]\n"
-        val middleOmittedText = if (isZh) "……中间内容已省略……" else "...Middle content omitted..."
         val sanitized = raw
             .replace(TAG_BLOCK_REGEX, " ")
             .replace(CODE_BLOCK_REGEX, codeBlockPlaceholder)
             .replace(NEWLINE_CONSECUTIVE_REGEX, "\n\n")
             .trim()
-        if (sanitized.length <= 4000) return sanitized
-        val head = sanitized.take(1500)
-        val tail = sanitized.takeLast(4000 - head.length - middleOmittedText.length - 4)
-        return "$head\n\n$middleOmittedText\n\n$tail"
+        return sanitized.takeLast(6000)
     }
 }

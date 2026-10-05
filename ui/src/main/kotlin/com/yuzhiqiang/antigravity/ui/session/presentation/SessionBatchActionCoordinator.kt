@@ -26,6 +26,11 @@ class SessionBatchActionCoordinator(
     private val onClearSelection: () -> Unit,
     private val onSelectSession: (String?) -> Unit
 ) {
+    private val titleRequestLock = Any()
+    private val titleJobs = mutableMapOf<String, Job>()
+    private val titleGenerations = mutableMapOf<String, Any>()
+    private val seenTitles = mutableMapOf<String, List<String>>()
+
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     fun handleIntent(intent: SessionIntent): Boolean = when (intent) {
@@ -33,6 +38,7 @@ class SessionBatchActionCoordinator(
         is SessionIntent.RenameSession -> { renameSession(intent.sessionId, intent.newTitle); true }
         is SessionIntent.MoveWorkspace -> { moveWorkspace(intent.sessionId, intent.newWorkspacePath); true }
         is SessionIntent.BatchMoveWorkspace -> { batchMoveWorkspace(intent.sessionIds, intent.newWorkspacePath); true }
+        is SessionIntent.CancelAiTitle -> { cancelAiTitle(intent.sessionId); true }
         is SessionIntent.SuggestAiTitle -> { suggestAiTitle(intent.sessionId, intent.languageCode); true }
         is SessionIntent.TogglePin -> { togglePin(intent.sessionId); true }
         is SessionIntent.CopySessionId -> { copySessionId(intent.sessionId); true }
@@ -153,49 +159,84 @@ class SessionBatchActionCoordinator(
         }
     }
 
+    fun cancelAiTitle(sessionId: String) = synchronized(titleRequestLock) {
+        // 先使旧代次失效，再取消协程，避免迟到的结果和 finally 修改新状态。
+        titleGenerations.remove(sessionId)
+        titleJobs.remove(sessionId)?.cancel()
+        seenTitles.remove(sessionId)
+        uiState.update {
+            it.copy(
+                isGeneratingTitleId = it.isGeneratingTitleId.takeUnless { id -> id == sessionId },
+                generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId,
+                suggestedTitles = it.suggestedTitles - sessionId,
+                titleSuggestionErrors = it.titleSuggestionErrors - sessionId
+            )
+        }
+    }
+
     fun suggestAiTitle(
         sessionId: String,
         languageCode: String = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN.code
-    ) {
+    ) = synchronized(titleRequestLock) {
+        val generation = Any()
+        titleGenerations[sessionId] = generation
+        titleJobs.remove(sessionId)?.cancel()
+        val originalTitle = uiState.value.sessions.find { it.id == sessionId }?.title
+        val rejectedTitles = (listOfNotNull(originalTitle) + seenTitles[sessionId].orEmpty()).distinct()
         uiState.update {
             it.copy(
                 isGeneratingTitleId = sessionId,
                 generatingTitleSessionIds = it.generatingTitleSessionIds + sessionId,
-                suggestedTitles = it.suggestedTitles - sessionId
+                titleSuggestionErrors = it.titleSuggestionErrors - sessionId
             )
         }
-        scope.launch(dispatchers.io) {
+        val job = scope.launch(dispatchers.io, start = CoroutineStart.LAZY) {
             val s = currentStrings()
             try {
-                val result = sessionRepository.suggestAiTitle(
-                    sessionId,
-                    languageCode = languageCode
-                )
-                val newTitle = result.getOrNull()
-                if (!newTitle.isNullOrBlank()) {
-                    uiState.update {
-                        it.copy(suggestedTitles = it.suggestedTitles + (sessionId to newTitle))
-                    }
-                    showNotice(s.sessionsAiTitleSuccess(newTitle), NoticeKind.SUCCESS)
-                } else {
-                    val ex = result.exceptionOrNull()
-                    if (ex !is CancellationException) {
-                        showNotice(s.sessionsAiTitleFailed(ex?.message ?: s.sessionsUnknownError), NoticeKind.ERROR)
+                val result = sessionRepository.suggestAiTitle(sessionId, languageCode, rejectedTitles)
+                ensureActive()
+                synchronized(titleRequestLock) {
+                    if (titleGenerations[sessionId] !== generation) return@synchronized
+                    val titles = result.getOrNull().orEmpty()
+                    if (titles.isNotEmpty()) {
+                        seenTitles[sessionId] = (seenTitles[sessionId].orEmpty() + titles).distinct().takeLast(20)
+                        uiState.update { it.copy(suggestedTitles = it.suggestedTitles + (sessionId to titles)) }
+                    } else {
+                        val error = result.exceptionOrNull()
+                        if (error !is CancellationException) {
+                            val message = s.sessionsAiTitleFailed(error?.message ?: s.sessionsUnknownError)
+                            uiState.update { it.copy(titleSuggestionErrors = it.titleSuggestionErrors + (sessionId to message)) }
+                            showNotice(message, NoticeKind.ERROR)
+                        }
                     }
                 }
-            } catch (ce: CancellationException) {
-                throw ce
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                synchronized(titleRequestLock) {
+                    if (titleGenerations[sessionId] === generation) {
+                        val message = s.sessionsAiTitleFailed(error.message ?: s.sessionsUnknownError)
+                        uiState.update { it.copy(titleSuggestionErrors = it.titleSuggestionErrors + (sessionId to message)) }
+                        showNotice(message, NoticeKind.ERROR)
+                    }
+                }
             } finally {
-                withContext(NonCancellable) {
-                    uiState.update {
-                        it.copy(
-                            isGeneratingTitleId = if (it.isGeneratingTitleId == sessionId) null else it.isGeneratingTitleId,
-                            generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId
-                        )
+                synchronized(titleRequestLock) {
+                    if (titleGenerations[sessionId] === generation) {
+                        titleGenerations.remove(sessionId)
+                        titleJobs.remove(sessionId)
+                        uiState.update {
+                            it.copy(
+                                isGeneratingTitleId = it.isGeneratingTitleId.takeUnless { id -> id == sessionId },
+                                generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId
+                            )
+                        }
                     }
                 }
             }
         }
+        titleJobs[sessionId] = job
+        job.start()
     }
 
     fun togglePin(sessionId: String) {

@@ -7,6 +7,23 @@ import kotlin.test.assertTrue
 
 class SessionTitleRulesTest {
     @Test
+    fun chineseLimitCountsUnicodeCodePointsAndAllVisibleCharacters() {
+        val title = "𠀀".repeat(20)
+        assertTrue(SessionTitleRules.isWithinAiTitleLimit(title, true))
+        assertFalse(SessionTitleRules.isWithinAiTitleLimit(title + "字", true))
+        assertTrue(SessionTitleRules.isWithinAiTitleLimit("修复C#登录" + "字".repeat(14), true))
+        assertFalse(SessionTitleRules.isWithinAiTitleLimit("修复C#登录" + "字".repeat(15), true))
+    }
+
+    @Test
+    fun titleComparisonIgnoresTypographyAndCase() {
+        assertEquals(
+            SessionTitleRules.normalizeAiTitleForComparison("优化 AI 标题：选择"),
+            SessionTitleRules.normalizeAiTitleForComparison("优化ＡＩ标题选择！")
+        )
+    }
+
+    @Test
     fun aiTitleLimitsCountChineseCharactersAndEnglishWords() {
         val chinese = "会".repeat(20)
         val english = (List(27) { "compatibility" } + listOf("HTTP/2", "three-step", "client's")).joinToString("  ")
