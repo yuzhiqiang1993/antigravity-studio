@@ -100,158 +100,42 @@ class ClientSourceDetectorTest {
     }
 
     @Test
-    fun detectsCliFromActualAntigravityCliUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/cli/1.1.21 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_CLI, source)
+    fun userAgentSourcesAndUnknownNamesRemainStable() {
+        for ((userAgent, expected) in listOf(
+            "antigravity/cli/1.1.21 (aidev_client; os_type=darwin; arch=arm64)" to ClientSourceDetector.CLIENT_CLI,
+            "antigravity/hub/2.11.0 (aidev_client; os_type=darwin; arch=arm64)" to ClientSourceDetector.CLIENT_APP,
+            "antigravity/ide/1.107.0 (aidev_client; os_type=darwin; arch=arm64)" to ClientSourceDetector.CLIENT_IDE,
+            "antigravity/2.5.5 darwin/arm64 google-api-nodejs-client/10.3.0" to ClientSourceDetector.CLIENT_IDE,
+            "antigravity/2.11.0 (unsupported_tool)" to "antigravity/2.11.0",
+            "curl/8.7.1" to "curl/8.7.1",
+            null to ClientSourceDetector.CLIENT_UNKNOWN,
+            "antigravity/cockpit/1.3.11 (aidev_client; os_type=darwin; arch=arm64)" to ClientSourceDetector.CLIENT_PLUGIN,
+            "antigravity/vscode/1.0.0 (darwin; arm64)" to ClientSourceDetector.CLIENT_VSCODE,
+            "antigravity-jetbrains-plugin/1.0.0" to ClientSourceDetector.CLIENT_JETBRAINS,
+            "zed-editor/0.150.0" to ClientSourceDetector.CLIENT_ZED,
+            "xcode-extension/16.0" to ClientSourceDetector.CLIENT_XCODE
+        )) {
+            assertEquals(expected, ClientSourceDetector.detect(null, userAgent), "userAgent=$userAgent")
+        }
     }
 
     @Test
-    fun detectsAppFromHubSubclientUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/hub/2.11.0 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_APP, source)
-    }
-
-    @Test
-    fun detectsIdeFromIdeSubclientUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/ide/1.107.0 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_IDE, source)
-    }
-
-    @Test
-    fun explicitClientTakesPriorityOverUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = "Antigravity App",
-            userAgent = "antigravity/ide/1.107.0"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_APP, source)
-    }
-
-    @Test
-    fun detectsIdeFromOfficialNodeJsClientUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/2.5.5 darwin/arm64 google-api-nodejs-client/10.3.0"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_IDE, source)
-    }
-
-    @Test
-    fun genericUnknownClientIsPreserved() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/2.11.0 (unsupported_tool)"
-        )
-
-        assertEquals("antigravity/2.11.0", source)
-    }
-
-
-
-
-    @Test
-    fun genericHttpClientIsNotMisclassifiedAsAntigravityCli() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "curl/8.7.1"
-        )
-
-        assertEquals("curl/8.7.1", source)
-    }
-
-    @Test
-    fun missingEvidenceReturnsUnknownClient() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = null
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_UNKNOWN, source)
-    }
-
-    @Test
-    fun customExplicitClientNameIsPreserved() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = "My Integration",
-            userAgent = "antigravity/ide/1.107.0"
-        )
-
-        assertEquals("My Integration", source)
-    }
-
-    @Test
-    fun detectsPluginFromExplicitClientHeader() {
-        val fromStandardKebab = ClientSourceDetector.detect(
-            explicitClient = "cockpit-plugin",
-            userAgent = "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-        val fromCockpitPlugin = ClientSourceDetector.detect(
-            explicitClient = "Cockpit Plugin",
-            userAgent = "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-        val fromCockpit = ClientSourceDetector.detect(
-            explicitClient = "Cockpit",
-            userAgent = "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-        val fromPlugin = ClientSourceDetector.detect(
-            explicitClient = "plugin",
-            userAgent = null
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_PLUGIN, fromStandardKebab)
-        assertEquals(ClientSourceDetector.CLIENT_PLUGIN, fromCockpitPlugin)
-        assertEquals(ClientSourceDetector.CLIENT_PLUGIN, fromCockpit)
-        assertEquals(ClientSourceDetector.CLIENT_PLUGIN, fromPlugin)
-    }
-
-
-
-    @Test
-    fun detectsPluginFromCockpitUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/cockpit/1.3.11 (aidev_client; os_type=darwin; arch=arm64)"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_PLUGIN, source)
-    }
-
-    @Test
-    fun detectsVsCodeFromExplicitClientHeader() {
-        val fromTitleCase = ClientSourceDetector.detect(
-            explicitClient = "VS Code",
-            userAgent = "antigravity/hub/2.11.0"
-        )
-        val fromLowerCase = ClientSourceDetector.detect(
-            explicitClient = "vscode",
-            userAgent = null
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_VSCODE, fromTitleCase)
-        assertEquals(ClientSourceDetector.CLIENT_VSCODE, fromLowerCase)
-    }
-
-    @Test
-    fun detectsVsCodeFromUserAgent() {
-        val source = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravity/vscode/1.0.0 (darwin; arm64)"
-        )
-
-        assertEquals(ClientSourceDetector.CLIENT_VSCODE, source)
+    fun explicitHeaderAliasesOverrideUserAgentEvidence() {
+        for ((client, userAgent, expected) in listOf(
+            Triple("Antigravity App", "antigravity/ide/1.107.0", ClientSourceDetector.CLIENT_APP),
+            Triple("My Integration", "antigravity/ide/1.107.0", "My Integration"),
+            Triple("cockpit-plugin", "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)", ClientSourceDetector.CLIENT_PLUGIN),
+            Triple("Cockpit Plugin", "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)", ClientSourceDetector.CLIENT_PLUGIN),
+            Triple("Cockpit", "antigravity/ide/2.5.5 (aidev_client; os_type=darwin; arch=arm64)", ClientSourceDetector.CLIENT_PLUGIN),
+            Triple("plugin", null, ClientSourceDetector.CLIENT_PLUGIN),
+            Triple("VS Code", "antigravity/hub/2.11.0", ClientSourceDetector.CLIENT_VSCODE),
+            Triple("vscode", null, ClientSourceDetector.CLIENT_VSCODE),
+            Triple("IntelliJ IDEA", null, "IntelliJ IDEA"),
+            Triple("zed", null, ClientSourceDetector.CLIENT_ZED),
+            Triple("xcode", null, ClientSourceDetector.CLIENT_XCODE)
+        )) {
+            assertEquals(expected, ClientSourceDetector.detect(client, userAgent), "client=$client, userAgent=$userAgent")
+        }
     }
 
     @Test
@@ -302,27 +186,6 @@ class ClientSourceDetectorTest {
             sessionId = "non-vscode-session-id"
         )
         assertEquals(ClientSourceDetector.CLIENT_APP, source)
-    }
-
-    @Test
-    fun detectsMultiHostFromUserAgentOrExplicitHeader() {
-        // JetBrains
-        val jetbrainsUa = ClientSourceDetector.detect(null, "antigravity-jetbrains-plugin/1.0.0")
-        val jetbrainsHeader = ClientSourceDetector.detect("IntelliJ IDEA", null)
-        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, jetbrainsUa)
-        assertEquals("IntelliJ IDEA", jetbrainsHeader)
-
-        // Zed
-        val zedUa = ClientSourceDetector.detect(null, "zed-editor/0.150.0")
-        val zedHeader = ClientSourceDetector.detect("zed", null)
-        assertEquals(ClientSourceDetector.CLIENT_ZED, zedUa)
-        assertEquals(ClientSourceDetector.CLIENT_ZED, zedHeader)
-
-        // Xcode
-        val xcodeUa = ClientSourceDetector.detect(null, "xcode-extension/16.0")
-        val xcodeHeader = ClientSourceDetector.detect("xcode", null)
-        assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeUa)
-        assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeHeader)
     }
 
     @Test
@@ -413,58 +276,30 @@ class ClientSourceDetectorTest {
     }
 
     @Test
-    fun caseInsensitiveAmbiguousHubFallbackDoesNotPoisonSessionCache() {
-        ClientSourceDetector.clearSessionCache()
-        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
-        val testSessionId = "case-insensitive-session-123"
-
-        // 大小写混合的 Hub UA
-        val initialResult = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "Antigravity/Hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
-            sessionId = testSessionId,
-            remotePort = 59998
-        )
-        assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
-        assertNull(ClientSourceDetector.getSessionSource(testSessionId), "大小写混合的 Hub UA 兜底推断绝不能提前污染 session 缓存")
-    }
-
-    @Test
-    fun antigravityappUaDoesNotPoisonSessionCache() {
-        ClientSourceDetector.clearSessionCache()
-        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
-        val testSessionId = "antigravityapp-session-456"
-
-        val initialResult = ClientSourceDetector.detect(
-            explicitClient = null,
-            userAgent = "antigravityapp/2.0 (aidev_client)",
-            sessionId = testSessionId,
-            remotePort = 59997
-        )
-        assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
-        assertNull(ClientSourceDetector.getSessionSource(testSessionId), "antigravityapp UA 兜底推断绝不能提前污染 session 缓存")
+    fun ambiguousUserAgentVariantsDoNotPoisonSessionCache() {
+        for ((userAgent, sessionId, port) in listOf(
+            Triple("Antigravity/Hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)", "case-insensitive-session-123", 59998),
+            Triple("antigravityapp/2.0 (aidev_client)", "antigravityapp-session-456", 59997)
+        )) {
+            ClientSourceDetector.clearSessionCache()
+            com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
+            val source = ClientSourceDetector.detect(null, userAgent, sessionId = sessionId, remotePort = port)
+            assertEquals(ClientSourceDetector.CLIENT_APP, source, userAgent)
+            assertNull(ClientSourceDetector.getSessionSource(sessionId), userAgent)
+        }
     }
 
     @Test
     fun needsAsyncPortResolutionSkipsUnambiguousAndCachedClients() {
         ClientSourceDetector.clearSessionCache()
 
-        // 1. 明确身份的客户端无需触发后台 lsof 端口扫描
-        assertFalse(
-            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_IDE, "sess-1")
-        )
-        assertFalse(
-            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_CLI, "sess-1")
-        )
-        assertFalse(
-            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_PLUGIN, "sess-1")
-        )
-        assertFalse(
-            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_VSCODE, "sess-1")
-        )
-        assertFalse(
-            ClientSourceDetector.needsAsyncPortResolution("Antigravity App", ClientSourceDetector.CLIENT_APP, "sess-1")
-        )
+        for (source in listOf(
+            ClientSourceDetector.CLIENT_IDE, ClientSourceDetector.CLIENT_CLI,
+            ClientSourceDetector.CLIENT_PLUGIN, ClientSourceDetector.CLIENT_VSCODE
+        )) {
+            assertFalse(ClientSourceDetector.needsAsyncPortResolution(null, source, "sess-1"), source)
+        }
+        assertFalse(ClientSourceDetector.needsAsyncPortResolution("Antigravity App", ClientSourceDetector.CLIENT_APP, "sess-1"))
 
         // 2. 歧义 Hub UA 初次兜底为 CLIENT_APP 且未命中会话缓存时，需要异步反查端口
         kotlin.test.assertTrue(

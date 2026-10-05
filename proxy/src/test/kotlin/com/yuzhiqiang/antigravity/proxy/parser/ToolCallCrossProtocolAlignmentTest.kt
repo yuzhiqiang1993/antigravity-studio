@@ -15,6 +15,20 @@ import kotlin.test.assertTrue
 
 class ToolCallCrossProtocolAlignmentTest {
 
+    private fun orphanRequest(model: String, toolCallId: String, content: String) =
+        AntigravityRequestParser.parse("""
+            {"model":"$model","contents":[{"role":"user","parts":[{"text":"hello"}]}]}
+        """).getOrThrow().copy(
+            messages = listOf(
+                NeutralMessage(NeutralRole.USER, listOf(NeutralContent.Text("hello"))),
+                NeutralMessage(
+                    NeutralRole.TOOL,
+                    listOf(NeutralContent.ToolResult(toolCallId, "view_file", content)),
+                    toolCallId = toolCallId
+                )
+            )
+        )
+
     @Test
     fun geminiFunctionCallWithoutIdAlignsWithFunctionResponseWithExplicitId() {
         val json = """
@@ -83,28 +97,7 @@ class ToolCallCrossProtocolAlignmentTest {
 
     @Test
     fun orphanedToolOutputIsSanitizedToUserTextInResponsesCodec() {
-        val orphanedResult = NeutralContent.ToolResult(
-            toolCallId = "call_isolated_orphan",
-            functionName = "view_file",
-            content = "{\"error\": \"not found\"}"
-        )
-        val request = AntigravityRequestParser.parse("""
-        {
-          "model": "gpt-5.6-luna",
-          "contents": [
-            {
-              "role": "user",
-              "parts": [{ "text": "hello" }]
-            }
-          ]
-        }
-        """).getOrThrow().copy(
-            messages = listOf(
-                NeutralMessage(NeutralRole.USER, listOf(NeutralContent.Text("hello"))),
-                // 模拟上下文裁剪后只剩孤儿工具结果
-                NeutralMessage(NeutralRole.TOOL, listOf(orphanedResult), toolCallId = "call_isolated_orphan")
-            )
-        )
+        val request = orphanRequest("gpt-5.6-luna", "call_isolated_orphan", "{\"error\": \"not found\"}")
 
         val body = OpenAiResponsesCodec.buildRequestBody(request).getOrThrow()
         val input = body["input"]?.jsonArray
@@ -123,27 +116,7 @@ class ToolCallCrossProtocolAlignmentTest {
 
     @Test
     fun orphanedToolResultIsSanitizedInChatCompletionsCodec() {
-        val orphanedResult = NeutralContent.ToolResult(
-            toolCallId = "call_isolated_orphan",
-            functionName = "view_file",
-            content = "{\"data\": 123}"
-        )
-        val request = AntigravityRequestParser.parse("""
-        {
-          "model": "gpt-4o",
-          "contents": [
-            {
-              "role": "user",
-              "parts": [{ "text": "hello" }]
-            }
-          ]
-        }
-        """).getOrThrow().copy(
-            messages = listOf(
-                NeutralMessage(NeutralRole.USER, listOf(NeutralContent.Text("hello"))),
-                NeutralMessage(NeutralRole.TOOL, listOf(orphanedResult), toolCallId = "call_isolated_orphan")
-            )
-        )
+        val request = orphanRequest("gpt-4o", "call_isolated_orphan", "{\"data\": 123}")
 
         val body = OpenAiChatCompletionsCodec.buildRequestBody(request).getOrThrow()
         val messages = body["messages"]?.jsonArray
@@ -233,27 +206,7 @@ class ToolCallCrossProtocolAlignmentTest {
 
     @Test
     fun orphanedToolResultIsSanitizedInAnthropicAdapter() {
-        val orphanedResult = NeutralContent.ToolResult(
-            toolCallId = "toolu_isolated_orphan",
-            functionName = "view_file",
-            content = "{\"error\": \"forbidden\"}"
-        )
-        val request = AntigravityRequestParser.parse("""
-        {
-          "model": "claude-3-5-sonnet",
-          "contents": [
-            {
-              "role": "user",
-              "parts": [{ "text": "hello" }]
-            }
-          ]
-        }
-        """).getOrThrow().copy(
-            messages = listOf(
-                NeutralMessage(NeutralRole.USER, listOf(NeutralContent.Text("hello"))),
-                NeutralMessage(NeutralRole.TOOL, listOf(orphanedResult), toolCallId = "toolu_isolated_orphan")
-            )
-        )
+        val request = orphanRequest("claude-3-5-sonnet", "toolu_isolated_orphan", "{\"error\": \"forbidden\"}")
 
         val adapter = com.yuzhiqiang.antigravity.proxy.adapters.AnthropicAdapter()
         val body = adapter.buildRequestBody(request).getOrThrow()
@@ -281,27 +234,7 @@ class ToolCallCrossProtocolAlignmentTest {
 
     @Test
     fun orphanedToolResultIsSanitizedInGeminiAdapter() {
-        val orphanedResult = NeutralContent.ToolResult(
-            toolCallId = "call_isolated_orphan",
-            functionName = "view_file",
-            content = "{\"status\": \"ok\"}"
-        )
-        val request = AntigravityRequestParser.parse("""
-        {
-          "model": "gemini-1.5-pro",
-          "contents": [
-            {
-              "role": "user",
-              "parts": [{ "text": "hello" }]
-            }
-          ]
-        }
-        """).getOrThrow().copy(
-            messages = listOf(
-                NeutralMessage(NeutralRole.USER, listOf(NeutralContent.Text("hello"))),
-                NeutralMessage(NeutralRole.TOOL, listOf(orphanedResult), toolCallId = "call_isolated_orphan")
-            )
-        )
+        val request = orphanRequest("gemini-1.5-pro", "call_isolated_orphan", "{\"status\": \"ok\"}")
 
         val adapter = com.yuzhiqiang.antigravity.proxy.adapters.GeminiAdapter()
         val body = adapter.buildRequestBody(request).getOrThrow()

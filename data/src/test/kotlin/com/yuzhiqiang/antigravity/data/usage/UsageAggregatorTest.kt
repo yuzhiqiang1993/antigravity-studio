@@ -82,23 +82,25 @@ class UsageAggregatorTest {
     @AfterTest
     fun tearDownModelIdentityRegistry() {
         UsageAggregator.defaultIdentityRegistryProvider = { ModelIdentityRegistry.empty() }
+        pricingRoots.forEach { it.deleteRecursively() }
+        pricingRoots.clear()
     }
 
-    private fun createTestPricingService(): PricingCatalogService {
-        val root = File.createTempFile("aggregator-pricing-", "-root").apply {
-            delete()
-            mkdirs()
-        }
-        val cacheFile = File(root, "pricing_catalog.json")
-        cacheFile.writeText(
-            """
+    private val pricingRoots = mutableListOf<File>()
+
+    private fun createTestPricingService(
+        catalog: String = """
             {
               "claude-3-7-sonnet": {"cost": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75, "reasoning": 15.0}},
               "gemini-2.0-flash": {"cost": {"input": 0.1, "output": 0.4, "cache_read": 0.025, "cache_write": 0.1, "reasoning": 0.4}},
               "gpt-4o": {"cost": {"input": 2.5, "output": 10.0, "cache_read": 1.25, "cache_write": 2.5, "reasoning": 10.0}}
             }
-            """.trimIndent()
-        )
+        """
+    ): PricingCatalogService {
+        val parent = File("build/test-fixtures").apply { mkdirs() }
+        val root = java.nio.file.Files.createTempDirectory(parent.toPath(), "aggregator-pricing-").toFile()
+        pricingRoots.add(root)
+        File(root, "pricing_catalog.json").writeText(catalog.trimIndent())
         return PricingCatalogService(customRootDir = root)
     }
 
@@ -110,18 +112,7 @@ class UsageAggregatorTest {
             conversationId = "c1",
             appSource = "ide",
             entries = listOf(
-                TokenEntry(
-                    input = 100_000,
-                    output = 20_000,
-                    cacheRead = 50_000,
-                    cacheWrite = 0,
-                    reasoning = 10_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "claude-3-7-sonnet"
-                    ),
-                    timestamp = "2026-08-31T00:00:00Z"
-                )
+                entry(model = "claude-3-7-sonnet", input = 100_000, output = 20_000, cacheRead = 50_000, cacheWrite = 0, reasoning = 10_000)
             )
         )
 
@@ -129,16 +120,13 @@ class UsageAggregatorTest {
             conversationId = "c2",
             appSource = "cli",
             entries = listOf(
-                TokenEntry(
+                entry(
+                    model = "gemini-2.0-flash",
                     input = 200_000,
                     output = 40_000,
                     cacheRead = 100_000,
                     cacheWrite = 0,
                     reasoning = 0,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gemini-2.0-flash"
-                    ),
                     timestamp = "2026-08-31T01:00:00Z"
                 )
             )
@@ -211,24 +199,8 @@ class UsageAggregatorTest {
             conversationId = "c-custom",
             appSource = "standalone",
             entries = listOf(
-                TokenEntry(
-                    input = 50_000,
-                    output = 10_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gpt-4o"
-                    ),
-                    timestamp = tsPast
-                ),
-                TokenEntry(
-                    input = 30_000,
-                    output = 5_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gpt-4o"
-                    ),
-                    timestamp = tsRecent
-                )
+                entry(model = "gpt-4o", input = 50_000, output = 10_000, timestamp = tsPast),
+                entry(model = "gpt-4o", input = 30_000, output = 5_000, timestamp = tsRecent)
             )
         )
 
@@ -257,24 +229,8 @@ class UsageAggregatorTest {
             conversationId = "c-continuous",
             appSource = "ide",
             entries = listOf(
-                TokenEntry(
-                    input = 10_000,
-                    output = 2_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "claude-3-5-sonnet"
-                    ),
-                    timestamp = "2026-08-20T10:00:00Z"
-                ),
-                TokenEntry(
-                    input = 20_000,
-                    output = 4_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "claude-3-5-sonnet"
-                    ),
-                    timestamp = "2026-08-25T10:00:00Z"
-                )
+                entry(model = "claude-3-5-sonnet", input = 10_000, output = 2_000, timestamp = "2026-08-20T10:00:00Z"),
+                entry(model = "claude-3-5-sonnet", input = 20_000, output = 4_000, timestamp = "2026-08-25T10:00:00Z")
             )
         )
 
@@ -299,51 +255,34 @@ class UsageAggregatorTest {
 
     @Test
     fun testCacheWriteIsIncludedInTotalsAndPricing() {
-        val isolatedRoot = File.createTempFile("usage-aggregator-pricing-", "-root").apply {
-            delete()
-            mkdirs()
-        }
-        val cacheFile = File(isolatedRoot, "pricing_catalog.json")
-        cacheFile.writeText(
+        val pricing = createTestPricingService(
             """
             {
               "gpt-5.6-sol": {"cost": {"input": 5.0, "output": 30.0, "cache_read": 0.5, "cache_write": 0.5, "reasoning": 30.0}}
             }
-            """.trimIndent()
+            """
         )
-        val pricing = PricingCatalogService(customRootDir = isolatedRoot)
-        try {
-            val stats = UsageAggregator.aggregate(
-                conversations = listOf(
-                    ConversationUsageData(
-                        conversationId = "cache-write",
-                        entries = listOf(
-                            TokenEntry(
-                                cacheWrite = 1_000_000,
-                                modelObservation = ModelObservation(
-                                    providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                                    responseModelId = "gpt-5.6-sol"
-                                ),
-                                timestamp = "2026-08-31T00:00:00Z"
-                            )
-                        )
+        val stats = UsageAggregator.aggregate(
+            conversations = listOf(
+                ConversationUsageData(
+                    conversationId = "cache-write",
+                    entries = listOf(
+                        entry(model = "gpt-5.6-sol", cacheWrite = 1_000_000)
                     )
-                ),
-                pricingService = pricing,
-                timeRange = UsageTimeRange.ALL_TIME,
-                zoneId = ZoneId.of("UTC")
-            )
+                )
+            ),
+            pricingService = pricing,
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
 
-            assertEquals(1_000_000L, stats.totalCacheWrite)
-            assertEquals(1_000_000L, stats.totalTokens)
-            assertEquals(0.5, stats.estimatedCostUsd, 0.000001)
-            assertEquals(1_000_000L, stats.dailyBuckets.single().cacheWrite)
-            assertEquals(1_000_000L, stats.hourlyBuckets.first { it.hour == 0 }.cacheWrite)
-            assertEquals(0.5, stats.hourlyBuckets.first { it.hour == 0 }.costUsd, 0.000001)
-            assertEquals(1_000_000L, stats.modelBuckets.single().cacheWrite)
-        } finally {
-            isolatedRoot.deleteRecursively()
-        }
+        assertEquals(1_000_000L, stats.totalCacheWrite)
+        assertEquals(1_000_000L, stats.totalTokens)
+        assertEquals(0.5, stats.estimatedCostUsd, 0.000001)
+        assertEquals(1_000_000L, stats.dailyBuckets.single().cacheWrite)
+        assertEquals(1_000_000L, stats.hourlyBuckets.first { it.hour == 0 }.cacheWrite)
+        assertEquals(0.5, stats.hourlyBuckets.first { it.hour == 0 }.costUsd, 0.000001)
+        assertEquals(1_000_000L, stats.modelBuckets.single().cacheWrite)
     }
 
     @Test
@@ -353,16 +292,7 @@ class UsageAggregatorTest {
                 ConversationUsageData(
                     conversationId = "cache-ratio",
                     entries = listOf(
-                        TokenEntry(
-                            input = 1_000,
-                            cacheRead = 6_000,
-                            cacheWrite = 3_000,
-                            modelObservation = ModelObservation(
-                                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                                responseModelId = "gpt-4o"
-                            ),
-                            timestamp = "2026-08-31T00:00:00Z"
-                        )
+                        entry(model = "gpt-4o", input = 1_000, cacheRead = 6_000, cacheWrite = 3_000)
                     )
                 )
             ),
@@ -383,15 +313,7 @@ class UsageAggregatorTest {
                 ConversationUsageData(
                     conversationId = "zero-cache-hit",
                     entries = listOf(
-                        TokenEntry(
-                            input = 1_000,
-                            cacheRead = 0,
-                            modelObservation = ModelObservation(
-                                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                                responseModelId = "gpt-4o"
-                            ),
-                            timestamp = "2026-08-31T00:00:00Z"
-                        )
+                        entry(model = "gpt-4o", input = 1_000, cacheRead = 0)
                     )
                 )
             ),
@@ -410,22 +332,8 @@ class UsageAggregatorTest {
         val conversation = ConversationUsageData(
             conversationId = "date-boundary",
             entries = listOf(
-                TokenEntry(
-                    input = 10,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gpt-4o"
-                    ),
-                    timestamp = "2026-08-25T23:59:59.999Z"
-                ),
-                TokenEntry(
-                    input = 20,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gpt-4o"
-                    ),
-                    timestamp = "2026-08-26T00:00:00Z"
-                )
+                entry(model = "gpt-4o", input = 10, timestamp = "2026-08-25T23:59:59.999Z"),
+                entry(model = "gpt-4o", input = 20, timestamp = "2026-08-26T00:00:00Z")
             )
         )
 
@@ -457,14 +365,7 @@ class UsageAggregatorTest {
     @Test
     fun testSameConversationIdFromDifferentSourcesStaysSeparate() {
         val entries = listOf(
-            TokenEntry(
-                input = 10,
-                modelObservation = ModelObservation(
-                    providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                    responseModelId = "model"
-                ),
-                timestamp = "2026-08-31T00:00:00Z"
-            )
+            entry(model = "model", input = 10)
         )
         val stats = UsageAggregator.aggregate(
             conversations = listOf(
@@ -646,11 +547,7 @@ class UsageAggregatorTest {
 
     @Test
     fun testLongContextBucketUsesFullPromptSizeAndDynamicThreshold() {
-        val root = File.createTempFile("usage-long-context-", "-root").apply {
-            delete()
-            mkdirs()
-        }
-        File(root, "pricing_catalog.json").writeText(
+        val pricing = createTestPricingService(
             """
             {
               "provider": {
@@ -673,42 +570,30 @@ class UsageAggregatorTest {
                 }
               }
             }
-            """.trimIndent()
+            """
         )
 
-        try {
-            val stats = UsageAggregator.aggregate(
-                conversations = listOf(
-                    ConversationUsageData(
-                        conversationId = "cached-long-context",
-                        entries = listOf(
-                            TokenEntry(
-                                input = 100_000,
-                                cacheRead = 100_001,
-                                modelObservation = ModelObservation(
-                                    providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                                    responseModelId = "provider/tiered-model"
-                                ),
-                                timestamp = "2026-08-31T00:00:00Z"
-                            )
-                        )
+        val stats = UsageAggregator.aggregate(
+            conversations = listOf(
+                ConversationUsageData(
+                    conversationId = "cached-long-context",
+                    entries = listOf(
+                        entry(model = "provider/tiered-model", input = 100_000, cacheRead = 100_001)
                     )
-                ),
-                pricingService = PricingCatalogService(customRootDir = root),
-                timeRange = UsageTimeRange.ALL_TIME,
-                zoneId = ZoneId.of("UTC")
-            )
+                )
+            ),
+            pricingService = pricing,
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
 
-            val model = stats.modelBuckets.single()
-            val longContext = model.longContext ?: error("长上下文调用应进入独立子桶")
-            assertEquals(100_000L, longContext.input)
-            assertEquals(100_001L, longContext.cacheRead)
-            assertEquals(1L, longContext.calls)
-            assertEquals(1.100001, model.costUsd, 0.000001)
-            assertTrue(model.longContextPricingApplied)
-        } finally {
-            root.deleteRecursively()
-        }
+        val model = stats.modelBuckets.single()
+        val longContext = model.longContext ?: error("长上下文调用应进入独立子桶")
+        assertEquals(100_000L, longContext.input)
+        assertEquals(100_001L, longContext.cacheRead)
+        assertEquals(1L, longContext.calls)
+        assertEquals(1.100001, model.costUsd, 0.000001)
+        assertTrue(model.longContextPricingApplied)
     }
 
     @Test
@@ -721,15 +606,7 @@ class UsageAggregatorTest {
                     conversationId = "unattributed",
                     appSource = "ide",
                     entries = listOf(
-                        TokenEntry(
-                            input = 1_000_000,
-                            unattributed = 5,
-                            modelObservation = ModelObservation(
-                                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                                responseModelId = "gpt-4o"
-                            ),
-                            timestamp = timestamp
-                        )
+                        entry(model = "gpt-4o", input = 1_000_000, unattributed = 5, timestamp = timestamp)
                     )
                 )
             ),
@@ -759,27 +636,11 @@ class UsageAggregatorTest {
     fun testTodaySummaryIsIndependentOfSelectedRange() {
         val zone = ZoneId.of("UTC")
         val now = Instant.now()
-        val todayEntry = TokenEntry(
-            input = 100,
-            output = 50,
-            cacheRead = 300,
-            cacheWrite = 25,
-            reasoning = 10,
-            modelObservation = ModelObservation(
-                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                responseModelId = "gpt-4o"
-            ),
+        val todayEntry = entry(
+            model = "gpt-4o", input = 100, output = 50, cacheRead = 300, cacheWrite = 25, reasoning = 10,
             timestamp = now.minusSeconds(60).toString()
         )
-        val olderEntry = TokenEntry(
-            input = 900,
-            output = 100,
-            modelObservation = ModelObservation(
-                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                responseModelId = "gpt-4o"
-            ),
-            timestamp = now.minusSeconds(8 * 24 * 3600L).toString()
-        )
+        val olderEntry = entry(model = "gpt-4o", input = 900, output = 100, timestamp = now.minusSeconds(8 * 24 * 3600L).toString())
         val conversation = ConversationUsageData(
             conversationId = "today-summary",
             appSource = "ide",
@@ -819,11 +680,7 @@ class UsageAggregatorTest {
 
     @Test
     fun testOfficialReasoningVariantsAggregateAndPriceByProviderResponseModel() {
-        val root = File.createTempFile("usage-official-pricing-", "-root").apply {
-            delete()
-            mkdirs()
-        }
-        File(root, "pricing_catalog.json").writeText(
+        val pricing = createTestPricingService(
             """
             {
               "google": {
@@ -839,7 +696,7 @@ class UsageAggregatorTest {
                 }
               }
             }
-            """.trimIndent()
+            """
         )
         testIdentityRegistry = ModelIdentityRegistry.from(
             config = AppConfig(),
@@ -860,50 +717,46 @@ class UsageAggregatorTest {
         )
         UsageAggregator.defaultIdentityRegistryProvider = { testIdentityRegistry }
 
-        try {
-            val conversations = listOf(
-                ConversationUsageData(
-                    conversationId = "reasoning-variants",
-                    entries = listOf(
-                        createOfficialGeminiEntry(
-                            runtimeModelId = "MODEL_PLACEHOLDER_M298",
-                            responseModelId = "gemini-3.7-flash",
-                            input = 1_000_000
-                        ),
-                        createOfficialGeminiEntry(
-                            runtimeModelId = "MODEL_PLACEHOLDER_M300",
-                            responseModelId = "gemini-3.7-flash-control",
-                            output = 1_000_000
-                        ),
-                        createOfficialGeminiEntry(
-                            runtimeModelId = "MODEL_PLACEHOLDER_M298",
-                            responseModelId = null,
-                            cacheRead = 1_000_000
-                        ),
-                        createOfficialGeminiEntry(
-                            runtimeModelId = null,
-                            responseModelId = "gemini-3.7-flash-high",
-                            input = 1_000_000
-                        )
+        val conversations = listOf(
+            ConversationUsageData(
+                conversationId = "reasoning-variants",
+                entries = listOf(
+                    createOfficialGeminiEntry(
+                        runtimeModelId = "MODEL_PLACEHOLDER_M298",
+                        responseModelId = "gemini-3.7-flash",
+                        input = 1_000_000
+                    ),
+                    createOfficialGeminiEntry(
+                        runtimeModelId = "MODEL_PLACEHOLDER_M300",
+                        responseModelId = "gemini-3.7-flash-control",
+                        output = 1_000_000
+                    ),
+                    createOfficialGeminiEntry(
+                        runtimeModelId = "MODEL_PLACEHOLDER_M298",
+                        responseModelId = null,
+                        cacheRead = 1_000_000
+                    ),
+                    createOfficialGeminiEntry(
+                        runtimeModelId = null,
+                        responseModelId = "gemini-3.7-flash-high",
+                        input = 1_000_000
                     )
                 )
             )
-            val stats = UsageAggregator.aggregate(
-                conversations = conversations,
-                pricingService = PricingCatalogService(customRootDir = root),
-                timeRange = UsageTimeRange.ALL_TIME,
-                zoneId = ZoneId.of("UTC")
-            )
+        )
+        val stats = UsageAggregator.aggregate(
+            conversations = conversations,
+            pricingService = pricing,
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
 
-            val model = stats.modelBuckets.single()
-            assertEquals("google/gemini-3.7-flash", model.canonicalModelId)
-            assertEquals("Gemini 3.7 Flash", model.displayName)
-            assertEquals(3, model.variantBuckets.size)
-            assertEquals(5.325, stats.estimatedCostUsd, 0.000001)
-            assertTrue(model.pricingMatched)
-        } finally {
-            root.deleteRecursively()
-        }
+        val model = stats.modelBuckets.single()
+        assertEquals("google/gemini-3.7-flash", model.canonicalModelId)
+        assertEquals("Gemini 3.7 Flash", model.displayName)
+        assertEquals(3, model.variantBuckets.size)
+        assertEquals(5.325, stats.estimatedCostUsd, 0.000001)
+        assertTrue(model.pricingMatched)
     }
 
     @Test
@@ -913,24 +766,8 @@ class UsageAggregatorTest {
             conversationId = "c-multi-model",
             appSource = "ide",
             entries = listOf(
-                TokenEntry(
-                    input = 100_000,
-                    output = 10_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "claude-3-7-sonnet"
-                    ),
-                    timestamp = "2026-08-31T00:00:00Z"
-                ),
-                TokenEntry(
-                    input = 50_000,
-                    output = 5_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gemini-2.0-flash"
-                    ),
-                    timestamp = "2026-08-31T01:00:00Z"
-                )
+                entry(model = "claude-3-7-sonnet", input = 100_000, output = 10_000),
+                entry(model = "gemini-2.0-flash", input = 50_000, output = 5_000, timestamp = "2026-08-31T01:00:00Z")
             )
         )
 
@@ -966,25 +803,9 @@ class UsageAggregatorTest {
             appSource = "ide",
             entries = listOf(
                 // 昨天：只有 gemini-2.0-flash
-                TokenEntry(
-                    input = 10_000,
-                    output = 1_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "gemini-2.0-flash"
-                    ),
-                    timestamp = "2026-09-01T10:00:00Z"
-                ),
+                entry(model = "gemini-2.0-flash", input = 10_000, output = 1_000, timestamp = "2026-09-01T10:00:00Z"),
                 // 今天：只有 claude-3-7-sonnet
-                TokenEntry(
-                    input = 30_000,
-                    output = 3_000,
-                    modelObservation = ModelObservation(
-                        providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                        responseModelId = "claude-3-7-sonnet"
-                    ),
-                    timestamp = "2026-09-02T10:00:00Z"
-                )
+                entry(model = "claude-3-7-sonnet", input = 30_000, output = 3_000, timestamp = "2026-09-02T10:00:00Z")
             )
         )
 
@@ -1021,21 +842,9 @@ class UsageAggregatorTest {
             conversationId = "c-time-filter",
             appSource = "ide",
             entries = listOf(
-                TokenEntry(
-                    input = 10_000,
-                    modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-                    timestamp = "2026-09-02T08:30:00Z"
-                ),
-                TokenEntry(
-                    input = 20_000,
-                    modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-                    timestamp = "2026-09-02T10:00:00Z"
-                ),
-                TokenEntry(
-                    input = 30_000,
-                    modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-                    timestamp = "2026-09-02T12:30:00Z"
-                )
+                entry(model = "gpt-4o", input = 10_000, timestamp = "2026-09-02T08:30:00Z"),
+                entry(model = "gpt-4o", input = 20_000, timestamp = "2026-09-02T10:00:00Z"),
+                entry(model = "gpt-4o", input = 30_000, timestamp = "2026-09-02T12:30:00Z")
             )
         )
 
@@ -1062,84 +871,35 @@ class UsageAggregatorTest {
     fun testRollingRangeAggregationAccurate() {
         val pricing = PricingCatalogService()
         val now = Instant.now()
-        val entryToday = TokenEntry(
-            input = 100,
-            modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-            timestamp = now.minusSeconds(3600).toString()
-        )
-        val entry5DaysAgo = TokenEntry(
-            input = 500,
-            modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-            timestamp = now.minusSeconds(5 * 86400).toString()
-        )
-        val entry10DaysAgo = TokenEntry(
-            input = 1000,
-            modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-            timestamp = now.minusSeconds(10 * 86400).toString()
-        )
-        val entry20DaysAgo = TokenEntry(
-            input = 2000,
-            modelObservation = ModelObservation(providerConfigId = TEST_PROVIDER_CONFIG_ID, responseModelId = "gpt-4o"),
-            timestamp = now.minusSeconds(20 * 86400).toString()
-        )
+        val entryToday = entry(model = "gpt-4o", input = 100, timestamp = now.minusSeconds(3600).toString())
+        val entry5DaysAgo = entry(model = "gpt-4o", input = 500, timestamp = now.minusSeconds(5 * 86400).toString())
+        val entry10DaysAgo = entry(model = "gpt-4o", input = 1000, timestamp = now.minusSeconds(10 * 86400).toString())
+        val entry20DaysAgo = entry(model = "gpt-4o", input = 2000, timestamp = now.minusSeconds(20 * 86400).toString())
 
         val convo = ConversationUsageData(
             conversationId = "rolling-test",
             entries = listOf(entryToday, entry5DaysAgo, entry10DaysAgo, entry20DaysAgo)
         )
 
-        // 7天内：包含 entryToday (100) + entry5DaysAgo (500) = 600
-        val stats7d = UsageAggregator.aggregate(
-            conversations = listOf(convo),
-            pricingService = pricing,
-            timeRange = UsageTimeRange.ROLLING_7D
+        val cases = listOf(
+            Triple(UsageTimeRange.ROLLING_7D, 600L, 2L),
+            Triple(UsageTimeRange.ROLLING_14D, 1600L, 3L),
+            Triple(UsageTimeRange.ROLLING_30D, 3600L, 4L)
         )
-        assertEquals(600L, stats7d.totalTokens)
-        assertEquals(2L, stats7d.totalCalls)
-
-        // 14天内：包含 entryToday (100) + entry5DaysAgo (500) + entry10DaysAgo (1000) = 1600
-        val stats14d = UsageAggregator.aggregate(
-            conversations = listOf(convo),
-            pricingService = pricing,
-            timeRange = UsageTimeRange.ROLLING_14D
-        )
-        assertEquals(1600L, stats14d.totalTokens)
-        assertEquals(3L, stats14d.totalCalls)
-
-        // 30天内：全部 4 个条目 = 3600
-        val stats30d = UsageAggregator.aggregate(
-            conversations = listOf(convo),
-            pricingService = pricing,
-            timeRange = UsageTimeRange.ROLLING_30D
-        )
-        assertEquals(3600L, stats30d.totalTokens)
-        assertEquals(4L, stats30d.totalCalls)
+        cases.forEach { (range, tokens, calls) ->
+            val stats = UsageAggregator.aggregate(
+                conversations = listOf(convo),
+                pricingService = pricing,
+                timeRange = range,
+                nowInstant = now
+            )
+            assertEquals(tokens, stats.totalTokens, range.name)
+            assertEquals(calls, stats.totalCalls, range.name)
+        }
     }
 
     @Test
     fun testCrossRuntimeUsageContractVector() {
-        fun entry(
-            model: String,
-            input: Long,
-            output: Long,
-            cacheRead: Long,
-            cacheWrite: Long,
-            reasoning: Long,
-            missingUsageFields: List<String> = emptyList()
-        ) = TokenEntry(
-            input = input,
-            output = output,
-            cacheRead = cacheRead,
-            cacheWrite = cacheWrite,
-            reasoning = reasoning,
-            modelObservation = ModelObservation(
-                providerConfigId = TEST_PROVIDER_CONFIG_ID,
-                responseModelId = model
-            ),
-            missingUsageFields = missingUsageFields,
-            timestamp = "2026-08-31T00:00:00Z"
-        )
-
         val stats = UsageAggregator.aggregate(
             conversations = listOf(
                 ConversationUsageData(
@@ -1177,6 +937,31 @@ class UsageAggregatorTest {
         assertTrue(stats.cacheHitRateIncomplete)
         assertTrue(stats.costLowerBound)
     }
+
+    private fun entry(
+        model: String,
+        input: Long = 0L,
+        output: Long = 0L,
+        cacheRead: Long = 0L,
+        cacheWrite: Long = 0L,
+        reasoning: Long = 0L,
+        missingUsageFields: List<String> = emptyList(),
+        timestamp: String = "2026-08-31T00:00:00Z",
+        unattributed: Long = 0L
+    ) = TokenEntry(
+        input = input,
+        output = output,
+        cacheRead = cacheRead,
+        cacheWrite = cacheWrite,
+        reasoning = reasoning,
+        missingUsageFields = missingUsageFields,
+        timestamp = timestamp,
+        unattributed = unattributed,
+        modelObservation = ModelObservation(
+            providerConfigId = TEST_PROVIDER_CONFIG_ID,
+            responseModelId = model
+        )
+    )
 
     private fun createOfficialGeminiEntry(
         runtimeModelId: String?,

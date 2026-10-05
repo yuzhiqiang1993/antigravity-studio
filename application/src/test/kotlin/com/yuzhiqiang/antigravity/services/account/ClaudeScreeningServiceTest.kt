@@ -14,12 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 import kotlin.test.*
 
 class ClaudeScreeningServiceTest {
 
-    private lateinit var tempDir: File
     private lateinit var accountStore: FakeAccountPersistence
     private lateinit var service: ClaudeScreeningService
     private lateinit var auth: AccountTokenRefresher
@@ -64,30 +62,17 @@ class ClaudeScreeningServiceTest {
         )
     )
 
-    private val account1 = AccountInfo(
-        id = "acc_1",
-        profile = AccountProfile(name = "User 1", email = "user1@example.com"),
-        tokens = OAuthTokens(accessToken = "token_1", refreshToken = "refresh_1", expiryTimestamp = 9999999999L)
+    private fun account(index: Int) = AccountInfo(
+        id = "acc_$index", profile = AccountProfile(name = "User $index", email = "user$index@example.com"),
+        tokens = OAuthTokens(accessToken = "token_$index", refreshToken = "refresh_$index", expiryTimestamp = 9999999999L)
     )
 
-    private val account2 = AccountInfo(
-        id = "acc_2",
-        profile = AccountProfile(name = "User 2", email = "user2@example.com"),
-        tokens = OAuthTokens(accessToken = "token_2", refreshToken = "refresh_2", expiryTimestamp = 9999999999L)
-    )
-
-    private val account3 = AccountInfo(
-        id = "acc_3",
-        profile = AccountProfile(name = "User 3", email = "user3@example.com"),
-        tokens = OAuthTokens(accessToken = "token_3", refreshToken = "refresh_3", expiryTimestamp = 9999999999L)
-    )
+    private val account1 = account(1)
+    private val account2 = account(2)
+    private val account3 = account(3)
 
     @Before
     fun setUp() = runBlocking {
-        tempDir = File.createTempFile("claude_screening_test_", "")
-        tempDir.delete()
-        tempDir.mkdirs()
-
         auth = object : AccountTokenRefresher {
             override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> {
                 return Result.success(OAuthTokens("new-access", refreshToken, 3600L))
@@ -108,7 +93,6 @@ class ClaudeScreeningServiceTest {
     @After
     fun tearDown() = runBlocking {
         services.forEach { it.closeAndJoin() }
-        tempDir.deleteRecursively()
         Unit
     }
 

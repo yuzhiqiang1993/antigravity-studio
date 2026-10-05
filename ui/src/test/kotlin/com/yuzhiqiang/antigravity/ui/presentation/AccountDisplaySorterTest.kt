@@ -1,6 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
@@ -10,6 +14,55 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AccountDisplaySorterTest {
+
+    private fun geminiQuota(account: AccountInfo, fraction: Double) = AccountQuotaSnapshot(
+        accountId = account.id,
+        email = account.email,
+        models = listOf(ModelQuotaInfo(
+            id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = fraction,
+            window = QuotaWindow.FIVE_HOUR
+        ))
+    )
+
+    private fun displayAccounts(
+        accounts: List<AccountInfo>,
+        searchQuery: String = "",
+        sortMode: AccountsSortMode = AccountsSortMode.DEFAULT,
+        quotas: Map<String, AccountQuotaSnapshot> = emptyMap(),
+        effectiveHostAccount: AccountInfo? = null,
+        ideActiveEmail: String? = null,
+        appCliActiveEmail: String? = null,
+        isRelayEnabled: Boolean = false,
+        topRelayAccounts: List<AccountInfo> = emptyList(),
+        servingAccountIds: Set<String> = emptySet(),
+        strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+        boundAccountIds: Set<String> = emptySet(),
+        boundAccountCounts: Map<String, Int> = emptyMap(),
+        poolAccountIds: Set<String> = emptySet(),
+        currentlyActiveAccountIds: Set<String> = emptySet(),
+        accountLastActiveTime: Map<String, Long> = emptyMap(),
+        activeAccountStartTimes: Map<String, Long> = emptyMap(),
+        selectedTag: String? = null
+    ): List<AccountInfo> = AccountDisplaySorter.calculateDisplayAccounts(
+        accounts = accounts,
+        searchQuery = searchQuery,
+        sortMode = sortMode,
+        quotas = quotas,
+        effectiveHostAccount = effectiveHostAccount,
+        ideActiveEmail = ideActiveEmail,
+        appCliActiveEmail = appCliActiveEmail,
+        isRelayEnabled = isRelayEnabled,
+        topRelayAccounts = topRelayAccounts,
+        servingAccountIds = servingAccountIds,
+        strategy = strategy,
+        boundAccountIds = boundAccountIds,
+        boundAccountCounts = boundAccountCounts,
+        poolAccountIds = poolAccountIds,
+        currentlyActiveAccountIds = currentlyActiveAccountIds,
+        accountLastActiveTime = accountLastActiveTime,
+        activeAccountStartTimes = activeAccountStartTimes,
+        selectedTag = selectedTag
+    )
 
     private fun createDummyAccount(
         id: String,
@@ -36,16 +89,12 @@ class AccountDisplaySorterTest {
         val idle = createDummyAccount("a-idle", "idle@test.com")
         val accounts = listOf(idle, fallback, cli, ide)
         for (mode in AccountsSortMode.entries) {
-            fun sorted(ideEmail: String?, cliEmail: String?) = AccountDisplaySorter.calculateDisplayAccounts(
+            fun sorted(ideEmail: String?, cliEmail: String?) = displayAccounts(
                 accounts = accounts,
-                searchQuery = "",
                 sortMode = mode,
-                quotas = emptyMap(),
                 effectiveHostAccount = fallback,
                 ideActiveEmail = ideEmail,
                 appCliActiveEmail = cliEmail,
-                isRelayEnabled = false,
-                topRelayAccounts = emptyList()
             ).map { it.id }
             val idleOrder = if (mode == AccountsSortMode.EMAIL_ASC) listOf("x-fallback", "a-idle") else listOf("a-idle", "x-fallback")
             assertEquals(listOf("z-ide", "y-cli") + idleOrder, sorted("ide@test.com", cli.email), mode.name)
@@ -61,23 +110,14 @@ class AccountDisplaySorterTest {
         val a1 = createDummyAccount("1", "alice@google.com")
         val a2 = createDummyAccount("2", "bob@openai.com")
 
-        val filtered = AccountDisplaySorter.calculateDisplayAccounts(
+        val filtered = displayAccounts(
             accounts = listOf(a1, a2),
             searchQuery = "alice",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            topRelayAccounts = emptyList()
         )
 
         assertEquals(1, filtered.size)
         assertEquals("alice@google.com", filtered.first().email)
     }
-
-
 
     @Test
     fun testRelayModePrioritizesServingThenTreatsStandbyAsIdle() {
@@ -89,13 +129,9 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(accNormal1, accStandby, accServing, accNormal2, accApp)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = accApp,
-            ideActiveEmail = null,
             appCliActiveEmail = "app@example.com",
             isRelayEnabled = true,
             topRelayAccounts = listOf(accStandby),
@@ -115,22 +151,13 @@ class AccountDisplaySorterTest {
         val normal = createDummyAccount("normal", "normal@example.com")
         val accounts = listOf(normal, standby, serving, host)
         val quotas = accounts.zip(listOf(1.0, 0.96, 0.89, 0.0)).associate { (account, fraction) ->
-            account.id to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = account.id,
-                email = account.email,
-                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = fraction,
-                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
-                ))
-            )
+            account.id to geminiQuota(account, fraction)
         }
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
             sortMode = AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
             quotas = quotas,
             effectiveHostAccount = host,
-            ideActiveEmail = null,
             appCliActiveEmail = host.email,
             isRelayEnabled = true,
             topRelayAccounts = listOf(standby),
@@ -148,15 +175,8 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(accServing, accStandby, accNormal1)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
             topRelayAccounts = listOf(accStandby),
             servingAccountIds = setOf(accServing.id)
         )
@@ -177,16 +197,11 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(accRestricted, accAvailable, accUntested, hostAccount, accRateLimited)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
             sortMode = AccountsSortMode.CLAUDE_AVAILABILITY,
-            quotas = emptyMap(),
             effectiveHostAccount = hostAccount,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            topRelayAccounts = emptyList()
         )
 
         // 1. 已登录账号排在最前面 (即使 Claude 受限)
@@ -210,18 +225,14 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(normalAccount, poolAccount2, poolAccount1, hostAccount)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = hostAccount,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
             topRelayAccounts = listOf(poolAccount1, poolAccount2),
             servingAccountIds = setOf("pool1"),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
+            strategy = AccountPoolRelayStrategy.ROUND_ROBIN
         )
 
         // 宿主排第 1
@@ -239,18 +250,13 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(normalAccount, idleCandidate, boundAccount, hostAccount)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = hostAccount,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
             topRelayAccounts = listOf(idleCandidate),
-            servingAccountIds = emptySet(),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
             boundAccountIds = setOf("bound")
         )
 
@@ -270,17 +276,12 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(excluded, pool3, pool2, pool1, hostAccount)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = hostAccount,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
-            topRelayAccounts = emptyList(),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
             poolAccountIds = setOf("pool1", "pool2", "pool3")
         )
 
@@ -298,18 +299,12 @@ class AccountDisplaySorterTest {
 
         val accounts = listOf(excludedAccount, idleCandidate, boundAccount, hostAccount)
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = hostAccount,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
-            topRelayAccounts = emptyList(),
-            servingAccountIds = emptySet(),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
             boundAccountIds = setOf("bound"),
             poolAccountIds = setOf("bound", "idle")
         )
@@ -326,16 +321,9 @@ class AccountDisplaySorterTest {
         val aA = createDummyAccount("2", "alice@example.com")
         val aM = createDummyAccount("3", "mango@example.com")
 
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val sorted = displayAccounts(
             accounts = listOf(aZ, aA, aM),
-            searchQuery = "",
             sortMode = AccountsSortMode.EMAIL_ASC,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            topRelayAccounts = emptyList()
         )
 
         assertEquals("alice@example.com", sorted[0].email)
@@ -366,51 +354,39 @@ class AccountDisplaySorterTest {
         val accounts = listOf(accNormal, accCandidate, accServingOrBound, accHost)
 
         // 1. FAILOVER_RELAY: 宿主排第 1，接力代跑账号排第 2
-        val sortedFailover = AccountDisplaySorter.calculateDisplayAccounts(
+        val sortedFailover = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = accHost,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
             topRelayAccounts = listOf(accCandidate),
             servingAccountIds = setOf(accServingOrBound.id),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
         )
         assertEquals("host@example.com", sortedFailover[0].email, "FAILOVER_RELAY 下宿主账号必须排在最前方")
         assertEquals("target@example.com", sortedFailover[1].email, "FAILOVER_RELAY 下接力代跑账号必须紧随宿主排第 2")
 
         // 2. STICKY_SESSION: 宿主排第 1，会话命中账号排第 2
-        val sortedSticky = AccountDisplaySorter.calculateDisplayAccounts(
+        val sortedSticky = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = accHost,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
             topRelayAccounts = listOf(accCandidate),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
             boundAccountIds = setOf(accServingOrBound.id)
         )
         assertEquals("host@example.com", sortedSticky[0].email, "STICKY_SESSION 下宿主账号必须排在最前方")
         assertEquals("target@example.com", sortedSticky[1].email, "STICKY_SESSION 下会话命中账号必须紧随宿主排第 2")
 
         // 3. ROUND_ROBIN: 宿主排第 1，池内成员排其后
-        val sortedRoundRobin = AccountDisplaySorter.calculateDisplayAccounts(
+        val sortedRoundRobin = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = accHost,
             ideActiveEmail = "host@example.com",
-            appCliActiveEmail = null,
             isRelayEnabled = true,
             topRelayAccounts = listOf(accServingOrBound, accCandidate),
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
             poolAccountIds = setOf(accServingOrBound.id, accCandidate.id)
         )
         assertEquals("host@example.com", sortedRoundRobin[0].email, "ROUND_ROBIN 下宿主账号必须排在最前方")
@@ -418,35 +394,22 @@ class AccountDisplaySorterTest {
 
     @Test
     fun testUserScenarioActiveOrderRetentionAndReturnToIdle() {
-        val acc1 = createDummyAccount("1", "acc1@test.com", addedAt = 100)
-        val acc2 = createDummyAccount("2", "acc2@test.com", addedAt = 200)
-        val acc3 = createDummyAccount("3", "acc3@test.com", addedAt = 300)
-        val acc4 = createDummyAccount("4", "acc4@test.com", addedAt = 400)
-        val acc5 = createDummyAccount("5", "acc5@test.com", addedAt = 500)
-        val acc6 = createDummyAccount("6", "acc6@test.com", addedAt = 600)
-        val acc7 = createDummyAccount("7", "acc7@test.com", addedAt = 700)
-        val acc8 = createDummyAccount("8", "acc8@test.com", addedAt = 800)
-        val acc9 = createDummyAccount("9", "acc9@test.com", addedAt = 900)
-        val acc10 = createDummyAccount("10", "acc10@test.com", addedAt = 1000)
-
-        val accounts = listOf(acc1, acc2, acc3, acc4, acc5, acc6, acc7, acc8, acc9, acc10)
+        val accounts = (1..10).map { createDummyAccount("$it", "acc$it@test.com", addedAt = it * 100L) }
+        val acc1 = accounts.first()
 
         fun sort(
             activeIds: Set<String>,
             lastTimes: Map<String, Long>,
             startTimes: Map<String, Long>,
-            quotas: Map<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> = emptyMap()
+            quotas: Map<String, AccountQuotaSnapshot> = emptyMap()
         ): List<AccountInfo> {
-            return AccountDisplaySorter.calculateDisplayAccounts(
+            return displayAccounts(
                 accounts = accounts,
-                searchQuery = "",
-                sortMode = AccountsSortMode.DEFAULT,
                 quotas = quotas,
                 effectiveHostAccount = acc1,
                 ideActiveEmail = "acc1@test.com",
                 appCliActiveEmail = "acc2@test.com",
                 isRelayEnabled = true,
-                topRelayAccounts = emptyList(),
                 currentlyActiveAccountIds = activeIds,
                 accountLastActiveTime = lastTimes,
                 activeAccountStartTimes = startTimes
@@ -510,49 +473,23 @@ class AccountDisplaySorterTest {
         val idle = createDummyAccount("idle", "idle@test.com", addedAt = 5)
 
         val quotas = mapOf(
-            "boundA" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = "boundA", email = boundA.email,
-                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.2,
-                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
-                ))
-            ),
-            "boundB" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = "boundB", email = boundB.email,
-                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.9,
-                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
-                ))
-            ),
-            "activeA" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = "activeA", email = activeA.email,
-                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.3,
-                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
-                ))
-            ),
-            "activeB" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = "activeB", email = activeB.email,
-                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.8,
-                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
-                ))
-            )
+            "boundA" to geminiQuota(boundA, 0.2),
+            "boundB" to geminiQuota(boundB, 0.9),
+            "activeA" to geminiQuota(activeA, 0.3),
+            "activeB" to geminiQuota(activeB, 0.8)
         )
 
         val accounts = listOf(idle, activeA, activeB, boundA, boundB, host)
 
         // 5 小时余量最多（DESC）：相同开始时间的 activeB (0.8) 先于 activeA (0.3)；相同绑定数 (2) 的 boundB (0.9) 先于 boundA (0.2)
-        val sortedByQuotaDesc = AccountDisplaySorter.calculateDisplayAccounts(
+        val sortedByQuotaDesc = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
             sortMode = AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
             quotas = quotas,
             effectiveHostAccount = host,
             ideActiveEmail = host.email,
-            appCliActiveEmail = null,
             isRelayEnabled = true,
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
             currentlyActiveAccountIds = setOf("activeA", "activeB"),
             boundAccountCounts = mapOf("boundA" to 2, "boundB" to 2)
         ).map { it.id }
@@ -569,16 +506,12 @@ class AccountDisplaySorterTest {
         val accounts = listOf(p1, p2, p3, host)
 
         // ROUND_ROBIN 下 p3 触发瞬时请求进入 currentlyActiveAccountIds，不应跳到 p1、p2 之前
-        val rrSorted = AccountDisplaySorter.calculateDisplayAccounts(
+        val rrSorted = displayAccounts(
             accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
             effectiveHostAccount = host,
             ideActiveEmail = host.email,
-            appCliActiveEmail = null,
             isRelayEnabled = true,
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
             currentlyActiveAccountIds = setOf("p3"),
             activeAccountStartTimes = mapOf("p3" to 500L)
         ).map { it.id }
@@ -596,15 +529,9 @@ class AccountDisplaySorterTest {
         )
 
         for (q in listOf("dev@company", "OriginalProfileName", "originalprofile", "主力开发", "  主力开发号  ")) {
-            val res = AccountDisplaySorter.calculateDisplayAccounts(
+            val res = displayAccounts(
                 accounts = listOf(acc),
                 searchQuery = q,
-                sortMode = AccountsSortMode.DEFAULT,
-                quotas = emptyMap(),
-                effectiveHostAccount = null,
-                ideActiveEmail = null,
-                appCliActiveEmail = null,
-                isRelayEnabled = false
             )
             assertEquals(1, res.size, "Search query '$q' should match account")
         }
@@ -632,47 +559,13 @@ class AccountDisplaySorterTest {
         )
         val all = listOf(acc1, acc2, acc3)
 
-        // 1. 无标签过滤（全部）
-        val allResult = AccountDisplaySorter.calculateDisplayAccounts(
-            accounts = all,
-            searchQuery = "",
-            sortMode = AccountsSortMode.EMAIL_ASC,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            selectedTag = null
-        ).map { it.id }
-        assertEquals(listOf("1", "2", "3"), allResult)
-
-        // 2. 筛选 "主力"
-        val primaryResult = AccountDisplaySorter.calculateDisplayAccounts(
-            accounts = all,
-            searchQuery = "",
-            sortMode = AccountsSortMode.EMAIL_ASC,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            selectedTag = "主力"
-        ).map { it.id }
-        assertEquals(listOf("1"), primaryResult)
-
-        // 3. 筛选无标签 "__UNTAGGED__"
-        val untaggedResult = AccountDisplaySorter.calculateDisplayAccounts(
-            accounts = all,
-            searchQuery = "",
-            sortMode = AccountsSortMode.EMAIL_ASC,
-            quotas = emptyMap(),
-            effectiveHostAccount = null,
-            ideActiveEmail = null,
-            appCliActiveEmail = null,
-            isRelayEnabled = false,
-            selectedTag = "__UNTAGGED__"
-        ).map { it.id }
-        assertEquals(listOf("3"), untaggedResult)
+        for ((tag, expectedIds) in listOf(
+            null to listOf("1", "2", "3"),
+            "主力" to listOf("1"),
+            "__UNTAGGED__" to listOf("3")
+        )) {
+            val result = displayAccounts(accounts = all, sortMode = AccountsSortMode.EMAIL_ASC, selectedTag = tag)
+            assertEquals(expectedIds, result.map { it.id }, "selectedTag=$tag")
+        }
     }
 }
-

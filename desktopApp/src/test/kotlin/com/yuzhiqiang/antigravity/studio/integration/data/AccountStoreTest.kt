@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.studio.integration.data
 
-
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.data.storage.AccountStoreData
@@ -22,18 +21,26 @@ class AccountStoreTest {
 
     @BeforeTest
     fun setUp() {
-        tempDir = File.createTempFile("account_store_test_", "_dir").apply {
-            delete()
-            mkdirs()
-        }
+        val parent = File("build/test-fixtures").apply { mkdirs() }
+        tempDir = java.nio.file.Files.createTempDirectory(parent.toPath(), "account-store-").toFile()
         credentials = OfficialCredentialsStore(customRootDir = tempDir)
-        accountStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        accountStore = newStore()
     }
 
     @AfterTest
     fun tearDown() {
         tempDir.deleteRecursively()
     }
+
+    private fun newStore() = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+
+    private fun account(
+        id: String,
+        email: String,
+        tokens: OAuthTokens,
+        name: String? = null,
+        tier: AccountTier = AccountTier.FREE
+    ) = AccountInfo(id, AccountProfile(email, name = name, tier = tier), tokens)
 
     @Test
     fun testOAuthTokensExpiryCalculation() {
@@ -67,38 +74,24 @@ class AccountStoreTest {
 
     @Test
     fun testUpsertAndSwitchAccount() = runBlocking {
-        val account1 = AccountInfo(
+        val account1 = account(
             id = "acc_1",
-            profile = AccountProfile(
-                email = "demo021@lab.test",
-                name = "User One",
-                tier = AccountTier.FREE
-            ),
-            tokens = OAuthTokens(
-                accessToken = "access_1",
-                refreshToken = "refresh_1",
-                expiryTimestamp = System.currentTimeMillis() / 1000L + 3600L
-            ),
-            isActive = true
-        )
+            email = "demo021@lab.test",
+            tokens = OAuthTokens(accessToken = "access_1", refreshToken = "refresh_1", expiryTimestamp = System.currentTimeMillis() / 1000L + 3600L ),
+            name = "User One",
+            tier = AccountTier.FREE
+        ).copy(isActive = true)
 
         accountStore.upsertAccount(account1)
         assertEquals(1, accountStore.currentAccounts().size)
         assertEquals("demo021@lab.test", accountStore.currentActiveAccount()?.email)
 
-        val account2 = AccountInfo(
+        val account2 = account(
             id = "acc_2",
-            profile = AccountProfile(
-                email = "demo022@lab.test",
-                name = "User Two",
-                tier = AccountTier.PRO
-            ),
-            tokens = OAuthTokens(
-                accessToken = "access_2",
-                refreshToken = "refresh_2",
-                expiryTimestamp = System.currentTimeMillis() / 1000L + 7200L
-            ),
-            isActive = false
+            email = "demo022@lab.test",
+            tokens = OAuthTokens(accessToken = "access_2", refreshToken = "refresh_2", expiryTimestamp = System.currentTimeMillis() / 1000L + 7200L ),
+            name = "User Two",
+            tier = AccountTier.PRO
         )
 
         accountStore.upsertAccount(account2)
@@ -111,24 +104,22 @@ class AccountStoreTest {
         assertEquals("demo022@lab.test", accountStore.currentActiveAccount()?.email)
 
         // 重新从磁盘加载校验持久化
-        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val reloadedStore = newStore()
         assertEquals(2, reloadedStore.currentAccounts().size)
         assertEquals("demo022@lab.test", reloadedStore.currentActiveAccount()?.email)
     }
 
     @Test
     fun testRemoveAccount() = runBlocking {
-        val account1 = AccountInfo(
+        val account1 = account(
             id = "acc_1",
-            profile = AccountProfile(email = "demo021@lab.test"),
-            tokens = OAuthTokens("a1", "r1", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = true
-        )
-        val account2 = AccountInfo(
+            email = "demo021@lab.test",
+            tokens = OAuthTokens("a1", "r1", System.currentTimeMillis() / 1000L + 3600L)
+        ).copy(isActive = true)
+        val account2 = account(
             id = "acc_2",
-            profile = AccountProfile(email = "demo022@lab.test"),
-            tokens = OAuthTokens("a2", "r2", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = false
+            email = "demo022@lab.test",
+            tokens = OAuthTokens("a2", "r2", System.currentTimeMillis() / 1000L + 3600L)
         )
 
         accountStore.upsertAccount(account1)
@@ -147,10 +138,11 @@ class AccountStoreTest {
 
     @Test
     fun testUpdateNoteAndTogglePin() = runBlocking {
-        val account = AccountInfo(
+        val account = account(
             id = "acc_note",
-            profile = AccountProfile(email = "demo023@lab.test", name = "Original Name"),
-            tokens = OAuthTokens("a", "r", System.currentTimeMillis() / 1000L + 3600L)
+            email = "demo023@lab.test",
+            tokens = OAuthTokens("a", "r", System.currentTimeMillis() / 1000L + 3600L),
+            name = "Original Name"
         )
         accountStore.upsertAccount(account)
 
@@ -196,17 +188,11 @@ class AccountStoreTest {
 
     @Test
     fun testUpdateTokensUsesRefreshMergeRules() = runBlocking {
-        val account = AccountInfo(
+        val account = account(
             id = "acc_update_tokens",
-            profile = AccountProfile("update@example.com"),
-            tokens = OAuthTokens(
-                accessToken = "old-access",
-                refreshToken = "old-refresh",
-                expiryTimestamp = 1_000L,
-                idToken = "old-id"
-            ),
-            isActive = true
-        )
+            email = "update@example.com",
+            tokens = OAuthTokens("old-access", "old-refresh", 1_000L, idToken = "old-id")
+        ).copy(isActive = true)
         accountStore.upsertAccount(account).getOrThrow()
 
         accountStore.updateTokens(
@@ -229,19 +215,17 @@ class AccountStoreTest {
 
     @Test
     fun testCommitSwitchedAccountUpdatesTokensAndActiveStateOnce() = runBlocking {
-        val first = AccountInfo(
+        val first = account(
             id = "acc_first",
-            profile = AccountProfile("first@example.com"),
-            tokens = OAuthTokens("first-access", "first-refresh", 1_000L),
-            isActive = true
-        )
-        val target = AccountInfo(
+            email = "first@example.com",
+            tokens = OAuthTokens("first-access", "first-refresh", 1_000L)
+        ).copy(isActive = true)
+        val target = account(
             id = "acc_target",
-            profile = AccountProfile("target@example.com", name = "Target"),
+            email = "target@example.com",
             tokens = OAuthTokens("old-access", "old-refresh", 1_000L, idToken = "old-id"),
-            isPinned = true,
-            customNote = "保留备注"
-        )
+            name = "Target"
+        ).copy(isPinned = true, customNote = "保留备注")
         accountStore.upsertAccount(first).getOrThrow()
         accountStore.upsertAccount(target).getOrThrow()
 
@@ -263,28 +247,9 @@ class AccountStoreTest {
         assertEquals("保留备注", committed.customNote)
         assertEquals(1, accountStore.currentAccounts().count { it.isActive })
 
-        val reloaded = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val reloaded = newStore()
         assertEquals("acc_target", reloaded.currentActiveAccount()?.id)
         assertEquals("new-access", reloaded.currentActiveAccount()?.tokens?.accessToken)
-    }
-
-    @Test
-    fun testOfficialCredentialSnapshotRestoresExactBytes() {
-        val credentialFile = credentials.primaryFile()
-        val originalBytes = byteArrayOf(0x7B, 0x0A, 0x20, 0x7D)
-        credentialFile.parentFile.mkdirs()
-        credentialFile.writeBytes(originalBytes)
-        val snapshot = credentials.captureSnapshot().getOrThrow()
-        val account = AccountInfo(
-            id = "acc_credentials",
-            profile = AccountProfile("credentials@example.com"),
-            tokens = OAuthTokens("access", "refresh", 3_000L, idToken = "id-token")
-        )
-
-        assertTrue(credentials.sync(account, snapshot))
-        assertTrue(credentialFile.readText().contains("credentials@example.com"))
-        assertTrue(credentials.restoreSnapshot(snapshot))
-        assertContentEquals(originalBytes, credentialFile.readBytes())
     }
 
     @Test
@@ -295,15 +260,15 @@ class AccountStoreTest {
             writeBytes(byteArrayOf(1, 2, 3, 4))
         }
         val newMirror = File(mirrorDirectory, "new.json")
-        officialFile.writeText("{\"marker\":\"official\"}")
+        officialFile.writeBytes(byteArrayOf(0x7B, 0x0A, 0x20, 0x7D))
         val officialBytes = officialFile.readBytes()
         val mirrorBytes = existingMirror.readBytes()
         val snapshot = credentials.captureSnapshot(
             listOf(officialFile, existingMirror, newMirror, File(existingMirror.absolutePath))
         ).getOrThrow()
-        val account = AccountInfo(
+        val account = account(
             id = "acc_credentials",
-            profile = AccountProfile("credentials@example.com"),
+            email = "credentials@example.com",
             tokens = OAuthTokens("access", "refresh", 3_000L, idToken = "id-token")
         )
 
@@ -324,11 +289,7 @@ class AccountStoreTest {
         val credentialFile = credentials.primaryFile()
         assertFalse(credentialFile.exists())
         val snapshot = credentials.captureSnapshot().getOrThrow()
-        val account = AccountInfo(
-            id = "acc_credentials",
-            profile = AccountProfile("credentials@example.com"),
-            tokens = OAuthTokens("access", "refresh", 3_000L)
-        )
+        val account = account(id = "acc_credentials", email = "credentials@example.com", tokens = OAuthTokens("access", "refresh", 3_000L))
 
         assertTrue(credentials.sync(account, snapshot))
         assertTrue(credentialFile.exists())
@@ -339,27 +300,21 @@ class AccountStoreTest {
     @Test
     fun testCleanInvalidAccountsAndExport() = runBlocking {
         val now = System.currentTimeMillis() / 1000L
-        val activeAcc = AccountInfo(
+        val activeAcc = account(
             id = "acc_active",
-            profile = AccountProfile("demo024@lab.test"),
-            tokens = OAuthTokens("a1", "r1", now + 3600L),
-            isActive = true,
-            status = AccountStatus.ACTIVE
-        )
-        val expiredAcc = AccountInfo(
+            email = "demo024@lab.test",
+            tokens = OAuthTokens("a1", "r1", now + 3600L)
+        ).copy(isActive = true, status = AccountStatus.ACTIVE)
+        val expiredAcc = account(
             id = "acc_expired",
-            profile = AccountProfile("demo025@lab.test"),
-            tokens = OAuthTokens("a2", "r2", now - 100L),
-            isActive = false,
-            status = AccountStatus.ACTIVE
-        )
-        val errorAcc = AccountInfo(
+            email = "demo025@lab.test",
+            tokens = OAuthTokens("a2", "r2", now - 100L)
+        ).copy(status = AccountStatus.ACTIVE)
+        val errorAcc = account(
             id = "acc_error",
-            profile = AccountProfile("demo026@lab.test"),
-            tokens = OAuthTokens("a3", "r3", now + 3600L),
-            isActive = false,
-            status = AccountStatus.ERROR
-        )
+            email = "demo026@lab.test",
+            tokens = OAuthTokens("a3", "r3", now + 3600L)
+        ).copy(status = AccountStatus.ERROR)
 
         accountStore.upsertAccount(activeAcc)
         accountStore.upsertAccount(expiredAcc)
@@ -382,13 +337,11 @@ class AccountStoreTest {
 
     @Test
     fun testActiveAccountSnapshotSerialization() = runBlocking {
-        val acc = AccountInfo(
+        val acc = account(
             id = "test_acc_123",
-            profile = AccountProfile("test_user@example.com"),
-            tokens = OAuthTokens("access", "refresh", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = true,
-            status = AccountStatus.ACTIVE
-        )
+            email = "test_user@example.com",
+            tokens = OAuthTokens("access", "refresh", System.currentTimeMillis() / 1000L + 3600L)
+        ).copy(isActive = true, status = AccountStatus.ACTIVE)
         accountStore.upsertAccount(acc)
         accountStore.commitSwitchedAccount(acc)
 
@@ -415,7 +368,7 @@ class AccountStoreTest {
             """.trimIndent()
         )
 
-        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val freshStore = newStore()
         assertEquals(1, freshStore.currentAccounts().size)
         val loaded = freshStore.currentAccounts().first()
         assertEquals("real_user@example.com", loaded.email)
@@ -441,7 +394,7 @@ class AccountStoreTest {
             """.trimIndent()
         )
 
-        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val freshStore = newStore()
         assertEquals(1, freshStore.currentAccounts().size)
         val loaded = freshStore.currentAccounts().first()
         assertEquals("jwt_user@example.com", loaded.email)
@@ -477,7 +430,7 @@ class AccountStoreTest {
         assertNull(credentials.importAccount())
 
         // 验证新建 Store 时宁可不加载，也绝不生成错误账号
-        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val freshStore = newStore()
         assertTrue(freshStore.currentAccounts().isEmpty())
         assertNull(freshStore.currentActiveAccount())
     }
@@ -486,17 +439,16 @@ class AccountStoreTest {
     fun testLoadAccountsCleansExistingDirtyPlaceholderAccounts() = runBlocking {
         val accountsFile = File(tempDir, "accounts.v1.json")
         accountsFile.parentFile.mkdirs()
-        val dirtyAccount = AccountInfo(
+        val dirtyAccount = account(
             id = "acc_dirty",
-            profile = AccountProfile(email = "default-user@antigravity", name = "Dirty"),
-            tokens = OAuthTokens(accessToken = "at", refreshToken = "rt", expiryTimestamp = 2000000000L),
-            isActive = true,
-            status = AccountStatus.ACTIVE
-        )
+            email = "default-user@antigravity",
+            tokens = OAuthTokens("at", "rt", 2000000000L),
+            name = "Dirty"
+        ).copy(isActive = true, status = AccountStatus.ACTIVE)
         val testData = AccountStoreData(version = 1, accounts = listOf(dirtyAccount), activeAccountId = "acc_dirty")
         accountsFile.writeText(kotlinx.serialization.json.Json.encodeToString(AccountStoreData.serializer(), testData))
 
-        val store = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val store = newStore()
         // 验证自动清洗后，不再加载该错误账号
         assertTrue(store.currentAccounts().isEmpty())
         assertNull(store.currentActiveAccount())
@@ -508,36 +460,26 @@ class AccountStoreTest {
 
     @Test
     fun testUpsertAccountRejectsDummyOrInvalidEmail() = runBlocking {
-        val dummyAccount = AccountInfo(
-            id = "acc_dummy",
-            profile = AccountProfile("default-user@antigravity"),
-            tokens = OAuthTokens("access", "refresh", 2000000000L)
-        )
-        val result1 = accountStore.upsertAccount(dummyAccount)
-        assertTrue(result1.isFailure)
-
-        val invalidAccount = AccountInfo(
-            id = "acc_invalid",
-            profile = AccountProfile("invalid-email-without-at"),
-            tokens = OAuthTokens("access", "refresh", 2000000000L)
-        )
-        val result2 = accountStore.upsertAccount(invalidAccount)
-        assertTrue(result2.isFailure)
+        for ((id, email) in listOf(
+            "acc_dummy" to "default-user@antigravity",
+            "acc_invalid" to "invalid-email-without-at"
+        )) {
+            val invalid = account(id, email, OAuthTokens("access", "refresh", 2000000000L))
+            assertTrue(accountStore.upsertAccount(invalid).isFailure, email)
+        }
     }
 
     @Test
     fun testClaudeStatusManagementAndPersistence() = runBlocking {
-        val account1 = AccountInfo(
+        val account1 = account(
             id = "acc_1",
-            profile = AccountProfile(email = "demo021@lab.test"),
-            tokens = OAuthTokens("a1", "r1", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = true
-        )
-        val account2 = AccountInfo(
+            email = "demo021@lab.test",
+            tokens = OAuthTokens("a1", "r1", System.currentTimeMillis() / 1000L + 3600L)
+        ).copy(isActive = true)
+        val account2 = account(
             id = "acc_2",
-            profile = AccountProfile(email = "demo022@lab.test"),
-            tokens = OAuthTokens("a2", "r2", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = false
+            email = "demo022@lab.test",
+            tokens = OAuthTokens("a2", "r2", System.currentTimeMillis() / 1000L + 3600L)
         )
         accountStore.upsertAccount(account1)
         accountStore.upsertAccount(account2)
@@ -561,19 +503,19 @@ class AccountStoreTest {
         assertEquals(ClaudeStatus.RESTRICTED, accountStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
 
         // 3. 持久化校验：重新加载
-        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val reloadedStore = newStore()
         assertEquals(ClaudeStatus.AVAILABLE, reloadedStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
         assertEquals(ClaudeStatus.RESTRICTED, reloadedStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
     }
 
     @Test
     fun testAccountTagsManagement() = runBlocking {
-        val account = AccountInfo(
+        val account = account(
             id = "acc_tag_1",
-            profile = AccountProfile(email = "tagtest@example.com", name = "Tag User"),
+            email = "tagtest@example.com",
             tokens = OAuthTokens("access", "refresh", System.currentTimeMillis() / 1000L + 3600L),
-            isActive = true
-        )
+            name = "Tag User"
+        ).copy(isActive = true)
         accountStore.upsertAccount(account)
 
         // 1. 更新 tags 与 note
@@ -604,7 +546,7 @@ class AccountStoreTest {
         assertFalse(accountStore.currentCustomTags().contains("个人"))
 
         // 5. 重新加载持久化校验
-        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val reloadedStore = newStore()
         val reloadedAcc = reloadedStore.currentAccounts().first { it.id == "acc_tag_1" }
         assertEquals(listOf("核心主力"), reloadedAcc.tags)
         assertEquals("特别账号", reloadedAcc.customNote)

@@ -105,44 +105,7 @@ class HubCompactPreviewTest {
             )
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "dark") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = dummyState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            // 第一帧触发 onGloballyPositioned 锚点计算，第二帧重绘连线
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_compact_preview.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_compact_preview.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(dummyState, "hub_compact_preview.png", themeMode = "dark")
     }
 
     @Test
@@ -206,43 +169,7 @@ class HubCompactPreviewTest {
             )
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "dark") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = invertedState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_inverted_order_preview.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_inverted_order_preview.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(invertedState, "hub_inverted_order_preview.png", themeMode = "dark")
     }
 
     @Test
@@ -275,43 +202,7 @@ class HubCompactPreviewTest {
             activeSessions = emptyList()
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "light") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = idleState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_idle_state_preview_light.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_idle_state_preview_light.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(idleState, "hub_idle_state_preview_light.png", themeMode = "light")
     }
 
     @Test
@@ -361,43 +252,7 @@ class HubCompactPreviewTest {
             )
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "light") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = userCaseState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_user_case_light_preview.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_user_case_light_preview.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(userCaseState, "hub_user_case_light_preview.png", themeMode = "light")
     }
 
     @Test
@@ -463,43 +318,7 @@ class HubCompactPreviewTest {
             )
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "dark") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = streamingState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_streaming_return_preview.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_streaming_return_preview.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(streamingState, "hub_streaming_return_preview.png", themeMode = "dark")
     }
 
     @Test
@@ -586,43 +405,7 @@ class HubCompactPreviewTest {
             )
         )
 
-        val width = 1040
-        val height = 360
-
-        ImageComposeScene(width, height) {
-            CompositionLocalProvider(
-                LocalStrings provides StringsZh,
-                LocalDesktopPlatform provides FakeDesktopPlatform()
-            ) {
-                AntigravityTheme(themeMode = "light") {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(16.dp)
-                    ) {
-                        OverviewTopologySection(
-                            state = userCrossCaseState,
-                            onCopyAddress = {}
-                        )
-                    }
-                }
-            }
-        }.use { scene ->
-            scene.render().close()
-            scene.render().use { image ->
-                val targetFile = File("build/reports/hub_user_case_avoid_cross_preview.png")
-                targetFile.parentFile.mkdirs()
-                val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
-                targetFile.writeBytes(data.bytes)
-
-                val artifactDir = File("/Users/fixture/.gemini/antigravity/brain/d3ad0ff1-5c56-46b4-aa38-c8628ccdefaa")
-                if (artifactDir.exists()) {
-                    File(artifactDir, "hub_user_case_avoid_cross_preview.png").writeBytes(data.bytes)
-                }
-                assertTrue(targetFile.exists() && targetFile.length() > 0)
-            }
-        }
+        renderPreview(userCrossCaseState, "hub_user_case_avoid_cross_preview.png", themeMode = "light")
     }
 
     @Test
@@ -674,32 +457,31 @@ class HubCompactPreviewTest {
             }
         )
 
-        val width = 1040
-        val height = 360
+        renderPreview(highConcurrencyState, "hub_high_concurrency_preview.png", themeMode = "dark")
+    }
 
-        ImageComposeScene(width, height) {
+    private fun renderPreview(state: RouteTopologyState, filename: String, themeMode: String) {
+        ImageComposeScene(width = 1040, height = 360) {
             CompositionLocalProvider(
                 LocalStrings provides StringsZh,
                 LocalDesktopPlatform provides FakeDesktopPlatform()
             ) {
-                AntigravityTheme(themeMode = "dark") {
+                AntigravityTheme(themeMode = themeMode) {
                     Box(
                         Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                             .padding(16.dp)
                     ) {
-                        OverviewTopologySection(
-                            state = highConcurrencyState,
-                            onCopyAddress = {}
-                        )
+                        OverviewTopologySection(state = state, onCopyAddress = {})
                     }
                 }
             }
         }.use { scene ->
+            // 第一帧计算锚点，第二帧绘制连线。
             scene.render().close()
             scene.render().use { image ->
-                val targetFile = File("build/reports/hub_high_concurrency_preview.png")
+                val targetFile = File("build/reports/$filename")
                 targetFile.parentFile.mkdirs()
                 val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG, 100))
                 targetFile.writeBytes(data.bytes)

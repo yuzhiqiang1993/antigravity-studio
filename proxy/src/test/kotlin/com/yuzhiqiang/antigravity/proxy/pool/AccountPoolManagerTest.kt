@@ -96,13 +96,9 @@ class AccountPoolManagerTest {
         )
         configStore = FakeConfigRepository()
 
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true
+        ))
 
         quotasProviderLambda = { emptyMap() }
         poolManager = AccountPoolManager(
@@ -175,9 +171,7 @@ class AccountPoolManagerTest {
     fun testRefreshedBackupReentersCandidatesAcrossThresholdConfigs() {
         for (minPercent in listOf(3, 5, 10)) {
             poolManager.resetToHostActive()
-            configStore.saveConfig(configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, candidateMinPercent = minPercent)
-            ))
+            configureRelay(AccountPoolRelayConfig(enabled = true, candidateMinPercent = minPercent))
             val quotas = mutableMapOf(
                 accountA.id to quota(accountA, 100),
                 accountB.id to quota(accountB, 100)
@@ -299,9 +293,7 @@ class AccountPoolManagerTest {
             assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
             assertEquals(mapOf(accountA.id to accountC.id, accountB.id to accountC.id), poolManager.hostServingAccounts.value)
             if (disableRelay) {
-                configStore.saveConfig(configStore.currentConfig.copy(
-                    accountPoolRelayConfig = configStore.currentConfig.accountPoolRelayConfig.copy(enabled = false)
-                ))
+                configureRelay(configStore.currentConfig.accountPoolRelayConfig.copy(enabled = false))
                 assertEquals(accountA.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
                 assertEquals(accountB.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
             } else {
@@ -312,17 +304,33 @@ class AccountPoolManagerTest {
         }
     }
 
-    private fun quota(account: AccountInfo, version: Long, remaining: Double = 0.9) = AccountQuotaSnapshot(
+    private fun configureRelay(config: AccountPoolRelayConfig) {
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = config))
+    }
+
+    private fun quotaGroup(
+        family: String,
+        vararg buckets: ModelQuotaInfo,
+        label: String = family.replaceFirstChar { it.uppercase() },
+        displayName: String = "$label 模型"
+    ) = QuotaGroup(family, label, displayName, buckets.toList())
+
+    private fun groupedQuota(
+        account: AccountInfo,
+        vararg groups: QuotaGroup,
+        fetchedAt: Long = System.currentTimeMillis()
+    ) = AccountQuotaSnapshot(
+        accountId = account.id,
+        email = account.email,
+        fetchedAt = fetchedAt,
+        groups = groups.toList()
+    )
+
+    private fun quota(account: AccountInfo, version: Long = System.currentTimeMillis(), remaining: Double = 0.9) = AccountQuotaSnapshot(
         accountId = account.id,
         email = account.email,
         fetchedAt = version,
-        models = listOf(ModelQuotaInfo(
-            id = "gemini-2.5-pro",
-            displayName = "Gemini 2.5 Pro",
-            family = "gemini",
-            remainingFraction = remaining,
-            percentage = (remaining * 100).toInt()
-        ))
+        models = listOf(ModelQuotaInfo(id = "gemini-2.5-pro", displayName = "Gemini 2.5 Pro", family = "gemini", remainingFraction = remaining, percentage = (remaining * 100).toInt()))
     )
 
     @Test
@@ -340,14 +348,10 @@ class AccountPoolManagerTest {
     @Test
     fun testExcludedAccountNotSelected() = runBlocking {
         // 将账号 B 排除在接力池之外
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    excludedAccountIds = listOf("acc_b")
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            excludedAccountIds = listOf("acc_b")
+        ))
 
         // 账号 A 429 后应直接跳过 B，接力至 C
         val next = poolManager.handle429AndSelectNext("acc_a")
@@ -362,14 +366,10 @@ class AccountPoolManagerTest {
         assertEquals("acc_b", b?.id)
         assertEquals("acc_b", poolManager.getOrSelectServingAccount(hostAccount = hostA)?.id)
 
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    excludedAccountIds = listOf("acc_b")
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            excludedAccountIds = listOf("acc_b")
+        ))
 
         val candidate = poolManager.getOrSelectServingAccount(hostAccount = hostA)
         assertNotNull(candidate)
@@ -379,11 +379,7 @@ class AccountPoolManagerTest {
 
     @Test
     fun testRelayDisabledFallsBackToActiveHost() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(enabled = false)
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(enabled = false))
 
         val serving = poolManager.getOrSelectServingAccount()
         assertNotNull(serving)
@@ -392,44 +388,18 @@ class AccountPoolManagerTest {
 
     @Test
     fun testPreemptiveRelayWhenQuotaBelowThreshold() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 5
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 5
+        ))
 
         val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
         // 账号 A 配额剩余 4% (低于默认 5% 临界值)
-        mockQuotas["acc_a"] = AccountQuotaSnapshot(
-            accountId = "acc_a",
-            email = "alice@example.com",
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 0.04
-                )
-            )
-        )
+        mockQuotas["acc_a"] = quota(accountA, remaining = 0.04)
         // 账号 B 配额充足 90%
-        mockQuotas["acc_b"] = AccountQuotaSnapshot(
-            accountId = "acc_b",
-            email = "bob@example.com",
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 0.90
-                )
-            )
-        )
+        mockQuotas["acc_b"] = quota(accountB, remaining = 0.90)
 
         // 未触发 429 报错，仅因配额低于临界值，自动平滑交接给账号 B
         val serving = poolManager.getOrSelectServingAccount()
@@ -458,15 +428,11 @@ class AccountPoolManagerTest {
     @Test
     fun testHostAccountRelaysBelowThresholdAndRespectsMinimum3PercentConfig() {
         // 1. 默认 5% 门槛下：主账号配额仅剩 3%（<= 5%），备用号 100%，应触发接力
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    candidateMinPercent = 5
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 5
+        ))
 
         val mockQuotas = mutableMapOf(
             accountA.id to quota(accountA, 100, 0.03),
@@ -479,15 +445,11 @@ class AccountPoolManagerTest {
 
         // 2. 配置为最低 3% 门槛时：主账号配额为 4%（> 3%），继续由主账号原生服务
         poolManager.resetToHostActive()
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    candidateMinPercent = 3
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 3
+        ))
         mockQuotas[accountA.id] = quota(accountA, 100, 0.04)
         val hostServing = poolManager.getOrSelectServingAccount(accountA)
         assertEquals(accountA.id, hostServing?.id, "3% 门槛下，主账号 4% 仍高于门槛，应由主账号自身服务")
@@ -496,45 +458,17 @@ class AccountPoolManagerTest {
     @Test
     fun testBackupAccountOnlyActivatesWhenHostAccountBelowThresholdOr429() {
         // 开启自动接力与临界值 5%
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 5
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 5
+        ))
 
         val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
         // 1. 主账号 A 配额健康 (80%)，备用号 B 配额充足 (90%)
-        mockQuotas["acc_a"] = AccountQuotaSnapshot(
-            accountId = "acc_a",
-            email = "alice@example.com",
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 0.80,
-                    percentage = 80
-                )
-            )
-        )
-        mockQuotas["acc_b"] = AccountQuotaSnapshot(
-            accountId = "acc_b",
-            email = "bob@example.com",
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 0.90,
-                    percentage = 90
-                )
-            )
-        )
+        mockQuotas["acc_a"] = quota(accountA, remaining = 0.80)
+        mockQuotas["acc_b"] = quota(accountB, remaining = 0.90)
 
         // 主账号配额健康且未被限流：接力账号绝不生效，直接使用主账号！
         val servingWhenHealthy = poolManager.getOrSelectServingAccount()
@@ -572,14 +506,10 @@ class AccountPoolManagerTest {
     @Test
     fun testMultiHostClientSourceIsolationAndRelay() = runBlocking {
         // 配置提前换号阈值 5%
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 模拟多宿主环境:
         // - IDE 活跃账号: accountA (额度 100%)
@@ -591,45 +521,9 @@ class AccountPoolManagerTest {
         val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
-        mockQuotas["acc_a"] = AccountQuotaSnapshot(
-            accountId = "acc_a",
-            email = accountA.email,
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 1.0,
-                    percentage = 100
-                )
-            )
-        )
-        mockQuotas["acc_b"] = AccountQuotaSnapshot(
-            accountId = "acc_b",
-            email = accountB.email,
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 0.03,
-                    percentage = 3
-                )
-            )
-        )
-        mockQuotas["acc_c"] = AccountQuotaSnapshot(
-            accountId = "acc_c",
-            email = accountC.email,
-            models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    remainingFraction = 1.0,
-                    percentage = 100
-                )
-            )
-        )
+        mockQuotas["acc_a"] = quota(accountA, remaining = 1.0)
+        mockQuotas["acc_b"] = quota(accountB, remaining = 0.03)
+        mockQuotas["acc_c"] = quota(accountC, remaining = 1.0)
 
         // 1. App 发起请求: 对应宿主账号 accountB (额度 3% ≤ 5%)，应自动切换至备用账号 accountC
         val appServing = poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")
@@ -650,46 +544,28 @@ class AccountPoolManagerTest {
 
     @Test
     fun testHostAccountRelaysWhenWeeklyQuotaBelowThreshold() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: 5小时额度 100%，但周额度见底 (3% ≤ 5%)
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03, percentage = 3)
-                    )
-                )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03)
             )
         )
 
         // 账号 B: 5小时 100%，周额度 90%
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
-                    )
-                )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90)
             )
         )
 
@@ -708,53 +584,35 @@ class AccountPoolManagerTest {
 
     @Test
     fun testBackupAccountExcludedWhenWeeklyQuotaBelowCandidateMin() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: 主账号额度见底
         val quotaA = AccountQuotaSnapshot(
             accountId = accountA.id,
             email = accountA.email,
-            models = listOf(ModelQuotaInfo("gemini-2.5-pro", "Gemini 2.5 Pro", "gemini", remainingFraction = 0.02, percentage = 2))
+            models = listOf(ModelQuotaInfo("gemini-2.5-pro", "Gemini 2.5 Pro", "gemini", remainingFraction = 0.02))
         )
 
         // 备用账号 B: 5小时额度 100%，但周额度只有 5% (< 15% 候选门槛)
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.05, percentage = 5)
-                    )
-                )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.05)
             )
         )
 
         // 备用账号 C: 5小时 90%，周额度 80% (充裕可用)
-        val quotaC = AccountQuotaSnapshot(
-            accountId = accountC.id,
-            email = accountC.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.90, percentage = 90),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80, percentage = 80)
-                    )
-                )
+        val quotaC = groupedQuota(
+            accountC,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 0.90),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80)
             )
         )
 
@@ -768,46 +626,28 @@ class AccountPoolManagerTest {
 
     @Test
     fun testBackupAccountRankingPrioritizesWeeklyBottleneck() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 10
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 10
+        ))
 
         // 账号 B: 5小时 100%，周额度 30% -> 瓶颈短板 30%
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.30, percentage = 30)
-                    )
-                )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.30)
             )
         )
 
         // 账号 C: 5小时 80%，周额度 80% -> 瓶颈短板 80%
-        val quotaC = AccountQuotaSnapshot(
-            accountId = accountC.id,
-            email = accountC.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.80, percentage = 80),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80, percentage = 80)
-                    )
-                )
+        val quotaC = groupedQuota(
+            accountC,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 0.80),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80)
             )
         )
 
@@ -821,21 +661,14 @@ class AccountPoolManagerTest {
 
     @Test
     fun testRestoreRequiresWeeklyQuotaRecovery() = runBlocking {
-        val initialQuota = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
-                    )
-                )
-            )
+        val initialQuota = groupedQuota(
+            accountA,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90)
+            ),
+            fetchedAt = 100L
         )
         val quotas = mutableMapOf(accountA.id to initialQuota, accountB.id to initialQuota.copy(accountId = accountB.id, email = accountB.email))
         poolManager.quotasProvider = { quotas }
@@ -848,14 +681,10 @@ class AccountPoolManagerTest {
         quotas[accountA.id] = initialQuota.copy(
             fetchedAt = 101L,
             groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)
-                    )
+                quotaGroup(
+                    "gemini",
+                    ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0)
                 )
             )
         )
@@ -865,14 +694,10 @@ class AccountPoolManagerTest {
         quotas[accountA.id] = initialQuota.copy(
             fetchedAt = 102L,
             groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
-                    )
+                quotaGroup(
+                    "gemini",
+                    ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90)
                 )
             )
         )
@@ -881,64 +706,38 @@ class AccountPoolManagerTest {
 
     @Test
     fun testModelPoolRoutingGeminiHealthyClaudeExhausted() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: Gemini 充裕 (100%)，但 Claude 周额度耗尽 (0%)
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                    )
-                ),
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)
-                    )
-                )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0)
+            ),
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0)
             )
         )
 
         // 账号 B: Gemini 与 Claude 均充裕
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                    )
-                ),
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, percentage = 80)
-                    )
-                )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0)
+            ),
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.8)
             )
         )
 
@@ -955,54 +754,32 @@ class AccountPoolManagerTest {
 
     @Test
     fun testModelPoolRoutingClaudeHealthyGeminiExhausted() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: Claude 充裕 (100%)，但 Gemini 周额度低于阈值 (2% ≤ 5%)
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.02, percentage = 2)
-                    )
-                ),
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90)
-                    )
-                )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.02)
+            ),
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.9)
             )
         )
 
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90)
-                    )
-                )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.9)
             )
         )
 
@@ -1024,14 +801,10 @@ class AccountPoolManagerTest {
             accountId = "acc_test",
             email = "test@example.com",
             groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03, percentage = 3)
-                    )
+                quotaGroup(
+                    "gemini",
+                    ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
+                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03)
                 )
             )
         )
@@ -1044,14 +817,10 @@ class AccountPoolManagerTest {
             accountId = "acc_test",
             email = "test@example.com",
             groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.02, percentage = 2),
-                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                    )
+                quotaGroup(
+                    "gemini",
+                    ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 0.02),
+                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0)
                 )
             )
         )
@@ -1062,47 +831,29 @@ class AccountPoolManagerTest {
 
     @Test
     fun testBackupCandidatesSelectedForSpecificModelPool() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: 主号 Claude 耗尽
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true))
-                )
-            )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0), displayName = "Claude")
         )
 
         // 备用号 B: Gemini 充裕 100%，但 Claude 周额度仅 5% (< 15% 门槛)
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.05, percentage = 5)))
-            )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup("gemini", ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0), displayName = "Gemini"),
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.05), displayName = "Claude")
         )
 
         // 备用号 C: Gemini 仅 10%，但 Claude 周额度 80%、5小时 80% (充裕可用)
-        val quotaC = AccountQuotaSnapshot(
-            accountId = accountC.id,
-            email = accountC.email,
-            groups = listOf(
-                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 0.1, percentage = 10))),
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, percentage = 80)))
-            )
+        val quotaC = groupedQuota(
+            accountC,
+            quotaGroup("gemini", ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 0.1), displayName = "Gemini"),
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.8), displayName = "Claude")
         )
 
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB, accountC.id to quotaC) }
@@ -1150,31 +901,21 @@ class AccountPoolManagerTest {
 
     @Test
     fun testNoModelIdRequestDoesNotClearSpecificFamilyRelay() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: Claude 耗尽 (0%)，Gemini 充裕 (100%)
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)))
-            )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup("gemini", ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0), displayName = "Gemini"),
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0), displayName = "Claude")
         )
         // 账号 B: Claude 充裕 (100%)
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
-            )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0), displayName = "Claude")
         )
 
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
@@ -1195,32 +936,22 @@ class AccountPoolManagerTest {
 
     @Test
     fun testClaude429DoesNotAffectGeminiServingOnPrimaryAccount() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 15
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 15
+        ))
 
         // 账号 A: Gemini 额度 100% 充裕，Claude 额度也 100% (但将在调用 Claude 时突发 429)
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
-            )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup("gemini", ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0), displayName = "Gemini"),
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0), displayName = "Claude")
         )
         // 账号 B: Gemini 与 Claude 均充裕
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
-            )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup("gemini", ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0), displayName = "Gemini"),
+            quotaGroup("claude", ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0), displayName = "Claude")
         )
 
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
@@ -1254,7 +985,7 @@ class AccountPoolManagerTest {
             strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
             candidateMinPercent = 10
         )
-        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = newConfig))
+        configureRelay(newConfig)
         val persisted = configStore.currentConfig.accountPoolRelayConfig
         assertEquals(AccountPoolRelayStrategy.ROUND_ROBIN, persisted.strategy)
         assertEquals(10, persisted.candidateMinPercent)
@@ -1281,19 +1012,13 @@ class AccountPoolManagerTest {
         accountStore.upsertAccount(claudeAccountC)
 
         val fullClaudeQuota = { acc: AccountInfo ->
-            AccountQuotaSnapshot(
-                accountId = acc.id,
-                email = acc.email,
-                groups = listOf(
-                    QuotaGroup(
-                        family = "claude",
-                        label = "Claude",
-                        displayName = "Claude",
-                        buckets = listOf(
-                            ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100),
-                            ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                        )
-                    )
+            groupedQuota(
+                acc,
+                quotaGroup(
+                    "claude",
+                    ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0),
+                    ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                    displayName = "Claude"
                 )
             )
         }
@@ -1321,28 +1046,19 @@ class AccountPoolManagerTest {
         val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
         accountStore.upsertAccount(claudeAccountC)
 
-        fun createQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini",
-                    buckets = listOf(
-                        ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = geminiPct / 100.0, percentage = geminiPct),
-                        ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = geminiPct / 100.0, percentage = geminiPct)
-                    )
-                ),
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = claudePct / 100.0, percentage = claudePct),
-                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = claudePct / 100.0, percentage = claudePct)
-                    )
-                )
+        fun createQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = groupedQuota(
+            acc,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = geminiPct / 100.0),
+                ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = geminiPct / 100.0),
+                displayName = "Gemini"
+            ),
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = claudePct / 100.0),
+                ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = claudePct / 100.0),
+                displayName = "Claude"
             )
         )
 
@@ -1372,19 +1088,13 @@ class AccountPoolManagerTest {
     @Test
     fun testClaudeQuotaPenetrationDefectFixed() = runBlocking {
         // 账号 A: 仅有 Gemini 充裕配额，完全无任何 Claude 配额槽位（例如未开通 Claude 的免费账号）
-        val geminiOnlyQuota = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini",
-                    buckets = listOf(
-                        ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                    )
-                )
+        val geminiOnlyQuota = groupedQuota(
+            accountA,
+            quotaGroup(
+                "gemini",
+                ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0),
+                ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                displayName = "Gemini"
             )
         )
         poolManager.quotasProvider = { mapOf(accountA.id to geminiOnlyQuota) }
@@ -1398,19 +1108,13 @@ class AccountPoolManagerTest {
 
     @Test
     fun test403ForbiddenRelaySwitchesAccount() = runBlocking {
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100)))
-            )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup("claude", ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0), displayName = "Claude")
         )
-        val quotaB = AccountQuotaSnapshot(
-            accountId = accountB.id,
-            email = accountB.email,
-            groups = listOf(
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100)))
-            )
+        val quotaB = groupedQuota(
+            accountB,
+            quotaGroup("claude", ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0), displayName = "Claude")
         )
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
 
@@ -1431,20 +1135,14 @@ class AccountPoolManagerTest {
         accountStore.upsertAccount(claudeAccountC).getOrThrow()
 
         // accountA (宿主) 仍有 3% 的 5小时额度（低于 5% 健康阈值，处于榨干边缘）
-        val quotaA = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            groups = listOf(
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03, percentage = 3)))
-            )
+        val quotaA = groupedQuota(
+            accountA,
+            quotaGroup("claude", ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03), displayName = "Claude")
         )
         // claudeAccountC (备用号) 同样有 3% 的 5小时额度
-        val quotaC = AccountQuotaSnapshot(
-            accountId = claudeAccountC.id,
-            email = claudeAccountC.email,
-            groups = listOf(
-                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03, percentage = 3)))
-            )
+        val quotaC = groupedQuota(
+            claudeAccountC,
+            quotaGroup("claude", ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03), displayName = "Claude")
         )
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, claudeAccountC.id to quotaC) }
 
@@ -1456,12 +1154,10 @@ class AccountPoolManagerTest {
 
     @Test
     fun testClaudeRequestPrefersHostWhenQuotaHealthy() = runBlocking {
-        configStore.saveConfig(configStore.currentConfig.copy(
-            accountPoolRelayConfig = AccountPoolRelayConfig(
-                enabled = true,
-                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                candidateMinPercent = 5
-            )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 5
         ))
 
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
@@ -1469,28 +1165,19 @@ class AccountPoolManagerTest {
         accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
 
         val dualQuota = { acc: AccountInfo ->
-            AccountQuotaSnapshot(
-                accountId = acc.id,
-                email = acc.email,
-                groups = listOf(
-                    QuotaGroup(
-                        family = "gemini",
-                        label = "Gemini",
-                        displayName = "Gemini",
-                        buckets = listOf(
-                            ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100),
-                            ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                        )
-                    ),
-                    QuotaGroup(
-                        family = "claude",
-                        label = "Claude",
-                        displayName = "Claude",
-                        buckets = listOf(
-                            ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100),
-                            ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
-                        )
-                    )
+            groupedQuota(
+                acc,
+                quotaGroup(
+                    "gemini",
+                    ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0),
+                    ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                    displayName = "Gemini"
+                ),
+                quotaGroup(
+                    "claude",
+                    ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0),
+                    ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                    displayName = "Claude"
                 )
             )
         }
@@ -1514,12 +1201,10 @@ class AccountPoolManagerTest {
     @Test
     fun testHostAccountPromptlyRestoresToStandbyWhenQuotaRestored() = runBlocking {
         // 配置开启主备接力
-        configStore.saveConfig(configStore.currentConfig.copy(
-            accountPoolRelayConfig = AccountPoolRelayConfig(
-                enabled = true,
-                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                candidateMinPercent = 5
-            )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 5
         ))
 
         // 初始状态：宿主账号 A 额度不足 (0%)，备用账号 B 充裕 (90%)
@@ -1553,12 +1238,10 @@ class AccountPoolManagerTest {
 
     @Test
     fun testClaudeBackupRankingPrefersHighestRemainingQuota() = runBlocking {
-        configStore.saveConfig(configStore.currentConfig.copy(
-            accountPoolRelayConfig = AccountPoolRelayConfig(
-                enabled = true,
-                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                candidateMinPercent = 5
-            )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 5
         ))
 
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
@@ -1571,19 +1254,13 @@ class AccountPoolManagerTest {
         )
         accountStore.upsertAccount(accountD)
 
-        fun makeQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0, percentage = pct),
-                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = pct / 100.0, percentage = pct)
-                    )
-                )
+        fun makeQuota(acc: AccountInfo, pct: Int) = groupedQuota(
+            acc,
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0),
+                ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = pct / 100.0),
+                displayName = "Claude"
             )
         )
 
@@ -1606,30 +1283,22 @@ class AccountPoolManagerTest {
 
     @Test
     fun testClaudeFailoverUsesHostWhenHealthyAndRelaysWhenExhausted() = runBlocking {
-        configStore.saveConfig(configStore.currentConfig.copy(
-            accountPoolRelayConfig = AccountPoolRelayConfig(
-                enabled = true,
-                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                candidateMinPercent = 5
-            )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+            candidateMinPercent = 5
         ))
 
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.RESTRICTED)
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.UNTESTED)
 
-        fun makeQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0, percentage = pct),
-                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = pct / 100.0, percentage = pct)
-                    )
-                )
+        fun makeQuota(acc: AccountInfo, pct: Int) = groupedQuota(
+            acc,
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0),
+                ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = pct / 100.0),
+                displayName = "Claude"
             )
         )
 
@@ -1654,19 +1323,13 @@ class AccountPoolManagerTest {
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
 
-        fun makeQuota(acc: AccountInfo) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100),
-                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100)
-                    )
-                )
+        fun makeQuota(acc: AccountInfo) = groupedQuota(
+            acc,
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0),
+                displayName = "Claude"
             )
         )
 
@@ -1704,21 +1367,15 @@ class AccountPoolManagerTest {
     @Test
     fun test429CooldownPreservesRelayEvenWhenQuotasRefreshedHealthy() = runBlocking {
         poolManager.testCooldownMsOverride = 60_000L
-        fun makeClaudeQuota(acc: AccountInfo, version: Long, percent: Int = 100) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = version,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = percent / 100.0, percentage = percent),
-                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = percent / 100.0, percentage = percent)
-                    )
-                )
-            )
+        fun makeClaudeQuota(acc: AccountInfo, version: Long, percent: Int = 100) = groupedQuota(
+            acc,
+            quotaGroup(
+                "claude",
+                ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = percent / 100.0),
+                ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = percent / 100.0),
+                displayName = "Claude"
+            ),
+            fetchedAt = version
         )
 
         val quotas = mutableMapOf(
@@ -1757,14 +1414,10 @@ class AccountPoolManagerTest {
 
     @Test
     fun testResolveRelayReasonAccuratelyDistinguishesRateLimitAndThreshold() = runBlocking {
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    candidateMinPercent = 10
-                )
-            )
-        )
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 10
+        ))
 
         // 1. 账号遭遇 429 限流
         poolManager.testCooldownMsOverride = 60_000L
@@ -1775,40 +1428,20 @@ class AccountPoolManagerTest {
         // 2. 配额彻底耗尽 (0%)
         poolManager.testCooldownMsOverride = 0L
         poolManager.resetToHostActive()
-        val exhaustedQuota = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.0, percentage = 0, isExhausted = true)
-                    )
-                )
-            )
+        val exhaustedQuota = groupedQuota(
+            accountA,
+            quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = 0.0)),
+            fetchedAt = 100L
         )
         poolManager.quotasProvider = { mapOf(accountA.id to exhaustedQuota) }
         val zeroQuotaReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
         assertEquals(RelayReason.Exhausted, zeroQuotaReason, "0% 配额耗尽时必须返回模型配额已耗尽")
 
         // 3. 配额低于阈值 (例如 5% <= 10%)
-        val lowQuota = AccountQuotaSnapshot(
-            accountId = accountA.id,
-            email = accountA.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.05, percentage = 5)
-                    )
-                )
-            )
+        val lowQuota = groupedQuota(
+            accountA,
+            quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = 0.05)),
+            fetchedAt = 100L
         )
         poolManager.quotasProvider = { mapOf(accountA.id to lowQuota) }
         val thresholdReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
@@ -1816,114 +1449,40 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testWhenAllAccountsExhaustedFiveHourQuotaGetOrSelectServingAccountReturnsNull() {
-        fun makeExhaustedQuota(acc: AccountInfo, family: String) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = family,
-                    label = family.replaceFirstChar { it.uppercase() },
-                    displayName = "$family 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "$family-5h",
-                            displayName = "五小时额度",
-                            family = family,
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = 0.0,
-                            percentage = 0,
-                            isExhausted = true
-                        )
+    fun allAccountsWithExhaustedFiveHourQuotaReturnNullForEachFamilyAndStrategy() {
+        for ((family, modelId, strategies) in listOf(
+            Triple("gemini", "gemini-2.5-pro", listOf(
+                AccountPoolRelayStrategy.FAILOVER_RELAY,
+                AccountPoolRelayStrategy.ROUND_ROBIN,
+                AccountPoolRelayStrategy.STICKY_SESSION
+            )),
+            Triple("claude", "claude-3-7-sonnet", listOf(AccountPoolRelayStrategy.FAILOVER_RELAY))
+        )) {
+            poolManager.quotasProvider = {
+                listOf(accountA, accountB, accountC).associate { account ->
+                    account.id to groupedQuota(
+                        account,
+                        quotaGroup(family, ModelQuotaInfo("$family-5h", "五小时额度", family, remainingFraction = 0.0)),
+                        fetchedAt = 100L
                     )
-                )
-            )
-        )
-
-        val quotas = mapOf(
-            accountA.id to makeExhaustedQuota(accountA, "gemini"),
-            accountB.id to makeExhaustedQuota(accountB, "gemini"),
-            accountC.id to makeExhaustedQuota(accountC, "gemini")
-        )
-        poolManager.quotasProvider = { quotas }
-
-        for (strategy in listOf(AccountPoolRelayStrategy.FAILOVER_RELAY, AccountPoolRelayStrategy.ROUND_ROBIN, AccountPoolRelayStrategy.STICKY_SESSION)) {
-            configStore.saveConfig(configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    strategy = strategy
-                )
-            ))
-            assertFalse(poolManager.hasAnyAccountWithFiveHourQuota("gemini", "gemini-2.5-pro"))
-            val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
-            assertNull(serving, "策略 $strategy 下，当全池账号 5 小时额度见底时必须返回 null，严禁回退主号继续尝试")
+                }
+            }
+            for (strategy in strategies) {
+                poolManager.resetToHostActive()
+                configureRelay(AccountPoolRelayConfig(enabled = true, strategy = strategy))
+                val scenario = "$family/$strategy"
+                assertFalse(poolManager.hasAnyAccountWithFiveHourQuota(family, modelId), scenario)
+                assertNull(poolManager.getOrSelectServingAccount(accountA, modelId = modelId), scenario)
+            }
         }
-    }
-
-    @Test
-    fun testClaudeAllAccountsFiveHourQuotaExhaustedReturnsNull() {
-        fun makeClaudeQuota(acc: AccountInfo, remainingPct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "claude-5h",
-                            displayName = "五小时额度",
-                            family = "claude",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = remainingPct / 100.0,
-                            percentage = remainingPct,
-                            isExhausted = (remainingPct <= 0)
-                        )
-                    )
-                )
-            )
-        )
-
-        poolManager.quotasProvider = {
-            mapOf(
-                accountA.id to makeClaudeQuota(accountA, 0),
-                accountB.id to makeClaudeQuota(accountB, 0),
-                accountC.id to makeClaudeQuota(accountC, 0)
-            )
-        }
-
-        assertFalse(poolManager.hasAnyAccountWithFiveHourQuota("claude", "claude-3-7-sonnet"))
-        val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
-        assertNull(serving, "Claude 模型全池 5 小时额度见底时，必须返回 null")
     }
 
     @Test
     fun testBackupCandidatesFilterOutExhaustedFiveHourQuotaAccounts() {
-        fun makeGeminiQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "gemini-5h",
-                            displayName = "五小时额度",
-                            family = "gemini",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = pct / 100.0,
-                            percentage = pct,
-                            isExhausted = (pct <= 0)
-                        )
-                    )
-                )
-            )
+        fun makeGeminiQuota(acc: AccountInfo, pct: Int) = groupedQuota(
+            acc,
+            quotaGroup("gemini", ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = pct / 100.0)),
+            fetchedAt = 100L
         )
 
         // accountA 主号 0%
@@ -1960,44 +1519,11 @@ class AccountPoolManagerTest {
         // accountA: Gemini 50%, Claude 0%
         // accountB: Gemini 80%, Claude 0%
         // accountC: Gemini 0%, Claude 0%
-        fun makeDualQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = "gemini",
-                    label = "Gemini",
-                    displayName = "Gemini 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "gemini-5h",
-                            displayName = "五小时额度",
-                            family = "gemini",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = geminiPct / 100.0,
-                            percentage = geminiPct,
-                            isExhausted = (geminiPct <= 0)
-                        )
-                    )
-                ),
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "claude-5h",
-                            displayName = "五小时额度",
-                            family = "claude",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = claudePct / 100.0,
-                            percentage = claudePct,
-                            isExhausted = (claudePct <= 0)
-                        )
-                    )
-                )
-            )
+        fun makeDualQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = groupedQuota(
+            acc,
+            quotaGroup("gemini", ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = geminiPct / 100.0)),
+            quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", remainingFraction = claudePct / 100.0)),
+            fetchedAt = 100L
         )
 
         poolManager.quotasProvider = {
@@ -2023,37 +1549,14 @@ class AccountPoolManagerTest {
     fun testWhenAllAccountsWeeklyQuotaSufficientButFiveHourExhaustedReturnsNull() {
         // 关键防御测试：所有账号的周额度均为 100%，但 5 小时额度彻底归零 (0%)
         // 系统必须严格以 5 小时额度见底为判定标准，严禁因周额度充足而误判为可用
-        fun makeWeeklySufficientFiveHourExhaustedQuota(acc: AccountInfo, family: String) = AccountQuotaSnapshot(
-            accountId = acc.id,
-            email = acc.email,
-            fetchedAt = 100L,
-            groups = listOf(
-                QuotaGroup(
-                    family = family,
-                    label = family.replaceFirstChar { it.uppercase() },
-                    displayName = "$family 模型",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "$family-5h",
-                            displayName = "五小时额度",
-                            family = family,
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = 0.0,
-                            percentage = 0,
-                            isExhausted = true
-                        ),
-                        ModelQuotaInfo(
-                            id = "$family-weekly",
-                            displayName = "周额度",
-                            family = family,
-                            window = QuotaWindow.WEEKLY,
-                            remainingFraction = 1.0,
-                            percentage = 100,
-                            isExhausted = false
-                        )
-                    )
-                )
-            )
+        fun makeWeeklySufficientFiveHourExhaustedQuota(acc: AccountInfo, family: String) = groupedQuota(
+            acc,
+            quotaGroup(
+                family,
+                ModelQuotaInfo(id = "$family-5h", displayName = "五小时额度", family = family, remainingFraction = 0.0),
+                ModelQuotaInfo(id = "$family-weekly", displayName = "周额度", family = family, window = QuotaWindow.WEEKLY, remainingFraction = 1.0)
+            ),
+            fetchedAt = 100L
         )
 
         val quotas = mapOf(
@@ -2064,11 +1567,9 @@ class AccountPoolManagerTest {
         poolManager.quotasProvider = { quotas }
 
         for (strategy in listOf(AccountPoolRelayStrategy.FAILOVER_RELAY, AccountPoolRelayStrategy.ROUND_ROBIN, AccountPoolRelayStrategy.STICKY_SESSION)) {
-            configStore.saveConfig(configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    strategy = strategy
-                )
+            configureRelay(AccountPoolRelayConfig(
+                enabled = true,
+                strategy = strategy
             ))
             assertFalse(
                 poolManager.hasAnyAccountWithFiveHourQuota("gemini", "gemini-2.5-pro"),
@@ -2092,24 +1593,8 @@ class AccountPoolManagerTest {
             email = accountA.email,
             fetchedAt = 100L,
             models = listOf(
-                ModelQuotaInfo(
-                    id = "gemini-2.5-pro",
-                    displayName = "Gemini 2.5 Pro",
-                    family = "gemini",
-                    window = QuotaWindow.FIVE_HOUR,
-                    remainingFraction = 0.0,
-                    percentage = 0,
-                    isExhausted = true
-                ),
-                ModelQuotaInfo(
-                    id = "gemini-2.5-flash",
-                    displayName = "Gemini 2.5 Flash",
-                    family = "gemini",
-                    window = QuotaWindow.FIVE_HOUR,
-                    remainingFraction = 1.0,
-                    percentage = 100,
-                    isExhausted = false
-                )
+                ModelQuotaInfo(id = "gemini-2.5-pro", displayName = "Gemini 2.5 Pro", family = "gemini", remainingFraction = 0.0),
+                ModelQuotaInfo(id = "gemini-2.5-flash", displayName = "Gemini 2.5 Flash", family = "gemini", remainingFraction = 1.0)
             )
         )
         poolManager.quotasProvider = { mapOf(accountA.id to quotaProExhaustedFlashFull) }
@@ -2141,33 +1626,10 @@ class AccountPoolManagerTest {
             accountId = accountA.id,
             email = accountA.email,
             models = listOf(
-                ModelQuotaInfo(
-                    id = "claude-3-7-sonnet",
-                    displayName = "Claude 3.7 Sonnet",
-                    family = "claude",
-                    window = QuotaWindow.FIVE_HOUR,
-                    remainingFraction = 1.0,
-                    percentage = 100,
-                    isExhausted = false
-                )
+                ModelQuotaInfo(id = "claude-3-7-sonnet", displayName = "Claude 3.7 Sonnet", family = "claude", remainingFraction = 1.0)
             ),
             groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "claude-5h",
-                            displayName = "Claude 5小时配额",
-                            family = "claude",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = 0.0,
-                            percentage = 0,
-                            isExhausted = true
-                        )
-                    )
-                )
+                quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 0.0), displayName = "Claude")
             )
         )
 
@@ -2175,33 +1637,10 @@ class AccountPoolManagerTest {
             accountId = accountB.id,
             email = accountB.email,
             models = listOf(
-                ModelQuotaInfo(
-                    id = "claude-3-7-sonnet",
-                    displayName = "Claude 3.7 Sonnet",
-                    family = "claude",
-                    window = QuotaWindow.FIVE_HOUR,
-                    remainingFraction = 1.0,
-                    percentage = 100,
-                    isExhausted = false
-                )
+                ModelQuotaInfo(id = "claude-3-7-sonnet", displayName = "Claude 3.7 Sonnet", family = "claude", remainingFraction = 1.0)
             ),
             groups = listOf(
-                QuotaGroup(
-                    family = "claude",
-                    label = "Claude",
-                    displayName = "Claude",
-                    buckets = listOf(
-                        ModelQuotaInfo(
-                            id = "claude-5h",
-                            displayName = "Claude 5小时配额",
-                            family = "claude",
-                            window = QuotaWindow.FIVE_HOUR,
-                            remainingFraction = 1.0,
-                            percentage = 100,
-                            isExhausted = false
-                        )
-                    )
-                )
+                quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 1.0), displayName = "Claude")
             )
         )
 

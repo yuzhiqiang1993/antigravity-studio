@@ -144,26 +144,13 @@ class UsageExtractorTest {
 
     @Test
     fun testDedupEntriesWithSameResponseId() {
-        val entries = listOf(
-            TokenEntry(
-                responseId = "resp-1",
-                input = 100,
-                output = 50,
-                modelObservation = ModelObservation(responseModelId = "gemini-2.0-flash")
-            ),
-            TokenEntry(
-                responseId = "resp-1",
-                input = 100,
-                output = 50,
-                modelObservation = ModelObservation(responseModelId = "gemini-2.0-flash")
-            ),
-            TokenEntry(
-                responseId = "resp-2",
-                input = 200,
-                output = 80,
-                modelObservation = ModelObservation(responseModelId = "gemini-2.0-flash")
-            )
+        val entry = TokenEntry(
+            responseId = "resp-1",
+            input = 100,
+            output = 50,
+            modelObservation = ModelObservation(responseModelId = "gemini-2.0-flash")
         )
+        val entries = listOf(entry, entry.copy(), entry.copy(responseId = "resp-2", input = 200, output = 80))
 
         val deduped = UsageExtractor.dedupEntries(entries)
         assertEquals(2, deduped.size)
@@ -173,11 +160,7 @@ class UsageExtractorTest {
 
     @Test
     fun testNestedChatModelProvidesModelDisplayNameAndTimestampContext() {
-        val lines = sequenceOf(
-            """{"chatModel":{"responseModel":"vendor/model-a","displayName":"Model A","chatStartMetadata":{"createdAt":"2026-08-31T06:15:10Z"},"usage":{"input_tokens":100}}}"""
-        )
-
-        val entry = UsageExtractor.extractFromTranscript(lines, "nested", "ide").single()
+        val entry = extract("""{"chatModel":{"responseModel":"vendor/model-a","displayName":"Model A","chatStartMetadata":{"createdAt":"2026-08-31T06:15:10Z"},"usage":{"input_tokens":100}}}""", "nested").single()
 
         assertEquals("vendor/model-a", entry.modelObservation.responseModelId)
         assertEquals("Model A", entry.modelObservation.displayName)
@@ -187,11 +170,7 @@ class UsageExtractorTest {
 
     @Test
     fun testStepModelUsageUsesSiblingMetadataTimestamp() {
-        val lines = sequenceOf(
-            """{"metadata":{"createdAt":"2026-08-31T06:15:10Z"},"modelUsage":{"inputTokens":10,"outputTokens":5,"responseId":"step-rid","model":"model-a"}}"""
-        )
-
-        val entry = UsageExtractor.extractFromTranscript(lines, "step", "ide").single()
+        val entry = extract("""{"metadata":{"createdAt":"2026-08-31T06:15:10Z"},"modelUsage":{"inputTokens":10,"outputTokens":5,"responseId":"step-rid","model":"model-a"}}""", "step").single()
 
         assertEquals("2026-08-31T06:15:10Z", entry.timestamp)
         assertEquals("model-a", entry.modelObservation.responseModelId)
@@ -199,11 +178,7 @@ class UsageExtractorTest {
 
     @Test
     fun testInvalidTokenValuesAreMarkedMissingButExplicitZeroIsKnown() {
-        val lines = sequenceOf(
-            """{"usage":{"input_tokens":"invalid","output_tokens":5,"cache_read_tokens":-1,"cache_write_tokens":0,"reasoning_tokens":false,"model":"model-a"}}"""
-        )
-
-        val entry = UsageExtractor.extractFromTranscript(lines, "invalid-values", "ide").single()
+        val entry = extract("""{"usage":{"input_tokens":"invalid","output_tokens":5,"cache_read_tokens":-1,"cache_write_tokens":0,"reasoning_tokens":false,"model":"model-a"}}""", "invalid-values").single()
 
         assertEquals(5L, entry.output)
         assertEquals(0L, entry.cacheWrite)
@@ -212,11 +187,7 @@ class UsageExtractorTest {
 
     @Test
     fun testZeroAliasDoesNotHideLaterPositiveValue() {
-        val lines = sequenceOf(
-            """{"usage":{"input_tokens":0,"prompt_tokens":"12","output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"model":"model-a"}}"""
-        )
-
-        val entry = UsageExtractor.extractFromTranscript(lines, "aliases", "ide").single()
+        val entry = extract("""{"usage":{"input_tokens":0,"prompt_tokens":"12","output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"model":"model-a"}}""", "aliases").single()
 
         assertEquals(12L, entry.input)
         assertEquals(emptyList(), entry.missingUsageFields)
@@ -224,11 +195,7 @@ class UsageExtractorTest {
 
     @Test
     fun testTotalOnlyUsageIsRetainedAsUnattributed() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf("""{"usage":{"total_tokens":42,"response_id":"total-only"}}"""),
-            "total-only",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"total_tokens":42,"response_id":"total-only"}}""", "total-only").single()
 
         assertEquals(42L, entry.unattributed)
         assertEquals(42L, entry.totalTokens)
@@ -236,11 +203,7 @@ class UsageExtractorTest {
 
     @Test
     fun testReportedTotalGapIsRetainedAsUnattributed() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf("""{"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":20}}"""),
-            "reported-gap",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":20}}""", "reported-gap").single()
 
         assertEquals(5L, entry.unattributed)
         assertEquals(20L, entry.totalTokens)
@@ -248,11 +211,7 @@ class UsageExtractorTest {
 
     @Test
     fun testReportedTotalCannotReduceKnownComponents() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf("""{"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":8}}"""),
-            "small-total",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":8}}""", "small-total").single()
 
         assertEquals(0L, entry.unattributed)
         assertEquals(15L, entry.totalTokens)
@@ -260,13 +219,7 @@ class UsageExtractorTest {
 
     @Test
     fun testKeepsCanonicalAndAnthropicInputBucketsExclusive() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf(
-                """{"usage":{"input_tokens":21,"output_tokens":5,"cache_read_input_tokens":1886,"cache_creation_input_tokens":99}}"""
-            ),
-            "anthropic",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"input_tokens":21,"output_tokens":5,"cache_read_input_tokens":1886,"cache_creation_input_tokens":99}}""", "anthropic").single()
 
         assertEquals(21L, entry.input)
         assertEquals(1_886L, entry.cacheRead)
@@ -275,13 +228,7 @@ class UsageExtractorTest {
 
     @Test
     fun testNormalizesOpenAiInclusivePromptAndOutputBuckets() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf(
-                """{"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":600},"completion_tokens":300,"reasoning_tokens":100,"total_tokens":1300}}"""
-            ),
-            "openai",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":600},"completion_tokens":300,"reasoning_tokens":100,"total_tokens":1300}}""", "openai").single()
 
         assertEquals(400L, entry.input)
         assertEquals(600L, entry.cacheRead)
@@ -292,13 +239,7 @@ class UsageExtractorTest {
 
     @Test
     fun testNormalizesOpenAiResponsesInputDetailsAndExplicitResponseOutput() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf(
-                """{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":60},"output_tokens":30,"response_output_tokens":20,"thinking_output_tokens":10}}"""
-            ),
-            "openai-responses",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":60},"output_tokens":30,"response_output_tokens":20,"thinking_output_tokens":10}}""", "openai-responses").single()
 
         assertEquals(40L, entry.input)
         assertEquals(60L, entry.cacheRead)
@@ -308,13 +249,7 @@ class UsageExtractorTest {
 
     @Test
     fun testNormalizesGeminiUsageMetadata() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf(
-                """{"usageMetadata":{"promptTokenCount":1500,"cachedContentTokenCount":500,"candidatesTokenCount":200,"thoughtsTokenCount":80,"totalTokenCount":1780}}"""
-            ),
-            "gemini",
-            "ide"
-        ).single()
+        val entry = extract("""{"usageMetadata":{"promptTokenCount":1500,"cachedContentTokenCount":500,"candidatesTokenCount":200,"thoughtsTokenCount":80,"totalTokenCount":1780}}""", "gemini").single()
 
         assertEquals(1_000L, entry.input)
         assertEquals(500L, entry.cacheRead)
@@ -325,13 +260,7 @@ class UsageExtractorTest {
 
     @Test
     fun testInvalidInclusiveCacheDoesNotCreateNegativeInputOrDoubleCount() {
-        val entry = UsageExtractor.extractFromTranscript(
-            sequenceOf(
-                """{"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":120},"completion_tokens":10}}"""
-            ),
-            "invalid-cache",
-            "ide"
-        ).single()
+        val entry = extract("""{"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":120},"completion_tokens":10}}""", "invalid-cache").single()
 
         assertEquals(100L, entry.input)
         assertEquals(0L, entry.cacheRead)
@@ -359,19 +288,16 @@ class UsageExtractorTest {
 
     @Test
     fun testFallbackFingerprintKeepsCallsInTheSameSecondSeparateWhenMillisecondsDiffer() {
-        val entries = listOf(
-            TokenEntry(
-                input = 10,
-                modelObservation = ModelObservation(responseModelId = "model"),
-                timestamp = "2026-08-31T06:15:10.001Z"
-            ),
-            TokenEntry(
-                input = 10,
-                modelObservation = ModelObservation(responseModelId = "model"),
-                timestamp = "2026-08-31T06:15:10.002Z"
-            )
+        val entry = TokenEntry(
+            input = 10,
+            modelObservation = ModelObservation(responseModelId = "model"),
+            timestamp = "2026-08-31T06:15:10.001Z"
         )
+        val entries = listOf(entry, entry.copy(timestamp = "2026-08-31T06:15:10.002Z"))
 
         assertEquals(2, UsageExtractor.dedupEntries(entries).size)
     }
+
+    private fun extract(line: String, conversationId: String) =
+        UsageExtractor.extractFromTranscript(sequenceOf(line), conversationId, "ide")
 }
