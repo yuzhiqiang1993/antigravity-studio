@@ -45,69 +45,33 @@ class SpotlightTourTest {
         )
         assertEquals(expectedSteps, TourStep.steps)
 
-        // 步骤 1：全局功能入口
-        assertEquals(1, TourStep.SIDEBAR_NAV.order)
-        assertEquals(NavTab.OVERVIEW, TourStep.SIDEBAR_NAV.tab)
-        assertTrue(TourStep.SIDEBAR_NAV.isSidePlacement)
-        assertNull(TourStep.SIDEBAR_NAV.associatedSidebarStep)
-
-        // 步骤 2：本地代理服务
-        assertEquals(2, TourStep.OVERVIEW_PROXY.order)
-        assertEquals(NavTab.OVERVIEW, TourStep.OVERVIEW_PROXY.tab)
-        assertFalse(TourStep.OVERVIEW_PROXY.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_OVERVIEW, TourStep.OVERVIEW_PROXY.associatedSidebarStep)
-
-        // 步骤 3：开发工具一键接入
-        assertEquals(3, TourStep.OVERVIEW_HOSTS.order)
-        assertEquals(NavTab.OVERVIEW, TourStep.OVERVIEW_HOSTS.tab)
-        assertFalse(TourStep.OVERVIEW_HOSTS.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_OVERVIEW, TourStep.OVERVIEW_HOSTS.associatedSidebarStep)
-
-        // 步骤 4：账号添加与额度监控
-        assertEquals(4, TourStep.ACCOUNTS_MANAGE.order)
-        assertEquals(NavTab.ACCOUNTS, TourStep.ACCOUNTS_MANAGE.tab)
-        assertFalse(TourStep.ACCOUNTS_MANAGE.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_ACCOUNTS, TourStep.ACCOUNTS_MANAGE.associatedSidebarStep)
-
-        // 步骤 5：开启调度防额度中断
-        assertEquals(5, TourStep.ACCOUNTS_SCHEDULING.order)
-        assertEquals(NavTab.ACCOUNTS, TourStep.ACCOUNTS_SCHEDULING.tab)
-        assertFalse(TourStep.ACCOUNTS_SCHEDULING.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_ACCOUNTS, TourStep.ACCOUNTS_SCHEDULING.associatedSidebarStep)
-
-        // 步骤 6：接入自备大模型 (BYOK)
-        assertEquals(6, TourStep.MODELS_MANAGE.order)
-        assertEquals(NavTab.MODELS, TourStep.MODELS_MANAGE.tab)
-        assertFalse(TourStep.MODELS_MANAGE.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_MODELS, TourStep.MODELS_MANAGE.associatedSidebarStep)
-
-        // 步骤 7：调用明细与耗时排查
-        assertEquals(7, TourStep.ACTIVITY_LOGS.order)
-        assertEquals(NavTab.ACTIVITY, TourStep.ACTIVITY_LOGS.tab)
-        assertFalse(TourStep.ACTIVITY_LOGS.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_ACTIVITY, TourStep.ACTIVITY_LOGS.associatedSidebarStep)
-
-        // 步骤 8：偏好设置与重看指引
-        assertEquals(8, TourStep.ABOUT_REOPEN.order)
-        assertEquals(NavTab.SETTINGS, TourStep.ABOUT_REOPEN.tab)
-        assertFalse(TourStep.ABOUT_REOPEN.isSidePlacement)
-        assertEquals(TourStep.SIDEBAR_SETTINGS, TourStep.ABOUT_REOPEN.associatedSidebarStep)
-
-        // 验证侧边栏局部高亮锚点定义
-        assertEquals(0, TourStep.SIDEBAR_OVERVIEW.order)
-        assertEquals(NavTab.OVERVIEW, TourStep.SIDEBAR_OVERVIEW.tab)
-        assertEquals(0, TourStep.SIDEBAR_ACCOUNTS.order)
-        assertEquals(NavTab.ACCOUNTS, TourStep.SIDEBAR_ACCOUNTS.tab)
-        assertEquals(0, TourStep.SIDEBAR_MODELS.order)
-        assertEquals(NavTab.MODELS, TourStep.SIDEBAR_MODELS.tab)
-        assertEquals(0, TourStep.SIDEBAR_SESSIONS.order)
-        assertEquals(NavTab.SESSIONS, TourStep.SIDEBAR_SESSIONS.tab)
-        assertEquals(0, TourStep.SIDEBAR_USAGE.order)
-        assertEquals(NavTab.USAGE, TourStep.SIDEBAR_USAGE.tab)
-        assertEquals(0, TourStep.SIDEBAR_ACTIVITY.order)
-        assertEquals(NavTab.ACTIVITY, TourStep.SIDEBAR_ACTIVITY.tab)
-        assertEquals(0, TourStep.SIDEBAR_SETTINGS.order)
-        assertEquals(NavTab.SETTINGS, TourStep.SIDEBAR_SETTINGS.tab)
+        val sidebarTabs = listOf(
+            TourStep.SIDEBAR_OVERVIEW to NavTab.OVERVIEW,
+            TourStep.SIDEBAR_ACCOUNTS to NavTab.ACCOUNTS,
+            TourStep.SIDEBAR_MODELS to NavTab.MODELS,
+            TourStep.SIDEBAR_SESSIONS to NavTab.SESSIONS,
+            TourStep.SIDEBAR_USAGE to NavTab.USAGE,
+            TourStep.SIDEBAR_ACTIVITY to NavTab.ACTIVITY,
+            TourStep.SIDEBAR_SETTINGS to NavTab.SETTINGS
+        )
+        sidebarTabs.forEach { (step, tab) ->
+            assertEquals(0, step.order, step.name)
+            assertEquals(tab, step.tab, step.name)
+        }
+        val expectedTabs = listOf(
+            NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS,
+            NavTab.ACCOUNTS, NavTab.MODELS, NavTab.ACTIVITY, NavTab.SETTINGS
+        )
+        val expectedAnchors = listOf(
+            null, TourStep.SIDEBAR_OVERVIEW, TourStep.SIDEBAR_OVERVIEW, TourStep.SIDEBAR_ACCOUNTS,
+            TourStep.SIDEBAR_ACCOUNTS, TourStep.SIDEBAR_MODELS, TourStep.SIDEBAR_ACTIVITY, TourStep.SIDEBAR_SETTINGS
+        )
+        expectedSteps.forEachIndexed { index, step ->
+            assertEquals(index + 1, step.order, step.name)
+            assertEquals(expectedTabs[index], step.tab, step.name)
+            assertEquals(index == 0, step.isSidePlacement, step.name)
+            assertEquals(expectedAnchors[index], step.associatedSidebarStep, step.name)
+        }
 
         // 验证后续步骤 (2..8) 关联侧边栏锚点 Tab 与自身页面 Tab 100% 对齐，且均为 order 0
         TourStep.steps.filter { it.order > 1 }.forEach { step ->
@@ -187,22 +151,14 @@ class SpotlightTourTest {
             CoreStringsEn.tourStep8Desc
         )
 
-        assertEquals(8, zhTitles.size)
-        assertEquals(8, zhDescs.size)
-        assertEquals(8, enTitles.size)
-        assertEquals(8, enDescs.size)
-
-        zhTitles.forEachIndexed { index, title ->
-            assertTrue(title.isNotBlank(), "中文步骤 ${index + 1} 标题不可为空白")
-        }
-        zhDescs.forEachIndexed { index, desc ->
-            assertTrue(desc.isNotBlank(), "中文步骤 ${index + 1} 描述不可为空白")
-        }
-        enTitles.forEachIndexed { index, title ->
-            assertTrue(title.isNotBlank(), "英文步骤 ${index + 1} 标题不可为空白")
-        }
-        enDescs.forEachIndexed { index, desc ->
-            assertTrue(desc.isNotBlank(), "英文步骤 ${index + 1} 描述不可为空白")
+        for ((label, texts) in listOf(
+            "中文标题" to zhTitles, "中文描述" to zhDescs,
+            "英文标题" to enTitles, "英文描述" to enDescs
+        )) {
+            assertEquals(8, texts.size, label)
+            texts.forEachIndexed { index, text ->
+                assertTrue(text.isNotBlank(), "$label / 步骤 ${index + 1} 不可为空白")
+            }
         }
 
         // 验证中文标题接地气、无空洞口号
@@ -545,87 +501,21 @@ class SpotlightTourTest {
             onPrepareStep = { preparedSteps.add(it) }
         }
 
+        val expectedSteps = listOf(
+            TourStep.SIDEBAR_NAV, TourStep.OVERVIEW_PROXY, TourStep.OVERVIEW_HOSTS,
+            TourStep.ACCOUNTS_MANAGE, TourStep.ACCOUNTS_SCHEDULING, TourStep.MODELS_MANAGE,
+            TourStep.ACTIVITY_LOGS, TourStep.ABOUT_REOPEN
+        )
+        val expectedTabs = listOf(
+            NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS,
+            NavTab.ACCOUNTS, NavTab.MODELS, NavTab.ACTIVITY, NavTab.SETTINGS
+        )
         manager.startTour()
-        assertEquals(listOf(NavTab.OVERVIEW), navigatedTabs)
-        assertEquals(listOf(TourStep.SIDEBAR_NAV), preparedSteps)
-
-        manager.nextStep() // step 2: OVERVIEW_PROXY
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW), navigatedTabs)
-        assertEquals(listOf(TourStep.SIDEBAR_NAV, TourStep.OVERVIEW_PROXY), preparedSteps)
-
-        manager.nextStep() // step 3: OVERVIEW_HOSTS
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW), navigatedTabs)
-        assertEquals(listOf(TourStep.SIDEBAR_NAV, TourStep.OVERVIEW_PROXY, TourStep.OVERVIEW_HOSTS), preparedSteps)
-
-        manager.nextStep() // step 4: ACCOUNTS_MANAGE
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS), navigatedTabs)
-        assertEquals(
-            listOf(
-                TourStep.SIDEBAR_NAV,
-                TourStep.OVERVIEW_PROXY,
-                TourStep.OVERVIEW_HOSTS,
-                TourStep.ACCOUNTS_MANAGE
-            ),
-            preparedSteps
-        )
-
-        manager.nextStep() // step 5: ACCOUNTS_SCHEDULING
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS, NavTab.ACCOUNTS), navigatedTabs)
-        assertEquals(
-            listOf(
-                TourStep.SIDEBAR_NAV,
-                TourStep.OVERVIEW_PROXY,
-                TourStep.OVERVIEW_HOSTS,
-                TourStep.ACCOUNTS_MANAGE,
-                TourStep.ACCOUNTS_SCHEDULING
-            ),
-            preparedSteps
-        )
-
-        manager.nextStep() // step 6: MODELS_MANAGE
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS, NavTab.ACCOUNTS, NavTab.MODELS), navigatedTabs)
-        assertEquals(
-            listOf(
-                TourStep.SIDEBAR_NAV,
-                TourStep.OVERVIEW_PROXY,
-                TourStep.OVERVIEW_HOSTS,
-                TourStep.ACCOUNTS_MANAGE,
-                TourStep.ACCOUNTS_SCHEDULING,
-                TourStep.MODELS_MANAGE
-            ),
-            preparedSteps
-        )
-
-        manager.nextStep() // step 7: ACTIVITY_LOGS
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS, NavTab.ACCOUNTS, NavTab.MODELS, NavTab.ACTIVITY), navigatedTabs)
-        assertEquals(
-            listOf(
-                TourStep.SIDEBAR_NAV,
-                TourStep.OVERVIEW_PROXY,
-                TourStep.OVERVIEW_HOSTS,
-                TourStep.ACCOUNTS_MANAGE,
-                TourStep.ACCOUNTS_SCHEDULING,
-                TourStep.MODELS_MANAGE,
-                TourStep.ACTIVITY_LOGS
-            ),
-            preparedSteps
-        )
-
-        manager.nextStep() // step 8: ABOUT_REOPEN
-        assertEquals(listOf(NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.OVERVIEW, NavTab.ACCOUNTS, NavTab.ACCOUNTS, NavTab.MODELS, NavTab.ACTIVITY, NavTab.SETTINGS), navigatedTabs)
-        assertEquals(
-            listOf(
-                TourStep.SIDEBAR_NAV,
-                TourStep.OVERVIEW_PROXY,
-                TourStep.OVERVIEW_HOSTS,
-                TourStep.ACCOUNTS_MANAGE,
-                TourStep.ACCOUNTS_SCHEDULING,
-                TourStep.MODELS_MANAGE,
-                TourStep.ACTIVITY_LOGS,
-                TourStep.ABOUT_REOPEN
-            ),
-            preparedSteps
-        )
+        expectedSteps.indices.forEach { index ->
+            if (index > 0) manager.nextStep()
+            assertEquals(expectedTabs.take(index + 1), navigatedTabs, "step ${index + 1}")
+            assertEquals(expectedSteps.take(index + 1), preparedSteps, "step ${index + 1}")
+        }
 
         // 回退一步
         manager.prevStep()

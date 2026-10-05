@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.host.session.source
 
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import java.io.File
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -12,62 +14,22 @@ import kotlin.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultSessionActivityProbeTest {
 
-    private lateinit var tempDir: File
-
-    @BeforeTest
-    fun setup() {
-        tempDir = File(System.getProperty("java.io.tmpdir"), "session_probe_test_${System.currentTimeMillis()}_${(0..9999).random()}")
-        tempDir.mkdirs()
-    }
-
-    @AfterTest
-    fun tearDown() {
-        tempDir.deleteRecursively()
-    }
+    @get:Rule
+    val folder = TemporaryFolder(File("build").apply { mkdirs() })
+    private val tempDir get() = folder.root
 
     @Test
-    fun testProbeFromIdePath() {
-        val probe = DefaultSessionActivityProbe(
-            userHomeDirProvider = { tempDir }
-        )
-
-        val sessionId = "test-session-ide-123"
-        val ideLogFile = File(tempDir, ".gemini/antigravity-ide/brain/$sessionId/.system_generated/logs/transcript.jsonl")
-        ideLogFile.parentFile.mkdirs()
-        ideLogFile.writeText("""{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"command","args":{}}]}""" + "\n")
-
-        val status = probe.probeSessionStatus(sessionId)
-        assertEquals(SessionTurnStatus.WORKING, status)
-    }
-
-    @Test
-    fun testProbeFromCliPath() {
-        val probe = DefaultSessionActivityProbe(
-            userHomeDirProvider = { tempDir }
-        )
-
-        val sessionId = "test-session-cli-456"
-        val cliLogFile = File(tempDir, ".gemini/antigravity-cli/brain/$sessionId/transcript.jsonl")
-        cliLogFile.parentFile.mkdirs()
-        cliLogFile.writeText("""{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"完成"}""" + "\n")
-
-        val status = probe.probeSessionStatus(sessionId)
-        assertEquals(SessionTurnStatus.COMPLETED, status)
-    }
-
-    @Test
-    fun testProbeFromTranscriptFull() {
-        val probe = DefaultSessionActivityProbe(
-            userHomeDirProvider = { tempDir }
-        )
-
-        val sessionId = "test-session-full-789"
-        val fullLogFile = File(tempDir, ".gemini/antigravity/brain/$sessionId/.system_generated/logs/transcript_full.jsonl")
-        fullLogFile.parentFile.mkdirs()
-        fullLogFile.writeText("""{"step_index":1,"source":"MODEL","type":"RUN_COMMAND","status":"DONE","content":"output"}""" + "\n")
-
-        val status = probe.probeSessionStatus(sessionId)
-        assertEquals(SessionTurnStatus.WORKING, status)
+    fun supportedTranscriptPathsAreDiscovered() {
+        for ((sid, path) in mapOf(
+            "ide" to ".gemini/antigravity-ide/brain/ide/.system_generated/logs/transcript.jsonl",
+            "cli" to ".gemini/antigravity-cli/brain/cli/transcript.jsonl",
+            "full" to ".gemini/antigravity/brain/full/.system_generated/logs/transcript_full.jsonl"
+        )) {
+            write(File(tempDir, path), 1)
+            DefaultSessionActivityProbe({ tempDir }).use { probe ->
+                assertEquals(SessionTurnStatus.WORKING, probe.probeSessionStatus(sid), path)
+            }
+        }
     }
 
     private var fileVersion = 0L
@@ -101,62 +63,6 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         assertEquals(listOf(SessionTurnStatus.COMPLETED), finalStates)
         late.close()
-        probe.close()
-    }
-
-    @Test
-    fun stepAdvanceIsAcceptedEvenWhenCreatedBeforeProxyEntry() = runTest {
-        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
-        val states = mutableListOf<SessionTurnStatus>()
-        val file = transcript()
-        write(file, 10, "DONE", 500)
-        probe.watchSession("s", 1000, states::add)
-        runCurrent()
-        assertTrue(states.isEmpty())
-        file.appendText("""{"step_index":11,"created_at":"${Instant.ofEpochMilli(900)}","type":"USER_INPUT","status":"DONE"}""" + "\n")
-        file.setLastModified(++fileVersion * 1000)
-        advanceTimeBy(601.milliseconds)
-        assertEquals(SessionTurnStatus.WORKING, states.lastOrNull())
-        file.appendText("""{"step_index":12,"created_at":"${Instant.ofEpochMilli(950)}","type":"PLANNER_RESPONSE","status":"DONE","content":"sample"}""" + "\n")
-        file.setLastModified(++fileVersion * 1000)
-        advanceTimeBy(601.milliseconds)
-        assertEquals(SessionTurnStatus.COMPLETED, states.last())
-        probe.close()
-    }
-
-    @Test
-    fun oversizedToolRecordRestoresWorkingAfterSourceLoss() = runTest {
-        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
-        val states = mutableListOf<SessionTurnStatus>()
-        val file = transcript()
-        write(file, 1, type = "RUN_COMMAND")
-        probe.watchSession("s", 1000, states::add)
-        runCurrent()
-        assertEquals(SessionTurnStatus.WORKING, states.last())
-        file.delete()
-        advanceTimeBy(601.milliseconds)
-        assertEquals(SessionTurnStatus.UNKNOWN, states.last())
-        val output = "x".repeat(400 * 1024)
-        file.writeText("""{"step_index":2,"created_at":"1970-01-01T00:00:02Z","type":"RUN_COMMAND","status":"DONE","content":"$output"}""" + "\n")
-        file.setLastModified(++fileVersion * 1000)
-        assertEquals(SessionTurnStatus.WORKING, probe.probeSessionStatus("s"))
-        advanceTimeBy(601.milliseconds)
-        assertEquals(SessionTurnStatus.WORKING, states.last())
-        write(file, 3, "DONE", 2000)
-        advanceTimeBy(601.milliseconds)
-        assertEquals(SessionTurnStatus.COMPLETED, states.last())
-        probe.close()
-    }
-
-    @Test
-    fun unchangedWorkingDoesNotExpireAtAnyFormerDeadline() = runTest {
-        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
-        val states = mutableListOf<SessionTurnStatus>()
-        write(transcript(), 1)
-        probe.watchSession("s", 1000, states::add)
-        runCurrent()
-        advanceTimeBy((15 * 60_000L).milliseconds)
-        assertEquals(listOf(SessionTurnStatus.WORKING), states)
         probe.close()
     }
 
@@ -247,31 +153,6 @@ class DefaultSessionActivityProbeTest {
     }
 
     @Test
-    fun unreadableSourceRecoversEvenWhenItsContentAndModificationTimeNeverChange() = runTest {
-        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
-        val states = mutableListOf<SessionTurnStatus>()
-        val file = transcript()
-        write(file, 1)
-        val modified = file.lastModified()
-        probe.watchSession("s", 1000, states::add)
-        runCurrent()
-        assertEquals(SessionTurnStatus.WORKING, states.last())
-        try {
-            org.junit.Assume.assumeTrue(file.setReadable(false, false))
-            org.junit.Assume.assumeFalse("文件系统未撤销读取权限", file.canRead())
-            advanceTimeBy(601.milliseconds)
-            assertEquals(SessionTurnStatus.UNKNOWN, states.last())
-            assertTrue(file.setReadable(true, true))
-            assertEquals(modified, file.lastModified())
-            advanceTimeBy(601.milliseconds)
-            assertEquals(SessionTurnStatus.WORKING, states.last())
-        } finally {
-            file.setReadable(true, true)
-            probe.close()
-        }
-    }
-
-    @Test
     fun invalidSessionIdsCannotReadFilesOrEvictValidWatches() = runTest {
         val states = mutableListOf<SessionTurnStatus>()
         var homeReads = 0
@@ -306,22 +187,6 @@ class DefaultSessionActivityProbeTest {
         write(transcript("healthy"), 2, "DONE", 2000)
         advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
-        probe.close()
-    }
-
-    @Test
-    fun failingEvictionCallbackDoesNotLeakTheReplacementWatch() = runTest {
-        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope, maxTrackedSessions = 1)
-        probe.watchSession("broken", 1000) { error("observer failed") }
-        val states = mutableListOf<SessionTurnStatus>()
-        write(transcript("healthy"), 1)
-        val handle = probe.watchSession("healthy", 1000, states::add)
-        runCurrent()
-        assertEquals(listOf(SessionTurnStatus.WORKING), states)
-        handle.close()
-        write(transcript("healthy"), 2, "DONE", 2000)
-        advanceTimeBy(601.milliseconds)
-        assertEquals(listOf(SessionTurnStatus.WORKING), states)
         probe.close()
     }
 

@@ -50,7 +50,7 @@ class QuotaPollerPersistenceTest {
             addSnapshot(poller, "one")
             poller.persistSnapshots().join()
             addSnapshot(poller, "two")
-            poller.persistSnapshots().join()
+            poller.flush()
             assertEquals(setOf("one", "two"), store.snapshots.keys)
             assertEquals(poller.quotaSnapshots.value, store.snapshots)
         }

@@ -22,8 +22,8 @@ class SessionRepositoryTest {
 
     @BeforeTest
     fun setup() {
-        tempUserHome = File(System.getProperty("java.io.tmpdir"), "studio_session_test_${System.currentTimeMillis()}")
-        tempUserHome.mkdirs()
+        val parent = File("build/test-fixtures").apply { mkdirs() }
+        tempUserHome = java.nio.file.Files.createTempDirectory(parent.toPath(), "studio-session-").toFile()
     }
 
     @AfterTest
@@ -31,32 +31,35 @@ class SessionRepositoryTest {
         tempUserHome.deleteRecursively()
     }
 
+    private fun repository() = SessionRepositoryImpl(
+        dispatchers = DefaultAppDispatchers(),
+        customUserHome = tempUserHome
+    )
+
+    private fun createSession(
+        id: String,
+        title: String? = null,
+        rootName: String = "antigravity-ide"
+    ): File {
+        val root = File(tempUserHome, ".gemini/$rootName")
+        File(root, "conversations").apply { mkdirs() }.resolve("$id.db").writeText("sqlite-stub")
+        return File(root, "brain/$id").apply {
+            mkdirs()
+            title?.let { resolve("task.md").writeText("# $it") }
+        }
+    }
+
     @Test
     fun testSyncAndManageSessions() {
         runBlocking {
-            val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
-            val convoDir = File(ideDir, "conversations")
-            val brainDir = File(ideDir, "brain")
-            convoDir.mkdirs()
-            brainDir.mkdirs()
-
             val id1 = "session-1111-2222-3333"
             val id2 = "session-4444-5555-6666"
 
-            // 创建 session 1
-            File(convoDir, "$id1.db").writeText("fake sqlite db 1")
-            val session1Brain = File(brainDir, id1).apply { mkdirs() }
+            val session1Brain = createSession(id1)
             File(session1Brain, "task.md").writeText("# 重构网络模块设计方案\n详细计划...")
+            createSession(id2, "修复会话列表滚动卡顿Bug")
 
-            // 创建 session 2
-            File(convoDir, "$id2.db").writeText("fake sqlite db 2")
-            val session2Brain = File(brainDir, id2).apply { mkdirs() }
-            File(session2Brain, "task.md").writeText("# 修复会话列表滚动卡顿Bug")
-
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
 
             // 1. 同步扫描测试
             val syncResult = repository.syncSessions(force = true)
@@ -137,25 +140,16 @@ class SessionRepositoryTest {
     @Test
     fun testCustomMetaCustomTitleCompatibility() {
         runBlocking {
-            val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
-            val convoDir = File(ideDir, "conversations").apply { mkdirs() }
-            val brainDir = File(ideDir, "brain").apply { mkdirs() }
-
             val sessionId1 = "session-custom-title-1"
             val sessionId2 = "session-custom-title-2"
 
-            File(convoDir, "$sessionId1.db").writeText("sqlite-stub")
-            val brain1 = File(brainDir, sessionId1).apply { mkdirs() }
+            val brain1 = createSession(sessionId1)
             File(brain1, "custom-meta.json").writeText("""{"customTitle": "来自Cockpit的标题"}""")
 
-            File(convoDir, "$sessionId2.db").writeText("sqlite-stub")
-            val brain2 = File(brainDir, sessionId2).apply { mkdirs() }
+            val brain2 = createSession(sessionId2)
             File(brain2, "custom-meta.json").writeText("""{"title": "来自旧版Studio的标题"}""")
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
             repository.syncSessions(force = true)
             val sessions = repository.sessionsFlow.first()
 
@@ -233,10 +227,7 @@ class SessionRepositoryTest {
                 """.trimIndent()
             )
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
             repository.syncSessions(force = true)
             val sessions = repository.sessionsFlow.first()
 
@@ -265,10 +256,7 @@ class SessionRepositoryTest {
                 }
             }
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
             repository.syncSessions(force = true)
             val sessions = repository.sessionsFlow.first()
             val session = sessions.find { it.id == sessionId }
@@ -377,10 +365,7 @@ class SessionRepositoryTest {
             val brain = File(brainDir, sessionId).apply { mkdirs() }
             File(brain, "task.md").writeText("# 待删除任务")
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
 
             repository.syncSessions(force = true)
             val before = repository.sessionsFlow.first()
@@ -516,10 +501,7 @@ class SessionRepositoryTest {
             val subBrain2 = File(brainDir, subagentId2).apply { mkdirs() }
             File(subBrain2, "custom-meta.json").writeText("""{"isSubagent": true, "title": "子任务2"}""")
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
 
             val syncResult = repository.syncSessions(force = true)
             assertTrue(syncResult.isSuccess)
@@ -536,10 +518,7 @@ class SessionRepositoryTest {
     @Test
     fun testCancellationExceptionRethrownInSyncSessions() {
         runBlocking {
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
             val job = launch {
                 cancel()
                 repository.syncSessions(force = true)
@@ -558,10 +537,7 @@ class SessionRepositoryTest {
             val dbFile = File(convoDir, "$id.db").apply { writeText("dummy content") }
             assertTrue(dbFile.exists())
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
             repository.syncSessions(force = true)
 
             val delResult = repository.deleteSessions(listOf(id))
@@ -645,10 +621,7 @@ class SessionRepositoryTest {
             val logsDir = File(sessionBrain, ".system_generated/logs").apply { mkdirs() }
             File(logsDir, "transcript.jsonl").writeText("""{"type":"USER_INPUT","created_at":"2026-09-19T10:00:00Z","content":"如何重命名会话？"}""" + "\n")
 
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
+            val repository = repository()
 
             val syncResult = repository.syncSessions(force = true)
             assertTrue(syncResult.isSuccess)
@@ -688,118 +661,46 @@ class SessionRepositoryTest {
 
     @Test
     fun testClientSourceDetectionAndFallback() = runBlocking {
+        data class SourceCase(
+            val id: String,
+            val source: SessionSourceType = SessionSourceType.STANDALONE_APP,
+            val proxyClient: String? = null,
+            val metadata: String? = null,
+            val checkDisplayName: Boolean = true
+        )
+        val cases = listOf(
+            SourceCase("app-session-1111", proxyClient = "Antigravity 2.0"),
+            SourceCase("cli-session-2222", SessionSourceType.CLI, "Antigravity CLI"),
+            SourceCase("app-session-3333", proxyClient = "Unknown Client"),
+            SourceCase("app-session-4444", metadata = """{"hostClient": "invalid_corrupted_type"}""", checkDisplayName = false),
+            SourceCase("app-session-5555", metadata = """{"hostClient": "IDE", "hostDetail": "Antigravity IDE"}"""),
+            SourceCase("cli-session-6666", SessionSourceType.CLI, "Antigravity IDE"),
+            SourceCase("app-session-7777", proxyClient = "Antigravity IDE")
+        )
         try {
-            // 1. Antigravity 2.0 (App) 会话，代理层识别为 "Antigravity 2.0"
-            val appDir = File(tempUserHome, ".gemini/antigravity")
-            val appConvoDir = File(appDir, "conversations").apply { mkdirs() }
-            val appBrainDir = File(appDir, "brain").apply { mkdirs() }
+            cases.forEach { case ->
+                val rootName = if (case.source == SessionSourceType.CLI) "antigravity-cli" else "antigravity"
+                val brain = createSession(case.id, "Source detection task", rootName)
+                case.metadata?.let { File(brain, "custom-meta.json").writeText(it) }
+                case.proxyClient?.let { ClientSourceDetector.rememberSessionSource(case.id, it) }
+                if (case.source == SessionSourceType.CLI) {
+                    File(tempUserHome, ".gemini/$rootName/history.jsonl").appendText(
+                        """{"conversationId":"${case.id}","display":"CLI 任务","type":"user_input","timestamp":${System.currentTimeMillis()}}""" + "\n"
+                    )
+                }
+            }
 
-            val appSessionId = "app-session-1111"
-            File(appConvoDir, "$appSessionId.db").writeText("app db")
-            val appBrain = File(appBrainDir, appSessionId).apply { mkdirs() }
-            File(appBrain, "task.md").writeText("# App 任务")
-            ClientSourceDetector.rememberSessionSource(appSessionId, "Antigravity 2.0")
-
-            // 2. CLI 会话，代理层识别为 "Antigravity CLI"
-            val cliDir = File(tempUserHome, ".gemini/antigravity-cli")
-            val cliConvoDir = File(cliDir, "conversations").apply { mkdirs() }
-            val cliBrainDir = File(cliDir, "brain").apply { mkdirs() }
-
-            val cliSessionId = "cli-session-2222"
-            File(cliConvoDir, "$cliSessionId.db").writeText("cli db")
-            val cliBrain = File(cliBrainDir, cliSessionId).apply { mkdirs() }
-            File(cliBrain, "task.md").writeText("# CLI 任务")
-            val cliHistoryFile = File(cliDir, "history.jsonl")
-            cliHistoryFile.writeText("""{"conversationId":"$cliSessionId","display":"CLI 任务","type":"user_input","timestamp":${System.currentTimeMillis()}}""" + "\n")
-            ClientSourceDetector.rememberSessionSource(cliSessionId, "Antigravity CLI")
-
-            // 3. App 会话，代理识别出未知客户端，安全回退到物理 STANDALONE_APP
-            val fallbackAppSessionId = "app-session-3333"
-            File(appConvoDir, "$fallbackAppSessionId.db").writeText("fallback app db")
-            val fallbackAppBrain = File(appBrainDir, fallbackAppSessionId).apply { mkdirs() }
-            File(fallbackAppBrain, "task.md").writeText("# Fallback App 任务")
-            ClientSourceDetector.rememberSessionSource(fallbackAppSessionId, "Unknown Client")
-
-            // 4. App 会话，custom-meta 包含非法或异常 hostClient，安全回退到物理 STANDALONE_APP
-            val corruptedMetaSessionId = "app-session-4444"
-            File(appConvoDir, "$corruptedMetaSessionId.db").writeText("corrupted meta db")
-            val corruptedMetaBrain = File(appBrainDir, corruptedMetaSessionId).apply { mkdirs() }
-            File(corruptedMetaBrain, "task.md").writeText("# Corrupted Meta 任务")
-            File(corruptedMetaBrain, "custom-meta.json").writeText("""{"hostClient": "invalid_corrupted_type"}""")
-
-            // 5. 物理冲突自愈场景：App 会话中 custom-meta 遗留了错误的 hostClient="IDE"，自愈纠偏回 STANDALONE_APP
-            val conflictingMetaSessionId = "app-session-5555"
-            File(appConvoDir, "$conflictingMetaSessionId.db").writeText("conflicting meta db")
-            val conflictingMetaBrain = File(appBrainDir, conflictingMetaSessionId).apply { mkdirs() }
-            File(conflictingMetaBrain, "task.md").writeText("# Conflicting Meta 任务")
-            File(conflictingMetaBrain, "custom-meta.json").writeText("""{"hostClient": "IDE", "hostDetail": "Antigravity IDE"}""")
-
-            // 6. 物理边界防御场景：CLI 会话代理层偶发误报为 "Antigravity IDE"，坚决捍卫物理隔离防线保留 CLI
-            val conflictingProxyCliSessionId = "cli-session-6666"
-            File(cliConvoDir, "$conflictingProxyCliSessionId.db").writeText("conflicting proxy cli db")
-            val conflictingProxyCliBrain = File(cliBrainDir, conflictingProxyCliSessionId).apply { mkdirs() }
-            File(conflictingProxyCliBrain, "task.md").writeText("# Conflicting Proxy CLI 任务")
-            val now = System.currentTimeMillis()
-            cliHistoryFile.appendText("""{"conversationId":"$conflictingProxyCliSessionId","display":"CLI 任务 6","type":"user_input","timestamp":$now}""" + "\n")
-            ClientSourceDetector.rememberSessionSource(conflictingProxyCliSessionId, "Antigravity IDE")
-
-            // 7. 物理边界防御场景：App 会话代理层误报为 "Antigravity IDE"，坚决捍卫物理隔离防线保留 STANDALONE_APP
-            val conflictingProxyAppSessionId = "app-session-7777"
-            File(appConvoDir, "$conflictingProxyAppSessionId.db").writeText("conflicting proxy app db")
-            val conflictingProxyAppBrain = File(appBrainDir, conflictingProxyAppSessionId).apply { mkdirs() }
-            File(conflictingProxyAppBrain, "task.md").writeText("# Conflicting Proxy App 任务")
-            ClientSourceDetector.rememberSessionSource(conflictingProxyAppSessionId, "Antigravity IDE")
-
-            val repository = SessionRepositoryImpl(
-                dispatchers = DefaultAppDispatchers(),
-                customUserHome = tempUserHome
-            )
-
-            val syncResult = repository.syncSessions(force = true)
-            assertTrue(syncResult.isSuccess)
-
+            val repository = repository()
+            assertTrue(repository.syncSessions(force = true).isSuccess)
             val sessions = repository.sessionsFlow.first()
-
-            // 验证 1: Antigravity 2.0 准确识别为 STANDALONE_APP，绝不误判为 IDE
-            val appSession = sessions.find { it.id == appSessionId }
-            assertNotNull(appSession, "App 会话应被正确识别")
-            assertEquals(SessionSourceType.STANDALONE_APP, appSession.sourceType)
-            assertEquals("Antigravity 2.0", appSession.sourceType.displayName(appSession.hostDetail))
-
-            // 验证 2: Antigravity CLI 准确识别为 CLI，绝不误判为 IDE
-            val cliSession = sessions.find { it.id == cliSessionId }
-            assertNotNull(cliSession, "CLI 会话应被正确识别")
-            assertEquals(SessionSourceType.CLI, cliSession.sourceType)
-            assertEquals("Antigravity CLI", cliSession.sourceType.displayName(cliSession.hostDetail))
-
-            // 验证 3: 未知代理客户端识别安全回退到物理数据源类型 STANDALONE_APP，而非 IDE
-            val fallbackAppSession = sessions.find { it.id == fallbackAppSessionId }
-            assertNotNull(fallbackAppSession, "Fallback App 会话应被正确识别")
-            assertEquals(SessionSourceType.STANDALONE_APP, fallbackAppSession.sourceType)
-            assertEquals("Antigravity 2.0", fallbackAppSession.sourceType.displayName(fallbackAppSession.hostDetail))
-
-            // 验证 4: custom-meta 非法 hostClient 安全回退到物理数据源类型 STANDALONE_APP，而非 IDE
-            val corruptedMetaSession = sessions.find { it.id == corruptedMetaSessionId }
-            assertNotNull(corruptedMetaSession, "Corrupted Meta 会话应被正确识别")
-            assertEquals(SessionSourceType.STANDALONE_APP, corruptedMetaSession.sourceType)
-
-            // 验证 5: custom-meta 与物理目录严重冲突 (App 声明为 IDE) 自愈回退到 STANDALONE_APP，且展示名纠正为 Antigravity 2.0
-            val conflictingMetaSession = sessions.find { it.id == conflictingMetaSessionId }
-            assertNotNull(conflictingMetaSession, "Conflicting Meta 会话应被正确识别")
-            assertEquals(SessionSourceType.STANDALONE_APP, conflictingMetaSession.sourceType)
-            assertEquals("Antigravity 2.0", conflictingMetaSession.sourceType.displayName(conflictingMetaSession.hostDetail))
-
-            // 验证 6: CLI 会话即便代理层出现 "Antigravity IDE" 信号，物理隔离防线坚决判定为 CLI，展示为 Antigravity CLI
-            val conflictingCliSession = sessions.find { it.id == conflictingProxyCliSessionId }
-            assertNotNull(conflictingCliSession, "Conflicting Proxy CLI 会话应被正确识别")
-            assertEquals(SessionSourceType.CLI, conflictingCliSession.sourceType)
-            assertEquals("Antigravity CLI", conflictingCliSession.sourceType.displayName(conflictingCliSession.hostDetail))
-
-            // 验证 7: App 会话即便代理层出现 "Antigravity IDE" 信号，物理隔离防线坚决判定为 STANDALONE_APP
-            val conflictingAppSession = sessions.find { it.id == conflictingProxyAppSessionId }
-            assertNotNull(conflictingAppSession, "Conflicting Proxy App 会话应被正确识别")
-            assertEquals(SessionSourceType.STANDALONE_APP, conflictingAppSession.sourceType)
-            assertEquals("Antigravity 2.0", conflictingAppSession.sourceType.displayName(conflictingAppSession.hostDetail))
+            cases.forEach { case ->
+                val session = assertNotNull(sessions.find { it.id == case.id }, case.id)
+                assertEquals(case.source, session.sourceType, case.id)
+                if (case.checkDisplayName) {
+                    val expectedName = if (case.source == SessionSourceType.CLI) "Antigravity CLI" else "Antigravity 2.0"
+                    assertEquals(expectedName, session.sourceType.displayName(session.hostDetail), case.id)
+                }
+            }
         } finally {
             ClientSourceDetector.clearSessionCache()
         }

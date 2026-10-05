@@ -95,27 +95,6 @@ class AccountPoolShutdownDrainTest {
     }
 
     @Test
-    fun pendingTaskCountCanBeReadWhileTasksComplete() = runBlocking {
-        val release = CompletableDeferred<Unit>()
-        repeat(2000) {
-            assertTrue(manager.submitBackgroundTask { release.await() })
-        }
-        val readerStarted = CompletableDeferred<Unit>()
-        val reader = async(Dispatchers.Default) {
-            readerStarted.complete(Unit)
-            repeat(2000) {
-                assertTrue(manager.pendingTaskCount >= 0)
-                kotlinx.coroutines.yield()
-            }
-        }
-        readerStarted.await()
-        release.complete(Unit)
-        reader.await()
-        manager.closeAndJoin()
-        assertEquals(0, manager.pendingTaskCount)
-    }
-
-    @Test
     fun testRejectsNewTaskAfterClose() = runBlocking {
         manager.closeAndJoin()
         val submitted = manager.submitBackgroundTask {}

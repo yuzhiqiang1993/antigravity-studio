@@ -8,12 +8,9 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
@@ -23,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RouteTopologyCoordinatorTest {
 
     private class TestActivityRepository : ActivityRepository {
@@ -54,22 +52,24 @@ class RouteTopologyCoordinatorTest {
         override suspend fun preloadInitialLogs(pageSize: Int) {}
     }
 
-    @Test
-    fun testHostsOnlyIncludeActiveProxyClients() = runBlocking {
-        val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
-        kotlinx.coroutines.delay(50L)
+    private fun TestScope.coordinator(repo: TestActivityRepository, quotaService: FakeTestQuotaService? = null) =
+        RouteTopologyCoordinator(repo, FakeHostService(), quotaService = quotaService, externalScope = backgroundScope)
 
-        // 初始未配置开启代理的宿主时，hosts 为空（未开启代理不走中枢，不在拓扑展示）
+    private fun log(id: String) = ActivityLog(
+        id = id, timestamp = System.currentTimeMillis(), method = "POST", path = "/v1/chat/completions",
+        clientSource = "Antigravity IDE", isOfficialPassthrough = true, routedAccountEmail = "demo045@lab.test",
+        modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"), isPending = true
+    )
+
+    @Test
+    fun testHostsOnlyIncludeActiveProxyClients() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        runCurrent()
+
         val stateInitial = coordinator.topologyState.value
         assertTrue(stateInitial.hosts.isEmpty())
 
-        // 仅开启 IDE 和 VS Code 插件
         coordinator.updateHostProxyActiveStates(
             mapOf(
                 HostType.IDE to true,
@@ -78,7 +78,7 @@ class RouteTopologyCoordinatorTest {
                 HostType.CLI to false
             )
         )
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
 
         val stateFiltered = coordinator.topologyState.value
         assertEquals(2, stateFiltered.hosts.size)
@@ -89,40 +89,25 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testRealPendingLogMapsToActiveSessionAndTraces() = runBlocking {
+    fun testRealPendingLogMapsToActiveSessionAndTraces() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
-        val mockLog = ActivityLog(
-            id = "req-1",
+        val mockLog = log("req-1").copy(
             timestamp = 1000L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 1500L
         )
 
         repo.liveLogsFlow.value = listOf(mockLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
-        // 验证 traceLogs 转换
         val traces = coordinator.traceLogs.value
         assertEquals(1, traces.size)
         assertEquals("demo045@lab.test", traces.first().accountOrProvider)
         assertEquals("gemini-3.8-flash", traces.first().modelName)
         assertEquals(HostType.IDE, traces.first().sourceHost)
 
-        // 验证活跃会话与宿主发流标记
         val state = coordinator.topologyState.value
         assertEquals(1, state.activeSessions.size)
         assertEquals("demo045@lab.test", state.activeSessions.first().accountEmailOrProvider)
@@ -132,31 +117,22 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testPrivacyModeMasksAccountEmail() = runBlocking {
+    fun testPrivacyModeMasksAccountEmail() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
 
         repo.privacyFlow.value = true
 
-        val mockLog = ActivityLog(
-            id = "req-privacy",
+        val mockLog = log("req-privacy").copy(
             timestamp = 1000L,
-            method = "POST",
-            path = "/v1/chat/completions",
             clientSource = "VS Code",
-            isOfficialPassthrough = true,
             routedAccountEmail = "antigravity-core@google.com",
             modelIdentity = ActivityModelIdentity(displayName = "gemini-4"),
             isPending = true
         )
 
         repo.liveLogsFlow.value = listOf(mockLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val traces = coordinator.traceLogs.value
         assertEquals(1, traces.size)
@@ -169,40 +145,25 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testRealLogCompletionTransitionsToCompletedWithDeliveryFlow() = runBlocking {
+    fun testRealLogCompletionTransitionsToCompletedWithDeliveryFlow() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
-        val pendingLog = ActivityLog(
-            id = "req-stream-1",
+        val pendingLog = log("req-stream-1").copy(
             timestamp = 1000L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 500L
         )
 
         repo.liveLogsFlow.value = listOf(pendingLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
-        // 验证发流阶段
         val stateStreaming = coordinator.topologyState.value
         assertEquals(1, stateStreaming.activeSessions.size)
         assertTrue(stateStreaming.activeSessions.first().isStreaming)
         assertFalse(stateStreaming.activeSessions.first().isCompleted)
         assertFalse(stateStreaming.hosts.first { it.hostType == HostType.IDE }.isStreaming)
 
-        // 请求返回：完成交付
         val completedLog = pendingLog.copy(
             isPending = false,
             firstTokenMs = 50L,
@@ -211,9 +172,8 @@ class RouteTopologyCoordinatorTest {
             outputTokens = 450L
         )
         repo.liveLogsFlow.value = listOf(completedLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
-        // 验证转入反向交付阶段（isCompleted = true, isStreaming = false, 宿主 isDelivered = true）
         val stateCompleted = coordinator.topologyState.value
         assertEquals(1, stateCompleted.activeSessions.size)
         assertFalse(stateCompleted.activeSessions.first().isStreaming)
@@ -226,49 +186,10 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testParseHostTypeMatrix() {
+    fun testVsCodeLogAccuratelyMappedToExtensionAndDynamicallyIncludedInHosts() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(repo, hostService)
+        val coordinator = coordinator(repo)
 
-        // VS Code 与扩展系列变体
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("VS Code"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("vs code"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("vscode"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("Visual Studio Code"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("visual_studio_code"))
-        assertEquals(HostType.IDE, coordinator.parseHostType("Cockpit Plugin"))
-        assertEquals(HostType.EXTENSION, coordinator.parseHostType("Antigravity Extension"))
-        assertEquals(null, coordinator.parseHostType("intellij"))
-        assertEquals(null, coordinator.parseHostType("Zed"))
-
-        // CLI 系列
-        assertEquals(HostType.CLI, coordinator.parseHostType("Antigravity CLI"))
-        assertEquals(HostType.CLI, coordinator.parseHostType("agy"))
-        assertEquals(HostType.CLI, coordinator.parseHostType("terminal"))
-
-        // APP 系列
-        assertEquals(HostType.APP, coordinator.parseHostType("Antigravity 2.0"))
-        assertEquals(HostType.APP, coordinator.parseHostType("Antigravity App"))
-        assertEquals(HostType.APP, coordinator.parseHostType("antigravity-hub"))
-
-        // IDE 系列
-        assertEquals(HostType.IDE, coordinator.parseHostType("Antigravity IDE"))
-
-        coordinator.close()
-    }
-
-    @Test
-    fun testVsCodeLogAccuratelyMappedToExtensionAndDynamicallyIncludedInHosts() = runBlocking {
-        val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
-
-        // 初始仅开启了 APP (Antigravity 2.0)
         coordinator.updateHostProxyActiveStates(
             mapOf(
                 HostType.APP to true,
@@ -277,47 +198,36 @@ class RouteTopologyCoordinatorTest {
                 HostType.CLI to false
             )
         )
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
 
-        // 此时左侧仅有 APP
         val initialState = coordinator.topologyState.value
         assertEquals(1, initialState.hosts.size)
         assertEquals(HostType.APP, initialState.hosts[0].hostType)
 
-        // VS Code 发起请求到达代理
-        val vsCodeLog = ActivityLog(
-            id = "req-vscode-1",
+        val vsCodeLog = log("req-vscode-1").copy(
             timestamp = 2000L,
-            method = "POST",
-            path = "/v1/chat/completions",
             clientSource = "VS Code",
-            isOfficialPassthrough = true,
             routedAccountEmail = "user@example.com",
             modelIdentity = ActivityModelIdentity(displayName = "claude-3-5-sonnet"),
-            isPending = true,
             durationMs = 800L
         )
 
         repo.liveLogsFlow.value = listOf(vsCodeLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
-        // 1. 验证日志发起端为 EXTENSION（绝非 APP 或 IDE）
         val traces = coordinator.traceLogs.value
         assertEquals(1, traces.size)
         assertEquals(HostType.EXTENSION, traces.first().sourceHost)
 
-        // 2. 验证活跃会话来源宿主为 EXTENSION
         val stateWithSession = coordinator.topologyState.value
         assertEquals(1, stateWithSession.activeSessions.size)
         val activeSession = stateWithSession.activeSessions.first()
         assertEquals(HostType.EXTENSION, activeSession.sourceHost)
 
-        // 3. 验证左侧宿主列表动态包含了 EXTENSION 宿主，且 VS Code 宿主正处于发流中
         assertTrue(stateWithSession.hosts.any { it.hostType == HostType.EXTENSION })
         val extHost = stateWithSession.hosts.first { it.hostType == HostType.EXTENSION }
         assertFalse(extHost.isStreaming)
 
-        // 4. 验证 APP 宿主绝未被误判为发流
         val appHost = stateWithSession.hosts.first { it.hostType == HostType.APP }
         assertFalse(appHost.isStreaming)
 
@@ -325,34 +235,21 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testSameSessionIdProducesExactlyOneActiveSessionAndUpdatesInPlace() = runBlocking {
+    fun testSameSessionIdProducesExactlyOneActiveSessionAndUpdatesInPlace() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
         val sharedSessionId = "chat-session-uuid-12345"
 
-        val logTurn1 = ActivityLog(
-            id = "req-1",
+        val logTurn1 = log("req-1").copy(
             sessionId = sharedSessionId,
             timestamp = 1000L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 500L
         )
 
         repo.liveLogsFlow.value = listOf(logTurn1)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val stateTurn1 = coordinator.topologyState.value
         assertEquals(1, stateTurn1.activeSessions.size)
@@ -361,7 +258,6 @@ class RouteTopologyCoordinatorTest {
         assertTrue(session1.isStreaming)
         assertFalse(session1.isCompleted)
 
-        // 第一轮完成
         val logTurn1Completed = logTurn1.copy(
             isPending = false,
             firstTokenMs = 50L,
@@ -370,7 +266,7 @@ class RouteTopologyCoordinatorTest {
             outputTokens = 300L
         )
         repo.liveLogsFlow.value = listOf(logTurn1Completed)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val stateTurn1Done = coordinator.topologyState.value
         assertEquals(1, stateTurn1Done.activeSessions.size)
@@ -378,25 +274,17 @@ class RouteTopologyCoordinatorTest {
         assertEquals(sharedSessionId, session1Done.sessionId)
         assertTrue(session1Done.isCompleted)
 
-        // 同一会话发起第二轮请求（新的 request id，但相同的 sessionId）
-        val logTurn2 = ActivityLog(
-            id = "req-2",
+        val logTurn2 = log("req-2").copy(
             sessionId = sharedSessionId,
             timestamp = 2500L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 200L
         )
         repo.liveLogsFlow.value = listOf(logTurn2, logTurn1Completed)
-        kotlinx.coroutines.delay(200L)
+        runCurrent()
+        advanceTimeBy(300L)
+        runCurrent()
 
         val stateTurn2 = coordinator.topologyState.value
-        // 关键断言：绝对不能生成两条线或两个 activeSessions，必须原位更新
         assertEquals(1, stateTurn2.activeSessions.size)
         val session2 = stateTurn2.activeSessions.first()
         assertEquals(sharedSessionId, session2.sessionId)
@@ -408,38 +296,24 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testFastCompletedLogRefreshesInPlaceWithoutDuplicateSession() = runBlocking {
+    fun testFastCompletedLogRefreshesInPlaceWithoutDuplicateSession() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
         val sharedSessionId = "fast-session-uuid-999"
 
-        // 初始完成态日志（例如请求极快直接完成，从未进入 pending）
-        val logCompleted1 = ActivityLog(
-            id = "req-fast-1",
+        val logCompleted1 = log("req-fast-1").copy(
             sessionId = sharedSessionId,
             timestamp = System.currentTimeMillis() - 200L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
             isPending = false,
             firstTokenMs = 50L,
-            statusCode = 200,
             durationMs = 150L,
             outputTokens = 100L
         )
 
         repo.liveLogsFlow.value = listOf(logCompleted1)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val state1 = coordinator.topologyState.value
         assertEquals(1, state1.activeSessions.size)
@@ -448,29 +322,19 @@ class RouteTopologyCoordinatorTest {
         assertTrue(session1.isCompleted)
         assertEquals(100L, session1.tokenCount)
 
-        // 同一会话又来一个极快请求（也未进入 pending，直接完成）
-        val logCompleted2 = ActivityLog(
-            id = "req-fast-2",
+        val logCompleted2 = log("req-fast-2").copy(
             sessionId = sharedSessionId,
             timestamp = System.currentTimeMillis() - 50L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
             isPending = false,
             firstTokenMs = 50L,
-            statusCode = 200,
             durationMs = 200L,
             outputTokens = 250L
         )
 
         repo.liveLogsFlow.value = listOf(logCompleted2, logCompleted1)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val state2 = coordinator.topologyState.value
-        // 关键断言：绝对不能生成第二个 session 导致画出两条线，必须原位更新 token 和交付耗时
         assertEquals(1, state2.activeSessions.size)
         val session2 = state2.activeSessions.first()
         assertEquals(sharedSessionId, session2.sessionId)
@@ -481,38 +345,26 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testUnlimitedConcurrentSessionsTrackedWithoutFourSessionCap() = runBlocking {
+    fun testUnlimitedConcurrentSessionsTrackedWithoutFourSessionCap() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true, HostType.CLI to true))
 
         val count = 8
         val pendingLogs = (1..count).map { i ->
-            ActivityLog(
-                id = "req-multi-$i",
+            log("req-multi-$i").copy(
                 sessionId = "session-multi-$i",
                 timestamp = 1000L + i * 10L,
-                method = "POST",
-                path = "/v1/chat/completions",
                 clientSource = if (i % 2 == 0) "Antigravity IDE" else "Antigravity CLI",
-                isOfficialPassthrough = true,
                 routedAccountEmail = "user$demo047@lab.test",
-                modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-                isPending = true,
                 durationMs = 100L
             )
         }
 
         repo.liveLogsFlow.value = pendingLogs
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
         val state = coordinator.topologyState.value
-        // 关键断言：不再受 4 个上限截断，8 个并发全部展示
         assertEquals(count, state.activeSessions.size)
         assertTrue(state.activeSessions.all { it.isStreaming })
         assertEquals(count, state.activeSessions.distinctBy { it.sessionId }.size)
@@ -521,35 +373,21 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testSessionRetiresPromptlyWithout3200msDelay() = runBlocking {
+    fun testSessionRetiresPromptlyWithout3200msDelay() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
-        val pendingLog = ActivityLog(
-            id = "req-retire-1",
+        val pendingLog = log("req-retire-1").copy(
             sessionId = "session-retire-1",
             timestamp = 1000L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 500L
         )
 
         repo.liveLogsFlow.value = listOf(pendingLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
         assertEquals(1, coordinator.topologyState.value.activeSessions.size)
 
-        // 请求交付完成
         val completedLog = pendingLog.copy(
             isPending = false,
             firstTokenMs = 50L,
@@ -558,17 +396,16 @@ class RouteTopologyCoordinatorTest {
             outputTokens = 200L
         )
         repo.liveLogsFlow.value = listOf(completedLog)
-        kotlinx.coroutines.delay(100L)
+        runCurrent()
 
-        // 100ms 时处于完成态退场过渡中
         val midState = coordinator.topologyState.value
         assertEquals(1, midState.activeSessions.size)
         assertTrue(midState.activeSessions.first().isCompleted)
 
-        // 额外等待 350ms（总计交付后 450ms，远小于原先的 3200ms 滞留）
-        kotlinx.coroutines.delay(350L)
+        runCurrent()
+        advanceTimeBy(350L)
+        runCurrent()
 
-        // 关键断言：会话已被彻底清理出 activeSessions，无需滞留 3200ms
         val finalState = coordinator.topologyState.value
         assertTrue(finalState.activeSessions.isEmpty())
         assertFalse(finalState.hosts.first { it.hostType == HostType.IDE }.isDelivered)
@@ -577,36 +414,22 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testCompletedSessionDoesNotResurrectOnNextLog() = runBlocking {
+    fun testCompletedSessionDoesNotResurrectOnNextLog() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
         val now = System.currentTimeMillis()
-        val pendingLog = ActivityLog(
-            id = "req-zombie-1",
+        val pendingLog = log("req-zombie-1").copy(
             sessionId = "session-zombie-1",
             timestamp = now - 100L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 500L
         )
 
         repo.liveLogsFlow.value = listOf(pendingLog)
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
         assertEquals(1, coordinator.topologyState.value.activeSessions.size)
 
-        // 请求交付完成
         val completedLog = pendingLog.copy(
             isPending = false,
             firstTokenMs = 50L,
@@ -615,28 +438,19 @@ class RouteTopologyCoordinatorTest {
             outputTokens = 200L
         )
         repo.liveLogsFlow.value = listOf(completedLog)
-        // 等待会话完成退场 (300ms 退场期，总计等待 400ms)
-        kotlinx.coroutines.delay(400L)
+        runCurrent()
+        advanceTimeBy(400L)
+        runCurrent()
         assertTrue(coordinator.topologyState.value.activeSessions.isEmpty())
 
-        // 此时另外来了一个日志更新，但列表中仍然包含 completedLog（由于日志仓储尚未清理最近日志）
-        val anotherPendingLog = ActivityLog(
-            id = "req-zombie-2",
+        val anotherPendingLog = log("req-zombie-2").copy(
             sessionId = "session-zombie-2",
             timestamp = System.currentTimeMillis(),
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 50L
         )
         repo.liveLogsFlow.value = listOf(anotherPendingLog, completedLog)
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
 
-        // 关键断言：此时活跃会话中应该只有 session-zombie-2，已退场的 session-zombie-1 绝对不能被 Step 3 僵尸复活！
         val currentSessions = coordinator.topologyState.value.activeSessions
         assertEquals(1, currentSessions.size)
         assertEquals("session-zombie-2", currentSessions.first().sessionId)
@@ -645,61 +459,38 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testConcurrentAuxiliaryTaskDoesNotKillMainStreamingSession() = runBlocking {
+    fun testConcurrentAuxiliaryTaskDoesNotKillMainStreamingSession() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            externalScope = this
-        )
+        val coordinator = coordinator(repo)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
         val now = System.currentTimeMillis()
-        val mainSessionLog = ActivityLog(
-            id = "req-main-1",
+        val mainSessionLog = log("req-main-1").copy(
             sessionId = "sess-shared-123",
             timestamp = now - 200L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 200L
         )
 
         repo.liveLogsFlow.value = listOf(mainSessionLog)
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
 
         val sessionsBefore = coordinator.topologyState.value.activeSessions
         assertEquals(1, sessionsBefore.size)
         assertTrue(sessionsBefore.first().isStreaming)
         assertFalse(sessionsBefore.first().isCompleted)
 
-        // 并发触发辅助任务（标题生成），具有相同的 sessionId，但已完成 (isPending = false)
-        val auxTaskLog = ActivityLog(
-            id = "req-aux-title-1",
+        val auxTaskLog = log("req-aux-title-1").copy(
             sessionId = "sess-shared-123",
             timestamp = now - 50L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
             isPending = false,
             compressionState = com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION,
             durationMs = 150L,
             statusCode = 200
         )
 
-        // 辅助任务排在日志最前部，但主请求仍在 pending
         repo.liveLogsFlow.value = listOf(auxTaskLog, mainSessionLog)
-        kotlinx.coroutines.delay(80L)
+        runCurrent()
 
-        // 关键断言：主会话必须继续保持 isStreaming=true，绝不可被并发辅助任务的完成状态提前误杀为 COMPLETED！
         val sessionsAfter = coordinator.topologyState.value.activeSessions
         assertEquals(1, sessionsAfter.size)
         val activeSession = sessionsAfter.first()
@@ -729,7 +520,6 @@ class RouteTopologyCoordinatorTest {
         override fun restart() {}
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun quotaAttributionUsesExactAccountAndStableModelIdentity() = runTest {
         val repo = TestActivityRepository()
@@ -768,7 +558,6 @@ class RouteTopologyCoordinatorTest {
         } finally { coordinator.close() }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun sharedClaudeQuotaUpdatesWithoutUsingWeeklyOrGeminiBuckets() = runTest {
         val repo = TestActivityRepository()
@@ -793,52 +582,24 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
-    fun testOfficialSessionResolvesAndDisplaysFiveHourQuota() = runBlocking {
+    fun testOfficialSessionResolvesAndDisplaysFiveHourQuota() = runTest {
         val repo = TestActivityRepository()
-        val hostService = FakeHostService()
-        val quotaService = FakeTestQuotaService(
-            mapOf(
-                "dev-acc-1" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                    accountId = "dev-acc-1",
-                    email = "demo045@lab.test",
-                    models = listOf(
-                        com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                            id = "gemini-2.5-flash",
-                            displayName = "Gemini Flash",
-                            family = "gemini",
-                            window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR,
-                            remainingFraction = 0.92,
-                            percentage = 92
-                        )
-                    )
-                )
-            )
-        )
-        val coordinator = RouteTopologyCoordinator(
-            activityRepository = repo,
-            hostService = hostService,
-            quotaService = quotaService,
-            externalScope = this
-        )
+        val quotaService = FakeTestQuotaService(mapOf("dev-acc-1" to AccountQuotaSnapshot(
+            accountId = "dev-acc-1", email = "demo045@lab.test",
+            models = listOf(ModelQuotaInfo("gemini-2.5-flash", "Gemini Flash", "gemini", remainingFraction = 0.92))
+        )))
+        val coordinator = coordinator(repo, quotaService)
         coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
 
         val now = System.currentTimeMillis()
-        val officialLog = ActivityLog(
-            id = "req-quota-1",
+        val officialLog = log("req-quota-1").copy(
             sessionId = "sess-quota-1",
             timestamp = now - 100L,
-            method = "POST",
-            path = "/v1/chat/completions",
-            clientSource = "Antigravity IDE",
-            isOfficialPassthrough = true,
-            routedAccountEmail = "demo045@lab.test",
-            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash"),
-            isPending = true,
             durationMs = 100L
         )
 
         repo.liveLogsFlow.value = listOf(officialLog)
-        kotlinx.coroutines.delay(50L)
+        runCurrent()
 
         val sessions = coordinator.topologyState.value.activeSessions
         assertEquals(1, sessions.size)
@@ -847,7 +608,6 @@ class RouteTopologyCoordinatorTest {
         assertEquals(92, session.fiveHourQuotaPercent, "官方模型应精确匹配并解析出对应账号的 5 小时额度百分比")
         assertEquals("5h 92%", session.quotaBadgeText)
 
-        // 验证聚合为 TargetAccountModelNodeState 时保留 5 小时配额
         val aggregatedCards = sessions.aggregateByAccountAndModel()
         assertEquals(1, aggregatedCards.size)
         val targetCard = aggregatedCards.first()

@@ -18,18 +18,23 @@ class AppHostManagerTest {
     private lateinit var environment: HostTestEnvironment
     private lateinit var tempAppDir: File
     private lateinit var binDir: File
+    private lateinit var appExecutable: File
+    private val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
+    private val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
+    private val lsBinary get() = File(binDir, if (isWindows) "language_server.exe" else "language_server")
+    private val origBinary get() = File(binDir, if (isWindows) "language_server.original.exe" else "language_server.original")
+    private val endpointConfig get() = File(binDir, "language_server_endpoint.txt")
 
     @BeforeTest
     fun setUp() {
         environment = HostTestEnvironment()
         tempAppDir = File(environment.root, "AntigravityTestApp").apply { mkdirs() }
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
         binDir = if (isWindows) {
             File(tempAppDir, "resources/bin").apply { mkdirs() }
         } else {
             File(tempAppDir, "Contents/Resources/bin").apply { mkdirs() }
         }
-        File(tempAppDir, if (isWindows) "Antigravity.exe" else "Contents/MacOS/Antigravity").apply {
+        appExecutable = File(tempAppDir, if (isWindows) "Antigravity.exe" else "Contents/MacOS/Antigravity").apply {
             parentFile.mkdirs()
             writeText("APP_BINARY")
         }
@@ -42,11 +47,6 @@ class AppHostManagerTest {
 
     @Test
     fun testInstallAndRestoreLanguageServerShim() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
-        val endpointConfig = File(binDir, "language_server_endpoint.txt")
 
         // 1. 模拟初始原生二进制
         lsBinary.writeText("RAW_BINARY_CONTENT")
@@ -95,15 +95,6 @@ class AppHostManagerTest {
 
     @Test
     fun testCustomExecutablePathResolvesToAppRoot() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val appExecutable = if (isWindows) {
-            File(tempAppDir, "Antigravity.exe").apply { writeText("APP_BINARY") }
-        } else {
-            File(tempAppDir, "Contents/MacOS/Antigravity").apply {
-                parentFile.mkdirs()
-                writeText("APP_BINARY")
-            }
-        }
         val expectedRoot = tempAppDir.absoluteFile.normalize().path
 
         assertEquals(
@@ -111,9 +102,6 @@ class AppHostManagerTest {
             AppHostManager.getCandidateInstallations(appExecutable.absolutePath).single().absoluteFile.normalize().path
         )
 
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
         lsBinary.writeText("RAW_BINARY_CONTENT")
 
         assertTrue(AppHostManager.installLanguageServerShim(8330, appExecutable.absolutePath))
@@ -123,10 +111,6 @@ class AppHostManagerTest {
 
     @Test
     fun testRestoreWhenOriginalExistsAndShimDeleted() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
 
         // 模拟异常状态：lsBinary 不存在，仅 origBinary 存在
         origBinary.writeText("RECOVERABLE_CONTENT")
@@ -139,16 +123,13 @@ class AppHostManagerTest {
         assertTrue(restoreOk)
         assertTrue(lsBinary.exists())
         assertEquals("RECOVERABLE_CONTENT", lsBinary.readText())
+        if (!isWindows) assertTrue(lsBinary.canExecute(), "还原后的原生二进制应具有可执行权限")
         assertFalse(origBinary.exists())
         assertFalse(AppHostManager.isShimInstalled(tempAppDir.absolutePath))
     }
 
     @Test
     fun testShimDetectionWhenNativeBinaryExists() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
 
         // 原生 Mach-O / PE 二进制文件内容，不含 shim 标记
         lsBinary.writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01))
@@ -165,9 +146,6 @@ class AppHostManagerTest {
 
     @Test
     fun leftoverOriginalBackupIsNotProxyActive() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
         origBinary.writeText("RECOVERABLE_CONTENT")
 
         assertTrue(AppHostManager.isShimInstalled(tempAppDir.absolutePath))
@@ -180,19 +158,8 @@ class AppHostManagerTest {
 
     @Test
     fun installedShimWithMatchingEnvironmentRequiresMigration() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isWindows && !isMac) return // 宿主环境变量接管仅适用于 macOS 与 Windows 平台
 
-        if (isWindows) {
-            File(tempAppDir, "Antigravity.exe").writeText("EXE")
-        } else {
-            File(tempAppDir, "Contents/MacOS/Antigravity").apply {
-                parentFile.mkdirs()
-                writeText("BIN")
-            }
-        }
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
         lsBinary.writeText("RAW_BINARY_CONTENT")
 
         try {
@@ -217,19 +184,8 @@ class AppHostManagerTest {
 
     @Test
     fun testInstalledShimWithMatchingEndpointAndEmptyEnvironmentRequiresMigration() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isWindows && !isMac) return
 
-        if (isWindows) {
-            File(tempAppDir, "Antigravity.exe").writeText("EXE")
-        } else {
-            File(tempAppDir, "Contents/MacOS/Antigravity").apply {
-                parentFile.mkdirs()
-                writeText("BIN")
-            }
-        }
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
         lsBinary.writeText("RAW_BINARY_CONTENT")
 
         try {
@@ -253,8 +209,6 @@ class AppHostManagerTest {
 
     @Test
     fun testInspectWhenAppNotInstalledAndCliEnabledDoesNotShowMismatch() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isWindows && !isMac) return
 
         try {
@@ -276,18 +230,8 @@ class AppHostManagerTest {
 
     @Test
     fun testInspectWhenAppInstalledAndOnlyCliEnabledIsOfficialNotMismatch() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isWindows && !isMac) return
 
-        if (isWindows) {
-            File(tempAppDir, "Antigravity.exe").writeText("EXE")
-        } else {
-            File(tempAppDir, "Contents/MacOS/Antigravity").apply {
-                parentFile.mkdirs()
-                writeText("BIN")
-            }
-        }
         try {
             assertTrue(HostOwnershipStore.enableLaunchIntegration(
                 EnvironmentOwner.CLI,
@@ -318,33 +262,7 @@ class AppHostManagerTest {
     }
 
     @Test
-    fun testRestoreOriginalLanguageServerRestoresMissingLanguageServer() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
-
-        // 仅存在 original 备份，主二进制丢失
-        origBinary.writeText("ORIGINAL_CONTENT")
-        assertTrue(origBinary.exists())
-        assertFalse(lsBinary.exists())
-
-        val restored = AppHostManager.restoreOriginalLanguageServer(tempAppDir.absolutePath)
-        assertTrue(restored, "在仅存 original 时调用 restore 应成功自愈")
-        assertTrue(lsBinary.exists(), "主二进制应被还原")
-        assertEquals("ORIGINAL_CONTENT", lsBinary.readText())
-        assertFalse(origBinary.exists(), "备份文件在恢复后应被清理")
-        if (!isWindows) {
-            assertTrue(lsBinary.canExecute(), "还原后的原生二进制应具有可执行权限")
-        }
-    }
-
-    @Test
     fun testLeftoverOriginalBackupSelfHealsOnRestoreEvenIfShimInstalledWasTrue() {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = if (isWindows) File(binDir, "language_server.exe") else File(binDir, "language_server")
-        val origBinary =
-            if (isWindows) File(binDir, "language_server.original.exe") else File(binDir, "language_server.original")
 
         origBinary.writeText("PERSISTENT_ORIGINAL")
         assertTrue(AppHostManager.isShimInstalled(tempAppDir.absolutePath))
@@ -365,7 +283,6 @@ class AppHostManagerTest {
 
     @Test
     fun testInstallDetailedReturnsPermissionExceptionWhenDirectoryReadOnly() {
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isMac) return // 目录权限限制与只读 Shim 安装行为属于 macOS 专属测试
         val readOnlyDir = File(tempAppDir, "Contents/Resources/bin")
         readOnlyDir.setWritable(false, false)
@@ -383,16 +300,9 @@ class AppHostManagerTest {
 
     @Test
     fun testMacLaunchIntegrationEnableAndDisable() = kotlinx.coroutines.runBlocking {
-        val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
         if (!isMac) return@runBlocking
 
-        File(tempAppDir, "Contents/MacOS/Antigravity").apply {
-            parentFile.mkdirs()
-            writeText("BIN")
-        }
-        val lsBinary = File(binDir, "language_server").apply {
-            writeText("NATIVE_GO_BINARY")
-        }
+        lsBinary.writeText("NATIVE_GO_BINARY")
 
         try {
             val enableResult = AppHostManager.enableDetailed(8340, tempAppDir.absolutePath)
@@ -418,10 +328,7 @@ class AppHostManagerTest {
 
     @Test
     fun enableDetailedRestoresOriginalOnlyBeforeEnablingLaunchIntegration() = kotlinx.coroutines.runBlocking {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = File(binDir, if (isWindows) "language_server.exe" else "language_server")
-        val original = File(binDir, if (isWindows) "language_server.original.exe" else "language_server.original")
-        original.writeText("RECOVERABLE_NATIVE_BINARY")
+        origBinary.writeText("RECOVERABLE_NATIVE_BINARY")
         environment.endpoint = "https://external.example.invalid"
 
         val before = AppHostManager.inspect(8330, isProxyRunning = true, tempAppDir.absolutePath)
@@ -431,7 +338,7 @@ class AppHostManagerTest {
 
         assertTrue(AppHostManager.enableDetailed(8330, tempAppDir.absolutePath).isSuccess)
         assertEquals("RECOVERABLE_NATIVE_BINARY", lsBinary.readText())
-        assertFalse(original.exists())
+        assertFalse(origBinary.exists())
         assertFalse(AppHostManager.isShimInstalled(tempAppDir.absolutePath))
         if (!isWindows) assertTrue(lsBinary.canExecute())
         val after = AppHostManager.inspect(8330, isProxyRunning = true, tempAppDir.absolutePath)
@@ -446,13 +353,10 @@ class AppHostManagerTest {
 
     @Test
     fun enableDetailedRejectsShimWithoutOriginalAndDoesNotWriteLaunchReceipt() = kotlinx.coroutines.runBlocking {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val lsBinary = File(binDir, if (isWindows) "language_server.exe" else "language_server")
-        val original = File(binDir, if (isWindows) "language_server.original.exe" else "language_server.original")
         lsBinary.writeText("NATIVE_BINARY")
         assertTrue(AppHostManager.installLanguageServerShim(8330, tempAppDir.absolutePath))
         val shimContent = lsBinary.readBytes()
-        assertTrue(original.delete())
+        assertTrue(origBinary.delete())
         environment.endpoint = "https://external.example.invalid"
 
         val before = AppHostManager.inspect(8330, isProxyRunning = true, tempAppDir.absolutePath)
@@ -462,7 +366,7 @@ class AppHostManagerTest {
 
         assertTrue(AppHostManager.enableDetailed(8330, tempAppDir.absolutePath).isFailure)
         assertTrue(shimContent.contentEquals(lsBinary.readBytes()), "缺失备份时不得破坏现有文件")
-        assertFalse(original.exists())
+        assertFalse(origBinary.exists())
         assertEquals(null, HostOwnershipStore.configuredLaunchEndpoint(EnvironmentOwner.APP).getOrThrow())
         assertFalse(environment.root.resolve("receipts/host-launch-ownership.json").exists())
         assertFalse(AppHostManager.isActive(8330, tempAppDir.absolutePath))
@@ -473,8 +377,7 @@ class AppHostManagerTest {
 
     @Test
     fun enableDisableAndResetPreserveCliAndSharedEnvironment() = kotlinx.coroutines.runBlocking {
-        val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        File(binDir, if (isWindows) "language_server.exe" else "language_server").writeText("NATIVE_BINARY")
+        lsBinary.writeText("NATIVE_BINARY")
         environment.endpoint = "https://external.example.invalid"
         assertTrue(HostOwnershipStore.enableLaunchIntegration(EnvironmentOwner.CLI, 8340).isSuccess)
 
@@ -498,27 +401,20 @@ class AppHostManagerTest {
 
     @Test
     fun testResolveLaunchEnvironmentPreservesOfficialDirectModeAndSupportsPortFallback() {
-        // 1. 官方直连模式下（configured == null），即便透传当前代理端口，也必须返回 null，严禁注入环境变量
-        assertEquals(null, AppHostManager.resolveLaunchEnvironment(null, proxyPort = 8330))
-        assertEquals(null, AppHostManager.resolveLaunchEnvironment(null, proxyPort = null))
-
-        // 2. 启用代理模式下，传入有效端口时优先使用传入端口
-        assertEquals(
-            mapOf("CLOUD_CODE_URL" to "http://127.0.0.1:8340"),
-            AppHostManager.resolveLaunchEnvironment("http://127.0.0.1:8330", proxyPort = 8340)
-        )
-
-        // 3. 启用代理模式下，切号调用未显式传端口（proxyPort == null），自动回退继承已配置的端口
-        assertEquals(
-            mapOf("CLOUD_CODE_URL" to "http://127.0.0.1:8330"),
-            AppHostManager.resolveLaunchEnvironment("http://127.0.0.1:8330", proxyPort = null)
-        )
-
-        // 4. 端口越界或无效时回退已配置端口
-        assertEquals(
-            mapOf("CLOUD_CODE_URL" to "http://127.0.0.1:8330"),
-            AppHostManager.resolveLaunchEnvironment("http://127.0.0.1:8330", proxyPort = 70000)
-        )
+        val endpoint = "http://127.0.0.1:8330"
+        for ((configured, port, expected) in listOf(
+            Triple(null, 8330, null),
+            Triple(null, null, null),
+            Triple(endpoint, 8340, "http://127.0.0.1:8340"),
+            Triple(endpoint, null, endpoint),
+            Triple(endpoint, 70000, endpoint)
+        )) {
+            assertEquals(
+                expected?.let { mapOf("CLOUD_CODE_URL" to it) },
+                AppHostManager.resolveLaunchEnvironment(configured, proxyPort = port),
+                "configured=$configured, proxyPort=$port"
+            )
+        }
     }
 
     @Ignore("真实应用安装诊断仅供手动运行，禁止自动测试修改应用")

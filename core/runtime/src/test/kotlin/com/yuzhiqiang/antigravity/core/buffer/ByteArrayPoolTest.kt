@@ -137,6 +137,13 @@ class ByteArrayPoolTest {
         chunk.close()
         assertEquals(1, ByteArrayPool.availableBuffers(ByteArrayPool.BUCKET_8K))
 
+        val concurrentChunk = PooledChunk(ByteArrayPool.acquire(8192), 512)
+        val threads = List(8) { Thread { concurrentChunk.close() } }
+        threads.forEach { it.start() }
+        threads.forEach { it.join(1000L) }
+        assertTrue(threads.none { it.isAlive })
+        assertEquals(1, ByteArrayPool.availableBuffers(ByteArrayPool.BUCKET_8K))
+
         // AutoCloseable .use extension
         val secondRaw = ByteArrayPool.acquire(8192)
         PooledChunk(secondRaw, 256).use { c ->

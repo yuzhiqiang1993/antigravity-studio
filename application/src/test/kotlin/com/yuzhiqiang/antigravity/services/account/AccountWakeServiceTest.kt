@@ -92,16 +92,6 @@ class AccountWakeServiceTest {
     }
 
     @Test
-    fun testDefaultConcurrencyCalculation() {
-        // 规则验证：默认并发为选中数量的一半 max(1, (N + 1) / 2)
-        assertEquals(1, ((1 + 1) / 2).coerceAtLeast(1))
-        assertEquals(1, ((2 + 1) / 2).coerceAtLeast(1))
-        assertEquals(2, ((3 + 1) / 2).coerceAtLeast(1))
-        assertEquals(3, ((5 + 1) / 2).coerceAtLeast(1))
-        assertEquals(5, ((10 + 1) / 2).coerceAtLeast(1))
-    }
-
-    @Test
     fun testWakeSingleTargetGemini() = runBlocking {
         val calledTargets = mutableListOf<AccountWakeTarget>()
         val service = createService(

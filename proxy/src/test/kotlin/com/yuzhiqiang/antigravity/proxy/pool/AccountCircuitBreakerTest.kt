@@ -53,6 +53,20 @@ class AccountCircuitBreakerTest {
     }
 
     @Test
+    fun testSuccessResetsConsecutiveFailuresInClosedState() {
+        val breaker = AccountCircuitBreaker(failureThreshold = 3)
+        val accountId = "acc_reset_failures"
+        breaker.recordFailure(accountId, "claude", 429)
+        breaker.recordFailure(accountId, "claude", 500)
+        breaker.recordSuccess(accountId, "claude")
+        assertEquals(0, breaker.getBreakerState(accountId, "claude").consecutiveFailures)
+        assertEquals(AccountCircuitBreaker.State.CLOSED, breaker.getState(accountId, "claude"))
+        breaker.recordFailure(accountId, "claude", 429)
+        assertEquals(1, breaker.getBreakerState(accountId, "claude").consecutiveFailures)
+        assertTrue(breaker.canAcquireLease(accountId, "claude"))
+    }
+
+    @Test
     fun testBackoffCalculationWithJitter() {
         val breaker = AccountCircuitBreaker(
             baseBackoffMs = 5000L,

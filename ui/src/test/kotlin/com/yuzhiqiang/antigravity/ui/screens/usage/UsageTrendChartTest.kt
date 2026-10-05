@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -112,6 +114,8 @@ class UsageTrendChartTest {
                 timeRange = UsageTimeRange.ROLLING_7D
             )
         }
+        scene.render()
+        scene.sendPointerEvent(PointerEventType.Move, Offset(400f, 150f))
         scene.render()
         scene.close()
     }

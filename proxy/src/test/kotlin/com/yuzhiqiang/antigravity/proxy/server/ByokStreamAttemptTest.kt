@@ -19,15 +19,21 @@ import kotlin.test.assertTrue
 
 class ByokStreamAttemptTest {
 
+    private suspend fun closedChunks(vararg chunks: ObservedChunk) =
+        Channel<ObservedChunk>(Channel.UNLIMITED).apply {
+            chunks.forEach { send(it) }
+            close()
+        }
+
     @Test
     fun firstTextWaitsForAnswerDeliveryAfterReasoningAndTools() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("thinking"), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "tool", "search", "{}", isComplete = true), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1300L))
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta(" continued"), 1400L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ReasoningDelta("thinking"), 1100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "tool", "search", "{}", isComplete = true), 1200L),
+            ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1300L),
+            ObservedChunk(NeutralStreamChunk.TextDelta(" continued"), 1400L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         var now = 2000L
         val firstText = mutableListOf<Long>()
         val result = streamProviderAttempt(
@@ -73,12 +79,12 @@ class ByokStreamAttemptTest {
 
     @Test
     fun toolProgressSeparatesPreparationFromSuccessfulDeliveryForParallelCalls() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "run_command", "{")))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, "second", "run_command", "{}", isComplete = true)))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", isComplete = true)))
-        channel.send(ObservedChunk(NeutralStreamChunk.Error("late error", 502)))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "run_command", "{")),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, "second", "run_command", "{}", isComplete = true)),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", isComplete = true)),
+            ObservedChunk(NeutralStreamChunk.Error("late error", 502))
+        )
         val events = mutableListOf<String>()
         val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
         val result = streamProviderAttempt(
@@ -102,11 +108,11 @@ class ByokStreamAttemptTest {
     @Test
     fun partialArgumentsInvalidArgumentsAndFailedWritesNeverReportDelivery() = runBlocking {
         for (scenario in listOf("partial", "invalid", "write_failure")) {
-            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "run_command",
-                if (scenario == "write_failure") "{}" else "{", isComplete = scenario != "partial")))
-            channel.send(ObservedChunk(NeutralStreamChunk.Error("upstream error", 502)))
-            channel.close()
+            val channel = closedChunks(
+                ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "run_command",
+                    if (scenario == "write_failure") "{}" else "{", isComplete = scenario != "partial")),
+                ObservedChunk(NeutralStreamChunk.Error("upstream error", 502))
+            )
             val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
             try {
                 val result = streamProviderAttempt(
@@ -126,29 +132,26 @@ class ByokStreamAttemptTest {
 
     @Test
     fun sameUpstreamEventPartsAreDeliveredAndMeasuredAsOneBatch() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(
-            NeutralStreamChunk.TextDelta("hello"),
-            observedAtMs = 1_100L,
-            eventId = 7L,
-            isLastInEvent = false
-        ))
-        channel.send(ObservedChunk(
-            NeutralStreamChunk.TextDelta(" world"),
-            observedAtMs = 1_100L,
-            eventId = 7L,
-            isLastInEvent = true
-        ))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(
+                NeutralStreamChunk.TextDelta("hello"),
+                observedAtMs = 1_100L,
+                eventId = 7L,
+                isLastInEvent = false
+            ),
+            ObservedChunk(
+                NeutralStreamChunk.TextDelta(" world"),
+                observedAtMs = 1_100L,
+                eventId = 7L,
+                isLastInEvent = true
+            ),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         var now = 2_000L
         val writes = mutableListOf<List<String>>()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 1_000L,
-            idleTimeoutMs = 60_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 1_000L, 60_000L,
             clockMs = { now },
             onFrames = { frames ->
                 writes += frames
@@ -174,10 +177,7 @@ class ByokStreamAttemptTest {
         val emitted = Channel<List<String>>(Channel.UNLIMITED)
         val attempt = async {
             streamProviderAttempt(
-                channel = channel,
-                encoder = ResponseEncoder.newStreamEncoder(),
-                requestStartTimeMs = monotonicTimeMs(),
-                idleTimeoutMs = 1_000L,
+                channel, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 1_000L,
                 onFrames = { emitted.send(it) }
             )
         }
@@ -199,10 +199,7 @@ class ByokStreamAttemptTest {
         val frames = mutableListOf<String>()
         val attempt = async {
             streamProviderAttempt(
-                channel = channel,
-                encoder = ResponseEncoder.newStreamEncoder(),
-                requestStartTimeMs = monotonicTimeMs(),
-                idleTimeoutMs = 60_000L,
+                channel, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 60_000L,
                 heartbeatIntervalMs = 500L,
                 onFrames = { frames += it }
             )
@@ -228,10 +225,7 @@ class ByokStreamAttemptTest {
         channel.send(ObservedChunk(NeutralStreamChunk.Completed(choiceIndex = 0), 1000L))
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = monotonicTimeMs(),
-            idleTimeoutMs = 80L,
+            channel, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 80L,
             heartbeatIntervalMs = 20L,
             onFrames = {}
         )
@@ -244,54 +238,34 @@ class ByokStreamAttemptTest {
     }
 
     @Test
-    fun streamingAttemptEndsCurrentStreamWhenErrorFollowsCommittedOutput() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        val frames = mutableListOf<String>()
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("a".repeat(4_096)), 1000L))
-        channel.send(ObservedChunk(
-            NeutralStreamChunk.Error(
-                "stream error: stream disconnected before completion",
-                502,
-                source = StreamErrorSource.UPSTREAM_RESPONSE
+    fun committedOutputEndsWithInStreamErrorForUpstreamErrorOrPrematureClose() = runBlocking {
+        for (upstreamError in listOf(false, true)) {
+            val text = if (upstreamError) "a".repeat(4_096) else "partial"
+            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+            channel.send(ObservedChunk(NeutralStreamChunk.TextDelta(text), 1000L))
+            if (upstreamError) channel.send(ObservedChunk(
+                NeutralStreamChunk.Error(
+                    "stream error: stream disconnected before completion", 502,
+                    source = StreamErrorSource.UPSTREAM_RESPONSE
+                ), 1000L
+            ))
+            channel.close()
+            val frames = mutableListOf<String>()
+            val result = streamProviderAttempt(
+                channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
+                onFrames = { frames += it }
             )
-        , 1000L))
-        channel.close()
 
-        val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 0L,
-            idleTimeoutMs = 1_000L,
-            onFrames = { frames += it }
-        )
-
-        assertFalse(result.isSuccessful)
-        assertTrue(result.committed)
-        assertEquals(StreamErrorSource.UPSTREAM_RESPONSE, result.error?.source)
-        assertTrue(frames.any { it.contains("a".repeat(256)) })
-        assertTrue(frames.any { it.contains("上游返回错误") })
-    }
-
-    @Test
-    fun streamingAttemptWritesInStreamErrorWhenCommittedStreamClosesBeforeCompletion() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        val frames = mutableListOf<String>()
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("partial"), 1000L))
-        channel.close()
-
-        val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 0L,
-            idleTimeoutMs = 1_000L,
-            onFrames = { frames += it }
-        )
-
-        assertFalse(result.isSuccessful)
-        assertTrue(result.committed)
-        assertEquals(StreamErrorSource.UPSTREAM_TRANSPORT, result.error?.source)
-        assertTrue(frames.any { it.contains("partial") })
-        assertTrue(frames.any { it.contains("上游连接异常") })
+            val scenario = if (upstreamError) "upstream error" else "premature close"
+            assertFalse(result.isSuccessful, scenario)
+            assertTrue(result.committed, scenario)
+            assertEquals(
+                if (upstreamError) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.UPSTREAM_TRANSPORT,
+                result.error?.source, scenario
+            )
+            assertTrue(frames.any { it.contains(text.take(256)) }, scenario)
+            assertTrue(frames.any { it.contains(if (upstreamError) "上游返回错误" else "上游连接异常") }, scenario)
+        }
     }
 
     @Test
@@ -303,10 +277,7 @@ class ByokStreamAttemptTest {
         channel.close()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 0L,
-            idleTimeoutMs = 1_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
             onFrames = { frames += it }
         )
 
@@ -326,10 +297,7 @@ class ByokStreamAttemptTest {
 
         val attempt = async {
             streamProviderAttempt(
-                channel = channel,
-                encoder = ResponseEncoder.newStreamEncoder(),
-                requestStartTimeMs = 1000L,
-                idleTimeoutMs = 60_000L,
+                channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
                 clockMs = { simulatedTime },
                 onFrames = { frames += it }
             )
@@ -373,10 +341,7 @@ class ByokStreamAttemptTest {
         channel.close()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 0L,
-            idleTimeoutMs = 1_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
             onFrames = { frames += it }
         )
 
@@ -423,10 +388,7 @@ class ByokStreamAttemptTest {
         channel.close()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 0L,
-            idleTimeoutMs = 1_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
             onFrames = { frames += it }
         )
 
@@ -437,18 +399,15 @@ class ByokStreamAttemptTest {
 
     @Test
     fun toolOnlyResponseMeasuresFirstTokenAfterDelayedWrite() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "call", "search", "{}"), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "call", "search", "{}"), 1000L),
+            ObservedChunk(NeutralStreamChunk.Completed(), 1000L)
+        )
         var now = 1000L
         val frames = mutableListOf<String>()
         val firstTokens = mutableListOf<Long>()
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 1000L,
-            idleTimeoutMs = 1000L,
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 1000L,
             clockMs = { now },
             onFrames = {
                 frames += it
@@ -469,18 +428,15 @@ class ByokStreamAttemptTest {
         assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.TextDelta("")))
         assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.InlineDataDelta("image/png", "")))
         assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.ToolCallDelta(0, "id", null, "")))
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("", "signature"), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ReasoningDelta("", "signature"), 1000L),
+            ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1000L),
+            ObservedChunk(NeutralStreamChunk.Completed(), 1000L)
+        )
         var now = 1000L
         val firstTokens = mutableListOf<Long>()
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 1000L,
-            idleTimeoutMs = 1000L,
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 1000L,
             clockMs = { now },
             onFrames = { now += 100L },
             onFirstToken = { firstTokens += it }
@@ -543,11 +499,11 @@ class ByokStreamAttemptTest {
 
     @Test
     fun finishFallbackToolUpdatesLastDeliveryWithoutInventingObservation() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("hello"), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}"), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed(finishReason = null), 1000L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("hello"), 1000L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}"), 1000L),
+            ObservedChunk(NeutralStreamChunk.Completed(finishReason = null), 1000L)
+        )
         var now = 1000L
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -561,10 +517,10 @@ class ByokStreamAttemptTest {
 
     @Test
     fun encoderConflictAfterToolWriteStaysCommittedWithoutDuplicateTool() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}", isComplete = true), 1000L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "{}"), 1000L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}", isComplete = true), 1000L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "{}"), 1000L)
+        )
         val frames = mutableListOf<String>()
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
@@ -580,11 +536,11 @@ class ByokStreamAttemptTest {
 
     @Test
     fun bufferedSameFrameChunksMeasureEachSuccessfulDelivery() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("text"), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("thought"), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("text"), 1200L),
+            ObservedChunk(NeutralStreamChunk.ReasoningDelta("thought"), 1200L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         var now = 9000L // 模拟信封早已进入缓冲，消费发生得更晚。
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -599,10 +555,10 @@ class ByokStreamAttemptTest {
 
     @Test
     fun synthesizedContentAndCompletionNeverInventUpstreamTime() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("local")))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("local")),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         val published = mutableListOf<Long>()
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -616,10 +572,10 @@ class ByokStreamAttemptTest {
 
     @Test
     fun failedUncommittedAttemptDoesNotPublishOrPolluteSuccessfulRetry() = runBlocking {
-        val failed = Channel<ObservedChunk>(Channel.UNLIMITED)
-        failed.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{"), 1100L))
-        failed.send(ObservedChunk(NeutralStreamChunk.Error("retry", 502)))
-        failed.close()
+        val failed = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{"), 1100L),
+            ObservedChunk(NeutralStreamChunk.Error("retry", 502))
+        )
         val published = mutableListOf<Long>()
         val failure = streamProviderAttempt(
             failed, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -628,10 +584,10 @@ class ByokStreamAttemptTest {
         assertFalse(failure.committed)
         assertEquals(null, failure.firstTokenMs)
         assertTrue(published.isEmpty())
-        val success = Channel<ObservedChunk>(Channel.UNLIMITED)
-        success.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 4000L))
-        success.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        success.close()
+        val success = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 4000L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         val result = streamProviderAttempt(
             success, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
             clockMs = { 5000L }, onFrames = {}, onFirstToken = { published += it }
@@ -644,9 +600,9 @@ class ByokStreamAttemptTest {
 
     @Test
     fun failedDownstreamWriteDoesNotPublishCandidateFirstToken() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1200L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1200L)
+        )
         val tracker = StreamTimingTracker(1000L)
         val published = mutableListOf<Long>()
         kotlin.test.assertFailsWith<IllegalStateException> {
@@ -664,11 +620,11 @@ class ByokStreamAttemptTest {
 
     @Test
     fun firstDeliveredToolBatchCountsAllArgumentsAndToolNameOnlyOnce() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{\"query\":"), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "\"hello\"}"), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls"), 1300L))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{\"query\":"), 1100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "\"hello\"}"), 1200L),
+            ObservedChunk(NeutralStreamChunk.Completed("tool_calls"), 1300L)
+        )
         var now = 2000L
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -685,11 +641,11 @@ class ByokStreamAttemptTest {
 
     @Test
     fun separatelyDeliveredChunksFromOneUpstreamEventHaveSeparateFirstBatches() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("first words"), 1100L, 1L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta(" later reasoning"), 1100L, 1L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.TextDelta("first words"), 1100L, 1L),
+            ObservedChunk(NeutralStreamChunk.ReasoningDelta(" later reasoning"), 1100L, 1L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         var now = 2000L
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -705,12 +661,12 @@ class ByokStreamAttemptTest {
 
     @Test
     fun bufferedToolArgumentsAreExcludedFromEarlierDeliveredTextBatch() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{\"query\":"), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("Let me check."), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "\"hello\"}", isComplete = true), 1300L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls")))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{\"query\":"), 1100L),
+            ObservedChunk(NeutralStreamChunk.TextDelta("Let me check."), 1200L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "\"hello\"}", isComplete = true), 1300L),
+            ObservedChunk(NeutralStreamChunk.Completed("tool_calls"))
+        )
         var now = 2000L
         val frames = mutableListOf<String>()
         val result = streamProviderAttempt(
@@ -732,13 +688,13 @@ class ByokStreamAttemptTest {
 
     @Test
     fun firstDeliveredToolBatchExcludesAnotherStillBufferedTool() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "search", "{"), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, "second", "retrieve_weather", "{"), 1200L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", isComplete = true), 1300L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, null, null, "}", isComplete = true), 1400L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls")))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "search", "{"), 1100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, "second", "retrieve_weather", "{"), 1200L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", isComplete = true), 1300L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, null, null, "}", isComplete = true), 1400L),
+            ObservedChunk(NeutralStreamChunk.Completed("tool_calls"))
+        )
         var now = 2000L
         val frames = mutableListOf<String>()
         val result = streamProviderAttempt(
@@ -762,10 +718,10 @@ class ByokStreamAttemptTest {
             "" to "{}"
         )
         for ((rawArguments, compactArguments) in argumentCases) {
-            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", rawArguments, isComplete = true), 1100L))
-            channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls")))
-            channel.close()
+            val channel = closedChunks(
+                ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", rawArguments, isComplete = true), 1100L),
+                ObservedChunk(NeutralStreamChunk.Completed("tool_calls"))
+            )
             val frames = mutableListOf<String>()
             val result = streamProviderAttempt(
                 channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
@@ -829,10 +785,7 @@ class ByokStreamAttemptTest {
         channel.close()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 1000L,
-            idleTimeoutMs = 60_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
             onFrames = { frames += it },
             onToolCall = { notifiedToolCalls += it }
         )
@@ -858,10 +811,7 @@ class ByokStreamAttemptTest {
         channel.close()
 
         val result = streamProviderAttempt(
-            channel = channel,
-            encoder = ResponseEncoder.newStreamEncoder(),
-            requestStartTimeMs = 1000L,
-            idleTimeoutMs = 60_000L,
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
             clockMs = { clockTime },
             onFrames = { clockTime += 100L },
             onFirstToken = { publishedTokens += it }
@@ -876,18 +826,18 @@ class ByokStreamAttemptTest {
     fun laterToolDeliveriesUseTheirOwnObservationAcrossCandidatesAndFlushPaths() = runBlocking {
         for (flushMode in listOf("complete", "candidate_finish", "stream_finish")) {
             for ((choiceIndex, toolIndex) in listOf(0 to 1, 1 to 0)) {
-                val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-                    0, "first", "search", "{}", isComplete = true), 1100L))
-                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-                    toolIndex, "second", "search", "{", choiceIndex = choiceIndex), 4100L))
-                channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-                    toolIndex, null, null, "}", choiceIndex = choiceIndex,
-                    isComplete = flushMode == "complete"), 4500L))
-                channel.send(ObservedChunk(NeutralStreamChunk.Completed(
-                    finishReason = "tool_calls".takeIf { flushMode == "candidate_finish" },
-                    choiceIndex = choiceIndex), 4800L))
-                channel.close()
+                val channel = closedChunks(
+                    ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                        0, "first", "search", "{}", isComplete = true), 1100L),
+                    ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                        toolIndex, "second", "search", "{", choiceIndex = choiceIndex), 4100L),
+                    ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                        toolIndex, null, null, "}", choiceIndex = choiceIndex,
+                        isComplete = flushMode == "complete"), 4500L),
+                    ObservedChunk(NeutralStreamChunk.Completed(
+                        finishReason = "tool_calls".takeIf { flushMode == "candidate_finish" },
+                        choiceIndex = choiceIndex), 4800L)
+                )
                 var now = 5000L
                 val tracker = StreamTimingTracker(1000L)
                 val observations = mutableListOf<Long?>()
@@ -915,17 +865,17 @@ class ByokStreamAttemptTest {
 
     @Test
     fun parallelToolsUseDeliveredCandidateObservationAndKeepOtherToolsBuffered() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, "first", "search", "{", choiceIndex = 0), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, "second", "search", "{", choiceIndex = 1), 3100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, null, null, "}", choiceIndex = 1, isComplete = true), 4100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, null, null, "}", choiceIndex = 0, isComplete = true), 5100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, "first", "search", "{", choiceIndex = 0), 1100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, "second", "search", "{", choiceIndex = 1), 3100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, null, null, "}", choiceIndex = 1, isComplete = true), 4100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, null, null, "}", choiceIndex = 0, isComplete = true), 5100L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         var now = 6000L
         val tracker = StreamTimingTracker(1000L)
         val observations = mutableListOf<Long?>()
@@ -948,16 +898,16 @@ class ByokStreamAttemptTest {
 
     @Test
     fun toolBatchUsesEarliestObservationOfOnlyTheToolsBeingDelivered() = runBlocking {
-        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, "other", "search", "{}", choiceIndex = 1), 1100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            0, "later", "search", "{}", choiceIndex = 0), 4100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-            1, "earlier", "search", "{}", choiceIndex = 0), 3100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed("tool_calls", choiceIndex = 0), 5100L))
-        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
-        channel.close()
+        val channel = closedChunks(
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, "other", "search", "{}", choiceIndex = 1), 1100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                0, "later", "search", "{}", choiceIndex = 0), 4100L),
+            ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                1, "earlier", "search", "{}", choiceIndex = 0), 3100L),
+            ObservedChunk(NeutralStreamChunk.Completed("tool_calls", choiceIndex = 0), 5100L),
+            ObservedChunk(NeutralStreamChunk.Completed())
+        )
         val tracker = StreamTimingTracker(1000L)
         val observations = mutableListOf<Long?>()
         val batches = mutableListOf<List<String?>>()
@@ -978,14 +928,14 @@ class ByokStreamAttemptTest {
     @Test
     fun unobservedToolDeliveryDoesNotReuseDeliveredToolOrCompletionTimestamp() = runBlocking {
         for (flushMode in listOf("complete", "candidate_finish", "stream_finish")) {
-            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
-            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-                0, "first", "search", "{}", isComplete = true), 1100L))
-            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(
-                1, "local", "search", "{}", isComplete = flushMode == "complete")))
-            channel.send(ObservedChunk(NeutralStreamChunk.Completed(
-                "tool_calls".takeIf { flushMode == "candidate_finish" }), 4100L))
-            channel.close()
+            val channel = closedChunks(
+                ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                    0, "first", "search", "{}", isComplete = true), 1100L),
+                ObservedChunk(NeutralStreamChunk.ToolCallDelta(
+                    1, "local", "search", "{}", isComplete = flushMode == "complete")),
+                ObservedChunk(NeutralStreamChunk.Completed(
+                    "tool_calls".takeIf { flushMode == "candidate_finish" }), 4100L)
+            )
             var now = 5000L
             val tracker = StreamTimingTracker(1000L)
             val counts = mutableListOf<Int>()

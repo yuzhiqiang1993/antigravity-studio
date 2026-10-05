@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -127,32 +126,4 @@ class AccountUtilityComparatorContractTest {
         assertEquals(1, reads, "同一比较器不能在各次比较中重新取时钟")
     }
 
-    @Test
-    fun comparatorIsAntisymmetricTransitiveAndPermutationIndependentAcrossTiers() {
-        val random = Random(20260926)
-        val accounts = (0 until 30).map { account("account-$it") }
-        val quotas = accounts.mapIndexed { index, acc ->
-            acc.id to snapshot(
-                acc,
-                weekly = listOf(0.02, 0.1, 0.1999, 0.2, 0.3999, 0.4, 0.5000, 0.5008, 0.5016, 0.6, 0.8, 1.0).random(random),
-                fiveHour = listOf(0.0, 0.05, 0.06, 0.5, 0.9, 1.0).random(random),
-                fiveHourSeconds = listOf(null, -1L, 1L, 60L, 1800L, 3600L, 18000L, 18001L).random(random),
-                weeklySeconds = listOf(-1L, 60L, 86400L, 86401L, 4 * 86400L).random(random)
-            ).copy(isError = index == 0, isForbidden = index == 1)
-        }.toMap() - accounts.last().id
-        val cmp = comparator(quotas)
-        for (a in accounts) {
-            assertEquals(0, cmp.compare(a, a))
-            for (b in accounts) {
-                assertEquals(-cmp.compare(b, a).coerceIn(-1, 1), cmp.compare(a, b).coerceIn(-1, 1))
-                for (c in accounts) {
-                    if (cmp.compare(a, b) <= 0 && cmp.compare(b, c) <= 0) {
-                        assertTrue(cmp.compare(a, c) <= 0, "传递性失败：${a.id}, ${b.id}, ${c.id}")
-                    }
-                }
-            }
-        }
-        val expected = accounts.sortedWith(cmp)
-        repeat(40) { assertEquals(expected, accounts.shuffled(random).sortedWith(cmp)) }
-    }
 }

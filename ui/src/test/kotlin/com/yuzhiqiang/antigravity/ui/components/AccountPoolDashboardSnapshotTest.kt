@@ -43,6 +43,57 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class AccountPoolDashboardSnapshotTest {
 
+    private data class DashboardFixture(
+        val accounts: List<AccountInfo>,
+        val quotas: Map<String, AccountQuotaSnapshot>
+    ) {
+        @Composable
+        fun Dashboard(
+            strategy: AccountPoolRelayStrategy,
+            enabled: Boolean = true,
+            servingAccount: AccountInfo? = null,
+            standbyAccounts: List<AccountInfo> = emptyList(),
+            activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
+            isRelaying: Boolean = false,
+            isPrivacyMode: Boolean = false,
+            boundAccountCounts: Map<String, Int> = emptyMap(),
+            sessionServingAccounts: Map<String, String> = emptyMap(),
+            sessions: List<SessionSummary> = emptyList(),
+            wrapInCard: Boolean = true
+        ) {
+            AccountPoolDashboard(
+                accounts = accounts,
+                quotas = quotas,
+                relayConfig = AccountPoolRelayConfig(enabled = enabled, strategy = strategy, candidateMinPercent = 5),
+                hostAccount = accounts.first(),
+                servingAccount = servingAccount,
+                standbyAccounts = standbyAccounts,
+                activeRelayAccounts = activeRelayAccounts,
+                isRelaying = isRelaying,
+                isPrivacyMode = isPrivacyMode,
+                boundAccountCounts = boundAccountCounts,
+                sessionServingAccounts = sessionServingAccounts,
+                sessions = sessions,
+                wrapInCard = wrapInCard,
+                onOpenSettings = {},
+                onToggleEnabled = {}
+            )
+        }
+    }
+
+    private fun saveSnapshot(scene: ImageComposeScene, filename: String, message: String) {
+        try {
+            val data = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
+            val target = File(filename)
+            target.parentFile?.mkdirs()
+            target.writeBytes(data.bytes)
+            assertTrue(target.length() > 1_000, message)
+            println("快照已输出: ${target.absolutePath}")
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun renderDashboardSnapshotsLight() {
         render("light")
@@ -81,7 +132,7 @@ class AccountPoolDashboardSnapshotTest {
     private fun render(themeMode: String) {
         val accounts = mockAccounts()
         val quotas = mockQuotas(accounts)
-        val hostAccount = accounts.first()
+        val fixture = DashboardFixture(accounts, quotas)
         val standbyAccounts = listOf(accounts[1])
 
         val scene = ImageComposeScene(
@@ -103,73 +154,30 @@ class AccountPoolDashboardSnapshotTest {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         // 1. 主备接力（待命中）
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                candidateMinPercent = 5
-                            ),
-                            hostAccount = hostAccount,
-                            servingAccount = null,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                             standbyAccounts = standbyAccounts,
-                            isRelaying = false,
-                            isPrivacyMode = false,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         // 2. 主备接力（接力代跑中）
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                candidateMinPercent = 5
-                            ),
-                            hostAccount = hostAccount,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                             servingAccount = standbyAccounts.first(),
                             standbyAccounts = standbyAccounts,
                             isRelaying = true,
-                            isPrivacyMode = false,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         // 3. 负载均衡
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
-                                candidateMinPercent = 5
-                            ),
-                            hostAccount = hostAccount,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
                             servingAccount = standbyAccounts.first(),
                             standbyAccounts = standbyAccounts,
-                            isRelaying = false,
-                            isPrivacyMode = false,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         // 4. 会话隔离
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.STICKY_SESSION,
-                                candidateMinPercent = 5
-                            ),
-                            hostAccount = hostAccount,
-                            servingAccount = null,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
                             standbyAccounts = standbyAccounts,
-                            isRelaying = false,
-                            isPrivacyMode = false,
                             boundAccountCounts = mapOf(accounts[1].id to 2),
                             sessionServingAccounts = mapOf(
                                 "sess-frontend-opt:gemini" to accounts[1].id,
@@ -197,26 +205,13 @@ class AccountPoolDashboardSnapshotTest {
                                     createdAtEpochMillis = 1774308000000L
                                 )
                             ),
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         // 5. 未开启状态
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = false,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                candidateMinPercent = 5
-                            ),
-                            hostAccount = hostAccount,
-                            servingAccount = null,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                            enabled = false,
                             standbyAccounts = standbyAccounts,
-                            isRelaying = false,
-                            isPrivacyMode = false,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -224,21 +219,9 @@ class AccountPoolDashboardSnapshotTest {
                         // 6. 内嵌顶栏模拟（主备接力 · 待命）
                         SimulatedTopBar(
                             dashboard = {
-                                AccountPoolDashboard(
-                                    accounts = accounts,
-                                    quotas = quotas,
-                                    relayConfig = AccountPoolRelayConfig(
-                                        enabled = true,
-                                        strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        candidateMinPercent = 5
-                                    ),
-                                    hostAccount = hostAccount,
-                                    servingAccount = null,
+                                fixture.Dashboard(
+                                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                                     standbyAccounts = standbyAccounts,
-                                    isRelaying = false,
-                                    isPrivacyMode = false,
-                                    onOpenSettings = {},
-                                    onToggleEnabled = {},
                                     wrapInCard = false
                                 )
                             }
@@ -247,21 +230,11 @@ class AccountPoolDashboardSnapshotTest {
                         // 7. 内嵌顶栏模拟（主备接力 · 接力代跑中）
                         SimulatedTopBar(
                             dashboard = {
-                                AccountPoolDashboard(
-                                    accounts = accounts,
-                                    quotas = quotas,
-                                    relayConfig = AccountPoolRelayConfig(
-                                        enabled = true,
-                                        strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        candidateMinPercent = 5
-                                    ),
-                                    hostAccount = hostAccount,
+                                fixture.Dashboard(
+                                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                                     servingAccount = standbyAccounts.first(),
                                     standbyAccounts = standbyAccounts,
                                     isRelaying = true,
-                                    isPrivacyMode = false,
-                                    onOpenSettings = {},
-                                    onToggleEnabled = {},
                                     wrapInCard = false
                                 )
                             }
@@ -270,21 +243,10 @@ class AccountPoolDashboardSnapshotTest {
                         // 8. 内嵌顶栏模拟（负载均衡）
                         SimulatedTopBar(
                             dashboard = {
-                                AccountPoolDashboard(
-                                    accounts = accounts,
-                                    quotas = quotas,
-                                    relayConfig = AccountPoolRelayConfig(
-                                        enabled = true,
-                                        strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
-                                        candidateMinPercent = 5
-                                    ),
-                                    hostAccount = hostAccount,
+                                fixture.Dashboard(
+                                    strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
                                     servingAccount = standbyAccounts.first(),
                                     standbyAccounts = standbyAccounts,
-                                    isRelaying = false,
-                                    isPrivacyMode = false,
-                                    onOpenSettings = {},
-                                    onToggleEnabled = {},
                                     wrapInCard = false
                                 )
                             }
@@ -293,21 +255,10 @@ class AccountPoolDashboardSnapshotTest {
                         // 9. 内嵌顶栏模拟（未开启状态）
                         SimulatedTopBar(
                             dashboard = {
-                                AccountPoolDashboard(
-                                    accounts = accounts,
-                                    quotas = quotas,
-                                    relayConfig = AccountPoolRelayConfig(
-                                        enabled = false,
-                                        strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        candidateMinPercent = 5
-                                    ),
-                                    hostAccount = hostAccount,
-                                    servingAccount = null,
+                                fixture.Dashboard(
+                                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                                    enabled = false,
                                     standbyAccounts = standbyAccounts,
-                                    isRelaying = false,
-                                    isPrivacyMode = false,
-                                    onOpenSettings = {},
-                                    onToggleEnabled = {},
                                     wrapInCard = false
                                 )
                             }
@@ -409,17 +360,7 @@ class AccountPoolDashboardSnapshotTest {
         }
     }
 
-        try {
-            val image = scene.render()
-            val data = image.encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
-            val target = File("build/dashboard_snapshot_$themeMode.png")
-            target.parentFile?.mkdirs()
-            target.writeBytes(data.bytes)
-            assertTrue(target.length() > 1_000, "快照应包含完整看板内容（$themeMode）")
-            println("快照已输出: ${target.absolutePath}")
-        } finally {
-            scene.close()
-        }
+        saveSnapshot(scene, "build/dashboard_snapshot_$themeMode.png", "快照应包含完整看板内容（$themeMode）")
     }
 
     private fun mockAccounts(): List<AccountInfo> {
@@ -487,6 +428,7 @@ class AccountPoolDashboardSnapshotTest {
     private fun renderCompact(themeMode: String, isEnglish: Boolean = false) {
         val accounts = mockAccounts()
         val quotas = mockQuotas(accounts)
+        val fixture = DashboardFixture(accounts, quotas)
         val scene = ImageComposeScene(
             width = 520,
             height = 950,
@@ -501,51 +443,22 @@ class AccountPoolDashboardSnapshotTest {
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.STICKY_SESSION
-                            ),
-                            hostAccount = accounts.first(),
-                            servingAccount = null,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.STICKY_SESSION,
                             standbyAccounts = accounts.drop(1),
-                            isRelaying = false,
-                            isPrivacyMode = false,
                             boundAccountCounts = mapOf(accounts[1].id to 2, accounts[2].id to 1),
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                            ),
-                            hostAccount = accounts.first(),
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                             servingAccount = accounts[1],
                             standbyAccounts = accounts.drop(1),
                             isRelaying = true,
                             isPrivacyMode = true,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                            ),
-                            hostAccount = accounts.first(),
-                            servingAccount = null,
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                             standbyAccounts = emptyList(),
-                            isRelaying = false,
                             isPrivacyMode = true,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -577,15 +490,7 @@ class AccountPoolDashboardSnapshotTest {
             }
         }
 
-        try {
-            val data = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
-            val target = File("build/dashboard_compact_${if (isEnglish) "en_" else ""}$themeMode.png")
-            target.parentFile?.mkdirs()
-            target.writeBytes(data.bytes)
-            assertTrue(target.length() > 1_000, "窄窗口快照应包含完整状态栏与配额详情")
-        } finally {
-            scene.close()
-        }
+        saveSnapshot(scene, "build/dashboard_compact_${if (isEnglish) "en_" else ""}$themeMode.png", "窄窗口快照应包含完整状态栏与配额详情")
     }
 
     @Composable
@@ -653,9 +558,8 @@ class AccountPoolDashboardSnapshotTest {
     }
 
     private fun renderSingleAccount(themeMode: String) {
-        val singleAccountList = listOf(mockAccounts().first())
-        val quotas = mockQuotas(singleAccountList)
-        val hostAccount = singleAccountList.first()
+        val accounts = mockAccounts()
+        val fixture = DashboardFixture(accounts, mockQuotas(accounts))
 
         val scene = ImageComposeScene(
             width = 800,
@@ -696,20 +600,9 @@ class AccountPoolDashboardSnapshotTest {
                             )
                             SimulatedTopBar(
                                 dashboard = {
-                                    AccountPoolDashboard(
-                                        accounts = mockAccounts(),
-                                        quotas = mockQuotas(mockAccounts()),
-                                        relayConfig = AccountPoolRelayConfig(
-                                            enabled = true,
-                                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                                        ),
-                                        hostAccount = hostAccount,
-                                        servingAccount = null,
-                                        standbyAccounts = listOf(mockAccounts()[1]),
-                                        isRelaying = false,
-                                        isPrivacyMode = false,
-                                        onOpenSettings = {},
-                                        onToggleEnabled = {},
+                                    fixture.Dashboard(
+                                        strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                                        standbyAccounts = listOf(fixture.accounts[1]),
                                         wrapInCard = false
                                     )
                                 }
@@ -725,20 +618,10 @@ class AccountPoolDashboardSnapshotTest {
                             )
                             SimulatedTopBar(
                                 dashboard = {
-                                    AccountPoolDashboard(
-                                        accounts = mockAccounts(),
-                                        quotas = mockQuotas(mockAccounts()),
-                                        relayConfig = AccountPoolRelayConfig(
-                                            enabled = true,
-                                            strategy = AccountPoolRelayStrategy.ROUND_ROBIN
-                                        ),
-                                        hostAccount = hostAccount,
-                                        servingAccount = mockAccounts().first(),
-                                        standbyAccounts = mockAccounts().drop(1),
-                                        isRelaying = false,
-                                        isPrivacyMode = false,
-                                        onOpenSettings = {},
-                                        onToggleEnabled = {},
+                                    fixture.Dashboard(
+                                        strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
+                                        servingAccount = fixture.accounts.first(),
+                                        standbyAccounts = fixture.accounts.drop(1),
                                         wrapInCard = false
                                     )
                                 }
@@ -754,20 +637,10 @@ class AccountPoolDashboardSnapshotTest {
                             )
                             SimulatedTopBar(
                                 dashboard = {
-                                    AccountPoolDashboard(
-                                        accounts = mockAccounts(),
-                                        quotas = mockQuotas(mockAccounts()),
-                                        relayConfig = AccountPoolRelayConfig(
-                                            enabled = false,
-                                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                                        ),
-                                        hostAccount = hostAccount,
-                                        servingAccount = null,
-                                        standbyAccounts = mockAccounts().drop(1),
-                                        isRelaying = false,
-                                        isPrivacyMode = false,
-                                        onOpenSettings = {},
-                                        onToggleEnabled = {},
+                                    fixture.Dashboard(
+                                        strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                                        enabled = false,
+                                        standbyAccounts = fixture.accounts.drop(1),
                                         wrapInCard = false
                                     )
                                 }
@@ -779,23 +652,14 @@ class AccountPoolDashboardSnapshotTest {
         }
     }
 
-        try {
-            val image = scene.render()
-            val data = image.encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
-            val target = File("build/single_account_snapshot_$themeMode.png")
-            target.parentFile?.mkdirs()
-            target.writeBytes(data.bytes)
-            assertTrue(target.length() > 1_000, "单账号快照应包含完整内容")
-            println("单账号快照已输出: ${target.absolutePath}")
-        } finally {
-            scene.close()
-        }
+        saveSnapshot(scene, "build/single_account_snapshot_$themeMode.png", "单账号快照应包含完整内容")
     }
 
     @Test
     fun testMultiModelRelayPopoverAndDashboardRendering() {
         val accounts = mockAccounts()
         val quotas = mockQuotas(accounts)
+        val fixture = DashboardFixture(accounts, quotas)
         val isDarkTheme = false
 
         val activeRelays = listOf(
@@ -821,19 +685,10 @@ class AccountPoolDashboardSnapshotTest {
             CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides StringsZh) {
                 AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        AccountPoolDashboard(
-                            accounts = accounts,
-                            quotas = quotas,
-                            relayConfig = AccountPoolRelayConfig(
-                                enabled = true,
-                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                            ),
-                            hostAccount = accounts[0],
+                        fixture.Dashboard(
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
                             activeRelayAccounts = activeRelays,
                             isRelaying = true,
-                            isPrivacyMode = false,
-                            onOpenSettings = {},
-                            onToggleEnabled = {}
                         )
 
                         Surface(

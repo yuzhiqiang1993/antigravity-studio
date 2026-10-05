@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RoundRobinAccountSelectorTest {
@@ -86,6 +87,43 @@ class RoundRobinAccountSelectorTest {
         assertNotNull(res3)
         val selectedIds = setOf(res1.id, res2.id, res3.id)
         assertEquals(3, selectedIds.size, "3 次轮询请求应均分覆盖 3 个健康账号")
+    }
+
+    @Test
+    fun testOpenAccountsAreExcludedAndRecoveredAccountsRejoin() {
+        val first = createAccount("first", "first@example.com")
+        val second = createAccount("second", "second@example.com")
+        var clock = 10_000L
+        val breaker = AccountCircuitBreaker(
+            failureThreshold = 1,
+            baseBackoffMs = 5_000L,
+            jitterRatio = 0.0,
+            timeProvider = { clock },
+            randomProvider = { 0.0 }
+        )
+        val tracker = AccountCooldownTracker(circuitBreaker = breaker)
+        val evaluator = AccountQuotaEvaluator()
+        val selector = RoundRobinAccountSelector()
+        val context = AccountSelectionContext(
+            allAccounts = listOf(first, second),
+            effectiveHost = first,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+            quotas = mapOf(first.id to createSnapshot(first, 100), second.id to createSnapshot(second, 100)),
+            effectiveCooldownMs = 0L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        breaker.recordFailure(first.id, "gemini", 500)
+        assertEquals(second.id, selector.selectAccount(context, tracker, evaluator)?.id)
+        breaker.recordFailure(second.id, "gemini", 429)
+        assertNull(selector.selectAccount(context, tracker, evaluator))
+
+        clock = 15_000L
+        assertTrue(breaker.canAcquireLease(first.id, "gemini"))
+        assertTrue(tracker.isAccountRateLimited(first.id, "gemini", 0L))
+        breaker.recordSuccess(first.id, "gemini")
+        assertEquals(first.id, selector.selectAccount(context, tracker, evaluator)?.id)
     }
 
     @Test
