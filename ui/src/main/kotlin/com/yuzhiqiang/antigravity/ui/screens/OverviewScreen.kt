@@ -32,8 +32,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -143,31 +141,12 @@ fun OverviewScreen(
         PageHeader(
             title = s.navOverview,
             action = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 隐私脱敏开关 (32.dp 标准规格)
-                    IconButton(
-                        onClick = { routeTopologyViewModel.togglePrivacyMode() },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPrivacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = "隐私脱敏",
-                            tint = if (isPrivacy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-
-                    // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
-                    StudioTonalButton(
-                        text = s.overviewDiagnostics,
-                        onClick = onOpenDiagnostics,
-                        icon = Icons.Outlined.HealthAndSafety
-                    )
-                }
+                // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
+                StudioTonalButton(
+                    text = s.overviewDiagnostics,
+                    onClick = onOpenDiagnostics,
+                    icon = Icons.Outlined.HealthAndSafety
+                )
             }
         )
 
