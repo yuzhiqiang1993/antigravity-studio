@@ -80,20 +80,20 @@ fun HostCompactColumn(
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val themePrimary = MaterialTheme.colorScheme.primary
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isDark) Color(0xFF38BDF8).copy(alpha = 0.12f)
-                                else Color(0xFF0284C7).copy(alpha = 0.08f)
+                                themePrimary.copy(alpha = if (isDark) 0.12f else 0.08f)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Dns,
                             contentDescription = "未接入代理",
-                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.65f) else Color(0xFF0284C7).copy(alpha = 0.70f),
+                            tint = themePrimary.copy(alpha = if (isDark) 0.65f else 0.70f),
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -223,7 +223,7 @@ private fun DecisionTraceRow(
     }
 
     val statusColor = when {
-        item.isPending -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        item.isPending -> MaterialTheme.colorScheme.primary
         item.statusCode in 200..299 -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
         else -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
     }

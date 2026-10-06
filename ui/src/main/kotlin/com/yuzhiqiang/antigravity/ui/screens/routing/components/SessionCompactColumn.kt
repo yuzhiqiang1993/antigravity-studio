@@ -99,7 +99,7 @@ fun SessionCompactColumn(
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.AltRoute,
                             contentDescription = s.routingIdleTitle,
-                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.80f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.80f else 0.70f),
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.height(6.dp))
@@ -348,7 +348,7 @@ private fun TargetCardItem(
                     // 右上角：阶段状态微标签
                     val phaseLabel = LocalStrings.current.topologyPhaseLabel(state.phase)
                     val phaseColor = when (state.phase) {
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> themePrimary
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
                         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)

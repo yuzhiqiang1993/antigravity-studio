@@ -193,16 +193,18 @@ fun StudioGatewayHub(
         Color(0xFFFFFFFF)
     }
 
+    val themePrimary = MaterialTheme.colorScheme.primary
+
     val borderColor = if (isDark) {
-        if (isWorking) Color(0xFF38BDF8).copy(alpha = 0.70f) else Color(0xFF334155).copy(alpha = 0.85f)
+        if (isWorking) themePrimary.copy(alpha = 0.70f) else Color(0xFF334155).copy(alpha = 0.85f)
     } else {
-        if (isWorking) Color(0xFF0284C7).copy(alpha = 0.55f) else Color(0xFFCBD5E1)
+        if (isWorking) themePrimary.copy(alpha = 0.55f) else Color(0xFFCBD5E1)
     }
 
     val labelColor = MaterialTheme.textColors.secondary
     val valueColor = MaterialTheme.textColors.primary
     val unitColor = MaterialTheme.textColors.tertiary
-    val accentBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val accentActive = themePrimary
     val accentGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
     val strategyName = remember(state.routingStrategyName) {
         formatStrategyName(state.routingStrategyName)
@@ -218,8 +220,8 @@ fun StudioGatewayHub(
             .shadow(
                 elevation = if (isDark) 16.dp else 6.dp,
                 shape = RoundedCornerShape(20.dp),
-                spotColor = if (isWorking) Color(0xFF38BDF8).copy(alpha = 0.45f) else if (isDark) Color.Black.copy(alpha = 0.4f) else Color(0xFF0284C7).copy(alpha = 0.15f),
-                ambientColor = if (isWorking) Color(0xFF0284C7).copy(alpha = 0.35f) else Color.Transparent
+                spotColor = if (isWorking) themePrimary.copy(alpha = 0.45f) else if (isDark) Color.Black.copy(alpha = 0.4f) else themePrimary.copy(alpha = 0.15f),
+                ambientColor = if (isWorking) themePrimary.copy(alpha = 0.35f) else Color.Transparent
             ),
         shape = RoundedCornerShape(20.dp),
         color = cardBg,
@@ -232,7 +234,7 @@ fun StudioGatewayHub(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            val themeBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+            val hubThemeColor = themePrimary
 
             // 1. 顶部：无边框放大 Logo + 灵动状态动效（建议 3: 附带鼠标悬停微交互）
             Box(
@@ -256,7 +258,7 @@ fun StudioGatewayHub(
                             val r1 = pulseBaseRadius + pulseMaxSpread * activePulse1
                             val a1 = (1f - activePulse1) * 0.35f * workingAlpha
                             drawCircle(
-                                color = themeBlue.copy(alpha = a1),
+                                color = hubThemeColor.copy(alpha = a1),
                                 radius = r1,
                                 center = center,
                                 style = Stroke(width = 1.2.dp.toPx())
@@ -266,7 +268,7 @@ fun StudioGatewayHub(
                             val r2 = pulseBaseRadius + pulseMaxSpread * activePulse2
                             val a2 = (1f - activePulse2) * 0.35f * workingAlpha
                             drawCircle(
-                                color = themeBlue.copy(alpha = a2),
+                                color = hubThemeColor.copy(alpha = a2),
                                 radius = r2,
                                 center = center,
                                 style = Stroke(width = 1.2.dp.toPx())
@@ -280,7 +282,7 @@ fun StudioGatewayHub(
                                     cap = StrokeCap.Round
                                 )
                                 drawArc(
-                                    color = themeBlue.copy(alpha = 0.80f * workingAlpha),
+                                    color = hubThemeColor.copy(alpha = 0.80f * workingAlpha),
                                     startAngle = 0f,
                                     sweepAngle = 75f,
                                     useCenter = false,
@@ -289,7 +291,7 @@ fun StudioGatewayHub(
                                     style = arcStroke
                                 )
                                 drawArc(
-                                    color = themeBlue.copy(alpha = 0.30f * workingAlpha),
+                                    color = hubThemeColor.copy(alpha = 0.30f * workingAlpha),
                                     startAngle = 180f,
                                     sweepAngle = 30f,
                                     useCenter = false,
@@ -308,8 +310,8 @@ fun StudioGatewayHub(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        themeBlue.copy(alpha = peakAlpha),
-                                        themeBlue.copy(alpha = peakAlpha * 0.40f),
+                                        hubThemeColor.copy(alpha = peakAlpha),
+                                        hubThemeColor.copy(alpha = peakAlpha * 0.40f),
                                         Color.Transparent
                                     ),
                                     center = center,
@@ -322,7 +324,7 @@ fun StudioGatewayHub(
                             // 极简虚线待机轨道
                             val orbitRadius = 35.dp.toPx()
                             drawCircle(
-                                color = themeBlue.copy(alpha = (if (isDark) 0.18f else 0.12f) * idleAlpha),
+                                color = hubThemeColor.copy(alpha = (if (isDark) 0.18f else 0.12f) * idleAlpha),
                                 radius = orbitRadius,
                                 center = center,
                                 style = Stroke(
@@ -342,7 +344,7 @@ fun StudioGatewayHub(
                                 val tx = center.x + orbitRadius * cos(tailRad).toFloat()
                                 val ty = center.y + orbitRadius * sin(tailRad).toFloat()
                                 drawCircle(
-                                    color = themeBlue.copy(alpha = style.first * idleAlpha),
+                                    color = hubThemeColor.copy(alpha = style.first * idleAlpha),
                                     radius = style.second,
                                     center = Offset(tx, ty)
                                 )
@@ -353,12 +355,12 @@ fun StudioGatewayHub(
                             val px = center.x + orbitRadius * cos(rad).toFloat()
                             val py = center.y + orbitRadius * sin(rad).toFloat()
                             drawCircle(
-                                color = themeBlue.copy(alpha = (0.35f + if (isHovered) 0.15f else 0f) * idleAlpha),
+                                color = hubThemeColor.copy(alpha = (0.35f + if (isHovered) 0.15f else 0f) * idleAlpha),
                                 radius = (3.5.dp + if (isHovered) 1.dp else 0.dp).toPx(),
                                 center = Offset(px, py)
                             )
                             drawCircle(
-                                color = themeBlue.copy(alpha = 0.95f * idleAlpha),
+                                color = hubThemeColor.copy(alpha = 0.95f * idleAlpha),
                                 radius = 1.8.dp.toPx(),
                                 center = Offset(px, py)
                             )
@@ -368,7 +370,7 @@ fun StudioGatewayHub(
                         if (blastAlpha.value > 0.01f) {
                             val blastRadius = 24.dp.toPx() + 24.dp.toPx() * blastProgress.value
                             drawCircle(
-                                color = themeBlue.copy(alpha = blastAlpha.value * (if (isDark) 0.85f else 0.65f)),
+                                color = hubThemeColor.copy(alpha = blastAlpha.value * (if (isDark) 0.85f else 0.65f)),
                                 radius = blastRadius,
                                 center = center,
                                 style = Stroke(
@@ -400,7 +402,7 @@ fun StudioGatewayHub(
                     Icon(
                         painter = painterResource(Res.drawable.ic_logo_transparent),
                         contentDescription = "Studio 调度中枢",
-                        tint = themeBlue,
+                        tint = hubThemeColor,
                         modifier = Modifier.size(52.dp)
                     )
                 }
@@ -412,10 +414,18 @@ fun StudioGatewayHub(
                     .clip(RoundedCornerShape(6.dp))
                     .then(if (onCopyAddress != null) Modifier.clickable { onCopyAddress() } else Modifier),
                 shape = RoundedCornerShape(6.dp),
-                color = if (isDark) Color(0xFF080D1A) else Color(0xFFF1F5F9),
+                color = if (isDark) {
+                    if (isWorking) themePrimary.copy(alpha = 0.12f) else Color(0xFF080D1A)
+                } else {
+                    if (isWorking) themePrimary.copy(alpha = 0.08f) else Color(0xFFF1F5F9)
+                },
                 border = BorderStroke(
                     0.8.dp,
-                    if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                    if (isDark) {
+                        if (isWorking) themePrimary.copy(alpha = 0.35f) else Color(0xFF1E293B)
+                    } else {
+                        if (isWorking) themePrimary.copy(alpha = 0.25f) else Color(0xFFE2E8F0)
+                    }
                 )
             ) {
                 Row(
@@ -428,7 +438,7 @@ fun StudioGatewayHub(
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
-                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                        color = if (isWorking) themePrimary else if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
                         softWrap = false
                     )
                 }
@@ -469,7 +479,7 @@ fun StudioGatewayHub(
                                 text = "$activeCount",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (activeCount > 0) accentBlue else valueColor
+                                color = if (activeCount > 0) accentActive else valueColor
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Text(

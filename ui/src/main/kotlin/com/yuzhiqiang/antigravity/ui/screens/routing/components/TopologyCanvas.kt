@@ -68,8 +68,9 @@ fun TopologyCanvas(
 
     val flightPackets = remember { TopologyFlightPackets() }
 
-    // 色彩规范：底层待机虚线高对比度调优（加深颜色与不透明度，清晰可辨）
-    val passiveDashColor = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.48f) else Color(0xFF0284C7).copy(alpha = 0.52f)
+    // 色彩规范：底层待机虚线高对比度调优（跟随当前选中的主题色）
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val passiveDashColor = themePrimary.copy(alpha = if (isDark) 0.48f else 0.52f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val pathMeasure = PathMeasure()
