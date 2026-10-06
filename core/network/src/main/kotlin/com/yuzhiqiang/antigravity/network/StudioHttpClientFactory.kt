@@ -102,6 +102,7 @@ object StudioHttpClientFactory {
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000L
             requestTimeoutMillis = 15_000L
+            socketTimeoutMillis = 15_000L
         }
     }
 
@@ -118,6 +119,7 @@ object StudioHttpClientFactory {
         install(HttpTimeout) {
             connectTimeoutMillis = 2_000L
             requestTimeoutMillis = 3_000L
+            socketTimeoutMillis = 3_000L
         }
     }
 
