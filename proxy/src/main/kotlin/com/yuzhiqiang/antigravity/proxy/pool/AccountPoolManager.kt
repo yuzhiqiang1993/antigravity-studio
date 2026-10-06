@@ -725,6 +725,114 @@ class AccountPoolManager(
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 
+    fun resolveSelectionDecision(
+        currentAccount: AccountInfo?,
+        hostAccount: AccountInfo?,
+        modelId: String?,
+        isRelayed: Boolean
+    ): com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? {
+        if (currentAccount == null) return null
+        val allAccounts = accountOperations.currentAccounts()
+        val family = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot.resolveModelFamily(modelId)
+        val isRateLimited = hostAccount?.let { cooldownTracker.isAccountRateLimited(it.id, family, effectiveCooldownMs) } ?: false
+        val isHostBelowThreshold = hostAccount?.let {
+            quotaEvaluator.isAccountBelowThreshold(
+                quotas = quotaSnapshots.value,
+                accountId = it.id,
+                thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.effectiveCandidateMinPercent,
+                enablePreemptiveRelay = true,
+                isRateLimited = isRateLimited,
+                modelId = modelId
+            )
+        } ?: false
+
+        val comparator = com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
+            quotas = quotaSnapshots.value,
+            family = family,
+            modelId = modelId,
+            quotaEvaluator = quotaEvaluator
+        )
+        val diag = comparator.diagnose(currentAccount)
+        val isUrgent = diag.isWeeklyUrgent || (diag.isFiveHourUrgent && diag.fiveHourScore >= 20.0)
+        val strategy = activeStrategy
+
+        val isCurrentBelowThreshold = quotaEvaluator.isAccountBelowThreshold(
+            quotas = quotaSnapshots.value,
+            accountId = currentAccount.id,
+            thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.effectiveCandidateMinPercent,
+            enablePreemptiveRelay = true,
+            isRateLimited = isAccountRateLimited(currentAccount.id, family),
+            modelId = modelId
+        )
+
+        val isLastGasp = isCurrentBelowThreshold && (isHostBelowThreshold || hostAccount == null || !isRelayed)
+
+        val category = when {
+            allAccounts.size <= 1 -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.SOLE_ACTIVE
+            !isRelayed -> {
+                if (isCurrentBelowThreshold) com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
+                else com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY
+            }
+            isRateLimited -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT
+            isLastGasp -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
+            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION
+            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN
+            isUrgent -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
+            else -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED
+        }
+
+        val (summary, explanation) = when (category) {
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.SOLE_ACTIVE ->
+                "唯一可用号" to "当前仅配置了单个可用账号，直接由它响应。"
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY -> {
+                if (diag.isWeeklyUrgent || diag.isFiveHourUrgent) {
+                    "主号临期冲刺" to "主号额度即将重置刷新，优先消耗主号额度。"
+                } else {
+                    "主号稳定服务" to "主号额度在安全线以上，稳定提供服务。"
+                }
+            }
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION ->
+                "会话固定绑定" to "当前处于会话固定绑定模式，保持会话独立绑定与上下文稳定。"
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN ->
+                "多号轮流分发" to "当前处于多号轮流分发模式，请求在健康账号间均衡分发。"
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT ->
+                "遇限流冷却避让" to "主号遭遇限流，正在冷却避让中，由备用号临时顶替。"
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY -> {
+                val weeklySec = diag.weeklyResetSec
+                val fiveHourSec = diag.fiveHourResetSec
+                val (windowName, countdownText) = when {
+                    diag.isWeeklyUrgent && weeklySec != null -> {
+                        val hours = maxOf(1L, weeklySec / 3600L)
+                        "周额度" to "$hours 小时"
+                    }
+                    fiveHourSec != null -> {
+                        val minutes = maxOf(1L, fiveHourSec / 60L)
+                        if (minutes < 60) "5小时额度" to "$minutes 分钟" else "5小时额度" to "${minutes / 60} 小时"
+                    }
+                    else -> "额度" to "不久"
+                }
+                "备用号临期抢跑" to "备用号 $windowName 约 $countdownText 后清零，优先由它代跑消耗，免得浪费。"
+            }
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED ->
+                "主号额度告急接替" to "主号额度已跌破安全线，由备用号接力响应。"
+            com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK ->
+                "全池见底·低额保底" to "全池账号额度均已见底，选择相对充裕的账号尽量保底响应。"
+        }
+
+        return com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision(
+            accountId = currentAccount.id,
+            accountEmail = currentAccount.email,
+            category = category,
+            reasonSummary = summary,
+            detailExplanation = explanation,
+            candidateCount = allAccounts.size,
+            winnerScore = diag.combinedScore,
+            winnerResetCountdownSec = diag.weeklyResetSec ?: diag.fiveHourResetSec,
+            isRelayed = isRelayed,
+            triggeredByFailure = isRateLimited
+        )
+    }
+
     companion object {
         const val DEFAULT_DRAIN_TIMEOUT_MS = 1500L
         const val RATE_LIMIT_COOLDOWN_MS = 60_000L
