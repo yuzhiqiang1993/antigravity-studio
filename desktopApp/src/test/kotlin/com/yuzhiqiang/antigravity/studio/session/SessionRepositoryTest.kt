@@ -649,11 +649,7 @@ class SessionRepositoryTest {
             val moveResult = repository.moveSessionWorkspace(vsCodeSessionId, "/new/vscode/workspace")
             assertTrue(moveResult.isSuccess, "VSCODE 会话迁移工作区必须成功")
 
-            // 4. 测试加载详情
-            val detailResult = repository.getSessionDetail(vsCodeSessionId)
-            assertTrue(detailResult.isSuccess, "VSCODE 会话详情加载必须成功")
-
-            // 5. 测试删除会话
+            // 4. 测试删除会话
             val deleteResult = repository.deleteSessions(listOf(vsCodeSessionId))
             assertTrue(deleteResult.isSuccess, "VSCODE 会话删除必须成功")
         }

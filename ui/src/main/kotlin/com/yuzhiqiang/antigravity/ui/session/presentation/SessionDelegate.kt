@@ -22,11 +22,9 @@ class SessionDelegate(
     private val _uiState = MutableStateFlow(SessionUiState())
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
 
-    private var detailLoadingJob: Job? = null
     private var refreshJob: Job? = null
     private val refreshSequence = AtomicInteger(0)
     private val refreshLock = Any()
-    private val sessionGeneration = AtomicInteger(0)
     private val searchQueryFlow = MutableStateFlow("")
 
     private val batchCoordinator = SessionBatchActionCoordinator(
@@ -85,7 +83,6 @@ class SessionDelegate(
             is SessionIntent.ApplyCleanupRuleAndSelect -> applyCleanupRuleAndSelect(intent.rule, intent.selectedIds)
             is SessionIntent.ResetCleanupRule -> updateCleanupRule(SessionCleanupRule())
             is SessionIntent.SelectSession -> selectSession(intent.sessionId)
-            is SessionIntent.LoadMoreMessages -> loadMoreMessages(intent.limit)
             is SessionIntent.SearchQueryChanged -> searchQueryChanged(intent.query)
             is SessionIntent.ToggleBatchMode -> toggleBatchMode()
             is SessionIntent.ToggleSelectSession -> _uiState.update { SessionFilterAndSorter.toggleSelectSession(it, intent.sessionId) }
@@ -122,10 +119,7 @@ class SessionDelegate(
         if (currentSeq != refreshSequence.get()) return
         currentCoroutineContext().ensureActive()
         val workspaces = sessionService.getAvailableWorkspaces()
-        val syncedSessions = sessionService.sessionsFlow.first()
         if (currentSeq != refreshSequence.get()) return
-        currentCoroutineContext().ensureActive()
-        syncActiveDetailIfChanged(syncedSessions, currentSeq)
         currentCoroutineContext().ensureActive()
         _uiState.update { state ->
             if (currentSeq != refreshSequence.get()) state else state.copy(
@@ -136,37 +130,10 @@ class SessionDelegate(
         }
     }
 
-    private suspend fun syncActiveDetailIfChanged(syncedSessions: List<SessionSummary>, currentSeq: Int) {
-        val currentGen = sessionGeneration.get()
-        val currentActiveId = _uiState.value.activeSession?.id ?: return
-        val updatedSummary = syncedSessions.find { it.id == currentActiveId } ?: return
-        val currentDetail = _uiState.value.activeSessionDetail ?: return
-        if (currentDetail.summary.id != currentActiveId ||
-            (updatedSummary.updatedAtEpochMillis == currentDetail.summary.updatedAtEpochMillis && updatedSummary.stepCount == currentDetail.summary.stepCount)
-        ) return
-
-        sessionService.getSessionDetail(currentActiveId).onSuccess { freshDetail ->
-            if (currentSeq == refreshSequence.get() && currentGen == sessionGeneration.get()) {
-                _uiState.update { state ->
-                    if (currentSeq == refreshSequence.get() && currentGen == sessionGeneration.get() && state.activeSession?.id == currentActiveId) {
-                        state.copy(
-                            activeSessionDetail = SessionFilterAndSorter.withLatestMetadata(freshDetail, state.activeSession),
-                            hasMoreMessages = freshDetail.hasMoreSteps,
-                            isLoadingMoreMessages = false
-                        )
-                    } else state
-                }
-            }
-        }
-    }
-
     private fun switchSourceTab(sourceType: SessionSourceType?) {
-        detailLoadingJob?.cancel()
-        detailLoadingJob = null
-        sessionGeneration.incrementAndGet()
         _uiState.update {
             SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(sourceType = sourceType), newSourceTab = sourceType, clearSelection = true)
-                .copy(activeSession = null, activeSessionDetail = null, isDetailLoading = false, isSelectionMode = false)
+                .copy(activeSession = null, isSelectionMode = false)
         }
     }
 
@@ -192,10 +159,8 @@ class SessionDelegate(
     }
 
     private fun selectSession(sessionId: String?) {
-        val currentGen = sessionGeneration.incrementAndGet()
-        detailLoadingJob?.cancel()
         if (sessionId == null) {
-            _uiState.update { it.copy(activeSession = null, activeSessionDetail = null, isDetailLoading = false, hasMoreMessages = false) }
+            _uiState.update { it.copy(activeSession = null) }
             return
         }
 
@@ -210,56 +175,7 @@ class SessionDelegate(
             _uiState.update { SessionFilterAndSorter.expandGroupForSession(it, sessionId) }
         }
 
-        _uiState.update {
-            it.copy(activeSession = targetSummary ?: it.activeSession, activeSessionDetail = null, isDetailLoading = true, isLoadingMoreMessages = false, errorMessage = null)
-        }
-
-        detailLoadingJob = scope.launch(dispatchers.io) {
-            try {
-                if (currentGen != sessionGeneration.get() || !isActive) return@launch
-                val result = sessionService.getSessionDetail(sessionId)
-                if (currentGen != sessionGeneration.get() || !isActive) return@launch
-
-                result.onSuccess { detail ->
-                    _uiState.update { state ->
-                        if (currentGen != sessionGeneration.get()) return@update state
-                        val latest = state.sessions.find { it.id == sessionId } ?: detail.summary
-                        state.copy(
-                            activeSession = latest,
-                            activeSessionDetail = SessionFilterAndSorter.withLatestMetadata(detail, latest),
-                            isDetailLoading = false,
-                            hasMoreMessages = detail.hasMoreSteps
-                        )
-                    }
-                }.onFailure { err ->
-                    if (err !is CancellationException) _uiState.update { it.copy(isDetailLoading = false, errorMessage = err.message) }
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    if (currentGen == sessionGeneration.get()) _uiState.update { if (it.isDetailLoading) it.copy(isDetailLoading = false) else it }
-                }
-            }
-        }
-    }
-
-    private fun loadMoreMessages(limit: Int) {
-        val active = _uiState.value.activeSessionDetail ?: return
-        if (_uiState.value.isLoadingMoreMessages || !active.hasMoreSteps) return
-        val currentGen = sessionGeneration.get()
-        _uiState.update { it.copy(isLoadingMoreMessages = true) }
-        scope.launch(dispatchers.io) {
-            val offset = active.messages.size
-            val paged = sessionService.loadMessagesPaged(active.summary.id, offset, limit).getOrDefault(emptyList())
-            _uiState.update { state ->
-                val cur = state.activeSessionDetail
-                if (currentGen != sessionGeneration.get() || cur?.summary?.id != active.summary.id || cur.messages !== active.messages) state
-                else state.copy(
-                    isLoadingMoreMessages = false,
-                    hasMoreMessages = paged.size >= limit,
-                    activeSessionDetail = cur.copy(messages = cur.messages + paged, hasMoreSteps = paged.size >= limit)
-                )
-            }
-        }
+        _uiState.update { it.copy(activeSession = targetSummary ?: it.activeSession) }
     }
 
     private fun toggleBatchMode() = _uiState.update {

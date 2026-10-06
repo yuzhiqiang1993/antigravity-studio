@@ -178,14 +178,6 @@ object SessionFilterAndSorter {
             rawSessions.find { it.id == state.activeSession.id }
         } else null
 
-        val detailUpdated = if (activeUpdated != null && state.activeSessionDetail != null && state.activeSessionDetail.summary.id == activeUpdated.id) {
-            withLatestMetadata(state.activeSessionDetail, activeUpdated)
-        } else if (activeUpdated == null) {
-            null
-        } else {
-            state.activeSessionDetail
-        }
-
         return state.copy(
             ideCount = counts.ideCount,
             appCount = counts.appCount,
@@ -199,8 +191,7 @@ object SessionFilterAndSorter {
             sessions = mainSessions,
             filteredSessions = filtered,
             groups = groups,
-            activeSession = activeUpdated,
-            activeSessionDetail = detailUpdated
+            activeSession = activeUpdated
         )
     }
 
@@ -287,13 +278,5 @@ object SessionFilterAndSorter {
                 groups = state.groups.map { if (it.groupKey == targetGroupKey) it.copy(isExpanded = true) else it }
             )
         } else state
-    }
-
-    fun withLatestMetadata(detail: SessionDetail, latest: SessionSummary?): SessionDetail {
-        if (latest == null || latest.id != detail.summary.id) return detail
-        return detail.copy(summary = latest.copy(
-            updatedAtEpochMillis = detail.summary.updatedAtEpochMillis,
-            stepCount = detail.summary.stepCount
-        ))
     }
 }

@@ -120,30 +120,6 @@ class SessionUiComponentsTest {
     }
 
     @Test
-    fun testStepDistributionCountsFromDetail() {
-        val summary = SessionSummary("id-1", "Task 1", SessionSourceType.IDE, "/ws/a", "a", 4, 100L, 2000L, 1000L)
-        val messages = listOf(
-            SessionMessage("m1", 1, StepType.USER_INPUT, MessageRole.USER, "Input", "Hello"),
-            SessionMessage("m2", 2, StepType.PLANNER_RESPONSE, MessageRole.ASSISTANT, "Response", "Hi", modelName = "claude-3-5-sonnet", outputTokens = 120L),
-            SessionMessage("m3", 3, StepType.VIEW_FILE, MessageRole.TOOL_EXECUTION, "view_file", "path: a.txt"),
-            SessionMessage("m4", 4, StepType.PLANNER_RESPONSE, MessageRole.ASSISTANT, "Response", "Done", modelName = "claude-3-5-sonnet", outputTokens = 80L)
-        )
-        val detail = SessionDetail(summary, messages)
-
-        val userCount = detail.messages.count { it.role == MessageRole.USER }
-        val assistantCount = detail.messages.count { it.role == MessageRole.ASSISTANT }
-        val toolCount = detail.messages.count { it.role == MessageRole.TOOL_EXECUTION }
-        val totalTokens = detail.messages.sumOf { it.inputTokens + it.outputTokens }
-        val primaryModel = detail.messages.firstOrNull { it.role == MessageRole.ASSISTANT && !it.modelName.isNullOrBlank() }?.modelName
-
-        assertEquals(1, userCount)
-        assertEquals(2, assistantCount)
-        assertEquals(1, toolCount)
-        assertEquals(200L, totalTokens)
-        assertEquals("claude-3-5-sonnet", primaryModel)
-    }
-
-    @Test
     fun testBuildConversationCopyText() {
         // 1. 携带脑图绝对物理路径
         val textWithPath = buildConversationCopyText(

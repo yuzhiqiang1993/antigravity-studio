@@ -5,8 +5,6 @@ import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.session.SearchMatch
-import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
-import com.yuzhiqiang.antigravity.domain.model.session.SessionMessage
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +25,6 @@ class SessionServiceBoundaryTest {
         override val sessionsFlow = flow
         override suspend fun syncSessions(force: Boolean): Result<Int> = Result.success(flow.value.size)
         override suspend fun getAvailableWorkspaces(): List<String> = emptyList()
-        override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = Result.failure(NotImplementedError())
-        override suspend fun loadMessagesPaged(sessionId: String, offset: Int, limit: Int): Result<List<SessionMessage>> = Result.success(emptyList())
         override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = Result.success(emptyList())
         override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = Result.success(Unit)
         override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = Result.success(Unit)

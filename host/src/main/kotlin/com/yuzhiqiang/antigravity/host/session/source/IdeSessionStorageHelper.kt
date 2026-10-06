@@ -3,9 +3,6 @@ package com.yuzhiqiang.antigravity.host.session.source
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.domain.model.session.MessageRole
-import com.yuzhiqiang.antigravity.domain.model.session.SessionMessage
-import com.yuzhiqiang.antigravity.domain.model.session.StepType
 import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -26,46 +23,6 @@ object IdeSessionStorageHelper {
             setProperty("busy_timeout", busyTimeoutMs.toString())
             setProperty("query_only", "true")
         }
-    }
-
-    fun parseStepsFromDb(dbFile: File, offset: Int, limit: Int): List<SessionMessage> {
-        val result = mutableListOf<SessionMessage>()
-        try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
-                runCatching {
-                    conn.createStatement().use { stmt ->
-                        stmt.queryTimeout = 3
-                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
-                    }
-                }
-                conn.createStatement().use { stmt ->
-                    val sql = "SELECT idx, step_type, status FROM steps ORDER BY idx LIMIT $limit OFFSET $offset"
-                    stmt.executeQuery(sql).use { rs ->
-                        while (rs.next()) {
-                            val idx = rs.getInt("idx")
-                            val rawStepType = rs.getInt("step_type")
-                            val stepType = StepType.fromRawCode(rawStepType)
-                            val role = if (stepType == StepType.USER_INPUT) MessageRole.USER else MessageRole.ASSISTANT
-                            val isZh = java.util.Locale.getDefault().language == "zh"
-                            val stepWord = if (isZh) "步骤" else "Step"
-                            result.add(
-                                SessionMessage(
-                                    id = "${dbFile.nameWithoutExtension}_$idx",
-                                    stepIndex = idx,
-                                    stepType = stepType,
-                                    role = role,
-                                    label = "$stepWord #$idx (${stepType.name})",
-                                    content = if (isZh) "（步骤类型：${stepType.name}）" else "(Step Type: ${stepType.name})"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {}
-        return result
     }
 
     fun readWorkspaceFromDb(dbFile: File): String {

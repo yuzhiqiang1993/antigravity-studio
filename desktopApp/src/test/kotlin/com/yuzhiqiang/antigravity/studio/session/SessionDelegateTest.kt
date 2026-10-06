@@ -32,7 +32,7 @@ class SessionDelegateTest {
     }
 
     @Test
-    fun testTabSwitchingResetsSelectionAndActiveDetail() = runBlocking {
+    fun testTabSwitchingResetsSelectionAndActiveSession() = runBlocking {
         val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
         val convoDir = File(ideDir, "conversations").apply { mkdirs() }
         val brainDir = File(ideDir, "brain").apply { mkdirs() }
@@ -62,7 +62,7 @@ class SessionDelegateTest {
 
             // 选中会话并开启批量选择模式
             delegate.onIntent(SessionIntent.SelectSession(id1))
-            delegate.uiState.first { it.activeSession?.id == id1 && it.activeSessionDetail != null }
+            delegate.uiState.first { it.activeSession?.id == id1 }
             delegate.onIntent(SessionIntent.ToggleBatchMode)
             delegate.onIntent(SessionIntent.ToggleSelectSession(id1))
 
@@ -77,7 +77,6 @@ class SessionDelegateTest {
             assertTrue(delegate.uiState.value.selectedSessionIds.isEmpty(), "切换 Tab 必须清空选中集合，防止误删")
             assertFalse(delegate.uiState.value.isSelectionMode, "切换 Tab 必须重置批量选择模式")
             assertNull(delegate.uiState.value.activeSession, "切换 Tab 必须重置当前活跃会话")
-            assertNull(delegate.uiState.value.activeSessionDetail, "切换 Tab 必须重置当前活跃会话详情")
         } finally {
             testScope.cancel()
         }
@@ -287,7 +286,7 @@ class SessionDelegateTest {
     }
 
     @Test
-    fun testSessionDetailRefreshesWhenMetadataEmittedBeforeSyncFinishes() {
+    fun testSelectedSessionMetadataRefreshesWhenSyncFinishes() {
         runBlocking {
             val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
             val convoDir = File(ideDir, "conversations").apply { mkdirs() }
@@ -314,24 +313,24 @@ class SessionDelegateTest {
                 )
                 delegate.uiState.first { it.sessions.any { s -> s.id == sessionId } }
 
-                // 1. 选中会话并等待详情加载
+                // 1. 选中会话
                 delegate.onIntent(SessionIntent.SelectSession(sessionId))
-                delegate.uiState.first { it.activeSession?.id == sessionId && it.activeSessionDetail != null }
-                assertNotNull(delegate.uiState.value.activeSessionDetail)
+                delegate.uiState.first { it.activeSession?.id == sessionId }
                 assertEquals(sessionId, delegate.uiState.value.activeSession?.id)
 
-                // 2. 底层追加内容
-                taskFile.writeText("# 初始标题\n追加第一轮反馈")
+                // 2. 底层修改标题
+                taskFile.writeText("# 更新后的标题\n追加第一轮反馈")
                 repository.syncSessions(force = true)
 
                 // 3. 触发刷新并等待完成
                 delegate.onIntent(SessionIntent.Refresh(force = true))
-                delegate.uiState.first { it.activeSessionDetail?.summary?.id == sessionId && !it.isScanning }
+                delegate.uiState.first { it.activeSession?.title == "更新后的标题" && !it.isScanning }
 
-                // 4. 验证详情重新加载并同步最新元数据
-                val refreshedDetail = delegate.uiState.value.activeSessionDetail
-                assertNotNull(refreshedDetail)
-                assertEquals(sessionId, refreshedDetail.summary.id)
+                // 4. 验证选中会话同步最新元数据
+                val refreshedSession = delegate.uiState.value.activeSession
+                assertNotNull(refreshedSession)
+                assertEquals(sessionId, refreshedSession.id)
+                assertEquals("更新后的标题", refreshedSession.title)
             } finally {
                 testScope.cancel()
             }

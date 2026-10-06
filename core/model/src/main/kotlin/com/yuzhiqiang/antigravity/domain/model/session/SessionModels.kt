@@ -86,35 +86,6 @@ data class SessionCleanupRule(
     val isCustomActive: Boolean get() = inactiveDaysEnabled || lowInteractionEnabled || abnormalEnabled
 }
 
-/** 步骤类型代码及整型代码映射 */
-enum class StepType(val rawCode: Int) {
-    USER_INPUT(14),
-    PLANNER_RESPONSE(1),
-    RUN_COMMAND(2),
-    CODE_ACTION(3),
-    VIEW_FILE(4),
-    CONVERSATION_HISTORY(5),
-    KNOWLEDGE_ARTIFACTS(6),
-    CHECKPOINT(7),
-    EPHEMERAL_MESSAGE(8),
-    ERROR_MESSAGE(9),
-    GREP_SEARCH(10),
-    LIST_DIRECTORY(11),
-    UNKNOWN(-1);
-
-    companion object {
-        private val codeMap = entries.associateBy { it.rawCode }
-        private val nameMap = entries.associateBy { it.name }
-
-        fun fromRawCode(code: Int): StepType = codeMap[code] ?: UNKNOWN
-
-        fun fromRaw(raw: String): StepType {
-            val normalized = raw.removePrefix("CORTEX_STEP_TYPE_")
-            return nameMap[normalized] ?: UNKNOWN
-        }
-    }
-}
-
 /** 会话元数据轻量模型（L1 常驻内存与列表呈现） */
 @Serializable
 data class SessionSummary(
@@ -169,31 +140,6 @@ enum class MessageRole {
     SYSTEM,
     TOOL_EXECUTION
 }
-
-/** 单条会话交互消息或执行步骤明细 */
-@Serializable
-data class SessionMessage(
-    val id: String,
-    val stepIndex: Int,
-    val stepType: StepType,
-    val role: MessageRole,
-    val label: String,
-    val content: String,
-    val secondaryOutput: String? = null,
-    val modelName: String? = null,
-    val inputTokens: Long = 0L,
-    val outputTokens: Long = 0L,
-    val timestampEpochMillis: Long = 0L,
-    val isError: Boolean = false
-)
-
-/** 完整会话详情 */
-data class SessionDetail(
-    val summary: SessionSummary,
-    val messages: List<SessionMessage>,
-    val hasMoreSteps: Boolean = false,
-    val loadedAtEpochMillis: Long = System.currentTimeMillis()
-)
 
 /** 列表筛选与多维条件（已移除仅插件生效的当前项目范围，支持独立项目过滤） */
 data class SessionFilter(

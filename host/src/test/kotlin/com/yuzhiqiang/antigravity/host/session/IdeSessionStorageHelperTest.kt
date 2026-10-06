@@ -2,8 +2,6 @@ package com.yuzhiqiang.antigravity.host.session
 
 import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
 import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
-import com.yuzhiqiang.antigravity.domain.model.session.MessageRole
-import com.yuzhiqiang.antigravity.domain.model.session.StepType
 import java.io.File
 import java.sql.DriverManager
 import kotlin.test.*
@@ -84,7 +82,7 @@ class IdeSessionStorageHelperTest {
     }
 
     @Test
-    fun testReadStepCountAndParseStepsFromDb() {
+    fun testReadStepCountFromDb() {
         val dbFile = File(tempDir, "session_steps.db")
         Class.forName("org.sqlite.JDBC")
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
@@ -100,22 +98,6 @@ class IdeSessionStorageHelperTest {
         // Count of step_type == 14
         val stepCount = IdeSessionStorageHelper.readStepCountFromDb(dbFile)
         assertEquals(2, stepCount)
-
-        // Parse steps with pagination
-        val page1 = IdeSessionStorageHelper.parseStepsFromDb(dbFile, offset = 0, limit = 2)
-        assertEquals(2, page1.size)
-        assertEquals(0, page1[0].stepIndex)
-        assertEquals(StepType.USER_INPUT, page1[0].stepType)
-        assertEquals(MessageRole.USER, page1[0].role)
-
-        assertEquals(1, page1[1].stepIndex)
-        assertEquals(MessageRole.ASSISTANT, page1[1].role)
-
-        val page2 = IdeSessionStorageHelper.parseStepsFromDb(dbFile, offset = 2, limit = 2)
-        assertEquals(2, page2.size)
-        assertEquals(2, page2[0].stepIndex)
-        assertEquals(StepType.USER_INPUT, page2[0].stepType)
-        assertEquals(3, page2[1].stepIndex)
     }
 
     @Test
@@ -146,4 +128,3 @@ class IdeSessionStorageHelperTest {
         assertEquals(setOf("c3b313ef-efab-40fc-a17a-dbe8374d7541", "6a96f1d2-0fb3-4f9e-a03e-c67d3e691234"), sessionIds)
     }
 }
-

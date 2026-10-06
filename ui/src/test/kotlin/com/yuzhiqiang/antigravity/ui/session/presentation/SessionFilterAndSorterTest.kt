@@ -174,16 +174,4 @@ class SessionFilterAndSorterTest {
         val unselectAllState = SessionFilterAndSorter.toggleSelectAllVisible(selectAllState)
         assertTrue(unselectAllState.selectedSessionIds.isEmpty())
     }
-
-    @Test
-    fun withLatestMetadata_updatesSummaryFieldsWhilePreservingStepCounts() {
-        val oldSummary = createSession("test-id", title = "Old Title", updatedAt = 100L, stepCount = 5)
-        val detail = SessionDetail(summary = oldSummary, messages = emptyList())
-        val updatedSummary = oldSummary.copy(title = "New Title", updatedAtEpochMillis = 999L, stepCount = 12)
-
-        val updatedDetail = SessionFilterAndSorter.withLatestMetadata(detail, updatedSummary)
-        assertEquals("New Title", updatedDetail.summary.title)
-        assertEquals(100L, updatedDetail.summary.updatedAtEpochMillis) // Preserved
-        assertEquals(5, updatedDetail.summary.stepCount) // Preserved
-    }
 }
