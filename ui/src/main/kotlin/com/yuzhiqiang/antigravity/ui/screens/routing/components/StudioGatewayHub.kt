@@ -560,9 +560,9 @@ private fun formatStrategyName(rawName: String): String {
     val raw = rawName.uppercase()
     return when {
         raw.contains("未启用") || raw.contains("DISABLED") || raw.contains("OFF") || raw.contains("关闭") -> "未启用"
-        raw.contains("FAILOVER") || raw.contains("接力") || raw.contains("智能") -> "智能接力"
-        raw.contains("STICKY") || raw.contains("隔离") || raw.contains("会话") -> "会话隔离"
-        raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("SWRR") -> "负载均衡"
-        else -> rawName.ifBlank { "智能接力" }.take(4)
+        raw.contains("FAILOVER") || raw.contains("接力") || raw.contains("智能") -> "主备智能接力"
+        raw.contains("STICKY") || raw.contains("隔离") || raw.contains("会话") || raw.contains("绑定") -> "会话固定绑定"
+        raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("分发") || raw.contains("SWRR") -> "多号轮流分发"
+        else -> rawName.ifBlank { "主备智能接力" }
     }
 }

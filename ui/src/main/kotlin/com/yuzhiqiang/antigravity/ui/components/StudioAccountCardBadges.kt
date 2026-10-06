@@ -427,18 +427,23 @@ internal fun RelayServingBadge(
     s: Strings
 ) {
     val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
-    Surface(
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-        color = servingBadgeStyle.bg,
-        border = BorderStroke(1.dp, servingBadgeStyle.border)
+    StudioTooltip(
+        text = s.accountsBadgeRelayServingTooltip,
+        positioning = TooltipAnchorPosition.Below
     ) {
-        Text(
-            text = s.accountsBadgeRelayServing,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = servingBadgeStyle.text,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = servingBadgeStyle.bg,
+            border = BorderStroke(1.dp, servingBadgeStyle.border)
+        ) {
+            Text(
+                text = s.accountsBadgeRelayServing,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = servingBadgeStyle.text,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 

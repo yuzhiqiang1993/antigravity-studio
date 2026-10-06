@@ -125,7 +125,8 @@ fun App(
                                 ) { tab ->
                                     when (tab) {
                                         NavTab.OVERVIEW -> OverviewScreen(
-                                            onOpenDiagnostics = { viewModel.openDoctorDialog() }
+                                            onOpenDiagnostics = { viewModel.openDoctorDialog() },
+                                            onNavigateToActivity = { viewModel.selectTab(NavTab.ACTIVITY) }
                                         )
                                         NavTab.ACCOUNTS -> AccountsScreen(
                                             onNavigateToSession = { sessionId ->

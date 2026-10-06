@@ -39,9 +39,11 @@ data class RouteTopologyState(
     val totalRequestsToday: Long = 0L,
     val avgLatencyText: String = "--",
     val activeChannelsCount: Int = 0,
-    val routingStrategyName: String = "智能接力",
+    val routingStrategyName: String = "主备智能接力",
     val activeSessions: List<ActiveSessionNodeState> = emptyList(),
-    val isPrivacyMode: Boolean = false
+    val isPrivacyMode: Boolean = false,
+    val latestAttribution: RouteAttributionSummary? = null,
+    val recentAttributions: List<RouteAttributionSummary> = emptyList()
 )
 
 /**
@@ -210,5 +212,6 @@ data class DecisionTraceItem(
     val durationMs: Long = 0L,
     val isOfficial: Boolean = true,
     val isPending: Boolean = false,
-    val clientSourceName: String = "Unknown Client"
+    val clientSourceName: String = "Unknown Client",
+    val selectionDecision: AccountSelectionDecision? = null
 )

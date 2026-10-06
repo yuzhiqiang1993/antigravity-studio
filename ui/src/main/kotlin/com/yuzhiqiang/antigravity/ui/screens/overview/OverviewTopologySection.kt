@@ -26,9 +26,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
+import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
+import com.yuzhiqiang.antigravity.ui.screens.overview.components.TopologyTickerBar
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.HostCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.SessionCompactColumn
 import com.yuzhiqiang.antigravity.ui.screens.routing.components.StudioGatewayHub
@@ -49,7 +51,8 @@ fun OverviewTopologySection(
     state: RouteTopologyState,
     onCopyAddress: () -> Unit,
     modifier: Modifier = Modifier,
-    isPrivacy: Boolean = state.isPrivacyMode
+    isPrivacy: Boolean = state.isPrivacyMode,
+    onNavigateToActivity: () -> Unit = {}
 ) {
     val isDark = MaterialTheme.isDark
     val density = LocalDensity.current
@@ -273,126 +276,134 @@ fun OverviewTopologySection(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(310.dp),
+            .height(348.dp),
         shape = RoundedCornerShape(16.dp),
         color = cardBg,
         border = BorderStroke(StudioGlassTokens.borderWidth, borderColor)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { boxCoordinates = it },
-            contentAlignment = Alignment.Center
-        ) {
-            val totalWidth = maxWidth
-            // 视空间动态分配右侧卡片宽度：
-            // 基础预留：横向 padding (36dp) + 左列 (210dp) + 中列 (192dp) = 438dp
-            // 右列卡片在 340dp 到 480dp 之间自适应弹性拉长，大屏下充分舒展展开长邮箱，空间窄时自动收敛
-            val rightColumnWidth = remember(totalWidth) {
-                when {
-                    totalWidth >= 1180.dp -> 480.dp
-                    totalWidth >= 1020.dp -> 440.dp
-                    totalWidth >= 940.dp -> 400.dp
-                    totalWidth >= 850.dp -> 360.dp
-                    else -> 340.dp
+        Column(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .onGloballyPositioned { boxCoordinates = it },
+                contentAlignment = Alignment.Center
+            ) {
+                val totalWidth = maxWidth
+                // 视空间动态分配右侧卡片宽度：
+                // 基础预留：横向 padding (36dp) + 左列 (210dp) + 中列 (192dp) = 438dp
+                // 右列卡片在 340dp 到 480dp 之间自适应弹性拉长，大屏下充分舒展展开长邮箱，空间窄时自动收敛
+                val rightColumnWidth = remember(totalWidth) {
+                    when {
+                        totalWidth >= 1180.dp -> 480.dp
+                        totalWidth >= 1020.dp -> 440.dp
+                        totalWidth >= 940.dp -> 400.dp
+                        totalWidth >= 850.dp -> 360.dp
+                        else -> 340.dp
+                    }
+                }
+
+                // 1. 底层全链路动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
+                // 连线端点直接读取 onGloballyPositioned 每帧实时坐标，与 animateItem 零延迟同帧同步
+                val animatedSessionAnchors = state.activeSessions.mapIndexed { sIdx, _ ->
+                    sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
+                }
+
+                val activeHostIndices = remember(state.activeSessions, sortedHosts) {
+                    val activeHostTypes = state.activeSessions.map { it.sourceHost }.toSet()
+                    sortedHosts.mapIndexedNotNull { index, host ->
+                        if (host.hostType in activeHostTypes) index else null
+                    }.toSet()
+                }
+
+                TopologyCanvas(
+                    hostAnchors = sortedHosts.map { hostBounds[it.hostType]?.centerRight ?: Offset.Zero },
+                    sessionHostAnchors = sessionHostAnchors,
+                    hubLeftAnchors = hubLeftAnchors,
+                    sessionHubLeftAnchors = sessionHubLeftAnchors,
+                    hubRightAnchors = hubRightAnchors,
+                    sessionAnchors = animatedSessionAnchors,
+                    sessions = state.activeSessions,
+                    idleSessionAnchor = idleSessionAnchor,
+                    isDark = isDark,
+                    activeHostIndices = activeHostIndices,
+                    hostTypes = sortedHosts.map { it.hostType },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // 2. 上层三列黄金节点布局
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // 左列：仅展示已开启代理的宿主微卡（宽度 210dp）
+                    HostCompactColumn(
+                        hosts = sortedHosts,
+                        isDark = isDark,
+                        onAnchorPositioned = { hostType, coords ->
+                            boxCoordinates?.let { box ->
+                                if (box.isAttached && coords.isAttached) {
+                                    hostBounds[hostType] = box.localBoundingBoxOf(coords, clipBounds = false)
+                                }
+                            }
+                        },
+                        modifier = Modifier.width(210.dp)
+                    )
+
+                    // 中列：Studio 调度动力中枢（高长型科技外框：宽 192dp x 高 268dp）
+                    StudioGatewayHub(
+                        state = state,
+                        isDark = isDark,
+                        onHubPositioned = { hubCoords ->
+                            boxCoordinates?.let { box ->
+                                if (box.isAttached && hubCoords.isAttached) {
+                                    val hubW = hubCoords.size.width.toFloat()
+                                    val hubH = hubCoords.size.height.toFloat()
+                                    val hubCenter = box.localPositionOf(hubCoords, Offset(hubW / 2f, hubH / 2f))
+                                    hubBounds = Triple(hubCenter, hubW, hubH)
+                                }
+                            }
+                        },
+                        onCopyAddress = onCopyAddress
+                    )
+
+                    // 右列：目标账号与模型卡片（视空间自适应拉宽 340dp ~ 480dp）
+                    SessionCompactColumn(
+                        cards = targetCards,
+                        isDark = isDark,
+                        isPrivacy = isPrivacy,
+                        onAnchorPositioned = { key, coords ->
+                            boxCoordinates?.let { box ->
+                                if (box.isAttached && coords.isAttached) {
+                                    targetCardBounds[key] = box.localBoundingBoxOf(coords, clipBounds = false)
+                                }
+                            }
+                        },
+                        onIdleAnchorPositioned = { coords ->
+                            boxCoordinates?.let { box ->
+                                if (box.isAttached && coords.isAttached) {
+                                    idleSessionAnchor = box.localPositionOf(
+                                        coords,
+                                        Offset(coords.size.width / 2f, coords.size.height / 2f)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.width(rightColumnWidth)
+                    )
                 }
             }
 
-            // 1. 底层全链路动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
-            // 连线端点直接读取 onGloballyPositioned 每帧实时坐标，与 animateItem 零延迟同帧同步
-            // 之前 rememberAnimatedOffset 对已经在 animateItem 动画中的坐标又叠了一层 400ms 追赶动画，
-            // 导致连线比卡片滞后 1~2 帧；移除该中间层后连线与卡片完全同步
-            val animatedSessionAnchors = state.activeSessions.mapIndexed { sIdx, _ ->
-                sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
-            }
-
-            val activeHostIndices = remember(state.activeSessions, sortedHosts) {
-                val activeHostTypes = state.activeSessions.map { it.sourceHost }.toSet()
-                sortedHosts.mapIndexedNotNull { index, host ->
-                    if (host.hostType in activeHostTypes) index else null
-                }.toSet()
-            }
-
-            TopologyCanvas(
-                hostAnchors = sortedHosts.map { hostBounds[it.hostType]?.centerRight ?: Offset.Zero },
-                sessionHostAnchors = sessionHostAnchors,
-                hubLeftAnchors = hubLeftAnchors,
-                sessionHubLeftAnchors = sessionHubLeftAnchors,
-                hubRightAnchors = hubRightAnchors,
-                sessionAnchors = animatedSessionAnchors,
-                sessions = state.activeSessions,
-                idleSessionAnchor = idleSessionAnchor,
-                isDark = isDark,
-                activeHostIndices = activeHostIndices,
-                hostTypes = sortedHosts.map { it.hostType },
-                modifier = Modifier.fillMaxSize()
+            HorizontalDivider(
+                color = StudioGlassTokens.cleanBorderColor(isDark, false).copy(alpha = 0.45f)
             )
 
-            // 2. 上层三列黄金节点布局
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // 左列：仅展示已开启代理的宿主微卡（宽度 210dp）
-                HostCompactColumn(
-                    hosts = sortedHosts,
-                    isDark = isDark,
-                    onAnchorPositioned = { hostType, coords ->
-                        boxCoordinates?.let { box ->
-                            if (box.isAttached && coords.isAttached) {
-                                hostBounds[hostType] = box.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        }
-                    },
-                    modifier = Modifier.width(210.dp)
-                )
-
-                // 中列：Studio 调度动力中枢（高长型科技外框：宽 192dp x 高 268dp）
-                StudioGatewayHub(
-                    state = state,
-                    isDark = isDark,
-                    onHubPositioned = { hubCoords ->
-                        boxCoordinates?.let { box ->
-                            if (box.isAttached && hubCoords.isAttached) {
-                                val hubW = hubCoords.size.width.toFloat()
-                                val hubH = hubCoords.size.height.toFloat()
-                                val hubCenter = box.localPositionOf(hubCoords, Offset(hubW / 2f, hubH / 2f))
-                                hubBounds = Triple(hubCenter, hubW, hubH)
-                            }
-                        }
-                    },
-                    onCopyAddress = onCopyAddress
-                )
-
-                // 右列：目标账号与模型卡片（视空间自适应拉宽 340dp ~ 480dp）
-                SessionCompactColumn(
-                    cards = targetCards,
-                    isDark = isDark,
-                    isPrivacy = isPrivacy,
-                    onAnchorPositioned = { key, coords ->
-                        boxCoordinates?.let { box ->
-                            if (box.isAttached && coords.isAttached) {
-                                targetCardBounds[key] = box.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        }
-                    },
-                    onIdleAnchorPositioned = { coords ->
-                        boxCoordinates?.let { box ->
-                            if (box.isAttached && coords.isAttached) {
-                                idleSessionAnchor = box.localPositionOf(
-                                    coords,
-                                    Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.width(rightColumnWidth)
-                )
-            }
-
+            TopologyTickerBar(
+                state = state
+            )
         }
     }
 }
@@ -414,12 +425,14 @@ fun OverviewTopologySection(
     onStopProxy: () -> Unit = {},
     onDiagnostics: () -> Unit = {},
     onCopyAddress: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToActivity: () -> Unit = {}
 ) {
     OverviewTopologySection(
         state = state,
         onCopyAddress = onCopyAddress,
-        modifier = modifier
+        modifier = modifier,
+        onNavigateToActivity = onNavigateToActivity
     )
 }
 

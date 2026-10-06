@@ -18,6 +18,7 @@ data class AccountCardState(
     val isSwitching: Boolean = false,
     val isRelayServing: Boolean = false,
     val isHostSuspended: Boolean = false,
+    val suspendedBadgeLabel: String? = null,
     val suspendedTooltip: String? = null,
     val strategy: AccountPoolRelayStrategy? = null,
     val boundSessionCount: Int = 0,
