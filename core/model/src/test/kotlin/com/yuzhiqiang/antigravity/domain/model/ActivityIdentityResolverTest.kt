@@ -39,10 +39,6 @@ class ActivityIdentityResolverTest {
         assertEquals(ModelIdentityStatus.RESOLVED, exact.identityResolution.status)
         assertEquals(ModelIdentityConfidence.EXACT, exact.identityResolution.confidence)
 
-        val alias = routeIdentity.withResponseModelId("response-alias-a", registry)
-        assertEquals(ModelIdentityStatus.RESOLVED, alias.identityResolution.status)
-        assertEquals(ModelIdentityConfidence.REGISTERED, alias.identityResolution.confidence)
-
         val conflict = routeIdentity.withResponseModelId("provider-model-b", registry)
         assertEquals(ModelIdentityStatus.CONFLICT, conflict.identityResolution.status)
         assertEquals("canonical-b", conflict.canonicalModelId)
@@ -68,13 +64,7 @@ private fun identityConfig(): AppConfig = AppConfig(
             providerConfigId = "provider-a",
             providerModelId = "provider-model-a",
             canonicalModelId = "canonical-a",
-            displayName = "Binding A",
-            aliases = listOf(
-                ModelAlias(
-                    value = "response-alias-a",
-                    kind = ModelAliasKind.PROVIDER_RESPONSE
-                )
-            )
+            displayName = "Binding A"
         ),
         ProviderModelBinding(
             bindingId = "binding-b",

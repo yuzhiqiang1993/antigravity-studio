@@ -255,14 +255,12 @@ data class ProviderModelBinding(
     @SerialName("canonical_model_id") val canonicalModelId: String? = null,
     @SerialName("provider_vendor") val providerVendor: String? = null,
     @SerialName("display_name") val displayName: String,
-    @SerialName("aliases") val aliases: List<ModelAlias> = emptyList(),
     @SerialName("identity_resolution") val identityResolution: ModelIdentityResolution = ModelIdentityResolution(),
     @SerialName("source") val source: ModelSource = ModelSource.BYOK,
     @SerialName("capabilities") val capabilities: ModelCapabilities = ModelCapabilities(),
     @SerialName("token_limits") val tokenLimits: ModelTokenLimits = ModelTokenLimits(),
     @SerialName("compression_policy") val compressionPolicy: ModelCompressionPolicy? = null,
     @SerialName("tokenizer") val tokenizer: JsonObject? = null,
-    @SerialName("parameter_overrides") val parameterOverrides: ParameterOverrides = ParameterOverrides(),
     @SerialName("enabled") val enabled: Boolean = true
 ) {
     val effectiveName: String
@@ -300,7 +298,6 @@ data class ModelRouteVariant(
     @SerialName("kind") val kind: ModelVariantKind = ModelVariantKind.DIRECT,
     @SerialName("reasoning_profile") val reasoningProfile: ReasoningProfile? = null,
     @SerialName("tier_member_variant_ids") val tierMemberVariantIds: List<String> = emptyList(),
-    @SerialName("parameter_overrides") val parameterOverrides: ParameterOverrides? = null,
     @SerialName("enabled") val enabled: Boolean = true
 )
 

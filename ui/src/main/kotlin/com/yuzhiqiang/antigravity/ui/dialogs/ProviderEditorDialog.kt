@@ -150,8 +150,6 @@ fun ProviderEditorDialog(
             apiKey = apiKey.trim().takeIf { it.isNotEmpty() },
             headers = initialProvider?.headers,
             headerOverrides = initialProvider?.headerOverrides,
-            parameterOverrides = initialProvider?.parameterOverrides,
-            defaultParameters = initialProvider?.defaultParameters,
             modelsEndpoint = modelsEndpoint.trim().ifBlank { sugModels },
             generateEndpoint = generateEndpoint.trim().ifBlank { sugGen },
             connectTimeoutMs = connectTimeoutMs,
