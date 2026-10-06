@@ -29,9 +29,9 @@ class HostTopologyColorsTest {
         assertEquals(HostType.entries.size, lightUniqueColors.size, "浅色模式下各宿主品牌色必须严格两两不同")
 
         // 3. 校验四大宿主在明暗模式下的具体色相语义
-        // APP -> 靛青紫蓝 (Indigo)
-        assertEquals(Color(0xFF818CF8), darkColors[HostType.APP])
-        assertEquals(Color(0xFF4F46E5), lightColors[HostType.APP])
+        // APP -> 经典科技蓝 (Blue)
+        assertEquals(Color(0xFF60A5FA), darkColors[HostType.APP])
+        assertEquals(Color(0xFF2563EB), lightColors[HostType.APP])
 
         // EXTENSION -> 炫彩亮紫 (Purple/Violet)
         assertEquals(Color(0xFFA855F7), darkColors[HostType.EXTENSION])
@@ -41,9 +41,9 @@ class HostTopologyColorsTest {
         assertEquals(Color(0xFF34D399), darkColors[HostType.CLI])
         assertEquals(Color(0xFF059669), lightColors[HostType.CLI])
 
-        // IDE -> 蔚蓝天蓝 (Sky Blue)
-        assertEquals(Color(0xFF38BDF8), darkColors[HostType.IDE])
-        assertEquals(Color(0xFF0284C7), lightColors[HostType.IDE])
+        // IDE -> 活力暖橙 (Orange)
+        assertEquals(Color(0xFFFB923C), darkColors[HostType.IDE])
+        assertEquals(Color(0xFFEA580C), lightColors[HostType.IDE])
 
         // 4. 深色与浅色模式必须具备针对背景明暗的对比度区分
         HostType.entries.forEach { host ->
@@ -117,15 +117,16 @@ class HostTopologyColorsTest {
             assertTrue(cliColors.returnPipe.green > cliColors.returnPipe.blue, "CLI 回传色应属于绿色系")
 
             // 非 CLI 宿主严禁被通用绿色劫持：
-            // APP (Indigo): 蓝紫系 (B > G 且 B > R)
-            assertTrue(appColors.returnPipe.blue > appColors.returnPipe.green, "APP 回传色应保持靛蓝系，不可为绿色")
+            // APP (Blue): 科技蓝系 (B > G 且 B > R)
+            assertTrue(appColors.returnPipe.blue > appColors.returnPipe.green, "APP 回传色应保持科技蓝系，不可为绿色")
 
             // EXTENSION (Purple): 紫色系 (R > G 且 B > G)
             assertTrue(extColors.returnPipe.red > extColors.returnPipe.green, "EXTENSION 回传色红通道高于绿通道")
             assertTrue(extColors.returnPipe.blue > extColors.returnPipe.green, "EXTENSION 回传色蓝通道高于绿通道")
 
-            // IDE (Sky Blue): 天蓝系 (B > R 且 G > R)
-            assertTrue(ideColors.returnPipe.blue > ideColors.returnPipe.red, "IDE 回传色应保持冰蓝系，不可为绿色")
+            // IDE (Orange): 活力暖橙系 (R > G 且 G > B)
+            assertTrue(ideColors.returnPipe.red > ideColors.returnPipe.green, "IDE 回传色红通道高于绿通道")
+            assertTrue(ideColors.returnPipe.green > ideColors.returnPipe.blue, "IDE 回传色绿通道高于蓝通道")
 
             // 各宿主的回传球粒子必须严格继承该宿主专属色
             assertEquals(appColors.returnPipe, appColors.returnBall)

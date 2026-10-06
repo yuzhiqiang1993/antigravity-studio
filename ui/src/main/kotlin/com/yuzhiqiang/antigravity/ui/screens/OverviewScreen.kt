@@ -120,7 +120,6 @@ fun OverviewScreen(
     val hostVersions by hostViewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
     val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
-    val proxyMetrics by hostViewModel.proxySummaryMetrics.collectAsState()
     val isProxyRunning by hostViewModel.isProxyRunning.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
@@ -150,53 +149,6 @@ fun OverviewScreen(
         // 顶部紧凑单行 Header: 页面标题及全局操作控制栏 (固定在顶部，不参与上下滚动)
         PageHeader(
             title = s.navOverview,
-            badgeContent = {
-                // 网关状态核心胶囊 (Status Capsule)
-                Surface(
-                    shape = RoundedCornerShape(AppTokens.Radius.pill),
-                    color = if (isProxyRunning) {
-                        AppStatusColors.success.copy(alpha = 0.12f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isProxyRunning) {
-                            AppStatusColors.success.copy(alpha = 0.35f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isProxyRunning) AppStatusColors.success else MaterialTheme.colorScheme.outline
-                                )
-                        )
-                        Text(
-                            text = if (isProxyRunning) "127.0.0.1:$actualPort 运行中" else "代理已暂停",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isProxyRunning) AppStatusColors.success else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (isProxyRunning && proxyMetrics.totalRequests > 0) {
-                            Text(
-                                text = "· 今日 ${proxyMetrics.totalRequests} 次 (${proxyMetrics.successRateText})",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
-                        }
-                    }
-                }
-            },
             action = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
