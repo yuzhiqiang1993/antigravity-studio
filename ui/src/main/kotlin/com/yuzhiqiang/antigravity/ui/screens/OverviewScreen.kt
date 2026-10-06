@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.BuildInfo
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,16 +23,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +80,9 @@ import com.yuzhiqiang.antigravity.ui.screens.overview.OverviewTopologySection
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
+import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
+import com.yuzhiqiang.antigravity.ui.components.StudioButton
+import androidx.compose.ui.draw.clip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
@@ -112,6 +121,7 @@ fun OverviewScreen(
     val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
     val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
     val proxyMetrics by hostViewModel.proxySummaryMetrics.collectAsState()
+    val isProxyRunning by hostViewModel.isProxyRunning.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
     var showDiscoveryDialog by remember { mutableStateOf(false) }
@@ -140,13 +150,84 @@ fun OverviewScreen(
         // 顶部紧凑单行 Header: 页面标题及全局操作控制栏 (固定在顶部，不参与上下滚动)
         PageHeader(
             title = s.navOverview,
+            badgeContent = {
+                // 网关状态核心胶囊 (Status Capsule)
+                Surface(
+                    shape = RoundedCornerShape(AppTokens.Radius.pill),
+                    color = if (isProxyRunning) {
+                        AppStatusColors.success.copy(alpha = 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isProxyRunning) {
+                            AppStatusColors.success.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isProxyRunning) AppStatusColors.success else MaterialTheme.colorScheme.outline
+                                )
+                        )
+                        Text(
+                            text = if (isProxyRunning) "127.0.0.1:$actualPort 运行中" else "代理已暂停",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isProxyRunning) AppStatusColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isProxyRunning && proxyMetrics.totalRequests > 0) {
+                            Text(
+                                text = "· 今日 ${proxyMetrics.totalRequests} 次 (${proxyMetrics.successRateText})",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                }
+            },
             action = {
-                // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
-                StudioTonalButton(
-                    text = s.overviewDiagnostics,
-                    onClick = onOpenDiagnostics,
-                    icon = Icons.Outlined.HealthAndSafety
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isProxyRunning) {
+                        StudioTonalButton(
+                            text = s.overviewStopProxy,
+                            onClick = { hostViewModel.stopProxy() },
+                            icon = Icons.Outlined.Pause
+                        )
+                        StudioTonalButton(
+                            text = s.hostRestart,
+                            onClick = { hostViewModel.restartProxy() },
+                            icon = Icons.Outlined.RestartAlt
+                        )
+                    } else {
+                        StudioButton(
+                            text = s.overviewStartProxy,
+                            onClick = { hostViewModel.startProxy() },
+                            icon = Icons.Outlined.PlayArrow
+                        )
+                    }
+
+                    // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
+                    StudioTonalButton(
+                        text = s.overviewDiagnostics,
+                        onClick = onOpenDiagnostics,
+                        icon = Icons.Outlined.HealthAndSafety
+                    )
+                }
             }
         )
 
@@ -158,6 +239,54 @@ fun OverviewScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
         ) {
+            // 全局端口漂移自愈横幅 (Global Port Drift Banner)
+            val needsUpdateHosts = listOfNotNull(
+                if (appDetailedStatus.needsUpdate) s.hostAppTitle else null,
+                if (extensionDetailedStatus.needsUpdate) s.hostExtensionTitle else null,
+                if (cliDetailedStatus.needsUpdate) s.hostCliTitle else null,
+                if (ideDetailedStatus.needsUpdate) s.hostIdeTitle else null
+            )
+            if (needsUpdateHosts.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = AppStatusColors.warning.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, AppStatusColors.warning.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = AppStatusColors.warning,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "网关当前端口为 $actualPort，检测到 ${needsUpdateHosts.size} 个已接管宿主配置需要更新（${needsUpdateHosts.joinToString("、")}）",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "系统端口漂移可能导致 IDE 代码补全脱节，点击右侧按钮可一键同步所有端点配置。",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        StudioButton(
+                            text = "一键同步所有宿主配置",
+                            onClick = { hostViewModel.syncAllHostsPendingUpdate() },
+                            icon = Icons.Outlined.Sync,
+                            modifier = Modifier.height(32.dp)
+                        )
+                    }
+                }
+            }
+
             // 顶部核心调度拓扑驾驶舱大盘
             OverviewTopologySection(
                 state = topologyState,

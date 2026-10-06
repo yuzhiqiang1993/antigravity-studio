@@ -38,6 +38,50 @@ class HostViewModel(
     }
     fun stopProxy() = viewModelScope.launch(Dispatchers.IO) { service.stopProxy() }
 
+    fun restartProxy() = viewModelScope.launch(Dispatchers.IO) {
+        service.stopProxy()
+        kotlinx.coroutines.delay(200L)
+        val result = service.startProxy()
+        result.onFailure { error ->
+            UiEventBus.showNotice(
+                error.message ?: s.commonError,
+                NoticeKind.ERROR
+            )
+        }
+    }
+
+    fun syncAllHostsPendingUpdate() = viewModelScope.launch(Dispatchers.IO) {
+        val port = actualProxyPort.value
+        val needsApp = appDetailedStatus.value.needsUpdate
+        val needsExt = extensionDetailedStatus.value.needsUpdate
+        val needsCli = cliDetailedStatus.value.needsUpdate
+        val needsIde = ideDetailedStatus.value.needsUpdate
+
+        var updatedCount = 0
+        if (needsApp) {
+            hostDelegate.requestToggleAppHost(port)
+            updatedCount++
+        }
+        if (needsExt) {
+            hostDelegate.requestToggleExtensionHost(port)
+            updatedCount++
+        }
+        if (needsCli) {
+            hostDelegate.requestToggleCliHost(port)
+            updatedCount++
+        }
+        if (needsIde) {
+            hostDelegate.requestToggleIdeHost(port)
+            updatedCount++
+        }
+        if (updatedCount > 0) {
+            UiEventBus.showNotice(
+                "已成功同步 $updatedCount 个宿主配置，IDE 补全已无缝恢复！若代码补全未立即恢复，请在 IDE 执行 Developer: Reload Window",
+                NoticeKind.SUCCESS
+            )
+        }
+    }
+
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRepository.proxySummaryMetrics
     val ideDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
     val appDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.appDetailedStatus

@@ -37,7 +37,7 @@ data class RouteTopologyState(
     val gatewayPort: Int = 8045,
     val isGatewayRunning: Boolean = true,
     val totalRequestsToday: Long = 0L,
-    val avgLatencyText: String = "142 ms",
+    val avgLatencyText: String = "--",
     val activeChannelsCount: Int = 0,
     val routingStrategyName: String = "智能接力",
     val activeSessions: List<ActiveSessionNodeState> = emptyList(),
