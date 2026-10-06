@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.ModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.ModelRole
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
-import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
@@ -59,8 +58,6 @@ internal object ConfigStoreValidator {
             validateEndpoint(provider.generateEndpoint, "$providerLabel generate endpoint")
             validateHeaders(provider.headers.orEmpty(), "$providerLabel headers")
             validateHeaders(provider.headerOverrides.orEmpty(), "$providerLabel header overrides")
-            validateParameters(provider.defaultParameters, "$providerLabel default parameters")
-            validateParameters(provider.parameterOverrides, "$providerLabel parameter overrides")
             provider.id
         }
         require(providerIds.size == providerIds.toSet().size) { "Provider ID 不能重复" }
@@ -115,10 +112,6 @@ internal object ConfigStoreValidator {
             require(outputTokenLimit == null || outputTokenLimit > 0L) {
                 "Binding ${model.bindingId} 的 output_token_limit 必须大于 0"
             }
-            require(model.aliases.all { alias -> alias.value.isNotBlank() }) {
-                "Binding ${model.bindingId} 的 alias 不能为空"
-            }
-            validateParameters(model.parameterOverrides, "Binding ${model.bindingId} parameter overrides")
             model.compressionPolicy?.validate("Binding ${model.bindingId} compression_policy")
             model.bindingId
         }
@@ -156,7 +149,6 @@ internal object ConfigStoreValidator {
             }
         }
         config.modelRouteVariants.forEach { variant ->
-            validateParameters(variant.parameterOverrides, "Route Variant ${variant.variantId} parameter overrides")
             val level = variant.reasoningProfile?.level ?: return@forEach
             if (level != com.yuzhiqiang.antigravity.domain.model.ReasoningLevel.OFF &&
                 level != com.yuzhiqiang.antigravity.domain.model.ReasoningLevel.AUTO
@@ -239,25 +231,6 @@ internal object ConfigStoreValidator {
 
     private fun isHeaderNameChar(value: Char): Boolean {
         return value.isLetterOrDigit() || "!#$%&'*+-.^_`|~".contains(value)
-    }
-
-    private fun validateParameters(
-        parameters: ParameterOverrides?,
-        label: String
-    ) {
-        parameters ?: return
-        parameters.temperature?.let { value ->
-            require(value.isFinite() && value >= 0f) { "$label temperature 必须是非负有限数字" }
-        }
-        parameters.topP?.let { value ->
-            require(value.isFinite() && value in 0f..1f) { "$label top_p 必须位于 0 到 1 之间" }
-        }
-        parameters.maxTokens?.let { value ->
-            require(value > 0) { "$label max_tokens 必须大于 0" }
-        }
-        parameters.topK?.let { value ->
-            require(value > 0) { "$label top_k 必须大于 0" }
-        }
     }
 
     private fun validateModelCapabilities(model: ProviderModelBinding) {

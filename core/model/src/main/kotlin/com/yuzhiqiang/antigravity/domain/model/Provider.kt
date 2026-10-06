@@ -23,10 +23,6 @@ data class Provider(
     val headers: Map<String, String>? = null,
     @SerialName("header_overrides")
     val headerOverrides: Map<String, String>? = null,
-    @SerialName("parameter_overrides")
-    val parameterOverrides: ParameterOverrides? = null,
-    @SerialName("default_parameters")
-    val defaultParameters: ParameterOverrides? = null,
     @SerialName("connect_timeout_ms")
     val connectTimeoutMs: Long = 10_000L,
     @SerialName("request_timeout_ms")

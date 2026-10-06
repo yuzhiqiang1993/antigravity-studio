@@ -197,20 +197,13 @@ object RouteResolver {
             return failure(422, "Provider is disabled: ${provider.name}")
         }
 
-        val providerParameters = (provider.parameterOverrides ?: ParameterOverrides())
-            .mergeWith(provider.defaultParameters)
-        val requestParameters = ParameterOverrides(
+        val finalParameters = ParameterOverrides(
             temperature = request.temperature,
             maxTokens = request.maxTokens,
             topP = request.topP,
             topK = request.topK,
             extraBody = request.extraBody
-        )
-        val finalParameters = providerParameters
-            .mergeWith(binding.parameterOverrides)
-            .mergeWith(variant.parameterOverrides)
-            .mergeWith(requestParameters)
-            .withoutControlledExtraBody()
+        ).withoutControlledExtraBody()
         val configuredProfile = variant.reasoningProfile
         val finalReasoningLevel = request.reasoningLevel ?: configuredProfile?.level
         val requestedBudget = request.reasoningBudgetTokens ?: configuredProfile?.budgetTokens

@@ -115,7 +115,6 @@ class ModelIdentityRegistry private constructor(
         val canonical = canonicalModelId?.let { canonicalModels[normalized(it)] }
         val pricingIds = buildList {
             addAll(canonical?.pricingAliases.orEmpty())
-            addAll(binding?.aliases.orEmpty().filter { it.kind == ModelAliasKind.PRICING }.map(ModelAlias::value))
             canonicalModelId?.let(::add)
         }.map(String::trim).filter(String::isNotEmpty).distinct()
         val rawDisplayName = canonical?.displayName
@@ -407,10 +406,6 @@ class ModelIdentityRegistry private constructor(
                 normalized(record.providerModelId)?.let { providerModelId ->
                     scoped += ScopedModelId(providerConfigId, providerModelId) to record
                 }
-                record.bindingId?.let(bindings::get)?.aliases.orEmpty()
-                    .filter { alias -> alias.kind == ModelAliasKind.PROVIDER_REQUEST || alias.kind == ModelAliasKind.PROVIDER_RESPONSE }
-                    .mapNotNull { alias -> normalized(alias.value) }
-                    .forEach { alias -> scoped += ScopedModelId(providerConfigId, alias) to record }
             }
             val unscoped = mutableListOf<Pair<String, IdentityRecord>>()
             scoped.forEach { (key, record) -> unscoped += key.modelId to record }

@@ -20,10 +20,6 @@ internal object ConfigStoreNormalizer {
                 canonicalModelId = binding.canonicalModelId?.trim()?.takeIf(String::isNotEmpty),
                 providerVendor = binding.providerVendor?.trim()?.takeIf(String::isNotEmpty),
                 displayName = binding.displayName.trim(),
-                aliases = binding.aliases
-                    .map { alias -> alias.copy(value = alias.value.trim()) }
-                    .filter { alias -> alias.value.isNotEmpty() }
-                    .distinctBy { alias -> alias.kind to alias.value },
                 capabilities = normalizeCapabilities(binding.capabilities)
             )
         }
