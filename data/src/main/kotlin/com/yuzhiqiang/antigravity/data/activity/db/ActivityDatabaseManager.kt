@@ -21,7 +21,8 @@ import java.io.File
 @Serializable
 private data class ActivityExtraMetadata(
     @SerialName("tool_calls") val toolCalls: List<ActivityToolCall> = emptyList(),
-    @SerialName("first_text_ms") val firstTextMs: Long? = null
+    @SerialName("first_text_ms") val firstTextMs: Long? = null,
+    @SerialName("selection_decision") val selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null
 )
 
 /**
@@ -443,8 +444,8 @@ object ActivityDatabaseManager {
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
             modelIdentityJson = modelIdentityJson,
-            extraMetadataJson = if (toolCalls.isNotEmpty() || firstTextMs != null) {
-                json.encodeToString(ActivityExtraMetadata(toolCalls, firstTextMs))
+            extraMetadataJson = if (toolCalls.isNotEmpty() || firstTextMs != null || selectionDecision != null) {
+                json.encodeToString(ActivityExtraMetadata(toolCalls, firstTextMs, selectionDecision))
             } else null
         )
 
@@ -523,7 +524,8 @@ object ActivityDatabaseManager {
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
             toolCalls = metadata?.toolCalls.orEmpty(),
-            firstTextMs = metadata?.firstTextMs
+            firstTextMs = metadata?.firstTextMs,
+            selectionDecision = metadata?.selectionDecision
         )
     }
 }

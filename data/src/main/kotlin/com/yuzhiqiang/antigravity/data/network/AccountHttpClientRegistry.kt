@@ -144,6 +144,7 @@ object AccountHttpClientRegistry {
                 } else {
                     connectTimeoutMillis = 15_000L
                     requestTimeoutMillis = 20_000L
+                    socketTimeoutMillis = 20_000L
                 }
             }
             if (isStreaming) {

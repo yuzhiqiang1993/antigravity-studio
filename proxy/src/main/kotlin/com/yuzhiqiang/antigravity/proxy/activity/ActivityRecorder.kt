@@ -179,7 +179,8 @@ object ActivityRecorder : LiveActivityBuffer {
         checkpointIndex: Int? = null,
         toolCallName: String? = null,
         requestHeaders: Map<String, String>? = null,
-        requestBody: String? = null
+        requestBody: String? = null,
+        selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null
     ): String {
         if (isIgnoredProbe(method, path)) {
             return IGNORED_LOG_ID
@@ -203,6 +204,7 @@ object ActivityRecorder : LiveActivityBuffer {
             routedAccountEmail = routedAccountEmail,
             routingStrategy = routingStrategy,
             isRelayed = isRelayed,
+            selectionDecision = selectionDecision,
             compressionState = compressionState,
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
@@ -330,16 +332,25 @@ object ActivityRecorder : LiveActivityBuffer {
         accountId: String?,
         accountEmail: String?,
         isRelayed: Boolean,
-        routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null
+        routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
+        selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null
     ) {
-        updateRequest(id) { it.copy(routedAccountId = accountId, routedAccountEmail = accountEmail,
-            isRelayed = isRelayed, routingStrategy = routingStrategy ?: it.routingStrategy) }
+        updateRequest(id) {
+            it.copy(
+                routedAccountId = accountId,
+                routedAccountEmail = accountEmail,
+                isRelayed = isRelayed,
+                routingStrategy = routingStrategy ?: it.routingStrategy,
+                selectionDecision = selectionDecision ?: it.selectionDecision
+            )
+        }
         inFlightLogs.computeIfPresent(id) { _, current ->
             current.copy(
                 routedAccountId = accountId,
                 routedAccountEmail = accountEmail,
                 isRelayed = isRelayed,
-                routingStrategy = routingStrategy ?: current.routingStrategy
+                routingStrategy = routingStrategy ?: current.routingStrategy,
+                selectionDecision = selectionDecision ?: current.selectionDecision
             )
         }
         updateLogById(id) {
@@ -347,7 +358,8 @@ object ActivityRecorder : LiveActivityBuffer {
                 routedAccountId = accountId,
                 routedAccountEmail = accountEmail,
                 isRelayed = isRelayed,
-                routingStrategy = routingStrategy ?: it.routingStrategy
+                routingStrategy = routingStrategy ?: it.routingStrategy,
+                selectionDecision = selectionDecision ?: it.selectionDecision
             )
         }
         sessionTracker.route(id, accountId?.takeIf { it.isNotBlank() })
@@ -434,6 +446,7 @@ object ActivityRecorder : LiveActivityBuffer {
             routedAccountId = params.routedAccountId ?: log.routedAccountId,
             routedAccountEmail = params.routedAccountEmail ?: log.routedAccountEmail,
             isRelayed = params.isRelayed || log.isRelayed,
+            selectionDecision = params.selectionDecision ?: log.selectionDecision,
             toolCallName = params.toolCallName ?: log.toolCallName,
             responseHeaders = params.responseHeaders ?: log.responseHeaders,
             responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,

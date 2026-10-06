@@ -123,10 +123,10 @@ internal class OfficialPassthroughForwarder(
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         val routeTag = when {
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄负载均衡)"
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗会话隔离)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄多号轮流分发)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗会话固定绑定)"
             !isDifferentAccount -> "(主账号原生)"
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️智能接力)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️主备智能接力)"
             else -> "(⚡️换号生效)"
         }
 
@@ -183,6 +183,13 @@ internal class OfficialPassthroughForwarder(
             return
         }
 
+        val initialDecision = accountPoolManager?.resolveSelectionDecision(
+            currentAccount = currentAccount,
+            hostAccount = hostAccount,
+            modelId = resolvedModelId,
+            isRelayed = isRelayed
+        )
+
         val logId = if (shouldRecord) {
             ActivityRecorder.startActivity(
                 method = call.request.httpMethod.value,
@@ -203,7 +210,8 @@ internal class OfficialPassthroughForwarder(
                 compressionState = compressionDetection.state,
                 checkpointIndex = compressionDetection.checkpointIndex,
                 requestHeaders = requestHeaders,
-                requestBody = requestBody
+                requestBody = requestBody,
+                selectionDecision = initialDecision
             )
         } else {
             null
@@ -366,12 +374,19 @@ internal class OfficialPassthroughForwarder(
                                     isRelayed = true
                                     lastInPlaceBackoffMs = 0L // 换号后清空原地延迟，秒级发起请求
                                     if (logId != null) {
+                                        val newDecision = accountPoolManager?.resolveSelectionDecision(
+                                            currentAccount = nextAccount,
+                                            hostAccount = hostAccount,
+                                            modelId = resolvedModelId,
+                                            isRelayed = true
+                                        )
                                         ActivityRecorder.updateRoutedAccount(
                                             logId,
                                             nextAccount.id,
                                             nextAccount.email,
                                             isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                            routingStrategy = activeStrategy
+                                            routingStrategy = activeStrategy,
+                                            selectionDecision = newDecision
                                         )
                                     }
                                     return@execute OfficialResponseHandlingResult(
@@ -419,12 +434,19 @@ internal class OfficialPassthroughForwarder(
                                     isRelayed = true
                                     lastInPlaceBackoffMs = 0L
                                     if (logId != null) {
+                                        val newDecision = accountPoolManager?.resolveSelectionDecision(
+                                            currentAccount = nextAccount,
+                                            hostAccount = hostAccount,
+                                            modelId = resolvedModelId,
+                                            isRelayed = true
+                                        )
                                         ActivityRecorder.updateRoutedAccount(
                                             logId,
                                             nextAccount.id,
                                             nextAccount.email,
                                             isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                            routingStrategy = activeStrategy
+                                            routingStrategy = activeStrategy,
+                                            selectionDecision = newDecision
                                         )
                                     }
                                     return@execute OfficialResponseHandlingResult(
@@ -499,12 +521,19 @@ internal class OfficialPassthroughForwarder(
                                 currentAccount = nextAccount
                                 isRelayed = true
                                 if (logId != null) {
+                                    val newDecision = accountPoolManager?.resolveSelectionDecision(
+                                        currentAccount = nextAccount,
+                                        hostAccount = hostAccount,
+                                        modelId = resolvedModelId,
+                                        isRelayed = true
+                                    )
                                     ActivityRecorder.updateRoutedAccount(
                                         logId,
                                         nextAccount.id,
                                         nextAccount.email,
                                         isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                        routingStrategy = activeStrategy
+                                        routingStrategy = activeStrategy,
+                                        selectionDecision = newDecision
                                     )
                                 }
                                 return@execute OfficialResponseHandlingResult(
@@ -599,12 +628,19 @@ internal class OfficialPassthroughForwarder(
                             isRelayed = true
                             lastInPlaceBackoffMs = 0L
                             if (logId != null) {
+                                val newDecision = accountPoolManager?.resolveSelectionDecision(
+                                    currentAccount = nextAccount,
+                                    hostAccount = hostAccount,
+                                    modelId = resolvedModelId,
+                                    isRelayed = true
+                                )
                                 ActivityRecorder.updateRoutedAccount(
                                     logId,
                                     nextAccount.id,
                                     nextAccount.email,
                                     isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                    routingStrategy = activeStrategy
+                                    routingStrategy = activeStrategy,
+                                    selectionDecision = newDecision
                                 )
                             }
                             continue

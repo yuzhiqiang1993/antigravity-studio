@@ -39,5 +39,6 @@ data class ActivityFinishParams(
     val responseBody: String? = null,
     val persistToDatabase: Boolean = true,
     val observationComplete: Boolean = true,
-    val observationLost: Boolean = false
+    val observationLost: Boolean = false,
+    val selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null
 )

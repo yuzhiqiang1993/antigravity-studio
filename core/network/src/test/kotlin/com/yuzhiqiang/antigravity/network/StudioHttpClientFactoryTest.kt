@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.network
 
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.plugin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -40,6 +42,21 @@ class StudioHttpClientFactoryTest {
             assertNotNull(pool)
             assertEquals(128, dispatcher.maxRequests)
             assertEquals(64, dispatcher.maxRequestsPerHost)
+        } finally {
+            StudioHttpClientFactory.closeAll()
+        }
+    }
+
+    @Test
+    fun clientsHaveHttpTimeoutPluginInstalled() {
+        try {
+            val api = StudioHttpClientFactory.apiClient
+            val probe = StudioHttpClientFactory.fastProbeClient
+            val gateway = StudioHttpClientFactory.gatewayClient
+
+            assertNotNull(api.plugin(HttpTimeout))
+            assertNotNull(probe.plugin(HttpTimeout))
+            assertNotNull(gateway.plugin(HttpTimeout))
         } finally {
             StudioHttpClientFactory.closeAll()
         }

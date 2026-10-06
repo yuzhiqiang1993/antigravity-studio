@@ -45,6 +45,7 @@ data class ActivityLog(
     @SerialName("routed_account_email") val routedAccountEmail: String? = null,
     @SerialName("routing_strategy") val routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     @SerialName("is_relayed") val isRelayed: Boolean = false,
+    @SerialName("selection_decision") val selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null,
     @SerialName("compression_state") val compressionState: ContextCompressionState = ContextCompressionState.NONE,
     @SerialName("checkpoint_index") val checkpointIndex: Int? = null,
     @SerialName("tool_call_name") val toolCallName: String? = null,
