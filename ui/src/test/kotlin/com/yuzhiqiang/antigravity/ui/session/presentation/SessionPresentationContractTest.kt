@@ -212,17 +212,17 @@ class SessionPresentationContractTest {
     }
 
     @Test
-    fun backgroundCompletionUpdatesWorkspaceAndActiveDetailWithoutAnotherScan() = runBlocking {
+    fun backgroundCompletionUpdatesWorkspaceAndSelectedSessionWithoutAnotherScan() = runBlocking {
         withPage { service, page, _ ->
             page.onIntent(SessionIntent.SelectSession("session"))
-            assertEquals(1, page.uiState.value.activeSessionDetail?.summary?.stepCount)
+            assertEquals(1, page.uiState.value.activeSession?.stepCount)
             service.sessionsFlow.value = service.sessionsFlow.value.map {
                 it.copy(stepCount = 2, updatedAtEpochMillis = 2, workspacePath = "/new")
             }
             service.movedPath = "/new"
             service.backgroundRefresh.value = SessionRefreshState(1)
             val state = withTimeout(3.seconds) {
-                page.uiState.first { it.activeSessionDetail?.summary?.stepCount == 2 && it.availableWorkspaces == listOf("/new") }
+                page.uiState.first { it.activeSession?.stepCount == 2 && it.availableWorkspaces == listOf("/new") }
             }
             assertFalse(state.isScanning)
             assertNull(service.lastForce)
@@ -322,10 +322,6 @@ class SessionPresentationContractTest {
             return sync()
         }
         override suspend fun getAvailableWorkspaces() = workspaces()
-        override suspend fun getSessionDetail(sessionId: String) = Result.success(
-            SessionDetail(sessionsFlow.value.single { it.id == sessionId }, emptyList())
-        )
-        override suspend fun loadMessagesPaged(sessionId: String, offset: Int, limit: Int) = Result.success(emptyList<SessionMessage>())
         override suspend fun searchContent(query: String, limit: Int) = Result.success(emptyList<SearchMatch>())
         override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> {
             renameCalls++

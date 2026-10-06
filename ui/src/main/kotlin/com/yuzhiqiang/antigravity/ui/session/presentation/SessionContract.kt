@@ -9,9 +9,6 @@ import com.yuzhiqiang.antigravity.domain.model.session.*
 @Immutable
 data class SessionUiState(
     val isScanning: Boolean = false,
-    val isDetailLoading: Boolean = false,
-    val isLoadingMoreMessages: Boolean = false,
-    val hasMoreMessages: Boolean = false,
     val activeSourceTab: SessionSourceType? = null,
     val ideCount: Int = 0,
     val appCount: Int = 0,
@@ -28,7 +25,6 @@ data class SessionUiState(
     val expandedGroupKeys: Set<String> = emptySet(),
     val collapsedGroupKeys: Set<String> = emptySet(),
     val activeSession: SessionSummary? = null,
-    val activeSessionDetail: SessionDetail? = null,
     val selectedSessionIds: Set<String> = emptySet(),
     val isSelectionMode: Boolean = false,
     val availableWorkspaces: List<String> = emptyList(),
@@ -73,7 +69,6 @@ sealed interface SessionIntent {
     data class ApplyCleanupRuleAndSelect(val rule: SessionCleanupRule, val selectedIds: Set<String>) : SessionIntent
     data object ResetCleanupRule : SessionIntent
     data class SelectSession(val sessionId: String?) : SessionIntent
-    data class LoadMoreMessages(val limit: Int = 50) : SessionIntent
     data class SearchQueryChanged(val query: String) : SessionIntent
     data object ToggleBatchMode : SessionIntent
     data class ToggleSelectSession(val sessionId: String) : SessionIntent

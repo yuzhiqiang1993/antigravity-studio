@@ -1,8 +1,6 @@
 package com.yuzhiqiang.antigravity.contracts.app.session
 
 import com.yuzhiqiang.antigravity.domain.model.session.SearchMatch
-import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
-import com.yuzhiqiang.antigravity.domain.model.session.SessionMessage
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.flow.Flow
 
@@ -21,16 +19,6 @@ interface SessionRepository {
 
     /** 获取已发现的全部工作区路径列表 */
     suspend fun getAvailableWorkspaces(): List<String>
-
-    /**
-     * 获取指定会话完整详情
-     */
-    suspend fun getSessionDetail(sessionId: String): Result<SessionDetail>
-
-    /**
-     * 分页懒加载指定会话的历史消息步骤（游标分页，按需流式拉取）
-     */
-    suspend fun loadMessagesPaged(sessionId: String, offset: Int, limit: Int = 50): Result<List<SessionMessage>>
 
     /**
      * 全文检索历史消息正文

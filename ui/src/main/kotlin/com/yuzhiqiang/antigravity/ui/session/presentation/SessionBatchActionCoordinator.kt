@@ -280,16 +280,11 @@ class SessionBatchActionCoordinator(
             SessionFilterAndSorter.computeGroups(updatedFiltered, state.collapsedGroupKeys, isSearching = isSearching)
         } else emptyList()
         val updatedActive = if (state.activeSession?.id == sessionId) transform(state.activeSession) else state.activeSession
-        val updatedDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
-            state.activeSessionDetail.copy(summary = transform(state.activeSessionDetail.summary))
-        } else state.activeSessionDetail
-
         return state.copy(
             sessions = updatedSessions,
             filteredSessions = updatedFiltered,
             groups = updatedGroups,
-            activeSession = updatedActive,
-            activeSessionDetail = updatedDetail
+            activeSession = updatedActive
         )
     }
 }

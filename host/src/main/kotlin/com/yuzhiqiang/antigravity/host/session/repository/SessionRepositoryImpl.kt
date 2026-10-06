@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.host.session.repository
 
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
-import com.yuzhiqiang.antigravity.host.session.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.host.session.source.SessionDataSource
 import com.yuzhiqiang.antigravity.host.session.source.isValidSessionId
 import com.yuzhiqiang.antigravity.domain.model.session.*
@@ -21,7 +20,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 会话统一仓储实现类（宿主会话物理探测与详情缓存）。
+ * 会话统一仓储实现类（宿主会话物理探测与管理）。
  */
 class SessionRepositoryImpl(
     private val dispatchers: AppDispatchers,
@@ -86,7 +85,6 @@ class SessionRepositoryImpl(
     private val _sessionsFlow = MutableStateFlow<List<SessionSummary>>(emptyList())
     override val sessionsFlow: Flow<List<SessionSummary>> = _sessionsFlow.asStateFlow()
 
-    private val detailCache = SafeLruDetailCache(maxEntries = 10)
     private val sessionMutex = Mutex()
 
     private suspend fun <T> withSessionLock(action: suspend () -> T): T = withContext(dispatchers.io) {
@@ -117,14 +115,6 @@ class SessionRepositoryImpl(
             )
 
             currentCoroutineContext().ensureActive()
-            val oldMap = _sessionsFlow.value.associateBy { it.id }
-            for (newSession in sorted) {
-                val old = oldMap[newSession.id]
-                if (old != null && (old.updatedAtEpochMillis != newSession.updatedAtEpochMillis || old.stepCount != newSession.stepCount)) {
-                    detailCache.remove(newSession.id)
-                }
-            }
-
             _sessionsFlow.value = sorted
             Result.success(sorted.size)
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -149,51 +139,6 @@ class SessionRepositoryImpl(
                 }
             }
         }.sorted()
-    }
-
-    override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = withSessionLock {
-        try {
-            val cached = detailCache.get(sessionId)
-            if (cached != null) {
-                return@withSessionLock Result.success(cached)
-            }
-
-            val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-
-            val source = getDataSourceFor(summary.sourceType)
-                ?: return@withSessionLock Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
-
-            val detail = source.loadSessionDetail(summary, limit = 50)
-            currentCoroutineContext().ensureActive()
-            detailCache.put(sessionId, detail)
-
-            Result.success(detail)
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun loadMessagesPaged(
-        sessionId: String,
-        offset: Int,
-        limit: Int
-    ): Result<List<SessionMessage>> = withContext(dispatchers.io) {
-        try {
-            val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = getDataSourceFor(summary.sourceType)
-                ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
-
-            val pagedMessages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
-            Result.success(pagedMessages)
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
     }
 
     override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = withContext(dispatchers.default) {
@@ -236,7 +181,6 @@ class SessionRepositoryImpl(
                     if (it.id == sessionId) it.copy(title = newTitle) else it
                 }
             }
-            detailCache.remove(sessionId)
             Result.success(Unit)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
@@ -271,7 +215,6 @@ class SessionRepositoryImpl(
                     } else it
                 }
             }
-            detailCache.remove(sessionId)
             Result.success(Unit)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
@@ -343,7 +286,6 @@ class SessionRepositoryImpl(
                         .thenByDescending { it.updatedAtEpochMillis }
                 )
             }
-            detailCache.remove(sessionId)
             Result.success(Unit)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
@@ -372,7 +314,6 @@ class SessionRepositoryImpl(
             }
             if (anyDeleted) {
                 deleted.add(id)
-                detailCache.remove(id)
             }
         }
         _sessionsFlow.update { current ->
@@ -405,7 +346,6 @@ class SessionRepositoryImpl(
                     }
                 }
                 if (anyDeleted) {
-                    detailCache.remove(session.id)
                     repairedCount++
                 }
             }
