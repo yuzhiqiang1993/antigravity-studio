@@ -121,7 +121,6 @@ fun ActivityScreen(
     ) {
         PageHeader(
             title = s.activityTitle,
-            subtitle = s.activitySubtitle,
             badge = if (logs.isNotEmpty()) "${logs.size}" else null
         )
 

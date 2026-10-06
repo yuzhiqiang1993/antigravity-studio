@@ -275,8 +275,7 @@ fun RouteTopologyScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             PageHeader(
-                title = s.routingTitle,
-                subtitle = s.routingSubtitle
+                title = s.routingTitle
             )
 
             Row(

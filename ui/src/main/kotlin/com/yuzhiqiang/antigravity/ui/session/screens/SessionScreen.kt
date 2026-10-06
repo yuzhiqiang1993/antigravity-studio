@@ -75,7 +75,6 @@ fun SessionScreen(
         // 1. 顶部 Header (遵循 Studio 全局 PageHeader 规范，纯净大标题与总数 Badge)
         PageHeader(
             title = s.sessionsTitle,
-            subtitle = s.sessionsSubtitle,
             badge = countBadge
         )
 
