@@ -101,15 +101,16 @@ class RoundRobinAccountSelector(
                 thresholdPercent = context.config.effectiveCandidateMinPercent
             )
             val sortedPool = routingPool.sortedWith(utilityComparator)
-            val topDiag = utilityComparator.diagnose(sortedPool.first())
-            val hasHighUrgency = topDiag.isWeeklyUrgent ||
-                    (topDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
-
             val candidateWeights = routingPool.associate { account ->
                 val health = (telemetryTracker?.getHealthScore(account.id) ?: 1.0).coerceIn(0.01, 1.0)
-                val isTopUrgent = hasHighUrgency && account.id == sortedPool.first().id
-                val baseMultiplier = if (isTopUrgent) 2.0 else 1.0
-                account.id to (baseMultiplier * health * 10.0).roundToInt().coerceAtLeast(1)
+                val diag = utilityComparator.diagnose(account)
+                val isUrgent = diag.isWeeklyUrgent || (diag.isFiveHourUrgent && diag.fiveHourScore >= 35.0)
+                val urgencyBoost = if (isUrgent) {
+                    (1.0 + (diag.combinedScore / 80.0).coerceIn(0.0, 1.5))
+                } else {
+                    1.0
+                }
+                account.id to (urgencyBoost * health * 10.0).roundToInt().coerceAtLeast(1)
             }
 
             roundRobinCounter.incrementAndGet()

@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 核心机制：
  * 1. 平时直走主号：宿主原生主号额度健康且未 429 时，请求严格走主号；
- * 2. 故障与临期让渡：主号触底 (<=5% 或低于接力阈值) 或遭遇 429 时，挑选利益最大化备用号接棒；
+ * 2. 故障与临期代跑：主号触底 (<=5% 或低于接力阈值) 或遭遇 429 时，挑选最优备用号接棒；若备用号周额度即将清零，优先由其代跑；
  * 3. 权限避障：针对 Claude 模型，若主号非 AVAILABLE 而备用号有 AVAILABLE，优先挑选可用备用号；
  * 4. 回血退还：主账号配额恢复健康且冷却期已满后，自动切回主号原生服务。
  */
@@ -141,10 +141,12 @@ class FailoverRelayAccountSelector(
                         thresholdPercent = thresholdPercent
                     )
                     val servingDiag = comparator.diagnose(servingAccount)
-                    val isServingUrgentSprint = servingDiag.isWeeklyUrgent ||
-                            (servingDiag.isFiveHourUrgent && servingDiag.fiveHourScore >= 20.0)
+                    val hostDiag = comparator.diagnose(hostAccount)
+                    val isServingUrgentSprint = servingDiag.isWeeklyUrgent && (
+                        !hostDiag.isWeeklyUrgent || servingDiag.combinedScore > hostDiag.combinedScore * 1.5
+                    )
                     if (isServingUrgentSprint) {
-                        // 当前代跑账号处于临期紧急冲刺中，暂缓打断，待其自然用完或冲刺结束
+                        // 当前代跑账号周额度处于临期紧急状态，暂缓打断，优先用完即将清零的周额度
                         continue
                     }
                 }
@@ -208,8 +210,8 @@ class FailoverRelayAccountSelector(
                     val relayDiag = comparator.diagnose(currentRelay)
                     val hostDiag = comparator.diagnose(effectiveHost)
                     val isRelayUrgentSprint = !relayBelowThreshold &&
-                            (relayDiag.isWeeklyUrgent ||
-                                    (relayDiag.isFiveHourUrgent && relayDiag.fiveHourScore > hostDiag.fiveHourScore * 1.5))
+                            relayDiag.isWeeklyUrgent &&
+                            (!hostDiag.isWeeklyUrgent || relayDiag.combinedScore > hostDiag.combinedScore * 1.5)
 
                     if (isRelayUrgentSprint) {
                         return currentRelay
@@ -232,19 +234,21 @@ class FailoverRelayAccountSelector(
                     )
                     val topDiag = comparator.diagnose(topBackup)
                     val hostDiag = comparator.diagnose(effectiveHost)
-                    val shouldYieldForUrgent = (topDiag.isWeeklyUrgent && !hostDiag.isWeeklyUrgent) ||
-                            (topDiag.isFiveHourUrgent && !hostDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
+                    // 核心原则：主号基石优先与周临期优先。只有当备用号面临周额度即将清零的真正浪费压力时，主号才临时由备用号代跑
+                    val shouldYieldForUrgent = topDiag.isWeeklyUrgent && (
+                        !hostDiag.isWeeklyUrgent || topDiag.combinedScore > hostDiag.combinedScore * 1.5
+                    )
 
                     if (shouldYieldForUrgent) {
                         setHostServingAccount(effectiveHost.id, topBackup.id, family)
                         AppLog.i(LOG_TAG) {
-                            "⚡️ [智能接力/自适应让渡] 备用账号 ${topBackup.email} 处于临期紧急窗口 (${topDiag.tier.label}, 紧迫得分: ${topDiag.primaryScoreSummary()})，主号临时让渡接力服务以充分利用临期配额"
+                            "备用账号 ${topBackup.email} 周额度即将清零 (得分: ${topDiag.primaryScoreSummary()})，由备用号临期抢跑优先消耗，避免额度浪费"
                         }
                         onRelayEvent?.invoke(
                             AccountRelayEvent(
                                 fromAccount = effectiveHost,
                                 toAccount = topBackup,
-                                reason = RelayReason.Custom("临期配额自适应让渡冲刺 (${topDiag.tier.label})"),
+                                reason = RelayReason.Custom("备用号临期抢跑 (${topDiag.tier.shortLabel})"),
                                 strategy = context.config.strategy
                             )
                         )

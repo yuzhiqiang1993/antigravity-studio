@@ -172,8 +172,8 @@ class AccountUtilityComparator(
         if (sec <= 0L) return 0.0
         val fiveHourFraction = if (fiveHour.isExhausted) 0.0 else fiveHour.remainingFraction
         if (!fiveHourFraction.isFinite() || fiveHourFraction !in 0.0..1.0) return 0.0
-        // 百分制基准得分：折算为每小时需消耗的配额百分比 (Hourly Burn Rate %)
-        return (fiveHourFraction * 100.0 * 3600.0) / maxOf(sec, 60L).toDouble()
+        // 百分制基准得分：折算为每小时需消耗的配额百分比 (Hourly Burn Rate %)，引入 1800s 调度阻尼防止临期数分钟虚高暴涨
+        return (fiveHourFraction * 100.0 * 3600.0) / maxOf(sec, MIN_5H_TIME_DAMPING_SECONDS).toDouble()
     }
 
     /**
@@ -190,11 +190,8 @@ class AccountUtilityComparator(
         val weeklyFraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
         if (!weeklyFraction.isFinite() || weeklyFraction <= 0.0) return 0.0
 
-        return if (weeklyFraction < AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO) {
-            fiveHourScore * 0.2 + weeklyScore
-        } else {
-            fiveHourScore + weeklyScore * 1.5
-        }
+        val capacityRatio = (weeklyFraction / AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO).coerceIn(0.2, 1.0)
+        return fiveHourScore * capacityRatio + weeklyScore * WEEKLY_WEIGHT_MULTIPLIER
     }
 
     /**
@@ -324,6 +321,9 @@ class AccountUtilityComparator(
     }
 
     companion object {
+        const val MIN_5H_TIME_DAMPING_SECONDS = 1800L
+        const val WEEKLY_WEIGHT_MULTIPLIER = 1.5
+
         fun ClaudeStatus.priorityRank(): Int = when (this) {
             ClaudeStatus.AVAILABLE -> 3
             ClaudeStatus.UNTESTED -> 2
@@ -381,29 +381,20 @@ data class AccountUrgencyDiagnosis(
 
     companion object {
         /**
-         * 对数归一化的参考锚点：原始分等于此值时映射为 100.0。
-         *
-         * 典型范围参考：
-         * - FIVE_HOUR_SPRINT 综合分原始值约 70~150 → 归一化后约 85~100
-         * - WEEKLY_URGENT 综合分原始值约 100~200+ → 归一化后约 92~100
-         * - NORMAL 综合分原始值约 0~50 → 归一化后约 0~78
-         */
-        private const val DISPLAY_SCORE_REF_POINT = 150.0
-
-        /**
-         * 将原始 burn-rate 得分映射到 0..100 展示区间。
-         * 使用对数函数压缩无限域，保证不同原始值在展示区间内可区分。
-         * 排序比较器不使用此函数，仅供 [diagnose] 的可视化输出。
+         * 开放式紧迫度指数：打破人造 100 分天花板与对数压缩，真实反映单位时间消耗压力。
+         * 计算出来是多少分就展示多少分，周临期与常规梯次一目了然。
          */
         fun normalizeForDisplay(rawScore: Double): Double {
-            if (rawScore <= 0.0) return 0.0
-            val normalized = 100.0 * ln(1.0 + rawScore) / ln(1.0 + DISPLAY_SCORE_REF_POINT)
-            return normalized.coerceIn(0.0, 100.0)
+            return if (rawScore <= 0.0) 0.0 else rawScore
         }
 
         fun formatScore(score: Double): String {
             if (score <= 0.0) return "0.0"
-            return String.format(java.util.Locale.US, "%.1f", score.coerceIn(0.0, 100.0))
+            return if (score >= 1000.0) {
+                String.format(java.util.Locale.US, "%.0f", score)
+            } else {
+                String.format(java.util.Locale.US, "%.1f", score)
+            }
         }
     }
 }
