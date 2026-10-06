@@ -620,18 +620,17 @@ class AccountUtilityComparatorTest {
         assertEquals(AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT, aDiag.tier)
         assertTrue(aDiag.isFiveHourUrgent)
         assertTrue(aDiag.fiveHourScore > 0.0)
-        // 对数归一化后：原始 fiveHourScore=120 → 95.6，combinedScore=178 → 100.0 (超过锚点截断)
-        assertEquals("95.6", aDiag.formattedFiveHourScore())
-        assertEquals("100.0", aDiag.formattedCombinedScore())
-        assertEquals("100.0分", aDiag.primaryScoreSummary())
+        // 开放式真实打分：打破人造天花板，真实展示物理紧迫度
+        assertEquals("120.0", aDiag.formattedFiveHourScore())
+        assertEquals("178.3", aDiag.formattedCombinedScore())
+        assertEquals("178.3分", aDiag.primaryScoreSummary())
 
         val bDiag = comparator.diagnose(normalBAcc)
         assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NORMAL, bDiag.tier)
         assertTrue(!bDiag.isNearDeath && !bDiag.isWeeklyUrgent && !bDiag.isFiveHourUrgent)
-        // 对数归一化后：原始 fiveHourScore=9.6 → 47.1，combinedScore=46.3 → 76.9
-        assertEquals("47.1", bDiag.formattedFiveHourScore())
-        assertEquals("76.9", bDiag.formattedCombinedScore())
-        assertEquals("76.9分", bDiag.primaryScoreSummary())
+        assertEquals("9.6", bDiag.formattedFiveHourScore())
+        assertEquals("46.3", bDiag.formattedCombinedScore())
+        assertEquals("46.3分", bDiag.primaryScoreSummary())
     }
 }
 

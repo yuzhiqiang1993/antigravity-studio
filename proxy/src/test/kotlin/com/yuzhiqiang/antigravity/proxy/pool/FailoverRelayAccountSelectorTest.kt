@@ -365,15 +365,15 @@ class FailoverRelayAccountSelectorTest {
             sessionId = "session_test"
         )
 
-        // 1. 验证智能接力自适应让渡：虽然主号健康，但检测到备用号周临期紧急抢占，自动调度备用号接力服务
+        // 1. 验证智能接力自适应代跑：虽然主号健康，但检测到备用号周临期紧急抢占，自动调度备用号接力服务
         val selected = selector.selectAccount(context, tracker, evaluator)
         assertNotNull(selected)
-        assertEquals(urgentBackup.id, selected.id, "智能接力必须自适应让渡给处于周临期紧急冲刺的备用号以避免额度浪费")
+        assertEquals(urgentBackup.id, selected.id, "智能接力必须自适应调度处于周临期紧急状态的备用号以避免额度浪费")
 
         // 2. 验证后续请求稳定保持由该冲刺备用号响应，不无端来回震荡
         val secondSelect = selector.selectAccount(context, tracker, evaluator)
         assertNotNull(secondSelect)
-        assertEquals(urgentBackup.id, secondSelect.id, "让渡接力后应持续由冲刺账号响应")
+        assertEquals(urgentBackup.id, secondSelect.id, "代跑接力后应持续由冲刺账号响应")
     }
 
     @Test

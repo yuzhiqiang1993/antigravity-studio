@@ -16,9 +16,9 @@ enum class AccountPoolRelayStrategy {
 
     val displayName: String
         get() = when (this) {
-            FAILOVER_RELAY -> "智能接力 (单号优先，耗尽最优接棒)"
-            STICKY_SESSION -> "会话隔离 (同端分配独立账号)"
-            ROUND_ROBIN -> "负载均衡 (多号平摊并发流量)"
+            FAILOVER_RELAY -> "主备智能接力 (主力号优先，耗尽最优接棒)"
+            STICKY_SESSION -> "会话固定绑定 (一会话一账号，隔离上下文)"
+            ROUND_ROBIN -> "多号轮流分发 (请求级负载均衡，平摊配额)"
         }
 
     companion object {
