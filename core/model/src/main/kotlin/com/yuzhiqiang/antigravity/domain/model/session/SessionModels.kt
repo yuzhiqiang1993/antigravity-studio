@@ -133,15 +133,6 @@ data class SessionGroup(
     val isExpanded: Boolean = true
 )
 
-/** 消息角色分类 */
-enum class MessageRole {
-    USER,
-    ASSISTANT,
-    SYSTEM,
-    TOOL_EXECUTION
-}
-
-/** 列表筛选与多维条件（已移除仅插件生效的当前项目范围，支持独立项目过滤） */
 data class SessionFilter(
     val query: String = "",
     val sourceType: SessionSourceType? = null,
@@ -149,14 +140,4 @@ data class SessionFilter(
     val groupByPath: Boolean = false,
     val sortOrder: SessionSortOrder = SessionSortOrder.RECENT,
     val cleanupRule: SessionCleanupRule = SessionCleanupRule()
-)
-
-/** 全文搜索匹配结果 */
-data class SearchMatch(
-    val sessionId: String,
-    val sessionTitle: String,
-    val matchedStepIndex: Int,
-    val role: MessageRole,
-    val snippetWithHighlight: String,
-    val timestampEpochMillis: Long
 )

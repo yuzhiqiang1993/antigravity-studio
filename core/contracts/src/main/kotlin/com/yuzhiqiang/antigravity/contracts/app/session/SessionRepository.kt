@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.contracts.app.session
 
-import com.yuzhiqiang.antigravity.domain.model.session.SearchMatch
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.flow.Flow
 
@@ -19,11 +18,6 @@ interface SessionRepository {
 
     /** 获取已发现的全部工作区路径列表 */
     suspend fun getAvailableWorkspaces(): List<String>
-
-    /**
-     * 全文检索历史消息正文
-     */
-    suspend fun searchContent(query: String, limit: Int = 50): Result<List<SearchMatch>>
 
     /** 重命名会话标题 */
     suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit>
