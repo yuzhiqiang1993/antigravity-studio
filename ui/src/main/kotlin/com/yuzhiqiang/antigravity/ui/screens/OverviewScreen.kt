@@ -92,6 +92,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun OverviewScreen(
     onOpenDiagnostics: () -> Unit = {},
+    onNavigateToActivity: () -> Unit = {},
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     routeTopologyViewModel: RouteTopologyViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
@@ -248,6 +249,7 @@ fun OverviewScreen(
                     }
                 },
                 isPrivacy = isPrivacy,
+                onNavigateToActivity = onNavigateToActivity,
                 modifier = Modifier
                     .fillMaxWidth()
                     .tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)

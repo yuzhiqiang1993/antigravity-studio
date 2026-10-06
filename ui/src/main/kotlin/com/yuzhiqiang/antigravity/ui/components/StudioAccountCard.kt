@@ -439,7 +439,7 @@ fun StudioAccountCard(
                                     border = BorderStroke(1.dp, suspendedBadgeStyle.border)
                                 ) {
                                     Text(
-                                        text = s.accountsBadgeSuspended,
+                                        text = state.suspendedBadgeLabel ?: s.accountsBadgeSuspended,
                                         fontSize = StudioDesignTokens.TextSize.micro,
                                         fontWeight = FontWeight.Bold,
                                         color = suspendedBadgeStyle.text,

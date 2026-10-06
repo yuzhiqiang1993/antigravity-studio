@@ -55,7 +55,8 @@ class RouteTopologyCoordinator(
     override val topologyState: StateFlow<RouteTopologyState> = combine(
         hostService.isProxyRunning, hostService.actualProxyPort, activityRepository.proxySummaryMetrics,
         activityRepository.isPrivacyMode, _activeSessions, hostProxyActiveMap,
-        configRepository?.configState ?: MutableStateFlow(AppConfig())
+        configRepository?.configState ?: MutableStateFlow(AppConfig()),
+        activityRepository.liveLogs
     ) { args: Array<Any?> ->
         val isRunning = args[0] as Boolean
         val port = args[1] as Int
@@ -64,10 +65,11 @@ class RouteTopologyCoordinator(
         @Suppress("UNCHECKED_CAST") val sessions = args[4] as List<ActiveSessionNodeState>
         @Suppress("UNCHECKED_CAST") val proxyActiveMap = args[5] as Map<HostType, Boolean>
         val relayConfig = (args[6] as AppConfig).accountPoolRelayConfig
+        @Suppress("UNCHECKED_CAST") val liveLogs = args[7] as List<ActivityLog>
         val strategyName = if (!relayConfig.enabled) "未启用" else when (relayConfig.strategy) {
-            AccountPoolRelayStrategy.STICKY_SESSION -> "会话隔离"
-            AccountPoolRelayStrategy.ROUND_ROBIN -> "负载均衡"
-            else -> "智能接力"
+            AccountPoolRelayStrategy.STICKY_SESSION -> "会话固定绑定"
+            AccountPoolRelayStrategy.ROUND_ROBIN -> "多号轮流分发"
+            else -> "主备智能接力"
         }
         val hostPhases = sessions.filter { it.sourceHost != null }.groupBy { it.sourceHost }
             .mapValues { (_, values) -> values.map { it.phase }.dominantFlowPhase() }
@@ -81,10 +83,15 @@ class RouteTopologyCoordinator(
             }, phase = phase, isStreaming = phase == SessionFlowPhase.STREAMING_BACK,
                 isDelivered = phase == SessionFlowPhase.COMPLETED)
         }.sortedBy { it.hostType.displayOrder }
+        val relevantLogs = liveLogs.filter { it.isTopologyGenerationRequest() }.ifEmpty { liveLogs }
+        val recentAttributions = relevantLogs.take(5).map { RouteAttributionFormatter.format(it, privacy) }
+        val latestAttribution = recentAttributions.firstOrNull()
+
         RouteTopologyState(hosts = hosts, gatewayPort = if (port > 0) port else 8045,
             isGatewayRunning = isRunning, totalRequestsToday = metrics.totalRequests.toLong(),
             avgLatencyText = metrics.avgLatencyText, activeChannelsCount = sessions.count { it.isStreaming },
-            routingStrategyName = strategyName, activeSessions = sessions, isPrivacyMode = privacy)
+            routingStrategyName = strategyName, activeSessions = sessions, isPrivacyMode = privacy,
+            latestAttribution = latestAttribution, recentAttributions = recentAttributions)
     }.stateIn(scope, SharingStarted.Eagerly, RouteTopologyState(hosts = emptyList()))
 
     private suspend fun refresh() = stateMutex.withLock {
@@ -208,7 +215,8 @@ class RouteTopologyCoordinator(
             accountOrProvider = if (privacy && (official || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount,
             modelName = resolveLogModelDisplayName(log), inferenceTier = resolveLogInferenceTier(log),
             statusCode = log.statusCode, firstTokenMs = log.firstTokenMs, durationMs = log.durationMs,
-            isOfficial = official, isPending = log.isPending, clientSourceName = source.displayName)
+            isOfficial = official, isPending = log.isPending, clientSourceName = source.displayName,
+            selectionDecision = log.selectionDecision)
     }
 
     /**

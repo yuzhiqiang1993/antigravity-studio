@@ -363,7 +363,7 @@ private fun PoolThresholdBadge(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var showMenu by remember { mutableStateOf(false) }
 
-    StudioTooltip(text = s.relayDialogCandidateThresholdTooltip) {
+    StudioTooltip(text = s.accountsPoolThresholdTooltip(relayConfig.candidateMinPercent)) {
         Box(modifier = modifier) {
             Surface(
                 shape = RoundedCornerShape(6.dp),

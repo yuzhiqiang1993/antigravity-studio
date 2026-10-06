@@ -536,10 +536,27 @@ fun AccountsScreen(
                                 val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
                                         (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
 
-                                val suspendedTooltip = if (isHostSuspended) {
+                                val (suspendedBadgeLabel, suspendedTooltip) = if (isHostSuspended) {
+                                    val servingAccountId = hostServingAccounts[acc.id]
+                                    val servingAccount = accounts.firstOrNull { it.id == servingAccountId }
+                                    val servingEmail = servingAccount?.email?.let {
+                                        if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(it) else it
+                                    }
+                                    val threshold = config.accountPoolRelayConfig.effectiveCandidateMinPercent
                                     val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
-                                    if (isRateLimited) s.accountsBadgeSuspendedRateLimited else s.accountsBadgeSuspendedQuotaLow
-                                } else null
+                                    val isBelowThreshold = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator().isAccountBelowThreshold(
+                                        quotas = quotas,
+                                        accountId = acc.id,
+                                        thresholdPercent = threshold,
+                                        enablePreemptiveRelay = true,
+                                        isRateLimited = isRateLimited
+                                    )
+                                    when {
+                                        isRateLimited -> s.accountsBadgeSuspendedRateLimitedLabel to s.accountsBadgeSuspendedRateLimitedTooltip(servingEmail)
+                                        isBelowThreshold -> s.accountsBadgeSuspendedQuotaLowLabel to s.accountsBadgeSuspendedQuotaLowTooltip(threshold, servingEmail)
+                                        else -> s.accountsBadgeSuspendedPreemptiveLabel to s.accountsBadgeSuspendedPreemptiveTooltip(servingEmail)
+                                    }
+                                } else (null to null)
 
 
                                 val accountBoundSessions = accountBoundSessionsMap[acc.id].orEmpty()
@@ -614,6 +631,7 @@ fun AccountsScreen(
                                         isAppActive = isFallbackHost,
                                         isRelayServing = isServingThis,
                                         isHostSuspended = isHostSuspended,
+                                        suspendedBadgeLabel = suspendedBadgeLabel,
                                         suspendedTooltip = suspendedTooltip,
                                         strategy = currentStrategy,
                                         boundSessionCount = boundSessionCount,
