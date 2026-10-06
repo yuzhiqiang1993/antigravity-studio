@@ -33,12 +33,20 @@ interface CoreStrings {
     val accountsCopiedEmail: String
     fun accountsEmailTooltip(email: String): String
     val accountsBadgeSuspended: String
+    val accountsBadgeSuspendedPreemptiveLabel: String
+    val accountsBadgeSuspendedQuotaLowLabel: String
+    val accountsBadgeSuspendedRateLimitedLabel: String
+    val accountsBadgeSuspendedPreemptive: String
     val accountsBadgeSuspendedQuotaLow: String
     val accountsBadgeSuspendedRateLimited: String
+    fun accountsBadgeSuspendedPreemptiveTooltip(servingEmail: String?): String
+    fun accountsBadgeSuspendedQuotaLowTooltip(threshold: Int, servingEmail: String?): String
+    fun accountsBadgeSuspendedRateLimitedTooltip(servingEmail: String?): String
     val accountsHostTooltipAppCli: String
     val accountsHostTooltipIde: String
     val accountsHostTooltipAll: String
     val accountsBadgeRelayServing: String
+    val accountsBadgeRelayServingTooltip: String
     val accountsSessionStateUnknown: String
     val accountsSessionStateUnknownTooltip: String
     val accountsBadgeRoundRobinPool: String
@@ -155,6 +163,7 @@ interface CoreStrings {
     val relayDialogCandidateThresholdLabel: String
     val relayDialogCandidateThresholdTooltip: String
     fun accountsPoolThresholdBadge(percent: Int): String
+    fun accountsPoolThresholdTooltip(percent: Int): String
     val accountsPoolThresholdDefaultSuffix: String
     val relayDialogCandidateSectionTitle: String
     fun relayDialogCandidateCount(selected: Int, total: Int): String

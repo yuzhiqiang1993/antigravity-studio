@@ -1030,7 +1030,7 @@ class AccountPoolManagerTest {
             )
         }
 
-        // 1. 发起 Claude 会话请求：主账号 A 配额健康，必须由主账号 A 原生承载，绝不假想让渡！
+        // 1. 发起 Claude 会话请求：主账号 A 配额健康，必须由主账号 A 原生承载，绝不假想代跑！
         val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
         assertNotNull(serving)
         assertEquals(accountA.id, serving.id, "主账号配额充足时，Claude 会话必须原生走主账号 A")
@@ -1666,5 +1666,96 @@ class AccountPoolManagerTest {
         )
         assertNotNull(selected)
         assertEquals(accountB.id, selected.id, "主号 Claude 0% 时，智能接力必须选择健康的备用账号")
+    }
+
+    @Test
+    fun testResolveSelectionDecisionCategories() = runBlocking {
+        configureRelay(AccountPoolRelayConfig(
+            enabled = true,
+            candidateMinPercent = 20
+        ))
+
+        val quotas = mutableMapOf<String, AccountQuotaSnapshot>()
+        poolManager.quotasProvider = { quotas }
+
+        // 1. 正常主号服务 (host healthy, !isRelayed) -> HOST_PRIMARY
+        quotas[accountA.id] = quota(accountA, remaining = 0.8)
+        val decisionHostPrimary = poolManager.resolveSelectionDecision(
+            currentAccount = accountA,
+            hostAccount = accountA,
+            modelId = "gemini-2.5-pro",
+            isRelayed = false
+        )
+        assertNotNull(decisionHostPrimary)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY, decisionHostPrimary.category)
+        assertEquals("主号稳定服务", decisionHostPrimary.reasonSummary)
+
+        // 2. 主号限流换号 (isRelayed = true, host in 429) -> FAILOVER_RATE_LIMIT
+        poolManager.handle429AndSelectNext(accountA.id, accountA.id)
+        val decisionRateLimit = poolManager.resolveSelectionDecision(
+            currentAccount = accountB,
+            hostAccount = accountA,
+            modelId = "gemini-2.5-pro",
+            isRelayed = true
+        )
+        assertNotNull(decisionRateLimit)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT, decisionRateLimit.category)
+        assertEquals("遇限流冷却避让", decisionRateLimit.reasonSummary)
+        assertTrue(decisionRateLimit.isRelayed)
+
+        // 3. 全池见底保底响应 (all accounts < 20%) -> LAST_GASP_FALLBACK
+        poolManager.resetToHostActive()
+        quotas[accountA.id] = quota(accountA, remaining = 0.05)
+        quotas[accountB.id] = quota(accountB, remaining = 0.08)
+        quotas[accountC.id] = quota(accountC, remaining = 0.02)
+        val decisionLastGasp = poolManager.resolveSelectionDecision(
+            currentAccount = accountB,
+            hostAccount = accountA,
+            modelId = "gemini-2.5-pro",
+            isRelayed = true
+        )
+        assertNotNull(decisionLastGasp)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK, decisionLastGasp.category)
+        assertEquals("全池见底·低额保底", decisionLastGasp.reasonSummary)
+
+        // 4. 主号额度告急接替 (host < 20%, backup >= 20%) -> FAILOVER_EXHAUSTED
+        quotas[accountA.id] = quota(accountA, remaining = 0.10)
+        quotas[accountB.id] = quota(accountB, remaining = 0.70)
+        val decisionExhausted = poolManager.resolveSelectionDecision(
+            currentAccount = accountB,
+            hostAccount = accountA,
+            modelId = "gemini-2.5-pro",
+            isRelayed = true
+        )
+        assertNotNull(decisionExhausted)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED, decisionExhausted.category)
+        assertEquals("主号额度告急接替", decisionExhausted.reasonSummary)
+
+        // 5. 备用号临期抢跑 (backup has urgent weekly reset countdown, host >= 20%) -> PREEMPTIVE_RELAY
+        quotas[accountA.id] = quota(accountA, remaining = 0.60)
+        val urgentWeeklyModel = ModelQuotaInfo(
+            id = "gemini-2.5-pro",
+            displayName = "Gemini 2.5 Pro",
+            family = "gemini",
+            remainingFraction = 0.85,
+            percentage = 85,
+            window = QuotaWindow.WEEKLY,
+            resetTimeEpochSeconds = (System.currentTimeMillis() / 1000L) + 3600 * 12
+        )
+        quotas[accountB.id] = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            models = listOf(urgentWeeklyModel)
+        )
+        val decisionPreemptive = poolManager.resolveSelectionDecision(
+            currentAccount = accountB,
+            hostAccount = accountA,
+            modelId = "gemini-2.5-pro",
+            isRelayed = true
+        )
+        assertNotNull(decisionPreemptive)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY, decisionPreemptive.category)
+        assertEquals("备用号临期抢跑", decisionPreemptive.reasonSummary)
+        assertTrue(decisionPreemptive.detailExplanation.contains("清零") || decisionPreemptive.detailExplanation.contains("优先由它代跑消耗"))
     }
 }
