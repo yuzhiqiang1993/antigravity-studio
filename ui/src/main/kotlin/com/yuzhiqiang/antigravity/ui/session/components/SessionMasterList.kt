@@ -63,6 +63,7 @@ fun SessionMasterList(
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val listFocusRequester = remember { FocusRequester() }
+    var dismissedError by remember { mutableStateOf<String?>(null) }
 
     // 各工程对应的主会话数量映射（基于当前激活的宿主平台维度联动计算，打破数据割裂）
     val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
@@ -139,6 +140,20 @@ fun SessionMasterList(
             workspaceSessionCounts = workspaceSessionCounts,
             onIntent = onIntent
         )
+
+        // 顶栏异常横幅：当列表不为空但增量同步失败时呈现
+        if (state.errorMessage != null && state.filteredSessions.isNotEmpty() && dismissedError != state.errorMessage) {
+            SessionSyncErrorBanner(
+                errorMessage = state.errorMessage,
+                onRetry = {
+                    dismissedError = null
+                    onIntent(SessionIntent.Refresh(force = true))
+                },
+                onDismiss = {
+                    dismissedError = state.errorMessage
+                }
+            )
+        }
 
         // 2. 批量多选浮动操作栏 (卡片圆角、高度与内边距与顶栏保持一致，统一 50dp 规格)
         AnimatedVisibility(
@@ -357,16 +372,24 @@ fun SessionMasterList(
 
         // 3. 会话卡片列表区 (支持键盘上下键快捷导航)
         if (state.filteredSessions.isEmpty()) {
-            SessionListEmptyState(
-                query = state.currentFilter.query,
-                hasFilter = isFilterActive,
-                onResetFilter = {
-                    onIntent(SessionIntent.SearchQueryChanged(""))
-                    onIntent(SessionIntent.SetWorkspaceFilter(null))
-                    onIntent(SessionIntent.ResetCleanupRule)
-                },
-                modifier = Modifier.weight(1f)
-            )
+            if (state.errorMessage != null) {
+                SessionScanErrorState(
+                    errorMessage = state.errorMessage,
+                    onRetry = { onIntent(SessionIntent.Refresh(force = true)) },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                SessionListEmptyState(
+                    query = state.currentFilter.query,
+                    hasFilter = isFilterActive,
+                    onResetFilter = {
+                        onIntent(SessionIntent.SearchQueryChanged(""))
+                        onIntent(SessionIntent.SetWorkspaceFilter(null))
+                        onIntent(SessionIntent.ResetCleanupRule)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         } else {
             Box(
                 modifier = Modifier

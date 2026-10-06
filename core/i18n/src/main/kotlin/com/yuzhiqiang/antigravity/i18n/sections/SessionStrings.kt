@@ -21,6 +21,11 @@ interface SessionStrings {
     val sessionsSourceAll: String
     val sessionsEmptyTitle: String
     val sessionsEmptyDesc: String
+    val sessionsScanFailedTitle: String
+    val sessionsScanFailedDesc: String
+    val sessionsScanRetry: String
+    val sessionsSyncFailedBanner: String
+    val sessionsDismiss: String
     fun sessionsStepsCount(count: Int): String
     val sessionsRefresh: String
     val sessionsRename: String
@@ -166,6 +171,11 @@ object SessionStringsZh : SessionStrings {
     override val sessionsSourceAll = "全部"
     override val sessionsEmptyTitle = "未发现匹配会话"
     override val sessionsEmptyDesc = "没有找到符合筛选条件的会话记录，可在上方调整过滤条件或在 IDE 中开启新对话"
+    override val sessionsScanFailedTitle = "会话扫描失败"
+    override val sessionsScanFailedDesc = "读取宿主会话记录时发生异常，请检查本地宿主会话路径或稍后重试"
+    override val sessionsScanRetry = "重新扫描"
+    override val sessionsSyncFailedBanner = "会话同步失败：未能获取最新会话更新"
+    override val sessionsDismiss = "关闭"
     override fun sessionsStepsCount(count: Int) = "$count 步"
     override val sessionsRefresh = "刷新会话"
     override val sessionsRename = "重命名标题"
@@ -311,6 +321,11 @@ object SessionStringsEn : SessionStrings {
     override val sessionsSourceAll = "All"
     override val sessionsEmptyTitle = "No Sessions Found"
     override val sessionsEmptyDesc = "No conversation records matched your filters. Try adjusting filter criteria or start a chat in IDE."
+    override val sessionsScanFailedTitle = "Session Scan Failed"
+    override val sessionsScanFailedDesc = "An error occurred while scanning host sessions. Please check the session path or try again."
+    override val sessionsScanRetry = "Retry Scan"
+    override val sessionsSyncFailedBanner = "Session sync failed: unable to fetch recent updates"
+    override val sessionsDismiss = "Dismiss"
     override fun sessionsStepsCount(count: Int) = "$count steps"
     override val sessionsRefresh = "Refresh"
     override val sessionsRename = "Rename Title"
