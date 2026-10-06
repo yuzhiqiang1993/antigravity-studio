@@ -322,7 +322,6 @@ class SessionPresentationContractTest {
             return sync()
         }
         override suspend fun getAvailableWorkspaces() = workspaces()
-        override suspend fun searchContent(query: String, limit: Int) = Result.success(emptyList<SearchMatch>())
         override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> {
             renameCalls++
             return rename(sessionId, newTitle)

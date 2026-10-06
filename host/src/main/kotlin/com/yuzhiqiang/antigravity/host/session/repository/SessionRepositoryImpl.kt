@@ -141,30 +141,6 @@ class SessionRepositoryImpl(
         }.sorted()
     }
 
-    override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = withContext(dispatchers.default) {
-        if (query.isBlank()) return@withContext Result.success(emptyList())
-        val trimmed = query.trim()
-        val matches = mutableListOf<SearchMatch>()
-
-        for (summary in _sessionsFlow.value) {
-            if (summary.title.contains(trimmed, ignoreCase = true) || summary.workspacePath.contains(trimmed, ignoreCase = true)) {
-                matches.add(
-                    SearchMatch(
-                        sessionId = summary.id,
-                        sessionTitle = summary.title,
-                        matchedStepIndex = 0,
-                        role = MessageRole.USER,
-                        snippetWithHighlight = summary.title,
-                        timestampEpochMillis = summary.updatedAtEpochMillis
-                    )
-                )
-            }
-            if (matches.size >= limit) break
-        }
-
-        Result.success(matches)
-    }
-
     override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = withSessionLock {
         if (!isValidSessionId(sessionId)) return@withSessionLock Result.failure(IllegalArgumentException("非法会话 ID: $sessionId"))
         try {

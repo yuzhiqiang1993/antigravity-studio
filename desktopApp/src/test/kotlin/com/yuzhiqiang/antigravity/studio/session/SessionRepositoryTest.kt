@@ -75,12 +75,7 @@ class SessionRepositoryTest {
             assertEquals("重构网络模块设计方案", s1.title)
             assertEquals("修复会话列表滚动卡顿Bug", s2.title)
 
-            // 2. 搜索测试
-            val searchResults = repository.searchContent("网络模块").getOrThrow()
-            assertEquals(1, searchResults.size)
-            assertEquals(id1, searchResults.first().sessionId)
-
-            // 3. 置顶测试
+            // 2. 置顶测试
             val pinResult = repository.togglePin(id2)
             assertTrue(pinResult.isSuccess)
             val afterPin = repository.sessionsFlow.first()
