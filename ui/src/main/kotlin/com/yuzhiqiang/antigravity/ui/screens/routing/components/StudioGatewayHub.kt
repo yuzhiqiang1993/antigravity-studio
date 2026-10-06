@@ -526,8 +526,8 @@ fun StudioGatewayHub(
                                 when {
                                     rawLatency.endsWith("ms") -> rawLatency.removeSuffix("ms").trim() to "ms"
                                     rawLatency.endsWith("s") -> rawLatency.removeSuffix("s").trim() to "s"
-                                    rawLatency.isNotBlank() -> rawLatency to "ms"
-                                    else -> "142" to "ms"
+                                    rawLatency.isNotBlank() && rawLatency != "--" -> rawLatency to "ms"
+                                    else -> "--" to "ms"
                                 }
                             }
                             Text(
