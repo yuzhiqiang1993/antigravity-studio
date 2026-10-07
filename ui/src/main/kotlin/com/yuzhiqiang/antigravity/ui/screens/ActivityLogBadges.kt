@@ -20,9 +20,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
@@ -36,6 +39,7 @@ import com.yuzhiqiang.antigravity.ui.utils.getDurationLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.getFirstTokenLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.toColor
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
@@ -221,27 +225,23 @@ internal fun ClientSourceBadge(
 
 @Composable
 internal fun AccountBadge(
-    email: String,
-    hostEmail: String,
-    strategy: AccountPoolRelayStrategy?,
-    isRelayed: Boolean,
+    log: ActivityLog,
     isPrivacyMode: Boolean,
-    s: Strings,
-    attribution: RouteAttributionSummary? = null,
+    attribution: RouteAttributionSummary,
     modifier: Modifier = Modifier
 ) {
+    val email = log.routedAccountEmail.orEmpty()
+    val hostEmail = log.hostAccountEmail ?: email
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
-    val displayHostEmail = if (isPrivacyMode) AppLog.maskEmail(hostEmail) else hostEmail
 
-    val isDifferentAccount = email != hostEmail || isRelayed
-    val effectiveStrategy = strategy ?: if (isRelayed) AccountPoolRelayStrategy.FAILOVER_RELAY else null
+    val isDifferentAccount = email != hostEmail || log.isRelayed
+    val effectiveStrategy = log.effectiveRoutingStrategy
 
     val isFailoverRelayed = effectiveStrategy == AccountPoolRelayStrategy.FAILOVER_RELAY && isDifferentAccount
     val isExpiringRelayed = effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST && isDifferentAccount
     val isRoundRobin = effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN
     val isStickySession = effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION
 
-    val status = MaterialTheme.statusColors
     val icon = when {
         isFailoverRelayed -> Icons.Outlined.Bolt
         isExpiringRelayed -> Icons.Outlined.Schedule
@@ -250,39 +250,12 @@ internal fun AccountBadge(
         else -> Icons.Outlined.AccountCircle
     }
 
-    val containerColor = when {
-        isFailoverRelayed -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-        isExpiringRelayed -> status.warningContainer.copy(alpha = 0.85f)
-        isRoundRobin -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        isStickySession -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-    }
-
-    val contentColor = when {
-        isFailoverRelayed -> MaterialTheme.colorScheme.onTertiaryContainer
-        isExpiringRelayed -> status.onWarningContainer
-        isRoundRobin -> MaterialTheme.colorScheme.primary
-        isStickySession -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    val border = when {
-        isFailoverRelayed -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
-        isExpiringRelayed -> BorderStroke(1.dp, status.warning.copy(alpha = 0.5f))
-        isRoundRobin -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        isStickySession -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
-        else -> null
-    }
+    val containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
 
     // Share the exact attribution sentence and strategy name shown in the overview ticker.
-    val tooltipText = attribution?.singleLineHeadline ?: when {
-        isFailoverRelayed -> s.activityTooltipRelayed(displayHostEmail)
-        isExpiringRelayed -> s.activityTooltipExpiring(displayHostEmail)
-        isRoundRobin -> s.activityTooltipRoundRobin(displayHostEmail)
-        isStickySession -> s.activityTooltipSticky(displayHostEmail)
-        else -> s.activityTooltipDirect(displayHostEmail)
-    }
-    val strategyPrefix = attribution?.strategyDisplayName?.let { "$it · " }.orEmpty()
+    val tooltipText = attribution.singleLineHeadline
+    val strategyPrefix = "${attribution.strategyDisplayName} · "
 
     StudioTooltip(text = tooltipText) {
         Surface(
@@ -300,15 +273,25 @@ internal fun AccountBadge(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
-                    tint = contentColor
+                    tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "$strategyPrefix$displayEmail",
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) {
+                            append(strategyPrefix)
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        ) {
+                            append(displayEmail)
+                        }
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 12.sp,
-                        fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 260.dp)

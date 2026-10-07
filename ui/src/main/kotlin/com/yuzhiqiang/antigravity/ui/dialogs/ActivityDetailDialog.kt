@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.throughputTokensPerSecond
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -354,7 +355,41 @@ fun ActivityDetailDialog(
                                 )
                             }
                             if (routeAttribution.actionDetailText.isNotBlank()) {
-                                DetailItemRow(s.activityDetailDecisionDetail, routeAttribution.actionDetailText)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = s.activityDetailDecisionDetail,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = routeAttribution.actionDetailText,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 12.sp,
+                                                lineHeight = 18.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                             }
                             if (decision.candidateCount > 1) {
                                 DetailItemRow(

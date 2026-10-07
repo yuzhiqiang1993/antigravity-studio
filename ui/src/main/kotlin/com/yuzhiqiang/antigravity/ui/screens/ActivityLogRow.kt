@@ -269,9 +269,8 @@ internal fun ActivityLogRow(
                     val email = log.routedAccountEmail
                     if (!email.isNullOrBlank()) {
                         AccountBadge(
-                            email = email, hostEmail = log.hostAccountEmail ?: email,
-                            strategy = log.effectiveRoutingStrategy, isRelayed = log.isRelayed,
-                            isPrivacyMode = isPrivacyMode, s = s,
+                            log = log,
+                            isPrivacyMode = isPrivacyMode,
                             attribution = routeAttribution
                         )
                     }
