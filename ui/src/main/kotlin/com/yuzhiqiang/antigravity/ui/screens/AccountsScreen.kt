@@ -536,7 +536,7 @@ fun AccountsScreen(
                                 val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                 val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                 val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
-                                val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
+                                val isHostSuspended = isRelayEnabled && (isFailoverRelay || isExpiringRelay) && isHostAccount &&
                                         (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
 
                                 val (suspendedBadgeLabel, suspendedTooltip) = if (isHostSuspended) {
@@ -545,19 +545,23 @@ fun AccountsScreen(
                                     val servingEmail = servingAccount?.email?.let {
                                         if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(it) else it
                                     }
-                                    val threshold = config.accountPoolRelayConfig.effectiveCandidateMinPercent
-                                    val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
-                                    val isBelowThreshold = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator().isAccountBelowThreshold(
-                                        quotas = quotas,
-                                        accountId = acc.id,
-                                        thresholdPercent = threshold,
-                                        enablePreemptiveRelay = true,
-                                        isRateLimited = isRateLimited
-                                    )
-                                    when {
-                                        isRateLimited -> s.accountsBadgeSuspendedRateLimitedLabel to s.accountsBadgeSuspendedRateLimitedTooltip(servingEmail)
-                                        isBelowThreshold -> s.accountsBadgeSuspendedQuotaLowLabel to s.accountsBadgeSuspendedQuotaLowTooltip(threshold, servingEmail)
-                                        else -> s.accountsBadgeSuspendedPreemptiveLabel to s.accountsBadgeSuspendedPreemptiveTooltip(servingEmail)
+                                    if (isExpiringRelay) {
+                                        s.accountsBadgeSuspendedPreemptiveLabel to s.accountsBadgeSuspendedPreemptiveTooltip(servingEmail)
+                                    } else {
+                                        val threshold = config.accountPoolRelayConfig.effectiveCandidateMinPercent
+                                        val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
+                                        val isBelowThreshold = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator().isAccountBelowThreshold(
+                                            quotas = quotas,
+                                            accountId = acc.id,
+                                            thresholdPercent = threshold,
+                                            enablePreemptiveRelay = true,
+                                            isRateLimited = isRateLimited
+                                        )
+                                        when {
+                                            isRateLimited -> s.accountsBadgeSuspendedRateLimitedLabel to s.accountsBadgeSuspendedRateLimitedTooltip(servingEmail)
+                                            isBelowThreshold -> s.accountsBadgeSuspendedQuotaLowLabel to s.accountsBadgeSuspendedQuotaLowTooltip(threshold, servingEmail)
+                                            else -> s.accountsBadgeSuspendedQuotaLowLabel to s.accountsBadgeSuspendedQuotaLowTooltip(threshold, servingEmail)
+                                        }
                                     }
                                 } else (null to null)
 
