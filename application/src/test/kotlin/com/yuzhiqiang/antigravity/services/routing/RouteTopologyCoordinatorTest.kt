@@ -616,5 +616,52 @@ class RouteTopologyCoordinatorTest {
 
         coordinator.close()
     }
+
+    @Test
+    fun testOfficialGeminiSessionPrefersGroupFiveHourQuotaOverModelWeeklyQuota() = runTest {
+        val repo = TestActivityRepository()
+        // 模拟真实生产场景：Gemini 5h 额度健康(86%)，周额度见底(5%)，且 models 列表中 gemini-3.8-flash-high 包含了周额度(5%)
+        val gemini5hBucket = ModelQuotaInfo(id = "gemini-five_hour", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.86)
+        val geminiWeeklyBucket = ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.05)
+        val group = QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini Models", buckets = listOf(gemini5hBucket, geminiWeeklyBucket))
+        val modelFromCatalog = ModelQuotaInfo(id = "gemini-3.8-flash-high", displayName = "Gemini 3.8 Flash (High)", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.05)
+
+        val snapshot = AccountQuotaSnapshot(
+            accountId = "acc_0bfa682c8d6e88fc",
+            email = "demo057@lab.test",
+            groups = listOf(group),
+            models = listOf(modelFromCatalog)
+        )
+        val quotaService = FakeTestQuotaService(mapOf(snapshot.accountId to snapshot))
+        val coordinator = coordinator(repo, quotaService)
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val officialLog = log("req-gemini-38").copy(
+            sessionId = "sess-gemini-38",
+            routedAccountId = snapshot.accountId,
+            routedAccountEmail = snapshot.email,
+            isOfficialPassthrough = true,
+            modelIdentity = ActivityModelIdentity(
+                catalogModelId = "gemini-3.8-flash-high",
+                displayName = "Gemini 3.8 Flash (High)"
+            )
+        )
+
+        repo.liveLogsFlow.value = listOf(officialLog)
+        runCurrent()
+
+        val sessions = coordinator.topologyState.value.activeSessions
+        assertEquals(1, sessions.size)
+        val session = sessions.first()
+        assertTrue(session.isOfficial)
+        assertEquals(86, session.fiveHourQuotaPercent, "Gemini 应提取 groups 权威真实 5 小时配额(86%)，绝不能被 models 中的周配额(5%)覆盖")
+        assertEquals("5h 86%", session.quotaBadgeText)
+
+        val targetCard = sessions.aggregateByAccountAndModel().single()
+        assertEquals(86, targetCard.fiveHourQuotaPercent)
+        assertEquals("5h 86%", targetCard.quotaBadgeText)
+
+        coordinator.close()
+    }
 }
 

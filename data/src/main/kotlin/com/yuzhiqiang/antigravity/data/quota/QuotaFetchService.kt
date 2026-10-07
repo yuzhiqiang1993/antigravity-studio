@@ -441,12 +441,20 @@ class QuotaFetchService(
                     else -> "other"
                 }
 
+                val window = if (resetEpochSeconds != null) {
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val secondsToReset = resetEpochSeconds - nowSec
+                    if (secondsToReset > 6 * 3600) QuotaWindow.WEEKLY else QuotaWindow.FIVE_HOUR
+                } else {
+                    QuotaWindow.FIVE_HOUR
+                }
+
                 list.add(
                     ModelQuotaInfo(
                         id = modelKey,
                         displayName = displayName,
                         family = family,
-                        window = QuotaWindow.FIVE_HOUR,
+                        window = window,
                         remainingFraction = remainingFraction.coerceIn(0.0, 1.0),
                         resetTimeIso = resetTimeIso,
                         resetTimeEpochSeconds = resetEpochSeconds,
