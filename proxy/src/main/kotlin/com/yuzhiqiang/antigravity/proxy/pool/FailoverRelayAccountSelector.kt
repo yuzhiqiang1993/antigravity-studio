@@ -124,12 +124,20 @@ class FailoverRelayAccountSelector(
                 snapshot.relayCheckQuotas()
             }
             val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
-                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                if (it.window == QuotaWindow.WEEKLY) {
+                    !it.isExhausted && it.percentage > 0 && it.remainingFraction > 0.0
+                } else {
+                    !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                }
             }
 
             val relayQuotas = snapshot.relayCheckQuotas()
             val isOverallHealthy = relayQuotas.isNotEmpty() && relayQuotas.all {
-                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                if (it.window == QuotaWindow.WEEKLY) {
+                    !it.isExhausted && it.percentage > 0 && it.remainingFraction > 0.0
+                } else {
+                    !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                }
             } && !tracker.isAccountRateLimited(hostId, null, effectiveCooldownMs)
 
             if (isHealthy || isOverallHealthy) {

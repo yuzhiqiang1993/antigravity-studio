@@ -162,15 +162,15 @@ class AccountDisplayResetSorterTest {
         val quotas = mapOf(
             "a" to snapshot("a", quota(7200), quota(259200, window = QuotaWindow.WEEKLY), quota(1, family = "claude")),
             "b" to snapshot("b", quota(2400, fraction = 1.0)),
-            "c" to snapshot("c", quota(null, fraction = 1.0), quota(1200, window = QuotaWindow.WEEKLY, fraction = 0.01)),
+            "c" to snapshot("c", quota(86400, fraction = 1.0), quota(1200, window = QuotaWindow.WEEKLY, fraction = 0.0)),
             "d" to snapshot("d", quota(null, fraction = 1.0), quota(1, family = "claude"))
         )
-        // c 的周余量仅 1% (<=5% 濒死红线后置)，b 与 a 按选号策略 5h 紧迫度排序，d 无重置时间排最后
+        // c 的周余量彻底耗尽 (0% 濒死红线后置)，b 与 a 按选号策略 5h 紧迫度排序，d 无重置时间排最后
         assertEquals(listOf("b", "a", "c", "d"), sort(accounts, quotas))
         // 当 b 也降为 1% 濒死时，唯一健康的 a 排第一，濒死组内 c 的 5h 满额优于 b
         assertEquals(
             listOf("a", "c", "b", "d"),
-            sort(accounts, quotas + ("b" to snapshot("b", quota(600, fraction = 0.01))))
+            sort(accounts, quotas + ("b" to snapshot("b", quota(600, fraction = 0.01), quota(1200, window = QuotaWindow.WEEKLY, fraction = 0.0))))
         )
     }
 
@@ -295,7 +295,7 @@ class AccountDisplayResetSorterTest {
             "normal" to snapshot("normal", quota(50, fraction = 0.4), quota(15, window = QuotaWindow.WEEKLY, fraction = 0.6))
         )
         val expected = mapOf(
-            AccountsSortMode.DEFAULT to listOf("standby", "pool", "normal", "history"),
+            AccountsSortMode.DEFAULT to listOf("standby", "pool", "history", "normal"),
             AccountsSortMode.CLAUDE_PRIORITY to listOf("history", "normal", "pool", "standby"),
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("history", "pool", "normal", "standby"),
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("standby", "normal", "pool", "history"),

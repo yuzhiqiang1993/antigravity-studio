@@ -82,14 +82,21 @@ class AccountUtilityComparator(
             return compareNormalQuotas(a, b, ma, mb)
         }
 
-        // 2. 纯综合分排序：分高者优先（周临期加权已内含在 combinedScore 公式中）
+        // 2. 调度核心导向：若两账号均有周配额且到期时间不同，周重置时间更早的账号优先消耗以防周配额浪费
+        val aWeeklySec = ma.weeklyResetSec
+        val bWeeklySec = mb.weeklyResetSec
+        if (aWeeklySec != null && bWeeklySec != null && aWeeklySec > 0L && bWeeklySec > 0L && aWeeklySec != bWeeklySec) {
+            return aWeeklySec.compareTo(bWeeklySec)
+        }
+
+        // 3. 纯综合分排序：分高者优先（周重置时间相同或无周配额限制时）
         val scoreDiff = mb.combinedScore.compareTo(ma.combinedScore)
         if (scoreDiff != 0) return scoreDiff
 
-        // 3. 综合分相同时的兜底：周重置早的优先 → 5h重置早的优先 → id
-        val aWeeklySec = ma.weeklyResetSec ?: Long.MAX_VALUE
-        val bWeeklySec = mb.weeklyResetSec ?: Long.MAX_VALUE
-        val weeklyDiff = aWeeklySec.compareTo(bWeeklySec)
+        // 4. 综合分相同时的兜底：周重置早的优先 → 5h重置早的优先 → id
+        val aWeeklyFallback = ma.weeklyResetSec ?: Long.MAX_VALUE
+        val bWeeklyFallback = mb.weeklyResetSec ?: Long.MAX_VALUE
+        val weeklyDiff = aWeeklyFallback.compareTo(bWeeklyFallback)
         if (weeklyDiff != 0) return weeklyDiff
 
         val a5hSec = ma.fiveHourResetSec ?: Long.MAX_VALUE
@@ -97,7 +104,7 @@ class AccountUtilityComparator(
         val fiveHourDiff = a5hSec.compareTo(b5hSec)
         if (fiveHourDiff != 0) return fiveHourDiff
 
-        // 4. 兜底：综合分与重置时间均相同时，按剩余配额余量比较
+        // 5. 兜底：综合分与重置时间均相同时，按剩余配额余量比较
         return compareNormalQuotas(a, b, ma, mb)
     }
 
@@ -123,7 +130,7 @@ class AccountUtilityComparator(
 
         if (weekly != null) {
             val weeklyFraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
-            if (!weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weeklyFraction <= thresholdFraction + 0.00001 || weekly.isExhausted || weekly.percentage <= thresholdPercent) {
+            if (!weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weekly.isExhausted || weekly.percentage <= 0 || weeklyFraction <= 0.0) {
                 return true
             }
         }
@@ -135,7 +142,7 @@ class AccountUtilityComparator(
         if (isNearDeath(account)) return false
         val snapshot = quotas[account.id] ?: return false
         val weekly = getWeeklyQuota(snapshot, family) ?: return false
-        if (weekly.isExhausted || weekly.percentage <= thresholdPercent) return false
+        if (weekly.isExhausted || weekly.percentage <= 0 || (weekly.remainingFraction.isFinite() && weekly.remainingFraction <= 0.0)) return false
         val sec = getSecondsUntilReset(weekly) ?: return false
         return sec in 1..86400L
     }
@@ -148,10 +155,7 @@ class AccountUtilityComparator(
         if (fiveHour.percentage <= thresholdPercent) return false
         val sec = getSecondsUntilReset(fiveHour) ?: return false
         // 5 小时时钟有效且处于 5h 滚动窗口内 (全周期平滑评分，无硬编码阻断)
-        if (sec !in 1..18000L) return false
-        // 尾声满额保护：最后 30 分钟 (1800秒) 且余量 >= 90%，无需抢占冲刺
-        if (sec <= 1800L && fiveHour.percentage >= 90) return false
-        return true
+        return sec in 1..18000L
     }
 
     fun getWeeklyUrgencyScore(account: AccountInfo): Double {
@@ -160,9 +164,9 @@ class AccountUtilityComparator(
         val sec = getSecondsUntilReset(weekly) ?: return 0.0
         if (sec <= 0L) return 0.0
         val fraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
-        if (!fraction.isFinite() || fraction !in 0.0..1.0) return 0.0
-        // 百分制基准得分：以周临期 24 小时为基准，折算为每天需消耗的配额百分比 (Daily Burn Rate %)
-        return (fraction * 100.0 * 86400.0) / maxOf(sec, 60L).toDouble()
+        if (!fraction.isFinite() || weekly.isExhausted || weekly.percentage <= 0 || fraction <= 0.0) return 0.0
+        // 百分制基准得分：以周临期 24 小时为基准，折算为每天需消耗的配额百分比 (Daily Burn Rate %)，周重置越早紧迫度越高
+        return (100.0 * 86400.0) / maxOf(sec, 60L).toDouble()
     }
 
     fun getFiveHourUrgencyScore(account: AccountInfo): Double {
@@ -172,15 +176,14 @@ class AccountUtilityComparator(
         if (sec <= 0L) return 0.0
         val fiveHourFraction = if (fiveHour.isExhausted) 0.0 else fiveHour.remainingFraction
         if (!fiveHourFraction.isFinite() || fiveHourFraction !in 0.0..1.0) return 0.0
-        // 百分制基准得分：折算为每小时需消耗的配额百分比 (Hourly Burn Rate %)，引入 1800s 调度阻尼防止临期数分钟虚高暴涨
-        return (fiveHourFraction * 100.0 * 3600.0) / maxOf(sec, MIN_5H_TIME_DAMPING_SECONDS).toDouble()
+        // 百分制基准得分：折算为每小时需消耗的配额百分比 (Hourly Burn Rate %)，全周期平滑评分无硬编码阻尼
+        return (fiveHourFraction * 100.0 * 3600.0) / maxOf(sec, 60L).toDouble()
     }
 
     /**
      * 双窗口综合紧迫度得分：
-     * 结合物理事实（周额度的 13% 大约对应 1 个 5h 满桶），彻底去掉生硬的 20% 固定档位：
-     * 1. 若周配额已被严重透支 (< 13%，不足 1 个 5h 满桶)，对 5h 冲刺分做容量调制，保护单号周预算不被过早榨干；
-     * 2. 若周配额充裕 (>= 13%)，5h 紧迫分与周消耗压力平滑连续叠加，使临期周配额自然优先消耗。
+     * 极简透明实现：以周重置临期为优先牵引（周重置早的享有更高权重），5 小时配额平滑补充。
+     * 保证周额度最早重置的账号必然具有最高优先级。
      */
     fun getCombinedUrgencyScore(account: AccountInfo): Double {
         val snapshot = quotas[account.id] ?: return 0.0
@@ -188,10 +191,9 @@ class AccountUtilityComparator(
         val weekly = getWeeklyQuota(snapshot, family) ?: return fiveHourScore
         val weeklyScore = getWeeklyUrgencyScore(account)
         val weeklyFraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
-        if (!weeklyFraction.isFinite() || weeklyFraction <= 0.0) return 0.0
+        if (!weeklyFraction.isFinite() || weekly.isExhausted || weekly.percentage <= 0 || weeklyFraction <= 0.0) return 0.0
 
-        val capacityRatio = (weeklyFraction / AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO).coerceIn(0.2, 1.0)
-        return fiveHourScore * capacityRatio + weeklyScore * WEEKLY_WEIGHT_MULTIPLIER
+        return fiveHourScore + weeklyScore * WEEKLY_WEIGHT_MULTIPLIER
     }
 
     /**
@@ -321,7 +323,6 @@ class AccountUtilityComparator(
     }
 
     companion object {
-        const val MIN_5H_TIME_DAMPING_SECONDS = 1800L
         const val WEEKLY_WEIGHT_MULTIPLIER = 1.5
 
         fun ClaudeStatus.priorityRank(): Int = when (this) {

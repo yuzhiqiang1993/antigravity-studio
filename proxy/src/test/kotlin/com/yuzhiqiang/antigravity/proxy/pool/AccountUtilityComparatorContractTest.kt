@@ -105,7 +105,7 @@ class AccountUtilityComparatorContractTest {
             early.id to snapshot(early, 0.49, fiveHour = 1.0, fiveHourSeconds = null, weeklySeconds = 150 * 60L),
             abundant.id to snapshot(abundant, 0.72, fiveHour = 1.0, fiveHourSeconds = null, weeklySeconds = 194 * 60L)
         ))
-        assertTrue(cmp.compare(abundant, early) < 0, "周临期仍按剩余量/时间，不改为最早时间")
+        assertTrue(cmp.compare(early, abundant) < 0, "周重置时间越早的账号优先级越高")
     }
 
     @Test
