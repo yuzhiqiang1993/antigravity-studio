@@ -159,8 +159,8 @@ object RouteAttributionFormatter {
             effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST || decision.category == DecisionCategory.PREEMPTIVE_RELAY -> {
                 val isRelayed = decision.isRelayed || log.isRelayed
                 if (isRelayed) {
-                    val hours = extractResetHours(decision)
-                    "重置优先" to "分配至 $targetEmail，该账号 5 小时额度健康，周额度约 $hours 小时后清零，优先使用以免浪费"
+                    val countdownDesc = formatFriendlyResetCountdown(decision)
+          "重置优先" to "分配至 $targetEmail，该账号 5 小时额度健康，周额度约 ${countdownDesc}后清零，优先使用以免浪费"
                 } else {
                     "重置优先" to "主号自身周额度最快重置，分配至主号：$targetEmail 优先使用以免浪费"
                 }
@@ -181,21 +181,46 @@ object RouteAttributionFormatter {
         )
     }
 
-    private fun extractResetHours(decision: AccountSelectionDecision): Long {
+    private fun formatFriendlyResetCountdown(decision: AccountSelectionDecision): String {
         val countdown = decision.winnerResetCountdownSec
         if (countdown != null && countdown >= 0L) {
-            return maxOf(1L, (countdown + 1800L) / 3600L)
+            if (countdown <= 0L) return "1 小时"
+            val days = countdown / 86400L
+            val remSec = countdown % 86400L
+            val hours = (remSec + 1800L) / 3600L
+            if (days > 0L) {
+                return if (hours > 0L) "$days 天 $hours 小时" else "$days 天"
+            }
+            val totalHours = maxOf(1L, (countdown + 1800L) / 3600L)
+            return "$totalHours 小时"
         }
+
+        // 兼容从历史文字中提取天数与小时
+        val daysRegex = Regex("""约\s*(\d+)\s*天(?:\s*(\d+)\s*小时)?""")
+        val daysMatch = daysRegex.find(decision.detailExplanation)
+        if (daysMatch != null) {
+            val d = daysMatch.groupValues[1]
+            val h = daysMatch.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+            return if (h != null) "$d 天 $h 小时" else "$d 天"
+        }
+
         val regex = Regex("""约\s*(\d+)\s*小时""")
         val match = regex.find(decision.detailExplanation)
         if (match != null) {
-            match.groupValues[1].toLongOrNull()?.let { return it }
+            val totalHours = match.groupValues[1].toLongOrNull() ?: 12L
+            if (totalHours >= 24L) {
+                val d = totalHours / 24L
+                val h = totalHours % 24L
+                return if (h > 0L) "$d 天 $h 小时" else "$d 天"
+            }
+            return "$totalHours 小时"
         }
+
         val minRegex = Regex("""约\s*(\d+)\s*分钟""")
         if (minRegex.containsMatchIn(decision.detailExplanation)) {
-            return 1L
+            return "1 小时"
         }
-        return 12L
+        return "12 小时"
     }
 
     private fun buildPerformanceMetrics(
@@ -274,7 +299,7 @@ object RouteAttributionFormatter {
             DecisionCategory.ROUND_ROBIN ->
                 "负载均衡轮流分发" to "请求轮流均摊，分配至当前轮次账号：$email"
             DecisionCategory.PREEMPTIVE_RELAY ->
-                "重置优先调度" to "分配至 $email，该账号 5 小时额度健康，周额度约 12 小时后清零，优先使用以免浪费"
+        "重置优先调度" to "分配至 $email，该账号 5 小时额度健康，周额度约 12 小时后清零，优先使用以免浪费"
             DecisionCategory.FAILOVER_EXHAUSTED ->
                 "主号额度告急接替" to "主号额度告急，已转移至备用号接管：$email"
             else -> {
