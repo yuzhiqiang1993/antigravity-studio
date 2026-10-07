@@ -75,8 +75,9 @@ class HostViewModel(
             updatedCount++
         }
         if (updatedCount > 0) {
+            val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
             UiEventBus.showNotice(
-                "已成功同步 $updatedCount 个宿主配置，IDE 补全已无缝恢复！若代码补全未立即恢复，请在 IDE 执行 Developer: Reload Window",
+                s.overviewPortDriftSyncSuccessNotice(updatedCount),
                 NoticeKind.SUCCESS
             )
         }

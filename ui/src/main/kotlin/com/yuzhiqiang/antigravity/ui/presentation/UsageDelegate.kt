@@ -52,7 +52,7 @@ class UsageDelegate(
                 showNotice(s.usageRefreshSuccessNotice(stats.totalConversations), NoticeKind.SUCCESS)
             }.onFailure { error ->
                 com.yuzhiqiang.antigravity.logging.AppLog.e("Usage/Delegate", error) { "用量统计刷新失败: ${error.message}" }
-                showNotice(error.message ?: "刷新用量失败", NoticeKind.ERROR)
+                showNotice(error.message ?: s.usageRefreshFailedNotice, NoticeKind.ERROR)
             }
         }
     }

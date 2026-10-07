@@ -213,7 +213,7 @@ fun SessionCleanupRuleDialog(
                         lowInteractionEnabled && maxInteractions == 5 &&
                         abnormalEnabled
                 FilterPresetChip(
-                    label = "✦ 推荐快速清理",
+                    label = s.sessionsCleanupPresetRecommended,
                     isSelected = isDefaultPresetActive,
                     onClick = {
                         inactiveEnabled = true

@@ -86,6 +86,7 @@ interface SessionStrings {
     fun sessionsCleanupMatchedCount(count: Int, size: String): String
     fun sessionsCleanupNoRuleActive(total: Int): String
     val sessionsCleanupQuickPresets: String
+    val sessionsCleanupPresetRecommended: String
     val sessionsCleanupPreset30Days: String
     val sessionsCleanupPresetLowInteraction: String
     val sessionsCleanupPresetCorruptedOnly: String
@@ -236,6 +237,7 @@ object SessionStringsZh : SessionStrings {
     override fun sessionsCleanupMatchedCount(count: Int, size: String) = "已找出 $count 个会话 ($size)"
     override fun sessionsCleanupNoRuleActive(total: Int) = "未开启任何规则（共 $total 个）"
     override val sessionsCleanupQuickPresets = "快捷预设："
+    override val sessionsCleanupPresetRecommended = "✦ 推荐快速清理"
     override val sessionsCleanupPreset30Days = "30天未打开"
     override val sessionsCleanupPresetLowInteraction = "几乎没聊过 (最多1步)"
     override val sessionsCleanupPresetCorruptedOnly = "仅损坏会话"
@@ -386,6 +388,7 @@ object SessionStringsEn : SessionStrings {
     override fun sessionsCleanupMatchedCount(count: Int, size: String) = "Matched $count sessions ($size)"
     override fun sessionsCleanupNoRuleActive(total: Int) = "No rules active ($total total)"
     override val sessionsCleanupQuickPresets = "Presets:"
+    override val sessionsCleanupPresetRecommended = "✦ Recommended Quick Cleanup"
     override val sessionsCleanupPreset30Days = "Inactive 30+ days"
     override val sessionsCleanupPresetLowInteraction = "Low interaction (≤ 1 step)"
     override val sessionsCleanupPresetCorruptedOnly = "Corrupted only"

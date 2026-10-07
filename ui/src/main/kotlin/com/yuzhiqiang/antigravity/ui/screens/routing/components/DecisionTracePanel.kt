@@ -29,7 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.DecisionTraceItem
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -50,6 +52,7 @@ fun DecisionTracePanel(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val s = LocalStrings.current
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -70,7 +73,7 @@ fun DecisionTracePanel(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "实时调度决策流水",
+                        text = s.decisionTraceTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -84,7 +87,7 @@ fun DecisionTracePanel(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "${traceLogs.size} 条记录",
+                            text = s.decisionTraceRecordCount(traceLogs.size),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -101,7 +104,7 @@ fun DecisionTracePanel(
                     FilterChip(
                         selected = selectedHostFilter == null,
                         onClick = { onHostFilterSelected(null) },
-                        label = { Text("全部端", fontSize = 11.sp) }
+                        label = { Text(s.decisionTraceFilterAllHosts, fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedHostFilter == HostType.IDE,
@@ -124,17 +127,17 @@ fun DecisionTracePanel(
                     FilterChip(
                         selected = selectedStatusFilter == "ALL",
                         onClick = { onStatusFilterSelected("ALL") },
-                        label = { Text("全状态", fontSize = 11.sp) }
+                        label = { Text(s.decisionTraceFilterAllStatuses, fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedStatusFilter == "SUCCESS",
                         onClick = { onStatusFilterSelected("SUCCESS") },
-                        label = { Text("成功", fontSize = 11.sp) }
+                        label = { Text(s.decisionTraceFilterSuccess, fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedStatusFilter == "ERROR",
                         onClick = { onStatusFilterSelected("ERROR") },
-                        label = { Text("异常", fontSize = 11.sp) }
+                        label = { Text(s.decisionTraceFilterError, fontSize = 11.sp) }
                     )
                 }
             }
@@ -150,13 +153,13 @@ fun DecisionTracePanel(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("时间", modifier = Modifier.width(80.dp), style = HeaderStyle)
-                Text("发起端", modifier = Modifier.width(100.dp), style = HeaderStyle)
-                Text("路由策略", modifier = Modifier.width(120.dp), style = HeaderStyle)
-                Text("目标账号 / 供应商", modifier = Modifier.weight(1.2f), style = HeaderStyle)
-                Text("承接模型与等级", modifier = Modifier.weight(1.2f), style = HeaderStyle)
-                Text("状态码", modifier = Modifier.width(80.dp), style = HeaderStyle)
-                Text("总耗时", modifier = Modifier.width(70.dp), style = HeaderStyle)
+                Text(s.decisionTraceHeaderTime, modifier = Modifier.width(80.dp), style = HeaderStyle)
+                Text(s.decisionTraceHeaderClient, modifier = Modifier.width(100.dp), style = HeaderStyle)
+                Text(s.decisionTraceHeaderStrategy, modifier = Modifier.width(120.dp), style = HeaderStyle)
+                Text(s.decisionTraceHeaderTargetAccount, modifier = Modifier.weight(1.2f), style = HeaderStyle)
+                Text(s.decisionTraceHeaderModelTier, modifier = Modifier.weight(1.2f), style = HeaderStyle)
+                Text(s.decisionTraceHeaderStatusCode, modifier = Modifier.width(80.dp), style = HeaderStyle)
+                Text(s.decisionTraceHeaderDuration, modifier = Modifier.width(70.dp), style = HeaderStyle)
             }
 
             Spacer(Modifier.height(6.dp))
@@ -170,13 +173,14 @@ fun DecisionTracePanel(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "暂无匹配的路由决策流水记录",
+                        text = s.decisionTraceEmpty,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
                     )
                 }
             } else {
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -209,6 +213,7 @@ private fun DecisionTraceRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hoveredByPointer by interactionSource.collectIsHoveredAsState()
+    val s = LocalStrings.current
 
     LaunchedEffect(hoveredByPointer) {
         onHoverChange(hoveredByPointer)
@@ -226,6 +231,17 @@ private fun DecisionTraceRow(
         item.isPending -> MaterialTheme.colorScheme.primary
         item.statusCode in 200..299 -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
         else -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+    }
+
+    val displayStrategy = remember(item.strategy, s) {
+        val upper = item.strategy.uppercase()
+        when {
+            upper.contains("FAILOVER") || upper.contains("故障") -> s.accountsPoolStrategyRelay
+            upper.contains("RESET") || upper.contains("重置") || upper.contains("EXPIRING") -> s.accountsPoolStrategyResetFirst
+            upper.contains("STICKY") || upper.contains("粘性") -> s.accountsPoolStrategySticky
+            upper.contains("ROUND") || upper.contains("均衡") || upper.contains("轮询") || upper.contains("SWRR") -> s.accountsPoolStrategyRoundRobin
+            else -> item.strategy
+        }
     }
 
     Row(
@@ -255,7 +271,7 @@ private fun DecisionTraceRow(
 
         // 路由策略
         Text(
-            text = item.strategy,
+            text = displayStrategy,
             modifier = Modifier.width(120.dp),
             style = CellStyle.copy(color = MaterialTheme.colorScheme.primary),
             maxLines = 1,
@@ -303,10 +319,11 @@ private fun DecisionTraceRow(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (item.isPending) "发流中" else "${item.statusCode}",
+                text = if (item.isPending) s.decisionTraceStreaming else "${item.statusCode}",
                 style = CellStyle.copy(color = statusColor, fontFamily = FontFamily.Monospace)
             )
         }
+
 
         // 耗时
         Text(

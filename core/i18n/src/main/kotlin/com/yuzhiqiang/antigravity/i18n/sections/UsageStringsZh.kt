@@ -32,6 +32,8 @@ object UsageStringsZh : UsageStrings {
     override val usagePreset7Days: String = "7 天"
     override val usagePreset14Days: String = "14 天"
     override val usagePreset30Days: String = "30 天"
+    override fun usageCalendarYearMonth(year: Int, month: Int): String = "${year}年${month}月"
+    override val usageCalendarWeekdays: List<String> = listOf("日", "一", "二", "三", "四", "五", "六")
 
     override val usageKpiCostTitle: String = "预估总花费"
     override val usageKpiTotalTokensTitle: String = "总 Token 消耗"
@@ -64,6 +66,7 @@ object UsageStringsZh : UsageStrings {
     override val usageRefreshSuccessNotice: (convoCount: Long) -> String = { convoCount ->
         "用量数据已更新，共统计 $convoCount 个会话"
     }
+    override val usageRefreshFailedNotice: String = "刷新用量失败"
 
     override val settingsCustomPricingTitle: String = "自定义费率来源"
     override val settingsCustomPricingDesc: String =

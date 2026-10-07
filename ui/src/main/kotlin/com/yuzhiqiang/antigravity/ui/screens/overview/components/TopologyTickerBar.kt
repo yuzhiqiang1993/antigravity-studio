@@ -31,7 +31,9 @@ import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import androidx.compose.material3.TooltipAnchorPosition
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
+
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.delay
 
@@ -48,7 +50,9 @@ fun TopologyTickerBar(
     state: RouteTopologyState,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalStrings.current
     val isDark = MaterialTheme.isDark
+
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
@@ -148,7 +152,7 @@ fun TopologyTickerBar(
                                                     .background(AppStatusColors.success, CircleShape)
                                             )
                                             Text(
-                                                text = "最新调度",
+                                                text = s.topologyTickerLatestDispatch,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = AppStatusColors.success
@@ -158,7 +162,7 @@ fun TopologyTickerBar(
 
                                     // 会话背景：客户端与模型
                                     Text(
-                                        text = "来自 ${current.clientSourceName} 的会话 · 使用 ${current.modelDisplayName} 模型",
+                                        text = s.topologyTickerSessionContext(current.clientSourceName, current.modelDisplayName),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,7 +238,7 @@ fun TopologyTickerBar(
                                     .background(MaterialTheme.colorScheme.outline, CircleShape)
                             )
                             Text(
-                                text = "最新调度",
+                                text = s.topologyTickerLatestDispatch,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -243,9 +247,9 @@ fun TopologyTickerBar(
                     }
                     Text(
                         text = if (state.isGatewayRunning) {
-                            "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
+                            s.topologyTickerGatewayReady
                         } else {
-                            "调度网关未启动 · 点击上方启动服务"
+                            s.topologyTickerGatewayStopped
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,

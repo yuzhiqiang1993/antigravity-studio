@@ -137,6 +137,7 @@ interface CoreStrings {
     val accountsProxyInheritGlobal: String
     val accountsProxyInheritGlobalDesc: String
     val accountsProxyCustomDedicated: String
+    val accountsDedicatedProxyUpdated: String
     val accountsProxyHost: String
     val accountsProxyPort: String
     val accountsProxyUsername: String
@@ -288,6 +289,47 @@ interface CoreStrings {
     val overviewCopyAddress: String
     val overviewDiagnostics: String
     val overviewCopiedProxyAddress: String
+
+    // Overview Topology, Ticker & Gateway
+    val topologyTickerLatestDispatch: String
+    fun topologyTickerSessionContext(client: String, model: String): String
+    val topologyTickerGatewayReady: String
+    val topologyTickerGatewayStopped: String
+    val topologyGatewayActiveSessions: String
+    val topologyGatewayActiveUnit: String
+    val topologyGatewayPoolStrategy: String
+    val topologyGatewayRecentRequests: String
+    val topologyGatewayRecentUnit: String
+    val topologyGatewayAvgLatency: String
+    val topologyGatewayHubContentDesc: String
+    val topologyHostUnintegratedTitle: String
+    val topologyHostUnintegratedDesc: String
+    val topologyHostUnintegratedContentDesc: String
+    fun topologyPortLabel(port: Int): String
+
+    // Overview Port Drift Warning
+    fun overviewPortDriftWarning(port: Int, count: Int, hosts: String): String
+    val overviewPortDriftHint: String
+    val overviewPortDriftSyncButton: String
+    fun overviewPortDriftSyncSuccessNotice(count: Int): String
+
+    // Decision Trace Panel
+    val decisionTraceTitle: String
+    fun decisionTraceRecordCount(count: Int): String
+    val decisionTraceFilterAllHosts: String
+    val decisionTraceFilterAllStatuses: String
+    val decisionTraceFilterSuccess: String
+    val decisionTraceFilterError: String
+    val decisionTraceHeaderTime: String
+    val decisionTraceHeaderClient: String
+    val decisionTraceHeaderStrategy: String
+    val decisionTraceHeaderTargetAccount: String
+    val decisionTraceHeaderModelTier: String
+    val decisionTraceHeaderStatusCode: String
+    val decisionTraceHeaderDuration: String
+    val decisionTraceStreaming: String
+    val decisionTraceEmpty: String
+
 
     // Host Titles & Descriptions
     val hostIdeTitle: String

@@ -32,6 +32,9 @@ object UsageStringsEn : UsageStrings {
     override val usagePreset7Days: String = "7 Days"
     override val usagePreset14Days: String = "14 Days"
     override val usagePreset30Days: String = "30 Days"
+    private val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    override fun usageCalendarYearMonth(year: Int, month: Int): String = "${monthNames.getOrElse(month - 1) { month.toString() }} $year"
+    override val usageCalendarWeekdays: List<String> = listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
 
     override val usageKpiCostTitle: String = "Estimated Cost"
     override val usageKpiTotalTokensTitle: String = "Total Tokens"
@@ -64,6 +67,7 @@ object UsageStringsEn : UsageStrings {
     override val usageRefreshSuccessNotice: (convoCount: Long) -> String = { convoCount ->
         "Usage stats refreshed across $convoCount conversations"
     }
+    override val usageRefreshFailedNotice: String = "Failed to refresh usage statistics"
 
     override val settingsCustomPricingTitle: String = "Custom Pricing Source"
     override val settingsCustomPricingDesc: String =

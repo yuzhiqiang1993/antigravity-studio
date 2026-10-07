@@ -375,16 +375,21 @@ data class AccountUrgencyDiagnosis(
     fun formattedWeeklyResetPriorityScore(): String =
         weeklyResetPriorityScore?.let(::formatScore) ?: "—"
 
-    fun unavailableBadgeText(): String =
-        if (isWeeklyQuotaExhausted) "额度耗尽" else "不可用"
+    fun unavailableBadgeText(isEnglish: Boolean = false): String =
+        if (isWeeklyQuotaExhausted) {
+            if (isEnglish) "Exhausted" else "额度耗尽"
+        } else {
+            if (isEnglish) "Unavailable" else "不可用"
+        }
 
     /**
      * 适用于单行徽章/状态展示的主导得分
      */
-    fun primaryScoreSummary(): String = when (tier) {
-        UrgencyTier.NEAR_DEATH -> unavailableBadgeText()
-        else -> "${formattedCombinedScore()}分"
+    fun primaryScoreSummary(isEnglish: Boolean = false): String = when (tier) {
+        UrgencyTier.NEAR_DEATH -> unavailableBadgeText(isEnglish)
+        else -> if (isEnglish) "${formattedCombinedScore()} pts" else "${formattedCombinedScore()}分"
     }
+
 
     fun debugSummary(): String = buildString {
         append("[${tier.label}] ")

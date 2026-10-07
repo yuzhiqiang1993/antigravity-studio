@@ -376,7 +376,7 @@ fun UsageDateRangePickerDialog(
                             }
 
                             Text(
-                                text = "${displayYearMonth.year}年${displayYearMonth.monthValue}月",
+                                text = s.usageCalendarYearMonth(displayYearMonth.year, displayYearMonth.monthValue),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
@@ -402,7 +402,7 @@ fun UsageDateRangePickerDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
-                            listOf("日", "一", "二", "三", "四", "五", "六").forEach { weekday ->
+                            s.usageCalendarWeekdays.forEach { weekday ->
                                 Text(
                                     text = weekday,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),

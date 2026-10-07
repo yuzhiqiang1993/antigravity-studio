@@ -291,7 +291,7 @@ fun RouteTopologyScreen(
                 ) {
                     Icon(
                         imageVector = if (isPrivacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = "隐私脱敏"
+                        contentDescription = if (isPrivacy) s.accountsPrivacyShowTooltip else s.accountsPrivacyHideTooltip
                     )
                 }
 

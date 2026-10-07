@@ -406,7 +406,7 @@ class AccountDelegate(
     fun updateAccountProxyConfig(accountId: String, proxyConfig: AccountProxyConfig?) {
         scope.launch(Dispatchers.IO) {
             accountStore.updateAccountProxyConfig(accountId, proxyConfig).fold(
-                onSuccess = { showNotice("专属代理配置已更新", NoticeKind.SUCCESS) },
+                onSuccess = { showNotice(s.accountsDedicatedProxyUpdated, NoticeKind.SUCCESS) },
                 onFailure = { showNotice(it.message ?: s.commonError, NoticeKind.ERROR) }
             )
         }

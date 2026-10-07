@@ -151,6 +151,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsProxyInheritGlobal = "Inherit Global Proxy (Default)"
     override val accountsProxyInheritGlobalDesc = "Outbound requests for this account will follow the global proxy configuration"
     override val accountsProxyCustomDedicated = "Custom Dedicated Proxy"
+    override val accountsDedicatedProxyUpdated = "Dedicated proxy configuration updated"
     override val accountsProxyHost = "Proxy Host / IP"
     override val accountsProxyPort = "Proxy Port"
     override val accountsProxyUsername = "Username (Optional)"
@@ -349,10 +350,52 @@ object CoreStringsEn : CoreStrings {
     override val overviewDiagnostics = "Run Diagnostics"
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"
 
+    // Overview Topology, Ticker & Gateway
+    override val topologyTickerLatestDispatch = "Latest Dispatch"
+    override fun topologyTickerSessionContext(client: String, model: String) = "Session from $client · using $model"
+    override val topologyTickerGatewayReady = "Dispatch service ready · Waiting for IDE or extension model requests..."
+    override val topologyTickerGatewayStopped = "Gateway not running · Click above to start service"
+    override val topologyGatewayActiveSessions = "Active Sessions"
+    override val topologyGatewayActiveUnit = ""
+    override val topologyGatewayPoolStrategy = "Pool Strategy"
+    override val topologyGatewayRecentRequests = "Recent Requests"
+    override val topologyGatewayRecentUnit = ""
+    override val topologyGatewayAvgLatency = "Avg Latency"
+    override val topologyGatewayHubContentDesc = "Studio Gateway Hub"
+    override val topologyHostUnintegratedTitle = "Unintegrated Proxy Hosts"
+    override val topologyHostUnintegratedDesc = "Shown after integrating below"
+    override val topologyHostUnintegratedContentDesc = "Proxy not integrated"
+    override fun topologyPortLabel(port: Int) = "Port: $port"
+
+    // Overview Port Drift Warning
+    override fun overviewPortDriftWarning(port: Int, count: Int, hosts: String) = "Gateway port is $port. Detected $count managed hosts needing update ($hosts)"
+    override val overviewPortDriftHint = "Port drift may break IDE completions. Click the right button to sync all endpoints."
+    override val overviewPortDriftSyncButton = "Sync All Host Configs"
+    override fun overviewPortDriftSyncSuccessNotice(count: Int) =
+        "Successfully synced $count host configuration(s). IDE completion restored! If not effective immediately, run 'Developer: Reload Window' in your IDE."
+
+    // Decision Trace Panel
+    override val decisionTraceTitle = "Live Dispatch Trace"
+    override fun decisionTraceRecordCount(count: Int) = "$count records"
+    override val decisionTraceFilterAllHosts = "All Hosts"
+    override val decisionTraceFilterAllStatuses = "All Status"
+    override val decisionTraceFilterSuccess = "Success"
+    override val decisionTraceFilterError = "Error"
+    override val decisionTraceHeaderTime = "Time"
+    override val decisionTraceHeaderClient = "Client"
+    override val decisionTraceHeaderStrategy = "Strategy"
+    override val decisionTraceHeaderTargetAccount = "Target Account / Provider"
+    override val decisionTraceHeaderModelTier = "Model & Tier"
+    override val decisionTraceHeaderStatusCode = "Status"
+    override val decisionTraceHeaderDuration = "Latency"
+    override val decisionTraceStreaming = "Streaming"
+    override val decisionTraceEmpty = "No matching dispatch trace records"
+
+
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"
-    override val hostExtensionTitle = "Antigravity for VS Code"
+    override val hostExtensionTitle = "VS Code Extension"
 
     override val hostStatusActive = "Active"
     override val hostStatusInactive = "Official Direct"

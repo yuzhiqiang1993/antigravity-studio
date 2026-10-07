@@ -35,9 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
+import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
+
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -201,14 +204,16 @@ fun StudioGatewayHub(
         if (isWorking) themePrimary.copy(alpha = 0.55f) else Color(0xFFCBD5E1)
     }
 
+    val s = LocalStrings.current
     val labelColor = MaterialTheme.textColors.secondary
     val valueColor = MaterialTheme.textColors.primary
     val unitColor = MaterialTheme.textColors.tertiary
     val accentActive = themePrimary
     val accentGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
-    val strategyName = remember(state.routingStrategyName) {
-        formatStrategyName(state.routingStrategyName)
+    val strategyName = remember(state.routingStrategyName, s) {
+        formatStrategyName(state.routingStrategyName, s)
     }
+
 
     Surface(
         modifier = modifier
@@ -401,10 +406,11 @@ fun StudioGatewayHub(
                 ) {
                     Icon(
                         painter = painterResource(Res.drawable.ic_logo_transparent),
-                        contentDescription = "Studio 调度中枢",
+                        contentDescription = s.topologyGatewayHubContentDesc,
                         tint = hubThemeColor,
                         modifier = Modifier.size(52.dp)
                     )
+
                 }
             }
 
@@ -471,7 +477,7 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "活跃会话", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
+                        Text(text = s.topologyGatewayActiveSessions, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val activeCount = state.activeSessions.size
@@ -481,17 +487,19 @@ fun StudioGatewayHub(
                                 fontWeight = FontWeight.Bold,
                                 color = if (activeCount > 0) accentActive else valueColor
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "个",
-                                fontSize = 11.sp,
-                                color = unitColor
-                            )
+                            if (s.topologyGatewayActiveUnit.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = s.topologyGatewayActiveUnit,
+                                    fontSize = 11.sp,
+                                    color = unitColor
+                                )
+                            }
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "账号池策略", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
+                        Text(text = s.topologyGatewayPoolStrategy, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = strategyName,
@@ -510,7 +518,7 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "最近调用", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
+                        Text(text = s.topologyGatewayRecentRequests, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val formattedCount = remember(state.totalRequestsToday) {
@@ -522,13 +530,15 @@ fun StudioGatewayHub(
                                 fontWeight = FontWeight.Bold,
                                 color = valueColor
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(text = "次", fontSize = 11.sp, color = unitColor)
+                            if (s.topologyGatewayRecentUnit.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(text = s.topologyGatewayRecentUnit, fontSize = 11.sp, color = unitColor)
+                            }
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "平均耗时", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
+                        Text(text = s.topologyGatewayAvgLatency, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val rawLatency = state.avgLatencyText.trim()
@@ -556,15 +566,16 @@ fun StudioGatewayHub(
     }
 }
 
-private fun formatStrategyName(rawName: String): String {
+private fun formatStrategyName(rawName: String, s: Strings): String {
     val raw = rawName.uppercase()
     return when {
-        raw.contains("未启用") || raw.contains("DISABLED") || raw.contains("OFF") || raw.contains("关闭") -> "未启用"
-        raw.contains("FAILOVER") || raw.contains("故障") -> "故障转移"
-        raw.contains("RESET") || raw.contains("重置") || raw.contains("EXPIRING") || raw.contains("临期") -> "重置优先"
-        raw.contains("STICKY") || raw.contains("粘性") || raw.contains("会话") -> "粘性会话"
-        raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("分发") || raw.contains("SWRR") -> "负载均衡"
-        raw.contains("接力") -> "故障转移"
-        else -> rawName.ifBlank { "故障转移" }
+        raw.contains("未启用") || raw.contains("DISABLED") || raw.contains("OFF") || raw.contains("关闭") -> s.accountsPoolDisabledStatus
+        raw.contains("FAILOVER") || raw.contains("故障") -> s.accountsPoolStrategyRelay
+        raw.contains("RESET") || raw.contains("重置") || raw.contains("EXPIRING") || raw.contains("临期") -> s.accountsPoolStrategyResetFirst
+        raw.contains("STICKY") || raw.contains("粘性") || raw.contains("会话") -> s.accountsPoolStrategySticky
+        raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("分发") || raw.contains("SWRR") -> s.accountsPoolStrategyRoundRobin
+        raw.contains("接力") -> s.accountsPoolStrategyRelay
+        else -> if (rawName.isBlank()) s.accountsPoolStrategyRelay else rawName
     }
 }
+

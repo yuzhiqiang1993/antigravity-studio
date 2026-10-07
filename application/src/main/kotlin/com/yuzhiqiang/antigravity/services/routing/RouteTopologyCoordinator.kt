@@ -8,7 +8,9 @@ import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.*
+import com.yuzhiqiang.antigravity.i18n.currentStrings
 import kotlinx.coroutines.*
+
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,12 +68,8 @@ class RouteTopologyCoordinator(
         @Suppress("UNCHECKED_CAST") val proxyActiveMap = args[5] as Map<HostType, Boolean>
         val relayConfig = (args[6] as AppConfig).accountPoolRelayConfig
         @Suppress("UNCHECKED_CAST") val liveLogs = args[7] as List<ActivityLog>
-        val strategyName = if (!relayConfig.enabled) "未启用" else when (relayConfig.strategy) {
-            AccountPoolRelayStrategy.FAILOVER_RELAY -> "故障转移"
-            AccountPoolRelayStrategy.RESET_FIRST -> "重置优先"
-            AccountPoolRelayStrategy.STICKY_SESSION -> "粘性会话"
-            AccountPoolRelayStrategy.ROUND_ROBIN -> "负载均衡"
-        }
+        val strategyName = if (!relayConfig.enabled) "DISABLED" else relayConfig.strategy.name
+
         val hostPhases = sessions.filter { it.sourceHost != null }.groupBy { it.sourceHost }
             .mapValues { (_, values) -> values.map { it.phase }.dominantFlowPhase() }
         val hosts = createDefaultHostNodes().filter {
@@ -80,9 +78,10 @@ class RouteTopologyCoordinator(
             val phase = hostPhases[host.hostType]
             host.copy(portOrEndpoint = when (host.hostType) {
                 HostType.CLI -> "UDS Socket"
-                else -> "端口: ${if (port > 0) port else 8045}"
+                else -> currentStrings().topologyPortLabel(if (port > 0) port else 8045)
             }, phase = phase, isStreaming = phase == SessionFlowPhase.STREAMING_BACK,
                 isDelivered = phase == SessionFlowPhase.COMPLETED)
+
         }.sortedBy { it.hostType.displayOrder }
         val relevantLogs = liveLogs.filter { it.isTopologyGenerationRequest() }.ifEmpty { liveLogs }
         val recentAttributions = relevantLogs.take(5).map { RouteAttributionFormatter.format(it, privacy) }
