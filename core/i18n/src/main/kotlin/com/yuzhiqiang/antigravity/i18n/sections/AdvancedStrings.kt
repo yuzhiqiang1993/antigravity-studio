@@ -291,8 +291,8 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsDirectionDesc = "降序"
     override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
     override fun accountsDefaultSortHint(descending: Boolean) =
-        if (descending) "排在前面的号更紧迫，系统会优先选中使用。\n综合 5 小时与周配额剩余量和重置倒计时计算紧迫分。"
-        else "排在前面的号最不紧迫，紧迫的排在后面。\n综合 5 小时与周配额剩余量和重置倒计时计算紧迫分。"
+        if (descending) "排在前面的合格号周额度更早重置，故障转移和重置优先会优先选号。\n5 小时余量只用于判断资格，不参与周重置优先分。"
+        else "排在前面的合格号周额度重置更晚，最早重置的排在后面。\n5 小时余量只用于判断资格，不参与周重置优先分。"
     override fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean) =
         if (isQuota) {
             if (descending) "余量最多的排前面。" else "余量最少的排前面。"
@@ -302,8 +302,8 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsGeminiStandbyHint = "仅代表 Gemini 候补顺位，实际请求发往哪个账号由当前调度策略决定。"
     override val accountsSortByClaudePriority = "Claude 选号顺位"
     override fun accountsSortByClaudePriorityTooltip(descending: Boolean) =
-        if (descending) "排在前面的号更紧迫，Claude 选号时会优先选中。"
-        else "排在前面的号最不紧迫，紧迫的排在后面。"
+        if (descending) "排在前面的合格 Claude 账号周额度更早重置，故障转移和重置优先会优先选号。"
+        else "排在前面的合格 Claude 账号周额度重置更晚，最早重置的排在后面。"
     override val accountsSortByClaudeAvailability = "Claude 可用性"
     override fun accountsSortByClaudeAvailabilityTooltip(descending: Boolean) =
         if (descending) "待验证的排前面（待验证 → 未检测 → 偶发限流 → 可用）。"
@@ -519,8 +519,8 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsDirectionDesc = "Descending"
     override val accountsDisplayOnlyHint = "Display only; does not affect routing."
     override fun accountsDefaultSortHint(descending: Boolean) =
-        if (descending) "Accounts at the top are more urgent and will be picked first by the router.\nCombines 5-hour and weekly quota remaining with reset countdown."
-        else "Accounts at the top are least urgent; the most urgent ones are at the bottom.\nCombines 5-hour and weekly quota remaining with reset countdown."
+        if (descending) "Eligible accounts with the earliest weekly reset appear first for Failover and Reset First.\nThe 5-hour quota is an admission check and does not affect the weekly reset score."
+        else "Eligible accounts with the latest weekly reset appear first; the earliest reset is at the bottom.\nThe 5-hour quota is an admission check and does not affect the weekly reset score."
     override fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean) =
         if (isQuota) {
             if (descending) "Most remaining quota at the top." else "Least remaining quota at the top."
@@ -530,8 +530,8 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsGeminiStandbyHint = "Recommended Gemini backup candidates, not a promise for the next request"
     override val accountsSortByClaudePriority = "Claude Routing Order"
     override fun accountsSortByClaudePriorityTooltip(descending: Boolean) =
-        if (descending) "Accounts at the top are more urgent and will be picked first for Claude routing."
-        else "Accounts at the top are least urgent; the most urgent ones are at the bottom."
+        if (descending) "Eligible Claude accounts with the earliest weekly reset appear first for Failover and Reset First."
+        else "Eligible Claude accounts with the latest weekly reset appear first; the earliest reset is at the bottom."
     override val accountsSortByClaudeAvailability = "Claude Availability"
     override fun accountsSortByClaudeAvailabilityTooltip(descending: Boolean) =
         if (descending) "Pending verification at the top (pending verification → untested → rate limited → available)."

@@ -3,14 +3,12 @@ package com.yuzhiqiang.antigravity.domain.model.quota
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
-import kotlin.math.ln
 
 /**
- * 账号池选举比较器：纯函数式实现，用于挑选当前最该被消耗的账号。
+ * 会话隔离与负载均衡的配额效用比较器，也为诊断面板提供双窗口配额诊断。
  *
  * 核心目标是解决官方配额“到期不用直接清零”的浪费问题（Use-it-or-lose-it）。
- * 系统将配额余量与重置倒计时统一折算为单位时间的消耗紧迫度，优先把流量派发给
- * 即将重置且额度充裕的账号，抢在官方刷新前把可用额度用满。
+ * 故障转移与重置优先使用 WeeklyResetPriorityComparator，并不依赖本比较器的综合分。
  */
 class AccountUtilityComparator(
     private val quotas: Map<String, AccountQuotaSnapshot>,
@@ -121,7 +119,7 @@ class AccountUtilityComparator(
 
         if (fiveHour != null) {
             val frac = if (fiveHour.isExhausted) 0.0 else fiveHour.remainingFraction
-            if (!frac.isFinite() || frac !in 0.0..1.0 || fiveHour.isExhausted || fiveHour.percentage <= thresholdPercent || fiveHourFraction <= thresholdFraction + 0.00001) {
+            if (!frac.isFinite() || frac !in 0.0..1.0 || fiveHour.isExhausted || fiveHour.percentage <= thresholdPercent || fiveHourFraction <= thresholdFraction) {
                 return true
             }
         } else if (fiveHourFraction <= thresholdFraction + 0.00001 && weekly == null) {
@@ -142,7 +140,7 @@ class AccountUtilityComparator(
         if (isNearDeath(account)) return false
         val snapshot = quotas[account.id] ?: return false
         val weekly = getWeeklyQuota(snapshot, family) ?: return false
-        if (weekly.isExhausted || weekly.percentage <= 0 || (weekly.remainingFraction.isFinite() && weekly.remainingFraction <= 0.0)) return false
+        if (weekly.isExhausted || weekly.percentage <= 0 || !weekly.remainingFraction.isFinite() || weekly.remainingFraction <= 0.0) return false
         val sec = getSecondsUntilReset(weekly) ?: return false
         return sec in 1..86400L
     }
@@ -152,7 +150,7 @@ class AccountUtilityComparator(
         val snapshot = quotas[account.id] ?: return false
         val fiveHour = getFiveHourQuota(snapshot, family, modelId) ?: return false
         if (fiveHour.isExhausted) return false
-        if (fiveHour.percentage <= thresholdPercent) return false
+        if (fiveHour.percentage <= thresholdPercent || fiveHour.remainingFraction <= thresholdFraction) return false
         val sec = getSecondsUntilReset(fiveHour) ?: return false
         // 5 小时时钟有效且处于 5h 滚动窗口内 (全周期平滑评分，无硬编码阻断)
         return sec in 1..18000L
@@ -196,19 +194,23 @@ class AccountUtilityComparator(
         return fiveHourScore + weeklyScore * WEEKLY_WEIGHT_MULTIPLIER
     }
 
-    /**
-     * 诊断指定账号的紧迫性评分与选举状态归属，供 Debug 日志与开发者模式监控面板统一消费。
-     * 所有对外诊断得分经对数归一化映射到 0.0 .. 100.0 展示区间，得分越高表示越紧迫。
-     */
+    /** 诊断账号配额状态；周重置优先分单独对应故障转移与重置优先的排序依据。 */
     fun diagnose(account: AccountInfo): AccountUrgencyDiagnosis {
         val nearDeath = isNearDeath(account)
         val weeklyUrgent = !nearDeath && isWeeklyUrgent(account)
         val fiveHourUrgent = !nearDeath && !weeklyUrgent && isFiveHourUrgent(account)
-        // 对数归一化：将原始 burn-rate 得分（可能超过 100）映射到 0..100 展示区间，
-        // 保留不同账号之间的区分度，同时不影响比较器的排序行为。
+        // 其余分数保留给会话隔离和负载均衡的诊断；周重置优先分单独根据周倒计时计算。
         val weeklyScore = AccountUrgencyDiagnosis.normalizeForDisplay(getWeeklyUrgencyScore(account))
         val fiveHourScore = AccountUrgencyDiagnosis.normalizeForDisplay(getFiveHourUrgencyScore(account))
         val combinedScore = AccountUrgencyDiagnosis.normalizeForDisplay(getCombinedUrgencyScore(account))
+        val snapshot = quotas[account.id]
+        val weeklyQuota = snapshot?.let { getWeeklyQuota(it, family) }
+        val fiveHourQuota = snapshot?.let { getFiveHourQuota(it, family, modelId) }
+        val isWeeklyQuotaExhausted = weeklyQuota != null &&
+                (weeklyQuota.isExhausted || weeklyQuota.percentage <= 0 || weeklyQuota.remainingFraction <= 0.0)
+        val isFiveHourQuotaExhausted = fiveHourQuota != null &&
+                (fiveHourQuota.isExhausted || fiveHourQuota.percentage <= 0 || fiveHourQuota.remainingFraction <= 0.0)
+        val isQuotaExhausted = isWeeklyQuotaExhausted || isFiveHourQuotaExhausted
         val weeklySec = secondsUntilWeeklyReset(account)
         val fiveHourSec = secondsUntilFiveHourReset(account)
 
@@ -220,10 +222,14 @@ class AccountUtilityComparator(
         }
 
         val desc = when (tier) {
-            AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> "账号处于不可用区（余量不足或已被限流/风控），降级后置"
-            AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT -> "周配额处于 24h 临期窗口，按周紧迫度抢占消耗 (周紧迫分: ${AccountUrgencyDiagnosis.formatScore(weeklyScore)}分, 综合: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分)"
-            AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT -> "处于双窗口滚动冲刺 (综合紧迫分: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分, 5h分: ${AccountUrgencyDiagnosis.formatScore(fiveHourScore)}分, 周分: ${AccountUrgencyDiagnosis.formatScore(weeklyScore)}分)"
-            AccountUrgencyDiagnosis.UrgencyTier.NORMAL -> "无临期紧迫需求，按常规配额余量与重置时间降级调度 (综合分: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分)"
+            AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> when {
+                isWeeklyQuotaExhausted -> "周额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
+                isFiveHourQuotaExhausted -> "5 小时额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
+                else -> "配额数据不可用或 5 小时余量小于等于准入阈值；故障转移与重置优先会跳过该账号。"
+            }
+            AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT -> "周配额重置时间较近；故障转移与重置优先按周重置时间排序，5 小时余量只用于资格判断。"
+            AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT -> "5 小时窗口重置时间较近；该窗口的分值不参与故障转移与重置优先排序，只用于资格判断。"
+            AccountUrgencyDiagnosis.UrgencyTier.NORMAL -> "账号配额状态正常；满足资格的账号按周重置时间排序，越早重置越优先。"
         }
 
         return AccountUrgencyDiagnosis(
@@ -238,7 +244,8 @@ class AccountUtilityComparator(
             weeklyResetSec = weeklySec,
             fiveHourResetSec = fiveHourSec,
             tier = tier,
-            description = desc
+            description = desc,
+            isWeeklyQuotaExhausted = isQuotaExhausted
         )
     }
 
@@ -349,7 +356,8 @@ data class AccountUrgencyDiagnosis(
     val weeklyResetSec: Long?,
     val fiveHourResetSec: Long?,
     val tier: UrgencyTier,
-    val description: String
+    val description: String,
+    val isWeeklyQuotaExhausted: Boolean = false
 ) {
     enum class UrgencyTier(val label: String, val shortLabel: String) {
         NEAR_DEATH("不可用(一票否决)", "不可用"),
@@ -361,12 +369,20 @@ data class AccountUrgencyDiagnosis(
     fun formattedWeeklyScore(): String = formatScore(weeklyScore)
     fun formattedFiveHourScore(): String = formatScore(fiveHourScore)
     fun formattedCombinedScore(): String = formatScore(combinedScore)
+    val weeklyResetPriorityScore: Double?
+        get() = WeeklyResetPriority.score(weeklyResetSec)
+
+    fun formattedWeeklyResetPriorityScore(): String =
+        weeklyResetPriorityScore?.let(::formatScore) ?: "—"
+
+    fun unavailableBadgeText(): String =
+        if (isWeeklyQuotaExhausted) "额度耗尽" else "不可用"
 
     /**
      * 适用于单行徽章/状态展示的主导得分
      */
     fun primaryScoreSummary(): String = when (tier) {
-        UrgencyTier.NEAR_DEATH -> "不可用"
+        UrgencyTier.NEAR_DEATH -> unavailableBadgeText()
         else -> "${formattedCombinedScore()}分"
     }
 
@@ -399,4 +415,3 @@ data class AccountUrgencyDiagnosis(
         }
     }
 }
-

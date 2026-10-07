@@ -138,12 +138,11 @@ internal class OfficialPassthroughForwarder(
         val isStreaming = path.contains("streamGenerateContent") ||
                 (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
 
-        val hasUsableQuota = currentAccount?.let { accountPoolManager?.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) } ?: false
-        if (isAiChat && isPoolEnabled && !hasUsableQuota && !accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource)) {
+        if (isAiChat && isPoolEnabled && currentAccount == null) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
             val errorMessage = messageFormatter.accountsAllExhaustedError(familyName)
             AppLog.w("Proxy/Forwarder") {
-                "⚠️ 账号池所有账号针对 [$familyName] 的 5 小时额度均已见底，拦截请求并直接报错给下游"
+                "⚠️ 账号池没有符合 [$familyName] 选号条件的账号，拦截请求并直接报错给下游"
             }
             val preLogId = if (shouldRecord) {
                 ActivityRecorder.startActivity(

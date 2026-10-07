@@ -215,8 +215,10 @@ data class AccountQuotaSnapshot(
         if (thresholdPercent < 0) return null
         val thresholdFraction = thresholdPercent / 100.0
 
-        fun isLow(quota: ModelQuotaInfo): Boolean =
-            quota.isExhausted || quota.percentage <= thresholdPercent || quota.remainingFraction <= thresholdFraction
+        fun isLow(quota: ModelQuotaInfo): Boolean {
+            val fraction = quota.remainingFraction
+            return quota.isExhausted || quota.percentage <= thresholdPercent || !fraction.isFinite() || fraction !in 0.0..1.0 || fraction <= thresholdFraction
+        }
 
         val families = if (targetFamily != null) {
             listOf(targetFamily.lowercase())
@@ -383,5 +385,3 @@ val AccountQuotaSnapshot?.isPendingVerification: Boolean
         if (this == null || !isForbidden) return false
         return !isNetworkError && !isCredentialExpired
     }
-
-

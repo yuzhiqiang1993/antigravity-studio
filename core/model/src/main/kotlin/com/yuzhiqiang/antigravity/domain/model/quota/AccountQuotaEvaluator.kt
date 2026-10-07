@@ -130,7 +130,7 @@ class AccountQuotaEvaluator {
     ): Boolean {
         if (isRateLimited) return false
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
-        val snapshot = quotas[accountId] ?: return true
+        val snapshot = quotas[accountId] ?: return false
         if (snapshot.isForbidden || snapshot.isError) return false
 
         // 硬性安全防护：若周额度存在且已经彻底耗尽 (0%)，该账号绝对不可作为可用保底或候选！
@@ -152,24 +152,51 @@ class AccountQuotaEvaluator {
             snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
         }
         if (checkQuotas.isNotEmpty()) {
-            return checkQuotas.any { !it.isExhausted && (it.percentage > 0 || (it.remainingFraction.isFinite() && it.remainingFraction > 0.0)) }
+            return checkQuotas.any { !it.isExhausted && it.percentage > 0 && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 }
         }
         if (targetFamily != null) {
             val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
-            if (weekly != null && !weekly.isExhausted && (weekly.percentage > 0 || (weekly.remainingFraction.isFinite() && weekly.remainingFraction > 0.0))) {
+            if (weekly != null && !weekly.isExhausted && weekly.percentage > 0 && weekly.remainingFraction.isFinite() && weekly.remainingFraction > 0.0) {
                 return true
             }
             return false
         }
         val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
         if (primary.isNotEmpty()) {
-            return primary.any { !it.isExhausted && (it.percentage > 0 || (it.remainingFraction.isFinite() && it.remainingFraction > 0.0)) }
+            return primary.any { !it.isExhausted && it.percentage > 0 && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 }
         }
         val fiveHourModels = snapshot.models.filter { it.window == QuotaWindow.FIVE_HOUR }
         if (fiveHourModels.isNotEmpty()) {
-            return fiveHourModels.any { !it.isExhausted && (it.percentage > 0 || (it.remainingFraction.isFinite() && it.remainingFraction > 0.0)) }
+            return fiveHourModels.any { !it.isExhausted && it.percentage > 0 && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 }
         }
         return true
+    }
+
+    fun isEligibleForWeeklyResetSelection(
+        snapshot: AccountQuotaSnapshot?,
+        family: String?,
+        thresholdPercent: Int,
+        nowEpochSeconds: Long,
+        modelId: String? = null
+    ): Boolean {
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId) ?: "gemini").lowercase()
+        if (snapshot == null || snapshot.isForbidden || snapshot.isError) return false
+
+        val weekly = snapshot.weeklyQuotaForFamily(targetFamily) ?: return false
+        val weeklyFraction = weekly.remainingFraction
+        if (weekly.isExhausted || weekly.percentage <= 0 || !weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weeklyFraction <= 0.0) return false
+        if ((weekly.resetTimeEpochSeconds ?: return false) <= nowEpochSeconds) return false
+
+        val thresholdFraction = thresholdPercent.coerceAtLeast(0) / 100.0
+        val fiveHourQuotas = snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
+        if (fiveHourQuotas.isEmpty()) return false
+
+        return fiveHourQuotas.all { quota ->
+            val fraction = quota.remainingFraction
+            !quota.isExhausted && quota.percentage > thresholdPercent &&
+                    fraction.isFinite() && fraction in 0.0..1.0 &&
+                    fraction > thresholdFraction
+        }
     }
 
     fun isAccountBelowThreshold(
@@ -182,7 +209,8 @@ class AccountQuotaEvaluator {
     ): Boolean {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         if (isRateLimited) return true
-        val snapshot = quotas[accountId] ?: return false
+        val snapshot = quotas[accountId] ?: return true
+        if (snapshot.isForbidden || snapshot.isError) return true
         val threshold = if (enablePreemptiveRelay && thresholdPercent > 0) thresholdPercent else 0
         return snapshot.findBelowThresholdQuota(
             thresholdPercent = threshold,

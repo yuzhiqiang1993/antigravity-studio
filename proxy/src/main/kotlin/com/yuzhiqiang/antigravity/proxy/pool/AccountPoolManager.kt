@@ -685,7 +685,7 @@ class AccountPoolManager(
                     when (config.strategy) {
                         AccountPoolRelayStrategy.ROUND_ROBIN -> "🔄 负载均衡自动切号：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
                         AccountPoolRelayStrategy.STICKY_SESSION -> "🔗 会话重新绑定：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动绑定至 ${nextAccount.email}"
-                        AccountPoolRelayStrategy.FAILOVER_RELAY -> "⚡️ 主备接力自动切换：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                        AccountPoolRelayStrategy.FAILOVER_RELAY -> "故障转移：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇 429，已切换至合格账号 ${nextAccount.email}"
                         AccountPoolRelayStrategy.RESET_FIRST -> "⏳ 重置优先自动切号：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
                     }
                 }
@@ -837,7 +837,6 @@ class AccountPoolManager(
             quotaEvaluator = quotaEvaluator
         )
         val diag = comparator.diagnose(currentAccount)
-        val isUrgent = diag.isWeeklyUrgent || (diag.isFiveHourUrgent && diag.fiveHourScore >= 20.0)
         val strategy = activeStrategy
 
         val isCurrentBelowThreshold = quotaEvaluator.isAccountBelowThreshold(
@@ -849,19 +848,26 @@ class AccountPoolManager(
             modelId = modelId
         )
 
-        val isLastGasp = isCurrentBelowThreshold && (isHostBelowThreshold || hostAccount == null || !isRelayed)
+        val supportsQuotaFallback = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ||
+                strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
+        val isLastGasp = supportsQuotaFallback && isCurrentBelowThreshold &&
+                (isHostBelowThreshold || hostAccount == null || !isRelayed)
 
         val category = when {
             allAccounts.size <= 1 -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.SOLE_ACTIVE
-            !isRelayed -> {
-                if (isCurrentBelowThreshold) com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
-                else com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY
-            }
             isRateLimited -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT
+            !isRelayed -> {
+                when {
+                    supportsQuotaFallback && isCurrentBelowThreshold -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
+                    strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY && isCurrentBelowThreshold ->
+                        com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED
+                    else -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY
+                }
+            }
             isLastGasp -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN
-            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST || isUrgent -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
+            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
             else -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED
         }
 
@@ -889,8 +895,9 @@ class AccountPoolManager(
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY -> {
                 val weeklySec = diag.weeklyResetSec
                 val fiveHourSec = diag.fiveHourResetSec
+                val isResetStrategy = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
                 val (windowName, countdownText) = when {
-                    diag.isWeeklyUrgent && weeklySec != null -> {
+                    (isResetStrategy || diag.isWeeklyUrgent) && weeklySec != null -> {
                         val hours = maxOf(1L, weeklySec / 3600L)
                         "周额度" to "$hours 小时"
                     }
@@ -900,7 +907,6 @@ class AccountPoolManager(
                     }
                     else -> "额度" to "不久"
                 }
-                val isResetStrategy = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
                 val title = if (isResetStrategy) "重置优先调度" else "备用号临期抢跑"
                 val desc = if (isResetStrategy) {
                     "当前处于重置优先模式，$windowName 约 $countdownText 后清零，优先调用它抢先消耗，拒绝浪费。"
@@ -910,7 +916,7 @@ class AccountPoolManager(
                 title to desc
             }
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED ->
-                "主号额度告急接替" to "主号额度已跌破安全线，由备用号接力响应。"
+                "主号资格失效" to "主号周额度为零或 5 小时余量低于阈值，已按周重置顺序转移至合格备用号。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK ->
                 "全池见底·低额保底" to "全池账号额度均已见底，选择相对充裕的账号尽量保底响应。"
         }
@@ -922,8 +928,12 @@ class AccountPoolManager(
             reasonSummary = summary,
             detailExplanation = explanation,
             candidateCount = allAccounts.size,
-            winnerScore = diag.combinedScore,
-            winnerResetCountdownSec = diag.weeklyResetSec ?: diag.fiveHourResetSec,
+            winnerScore = if (strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ||
+                strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+            ) diag.weeklyResetPriorityScore else diag.combinedScore,
+            winnerResetCountdownSec = if (strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ||
+                strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+            ) diag.weeklyResetSec else diag.weeklyResetSec ?: diag.fiveHourResetSec,
             isRelayed = isRelayed,
             triggeredByFailure = isRateLimited
         )

@@ -435,19 +435,22 @@ fun AccountsScreen(
                     .weight(1f)
             ) {
                 val isDebugMode = config.isDebugMode
-                val debugGeminiUrgencyComparator = remember(quotas, isDebugMode) {
+                val candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent
+                val debugGeminiUrgencyComparator = remember(quotas, isDebugMode, candidateMinPercent) {
                     if (isDebugMode) {
                         com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
                             quotas = quotas,
-                            family = "gemini"
+                            family = "gemini",
+                            thresholdPercent = candidateMinPercent
                         )
                     } else null
                 }
-                val debugClaudeUrgencyComparator = remember(quotas, isDebugMode) {
+                val debugClaudeUrgencyComparator = remember(quotas, isDebugMode, candidateMinPercent) {
                     if (isDebugMode) {
                         com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
                             quotas = quotas,
-                            family = "claude"
+                            family = "claude",
+                            thresholdPercent = candidateMinPercent
                         )
                     } else null
                 }

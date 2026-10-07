@@ -38,14 +38,15 @@ Common friction points when using Antigravity daily:
 ### 1. Smart Account Pool & Multi-Strategy Dispatch
 Manage multiple Google accounts with automatic local proxy interception and strategy routing:
 
-- **Three Dispatch Strategies**:
-  - **Failover Relay**: Primary account priority. Directly uses the active host account under normal conditions. When quota drops below the candidate threshold (default 5%) or encounters a 429/403 error, the proxy silently routes requests to the optimal standby account. Once the host account recovers and the cooldown expires, traffic automatically reverts. For Claude calls, requests automatically route to Claude-supported accounts if the primary is restricted.
+- **Four Dispatch Strategies**:
+  - **Failover**: Uses the host primary account while it is eligible. When its 5-hour quota is at or below the configured threshold, its weekly quota is at or below zero, or it enters 429 cooldown, the router selects the eligible standby account with the earliest weekly reset. Traffic returns to the primary when it becomes eligible again. If no account qualifies, routing stops with an unavailable-account error.
+  - **Reset First**: Selects from the whole pool, including the primary. Candidates must have weekly quota above zero, 5-hour quota strictly above the configured threshold, and no active 429 cooldown. The earliest weekly reset wins. When weekly quota is at or below zero, 5-hour quota is at or below threshold, or a 429 occurs, routing switches immediately.
   - **Sticky Session**: Binds each conversation session to a dedicated account throughout its lifecycle. Subsequent requests always target the same account to maximize server-side Prompt Cache hits and cut latency. Uses exclusive bindings when capacity allows and balances across least-loaded accounts otherwise. Subagents transparently inherit parent session accounts without consuming extra slots.
   - **Round Robin**: Smoothly rotates requests across healthy accounts to evenly distribute concurrent loads and mitigate rate limits. Quickly fails over to the next candidate on 429 errors.
 - **Sprint Priority & Quota Maximization (Use-it-or-lose-it)**:
-  - **Dynamic Urgency Scoring**: Quotas expire when reset timers lapse. The engine scores candidates by `Urgency = Remaining Quota ÷ Time Until Reset`, routing traffic to accounts closest to reset with sufficient balance to fully exhaust expiring quotas. Weekly resets carry the highest priority.
+  - **Weekly Reset Priority Score**: Weekly quotas expire on reset. The score depends only on the weekly reset countdown: `score = 100 × 86400 ÷ (86400 + seconds until reset)`. A nearer reset produces a higher score. The 5-hour quota is an admission check and does not affect ranking.
   - **Model Family Partitioning**: Gemini and Claude quotas are tracked and pooled separately to prevent cross-model quota starvation.
-  - **Adaptive Threshold Degradation**: Automatically ignores candidate minimum thresholds when the entire pool is depleted, squeezing remaining non-zero balances to keep services running until quotas refresh.
+  - **Strict Candidate Eligibility**: Failover and Reset First support a configurable 5-hour threshold, defaulting to 5%. Accounts at or below it, with weekly quota at or below zero, without a valid weekly reset for the requested model family, or in 429 cooldown are excluded from these strategies. The threshold is not relaxed when no candidate qualifies.
 - **Per-Account Outbound Proxy**: Configure dedicated HTTP / SOCKS5 proxies per account with isolated connection pools across token refreshes, quota polling, and request dispatching, keeping network egress and IPs segregated.
 - **Pool Quota Dashboard & Health Monitoring**:
   - Aggregates available balance, total points, and healthy accounts per model family.
@@ -175,7 +176,7 @@ Download the installer for your platform from [GitHub Releases](https://github.c
 ### 2. Quick Start in 3 Steps
 
 1. **Configure Accounts or Third-Party Models**:
-   - **For Official Models**: Log in or import Google accounts in **Account Quotas**, then open **Dispatch Settings** to pick a strategy (e.g. "Failover Relay" or "Sticky Session").
+   - **For Official Models**: Log in or import Google accounts in **Account Quotas**, then open **Dispatch Settings** to pick a strategy (e.g. "Failover" or "Reset First").
    - **For Third-Party Models**: Add a provider (e.g. DeepSeek, OpenAI, Claude) in **Model Management**, input your API key, and select the models you want.
 2. **Connect Proxy**: In **Overview**, click **Connect Proxy** on the target host card (e.g. Antigravity IDE).
 3. **Start Coding**: Reopen Antigravity IDE and choose your newly added model from the dropdown. When invoking official models, the proxy dispatches traffic across your account pool automatically.
@@ -204,10 +205,10 @@ Review the [module and dependency boundaries (Chinese)](docs/architecture.md) fo
 ## FAQ
 
 **Q: Will automatic relay interrupt ongoing coding sessions?**
-- No. With Sticky Session, existing conversations remain pinned to their original account to preserve the Prompt Cache. With Failover Relay, standby accounts step in transparently in the background only when the primary hits a 429 or exhausts its quota, without disrupting editor workflows.
+- No. With Sticky Session, existing conversations remain pinned to their original account to preserve the Prompt Cache. With Failover, the primary stays active while eligible; a qualified standby takes over only after the primary fails an eligibility check. If none qualifies, the proxy reports that no account is available.
 
 **Q: Why use "Sprint Priority"? Won't it deplete certain accounts too quickly?**
-- Official Google quotas refresh on rolling schedules and reset automatically; unused quotas do not roll over. Sprint Priority targets accounts closest to resetting to extract maximum value from quotas that would otherwise be discarded, increasing overall usable token capacity.
+- Official Google quotas reset automatically; unused weekly quota does not roll over. Reset First orders eligible accounts by weekly reset countdown. The 5-hour quota only determines eligibility.
 
 **Q: Can each account use a different proxy node?**
 - Yes. You can configure individual HTTP or SOCKS5 proxies on each account card, isolating exit IP addresses to avoid collateral risk across accounts.

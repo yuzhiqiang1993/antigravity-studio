@@ -45,7 +45,7 @@ object CoreStringsZh : CoreStrings {
 
     override fun accountsBadgeSuspendedQuotaLowTooltip(threshold: Int, servingEmail: String?) =
         if (servingEmail.isNullOrBlank()) "配额跌破安全线，已触发故障转移"
-        else "配额跌破安全线，已触发故障转移：当前额度已低于 $threshold% 安全线，由备用号 ($servingEmail) 接管服务；主号额度重置后自动切回"
+        else "配额跌破安全线，已触发故障转移：当前 5 小时额度小于等于 $threshold% 安全线或周额度已耗尽，由备用号 ($servingEmail) 接管服务；主号额度重置后自动切回"
 
     override fun accountsBadgeSuspendedRateLimitedTooltip(servingEmail: String?) =
         if (servingEmail.isNullOrBlank()) "遭遇 429 限流冷却，已触发故障转移"
@@ -91,7 +91,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsRelayReasonAuth = "凭据刷新失败"
     override val accountsRelayReasonForbidden = "权限受限（403）"
     override val accountsRelayTokenRefreshed = "凭据已刷新，正在重试请求"
-    override fun accountsAllExhaustedError(modelOrFamily: String) = "账号池中所有账号针对 $modelOrFamily 的 5 小时额度均已见底，已停止重试。请等待额度重置或添加新账号。"
+    override fun accountsAllExhaustedError(modelOrFamily: String) = "账号池中没有符合 $modelOrFamily 选号条件的账号（周额度须大于 0、5 小时余量须高于阈值且不在 429 冷却）。已停止重试，请刷新额度、等待冷却结束或调整账号池。"
     override val commonFetchFailed = "拉取失败"
     override fun claudeModelFetchFailed(error: String) = "拉取官方 Claude 模型失败: $error"
     override fun claudeModelSyncSuccess(count: Int) = "已同步 $count 个官方 Claude 族模型"
@@ -159,7 +159,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsProxyTestSuccess = "代理连接正常"
     override fun accountsProxyTestFailed(reason: String) = "代理连接失败: $reason"
     override val relayDialogTitle = "账号池调度设置"
-    override val relayDialogSubtitle = "仅对本地代理生效。算法优先调度即将重置且额度充裕的账号，避免配额刷新被白白浪费。"
+    override val relayDialogSubtitle = "仅对本地代理生效。故障转移优先使用主号，主号不合格时按周重置时间选择备用号；重置优先从全池合格账号中优先使用周额度更早重置者。"
 
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
     override val relayDialogStatusRelaying = "接力服务中"
@@ -168,16 +168,16 @@ object CoreStringsZh : CoreStrings {
     override val relayDialogStrategyFailover = "故障转移"
     override val relayDialogStrategySticky = "粘性会话"
     override val relayDialogStrategyRoundRobin = "负载均衡"
-    override val relayDialogStrategyResetFirstTooltip = "谁快重置谁先跑，全池竞跑，赶在清零前把额度全部用完"
-    override val relayDialogStrategyFailoverTooltip = "平时只用主力号；主号耗尽或限流时备用号接力救场"
+    override val relayDialogStrategyResetFirstTooltip = "主号与备用号共同竞选，资格合格且周额度最早重置的账号先服务"
+    override val relayDialogStrategyFailoverTooltip = "主号合格时始终使用主号；周额度小于等于 0、5 小时余量小于等于阈值或遭遇 429 时切号"
     override val relayDialogStrategyStickyTooltip = "每个对话/窗口独立绑定专属账号，上下文稳定不串号"
     override val relayDialogStrategyRoundRobinTooltip = "每个请求在可用账号间轮流分发，均摊配额流速"
-    override val relayDialogStrategyResetFirstDesc = "配额防浪费首选。\n登录账号仅作入口；系统实时监测全池账号的重置倒计时，始终优先调用最快重置清零的账号，抢先榨干临期额度，拒绝任何配额浪费。"
-    override val relayDialogStrategyFailoverDesc = "单号主力日常开发首选。\n平时始终优先使用你在 IDE/CLI 登录的主账号。只有当主号遭遇限流或额度不足时，才自动挑选最优备用号接力救场，主号恢复后自动切回。"
+    override val relayDialogStrategyResetFirstDesc = "配额防浪费首选。\n主号与备用号共同参加选号；只从周额度大于 0、5 小时余量高于阈值且未处于 429 冷却的账号中，优先选择周额度最早重置者。周额度小于等于 0 或 5 小时余量小于等于阈值时立即切号；没有合格账号时不放宽门槛。"
+    override val relayDialogStrategyFailoverDesc = "单号主力日常开发首选。\n主号符合选号资格时始终使用主号。主号周额度小于等于 0、5 小时余量小于等于阈值或遭遇 429 时，才从合格备用号中按周重置时间选号；主号恢复合格后自动切回。"
     override val relayDialogStrategyStickyDesc = "多项目并行首选。\n为每一个新打开的对话或项目窗口分配一个独立账号，并在该会话周期内保持固定绑定。多项目并行互不争抢配额，且能保持模型上下文缓存稳定。"
     override val relayDialogStrategyRoundRobinDesc = "超高频并发代码补全首选。\n采用请求级轮询分发，将每次补全或调用均匀摊到池内各个可用账号上，最大化利用并发，有效平摊单号限流风险。"
     override val relayDialogSelectionHelpTitle = "选号机制"
-    override val relayDialogSelectionHelpTooltip = "额度利用规则：\n官方额度到期会自动刷新，未用完直接作废。\n• 系统优先调度「余量多、距离清零更近」的账号；\n• 若处于故障转移模式，优先坚守主号，主号告急或限流时自动转移备用号；\n• 若处于重置优先模式，全池统一按周额度重置倒计时优选抢跑；\n• 5 小时额度低于警戒线或正在冷却的账号自动跳过；全池见底时用微量余量保底。"
+    override val relayDialogSelectionHelpTooltip = "选号规则：\n• 故障转移在主号合格时始终使用主号；主号周额度小于等于 0、5 小时余量小于等于阈值或遭遇 429 时立即切号；\n• 重置优先让主号与备用号共同竞选；\n• 两种策略均要求周额度大于 0、5 小时余量高于阈值、周重置时间有效且不在 429 冷却；\n• 合格账号按周额度重置时间从早到晚排序；没有合格账号时不放宽门槛。"
 
     override fun strategySelectionLogicTitle(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
         when (strategy) {
@@ -190,9 +190,9 @@ object CoreStringsZh : CoreStrings {
     override fun strategySelectionLogicSummary(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
         when (strategy) {
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
-                "平时稳定坚守登录主号，仅在主号额度告急或遭遇限流时自动转移至健康备用号接管服务。"
+                "主号合格时始终使用主号；只有周额度小于等于 0、5 小时余量小于等于阈值或遭遇 429 时才切到备用号。"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
-                "全池统一按周额度重置倒计时排序，优先调度最快清零重置的账号，抢先榨干配额防浪费。"
+                "主号与备用号共享同一合格账号池，按周重置时间从早到晚排序，5 小时余量只用于资格判断。"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
                 "每个新对话或项目窗口独立绑定专属账号，会话周期内保持稳定，保障上下文缓存与隔离。"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
@@ -202,16 +202,16 @@ object CoreStringsZh : CoreStrings {
     override fun strategySelectionLogicRules(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): List<Pair<String, String>> =
         when (strategy) {
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> listOf(
-                "主号优先服务" to "只要宿主环境登录的主账号未遭遇官方 429 限流且 5 小时配额健康，始终由主号提供服务，保障体验纯粹与稳定性。",
-                "触发故障转移" to "当主号 5 小时额度跌破警戒线（判定为额度告急）或遭遇官方 429 限流冷却时，系统判定主号故障并自动触发转移。",
-                "备用号选举接管" to "备选账号必须 5 小时额度健康且未被限流；池内若有多个可用备用号，按周额度最快重置清零倒计时优先接管。",
-                "全池见底兜底" to "若全池所有账号 5 小时额度均跌破警戒线，门槛限制自动暂缓，由余量最多的账号兜底维持基础服务。"
+                "主号优先服务" to "主号周额度大于 0、5 小时余量高于阈值、周重置时间有效且未处于 429 冷却时，始终由主号提供服务。",
+                "触发故障转移" to "主号周额度小于等于 0、5 小时余量小于等于阈值或遭遇 429 冷却时，系统立即切入备用号选举。",
+                "备用号选举接管" to "备用号必须周额度大于 0、5 小时余量高于阈值、周重置时间有效且未处于 429 冷却；多个合格账号按周重置时间从早到晚排序。",
+                "无合格账号" to "没有合格备用号时不放宽门槛，不选择周额度为零或仍在冷却的账号，并报告无可用账号。"
             )
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> listOf(
                 "配额防浪费优先" to "官方免费额度到期会自动清零刷新，未用完直接作废；本策略以榨干即将过期的配额为首要目标。",
-                "5 小时请求门槛" to "账号的 5 小时额度必须健康（高于警戒线且未限流），确保具备正常发送当前请求的必要能力。",
-                "周额度倒计时选举" to "全池所有健康账号（含登录主号与备用号）严格按周额度重置清零倒计时排序，距离重置时间最近的账号优先抢跑。",
-                "全池见底兜底" to "全池账号均见底时，由余量最多的账号尽力维持服务，直至有账号迎来周期刷新。"
+                "统一候选资格" to "账号必须有当前模型族大于 0 的周额度和有效未来重置时间，5 小时余量高于阈值且未处于 429 冷却；周额度小于等于 0 或 5 小时余量小于等于阈值时立即切号。",
+                "周额度倒计时选举" to "主号与备用号在同一个合格池中竞选，周额度重置时间最早者优先；重置时间相同则周余量较高者优先。",
+                "无合格账号" to "没有合格账号时不放宽门槛，不选择周额度为零或仍在冷却的账号，并报告无可用账号。"
             )
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> listOf(
                 "会话专属固定绑定" to "每个新打开的对话或项目窗口首次调用时分配一个健康账号，并在该会话完整生命周期内持续固定绑定不变。",
@@ -225,12 +225,12 @@ object CoreStringsZh : CoreStrings {
             )
         }
     override val relayDialogStrategyRulesHelp = "规则说明"
-    override val relayDialogCandidateThresholdLabel = "5 小时额度触发换号"
-    override val relayDialogCandidateThresholdTooltip = "5 小时额度警戒与备选筛选规则：\n• 故障转移触发：当前服务账号 5 小时剩余额度低于此阈值时判定为额度告急，自动转移至备用号接管；\n• 备选过滤：剩余额度低于该阈值的账号，默认不参与选举，避免切至同样见底的账号；\n• 全池见底兜底：若全池账号均低于阈值，限制自动暂缓，继续用余量最多的账号兜底服务。"
-    override val accountsPoolThresholdPrefix = "5 小时额度低于"
-    override val accountsPoolThresholdSuffix = "触发换号"
-    override fun accountsPoolThresholdBadge(percent: Int): String = "5 小时额度低于 $percent% 触发换号"
-    override fun accountsPoolThresholdTooltip(percent: Int): String = "当前服务账号 5 小时剩余额度低于 $percent% 时，判定为额度告急并触发故障转移"
+    override val relayDialogCandidateThresholdLabel = "5 小时额度准入门槛"
+    override val relayDialogCandidateThresholdTooltip = "5 小时额度资格规则：\n• 当前服务账号 5 小时余量小于等于此阈值或周额度小于等于 0 时立即切号；\n• 两种策略的候选账号 5 小时余量都必须高于此阈值，且周额度大于 0；\n• 周额度为零、周重置时间无效或账号处于 429 冷却时不参与；\n• 没有合格账号时不放宽门槛，并报告无可用账号。"
+    override val accountsPoolThresholdPrefix = "5 小时准入 >"
+    override val accountsPoolThresholdSuffix = ""
+    override fun accountsPoolThresholdBadge(percent: Int): String = "5 小时准入阈值 $percent%"
+    override fun accountsPoolThresholdTooltip(percent: Int): String = "当前服务账号 5 小时剩余额度小于等于 $percent%（低于 $percent% 时，判定为额度告急并触发故障转移）或周额度小于等于 0 时立即切号。故障转移与重置优先只选 5 小时余量高于阈值、周额度大于 0 且未处于 429 冷却的账号；没有合格账号时不放宽门槛。"
     override val accountsPoolThresholdDefaultSuffix = "默认"
     override val relayDialogCandidateSectionTitle = "账号池"
     override fun relayDialogCandidateCount(selected: Int, total: Int) = "已选 $selected / $total 个账号"
@@ -249,7 +249,7 @@ object CoreStringsZh : CoreStrings {
     override val relayDialogStandbyNormal = "待命"
     override val relayDialogPoolMember = "均衡成员"
     override val relayDialogSessionCandidate = "会话候选"
-    override val relayDialogStandbyLowQuota = "已耗尽"
+    override val relayDialogStandbyLowQuota = "额度耗尽"
     override val relayDialogStandbyInvalidToken = "凭据失效"
     override val relayDialogStandbyExcluded = "未启用"
 
@@ -295,7 +295,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolRelayDetails = "接力调度详情"
     override val accountsPoolRelayServingSection = "当前接力账号"
     override val accountsPoolRelayServingRelayDesc = "主账号额度告急，已自动切换为此账号接力服务"
-    override fun accountsPoolRelayRuleTip(threshold: Int) = "服务账号额度低于 $threshold% 或遇到限流（429）时，按序自动接力"
+    override fun accountsPoolRelayRuleTip(threshold: Int) = "主号周额度小于等于 0、5 小时余量小于等于 $threshold% 或遇到 429 时，转移至合格备用号"
     override val accountsPoolRelayingBadge = "正在接力"
     override val accountsPoolRelayTagGemini = "Gemini 接力"
     override val accountsPoolRelayTagClaude = "Claude 接力"

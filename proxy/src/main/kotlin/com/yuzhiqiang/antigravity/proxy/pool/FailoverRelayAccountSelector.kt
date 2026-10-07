@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -12,11 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 主备接力策略选择器 (单号主力日常开发首选)。
+ * 故障转移选择器 (单号主力日常开发首选)。
  *
  * 核心机制：
  * 1. 平时始终优先使用你在 IDE/CLI 登录的主账号；
- * 2. 只有当主号遭遇限流 (429) 或额度不足 (<= 门槛) 时，才自动挑选最优备用号接力救场；
+ * 2. 只有当主号周额度为零、5 小时余量低于阈值或遭遇限流 (429) 时，才选择合格备用号；
  * 3. 宿主主账号配额恢复健康且冷却期已满后，自动切回主号服务。
  */
 class FailoverRelayAccountSelector(
@@ -98,52 +99,89 @@ class FailoverRelayAccountSelector(
         excludedAccountIds: Set<String> = emptySet()
     ) {
         val currentEntries = synchronized(servingLock) { hostServingAccountsByFamily.entries.toList() }
+        val evaluator = AccountQuotaEvaluator()
+        val nowEpochSeconds = System.currentTimeMillis() / 1000L
         for (entry in currentEntries) {
             val hostKey = entry.key
             val hostId = hostKey.substringBefore(":")
             val targetFamily = hostKey.substringAfter(":", "default")
+            val familyArg = if (targetFamily == "default") null else targetFamily
+            val resolvedFamily = targetFamily.takeUnless { it == "default" } ?: "gemini"
             val hostAccount = allAccounts.firstOrNull { it.id == hostId }
             if (hostAccount == null) {
-                val familyArg = if (targetFamily == "default") null else targetFamily
                 setHostServingAccount(hostId, null, familyArg)
                 continue
             }
 
-            // 若宿主已被排除在池外，坚决不解除接力
-            if (excludedAccountIds.contains(hostId)) continue
-
-            // 若该宿主仍在 429 冷却期或限流耗尽记录中，坚决不解除接力
-            if (tracker.isAccountRateLimited(hostId, targetFamily, effectiveCooldownMs)) continue
-
-            val snapshot = quotas[hostId]
-            if (snapshot == null || snapshot.isError || snapshot.isForbidden) continue
-
-            val checkQuotas = if (targetFamily != "default") {
-                snapshot.relevantQuotasForFamily(targetFamily, null)
+            val isHostExcluded = excludedAccountIds.contains(hostId)
+            val isHostRateLimited = tracker.isAccountRateLimited(hostId, targetFamily, effectiveCooldownMs)
+            val canRestoreHost = if (targetFamily != "default") {
+                val isEligible = (hostAccount.tokens.refreshToken.isNotBlank() || hostAccount.tokens.accessToken.isNotBlank()) &&
+                        evaluator.isEligibleForWeeklyResetSelection(
+                            snapshot = quotas[hostId],
+                            family = targetFamily,
+                            thresholdPercent = thresholdPercent,
+                            nowEpochSeconds = nowEpochSeconds
+                        )
+                !isHostExcluded && !isHostRateLimited && isEligible
             } else {
-                snapshot.relayCheckQuotas()
-            }
-            val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
-                if (it.window == QuotaWindow.WEEKLY) {
-                    !it.isExhausted && it.percentage > 0 && it.remainingFraction > 0.0
-                } else {
-                    !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                val snapshot = quotas[hostId]
+                val checkQuotas = snapshot?.takeUnless { it.isError || it.isForbidden }?.relayCheckQuotas().orEmpty()
+                val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
+                    if (it.window == QuotaWindow.WEEKLY) {
+                        !it.isExhausted && it.percentage > 0 && it.remainingFraction > 0.0
+                    } else {
+                        !it.isExhausted && it.percentage > thresholdPercent && it.remainingFraction > thresholdFraction
+                    }
                 }
+                !isHostExcluded && !isHostRateLimited && isHealthy &&
+                        !tracker.isAccountRateLimited(hostId, null, effectiveCooldownMs)
             }
 
-            val relayQuotas = snapshot.relayCheckQuotas()
-            val isOverallHealthy = relayQuotas.isNotEmpty() && relayQuotas.all {
-                if (it.window == QuotaWindow.WEEKLY) {
-                    !it.isExhausted && it.percentage > 0 && it.remainingFraction > 0.0
-                } else {
-                    !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
-                }
-            } && !tracker.isAccountRateLimited(hostId, null, effectiveCooldownMs)
-
-            if (isHealthy || isOverallHealthy) {
-                val familyArg = if (targetFamily == "default") null else targetFamily
+            if (canRestoreHost) {
                 setHostServingAccount(hostId, null, familyArg)
-                AppLog.i(LOG_TAG) { "宿主主账号 ${hostAccount.email} 配额已恢复健康 (余量高于阈值)，自动解除接力代跑，接力状态调整为待命中" }
+                AppLog.i(LOG_TAG) { "故障转移主号 ${hostAccount.email} 针对模型族 [$targetFamily] 恢复选号资格，自动切回主号" }
+                continue
+            }
+
+            // 主号尚未恢复时，若当前代跑备用号已不满足资格（5 小时余量 <= 阈值、周额度 <= 0 或 429），立即重选。
+            val servingId = entry.value
+            val servingAccount = allAccounts.firstOrNull { it.id == servingId }
+            val isServingEligible = servingAccount != null &&
+                    servingId !in excludedAccountIds &&
+                    hasCredential(servingAccount) &&
+                    !tracker.isAccountRateLimited(servingId, resolvedFamily, effectiveCooldownMs) &&
+                    evaluator.isEligibleForWeeklyResetSelection(
+                        snapshot = quotas[servingId],
+                        family = resolvedFamily,
+                        thresholdPercent = thresholdPercent,
+                        nowEpochSeconds = nowEpochSeconds
+                    )
+            if (!isServingEligible) {
+                val nextCandidate = AccountSelectionStrategyEngine.rankBackupCandidates(
+                    context = AccountSelectionContext(
+                        allAccounts = allAccounts,
+                        effectiveHost = hostAccount,
+                        config = AccountPoolRelayConfig(
+                            enabled = true,
+                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                            candidateMinPercent = thresholdPercent,
+                            excludedAccountIds = excludedAccountIds.toList()
+                        ),
+                        quotas = quotas,
+                        effectiveCooldownMs = effectiveCooldownMs,
+                        modelId = resolvedFamily,
+                        sessionId = null
+                    ),
+                    tracker = tracker,
+                    evaluator = evaluator
+                ).firstOrNull { it.id != servingId }
+                setHostServingAccount(hostId, nextCandidate?.id, familyArg)
+                if (nextCandidate != null && servingAccount != null) {
+                    AppLog.i(LOG_TAG) {
+                        "故障转移代跑号 ${servingAccount.email} 已不满足准入条件，自动切换至合格备用号 ${nextCandidate.email}"
+                    }
+                }
             }
         }
     }
@@ -158,48 +196,44 @@ class FailoverRelayAccountSelector(
         val allAccounts = context.allAccounts
 
         if (effectiveHost == null) {
-            val candidates = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-            return candidates.firstOrNull()
-                ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
+            return AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator).firstOrNull()
         }
 
-        val threshold = context.config.effectiveCandidateMinPercent
         val isHostExcluded = context.config.excludedAccountIds.contains(effectiveHost.id)
         val isRateLimited = tracker.isAccountRateLimited(effectiveHost.id, family, context.effectiveCooldownMs)
-        val isHostBelowThreshold = isHostExcluded || evaluator.isAccountBelowThreshold(
-            quotas = context.quotas,
-            accountId = effectiveHost.id,
-            thresholdPercent = threshold,
-            enablePreemptiveRelay = true,
-            isRateLimited = isRateLimited,
+        val nowEpochSeconds = System.currentTimeMillis() / 1000L
+        val isHostEligible = !isHostExcluded && hasCredential(effectiveHost) && !isRateLimited && evaluator.isEligibleForWeeklyResetSelection(
+            snapshot = context.quotas[effectiveHost.id],
+            family = family,
+            thresholdPercent = context.config.effectiveCandidateMinPercent,
+            nowEpochSeconds = nowEpochSeconds,
             modelId = context.modelId
         )
 
-        if (!isHostBelowThreshold) {
+        if (isHostEligible) {
             val currentRelayId = getHostServingAccount(effectiveHost.id, family)
             if (currentRelayId != null && currentRelayId != effectiveHost.id) {
                 setHostServingAccount(effectiveHost.id, null, family)
-                AppLog.i(LOG_TAG) { "宿主主账号 ${effectiveHost.email} 针对模型族 [${family ?: "默认"}] 状态健康，恢复由主账号服务" }
+                AppLog.i(LOG_TAG) { "故障转移主号 ${effectiveHost.email} 针对模型族 [${family ?: "默认"}] 恢复选号资格，切回主号服务" }
             }
             return effectiveHost
         }
 
-        // 2. 当前宿主主账号额度低于临界阈值：接力账号生效接管
+        // 主号不合格时保持仍合格的当前备用号，避免每次请求在账号间抖动。
         val currentRelayId = getHostServingAccount(effectiveHost.id, family)
         if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
             val isExcluded = context.config.excludedAccountIds.contains(currentRelayId)
-            if (currentRelay != null && !isExcluded) {
+            if (currentRelay != null && !isExcluded && hasCredential(currentRelay)) {
                 val relayRateLimited = tracker.isAccountRateLimited(currentRelay.id, family, context.effectiveCooldownMs)
-                val relayBelowThreshold = evaluator.isAccountBelowThreshold(
-                    quotas = context.quotas,
-                    accountId = currentRelay.id,
-                    thresholdPercent = threshold,
-                    enablePreemptiveRelay = true,
-                    isRateLimited = relayRateLimited,
+                val relayEligible = !relayRateLimited && evaluator.isEligibleForWeeklyResetSelection(
+                    snapshot = context.quotas[currentRelay.id],
+                    family = family,
+                    thresholdPercent = context.config.effectiveCandidateMinPercent,
+                    nowEpochSeconds = nowEpochSeconds,
                     modelId = context.modelId
                 )
-                if (relayBelowThreshold) {
+                if (!relayEligible) {
                     val rankedBackups = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
                         .filter { it.id != currentRelay.id }
                     val next = rankedBackups.firstOrNull()
@@ -211,7 +245,7 @@ class FailoverRelayAccountSelector(
                             modelId = context.modelId,
                             isRateLimited = relayRateLimited,
                             quotas = context.quotas,
-                            preemptiveThresholdPercent = threshold,
+                            preemptiveThresholdPercent = context.config.effectiveCandidateMinPercent,
                             accounts = allAccounts
                         )
                         onRelayEvent?.invoke(
@@ -233,7 +267,7 @@ class FailoverRelayAccountSelector(
             }
         }
 
-        // 首次为该宿主主账号针对当前模型挑选接力账号
+        // 主号不合格时，选择周额度最早重置的合格备用号。
         val rankedBackups = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
         val candidate = rankedBackups.firstOrNull()
         if (candidate != null) {
@@ -244,11 +278,11 @@ class FailoverRelayAccountSelector(
                 modelId = context.modelId,
                 isRateLimited = isRateLimited,
                 quotas = context.quotas,
-                preemptiveThresholdPercent = threshold,
+                preemptiveThresholdPercent = context.config.effectiveCandidateMinPercent,
                 accounts = allAccounts
             )
             val lowQuota = context.quotas[effectiveHost.id]?.findBelowThresholdQuota(
-                thresholdPercent = threshold,
+                thresholdPercent = context.config.effectiveCandidateMinPercent,
                 targetFamily = family,
                 specificModelId = context.modelId
             )
@@ -258,7 +292,7 @@ class FailoverRelayAccountSelector(
             } else ""
             val modelMsg = if (context.modelId != null) " [模型: ${context.modelId}, 模型族: ${family ?: "未指定"}]" else ""
             AppLog.i(LOG_TAG) {
-                "⚡️ 宿主主账号 ${effectiveHost.email}${if (context.clientSource != null) " [${context.clientSource}]" else ""}$modelMsg$detailMsg $reason，自动换由备用账号 ${candidate.email} 接力服务"
+                "故障转移: 主号 ${effectiveHost.email}${if (context.clientSource != null) " [${context.clientSource}]" else ""}$modelMsg$detailMsg $reason，改由合格备用账号 ${candidate.email} 服务"
             }
             onRelayEvent?.invoke(
                 AccountRelayEvent(
@@ -269,13 +303,6 @@ class FailoverRelayAccountSelector(
                 )
             )
             return candidate
-        }
-
-        // 池内无满足健康阈值的备用账号，触发保底榨干模式
-        val fallback = AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
-        if (fallback != null) {
-            setHostServingAccount(effectiveHost.id, fallback.id, family)
-            return fallback
         }
 
         setHostServingAccount(effectiveHost.id, null, family)
@@ -289,18 +316,32 @@ class FailoverRelayAccountSelector(
         evaluator: AccountQuotaEvaluator
     ): AccountInfo? {
         val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
-        val ranked = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-            .filter { it.id != failedAccountId }
-        val nextAccount = ranked.firstOrNull()
-            ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
-                ?.takeIf { it.id != failedAccountId }
         val effectiveHostId = context.effectiveHost?.id ?: failedAccountId
+        val host = context.effectiveHost
+        val nowEpochSeconds = System.currentTimeMillis() / 1000L
+        val hostEligible = host != null && host.id != failedAccountId && hasCredential(host) &&
+                host.id !in context.config.excludedAccountIds &&
+                !tracker.isAccountRateLimited(host.id, family, context.effectiveCooldownMs) &&
+                evaluator.isEligibleForWeeklyResetSelection(
+                    snapshot = context.quotas[host.id],
+                    family = family,
+                    thresholdPercent = context.config.effectiveCandidateMinPercent,
+                    nowEpochSeconds = nowEpochSeconds,
+                    modelId = context.modelId
+                )
+        val nextAccount = if (hostEligible) host else {
+            AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
+                .firstOrNull { it.id != failedAccountId }
+        }
 
-        if (nextAccount != null) {
+        if (nextAccount != null && nextAccount.id != effectiveHostId) {
             setHostServingAccount(effectiveHostId, nextAccount.id, family)
         } else {
             setHostServingAccount(effectiveHostId, null, family)
         }
         return nextAccount
     }
+
+    private fun hasCredential(account: AccountInfo): Boolean =
+        account.tokens.accessToken.isNotBlank() || account.tokens.refreshToken.isNotBlank()
 }
