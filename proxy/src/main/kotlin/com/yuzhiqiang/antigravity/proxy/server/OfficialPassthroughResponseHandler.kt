@@ -28,6 +28,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.SocketTimeoutException
 
@@ -353,6 +355,9 @@ internal class OfficialPassthroughResponseHandler(
                         flush()
                         // 仍复用同一缓冲直传，但读写分开，避免把上游 reset 当成客户端断连。
                         while (!source.isClosedForRead) {
+                            // 主动检测下游宿主是否已断连，避免在 readAvailable 上无限等待上游。
+                            if (isClosedForWrite) break
+                            currentCoroutineContext().ensureActive()
                             failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
                             failureStage = "upstream-read"
                             val read = source.readAvailable(firstBuffer)
@@ -475,6 +480,9 @@ internal class OfficialPassthroughResponseHandler(
                         val buffer = ByteArrayPool.acquire(8192)
                         try {
                             while (!source.isClosedForRead) {
+                                // 主动检测下游宿主是否已断连，避免在 readAvailable 上无限等待上游。
+                                if (isClosedForWrite) break
+                                currentCoroutineContext().ensureActive()
                                 failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
                                 failureStage = "upstream-read"
                                 val read = source.readAvailable(buffer)
