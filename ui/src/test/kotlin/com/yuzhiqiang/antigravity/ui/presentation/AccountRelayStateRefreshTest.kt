@@ -146,17 +146,31 @@ class AccountRelayStateRefreshTest {
         assertEquals("粘性会话", sZh.relayDialogStrategySticky)
         assertEquals("负载均衡", sZh.relayDialogStrategyRoundRobin)
 
-        // 安全线微标
-        assertEquals("换号安全线 20%", sZh.accountsPoolThresholdBadge(20))
-        assertEquals("换号安全线", sZh.relayDialogCandidateThresholdLabel)
-        assertTrue(sZh.accountsPoolThresholdTooltip(20).contains("低于 20% 时，自动触发备用号接力"))
+        // 5 小时额度触发换号阈值与结构化文案
+        assertEquals("5 小时额度低于 20% 触发换号", sZh.accountsPoolThresholdBadge(20))
+        assertEquals("5 小时额度低于", sZh.accountsPoolThresholdPrefix)
+        assertEquals("触发换号", sZh.accountsPoolThresholdSuffix)
+        assertEquals("5 小时额度触发换号", sZh.relayDialogCandidateThresholdLabel)
+        assertTrue(sZh.accountsPoolThresholdTooltip(20).contains("低于 20% 时，判定为额度告急并触发故障转移"))
 
-        // 英文策略名称对齐
+        // 选号机制说明与规则
+        assertEquals("故障转移·选号机制", sZh.strategySelectionLogicTitle(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY))
+        assertEquals("重置优先·选号机制", sZh.strategySelectionLogicTitle(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST))
+        assertTrue(sZh.strategySelectionLogicSummary(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY).contains("主号"))
+        assertEquals(4, sZh.strategySelectionLogicRules(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY).size)
+        assertEquals(4, sZh.strategySelectionLogicRules(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST).size)
+
+        // 英文策略名称与阈值对齐
         assertEquals("Failover Relay", sEn.accountsPoolStrategyRelay)
         assertEquals("Reset First", sEn.accountsPoolStrategyResetFirst)
         assertEquals("Sticky Session", sEn.accountsPoolStrategySticky)
         assertEquals("Round Robin", sEn.accountsPoolStrategyRoundRobin)
-        assertEquals("Safety Line 20%", sEn.accountsPoolThresholdBadge(20))
+        assertEquals("Failover when 5h quota < 20%", sEn.accountsPoolThresholdBadge(20))
+        assertEquals("Failover when 5h quota <", sEn.accountsPoolThresholdPrefix)
+        assertEquals("", sEn.accountsPoolThresholdSuffix)
+        assertEquals("5h Quota Failover", sEn.relayDialogCandidateThresholdLabel)
+        assertEquals("Failover Relay · Selection Logic", sEn.strategySelectionLogicTitle(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY))
+        assertEquals(4, sEn.strategySelectionLogicRules(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY).size)
     }
 
     @Test

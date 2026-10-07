@@ -165,8 +165,13 @@ interface CoreStrings {
     val relayDialogStrategyRoundRobinDesc: String
     val relayDialogSelectionHelpTitle: String
     val relayDialogSelectionHelpTooltip: String
+    fun strategySelectionLogicTitle(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String
+    fun strategySelectionLogicSummary(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String
+    fun strategySelectionLogicRules(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): List<Pair<String, String>>
     val relayDialogCandidateThresholdLabel: String
     val relayDialogCandidateThresholdTooltip: String
+    val accountsPoolThresholdPrefix: String
+    val accountsPoolThresholdSuffix: String
     fun accountsPoolThresholdBadge(percent: Int): String
     fun accountsPoolThresholdTooltip(percent: Int): String
     val accountsPoolThresholdDefaultSuffix: String

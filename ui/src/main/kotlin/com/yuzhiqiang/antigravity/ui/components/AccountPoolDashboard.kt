@@ -356,20 +356,54 @@ private fun PoolThresholdBadge(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = s.accountsPoolThresholdBadge(relayConfig.candidateMinPercent),
+                        text = s.accountsPoolThresholdPrefix,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 12.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
-                    if (onUpdateCandidateMinPercent != null) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                    val status = MaterialTheme.statusColors
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                        border = BorderStroke(1.dp, status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)),
+                        modifier = Modifier.padding(horizontal = 1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = "${relayConfig.candidateMinPercent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                ),
+                                color = status.onWarningContainer,
+                                maxLines = 1
+                            )
+                            if (onUpdateCandidateMinPercent != null) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = status.onWarningContainer,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (s.accountsPoolThresholdSuffix.isNotBlank()) {
+                        Text(
+                            text = s.accountsPoolThresholdSuffix,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }

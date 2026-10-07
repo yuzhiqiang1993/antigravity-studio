@@ -73,8 +73,8 @@ object RouteAttributionFormatter {
         // 4. 模型一致性审计行（仅当检测到明显不一致且非相同别名时产生）
         val modelAuditAlert = buildModelAuditAlert(requestedModel, responseModel)
 
-        // 单行快讯（供 Ticker 翻转条展示）
-        val headline = buildSingleLineHeadline(
+        // 单行快讯（供 Ticker 翻转条展示）与三段式微胶囊结构化要素
+        val headlineResult = buildSingleLineHeadline(
             clientName = clientName,
             runtimeModel = runtimeModel,
             accountEmail = accountEmail,
@@ -85,7 +85,7 @@ object RouteAttributionFormatter {
         return RouteAttributionSummary(
             id = log.id,
             timestamp = log.timestamp,
-            singleLineHeadline = headline,
+            singleLineHeadline = headlineResult.fullHeadline,
             requestMappingText = requestMapping,
             selectionReasonText = selectionReason,
             performanceMetricsText = perfSummary,
@@ -95,9 +95,19 @@ object RouteAttributionFormatter {
             accountEmailOrProvider = accountEmail,
             modelDisplayName = runtimeModel,
             statusCode = log.statusCode,
-            isRelayed = log.isRelayed
+            isRelayed = log.isRelayed,
+            strategyDisplayName = headlineResult.strategyName,
+            actionDetailText = headlineResult.actionDetail,
+            telemetryMetricText = headlineResult.perfTelemetry
         )
     }
+
+    internal data class HeadlineComponents(
+        val strategyName: String,
+        val actionDetail: String,
+        val perfTelemetry: String,
+        val fullHeadline: String
+    )
 
     private fun buildSingleLineHeadline(
         clientName: String,
@@ -105,7 +115,7 @@ object RouteAttributionFormatter {
         accountEmail: String,
         decision: AccountSelectionDecision,
         log: ActivityLog
-    ): String {
+    ): HeadlineComponents {
         val perfParts = mutableListOf<String>()
         perfParts.add("耗时 ${formatSeconds(maxOf(0L, log.durationMs))}")
         val outputTokens = log.outputTokens
@@ -163,7 +173,12 @@ object RouteAttributionFormatter {
             }
         }
 
-        return "来自 $clientName 的会话，使用 $runtimeModel 模型，当前策略是：$strategyName，$actionDetail$perfStr"
+        return HeadlineComponents(
+            strategyName = strategyName,
+            actionDetail = actionDetail,
+            perfTelemetry = perfParts.joinToString(" · "),
+            fullHeadline = "来自 $clientName 的会话，使用 $runtimeModel 模型，当前策略是：$strategyName，$actionDetail$perfStr"
+        )
     }
 
     private fun extractResetHours(decision: AccountSelectionDecision): Long {

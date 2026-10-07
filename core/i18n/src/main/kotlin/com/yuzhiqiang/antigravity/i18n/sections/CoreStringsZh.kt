@@ -177,11 +177,59 @@ object CoreStringsZh : CoreStrings {
     override val relayDialogStrategyStickyDesc = "多项目并行首选。\n为每一个新打开的对话或项目窗口分配一个独立账号，并在该会话周期内保持固定绑定。多项目并行互不争抢配额，且能保持模型上下文缓存稳定。"
     override val relayDialogStrategyRoundRobinDesc = "超高频并发代码补全首选。\n采用请求级轮询分发，将每次补全或调用均匀摊到池内各个可用账号上，最大化利用并发，有效平摊单号限流风险。"
     override val relayDialogSelectionHelpTitle = "选号机制"
-    override val relayDialogSelectionHelpTooltip = "额度利用规则：\n官方额度到期会自动刷新，未用完直接作废。\n• 系统优先调度「余量多、距离清零更近」的账号；\n• 若备用号周额度即将清零，会自动触发备用号临期抢跑，优先用掉快过期的额度；\n• 额度低于安全线或正在冷却的账号自动跳过；全池见底时自动用微量余量保底。"
-    override val relayDialogCandidateThresholdLabel = "换号安全线"
-    override val relayDialogCandidateThresholdTooltip = "账号安全线与接力筛选规则：\n• 触发换号：当前服务账号剩余额度低于此安全线时自动换号；若池内有即将清零的周额度，即使当前账号高于阈值也会优先由备用号临期抢跑。\n• 备选过滤：剩余额度低于该安全线的账号，默认不参与接力候选。\n• 见底保底：若全池账号都低于安全线，门槛自动暂缓，继续用剩余额度兜底，直到有账号刷新恢复。"
-    override fun accountsPoolThresholdBadge(percent: Int): String = "换号安全线 $percent%"
-    override fun accountsPoolThresholdTooltip(percent: Int): String = "当前服务账号剩余额度低于 $percent% 时，自动触发备用号接力"
+    override val relayDialogSelectionHelpTooltip = "额度利用规则：\n官方额度到期会自动刷新，未用完直接作废。\n• 系统优先调度「余量多、距离清零更近」的账号；\n• 若处于故障转移模式，优先坚守主号，主号告急或限流时自动转移备用号；\n• 若处于重置优先模式，全池统一按周额度重置倒计时优选抢跑；\n• 5 小时额度低于警戒线或正在冷却的账号自动跳过；全池见底时用微量余量保底。"
+
+    override fun strategySelectionLogicTitle(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
+        when (strategy) {
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "故障转移·选号机制"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> "重置优先·选号机制"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "粘性会话·选号机制"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "负载均衡·选号机制"
+        }
+
+    override fun strategySelectionLogicSummary(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
+        when (strategy) {
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
+                "平时稳定坚守登录主号，仅在主号额度告急或遭遇限流时自动转移至健康备用号接管服务。"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
+                "全池统一按周额度重置倒计时排序，优先调度最快清零重置的账号，抢先榨干配额防浪费。"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                "每个新对话或项目窗口独立绑定专属账号，会话周期内保持稳定，保障上下文缓存与隔离。"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                "请求级轮询分发，在全池健康账号间均匀摊薄高频调用与并发，有效平摊单号限流风险。"
+        }
+
+    override fun strategySelectionLogicRules(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): List<Pair<String, String>> =
+        when (strategy) {
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> listOf(
+                "主号优先服务" to "只要宿主环境登录的主账号未遭遇官方 429 限流且 5 小时配额健康，始终由主号提供服务，保障体验纯粹与稳定性。",
+                "触发故障转移" to "当主号 5 小时额度跌破警戒线（判定为额度告急）或遭遇官方 429 限流冷却时，系统判定主号故障并自动触发转移。",
+                "备用号选举接管" to "备选账号必须 5 小时额度健康且未被限流；池内若有多个可用备用号，按周额度最快重置清零倒计时优先接管。",
+                "全池见底兜底" to "若全池所有账号 5 小时额度均跌破警戒线，门槛限制自动暂缓，由余量最多的账号兜底维持基础服务。"
+            )
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> listOf(
+                "配额防浪费优先" to "官方免费额度到期会自动清零刷新，未用完直接作废；本策略以榨干即将过期的配额为首要目标。",
+                "5 小时请求门槛" to "账号的 5 小时额度必须健康（高于警戒线且未限流），确保具备正常发送当前请求的必要能力。",
+                "周额度倒计时选举" to "全池所有健康账号（含登录主号与备用号）严格按周额度重置清零倒计时排序，距离重置时间最近的账号优先抢跑。",
+                "全池见底兜底" to "全池账号均见底时，由余量最多的账号尽力维持服务，直至有账号迎来周期刷新。"
+            )
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> listOf(
+                "会话专属固定绑定" to "每个新打开的对话或项目窗口首次调用时分配一个健康账号，并在该会话完整生命周期内持续固定绑定不变。",
+                "保障上下文缓存" to "同一会话持续使用同一账号，保障模型 Prompt Cache 高命中率，且多项目多任务并行互不争抢配额。",
+                "异常避让与动态迁移" to "仅当绑定的账号遭遇官方限流或额度彻底枯竭时，系统自动解除当前绑定并迁移至新健康账号继续服务。"
+            )
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> listOf(
+                "请求级轮询分发" to "每次 API 请求在全池健康可用账号之间按轮次均匀分发，实现轻量级请求分流与均摊。",
+                "均摊高频调用与并发" to "高频调用与代码补全消耗均匀摊薄至池内多号，有效消除单号并发过载与 429 限流。",
+                "健康动态维护" to "处于 429 冷却或额度低于警戒线的账号自动跳过，额度恢复或冷却结束后自动重新入列参与轮询。"
+            )
+        }
+    override val relayDialogCandidateThresholdLabel = "5 小时额度触发换号"
+    override val relayDialogCandidateThresholdTooltip = "5 小时额度警戒与备选筛选规则：\n• 故障转移触发：当前服务账号 5 小时剩余额度低于此阈值时判定为额度告急，自动转移至备用号接管；\n• 备选过滤：剩余额度低于该阈值的账号，默认不参与选举，避免切至同样见底的账号；\n• 全池见底兜底：若全池账号均低于阈值，限制自动暂缓，继续用余量最多的账号兜底服务。"
+    override val accountsPoolThresholdPrefix = "5 小时额度低于"
+    override val accountsPoolThresholdSuffix = "触发换号"
+    override fun accountsPoolThresholdBadge(percent: Int): String = "5 小时额度低于 $percent% 触发换号"
+    override fun accountsPoolThresholdTooltip(percent: Int): String = "当前服务账号 5 小时剩余额度低于 $percent% 时，判定为额度告急并触发故障转移"
     override val accountsPoolThresholdDefaultSuffix = "默认"
     override val relayDialogCandidateSectionTitle = "账号池"
     override fun relayDialogCandidateCount(selected: Int, total: Int) = "已选 $selected / $total 个账号"
