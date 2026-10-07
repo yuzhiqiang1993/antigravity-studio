@@ -123,10 +123,11 @@ internal class OfficialPassthroughForwarder(
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         val routeTag = when {
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄多号轮流分发)"
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗会话固定绑定)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄负载均衡)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗粘性会话)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> "(⏳重置优先)"
             !isDifferentAccount -> "(主账号原生)"
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️主备智能接力)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️故障转移)"
             else -> "(⚡️换号生效)"
         }
 

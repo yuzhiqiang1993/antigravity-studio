@@ -447,6 +447,35 @@ internal fun RelayServingBadge(
     }
 }
 
+/**
+ * 临期优先代跑服务中徽章
+ */
+@Composable
+internal fun ExpiringServingBadge(
+    isDark: Boolean,
+    s: Strings
+) {
+    val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
+    StudioTooltip(
+        text = s.accountsBadgeExpiringServingTooltip,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = servingBadgeStyle.bg,
+            border = BorderStroke(1.dp, servingBadgeStyle.border)
+        ) {
+            Text(
+                text = s.accountsBadgeExpiringServing,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = servingBadgeStyle.text,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
 
 /**
  * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗)

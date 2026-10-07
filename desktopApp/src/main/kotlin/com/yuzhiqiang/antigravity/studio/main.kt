@@ -355,6 +355,9 @@ fun main() {
                     isFailoverRelaying && servingAccount != null -> {
                         s.trayTooltipRelaying(servingAccount.email, hostAccount?.email ?: "--")
                     }
+                    isRelayEnabled && strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> {
+                        s.trayTooltipExpiring(servingAccount?.email ?: hostAccount?.email ?: "--", hostAccount?.email ?: "--")
+                    }
                     isRelayEnabled && strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> {
                         s.trayTooltipRoundRobin(servingAccount?.email ?: hostAccount?.email ?: "--", accounts.size)
                     }

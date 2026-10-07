@@ -1,12 +1,39 @@
 package com.yuzhiqiang.antigravity.domain.model.account
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
-@Serializable
+object AccountPoolRelayStrategySerializer : KSerializer<AccountPoolRelayStrategy> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AccountPoolRelayStrategy", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: AccountPoolRelayStrategy) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): AccountPoolRelayStrategy {
+        val raw = try {
+            decoder.decodeString()
+        } catch (_: Exception) {
+            return AccountPoolRelayStrategy.DEFAULT
+        }
+        return AccountPoolRelayStrategy.fromString(raw) ?: AccountPoolRelayStrategy.DEFAULT
+    }
+}
+
+@Serializable(with = AccountPoolRelayStrategySerializer::class)
 enum class AccountPoolRelayStrategy {
     @SerialName("FAILOVER_RELAY")
     FAILOVER_RELAY,
+
+    @SerialName("RESET_FIRST")
+    RESET_FIRST,
 
     @SerialName("STICKY_SESSION")
     STICKY_SESSION,
@@ -16,12 +43,15 @@ enum class AccountPoolRelayStrategy {
 
     val displayName: String
         get() = when (this) {
-            FAILOVER_RELAY -> "主备智能接力 (主力号优先，耗尽最优接棒)"
-            STICKY_SESSION -> "会话固定绑定 (一会话一账号，隔离上下文)"
-            ROUND_ROBIN -> "多号轮流分发 (请求级负载均衡，平摊配额)"
+            FAILOVER_RELAY -> "故障转移 (平时只用主力号，耗尽或限流时备用号接力救场)"
+            RESET_FIRST -> "重置优先 (谁快重置谁先跑，全池竞跑)"
+            STICKY_SESSION -> "粘性会话 (每个对话/窗口独立绑定专属账号，上下文稳定不串号)"
+            ROUND_ROBIN -> "负载均衡 (每个请求在可用账号间轮流分发，均摊配额流速)"
         }
 
     companion object {
+        val DEFAULT = FAILOVER_RELAY
+
         private val LOOKUP = entries.associateBy { it.name.uppercase() }
 
         fun fromString(value: String?): AccountPoolRelayStrategy? {

@@ -628,6 +628,11 @@ class AccountPoolRelayStrategyTest {
             val rrServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
             assertEquals(backup2.id, rrServing?.id, "负载均衡必须将低于门槛的 backup1 移出轮询队列，仅调度 backup2")
         }
+
+        // 4. RESET_FIRST：全池竞价必须跳过低于 5% 门槛的 backup1，精准选出 backup2
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.RESET_FIRST, candidateMinPercent = 5)))
+        val expiringServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertEquals(backup2.id, expiringServing?.id, "重置优先必须跳过低于门槛的 backup1 (4%)，精准选出 backup2 (50%)")
     }
 
     @Test

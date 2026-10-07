@@ -16,12 +16,14 @@ class AccountSelectionStrategyEngine(
     private val cooldownTracker: AccountCooldownTracker,
     private val quotaEvaluator: AccountQuotaEvaluator,
     val failoverRelaySelector: FailoverRelayAccountSelector = FailoverRelayAccountSelector(),
+    val resetFirstSelector: ResetFirstAccountSelector = ResetFirstAccountSelector(),
     val stickySessionSelector: StickySessionAccountSelector = StickySessionAccountSelector(),
     val roundRobinSelector: RoundRobinAccountSelector = RoundRobinAccountSelector(stickySessionSelector)
 ) {
     val roundRobinCounter: AtomicInteger get() = roundRobinSelector.roundRobinCounter
 
     fun selectorFor(strategy: AccountPoolRelayStrategy): AccountSelector = when (strategy) {
+        AccountPoolRelayStrategy.RESET_FIRST -> resetFirstSelector
         AccountPoolRelayStrategy.FAILOVER_RELAY -> failoverRelaySelector
         AccountPoolRelayStrategy.STICKY_SESSION -> stickySessionSelector
         AccountPoolRelayStrategy.ROUND_ROBIN -> roundRobinSelector

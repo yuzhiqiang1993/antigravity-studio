@@ -337,6 +337,7 @@ internal fun AccountPoolRelayPanel(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(
                                             Triple(AccountPoolRelayStrategy.FAILOVER_RELAY, s.relayDialogStrategyFailover, s.relayDialogStrategyFailoverTooltip),
+                                            Triple(AccountPoolRelayStrategy.RESET_FIRST, s.relayDialogStrategyResetFirst, s.relayDialogStrategyResetFirstTooltip),
                                             Triple(AccountPoolRelayStrategy.STICKY_SESSION, s.relayDialogStrategySticky, s.relayDialogStrategyStickyTooltip),
                                             Triple(AccountPoolRelayStrategy.ROUND_ROBIN, s.relayDialogStrategyRoundRobin, s.relayDialogStrategyRoundRobinTooltip)
                                         ).forEach { (st, label, tooltipText) ->
@@ -344,7 +345,7 @@ internal fun AccountPoolRelayPanel(
                                                 selected = strategy == st,
                                                 label = label,
                                                 tooltip = tooltipText,
-                                                isRecommended = st == AccountPoolRelayStrategy.FAILOVER_RELAY,
+                                                isRecommended = st == AccountPoolRelayStrategy.FAILOVER_RELAY || st == AccountPoolRelayStrategy.RESET_FIRST,
                                                 onClick = { strategy = st }
                                             )
                                         }
@@ -415,6 +416,7 @@ internal fun AccountPoolRelayPanel(
 
                             // 动态策略单行说明条
                             val currentStrategyDesc = when (strategy) {
+                                AccountPoolRelayStrategy.RESET_FIRST -> s.relayDialogStrategyResetFirstDesc
                                 AccountPoolRelayStrategy.FAILOVER_RELAY -> s.relayDialogStrategyFailoverDesc
                                 AccountPoolRelayStrategy.STICKY_SESSION -> s.relayDialogStrategyStickyDesc
                                 AccountPoolRelayStrategy.ROUND_ROBIN -> s.relayDialogStrategyRoundRobinDesc

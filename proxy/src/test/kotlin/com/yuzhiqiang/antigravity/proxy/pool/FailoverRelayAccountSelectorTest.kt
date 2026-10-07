@@ -310,7 +310,7 @@ class FailoverRelayAccountSelectorTest {
     }
 
     @Test
-    fun testAdaptiveRelayYieldsToUrgentBackupWhenHostIsHealthy() {
+    fun testPrimaryFirstDoesNotYieldToUrgentBackupWhenHostIsHealthy() {
         val host = createAccount("host", "host@example.com")
         val urgentBackup = createAccount("urgent", "urgent@example.com")
         val now = System.currentTimeMillis() / 1000L
@@ -332,7 +332,7 @@ class FailoverRelayAccountSelectorTest {
             )
         )
 
-        // 备用账号处于周临期紧急抢占: 周额度剩 60%，但周重置仅剩 2 小时 (7200s)，急需消耗避免清零浪费
+        // 备用账号处于周临期紧急状态: 周额度剩 60%，但周重置仅剩 2 小时 (7200s)
         val urgentSnapshot = AccountQuotaSnapshot(
             accountId = urgentBackup.id,
             email = urgentBackup.email,
@@ -365,15 +365,11 @@ class FailoverRelayAccountSelectorTest {
             sessionId = "session_test"
         )
 
-        // 1. 验证智能接力自适应代跑：虽然主号健康，但检测到备用号周临期紧急抢占，自动调度备用号接力服务
+        // 在纯粹的 FAILOVER_RELAY (主力优先) 策略下：健康宿主 100% 只用主号，绝不主动让位
         val selected = selector.selectAccount(context, tracker, evaluator)
         assertNotNull(selected)
-        assertEquals(urgentBackup.id, selected.id, "智能接力必须自适应调度处于周临期紧急状态的备用号以避免额度浪费")
-
-        // 2. 验证后续请求稳定保持由该冲刺备用号响应，不无端来回震荡
-        val secondSelect = selector.selectAccount(context, tracker, evaluator)
-        assertNotNull(secondSelect)
-        assertEquals(urgentBackup.id, secondSelect.id, "代跑接力后应持续由冲刺账号响应")
+        assertEquals(host.id, selected.id, "主力优先策略在主号健康时坚决走主号，绝不主动让位给临期备用号")
+        assertNull(selector.getHostServingAccount(host.id, "gemini"), "主号直连时接力映射应保持为 null")
     }
 
     @Test

@@ -67,9 +67,10 @@ class RouteTopologyCoordinator(
         val relayConfig = (args[6] as AppConfig).accountPoolRelayConfig
         @Suppress("UNCHECKED_CAST") val liveLogs = args[7] as List<ActivityLog>
         val strategyName = if (!relayConfig.enabled) "未启用" else when (relayConfig.strategy) {
-            AccountPoolRelayStrategy.STICKY_SESSION -> "会话固定绑定"
-            AccountPoolRelayStrategy.ROUND_ROBIN -> "多号轮流分发"
-            else -> "主备智能接力"
+            AccountPoolRelayStrategy.FAILOVER_RELAY -> "故障转移"
+            AccountPoolRelayStrategy.RESET_FIRST -> "重置优先"
+            AccountPoolRelayStrategy.STICKY_SESSION -> "粘性会话"
+            AccountPoolRelayStrategy.ROUND_ROBIN -> "负载均衡"
         }
         val hostPhases = sessions.filter { it.sourceHost != null }.groupBy { it.sourceHost }
             .mapValues { (_, values) -> values.map { it.phase }.dominantFlowPhase() }

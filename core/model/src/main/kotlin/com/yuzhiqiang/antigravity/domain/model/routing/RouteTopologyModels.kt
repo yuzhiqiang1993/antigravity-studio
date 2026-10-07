@@ -39,7 +39,7 @@ data class RouteTopologyState(
     val totalRequestsToday: Long = 0L,
     val avgLatencyText: String = "--",
     val activeChannelsCount: Int = 0,
-    val routingStrategyName: String = "主备智能接力",
+    val routingStrategyName: String = "故障转移",
     val activeSessions: List<ActiveSessionNodeState> = emptyList(),
     val isPrivacyMode: Boolean = false,
     val latestAttribution: RouteAttributionSummary? = null,

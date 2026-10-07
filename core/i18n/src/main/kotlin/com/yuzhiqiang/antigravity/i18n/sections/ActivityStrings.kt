@@ -150,14 +150,17 @@ interface ActivityStrings {
     val activityDetailStrategy: String
     val activityDetailRouteStatus: String
     val activityDetailStrategyFailover: String
+    val activityDetailStrategyExpiring: String
     val activityDetailStrategyRoundRobin: String
     val activityDetailStrategySticky: String
     val activityDetailStatusDirect: String
     val activityDetailStatusRelayed: String
+    val activityDetailStatusExpiring: String
     val activityDetailStatusRoundRobin: String
     val activityDetailStatusSticky: String
     fun activityTooltipDirect(host: String): String
     fun activityTooltipRelayed(host: String): String
+    fun activityTooltipExpiring(host: String): String
     fun activityTooltipRoundRobin(host: String): String
     fun activityTooltipSticky(host: String): String
     val activitySessionId: String
@@ -414,17 +417,20 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailHostAccount = "宿主主账号"
     override val activityDetailStrategy = "调度策略"
     override val activityDetailRouteStatus = "路由状态"
-    override val activityDetailStrategyFailover = "主备智能接力 (Smart Relay)"
-    override val activityDetailStrategyRoundRobin = "多号轮流分发 (Round Robin)"
-    override val activityDetailStrategySticky = "会话固定绑定 (Sticky Session)"
+    override val activityDetailStrategyFailover = "故障转移 (Failover)"
+    override val activityDetailStrategyExpiring = "重置优先 (Reset First)"
+    override val activityDetailStrategyRoundRobin = "负载均衡 (Round Robin)"
+    override val activityDetailStrategySticky = "粘性会话 (Sticky Session)"
     override val activityDetailStatusDirect = "主号直接响应"
-    override val activityDetailStatusRelayed = "⚡️ 备用账号接力 (主号额度不足/429)"
-    override val activityDetailStatusRoundRobin = "🔄 多号轮流分发"
-    override val activityDetailStatusSticky = "🔗 会话固定绑定分发"
+    override val activityDetailStatusRelayed = "⚡️ 故障转移接力 (主号额度不足/429)"
+    override val activityDetailStatusExpiring = "⏳ 重置优先调度 (优先消耗快清零配额)"
+    override val activityDetailStatusRoundRobin = "🔄 负载均衡轮流分发"
+    override val activityDetailStatusSticky = "🔗 粘性会话专属分发"
     override fun activityTooltipDirect(host: String) = "主账号直接响应 ($host)"
-    override fun activityTooltipRelayed(host: String) = "⚡ 备用账号接力 (主号 $host 额度不足/429)"
+    override fun activityTooltipRelayed(host: String) = "⚡ 故障转移接力 (主号 $host 额度不足/429)"
+    override fun activityTooltipExpiring(host: String) = "⏳ 重置优先调度 (主号: $host)"
     override fun activityTooltipRoundRobin(host: String) = "🔄 多号轮流分发 (主号: $host)"
-    override fun activityTooltipSticky(host: String) = "🔗 会话固定绑定 (主号: $host)"
+    override fun activityTooltipSticky(host: String) = "🔗 粘性会话固定绑定 (主号: $host)"
     override val activitySessionId = "会话 ID"
     override val activityDetailTokenSection = "Token 消耗明细"
     override val activityDetailPromptTokens = "输入 (Prompt)"
@@ -685,15 +691,18 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailHostAccount = "Host Account"
     override val activityDetailStrategy = "Dispatch Strategy"
     override val activityDetailRouteStatus = "Routing Status"
-    override val activityDetailStrategyFailover = "Smart Relay"
-    override val activityDetailStrategyRoundRobin = "Round Robin Dispatch"
-    override val activityDetailStrategySticky = "Sticky Session Binding"
+    override val activityDetailStrategyFailover = "Failover"
+    override val activityDetailStrategyExpiring = "Reset First"
+    override val activityDetailStrategyRoundRobin = "Round Robin"
+    override val activityDetailStrategySticky = "Sticky Session"
     override val activityDetailStatusDirect = "Native Primary (Active Host)"
-    override val activityDetailStatusRelayed = "⚡️ Smart Relay (Quota low / 429)"
+    override val activityDetailStatusRelayed = "⚡️ Failover Relay (Quota low / 429)"
+    override val activityDetailStatusExpiring = "⏳ Reset First (Prioritizing expiring quota)"
     override val activityDetailStatusRoundRobin = "🔄 Round Robin Dispatch (Load balanced across pool)"
     override val activityDetailStatusSticky = "🔗 Sticky Session Binding (Dedicated to client/session)"
     override fun activityTooltipDirect(host: String) = "Primary Host Account: $host"
-    override fun activityTooltipRelayed(host: String) = "⚡ Smart Relay (Primary $host low quota / 429)"
+    override fun activityTooltipRelayed(host: String) = "⚡ Failover Relay (Primary $host low quota / 429)"
+    override fun activityTooltipExpiring(host: String) = "⏳ Reset First Dispatch (Primary: $host)"
     override fun activityTooltipRoundRobin(host: String) = "🔄 Round Robin Dispatch (Primary: $host)"
     override fun activityTooltipSticky(host: String) = "🔗 Sticky Session Binding (Primary: $host)"
     override val activitySessionId = "Session ID"
