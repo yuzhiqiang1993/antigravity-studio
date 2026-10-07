@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -184,27 +185,60 @@ class ResetFirstAccountSelector(
             !tracker.isAccountRateLimited(acc.id, family, context.effectiveCooldownMs)
         }
         val available = nonCooling.filter { acc ->
-            !evaluator.isAccountBelowThreshold(
+            evaluator.hasFiveHourQuotaRemaining(
                 quotas = context.quotas,
                 accountId = acc.id,
-                thresholdPercent = threshold,
-                enablePreemptiveRelay = true,
-                isRateLimited = false,
-                modelId = context.modelId
+                family = family,
+                modelId = context.modelId,
+                isRateLimited = false
             )
         }
         val candidatePool = if (available.isNotEmpty()) available else nonCooling
-        val comparator = AccountUtilityComparator(
-            quotas = context.quotas,
-            family = family,
-            modelId = context.modelId,
-            quotaEvaluator = evaluator,
-            thresholdPercent = threshold
-        )
+
+        val resetComparator = Comparator<AccountInfo> { a, b ->
+            val snapA = context.quotas[a.id]
+            val snapB = context.quotas[b.id]
+            val weeklyA = (if (family != null) snapA?.weeklyQuotaForFamily(family) else null) ?: snapA?.weeklyQuotas()?.firstOrNull()
+            val weeklyB = (if (family != null) snapB?.weeklyQuotaForFamily(family) else null) ?: snapB?.weeklyQuotas()?.firstOrNull()
+            val resetSecA = weeklyA?.resetTimeEpochSeconds
+            val resetSecB = weeklyB?.resetTimeEpochSeconds
+
+            val exhaustedA = weeklyA?.isExhausted == true || (weeklyA?.percentage ?: 100) <= 0
+            val exhaustedB = weeklyB?.isExhausted == true || (weeklyB?.percentage ?: 100) <= 0
+            if (exhaustedA != exhaustedB) {
+                return@Comparator if (exhaustedA) 1 else -1
+            }
+
+            if (resetSecA != null && resetSecB != null && resetSecA != resetSecB) {
+                resetSecA.compareTo(resetSecB)
+            } else if (resetSecA != null && resetSecB == null) {
+                -1
+            } else if (resetSecA == null && resetSecB != null) {
+                1
+            } else {
+                val fiveHourA = (if (family != null) snapA?.fiveHourQuotasForFamily(family, context.modelId)?.firstOrNull() else null) ?: snapA?.primaryQuotas()?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
+                val fiveHourB = (if (family != null) snapB?.fiveHourQuotasForFamily(family, context.modelId)?.firstOrNull() else null) ?: snapB?.primaryQuotas()?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
+                val fiveResetA = fiveHourA?.resetTimeEpochSeconds
+                val fiveResetB = fiveHourB?.resetTimeEpochSeconds
+                if (fiveResetA != null && fiveResetB != null && fiveResetA != fiveResetB) {
+                    fiveResetA.compareTo(fiveResetB)
+                } else if (fiveResetA != null && fiveResetB == null) {
+                    -1
+                } else if (fiveResetA == null && fiveResetB != null) {
+                    1
+                } else {
+                    val fracA = weeklyA?.remainingFraction ?: fiveHourA?.remainingFraction ?: 0.0
+                    val fracB = weeklyB?.remainingFraction ?: fiveHourB?.remainingFraction ?: 0.0
+                    val fracCmp = fracB.compareTo(fracA)
+                    if (fracCmp != 0) fracCmp else a.id.compareTo(b.id)
+                }
+            }
+        }
+
         return if (candidatePool.isNotEmpty()) {
-            candidatePool.sortedWith(comparator)
+            candidatePool.sortedWith(resetComparator)
         } else {
-            eligibleAccounts.sortedWith(comparator)
+            eligibleAccounts.sortedWith(resetComparator)
         }
     }
 

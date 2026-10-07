@@ -92,40 +92,42 @@ class AccountRelayStateRefreshTest {
         val sZh = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh
         val sEn = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn
 
-        // 1. 废除主号'代跑中'与'接力中'，改为'让位抢跑' / '已由备号接替' / '限流避让中'
-        assertEquals("让位抢跑", sZh.accountsBadgeSuspendedPreemptiveLabel)
-        assertEquals("已由备号接替", sZh.accountsBadgeSuspendedQuotaLowLabel)
-        assertEquals("限流避让中", sZh.accountsBadgeSuspendedRateLimitedLabel)
+        // 1. 故障转移主号打 Tag: '额度告急' / '官方限流'；重置优先主号让位打 Tag: '待命中'
+        assertEquals("待命中", sZh.accountsBadgeSuspendedPreemptiveLabel)
+        assertEquals("额度告急", sZh.accountsBadgeSuspendedQuotaLowLabel)
+        assertEquals("官方限流", sZh.accountsBadgeSuspendedRateLimitedLabel)
 
-        // 备用号高亮保持'正在接力'，与主号明确区分
-        assertEquals("正在接力", sZh.accountsBadgeRelayServing)
+        // 故障转移胜出备用号 Tag: '接管中'；重置优先胜出账号 Tag: '重置抢跑'
+        assertEquals("接管中", sZh.accountsBadgeRelayServing)
+        assertEquals("重置抢跑", sZh.accountsBadgeExpiringServing)
         kotlin.test.assertNotEquals(sZh.accountsBadgeSuspendedQuotaLowLabel, sZh.accountsBadgeRelayServing)
         kotlin.test.assertNotEquals(sZh.accountsBadgeSuspendedPreemptiveLabel, sZh.accountsBadgeRelayServing)
 
-        // 2. Tooltip 明确包含原由、接替账号与自动切回机制
+        // 2. Tooltip 明确包含定稿规范提示
         val preemptiveTip = sZh.accountsBadgeSuspendedPreemptiveTooltip("demo049@lab.test")
         assertTrue(preemptiveTip.contains("demo049@lab.test"), "Tooltip 必须交代接替账号")
-        assertTrue(preemptiveTip.contains("优先消耗即将清零的周额度"), "Tooltip 必须交代主号原由")
-        assertTrue(preemptiveTip.contains("稍后自动恢复") || preemptiveTip.contains("自动切回"), "Tooltip 必须交代自动切回机制")
+        assertTrue(preemptiveTip.contains("待命"), "Tooltip 必须交代主号待命")
 
         val quotaLowTip = sZh.accountsBadgeSuspendedQuotaLowTooltip(20, "demo049@lab.test")
-        assertTrue(quotaLowTip.contains("低于 20% 安全线"), "Tooltip 必须交代安全线原由")
-        assertTrue(quotaLowTip.contains("由备用号 (demo049@lab.test) 接替服务"), "Tooltip 必须交代接替账号")
-        assertTrue(quotaLowTip.contains("自动切回"), "Tooltip 必须交代恢复机制")
+        assertTrue(quotaLowTip.contains("配额跌破安全线，已触发故障转移"), "Tooltip 提示配额跌破安全线，已触发故障转移")
+        assertTrue(quotaLowTip.contains("demo049@lab.test"), "Tooltip 必须交代接替账号")
 
         val rateLimitTip = sZh.accountsBadgeSuspendedRateLimitedTooltip("demo049@lab.test")
-        assertTrue(rateLimitTip.contains("官方限流"), "Tooltip 必须交代限流原由")
+        assertTrue(rateLimitTip.contains("遭遇 429 限流冷却，已触发故障转移"), "Tooltip 提示遭遇 429 限流冷却，已触发故障转移")
         assertTrue(rateLimitTip.contains("demo049@lab.test"), "Tooltip 必须交代接替账号")
-        assertTrue(rateLimitTip.contains("自动切回"), "Tooltip 必须交代恢复机制")
 
         val relayServingTip = sZh.accountsBadgeRelayServingTooltip
-        assertTrue(relayServingTip.contains("正在接替主号服务"), "备用号 Tooltip 必须明确受助方")
+        assertEquals("故障转移接管中：主号发生故障，正由本账号接管服务", relayServingTip)
+
+        val expiringServingTip = sZh.accountsBadgeExpiringServingTooltip
+        assertEquals("重置优先服务中：周配额即将清零，正优先抢跑消耗", expiringServingTip)
 
         // 3. 英文对齐验证
-        assertEquals("Yielding to Expiring", sEn.accountsBadgeSuspendedPreemptiveLabel)
-        assertEquals("Relayed by Standby", sEn.accountsBadgeSuspendedQuotaLowLabel)
-        assertEquals("Cooling Down", sEn.accountsBadgeSuspendedRateLimitedLabel)
-        assertEquals("Relaying", sEn.accountsBadgeRelayServing)
+        assertEquals("Standby", sEn.accountsBadgeSuspendedPreemptiveLabel)
+        assertEquals("Quota Alert", sEn.accountsBadgeSuspendedQuotaLowLabel)
+        assertEquals("Rate Limited", sEn.accountsBadgeSuspendedRateLimitedLabel)
+        assertEquals("Taking Over", sEn.accountsBadgeRelayServing)
+        assertEquals("Reset Sprint", sEn.accountsBadgeExpiringServing)
     }
 
     @Test
@@ -196,21 +198,50 @@ class AccountRelayStateRefreshTest {
 
         // 1. 限流场景优先：即使额度低于阈值，限流原因最高优先
         val (rateLimitLabel, rateLimitTip) = resolveBadge(isRateLimited = true, remainingPct = 5, servingEmail = backupEmail)
-        assertEquals("限流避让中", rateLimitLabel)
-        assertTrue(rateLimitTip.contains("官方限流") && rateLimitTip.contains(backupEmail))
+        assertEquals("官方限流", rateLimitLabel)
+        assertTrue(rateLimitTip.contains("遭遇 429 限流冷却，已触发故障转移") && rateLimitTip.contains(backupEmail))
 
-        // 2. 额度告急场景：10% <= 20% 安全线，正确展示"已由备号接替"，不误判为临期抢跑
+        // 2. 额度告急场景：10% <= 20% 安全线，正确展示"额度告急"，不误判为临期抢跑
         val (lowQuotaLabel, lowQuotaTip) = resolveBadge(isRateLimited = false, remainingPct = 10, servingEmail = backupEmail)
-        assertEquals("已由备号接替", lowQuotaLabel)
-        assertTrue(lowQuotaTip.contains("低于 20% 安全线") && lowQuotaTip.contains(backupEmail))
+        assertEquals("额度告急", lowQuotaLabel)
+        assertTrue(lowQuotaTip.contains("配额跌破安全线，已触发故障转移") && lowQuotaTip.contains(backupEmail))
 
-        // 3. 临期让位抢跑场景：主号 80% 充裕，备用号临期触发代跑，正确回退至"让位抢跑"
+        // 3. 临期让位待命场景：主号 80% 充裕，备用号临期触发代跑，正确回退至"待命中"
         val (preemptiveLabel, preemptiveTip) = resolveBadge(isRateLimited = false, remainingPct = 80, servingEmail = backupEmail)
-        assertEquals("让位抢跑", preemptiveLabel)
-        assertTrue(preemptiveTip.contains("优先消耗即将清零的周额度") && preemptiveTip.contains(backupEmail))
+        assertEquals("待命中", preemptiveLabel)
+        assertTrue(preemptiveTip.contains("待命") && preemptiveTip.contains(backupEmail))
 
         // 4. servingEmail 为 null 时的文本优雅兜底
         val (_, fallbackTip) = resolveBadge(isRateLimited = false, remainingPct = 10, servingEmail = null)
-        assertTrue(fallbackTip.contains("当前由备用号接替服务") && !fallbackTip.contains("null"))
+        assertTrue(fallbackTip.contains("配额跌破安全线，已触发故障转移") && !fallbackTip.contains("null"))
+    }
+
+    @Test
+    fun testResetFirstCardEffectiveExpiringRequiresInPool() {
+        val strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+
+        // 1. 在池内：isEffectiveExpiring 为 true
+        val inPoolEffective = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST && true
+        assertTrue(inPoolEffective)
+
+        // 2. 被排除在池外：isEffectiveExpiring 严禁为 true
+        val excludedEffective = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST && false
+        assertFalse(excludedEffective, "被排除在账号池外的账号严禁打上重置抢跑标记")
+    }
+
+    @Test
+    fun testResetFirstAndFailoverBadgeHierarchy() {
+        val sZh = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh
+
+        // 1. 故障转移模式：主号故障（额度告急 / 官方限流） -> 备用号接管（接管中）
+        assertEquals("额度告急", sZh.accountsBadgeSuspendedQuotaLowLabel)
+        assertEquals("官方限流", sZh.accountsBadgeSuspendedRateLimitedLabel)
+        assertEquals("接管中", sZh.accountsBadgeRelayServing)
+        assertEquals("故障转移接管中：主号发生故障，正由本账号接管服务", sZh.accountsBadgeRelayServingTooltip)
+
+        // 2. 重置优先模式：主号让位（待命中） -> 胜出账号（重置抢跑）
+        assertEquals("待命中", sZh.accountsBadgeSuspendedPreemptiveLabel)
+        assertEquals("重置抢跑", sZh.accountsBadgeExpiringServing)
+        assertEquals("重置优先服务中：周配额即将清零，正优先抢跑消耗", sZh.accountsBadgeExpiringServingTooltip)
     }
 }

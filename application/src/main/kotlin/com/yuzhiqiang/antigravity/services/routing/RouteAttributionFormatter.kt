@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.services.routing
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision
 import com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
@@ -73,7 +74,13 @@ object RouteAttributionFormatter {
         val modelAuditAlert = buildModelAuditAlert(requestedModel, responseModel)
 
         // 单行快讯（供 Ticker 翻转条展示）
-        val headline = buildSingleLineHeadline(clientName, decision, log)
+        val headline = buildSingleLineHeadline(
+            clientName = clientName,
+            runtimeModel = runtimeModel,
+            accountEmail = accountEmail,
+            decision = decision,
+            log = log
+        )
 
         return RouteAttributionSummary(
             id = log.id,
@@ -94,13 +101,13 @@ object RouteAttributionFormatter {
 
     private fun buildSingleLineHeadline(
         clientName: String,
+        runtimeModel: String,
+        accountEmail: String,
         decision: AccountSelectionDecision,
         log: ActivityLog
     ): String {
         val perfParts = mutableListOf<String>()
-        if (log.durationMs > 0L) {
-            perfParts.add("耗时 ${formatSeconds(log.durationMs)}")
-        }
+        perfParts.add("耗时 ${formatSeconds(maxOf(0L, log.durationMs))}")
         val outputTokens = log.outputTokens
         if (outputTokens != null && outputTokens > 0L) {
             perfParts.add("${formatTokens(outputTokens)} token")
@@ -112,29 +119,68 @@ object RouteAttributionFormatter {
             perfParts.add("命中 $cachePercent% 缓存")
         }
 
-        val perfStr = if (perfParts.isNotEmpty()) " · " + perfParts.joinToString(" · ") else ""
+        val perfStr = " · " + perfParts.joinToString(" · ")
 
-        val detailText = decision.detailExplanation.trim().trimEnd('。', '.', ' ')
-        val cleanExplanation = if (detailText.isNotBlank()) {
-            detailText
-        } else {
-            when (decision.category) {
-                DecisionCategory.SOLE_ACTIVE -> "唯一可用号直接响应"
-                DecisionCategory.HOST_PRIMARY -> "主号稳定服务"
-                DecisionCategory.PREEMPTIVE_RELAY -> "重置优先调度消耗"
-                DecisionCategory.FAILOVER_EXHAUSTED -> "主号额度告急接替"
-                DecisionCategory.FAILOVER_RATE_LIMIT -> "遇限流冷却避让"
-                DecisionCategory.STICKY_SESSION -> "粘性会话专属分发"
-                DecisionCategory.ROUND_ROBIN -> "负载均衡轮流分发"
-                DecisionCategory.LAST_GASP_FALLBACK -> "全池见底·低额保底"
+        val effectiveStrategy = log.routingStrategy ?: when (decision.category) {
+            DecisionCategory.PREEMPTIVE_RELAY -> AccountPoolRelayStrategy.RESET_FIRST
+            DecisionCategory.STICKY_SESSION -> AccountPoolRelayStrategy.STICKY_SESSION
+            DecisionCategory.ROUND_ROBIN -> AccountPoolRelayStrategy.ROUND_ROBIN
+            else -> AccountPoolRelayStrategy.FAILOVER_RELAY
+        }
+
+        val targetEmail = accountEmail.ifBlank { decision.accountEmail }
+
+        val (strategyName, actionDetail) = when {
+            decision.category == DecisionCategory.SOLE_ACTIVE -> {
+                "故障转移" to "池内仅有一个可用账号，直接分配至：$targetEmail"
+            }
+            decision.category == DecisionCategory.LAST_GASP_FALLBACK -> {
+                "故障转移" to "池内账号额度均已见底，分配至余量最多的账号尽量保底：$targetEmail"
+            }
+            decision.category == DecisionCategory.FAILOVER_RATE_LIMIT || decision.triggeredByFailure -> {
+                "故障转移" to "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：$targetEmail"
+            }
+            decision.category == DecisionCategory.STICKY_SESSION || effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION -> {
+                "粘性会话" to "当前窗口已绑定专属账号，分配至：$targetEmail 保持上下文稳定"
+            }
+            decision.category == DecisionCategory.ROUND_ROBIN || effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                "负载均衡" to "请求轮流均摊，分配至当前轮次账号：$targetEmail"
+            }
+            effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST || decision.category == DecisionCategory.PREEMPTIVE_RELAY -> {
+                val isRelayed = decision.isRelayed || log.isRelayed
+                if (isRelayed) {
+                    val hours = extractResetHours(decision)
+                    "重置优先" to "分配至 $targetEmail，该账号 5 小时额度健康，周额度约 $hours 小时后清零，优先使用以免浪费"
+                } else {
+                    "重置优先" to "主号自身周额度最快重置，分配至主号：$targetEmail 优先使用以免浪费"
+                }
+            }
+            decision.category == DecisionCategory.FAILOVER_EXHAUSTED || decision.isRelayed || log.isRelayed -> {
+                "故障转移" to "主号额度告急，已转移至备用号接管：$targetEmail"
+            }
+            else -> {
+                "故障转移" to "主号额度健康，分配至主号：$targetEmail"
             }
         }
 
-        return if (decision.accountEmail.isNotBlank()) {
-            "$clientName 调度至 ${decision.accountEmail}：$cleanExplanation$perfStr"
-        } else {
-            "$clientName 调度响应：$cleanExplanation$perfStr"
+        return "来自 $clientName 的会话，使用 $runtimeModel 模型，当前策略是：$strategyName，$actionDetail$perfStr"
+    }
+
+    private fun extractResetHours(decision: AccountSelectionDecision): Long {
+        val countdown = decision.winnerResetCountdownSec
+        if (countdown != null && countdown >= 0L) {
+            return maxOf(1L, (countdown + 1800L) / 3600L)
         }
+        val regex = Regex("""约\s*(\d+)\s*小时""")
+        val match = regex.find(decision.detailExplanation)
+        if (match != null) {
+            match.groupValues[1].toLongOrNull()?.let { return it }
+        }
+        val minRegex = Regex("""约\s*(\d+)\s*分钟""")
+        if (minRegex.containsMatchIn(decision.detailExplanation)) {
+            return 1L
+        }
+        return 12L
     }
 
     private fun buildPerformanceMetrics(
@@ -143,7 +189,7 @@ object RouteAttributionFormatter {
         modelName: String
     ): String = buildString {
         append("$accountEmail ($modelName)")
-        
+
         val durationSec = formatSeconds(log.durationMs)
         val firstText = log.firstTextMs
         val firstToken = log.firstTokenMs
@@ -198,26 +244,31 @@ object RouteAttributionFormatter {
 
     private fun fallbackDecision(log: ActivityLog, email: String): AccountSelectionDecision {
         val category = when {
-            log.routingStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+            log.routingStrategy == AccountPoolRelayStrategy.STICKY_SESSION ->
                 DecisionCategory.STICKY_SESSION
-            log.routingStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+            log.routingStrategy == AccountPoolRelayStrategy.ROUND_ROBIN ->
                 DecisionCategory.ROUND_ROBIN
-            log.routingStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
-                DecisionCategory.PREEMPTIVE_RELAY
+            log.routingStrategy == AccountPoolRelayStrategy.RESET_FIRST ->
+                if (log.isRelayed) DecisionCategory.PREEMPTIVE_RELAY else DecisionCategory.HOST_PRIMARY
             log.isRelayed -> DecisionCategory.FAILOVER_EXHAUSTED
             else -> DecisionCategory.HOST_PRIMARY
         }
         val (summary, explanation) = when (category) {
             DecisionCategory.STICKY_SESSION ->
-                "粘性会话专属分发" to "当前处于粘性会话专属分发模式，保持会话独立绑定与上下文稳定。"
+                "粘性会话专属分发" to "当前窗口已绑定专属账号，分配至：$email 保持上下文稳定"
             DecisionCategory.ROUND_ROBIN ->
-                "负载均衡轮流分发" to "当前处于负载均衡模式，请求在健康账号间均衡分发。"
+                "负载均衡轮流分发" to "请求轮流均摊，分配至当前轮次账号：$email"
             DecisionCategory.PREEMPTIVE_RELAY ->
-                "重置优先调度" to "当前处于重置优先模式，优先消耗周额度即将清零的账号。"
+                "重置优先调度" to "分配至 $email，该账号 5 小时额度健康，周额度约 12 小时后清零，优先使用以免浪费"
             DecisionCategory.FAILOVER_EXHAUSTED ->
-                "主号额度告急接替" to "主号额度跌破安全线，已自动切到备用号接力。"
-            else ->
-                "主号稳定服务" to "主号额度健康，稳定提供主力服务。"
+                "主号额度告急接替" to "主号额度告急，已转移至备用号接管：$email"
+            else -> {
+                if (log.routingStrategy == AccountPoolRelayStrategy.RESET_FIRST) {
+                    "重置优先服务" to "主号自身周额度最快重置，分配至主号：$email 优先使用以免浪费"
+                } else {
+                    "主号稳定服务" to "主号额度健康，分配至主号：$email"
+                }
+            }
         }
         return AccountSelectionDecision(
             accountId = log.routedAccountId ?: email,

@@ -109,10 +109,8 @@ fun StudioAccountCard(
 
     val isEffectiveFailover = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY || (strategy == null && isRelayServing)
     val isRealFailoverServing = isRelayServing && isEffectiveFailover
-    val effectiveHostSuspended = isHostSuspended && isEffectiveFailover
-
-    // 重置优先：代跑中
-    val isEffectiveExpiring = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+    val isEffectiveExpiring = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST && isInPool
+    val effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring)
     val isExpiringServing = isRelayServing && isEffectiveExpiring
 
     // 负载均衡：在池健康成员
@@ -471,10 +469,10 @@ fun StudioAccountCard(
                         )
                     }
 
-                    // 4. 接力中服务态 (非宿主)
+                    // 4. 接力中服务态 (非宿主) 或 重置抢跑态
                     if (isRealFailoverServing && activeHostLabel == null) {
                         RelayServingBadge(isDark = isDark, s = s)
-                    } else if (isExpiringServing && activeHostLabel == null) {
+                    } else if ((isExpiringServing && activeHostLabel == null) || (isEffectiveExpiring && activeHostLabel != null && !effectiveHostSuspended)) {
                         ExpiringServingBadge(isDark = isDark, s = s)
                     }
 

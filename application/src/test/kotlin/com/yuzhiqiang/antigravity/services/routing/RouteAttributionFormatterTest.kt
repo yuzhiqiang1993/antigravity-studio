@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.routing
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision
 import com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory
 import kotlin.test.Test
@@ -42,88 +43,55 @@ class RouteAttributionFormatterTest {
             accountId = "acc-backup",
             accountEmail = "demo049@lab.test",
             category = DecisionCategory.PREEMPTIVE_RELAY,
-            reasonSummary = "备用号临期抢跑",
-            detailExplanation = "备用号周额度约 11 小时后清零，优先由它代跑消耗，免得浪费",
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 demo049@lab.test，该账号 5 小时额度健康，周额度约 11 小时后清零，优先使用以免浪费",
             candidateCount = 3,
+            winnerResetCountdownSec = 11 * 3600L,
             isRelayed = true
         )
         val log = createLog(
             clientSource = "Antigravity 2.0",
             accountEmail = "demo049@lab.test",
             decision = decision,
-            durationMs = 1700L
-        )
-
-        val summary = RouteAttributionFormatter.format(log)
-
-        assertTrue(
-            summary.singleLineHeadline.contains("Antigravity 2.0 调度至 demo049@lab.test：备用号周额度约 11 小时后清零，优先由它代跑消耗，免得浪费 · 耗时 1.7s"),
-            "单行调度条文案必须为自然叙事格式，实际为: ${summary.singleLineHeadline}"
-        )
-        assertFalse(
-            summary.singleLineHeadline.contains("临期优先"),
-            "不再使用语意含糊的'临期优先'"
-        )
-    }
-
-    @Test
-    fun testFailoverExhaustedNarrativeHeadline() {
-        val decision = AccountSelectionDecision(
-            accountId = "acc-backup",
-            accountEmail = "demo049@lab.test",
-            category = DecisionCategory.FAILOVER_EXHAUSTED,
-            reasonSummary = "主号额度告急接替",
-            detailExplanation = "主号额度已跌破安全线，由备用号接力响应",
-            candidateCount = 2,
+            durationMs = 1700L,
             isRelayed = true
         )
-        val log = createLog(
-            clientSource = "VS Code 插件",
-            accountEmail = "demo049@lab.test",
-            decision = decision,
-            durationMs = 850L
-        )
 
         val summary = RouteAttributionFormatter.format(log)
 
-        assertTrue(
-            summary.singleLineHeadline.contains("VS Code 插件 调度至 demo049@lab.test：主号额度已跌破安全线，由备用号接力响应 · 耗时 850ms"),
-            "主号额度不足时必须使用清晰的'主号额度告急接替'叙事，实际为: ${summary.singleLineHeadline}"
-        )
-        assertFalse(
-            summary.singleLineHeadline.contains("智能接力"),
-            "消除模糊的'智能接力'单行原因"
+        assertEquals(
+            "来自 Antigravity 2.0 的会话，使用 gemini-2.5-pro 模型，当前策略是：重置优先，分配至 demo049@lab.test，该账号 5 小时额度健康，周额度约 11 小时后清零，优先使用以免浪费 · 耗时 1.7s · 512 token · 命中 40% 缓存",
+            summary.singleLineHeadline
         )
     }
 
     @Test
-    fun testFailoverRateLimitNarrativeHeadline() {
+    fun testResetFirstHostFastestNarrativeHeadline() {
         val decision = AccountSelectionDecision(
-            accountId = "acc-backup",
-            accountEmail = "demo049@lab.test",
-            category = DecisionCategory.FAILOVER_RATE_LIMIT,
-            reasonSummary = "遇限流冷却避让",
-            detailExplanation = "主号遭遇限流，正在冷却避让中，由备用号临时顶替",
+            accountId = "acc-host",
+            accountEmail = "demo054@lab.test",
+            category = DecisionCategory.HOST_PRIMARY,
+            reasonSummary = "重置优先服务",
+            detailExplanation = "主号自身周额度最快重置，分配至主号：demo054@lab.test 优先使用以免浪费",
             candidateCount = 2,
-            isRelayed = true,
-            triggeredByFailure = true
+            isRelayed = false
         )
         val log = createLog(
             clientSource = "Antigravity IDE",
-            accountEmail = "demo049@lab.test",
+            accountEmail = "demo054@lab.test",
             decision = decision,
-            durationMs = 1200L
-        )
+            durationMs = 450L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = false
+        ).copy(routingStrategy = AccountPoolRelayStrategy.RESET_FIRST)
 
         val summary = RouteAttributionFormatter.format(log)
 
-        assertTrue(
-            summary.singleLineHeadline.contains("Antigravity IDE 调度至 demo049@lab.test：主号遭遇限流，正在冷却避让中，由备用号临时顶替 · 耗时 1.2s"),
-            "遭遇限流时必须使用明确的'遇限流冷却避让'叙事，消除纯 429 代码困惑，实际为: ${summary.singleLineHeadline}"
-        )
-        assertFalse(
-            summary.singleLineHeadline.contains("429 避让"),
-            "不再使用生硬代码'429 避让'"
+        assertEquals(
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：重置优先，主号自身周额度最快重置，分配至主号：demo054@lab.test 优先使用以免浪费 · 耗时 450ms",
+            summary.singleLineHeadline
         )
     }
 
@@ -134,7 +102,7 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo050@lab.test",
             category = DecisionCategory.HOST_PRIMARY,
             reasonSummary = "主号稳定服务",
-            detailExplanation = "主号额度在安全线以上，稳定提供服务",
+            detailExplanation = "主号额度健康，分配至主号：demo050@lab.test",
             candidateCount = 1,
             isRelayed = false
         )
@@ -142,14 +110,139 @@ class RouteAttributionFormatterTest {
             clientSource = "Antigravity CLI",
             accountEmail = "demo050@lab.test",
             decision = decision,
-            durationMs = 500L
+            durationMs = 500L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = false
         )
 
         val summary = RouteAttributionFormatter.format(log)
 
-        assertTrue(
-            summary.singleLineHeadline.contains("Antigravity CLI 调度至 demo050@lab.test：主号额度在安全线以上，稳定提供服务 · 耗时 500ms"),
-            "主号正常服务时必须表达'主号稳定服务'，实际为: ${summary.singleLineHeadline}"
+        assertEquals(
+            "来自 Antigravity CLI 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号额度健康，分配至主号：demo050@lab.test · 耗时 500ms",
+            summary.singleLineHeadline
+        )
+    }
+
+    @Test
+    fun testFailoverExhaustedNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.FAILOVER_EXHAUSTED,
+            reasonSummary = "主号额度告急接替",
+            detailExplanation = "主号额度告急，已转移至备用号接管：demo049@lab.test",
+            candidateCount = 2,
+            isRelayed = true
+        )
+        val log = createLog(
+            clientSource = "VS Code 插件",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 850L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = true
+        )
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertEquals(
+            "来自 VS Code 插件 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号额度告急，已转移至备用号接管：demo049@lab.test · 耗时 850ms",
+            summary.singleLineHeadline
+        )
+    }
+
+    @Test
+    fun testFailoverRateLimitNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.FAILOVER_RATE_LIMIT,
+            reasonSummary = "遇限流冷却避让",
+            detailExplanation = "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test",
+            candidateCount = 2,
+            isRelayed = true,
+            triggeredByFailure = true
+        )
+        val log = createLog(
+            clientSource = "Antigravity IDE",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 1200L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = true
+        )
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertEquals(
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test · 耗时 1.2s",
+            summary.singleLineHeadline
+        )
+    }
+
+    @Test
+    fun testStickySessionNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "session-acc",
+            accountEmail = "demo052@lab.test",
+            category = DecisionCategory.STICKY_SESSION,
+            reasonSummary = "粘性会话专属分发",
+            detailExplanation = "当前窗口已绑定专属账号，分配至：demo052@lab.test 保持上下文稳定",
+            candidateCount = 3,
+            isRelayed = false
+        )
+        val log = createLog(
+            clientSource = "Antigravity IDE",
+            accountEmail = "demo052@lab.test",
+            decision = decision,
+            durationMs = 600L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = false
+        ).copy(routingStrategy = AccountPoolRelayStrategy.STICKY_SESSION)
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertEquals(
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：粘性会话，当前窗口已绑定专属账号，分配至：demo052@lab.test 保持上下文稳定 · 耗时 600ms",
+            summary.singleLineHeadline
+        )
+    }
+
+    @Test
+    fun testRoundRobinNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "rr-acc",
+            accountEmail = "demo053@lab.test",
+            category = DecisionCategory.ROUND_ROBIN,
+            reasonSummary = "负载均衡轮流分发",
+            detailExplanation = "请求轮流均摊，分配至当前轮次账号：demo053@lab.test",
+            candidateCount = 4,
+            isRelayed = false
+        )
+        val log = createLog(
+            clientSource = "Antigravity CLI",
+            accountEmail = "demo053@lab.test",
+            decision = decision,
+            durationMs = 400L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = false
+        ).copy(routingStrategy = AccountPoolRelayStrategy.ROUND_ROBIN)
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertEquals(
+            "来自 Antigravity CLI 的会话，使用 gemini-2.5-pro 模型，当前策略是：负载均衡，请求轮流均摊，分配至当前轮次账号：demo053@lab.test · 耗时 400ms",
+            summary.singleLineHeadline
         )
     }
 
@@ -160,7 +253,7 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo051@lab.test",
             category = DecisionCategory.LAST_GASP_FALLBACK,
             reasonSummary = "全池见底·低额保底",
-            detailExplanation = "全池账号额度均已见底，选择相对充裕的账号尽量保底响应",
+            detailExplanation = "池内账号额度均已见底，分配至余量最多的账号尽量保底：demo051@lab.test",
             candidateCount = 3,
             isRelayed = true
         )
@@ -168,14 +261,48 @@ class RouteAttributionFormatterTest {
             clientSource = "Antigravity 2.0",
             accountEmail = "demo051@lab.test",
             decision = decision,
-            durationMs = 2100L
+            durationMs = 2100L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = true
         )
 
         val summary = RouteAttributionFormatter.format(log)
 
-        assertTrue(
-            summary.singleLineHeadline.contains("全池账号额度均已见底，选择相对充裕的账号尽量保底响应"),
-            "全池见底时必须清晰解释低额保底，实际为: ${summary.singleLineHeadline}"
+        assertEquals(
+            "来自 Antigravity 2.0 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，池内账号额度均已见底，分配至余量最多的账号尽量保底：demo051@lab.test · 耗时 2.1s",
+            summary.singleLineHeadline
+        )
+    }
+
+    @Test
+    fun testSoleActiveNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-sole",
+            accountEmail = "demo055@lab.test",
+            category = DecisionCategory.SOLE_ACTIVE,
+            reasonSummary = "唯一可用号",
+            detailExplanation = "池内仅有一个可用账号，直接分配至：demo055@lab.test",
+            candidateCount = 1,
+            isRelayed = false
+        )
+        val log = createLog(
+            clientSource = "Antigravity IDE",
+            accountEmail = "demo055@lab.test",
+            decision = decision,
+            durationMs = 300L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
+            isRelayed = false
+        )
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertEquals(
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，池内仅有一个可用账号，直接分配至：demo055@lab.test · 耗时 300ms",
+            summary.singleLineHeadline
         )
     }
 
@@ -185,15 +312,17 @@ class RouteAttributionFormatterTest {
             accountId = "acc-backup",
             accountEmail = "developer@company.com",
             category = DecisionCategory.PREEMPTIVE_RELAY,
-            reasonSummary = "备用号临期抢跑",
-            detailExplanation = "备用号 developer@company.com 周额度快过期，优先消耗",
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 developer@company.com，该账号 5 小时额度健康，周额度约 11 小时后清零，优先使用以免浪费",
             candidateCount = 2,
+            winnerResetCountdownSec = 11 * 3600L,
             isRelayed = true
         )
         val log = createLog(
             clientSource = "Antigravity 2.0",
             accountEmail = "developer@company.com",
-            decision = decision
+            decision = decision,
+            isRelayed = true
         )
 
         val summary = RouteAttributionFormatter.format(log, privacyMode = true)
@@ -203,7 +332,7 @@ class RouteAttributionFormatterTest {
             "隐私模式下邮箱必须脱敏"
         )
         assertTrue(
-            summary.singleLineHeadline.contains("***@company.com") || summary.singleLineHeadline.contains("d***@company.com") || summary.singleLineHeadline.contains("d***@"),
+            summary.singleLineHeadline.contains("d***@company.com") || summary.singleLineHeadline.contains("***@company.com"),
             "隐私模式必须包含脱敏邮箱"
         )
     }
@@ -228,14 +357,14 @@ class RouteAttributionFormatterTest {
 
         assertEquals(DecisionCategory.FAILOVER_EXHAUSTED, relayedSummary.category)
         assertTrue(
-            relayedSummary.singleLineHeadline.contains("主号额度告急接替") || relayedSummary.selectionReasonText.contains("主号额度跌破安全线"),
-            "接力 fallback 决策必须使用'主号额度告急接替'，实际为: ${relayedSummary.singleLineHeadline}"
+            relayedSummary.singleLineHeadline.contains("主号额度告急，已转移至备用号接管：demo049@lab.test"),
+            "接力 fallback 决策必须使用'主号额度告急，已转移至备用号接管'，实际为: ${relayedSummary.singleLineHeadline}"
         )
 
         assertEquals(DecisionCategory.HOST_PRIMARY, directSummary.category)
         assertTrue(
-            directSummary.singleLineHeadline.contains("主号稳定服务") || directSummary.selectionReasonText.contains("主号额度健康"),
-            "直连 fallback 决策必须使用'主号稳定服务'，实际为: ${directSummary.singleLineHeadline}"
+            directSummary.singleLineHeadline.contains("主号额度健康，分配至主号：demo050@lab.test"),
+            "直连 fallback 决策必须使用'主号额度健康，分配至主号'，实际为: ${directSummary.singleLineHeadline}"
         )
     }
 
@@ -250,12 +379,14 @@ class RouteAttributionFormatterTest {
             candidateCount = 2,
             isRelayed = false
         )
-        // 日志在后续因为 429 发生 failover，isRelayed 变为 true，routedAccountEmail 变为 backup
         val logAfterFailover = createLog(
             clientSource = "Antigravity IDE",
             accountEmail = "demo049@lab.test",
             decision = staleHostDecision,
             durationMs = 900L,
+            outputTokens = null,
+            totalTokens = null,
+            cacheReadTokens = null,
             isRelayed = true
         )
 
@@ -263,17 +394,9 @@ class RouteAttributionFormatterTest {
 
         assertEquals(DecisionCategory.FAILOVER_RATE_LIMIT, summary.category, "当日志已发生换号时，旧决策必须对齐为避让限流")
         assertTrue(summary.isRelayed, "isRelayed 必须保持为 true")
-        assertTrue(
-            summary.singleLineHeadline.contains("demo049@lab.test"),
-            "快讯横幅必须显示接力后实际响应的账号"
-        )
-        assertTrue(
-            summary.singleLineHeadline.contains("遇限流冷却避让") || summary.singleLineHeadline.contains("遭遇限流或异常"),
-            "文案必须为限流避让叙事，实际为: ${summary.singleLineHeadline}"
-        )
-        assertFalse(
-            summary.singleLineHeadline.contains("主号稳定服务"),
-            "接力日志绝不能显示'主号稳定服务'"
+        assertEquals(
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test · 耗时 900ms",
+            summary.singleLineHeadline
         )
     }
 
@@ -284,22 +407,83 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo052@lab.test",
             decision = null,
             isRelayed = false
-        ).copy(routingStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION)
+        ).copy(routingStrategy = AccountPoolRelayStrategy.STICKY_SESSION)
 
         val rrLog = createLog(
             clientSource = "Antigravity CLI",
             accountEmail = "demo053@lab.test",
             decision = null,
             isRelayed = false
-        ).copy(routingStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN)
+        ).copy(routingStrategy = AccountPoolRelayStrategy.ROUND_ROBIN)
 
         val stickySummary = RouteAttributionFormatter.format(stickyLog)
         val rrSummary = RouteAttributionFormatter.format(rrLog)
 
         assertEquals(DecisionCategory.STICKY_SESSION, stickySummary.category)
-        assertTrue(stickySummary.singleLineHeadline.contains("粘性会话专属分发"))
+        assertTrue(stickySummary.singleLineHeadline.contains("当前策略是：粘性会话，当前窗口已绑定专属账号，分配至：demo052@lab.test 保持上下文稳定"))
 
         assertEquals(DecisionCategory.ROUND_ROBIN, rrSummary.category)
-        assertTrue(rrSummary.singleLineHeadline.contains("负载均衡"))
+        assertTrue(rrSummary.singleLineHeadline.contains("当前策略是：负载均衡，请求轮流均摊，分配至当前轮次账号：demo053@lab.test"))
+    }
+
+    @Test
+    fun testFailoverRateLimitTakesPrecedenceEvenUnderResetFirstStrategy() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.FAILOVER_RATE_LIMIT,
+            reasonSummary = "遇限流冷却避让",
+            detailExplanation = "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test",
+            candidateCount = 2,
+            isRelayed = true,
+            triggeredByFailure = true
+        )
+        val log = createLog(
+            clientSource = "Antigravity IDE",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 900L,
+            isRelayed = true
+        ).copy(routingStrategy = AccountPoolRelayStrategy.RESET_FIRST)
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertTrue(
+            summary.singleLineHeadline.contains("当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test"),
+            "在重置优先策略下若遭遇429限流换号，横幅必须准确揭示故障转移与429限流接管：${summary.singleLineHeadline}"
+        )
+    }
+
+    @Test
+    fun testExtractResetHoursFromMinutesAndZeroCountdown() {
+        // 场景 1: countdown 为 0 秒
+        val decisionZeroSec = AccountSelectionDecision(
+            accountId = "acc-b",
+            accountEmail = "demo056@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 demo056@lab.test，该账号 5 小时额度健康，周额度即将清零",
+            candidateCount = 2,
+            winnerResetCountdownSec = 0L,
+            isRelayed = true
+        )
+        val logZero = createLog(accountEmail = "demo056@lab.test", decision = decisionZeroSec, isRelayed = true)
+        val summaryZero = RouteAttributionFormatter.format(logZero)
+        assertTrue(summaryZero.singleLineHeadline.contains("周额度约 1 小时后清零"))
+
+        // 场景 2: detailExplanation 中为分钟
+        val decisionMinutes = AccountSelectionDecision(
+            accountId = "acc-b",
+            accountEmail = "demo056@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 demo056@lab.test，该账号 5 小时额度健康，周额度约 30 分钟后清零，优先使用以免浪费",
+            candidateCount = 2,
+            winnerResetCountdownSec = null,
+            isRelayed = true
+        )
+        val logMinutes = createLog(accountEmail = "demo056@lab.test", decision = decisionMinutes, isRelayed = true)
+        val summaryMinutes = RouteAttributionFormatter.format(logMinutes)
+        assertTrue(summaryMinutes.singleLineHeadline.contains("周额度约 1 小时后清零"))
     }
 }

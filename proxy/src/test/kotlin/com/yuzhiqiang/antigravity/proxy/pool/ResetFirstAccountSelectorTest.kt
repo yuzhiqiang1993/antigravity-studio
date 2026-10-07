@@ -179,4 +179,210 @@ class ResetFirstAccountSelectorTest {
         assertEquals(hostAccount.id, selected.id, "当主号本身是最急迫临期账号时，必须选主号，且不建立代跑映射")
         assertNull(selector.getHostServingAccount(hostAccount.id, "gemini"))
     }
+
+    @Test
+    fun testFiveHourQuotaAsGatekeeperOnlyNotRankingCriterion() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        // 账号 A: 5h 额度满满 (100%)，但周额度还要 10 天后才清零
+        val accFull5h = createAccount("acc-full-5h", "full5h@example.com")
+        val snapFull5h = createSnapshot(
+            account = accFull5h,
+            pct5h = 100,
+            pctWeekly = 90,
+            weeklyResetTime = "2026-10-17T10:00:00Z",
+            weeklyResetEpochSeconds = nowSec + 86400 * 10
+        )
+
+        // 账号 B: 5h 额度只有 20% (满足 >= 5% 门槛)，但周额度 2 小时后就清零！
+        val accExpiringWeekly = createAccount("acc-expiring-weekly", "expiring@example.com")
+        val snapExpiringWeekly = createSnapshot(
+            account = accExpiringWeekly,
+            pct5h = 20,
+            pctWeekly = 85,
+            weeklyResetTime = "2026-10-07T12:00:00Z",
+            weeklyResetEpochSeconds = nowSec + 7200
+        )
+
+        val quotas = mapOf(
+            accFull5h.id to snapFull5h,
+            accExpiringWeekly.id to snapExpiringWeekly
+        )
+
+        val context = AccountSelectionContext(
+            allAccounts = listOf(accFull5h, accExpiringWeekly),
+            effectiveHost = accFull5h,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.RESET_FIRST,
+                candidateMinPercent = 5
+            ),
+            quotas = quotas,
+            modelId = "gemini-2.5-pro",
+            sessionId = null,
+            effectiveCooldownMs = 60000L
+        )
+
+        val selected = selector.selectAccount(context, cooldownTracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(
+            accExpiringWeekly.id,
+            selected.id,
+            "5 小时额度只作为前置准入门槛，只要满足健康门槛，必须严格按照周额度重置时间进行选举，周额度更早清零的账号胜出"
+        )
+    }
+
+    @Test
+    fun testExcludesAccountWithExhaustedFiveHourQuotaEvenIfWeeklyResetIsSoonest() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        // 账号 A: 周额度 30 分钟后清零，但 5 小时额度已经耗尽 (0%)，无法发请求
+        val accExhausted5h = createAccount("acc-exhausted-5h", "exhausted@example.com")
+        val snapExhausted5h = createSnapshot(
+            account = accExhausted5h,
+            pct5h = 0,
+            pctWeekly = 80,
+            weeklyResetTime = "2026-10-07T10:30:00Z",
+            weeklyResetEpochSeconds = nowSec + 1800
+        )
+
+        // 账号 B: 5h 额度健康 (80%)，周额度 5 小时后清零
+        val accHealthy5h = createAccount("acc-healthy-5h", "healthy@example.com")
+        val snapHealthy5h = createSnapshot(
+            account = accHealthy5h,
+            pct5h = 80,
+            pctWeekly = 70,
+            weeklyResetTime = "2026-10-07T15:00:00Z",
+            weeklyResetEpochSeconds = nowSec + 18000
+        )
+
+        val quotas = mapOf(
+            accExhausted5h.id to snapExhausted5h,
+            accHealthy5h.id to snapHealthy5h
+        )
+
+        val context = AccountSelectionContext(
+            allAccounts = listOf(accExhausted5h, accHealthy5h),
+            effectiveHost = accHealthy5h,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.RESET_FIRST,
+                candidateMinPercent = 5
+            ),
+            quotas = quotas,
+            modelId = "gemini-2.5-pro",
+            sessionId = null,
+            effectiveCooldownMs = 60000L
+        )
+
+        val selected = selector.selectAccount(context, cooldownTracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(
+            accHealthy5h.id,
+            selected.id,
+            "5 小时额度耗尽的账号无法满足准入门槛，不能被选举"
+        )
+    }
+
+    @Test
+    fun testFiveHourQuotaLowDoesNotDisqualifyExpiringWeeklyCandidate() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        // 账号 A: 5h 额度充裕 (100%)，周额度 10 天后才清零
+        val accFull = createAccount("acc-full", "full@example.com")
+        val snapFull = createSnapshot(
+            account = accFull,
+            pct5h = 100,
+            pctWeekly = 90,
+            weeklyResetTime = "2026-10-17T10:00:00Z",
+            weeklyResetEpochSeconds = nowSec + 86400 * 10
+        )
+
+        // 账号 B: 5h 额度仅剩 10%（低于系统默认 20% 换号安全线，但 >0% 具备发请求能力），周额度 1 小时后清零！
+        val accLow5hExpiring = createAccount("acc-low-5h", "low5h@example.com")
+        val snapLow5hExpiring = createSnapshot(
+            account = accLow5hExpiring,
+            pct5h = 10,
+            pctWeekly = 15,
+            weeklyResetTime = "2026-10-07T11:00:00Z",
+            weeklyResetEpochSeconds = nowSec + 3600
+        )
+
+        val quotas = mapOf(
+            accFull.id to snapFull,
+            accLow5hExpiring.id to snapLow5hExpiring
+        )
+
+        val context = AccountSelectionContext(
+            allAccounts = listOf(accFull, accLow5hExpiring),
+            effectiveHost = accFull,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.RESET_FIRST,
+                candidateMinPercent = 20 // 换号安全线设置为 20%
+            ),
+            quotas = quotas,
+            modelId = "gemini-2.5-pro",
+            sessionId = null,
+            effectiveCooldownMs = 60000L
+        )
+
+        val selected = selector.selectAccount(context, cooldownTracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(
+            accLow5hExpiring.id,
+            selected.id,
+            "重置优先模式下，5小时额度仅作为能发请求的必要条件门槛，即使低于20%安全线，临期即将清零账号也必须被优先选举抢跑"
+        )
+    }
+
+    @Test
+    fun testSecondaryRankingWhenWeeklyResetTimesIdentical() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val sameWeeklyReset = nowSec + 3600
+
+        // 账号 A: 周额度清零时间相同，剩余 20%
+        val accLowerFrac = createAccount("acc-lower", "lower@example.com")
+        val snapLowerFrac = createSnapshot(
+            account = accLowerFrac,
+            pct5h = 80,
+            pctWeekly = 20,
+            weeklyResetTime = "2026-10-07T11:00:00Z",
+            weeklyResetEpochSeconds = sameWeeklyReset
+        )
+
+        // 账号 B: 周额度清零时间相同，剩余 80% (更多余量，优先抢跑消耗)
+        val accHigherFrac = createAccount("acc-higher", "higher@example.com")
+        val snapHigherFrac = createSnapshot(
+            account = accHigherFrac,
+            pct5h = 80,
+            pctWeekly = 80,
+            weeklyResetTime = "2026-10-07T11:00:00Z",
+            weeklyResetEpochSeconds = sameWeeklyReset
+        )
+
+        val quotas = mapOf(
+            accLowerFrac.id to snapLowerFrac,
+            accHigherFrac.id to snapHigherFrac
+        )
+
+        val context = AccountSelectionContext(
+            allAccounts = listOf(accLowerFrac, accHigherFrac),
+            effectiveHost = accLowerFrac,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.RESET_FIRST,
+                candidateMinPercent = 20
+            ),
+            quotas = quotas,
+            modelId = "gemini-2.5-pro",
+            sessionId = null,
+            effectiveCooldownMs = 60000L
+        )
+
+        val selected = selector.selectAccount(context, cooldownTracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(
+            accHigherFrac.id,
+            selected.id,
+            "当周额度重置时间完全一致时，二级选举必须优先调度剩余余量更高的账号以最大化利用配额"
+        )
+    }
 }
