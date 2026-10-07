@@ -203,6 +203,7 @@ private fun PoolControls(
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val strategyName = when (relayConfig.strategy) {
+        AccountPoolRelayStrategy.RESET_FIRST -> s.accountsPoolStrategyResetFirst
         AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
         AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
         AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
@@ -296,6 +297,7 @@ private fun PoolControls(
                 ) {
                     AccountPoolRelayStrategy.entries.forEach { strategy ->
                         val label = when (strategy) {
+                            AccountPoolRelayStrategy.RESET_FIRST -> s.accountsPoolStrategyResetFirst
                             AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
                             AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
                             AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
@@ -546,6 +548,96 @@ private fun PoolStatus(
                     } else {
                         StatusPill(
                             text = s.accountsPoolStatusRelayStandby,
+                            leadingDotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = { showRelayDetails = true }
+                        )
+                    }
+
+                    StudioPopover(
+                        expanded = showRelayDetails,
+                        onDismissRequest = { showRelayDetails = false },
+                        modifier = Modifier.width(480.dp)
+                    ) {
+                        val threshold = if (relayConfig.enablePreemptiveRelay && relayConfig.preemptiveThresholdPercent > 0) {
+                            relayConfig.preemptiveThresholdPercent
+                        } else {
+                            0
+                        }
+                        RelayDispatchPopoverContent(
+                            servingAccount = servingAccount,
+                            activeRelayAccounts = effectiveActiveRelays,
+                            standbyAccounts = standbyAccounts,
+                            summaries = snapshots,
+                            isRelaying = isRelaying,
+                            isPrivacyMode = isPrivacyMode,
+                            threshold = threshold,
+                            isDark = isDark
+                        )
+                    }
+                }
+            }
+            relayConfig.strategy == AccountPoolRelayStrategy.RESET_FIRST -> {
+                var showRelayDetails by remember { mutableStateOf(false) }
+
+                Box {
+                    if (isRelaying && effectiveActiveRelays.isNotEmpty()) {
+                        val pillText = if (relayCount > 1) {
+                            "${s.accountsPoolStatusResetRelaying} · $relayCount"
+                        } else {
+                            "${s.accountsPoolStatusResetRelaying} · $primaryServingEmail"
+                        }
+                        StatusPill(
+                            text = pillText,
+                            leadingDotColor = status.warning,
+                            backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                            borderColor = status.warning.copy(alpha = 0.4f),
+                            textColor = status.onWarningContainer,
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = status.onWarningContainer
+                                )
+                            },
+                            onClick = { showRelayDetails = true }
+                        )
+                    } else if (standbyAccounts.isEmpty()) {
+                        StatusPill(
+                            text = s.accountsPoolNoStandby,
+                            leadingDotColor = status.warning,
+                            backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                            borderColor = status.warning.copy(alpha = 0.45f),
+                            textColor = status.onWarningContainer,
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = status.onWarningContainer
+                                )
+                            },
+                            onClick = { showRelayDetails = true }
+                        )
+                    } else {
+                        val topStandbyEmail = standbyAccounts.firstOrNull()?.email?.let {
+                            if (isPrivacyMode) AppLog.maskEmail(it) else it
+                        }
+                        val standbyText = if (topStandbyEmail != null) {
+                            "${s.accountsPoolStatusResetStandby} · $topStandbyEmail"
+                        } else {
+                            s.accountsPoolStatusResetStandby
+                        }
+                        StatusPill(
+                            text = standbyText,
                             leadingDotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                             trailingContent = {
                                 Icon(

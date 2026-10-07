@@ -297,9 +297,9 @@ class RouteAttributionFormatterTest {
         val rrSummary = RouteAttributionFormatter.format(rrLog)
 
         assertEquals(DecisionCategory.STICKY_SESSION, stickySummary.category)
-        assertTrue(stickySummary.singleLineHeadline.contains("会话固定绑定"))
+        assertTrue(stickySummary.singleLineHeadline.contains("粘性会话专属分发"))
 
         assertEquals(DecisionCategory.ROUND_ROBIN, rrSummary.category)
-        assertTrue(rrSummary.singleLineHeadline.contains("多号轮流分发"))
+        assertTrue(rrSummary.singleLineHeadline.contains("负载均衡"))
     }
 }

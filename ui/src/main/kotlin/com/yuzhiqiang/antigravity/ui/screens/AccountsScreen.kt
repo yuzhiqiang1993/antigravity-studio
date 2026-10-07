@@ -190,9 +190,11 @@ fun AccountsScreen(
         }
     }
     val isFailoverRelayStrategy = isRelayEnabled && config.accountPoolRelayConfig.strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+    val isExpiringRelayStrategy = isRelayEnabled && config.accountPoolRelayConfig.strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+    val isRelayStrategyActive = isFailoverRelayStrategy || isExpiringRelayStrategy
 
-    val activeRelayAccounts = remember(activeRelayAssignments, accounts, isFailoverRelayStrategy, servingAccountId, dashboardHostAccount) {
-        if (!isFailoverRelayStrategy) {
+    val activeRelayAccounts = remember(activeRelayAssignments, accounts, isRelayStrategyActive, servingAccountId, dashboardHostAccount) {
+        if (!isRelayStrategyActive) {
             emptyList()
         } else {
             val list = activeRelayAssignments
@@ -218,13 +220,13 @@ fun AccountsScreen(
         }
     }
 
-    val isCurrentlyRelaying = isFailoverRelayStrategy && activeRelayAccounts.isNotEmpty()
+    val isCurrentlyRelaying = isRelayStrategyActive && activeRelayAccounts.isNotEmpty()
 
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
 
-    val servingAccountIds = remember(isFailoverRelayStrategy, hostServingAccounts, activeRelayAccounts, allServingAccountIds) {
-        if (isFailoverRelayStrategy) {
+    val servingAccountIds = remember(isRelayStrategyActive, hostServingAccounts, activeRelayAccounts, allServingAccountIds) {
+        if (isRelayStrategyActive) {
             (hostServingAccounts.values + activeRelayAccounts.map { it.account.id } + allServingAccountIds).toSet()
         } else {
             emptySet()
@@ -527,9 +529,10 @@ fun AccountsScreen(
 
                                 val currentStrategy = if (isRelayEnabled) config.accountPoolRelayConfig.strategy else null
                                 val isFailoverRelay = currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+                                val isExpiringRelay = currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
                                 val isInPool = isRelayEnabled && acc.id !in excludedAccountIds
 
-                                val isServingThis = isRelayEnabled && isFailoverRelay && (acc.id in hostServingAccounts.values || acc.id in allServingAccountIds)
+                                val isServingThis = isRelayEnabled && (isFailoverRelay || isExpiringRelay) && (acc.id in hostServingAccounts.values || acc.id in allServingAccountIds)
                                 val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                 val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                 val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
@@ -564,7 +567,7 @@ fun AccountsScreen(
                                     if (accountBoundSessions.isNotEmpty()) accountBoundSessions.size else (boundCounts[acc.id] ?: 0)
                                 } else 0
 
-                                val cardActions = remember(acc, isAccountSwitching, isServingThis, isCurrentlyRelaying, isFailoverRelay, s) {
+                                val cardActions = remember(acc, isAccountSwitching, isServingThis, isCurrentlyRelaying, isFailoverRelay, isExpiringRelay, s) {
                                     AccountCardActions(
                                         onSetActive = {
                                             if (!isAccountSwitching) {
@@ -596,7 +599,7 @@ fun AccountsScreen(
                                         onCopyEmail = {
                                             UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
                                         },
-                                        onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
+                                        onResetToHost = if (isServingThis && isCurrentlyRelaying && (isFailoverRelay || isExpiringRelay)) {
                                             { accountViewModel.resetRelayToHostActive() }
                                         } else null,
                                         onConfigureProxy = {

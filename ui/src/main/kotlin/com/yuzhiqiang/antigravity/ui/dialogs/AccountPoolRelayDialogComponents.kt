@@ -666,6 +666,12 @@ internal fun CandidateAccountRow(
                     status.onSuccessContainer,
                     status.success.copy(alpha = if (isDark) 0.45f else 0.35f)
                 )
+                isCurrentServing && strategy == AccountPoolRelayStrategy.RESET_FIRST -> Quadruple(
+                    s.accountsBadgeExpiringServing,
+                    status.warningContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+                    status.onWarningContainer,
+                    status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)
+                )
                 !isIncluded -> Quadruple(
                     s.relayDialogStandbyExcluded,
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.40f),

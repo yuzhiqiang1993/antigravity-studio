@@ -111,6 +111,10 @@ fun StudioAccountCard(
     val isRealFailoverServing = isRelayServing && isEffectiveFailover
     val effectiveHostSuspended = isHostSuspended && isEffectiveFailover
 
+    // 重置优先：代跑中
+    val isEffectiveExpiring = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+    val isExpiringServing = isRelayServing && isEffectiveExpiring
+
     // 负载均衡：在池健康成员
     val isEffectiveRoundRobin = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
     val isRoundRobinPoolMember = isEffectiveRoundRobin && isInPool
@@ -163,7 +167,7 @@ fun StudioAccountCard(
     val isRestricted = anomaly?.badgeLabel == s.accountsBadgeRestricted
     val isAnomaly = anomaly != null
 
-    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || isAnomaly
+    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isExpiringServing || isRoundRobinPoolMember || isStickyBound || isAnomaly
 
     val targetBorderWidth = if (isSelected) {
         StudioGlassTokens.activeBorderWidth
@@ -205,6 +209,7 @@ fun StudioAccountCard(
             }
         }
         isRealFailoverServing -> status.success.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮流光边框
+        isExpiringServing -> status.warning.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 临期代跑: 琥珀金高亮边框
         isStickyBound -> MaterialTheme.colorScheme.secondary.copy(alpha = if (isCardHovered) 0.75f else 0.45f) // 会话隔离绑定: 稳态青蓝
         isRoundRobinPoolMember -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.70f else 0.40f) // 负载均衡在池: 稳态微蓝紫
         isActivelyServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.85f else 0.65f) // 独立处于活跃服务态
@@ -469,6 +474,8 @@ fun StudioAccountCard(
                     // 4. 接力中服务态 (非宿主)
                     if (isRealFailoverServing && activeHostLabel == null) {
                         RelayServingBadge(isDark = isDark, s = s)
+                    } else if (isExpiringServing && activeHostLabel == null) {
+                        ExpiringServingBadge(isDark = isDark, s = s)
                     }
 
                     // 5. 专属代理微徽章
@@ -693,8 +700,8 @@ fun StudioAccountCard(
                                 )
                             }
 
-                            // 恢复主号（正在主备接力代跑时）
-                            if (isRealFailoverServing && onResetToHost != null) {
+                            // 恢复主号（正在主备接力或临期优先代跑时）
+                            if ((isRealFailoverServing || isExpiringServing) && onResetToHost != null) {
                                 StudioDropdownMenuItem(
                                     text = s.accountsRelaySwitchToHost,
                                     leadingIcon = {

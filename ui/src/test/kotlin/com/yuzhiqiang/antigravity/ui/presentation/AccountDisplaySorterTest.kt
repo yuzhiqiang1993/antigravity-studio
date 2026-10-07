@@ -390,6 +390,19 @@ class AccountDisplaySorterTest {
             poolAccountIds = setOf(accServingOrBound.id, accCandidate.id)
         )
         assertEquals("host@example.com", sortedRoundRobin[0].email, "ROUND_ROBIN 下宿主账号必须排在最前方")
+
+        // 4. RESET_FIRST: 宿主排第 1，重置代跑账号排第 2
+        val sortedExpiring = displayAccounts(
+            accounts = accounts,
+            effectiveHostAccount = accHost,
+            ideActiveEmail = "host@example.com",
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accCandidate),
+            servingAccountIds = setOf(accServingOrBound.id),
+            strategy = AccountPoolRelayStrategy.RESET_FIRST
+        )
+        assertEquals("host@example.com", sortedExpiring[0].email, "RESET_FIRST 下宿主账号必须排在最前方")
+        assertEquals("target@example.com", sortedExpiring[1].email, "RESET_FIRST 下重置代跑账号紧随宿主排第 2")
     }
 
     @Test

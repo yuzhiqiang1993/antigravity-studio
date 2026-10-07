@@ -297,6 +297,7 @@ fun ActivityDetailDialog(
 
                         if (effectiveStrategy != null) {
                             val strategyLabel = when (effectiveStrategy) {
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> s.activityDetailStrategyExpiring
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> s.activityDetailStrategyFailover
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> s.activityDetailStrategyRoundRobin
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> s.activityDetailStrategySticky
@@ -305,6 +306,14 @@ fun ActivityDetailDialog(
                         }
 
                         val (statusText, statusColor) = when (effectiveStrategy) {
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> {
+                                if (isDifferentAccount) {
+                                    s.activityDetailStatusExpiring to MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+
                             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> {
                                 if (isDifferentAccount) {
                                     s.activityDetailStatusRelayed to MaterialTheme.colorScheme.tertiary

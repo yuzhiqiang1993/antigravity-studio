@@ -121,11 +121,11 @@ object RouteAttributionFormatter {
             when (decision.category) {
                 DecisionCategory.SOLE_ACTIVE -> "唯一可用号直接响应"
                 DecisionCategory.HOST_PRIMARY -> "主号稳定服务"
-                DecisionCategory.PREEMPTIVE_RELAY -> "备用号临期抢跑消耗"
+                DecisionCategory.PREEMPTIVE_RELAY -> "重置优先调度消耗"
                 DecisionCategory.FAILOVER_EXHAUSTED -> "主号额度告急接替"
                 DecisionCategory.FAILOVER_RATE_LIMIT -> "遇限流冷却避让"
-                DecisionCategory.STICKY_SESSION -> "会话固定绑定"
-                DecisionCategory.ROUND_ROBIN -> "多号轮流分发"
+                DecisionCategory.STICKY_SESSION -> "粘性会话专属分发"
+                DecisionCategory.ROUND_ROBIN -> "负载均衡轮流分发"
                 DecisionCategory.LAST_GASP_FALLBACK -> "全池见底·低额保底"
             }
         }
@@ -202,18 +202,22 @@ object RouteAttributionFormatter {
                 DecisionCategory.STICKY_SESSION
             log.routingStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
                 DecisionCategory.ROUND_ROBIN
+            log.routingStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
+                DecisionCategory.PREEMPTIVE_RELAY
             log.isRelayed -> DecisionCategory.FAILOVER_EXHAUSTED
             else -> DecisionCategory.HOST_PRIMARY
         }
         val (summary, explanation) = when (category) {
             DecisionCategory.STICKY_SESSION ->
-                "会话固定绑定" to "当前处于会话固定绑定模式，保持会话独立绑定与上下文稳定。"
+                "粘性会话专属分发" to "当前处于粘性会话专属分发模式，保持会话独立绑定与上下文稳定。"
             DecisionCategory.ROUND_ROBIN ->
-                "多号轮流分发" to "当前处于多号轮流分发模式，请求在健康账号间均衡分发。"
+                "负载均衡轮流分发" to "当前处于负载均衡模式，请求在健康账号间均衡分发。"
+            DecisionCategory.PREEMPTIVE_RELAY ->
+                "重置优先调度" to "当前处于重置优先模式，优先消耗周额度即将清零的账号。"
             DecisionCategory.FAILOVER_EXHAUSTED ->
                 "主号额度告急接替" to "主号额度跌破安全线，已自动切到备用号接力。"
             else ->
-                "主号稳定服务" to "主号额度健康，稳定提供原生服务。"
+                "主号稳定服务" to "主号额度健康，稳定提供主力服务。"
         }
         return AccountSelectionDecision(
             accountId = log.routedAccountId ?: email,

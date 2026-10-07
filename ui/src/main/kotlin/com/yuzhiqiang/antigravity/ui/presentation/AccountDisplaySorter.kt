@@ -66,7 +66,7 @@ object AccountDisplaySorter {
             if (!hasExplicitHostLogin && (account.id == effectiveHostAccount?.id || account.isActive)) return 3
             if (!isRoundRobinActive && (
                     account.id in currentlyActiveAccountIds ||
-                        (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && account.id in servingAccountIds)
+                        (isRelayEnabled && (strategy == AccountPoolRelayStrategy.FAILOVER_RELAY || strategy == AccountPoolRelayStrategy.RESET_FIRST) && account.id in servingAccountIds)
                 )
             ) return 10
             if (isRelayEnabled && strategy == AccountPoolRelayStrategy.STICKY_SESSION && boundCount(account) > 0) return 18

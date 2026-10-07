@@ -133,14 +133,16 @@ class AccountRelayStateRefreshTest {
         val sZh = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh
         val sEn = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn
 
-        // 中文策略名称
-        assertEquals("主备智能接力", sZh.accountsPoolStrategyRelay)
-        assertEquals("会话固定绑定", sZh.accountsPoolStrategySticky)
-        assertEquals("多号轮流分发", sZh.accountsPoolStrategyRoundRobin)
+        // 中文策略名称（专业命名：故障转移 / 重置优先 / 粘性会话 / 负载均衡）
+        assertEquals("故障转移", sZh.accountsPoolStrategyRelay)
+        assertEquals("重置优先", sZh.accountsPoolStrategyResetFirst)
+        assertEquals("粘性会话", sZh.accountsPoolStrategySticky)
+        assertEquals("负载均衡", sZh.accountsPoolStrategyRoundRobin)
 
-        assertEquals("主备智能接力", sZh.relayDialogStrategyFailover)
-        assertEquals("会话固定绑定", sZh.relayDialogStrategySticky)
-        assertEquals("多号轮流分发", sZh.relayDialogStrategyRoundRobin)
+        assertEquals("故障转移", sZh.relayDialogStrategyFailover)
+        assertEquals("重置优先", sZh.relayDialogStrategyResetFirst)
+        assertEquals("粘性会话", sZh.relayDialogStrategySticky)
+        assertEquals("负载均衡", sZh.relayDialogStrategyRoundRobin)
 
         // 安全线微标
         assertEquals("换号安全线 20%", sZh.accountsPoolThresholdBadge(20))
@@ -148,9 +150,10 @@ class AccountRelayStateRefreshTest {
         assertTrue(sZh.accountsPoolThresholdTooltip(20).contains("低于 20% 时，自动触发备用号接力"))
 
         // 英文策略名称对齐
-        assertEquals("Smart Relay", sEn.accountsPoolStrategyRelay)
-        assertEquals("Sticky Session Binding", sEn.accountsPoolStrategySticky)
-        assertEquals("Round Robin Dispatch", sEn.accountsPoolStrategyRoundRobin)
+        assertEquals("Failover Relay", sEn.accountsPoolStrategyRelay)
+        assertEquals("Reset First", sEn.accountsPoolStrategyResetFirst)
+        assertEquals("Sticky Session", sEn.accountsPoolStrategySticky)
+        assertEquals("Round Robin", sEn.accountsPoolStrategyRoundRobin)
         assertEquals("Safety Line 20%", sEn.accountsPoolThresholdBadge(20))
     }
 

@@ -21,9 +21,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -144,7 +146,12 @@ class AccountPoolManager(
     val circuitBreaker: AccountCircuitBreaker get() = cooldownTracker.circuitBreaker
 
     val failoverRelaySelector = FailoverRelayAccountSelector(
-        onRelayEvent = { _relayEvents.tryEmit(it) }
+        onRelayEvent = { _relayEvents.tryEmit(it) },
+        onStateChanged = { syncServingState() }
+    )
+    val resetFirstSelector = ResetFirstAccountSelector(
+        onRelayEvent = { _relayEvents.tryEmit(it) },
+        onStateChanged = { syncServingState() }
     )
     val stickySessionSelector = StickySessionAccountSelector(parentSessionQuery = parentSessionQuery)
     val roundRobinSelector = RoundRobinAccountSelector(
@@ -158,18 +165,43 @@ class AccountPoolManager(
         cooldownTracker = cooldownTracker,
         quotaEvaluator = quotaEvaluator,
         failoverRelaySelector = failoverRelaySelector,
+        resetFirstSelector = resetFirstSelector,
         stickySessionSelector = stickySessionSelector,
         roundRobinSelector = roundRobinSelector
     )
 
-    // 记录各宿主主账号独立的接力服务映射 (hostAccountId -> servingAccountId)
-    override val hostServingAccounts: StateFlow<Map<String, String>> get() = failoverRelaySelector.hostServingAccounts
+    private val _hostServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val hostServingAccounts: StateFlow<Map<String, String>> = _hostServingAccounts.asStateFlow()
 
-    // 记录所有当前正在承载接力服务的账号 ID 集合（支持多模型族分别接力的全息展示）
-    override val allServingAccountIds: StateFlow<Set<String>> get() = failoverRelaySelector.allServingAccountIds
+    private val _allServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+    override val allServingAccountIds: StateFlow<Set<String>> = _allServingAccountIds.asStateFlow()
 
-    // 记录所有各宿主及模型族的活跃接力分配列表 (hostAccountId, servingAccountId, family)
-    override val activeRelayAssignments: StateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>> get() = failoverRelaySelector.activeRelayAssignments
+    private val _activeRelayAssignments = MutableStateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>>(emptyList())
+    override val activeRelayAssignments: StateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>> = _activeRelayAssignments.asStateFlow()
+
+    @Synchronized
+    private fun syncServingState() {
+        val (servingMap, servingSet, assignments) = when (activeStrategy) {
+            AccountPoolRelayStrategy.RESET_FIRST -> Triple(
+                resetFirstSelector.hostServingAccounts.value,
+                resetFirstSelector.allServingAccountIds.value,
+                resetFirstSelector.activeRelayAssignments.value
+            )
+            AccountPoolRelayStrategy.FAILOVER_RELAY -> Triple(
+                failoverRelaySelector.hostServingAccounts.value,
+                failoverRelaySelector.allServingAccountIds.value,
+                failoverRelaySelector.activeRelayAssignments.value
+            )
+            else -> Triple(emptyMap(), emptySet(), emptyList())
+        }
+        _hostServingAccounts.value = servingMap
+        _allServingAccountIds.value = servingSet
+        _activeRelayAssignments.value = assignments
+    }
+
+    init {
+        syncServingState()
+    }
 
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
     override val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
@@ -199,11 +231,17 @@ class AccountPoolManager(
     }
 
     fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) {
-        failoverRelaySelector.setHostServingAccount(hostId, servingId, family)
+        when (activeStrategy) {
+            AccountPoolRelayStrategy.RESET_FIRST -> resetFirstSelector.setHostServingAccount(hostId, servingId, family)
+            else -> failoverRelaySelector.setHostServingAccount(hostId, servingId, family)
+        }
     }
 
     fun getHostServingAccount(hostId: String, family: String? = null): String? {
-        return failoverRelaySelector.getHostServingAccount(hostId, family)
+        return when (activeStrategy) {
+            AccountPoolRelayStrategy.RESET_FIRST -> resetFirstSelector.getHostServingAccount(hostId, family)
+            else -> failoverRelaySelector.getHostServingAccount(hostId, family)
+        }
     }
 
     /**
@@ -250,8 +288,10 @@ class AccountPoolManager(
     private fun syncBindingStrategy(config: AccountPoolRelayConfig) {
         if (!config.enabled || bindingStrategy != config.strategy) {
             failoverRelaySelector.clear()
+            resetFirstSelector.clear()
             stickySessionSelector.clear()
             bindingStrategy = config.strategy
+            syncServingState()
         }
     }
 
@@ -275,25 +315,49 @@ class AccountPoolManager(
             thresholdPercent = thresholdPercent
         )
 
-        // 2. 轮询借用会话映射供子请求跟随，切换策略时已在入口清理旧绑定。
-        if (config.strategy != AccountPoolRelayStrategy.FAILOVER_RELAY) {
-            failoverRelaySelector.clear()
-        } else {
-            stickySessionSelector.clear()
+        // 2. 根据策略派发健康检查与恢复
+        when (config.strategy) {
+            AccountPoolRelayStrategy.FAILOVER_RELAY -> {
+                resetFirstSelector.clear()
+                stickySessionSelector.clear()
+                failoverRelaySelector.checkAndRestoreHostRelay(
+                    quotas = quotas,
+                    allAccounts = accountOperations.currentAccounts(),
+                    tracker = cooldownTracker,
+                    effectiveCooldownMs = effectiveCooldownMs,
+                    thresholdFraction = thresholdFraction,
+                    thresholdPercent = thresholdPercent,
+                    excludedAccountIds = config.excludedAccountIds.toSet()
+                )
+            }
+            AccountPoolRelayStrategy.RESET_FIRST -> {
+                failoverRelaySelector.clear()
+                stickySessionSelector.clear()
+                val activeHosts = accountOperations.resolveActiveHostAccounts().ifEmpty {
+                    listOfNotNull(getEffectiveHostAccount())
+                }
+                resetFirstSelector.checkAndRebalance(
+                    quotas = quotas,
+                    allAccounts = accountOperations.currentAccounts(),
+                    tracker = cooldownTracker,
+                    effectiveCooldownMs = effectiveCooldownMs,
+                    thresholdPercent = thresholdPercent,
+                    thresholdFraction = thresholdFraction,
+                    excludedAccountIds = config.excludedAccountIds.toSet(),
+                    evaluator = quotaEvaluator,
+                    activeHostAccounts = activeHosts
+                )
+            }
+            AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                failoverRelaySelector.clear()
+                resetFirstSelector.clear()
+            }
+            AccountPoolRelayStrategy.STICKY_SESSION -> {
+                failoverRelaySelector.clear()
+                resetFirstSelector.clear()
+            }
         }
-
-        // 3. 智能接力模式检查宿主恢复
-        if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
-            failoverRelaySelector.checkAndRestoreHostRelay(
-                quotas = quotas,
-                allAccounts = accountOperations.currentAccounts(),
-                tracker = cooldownTracker,
-                effectiveCooldownMs = effectiveCooldownMs,
-                thresholdFraction = thresholdFraction,
-                thresholdPercent = thresholdPercent,
-                excludedAccountIds = config.excludedAccountIds.toSet()
-            )
-        }
+        syncServingState()
     }
 
     private fun restoreRecoveredAccounts() {
@@ -526,7 +590,9 @@ class AccountPoolManager(
         val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource)
         if (!isRelayEnabled) {
             failoverRelaySelector.clear()
+            resetFirstSelector.clear()
             stickySessionSelector.clear()
+            syncServingState()
             return effectiveHost
         }
 
@@ -619,7 +685,8 @@ class AccountPoolManager(
                     when (config.strategy) {
                         AccountPoolRelayStrategy.ROUND_ROBIN -> "🔄 负载均衡自动切号：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
                         AccountPoolRelayStrategy.STICKY_SESSION -> "🔗 会话重新绑定：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动绑定至 ${nextAccount.email}"
-                        AccountPoolRelayStrategy.FAILOVER_RELAY -> "⚡️ 触发自动接力：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                        AccountPoolRelayStrategy.FAILOVER_RELAY -> "⚡️ 主备接力自动切换：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                        AccountPoolRelayStrategy.RESET_FIRST -> "⏳ 重置优先自动切号：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
                     }
                 }
                 _relayEvents.tryEmit(
@@ -675,9 +742,24 @@ class AccountPoolManager(
         if (!config.enabled) return emptyList()
 
         val effectiveHostId = hostAccountId ?: getEffectiveHostAccount()?.id
-        val candidates = getRankedBackupCandidates(effectiveHostId, modelId)
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val servingId = effectiveHostId?.let { getHostServingAccount(it, family) }
+
+        if (config.strategy == AccountPoolRelayStrategy.RESET_FIRST) {
+            val context = buildSelectionContext(
+                effectiveHost = getEffectiveHostAccount(clientSource = null),
+                modelId = modelId,
+                sessionId = null,
+                isAuxiliaryTask = false,
+                clientSource = null
+            )
+            val ranked = resetFirstSelector.rankResetCandidates(context, cooldownTracker, quotaEvaluator)
+            val standby = ranked.firstOrNull { it.id != servingId && it.id != effectiveHostId }
+                ?: ranked.firstOrNull { it.id != servingId }
+            return listOfNotNull(standby)
+        }
+
+        val candidates = getRankedBackupCandidates(effectiveHostId, modelId)
         val standby = candidates.firstOrNull { it.id != servingId }
 
         return listOfNotNull(standby)
@@ -720,8 +802,10 @@ class AccountPoolManager(
     override fun resetToHostActive() {
         cooldownTracker.clear()
         failoverRelaySelector.clear()
+        resetFirstSelector.clear()
         stickySessionSelector.clear()
         telemetryTracker.resetAll()
+        syncServingState()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 
@@ -777,7 +861,7 @@ class AccountPoolManager(
             isLastGasp -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN
-            isUrgent -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
+            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST || isUrgent -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
             else -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED
         }
 
@@ -785,16 +869,21 @@ class AccountPoolManager(
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.SOLE_ACTIVE ->
                 "唯一可用号" to "当前仅配置了单个可用账号，直接由它响应。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.HOST_PRIMARY -> {
-                if (diag.isWeeklyUrgent || diag.isFiveHourUrgent) {
-                    "主号临期冲刺" to "主号额度即将重置刷新，优先消耗主号额度。"
-                } else {
-                    "主号稳定服务" to "主号额度在安全线以上，稳定提供服务。"
+                when (strategy) {
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
+                        "主号稳定服务" to "主号额度充足，作为主力优先提供服务。"
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
+                        "重置优先服务" to "当前主号为最快重置账号，优先响应抢先消耗额度。"
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                        "粘性会话服务" to "主号已绑定至当前会话，稳定提供服务。"
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                        "负载均衡服务" to "轮流调度至主号提供服务。"
                 }
             }
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION ->
-                "会话固定绑定" to "当前处于会话固定绑定模式，保持会话独立绑定与上下文稳定。"
+                "粘性会话专属分发" to "当前处于粘性会话模式，保持会话独立绑定与上下文稳定。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN ->
-                "多号轮流分发" to "当前处于多号轮流分发模式，请求在健康账号间均衡分发。"
+                "负载均衡轮流分发" to "当前处于负载均衡模式，请求在可用账号间均衡分发。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT ->
                 "遇限流冷却避让" to "主号遭遇限流，正在冷却避让中，由备用号临时顶替。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY -> {
@@ -811,7 +900,14 @@ class AccountPoolManager(
                     }
                     else -> "额度" to "不久"
                 }
-                "备用号临期抢跑" to "备用号 $windowName 约 $countdownText 后清零，优先由它代跑消耗，免得浪费。"
+                val isResetStrategy = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
+                val title = if (isResetStrategy) "重置优先调度" else "备用号临期抢跑"
+                val desc = if (isResetStrategy) {
+                    "当前处于重置优先模式，$windowName 约 $countdownText 后清零，优先调用它抢先消耗，拒绝浪费。"
+                } else {
+                    "备用号 $windowName 约 $countdownText 后清零，优先由它代跑消耗，免得浪费。"
+                }
+                title to desc
             }
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED ->
                 "主号额度告急接替" to "主号额度已跌破安全线，由备用号接力响应。"

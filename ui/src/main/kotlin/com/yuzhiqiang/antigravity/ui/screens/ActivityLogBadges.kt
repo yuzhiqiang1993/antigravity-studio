@@ -47,6 +47,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -234,11 +235,14 @@ internal fun AccountBadge(
     val effectiveStrategy = strategy ?: if (isRelayed) AccountPoolRelayStrategy.FAILOVER_RELAY else null
 
     val isFailoverRelayed = effectiveStrategy == AccountPoolRelayStrategy.FAILOVER_RELAY && isDifferentAccount
+    val isExpiringRelayed = effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST && isDifferentAccount
     val isRoundRobin = effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN
     val isStickySession = effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION
 
+    val status = MaterialTheme.statusColors
     val icon = when {
         isFailoverRelayed -> Icons.Outlined.Bolt
+        isExpiringRelayed -> Icons.Outlined.Schedule
         isRoundRobin -> Icons.Outlined.Autorenew
         isStickySession -> Icons.Outlined.Link
         else -> Icons.Outlined.AccountCircle
@@ -246,6 +250,7 @@ internal fun AccountBadge(
 
     val containerColor = when {
         isFailoverRelayed -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+        isExpiringRelayed -> status.warningContainer.copy(alpha = 0.85f)
         isRoundRobin -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         isStickySession -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
@@ -253,6 +258,7 @@ internal fun AccountBadge(
 
     val contentColor = when {
         isFailoverRelayed -> MaterialTheme.colorScheme.onTertiaryContainer
+        isExpiringRelayed -> status.onWarningContainer
         isRoundRobin -> MaterialTheme.colorScheme.primary
         isStickySession -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -260,6 +266,7 @@ internal fun AccountBadge(
 
     val border = when {
         isFailoverRelayed -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+        isExpiringRelayed -> BorderStroke(1.dp, status.warning.copy(alpha = 0.5f))
         isRoundRobin -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
         isStickySession -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
         else -> null
@@ -267,6 +274,7 @@ internal fun AccountBadge(
 
     val tooltipText = when {
         isFailoverRelayed -> s.activityTooltipRelayed(displayHostEmail)
+        isExpiringRelayed -> s.activityTooltipExpiring(displayHostEmail)
         isRoundRobin -> s.activityTooltipRoundRobin(displayHostEmail)
         isStickySession -> s.activityTooltipSticky(displayHostEmail)
         else -> s.activityTooltipDirect(displayHostEmail)

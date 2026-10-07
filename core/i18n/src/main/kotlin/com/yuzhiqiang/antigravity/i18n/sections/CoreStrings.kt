@@ -47,6 +47,8 @@ interface CoreStrings {
     val accountsHostTooltipAll: String
     val accountsBadgeRelayServing: String
     val accountsBadgeRelayServingTooltip: String
+    val accountsBadgeExpiringServing: String
+    val accountsBadgeExpiringServingTooltip: String
     val accountsSessionStateUnknown: String
     val accountsSessionStateUnknownTooltip: String
     val accountsBadgeRoundRobinPool: String
@@ -149,12 +151,15 @@ interface CoreStrings {
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
     val relayDialogStatusRelaying: String
     val relayDialogStrategyLabel: String
+    val relayDialogStrategyResetFirst: String
     val relayDialogStrategyFailover: String
     val relayDialogStrategySticky: String
     val relayDialogStrategyRoundRobin: String
+    val relayDialogStrategyResetFirstTooltip: String
     val relayDialogStrategyFailoverTooltip: String
     val relayDialogStrategyStickyTooltip: String
     val relayDialogStrategyRoundRobinTooltip: String
+    val relayDialogStrategyResetFirstDesc: String
     val relayDialogStrategyFailoverDesc: String
     val relayDialogStrategyStickyDesc: String
     val relayDialogStrategyRoundRobinDesc: String
@@ -188,6 +193,7 @@ interface CoreStrings {
 
     // Tray Dynamic Status
     fun trayTooltipRelaying(servingEmail: String, hostEmail: String): String
+    fun trayTooltipExpiring(servingEmail: String, hostEmail: String): String
     fun trayTooltipRoundRobin(servingEmail: String, totalAccounts: Int): String
     fun trayTooltipSticky(servingEmail: String, hostEmail: String): String
     fun trayTooltipNormal(hostEmail: String): String
@@ -200,11 +206,14 @@ interface CoreStrings {
     val accountsRelayConfigureBtn: String
 
     // Multi-Strategy Dispatch Runway & Badges
+    val accountsPoolStrategyResetFirst: String
     val accountsPoolStrategyRelay: String
     val accountsPoolStrategyRoundRobin: String
     val accountsPoolStrategySticky: String
     val accountsPoolStatusRelayStandby: String
     val accountsPoolStatusRelaying: String
+    val accountsPoolStatusResetStandby: String
+    val accountsPoolStatusResetRelaying: String
     val accountsPoolNoStandby: String
     val accountsPoolStatusRoundRobin: String
     val accountsPoolDisabledStatus: String
