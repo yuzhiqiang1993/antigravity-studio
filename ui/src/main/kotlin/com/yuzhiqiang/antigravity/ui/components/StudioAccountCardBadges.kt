@@ -543,12 +543,13 @@ internal fun UrgencyScoreBadge(
     val badgeStyle = StudioBadgeColors.debugUrgencyBadge(tier = diagnosis.tier, isDark = isDark)
     val tooltipText = remember(diagnosis) {
         buildString {
-            append("【紧迫性评分与选举梯队诊断 (Debug)】\n")
+            append("【周重置优先诊断 (Debug)】\n")
             append("• 账号: ${diagnosis.email}\n")
-            append("• 当前梯队: ${diagnosis.tier.label}\n")
-            append("• 综合紧迫度得分: ${diagnosis.formattedCombinedScore()} 分 (总排序依据，越高越优先)\n")
-            append("  - 5h冲刺分: ${diagnosis.formattedFiveHourScore()} 分 (5h倒计时: ${diagnosis.fiveHourResetSec?.let { "${it / 60}分钟" } ?: "无"})\n")
-            append("  - 周消耗压力分: ${diagnosis.formattedWeeklyScore()} 分 (周倒计时: ${diagnosis.weeklyResetSec?.let { "${it / 3600}小时" } ?: "无"})\n")
+            append("• 周重置优先分: ${diagnosis.formattedWeeklyResetPriorityScore()} 分 (越高代表周额度越早重置)\n")
+            append("• 周重置倒计时: ${diagnosis.weeklyResetSec?.let { "${it / 3600}小时" } ?: "无"}\n")
+            append("• 选号资格: 周额度 > 0、存在未来重置时间、5 小时余量 > 阈值且不在 429 冷却；评分本身不代表资格通过\n")
+            append("• 5 小时配额分: ${diagnosis.formattedFiveHourScore()} (仅作诊断，不参与周重置优先排序)\n")
+            append("• 当前资格梯队: ${diagnosis.tier.label}\n")
             append("• 裁决说明: ${diagnosis.description}")
         }
     }
@@ -578,7 +579,7 @@ internal fun UrgencyScoreBadge(
 
                 if (diagnosis.isNearDeath) {
                     Text(
-                        text = "不可用",
+                        text = diagnosis.unavailableBadgeText(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = badgeStyle.text
@@ -586,7 +587,7 @@ internal fun UrgencyScoreBadge(
                 } else {
                     // 核心分数值 (等宽数字加粗)
                     Text(
-                        text = diagnosis.formattedCombinedScore(),
+                        text = diagnosis.formattedWeeklyResetPriorityScore(),
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,

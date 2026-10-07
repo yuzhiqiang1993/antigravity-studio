@@ -48,6 +48,15 @@ class FailoverRelayAccountSelectorTest {
                             window = QuotaWindow.FIVE_HOUR,
                             remainingFraction = pct / 100.0,
                             percentage = pct
+                        ),
+                        ModelQuotaInfo(
+                            id = "$family-weekly",
+                            displayName = "周额度",
+                            family = family,
+                            window = QuotaWindow.WEEKLY,
+                            remainingFraction = 0.8,
+                            percentage = 80,
+                            resetTimeEpochSeconds = System.currentTimeMillis() / 1000L + 7 * 86400L
                         )
                     )
                 )

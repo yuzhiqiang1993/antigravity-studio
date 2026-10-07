@@ -6,8 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator
-import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.domain.model.quota.WeeklyResetPriority
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,12 +17,11 @@ import java.util.concurrent.ConcurrentHashMap
  * 重置优先策略选择器 (配额防浪费，谁快重置谁先跑)。
  *
  * 核心机制：
- * 1. 登录账号仅作入口；
- * 2. 系统实时监测全池账号的重置倒计时，始终优先调用最快重置清零的账号；
- * 3. 过滤掉 429 冷却中、以及额度低于门槛的账号；
- * 4. 统一按周重置时间紧迫度与可用配额通过 AccountUtilityComparator 打分排序；
- * 5. 抢先榨干临期额度，始终调度当前最急迫快过期的账号 (Top 1)；
- * 6. 若被选中的账号与宿主登录号不同，记录代跑映射并触发 AccountRelayEvent(reason = RelayReason.Custom("重置优先消耗"))。
+ * 1. 主号与备用号共同参加全池选举；
+ * 2. 只保留周额度非零、周重置时间有效、5 小时余量达到阈值且未处于 429 冷却的账号；
+ * 3. 合格账号按周重置时间排序，最早重置者优先；
+ * 4. 没有合格账号时不放宽门槛；
+ * 5. 若被选中的账号与宿主登录号不同，记录代跑映射并触发 AccountRelayEvent。
  */
 class ResetFirstAccountSelector(
     private val onRelayEvent: ((AccountRelayEvent) -> Unit)? = null,
@@ -141,6 +139,10 @@ class ResetFirstAccountSelector(
         for ((hostAccount, familyArg) in targets) {
             val hostId = hostAccount.id
             val servingId = getHostServingAccount(hostId, familyArg)
+            val effectiveFamily = familyArg ?: "gemini"
+            if (familyArg == null && servingId != null) {
+                setHostServingAccount(hostId, null, null)
+            }
 
             val mockContext = AccountSelectionContext(
                 allAccounts = allAccounts,
@@ -152,7 +154,7 @@ class ResetFirstAccountSelector(
                     excludedAccountIds = excludedAccountIds.toList()
                 ),
                 quotas = quotas,
-                modelId = familyArg ?: "gemini-2.5-pro",
+                modelId = effectiveFamily,
                 sessionId = null,
                 effectiveCooldownMs = effectiveCooldownMs
             )
@@ -160,13 +162,13 @@ class ResetFirstAccountSelector(
             val optimal = selectAccount(mockContext, tracker, evaluator)
             if (optimal != null) {
                 if (optimal.id != servingId) {
-                    setHostServingAccount(hostId, if (optimal.id == hostId) null else optimal.id, familyArg)
+                    setHostServingAccount(hostId, if (optimal.id == hostId) null else optimal.id, effectiveFamily)
                     AppLog.i(LOG_TAG) {
-                        "重置优先动态重平衡: 宿主 ${hostAccount.email} 针对模型族 [${familyArg ?: "默认"}] 调度目标调整为 -> ${optimal.email}"
+                        "重置优先动态重平衡: 宿主 ${hostAccount.email} 针对模型族 [$effectiveFamily] 调度目标调整为 -> ${optimal.email}"
                     }
                 }
             } else if (servingId != null) {
-                setHostServingAccount(hostId, null, familyArg)
+                setHostServingAccount(hostId, null, effectiveFamily)
             }
         }
     }
@@ -176,70 +178,7 @@ class ResetFirstAccountSelector(
         tracker: AccountCooldownTracker,
         evaluator: AccountQuotaEvaluator
     ): List<AccountInfo> {
-        val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
-        val threshold = context.config.effectiveCandidateMinPercent
-        val excludedIds = context.config.excludedAccountIds.toSet()
-
-        val eligibleAccounts = context.allAccounts.filter { it.id !in excludedIds }
-        val nonCooling = eligibleAccounts.filter { acc ->
-            !tracker.isAccountRateLimited(acc.id, family, context.effectiveCooldownMs)
-        }
-        val available = nonCooling.filter { acc ->
-            evaluator.hasFiveHourQuotaRemaining(
-                quotas = context.quotas,
-                accountId = acc.id,
-                family = family,
-                modelId = context.modelId,
-                isRateLimited = false
-            )
-        }
-        val candidatePool = if (available.isNotEmpty()) available else nonCooling
-
-        val resetComparator = Comparator<AccountInfo> { a, b ->
-            val snapA = context.quotas[a.id]
-            val snapB = context.quotas[b.id]
-            val weeklyA = (if (family != null) snapA?.weeklyQuotaForFamily(family) else null) ?: snapA?.weeklyQuotas()?.firstOrNull()
-            val weeklyB = (if (family != null) snapB?.weeklyQuotaForFamily(family) else null) ?: snapB?.weeklyQuotas()?.firstOrNull()
-            val resetSecA = weeklyA?.resetTimeEpochSeconds
-            val resetSecB = weeklyB?.resetTimeEpochSeconds
-
-            val exhaustedA = weeklyA?.isExhausted == true || (weeklyA?.percentage ?: 100) <= 0
-            val exhaustedB = weeklyB?.isExhausted == true || (weeklyB?.percentage ?: 100) <= 0
-            if (exhaustedA != exhaustedB) {
-                return@Comparator if (exhaustedA) 1 else -1
-            }
-
-            if (resetSecA != null && resetSecB != null && resetSecA != resetSecB) {
-                resetSecA.compareTo(resetSecB)
-            } else if (resetSecA != null && resetSecB == null) {
-                -1
-            } else if (resetSecA == null && resetSecB != null) {
-                1
-            } else {
-                val fiveHourA = (if (family != null) snapA?.fiveHourQuotasForFamily(family, context.modelId)?.firstOrNull() else null) ?: snapA?.primaryQuotas()?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
-                val fiveHourB = (if (family != null) snapB?.fiveHourQuotasForFamily(family, context.modelId)?.firstOrNull() else null) ?: snapB?.primaryQuotas()?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
-                val fiveResetA = fiveHourA?.resetTimeEpochSeconds
-                val fiveResetB = fiveHourB?.resetTimeEpochSeconds
-                if (fiveResetA != null && fiveResetB != null && fiveResetA != fiveResetB) {
-                    fiveResetA.compareTo(fiveResetB)
-                } else if (fiveResetA != null && fiveResetB == null) {
-                    -1
-                } else if (fiveResetA == null && fiveResetB != null) {
-                    1
-                } else {
-                    val fracA = weeklyA?.remainingFraction ?: fiveHourA?.remainingFraction ?: 0.0
-                    val fracB = weeklyB?.remainingFraction ?: fiveHourB?.remainingFraction ?: 0.0
-                    val fracCmp = fracB.compareTo(fracA)
-                    if (fracCmp != 0) fracCmp else a.id.compareTo(b.id)
-                }
-            }
-        }
-
-        return if (candidatePool.isNotEmpty()) {
-            candidatePool.sortedWith(resetComparator)
-        } else {
-            eligibleAccounts.sortedWith(resetComparator)
-        }
+        return AccountSelectionStrategyEngine.rankEligibleCandidates(context, tracker, evaluator)
     }
 
     override fun selectAccount(
@@ -252,8 +191,10 @@ class ResetFirstAccountSelector(
         val ranked = rankResetCandidates(context, tracker, evaluator)
 
         val topAccount = ranked.firstOrNull()
-            ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
-            ?: return null
+        if (topAccount == null) {
+            effectiveHost?.let { setHostServingAccount(it.id, null, family) }
+            return null
+        }
 
         if (effectiveHost != null) {
             val hostId = effectiveHost.id
@@ -261,22 +202,21 @@ class ResetFirstAccountSelector(
                 val previousServingId = getHostServingAccount(hostId, family)
                 setHostServingAccount(hostId, topAccount.id, family)
                 if (previousServingId != topAccount.id) {
-                    val comparator = AccountUtilityComparator(
-                        quotas = context.quotas,
-                        family = family,
-                        modelId = context.modelId,
-                        quotaEvaluator = evaluator,
-                        thresholdPercent = context.config.effectiveCandidateMinPercent
-                    )
-                    val topDiag = comparator.diagnose(topAccount)
+                    val resetEpochSeconds = context.quotas[topAccount.id]
+                        ?.weeklyQuotaForFamily(family ?: return null)
+                        ?.resetTimeEpochSeconds
+                    val secondsUntilReset = resetEpochSeconds?.minus(System.currentTimeMillis() / 1000L)
+                    val priorityScore = WeeklyResetPriority.score(secondsUntilReset)
+                        ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                        ?: "—"
                     AppLog.i(LOG_TAG) {
-                        "重置优先调度: 全池最优临期账号 ${topAccount.email} (得分: ${topDiag.primaryScoreSummary()}) 接替宿主 ${effectiveHost.email}"
+                        "重置优先调度: 全池最早周重置账号 ${topAccount.email} (优先分: $priorityScore) 接替宿主 ${effectiveHost.email}"
                     }
                     onRelayEvent?.invoke(
                         AccountRelayEvent(
                             fromAccount = effectiveHost,
                             toAccount = topAccount,
-                            reason = RelayReason.Custom("重置优先消耗 (${topDiag.tier.shortLabel})"),
+                            reason = RelayReason.Custom("重置优先消耗（周额度最早重置）"),
                             strategy = context.config.strategy
                         )
                     )
@@ -287,5 +227,25 @@ class ResetFirstAccountSelector(
         }
 
         return topAccount
+    }
+
+    override fun selectNextAfterFailure(
+        failedAccountId: String,
+        context: AccountSelectionContext,
+        tracker: AccountCooldownTracker,
+        evaluator: AccountQuotaEvaluator
+    ): AccountInfo? {
+        val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
+        val nextAccount = AccountSelectionStrategyEngine.rankEligibleCandidates(
+            context = context,
+            tracker = tracker,
+            evaluator = evaluator,
+            excludedAccountIds = setOf(failedAccountId)
+        ).firstOrNull()
+        val hostId = context.effectiveHost?.id
+        if (hostId != null) {
+            setHostServingAccount(hostId, nextAccount?.id?.takeUnless { it == hostId }, family)
+        }
+        return nextAccount
     }
 }

@@ -170,7 +170,7 @@ class AccountPoolPreviewAndBindingTest {
         manager.setHostServingAccount(host.id, backupA.id, "gemini")
         setStrategy(AccountPoolRelayStrategy.STICKY_SESSION)
         select("sticky-parent")
-        assertTrue(manager.allServingAccountIds.value.isEmpty(), "切换离开智能接力必须清理旧宿主映射")
+        assertTrue(manager.allServingAccountIds.value.isEmpty(), "切换离开故障转移必须清理旧宿主映射")
 
         config.updateConfig { it.copy(accountPoolRelayConfig = it.accountPoolRelayConfig.copy(enabled = false)) }
         manager.checkAndRestoreHostRelay()

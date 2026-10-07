@@ -4,13 +4,14 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.WeeklyResetPriority
+import com.yuzhiqiang.antigravity.domain.model.quota.WeeklyResetPriorityComparator
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 账号池候选账号选取与调度策略引擎。
- * 协调各独立选择器（智能接力 FAILOVER_RELAY、会话隔离 STICKY_SESSION、平滑轮询 ROUND_ROBIN），
- * 并统一基于利益最大化打分器 AccountUtilityComparator 进行备用账号过滤与优选。
+ * 协调故障转移、重置优先、会话隔离和负载均衡选择器。
  */
 class AccountSelectionStrategyEngine(
     private val cooldownTracker: AccountCooldownTracker,
@@ -64,68 +65,49 @@ class AccountSelectionStrategyEngine(
             tracker: AccountCooldownTracker,
             evaluator: AccountQuotaEvaluator
         ): List<AccountInfo> {
-            val excludedIds = context.config.excludedAccountIds.toSet()
-            val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
-            val candidates = context.allAccounts.filter { account ->
-                val isExhaustedForFamily = if (family != null) {
-                    tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs)
-                } else {
-                    tracker.isAccountRateLimited(account.id, "default", context.effectiveCooldownMs)
-                }
-                account.id != context.effectiveHost?.id &&
-                        !context.activeHostIds.contains(account.id) &&
-                        !excludedIds.contains(account.id) &&
-                        !isExhaustedForFamily &&
-                        account.tokens.refreshToken.isNotBlank() &&
-                        evaluator.hasFiveHourQuotaRemaining(
-                            quotas = context.quotas,
-                            accountId = account.id,
+            val excludedIds = buildSet {
+                context.effectiveHost?.id?.let(::add)
+                addAll(context.activeHostIds)
+            }
+            return rankEligibleCandidates(context, tracker, evaluator, excludedIds)
+        }
+
+        fun rankEligibleCandidates(
+            context: AccountSelectionContext,
+            tracker: AccountCooldownTracker,
+            evaluator: AccountQuotaEvaluator,
+            excludedAccountIds: Set<String> = emptySet()
+        ): List<AccountInfo> {
+            val family = (AccountQuotaSnapshot.resolveModelFamily(context.modelId) ?: "gemini").lowercase()
+            val nowEpochSeconds = System.currentTimeMillis() / 1000L
+            val threshold = context.config.effectiveCandidateMinPercent
+            val eligible = context.allAccounts.filter { account ->
+                val hasCredential = account.tokens.refreshToken.isNotBlank() || account.tokens.accessToken.isNotBlank()
+                account.id !in context.config.excludedAccountIds &&
+                        account.id !in excludedAccountIds &&
+                        hasCredential &&
+                        !tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs) &&
+                        evaluator.isEligibleForWeeklyResetSelection(
+                            snapshot = context.quotas[account.id],
                             family = family,
-                            modelId = context.modelId,
-                            isRateLimited = isExhaustedForFamily
+                            thresholdPercent = threshold,
+                            nowEpochSeconds = nowEpochSeconds,
+                            modelId = context.modelId
                         )
             }
+            if (eligible.isEmpty()) return emptyList()
 
-            if (candidates.isEmpty()) {
-                return emptyList()
-            }
+            val comparator = WeeklyResetPriorityComparator(context.quotas, family)
+            val sorted = eligible.sortedWith(comparator)
 
-            val threshold = context.config.effectiveCandidateMinPercent
-            val qualified = candidates.filter {
-                val isRateLimited = if (family != null) {
-                    tracker.isAccountRateLimited(it.id, family, context.effectiveCooldownMs)
-                } else {
-                    tracker.isAccountRateLimited(it.id, "default", context.effectiveCooldownMs)
-                }
-                !evaluator.isAccountBelowThreshold(
-                    quotas = context.quotas,
-                    accountId = it.id,
-                    thresholdPercent = threshold,
-                    enablePreemptiveRelay = true,
-                    isRateLimited = isRateLimited,
-                    modelId = context.modelId
-                )
-            }
-
-            if (qualified.isEmpty()) {
-                return emptyList()
-            }
-
-            val comparator = AccountUtilityComparator(
-                quotas = context.quotas,
-                family = family,
-                modelId = context.modelId,
-                quotaEvaluator = evaluator,
-                thresholdPercent = threshold
-            )
-            val sorted = qualified.sortedWith(comparator)
-
-            AppLog.d("Proxy/Urgency") {
+            AppLog.d("Proxy/WeeklyReset") {
                 buildString {
-                    append("⚡️ 账号选举紧迫性打分与排序结果 [模型族: ${family ?: "默认"}, 模型: ${context.modelId ?: "未指定"}]:\n")
+                    append("周重置选号顺序 [模型族: $family, 模型: ${context.modelId ?: "未指定"}]:\n")
                     sorted.forEachIndexed { index, account ->
-                        val diag = comparator.diagnose(account)
-                        append("  #${index + 1} ${account.email} -> ${diag.debugSummary()}\n")
+                        val reset = context.quotas[account.id]?.weeklyQuotaForFamily(family)?.resetTimeEpochSeconds
+                        val seconds = reset?.minus(nowEpochSeconds)
+                        val score = WeeklyResetPriority.score(seconds)
+                        append("  #${index + 1} ${account.email} -> 周重置 ${seconds}s, 优先分 ${score?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"}\n")
                     }
                 }.trimEnd()
             }
@@ -181,8 +163,8 @@ class AccountSelectionStrategyEngine(
                 return pool
             }
 
-            // 2. 自适应退守：若全池无一满足门槛，门槛暂时失效，退守为使用剩余非零账号
-            AppLog.w("Proxy/StrategyEngine") { "全池无满足最低额度门槛 (${threshold}%) 的账号，门槛自适应失效，退守为使用剩余非零账号" }
+            // Sticky Session 与 Round Robin 保留原有无健康候选退守行为。
+            AppLog.w("Proxy/StrategyEngine") { "全池无满足最低额度门槛 (${threshold}%) 的账号，使用剩余非零额度候选" }
             val fallbackPool = mutableListOf<AccountInfo>()
             if (effectiveHost != null && isAccountUsable(effectiveHost, checkThreshold = false)) {
                 fallbackPool.add(effectiveHost)

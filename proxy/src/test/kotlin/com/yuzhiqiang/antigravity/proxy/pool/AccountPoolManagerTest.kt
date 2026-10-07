@@ -34,6 +34,7 @@ class AccountPoolManagerTest {
     private lateinit var configStore: FakeConfigRepository
     private lateinit var poolManager: AccountPoolManager
     private var quotasProviderLambda: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() }
+    private val weeklyResetEpochSeconds = System.currentTimeMillis() / 1000L + 7 * 86400L
 
     private class ServingAccountIdSnapshot(private val manager: AccountPoolManager) {
         val value: String? get() = manager.hostServingAccounts.value.values.firstOrNull()
@@ -330,7 +331,18 @@ class AccountPoolManagerTest {
         accountId = account.id,
         email = account.email,
         fetchedAt = version,
-        models = listOf(ModelQuotaInfo(id = "gemini-2.5-pro", displayName = "Gemini 2.5 Pro", family = "gemini", remainingFraction = remaining, percentage = (remaining * 100).toInt()))
+        models = listOf(
+            ModelQuotaInfo(id = "gemini-2.5-pro", displayName = "Gemini 2.5 Pro", family = "gemini", remainingFraction = remaining, percentage = (remaining * 100).toInt()),
+            ModelQuotaInfo(
+                id = "gemini-weekly",
+                displayName = "Gemini Weekly",
+                family = "gemini",
+                window = QuotaWindow.WEEKLY,
+                remainingFraction = 0.9,
+                percentage = 90,
+                resetTimeEpochSeconds = weeklyResetEpochSeconds
+            )
+        )
     )
 
     @Test
@@ -409,7 +421,8 @@ class AccountPoolManagerTest {
         // 随着使用，账号 B 的配额也降至 3% (低于临界值)，自动继续接力给账号 C
         mockQuotas["acc_b"] = mockQuotas["acc_b"]!!.copy(
             models = listOf(
-                mockQuotas["acc_b"]!!.models.first().copy(remainingFraction = 0.03, percentage = 3)
+                mockQuotas["acc_b"]!!.models.first().copy(remainingFraction = 0.03, percentage = 3),
+                mockQuotas["acc_b"]!!.models.last()
             )
         )
         val nextServing = poolManager.getOrSelectServingAccount()
@@ -440,7 +453,7 @@ class AccountPoolManagerTest {
         )
         poolManager.quotasProvider = { mockQuotas }
 
-        val relayedServing = poolManager.getOrSelectServingAccount(accountA)
+        val relayedServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
         assertEquals(accountB.id, relayedServing?.id, "默认 5% 门槛下，主账号 3% 应自动接力至健康备用号 B")
 
         // 2. 配置为最低 3% 门槛时：主账号配额为 4%（> 3%），继续由主账号原生服务
@@ -451,7 +464,7 @@ class AccountPoolManagerTest {
             candidateMinPercent = 3
         ))
         mockQuotas[accountA.id] = quota(accountA, 100, 0.04)
-        val hostServing = poolManager.getOrSelectServingAccount(accountA)
+        val hostServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
         assertEquals(accountA.id, hostServing?.id, "3% 门槛下，主账号 4% 仍高于门槛，应由主账号自身服务")
     }
 
@@ -471,7 +484,7 @@ class AccountPoolManagerTest {
         mockQuotas["acc_b"] = quota(accountB, remaining = 0.90)
 
         // 主账号配额健康且未被限流：接力账号绝不生效，直接使用主账号！
-        val servingWhenHealthy = poolManager.getOrSelectServingAccount()
+        val servingWhenHealthy = poolManager.getOrSelectServingAccount(modelId = "gemini-2.5-pro")
         assertNotNull(servingWhenHealthy)
         assertEquals("acc_a", servingWhenHealthy.id, "主账号健康时必须由主账号响应，接力绝不能介入")
         assertNull(poolManager.servingAccountId.value, "主账号健康时 servingAccountId 必须为空，不打接力标记")
@@ -479,12 +492,13 @@ class AccountPoolManagerTest {
         // 2. 主账号 A 配额见底 (低于阈值 5%，如 3%)
         mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
             models = listOf(
-                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 0.03, percentage = 3)
+                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 0.03, percentage = 3),
+                mockQuotas["acc_a"]!!.models.last()
             )
         )
 
         // 主账号低于阈值：此时接力账号才被唤醒生效！
-        val servingWhenLow = poolManager.getOrSelectServingAccount()
+        val servingWhenLow = poolManager.getOrSelectServingAccount(modelId = "gemini-2.5-pro")
         assertNotNull(servingWhenLow)
         assertEquals("acc_b", servingWhenLow.id, "主账号低于阈值时，接力账号生效接管")
         assertEquals("acc_b", poolManager.servingAccountId.value, "接力生效后 servingAccountId 应指向接力账号")
@@ -492,12 +506,13 @@ class AccountPoolManagerTest {
         // 3. 主账号 A 配额恢复健康 (例如额度重置回 100%)
         mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
             models = listOf(
-                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 1.0, percentage = 100)
+                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 1.0, percentage = 100),
+                mockQuotas["acc_a"]!!.models.last()
             )
         )
 
         // 主账号恢复健康：自动解除接力，切回主账号服务！
-        val servingWhenRestored = poolManager.getOrSelectServingAccount()
+        val servingWhenRestored = poolManager.getOrSelectServingAccount(modelId = "gemini-2.5-pro")
         assertNotNull(servingWhenRestored)
         assertEquals("acc_a", servingWhenRestored.id, "主账号恢复后自动恢复主账号服务")
         assertNull(poolManager.servingAccountId.value, "切回主账号后接力标记自动解除")
@@ -1170,13 +1185,13 @@ class AccountPoolManagerTest {
                 quotaGroup(
                     "gemini",
                     ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0),
-                    ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                    ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, resetTimeEpochSeconds = weeklyResetEpochSeconds),
                     displayName = "Gemini"
                 ),
                 quotaGroup(
                     "claude",
                     ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0),
-                    ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0),
+                    ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, resetTimeEpochSeconds = weeklyResetEpochSeconds),
                     displayName = "Claude"
                 )
             )
@@ -1629,7 +1644,12 @@ class AccountPoolManagerTest {
                 ModelQuotaInfo(id = "claude-3-7-sonnet", displayName = "Claude 3.7 Sonnet", family = "claude", remainingFraction = 1.0)
             ),
             groups = listOf(
-                quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 0.0), displayName = "Claude")
+                quotaGroup(
+                    "claude",
+                    ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 0.0),
+                    ModelQuotaInfo(id = "claude-weekly", displayName = "Claude 周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, resetTimeEpochSeconds = weeklyResetEpochSeconds),
+                    displayName = "Claude"
+                )
             )
         )
 
@@ -1640,7 +1660,12 @@ class AccountPoolManagerTest {
                 ModelQuotaInfo(id = "claude-3-7-sonnet", displayName = "Claude 3.7 Sonnet", family = "claude", remainingFraction = 1.0)
             ),
             groups = listOf(
-                quotaGroup("claude", ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 1.0), displayName = "Claude")
+                quotaGroup(
+                    "claude",
+                    ModelQuotaInfo(id = "claude-5h", displayName = "Claude 5小时配额", family = "claude", remainingFraction = 1.0),
+                    ModelQuotaInfo(id = "claude-weekly", displayName = "Claude 周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, resetTimeEpochSeconds = weeklyResetEpochSeconds),
+                    displayName = "Claude"
+                )
             )
         )
 
@@ -1665,7 +1690,7 @@ class AccountPoolManagerTest {
             modelId = "claude-3-7-sonnet"
         )
         assertNotNull(selected)
-        assertEquals(accountB.id, selected.id, "主号 Claude 0% 时，智能接力必须选择健康的备用账号")
+        assertEquals(accountB.id, selected.id, "主号 Claude 0% 时，故障转移必须选择健康的备用账号")
     }
 
     @Test
@@ -1703,7 +1728,7 @@ class AccountPoolManagerTest {
         assertEquals("遇限流冷却避让", decisionRateLimit.reasonSummary)
         assertTrue(decisionRateLimit.isRelayed)
 
-        // 3. 全池见底保底响应 (all accounts < 20%) -> LAST_GASP_FALLBACK
+        // 3. 故障转移没有全池低额兜底；诊断应归因为主号资格失效。
         poolManager.resetToHostActive()
         quotas[accountA.id] = quota(accountA, remaining = 0.05)
         quotas[accountB.id] = quota(accountB, remaining = 0.08)
@@ -1715,8 +1740,8 @@ class AccountPoolManagerTest {
             isRelayed = true
         )
         assertNotNull(decisionLastGasp)
-        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK, decisionLastGasp.category)
-        assertEquals("全池见底·低额保底", decisionLastGasp.reasonSummary)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED, decisionLastGasp.category)
+        assertEquals("主号资格失效", decisionLastGasp.reasonSummary)
 
         // 4. 主号额度告急接替 (host < 20%, backup >= 20%) -> FAILOVER_EXHAUSTED
         quotas[accountA.id] = quota(accountA, remaining = 0.10)

@@ -92,7 +92,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsRelayReasonAuth = "credential refresh failed"
     override val accountsRelayReasonForbidden = "permission denied (403)"
     override val accountsRelayTokenRefreshed = "Credentials refreshed; retrying request"
-    override fun accountsAllExhaustedError(modelOrFamily: String) = "All accounts in the pool have exhausted their 5-hour quota for $modelOrFamily. Retries stopped. Please wait for quota reset or add new accounts."
+    override fun accountsAllExhaustedError(modelOrFamily: String) = "No account qualifies for $modelOrFamily (weekly quota must be above 0, 5-hour quota must be above the threshold, and no 429 cooldown may be active). Retries stopped. Refresh quotas, wait for cooldown, or adjust the account pool."
     override val commonFetchFailed = "Fetch failed"
     override fun claudeModelFetchFailed(error: String) = "Failed to fetch official Claude models: $error"
     override fun claudeModelSyncSuccess(count: Int) = "Synced $count official Claude model(s)"
@@ -160,29 +160,29 @@ object CoreStringsEn : CoreStrings {
     override val accountsProxyTestSuccess = "Proxy connection successful"
     override fun accountsProxyTestFailed(reason: String) = "Proxy test failed: $reason"
     override val relayDialogTitle = "Account Pool Dispatch Settings"
-    override val relayDialogSubtitle = "Applies to local proxy traffic. Prioritizes accounts nearing reset with high quota to maximize usage before refresh."
+    override val relayDialogSubtitle = "Applies to local proxy traffic. Failover keeps the primary while eligible and ranks standbys by weekly reset time; Reset First ranks the full eligible pool the same way."
 
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
     override val relayDialogStatusRelaying = "Relaying"
-    override val relayDialogStrategyLabel = "Relay Strategy"
+    override val relayDialogStrategyLabel = "Dispatch Strategy"
     override val relayDialogStrategyResetFirst = "Reset First"
-    override val relayDialogStrategyFailover = "Failover Relay"
+    override val relayDialogStrategyFailover = "Failover"
     override val relayDialogStrategySticky = "Sticky Session"
     override val relayDialogStrategyRoundRobin = "Round Robin"
-    override val relayDialogStrategyResetFirstTooltip = "Whoever resets first runs first; burns quotas before reset to prevent any waste"
-    override val relayDialogStrategyFailoverTooltip = "Primary account first; standby relays to rescue when primary is exhausted or rate limited"
+    override val relayDialogStrategyResetFirstTooltip = "Primary and standby accounts compete; the eligible account with the earliest weekly reset runs first"
+    override val relayDialogStrategyFailoverTooltip = "Uses an eligible primary; switches when weekly quota is <= 0, 5-hour quota is <= threshold, or a 429 cooldown starts"
     override val relayDialogStrategyStickyTooltip = "Each conversation/window binds a dedicated account for stable context without cross-talk"
     override val relayDialogStrategyRoundRobinTooltip = "Distributes each request across available accounts in rotation to balance quota burn rate"
-    override val relayDialogStrategyResetFirstDesc = "Top choice for quota waste prevention.\nLogin account serves only as the entry point; system monitors reset countdowns across all accounts in real time and always calls the account nearest to reset, burning expiring quotas first and eliminating waste."
-    override val relayDialogStrategyFailoverDesc = "Top choice for single primary daily development.\nAlways prioritizes your primary account logged in IDE/CLI. Automatically selects optimal standby account to relay only when primary hits rate limits or low quota, and switches back when primary recovers."
+    override val relayDialogStrategyResetFirstDesc = "Top choice for quota waste prevention.\nThe primary and standbys compete together. Only accounts with weekly quota > 0, a valid weekly reset, 5-hour quota above the threshold, and no active 429 cooldown qualify. Accounts with weekly quota <= 0 or 5-hour quota <= threshold switch immediately; the threshold is never relaxed."
+    override val relayDialogStrategyFailoverDesc = "Top choice for single-primary daily development.\nThe primary serves whenever it qualifies. Weekly quota <= 0, 5-hour quota <= threshold, or a 429 cooldown triggers standby selection by weekly reset time. Traffic returns to the primary when it qualifies again."
     override val relayDialogStrategyStickyDesc = "Top choice for multi-project concurrency.\nAssigns an independent account for each newly opened conversation or project window and maintains fixed binding during that session. Multiple projects run concurrently without quota contention while keeping model context cache stable."
     override val relayDialogStrategyRoundRobinDesc = "Top choice for high-frequency concurrent code completions.\nAdopts request-level round-robin dispatch, evenly distributing completions or calls across all available accounts to maximize concurrency and effectively balance single-account rate limit risks."
     override val relayDialogSelectionHelpTitle = "Selection Logic"
-    override val relayDialogSelectionHelpTooltip = "Quota Optimization Rules:\nOfficial quotas refresh on schedule and do not carry over.\n• Prioritizes accounts with healthy quota closest to expiration;\n• In Failover Relay, sticks to primary until exhausted/rate-limited, then transfers to standby;\n• In Reset First, prioritizes account with nearest weekly reset countdown pool-wide;\n• Skips cooling or depleted accounts; falls back to maximum remaining quota if all depleted."
+    override val relayDialogSelectionHelpTooltip = "Selection rules:\n• Failover always uses an eligible primary; weekly quota <= 0, 5-hour quota <= threshold, or a 429 cooldown triggers standby selection;\n• Reset First lets the primary and standbys compete together;\n• Both strategies require weekly quota > 0, 5-hour quota above threshold, a valid weekly reset, and no active 429 cooldown;\n• Eligible accounts are ordered by weekly reset time; no threshold relaxation occurs when none qualify."
 
     override fun strategySelectionLogicTitle(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
         when (strategy) {
-            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "Failover Relay · Selection Logic"
+            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "Failover · Selection Logic"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> "Reset First · Selection Logic"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "Sticky Session · Selection Logic"
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "Round Robin · Selection Logic"
@@ -191,9 +191,9 @@ object CoreStringsEn : CoreStrings {
     override fun strategySelectionLogicSummary(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String =
         when (strategy) {
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
-                "Steadfastly serves via host primary account; automatically fails over to standby account when primary is exhausted or rate-limited."
+                "Always uses an eligible primary; standby selection starts when weekly quota is <= 0, 5-hour quota is <= threshold, or a 429 cooldown begins."
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST ->
-                "Strictly orders all pool accounts by weekly reset countdown, prioritizing the account closest to reset to eliminate quota waste."
+                "Ranks the primary and standbys together by weekly reset time; 5-hour quota only determines eligibility."
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
                 "Binds an independent healthy account per conversation window, ensuring context cache stability and multi-task isolation."
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
@@ -203,16 +203,16 @@ object CoreStringsEn : CoreStrings {
     override fun strategySelectionLogicRules(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): List<Pair<String, String>> =
         when (strategy) {
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> listOf(
-                "Primary Priority" to "As long as host primary account is free of 429 limits and 5h quota is healthy, always serve via primary for stability.",
-                "Failover Trigger" to "When primary 5h quota drops below warning threshold or encounters official 429 rate limit, triggers failover relay.",
-                "Standby Election" to "Standby accounts must be healthy and are elected by nearest weekly reset countdown to burn urgent quotas first.",
-                "Depletion Fallback" to "If all accounts fall below threshold, limits pause temporarily to maintain service using highest available quota."
+                "Primary Priority" to "The primary serves whenever it has weekly quota > 0, a valid weekly reset, 5h quota above threshold, and no active 429 cooldown.",
+                "Failover Trigger" to "Weekly quota <= 0, 5h quota <= threshold, or a 429 cooldown triggers standby selection.",
+                "Standby Election" to "Standbys must meet the same quota and cooldown rules; the earliest weekly reset wins.",
+                "No Eligible Account" to "When no standby qualifies, the router reports that no account is available and does not relax the threshold."
             )
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> listOf(
                 "Waste Prevention Priority" to "Official quotas expire without rollover; this strategy aims to fully consume quotas nearest to expiration.",
-                "5h Admission Threshold" to "Account 5h quota must be healthy (above threshold and not in 429 cooldown) to ensure request execution capability.",
-                "Weekly Reset Countdown" to "All accounts (primary & standbys) are sorted strictly by weekly reset countdown; closest to reset runs first.",
-                "Depletion Fallback" to "When all accounts are depleted, the account with highest remaining quota maintains service until reset."
+                "Shared Candidate Eligibility" to "Accounts need weekly quota > 0, a valid future reset, 5h quota above threshold, and no active 429 cooldown; weekly quota <= 0 or 5h quota <= threshold switches immediately.",
+                "Weekly Reset Countdown" to "The primary and standbys compete in one pool; the earliest weekly reset wins. Equal reset times use weekly quota remaining, then account ID.",
+                "No Eligible Account" to "When no account qualifies, the router reports that no account is available and does not relax the threshold."
             )
             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> listOf(
                 "Dedicated Session Binding" to "Each new conversation window is allocated a dedicated healthy account, retained throughout session lifespan.",
@@ -226,12 +226,12 @@ object CoreStringsEn : CoreStrings {
             )
         }
     override val relayDialogStrategyRulesHelp = "Rules"
-    override val relayDialogCandidateThresholdLabel = "5h Quota Failover"
-    override val relayDialogCandidateThresholdTooltip = "5h quota threshold & candidate filter rules:\n• Failover trigger: When the active serving account's 5h remaining quota drops below this threshold, it is flagged as exhausted and automatically fails over to a standby account.\n• Standby filter: Accounts below this threshold are excluded from standby candidates to prevent switching to an equally depleted account.\n• Depletion fallback: If all pool accounts fall below the threshold, restrictions temporarily pause to maintain service using the highest available quota."
-    override val accountsPoolThresholdPrefix = "Failover when 5h quota <"
+    override val relayDialogCandidateThresholdLabel = "5h Quota Admission Threshold"
+    override val relayDialogCandidateThresholdTooltip = "5h quota eligibility rules:\n• Switches immediately when the serving account's 5h quota is <= this threshold or weekly quota is <= 0.\n• Candidates for both strategies must have 5h quota strictly above the threshold and weekly quota > 0.\n• Accounts with zero weekly quota, no valid weekly reset, or an active 429 cooldown are excluded.\n• If none qualify, the router reports that no account is available and does not relax the threshold."
+    override val accountsPoolThresholdPrefix = "5h admission >"
     override val accountsPoolThresholdSuffix = ""
-    override fun accountsPoolThresholdBadge(percent: Int): String = "Failover when 5h quota < $percent%"
-    override fun accountsPoolThresholdTooltip(percent: Int): String = "When active account's 5h remaining quota drops below $percent%, triggers failover to a standby account"
+    override fun accountsPoolThresholdBadge(percent: Int): String = "5h admission threshold: $percent%"
+    override fun accountsPoolThresholdTooltip(percent: Int): String = "Switches when 5h quota is <= $percent% or weekly quota is <= 0. Failover and Reset First only select accounts with 5h quota strictly above this threshold, weekly quota > 0, and no active 429 cooldown; the threshold is never relaxed."
     override val accountsPoolThresholdDefaultSuffix = "Default"
     override val relayDialogCandidateSectionTitle = "Account Pool"
     override fun relayDialogCandidateCount(selected: Int, total: Int) = "Selected $selected / $total accounts"
@@ -274,7 +274,7 @@ object CoreStringsEn : CoreStrings {
 
     // Multi-Strategy Dispatch Runway & Badges
     override val accountsPoolStrategyResetFirst = "Reset First"
-    override val accountsPoolStrategyRelay = "Failover Relay"
+    override val accountsPoolStrategyRelay = "Failover"
     override val accountsPoolStrategyRoundRobin = "Round Robin"
     override val accountsPoolStrategySticky = "Sticky Session"
     override val accountsPoolStatusRelayStandby = "Standing by"
@@ -296,12 +296,12 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolRelayDetails = "Relay Dispatch Details"
     override val accountsPoolRelayServingSection = "Active Relay Account"
     override val accountsPoolRelayServingRelayDesc = "Primary depleted, standby account currently relaying"
-    override fun accountsPoolRelayRuleTip(threshold: Int) = "Auto-relays when serving account drops below $threshold% or on rate limit (429)"
+    override fun accountsPoolRelayRuleTip(threshold: Int) = "Fails over when primary weekly quota is <= 0, 5-hour quota is <= $threshold%, or a 429 cooldown starts"
     override val accountsPoolRelayingBadge = "Relaying"
     override val accountsPoolRelayTagGemini = "Gemini Relay"
     override val accountsPoolRelayTagClaude = "Claude Relay"
-    override val accountsPoolRelayStandbyIdleTitle = "Smart Relay on Standby"
-    override val accountsPoolRelayStandbyIdleDesc = "Primary accounts are healthy; no relay triggered"
+    override val accountsPoolRelayStandbyIdleTitle = "Failover Standby"
+    override val accountsPoolRelayStandbyIdleDesc = "Primary accounts are healthy; no failover is active"
     override fun accountsPoolStatusRelayingMulti(count: Int) = if (count <= 1) "Relaying · 1 Account" else "Relaying · $count Accounts"
 
     // Round Robin details popover

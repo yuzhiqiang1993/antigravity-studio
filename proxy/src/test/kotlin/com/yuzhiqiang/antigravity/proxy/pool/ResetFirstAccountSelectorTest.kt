@@ -283,7 +283,7 @@ class ResetFirstAccountSelectorTest {
     }
 
     @Test
-    fun testFiveHourQuotaLowDoesNotDisqualifyExpiringWeeklyCandidate() {
+    fun testFiveHourQuotaBelowThresholdDisqualifiesExpiringWeeklyCandidate() {
         val nowSec = System.currentTimeMillis() / 1000L
         // 账号 A: 5h 额度充裕 (100%)，周额度 10 天后才清零
         val accFull = createAccount("acc-full", "full@example.com")
@@ -327,9 +327,9 @@ class ResetFirstAccountSelectorTest {
         val selected = selector.selectAccount(context, cooldownTracker, evaluator)
         assertNotNull(selected)
         assertEquals(
-            accLow5hExpiring.id,
+            accFull.id,
             selected.id,
-            "重置优先模式下，5小时额度仅作为能发请求的必要条件门槛，即使低于20%安全线，临期即将清零账号也必须被优先选举抢跑"
+            "5小时额度低于20%阈值的账号不得入选，即使其周额度更早重置"
         )
     }
 
