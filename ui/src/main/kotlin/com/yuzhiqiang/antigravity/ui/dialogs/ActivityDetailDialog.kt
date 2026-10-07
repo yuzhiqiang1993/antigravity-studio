@@ -36,6 +36,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.i18n.routing.RouteAttributionFormatter
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.*
@@ -70,6 +71,9 @@ fun ActivityDetailDialog(
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
+    val routeAttribution = remember(log, isPrivacyMode) {
+        RouteAttributionFormatter.format(log, isPrivacyMode)
+    }
     val scope = rememberCoroutineScope()
     val isCancelled = log.errorSource == "REQUEST_CANCELLED"
     val statusTone = when {
@@ -340,6 +344,25 @@ fun ActivityDetailDialog(
                             statusText,
                             highlightColor = statusColor
                         )
+                        val decision = log.selectionDecision
+                        if (decision != null) {
+                            if (decision.reasonSummary.isNotBlank()) {
+                                DetailItemRow(
+                                    s.activityDetailDecisionReason,
+                                    decision.reasonSummary,
+                                    highlightColor = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (routeAttribution.actionDetailText.isNotBlank()) {
+                                DetailItemRow(s.activityDetailDecisionDetail, routeAttribution.actionDetailText)
+                            }
+                            if (decision.candidateCount > 1) {
+                                DetailItemRow(
+                                    s.activityDetailDecisionCandidates,
+                                    decision.candidateCount.toString()
+                                )
+                            }
+                        }
                         log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
                             DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
                         }

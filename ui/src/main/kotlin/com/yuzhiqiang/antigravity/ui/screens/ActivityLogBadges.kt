@@ -36,6 +36,7 @@ import com.yuzhiqiang.antigravity.ui.utils.getDurationLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.getFirstTokenLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.toColor
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
@@ -226,6 +227,7 @@ internal fun AccountBadge(
     isRelayed: Boolean,
     isPrivacyMode: Boolean,
     s: Strings,
+    attribution: RouteAttributionSummary? = null,
     modifier: Modifier = Modifier
 ) {
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
@@ -272,13 +274,15 @@ internal fun AccountBadge(
         else -> null
     }
 
-    val tooltipText = when {
+    // Share the exact attribution sentence and strategy name shown in the overview ticker.
+    val tooltipText = attribution?.singleLineHeadline ?: when {
         isFailoverRelayed -> s.activityTooltipRelayed(displayHostEmail)
         isExpiringRelayed -> s.activityTooltipExpiring(displayHostEmail)
         isRoundRobin -> s.activityTooltipRoundRobin(displayHostEmail)
         isStickySession -> s.activityTooltipSticky(displayHostEmail)
         else -> s.activityTooltipDirect(displayHostEmail)
     }
+    val strategyPrefix = attribution?.strategyDisplayName?.let { "$it · " }.orEmpty()
 
     StudioTooltip(text = tooltipText) {
         Surface(
@@ -299,7 +303,7 @@ internal fun AccountBadge(
                     tint = contentColor
                 )
                 Text(
-                    text = displayEmail,
+                    text = "$strategyPrefix$displayEmail",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 12.sp,
                         fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
@@ -307,7 +311,7 @@ internal fun AccountBadge(
                     color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp)
+                    modifier = Modifier.widthIn(max = 260.dp)
                 )
             }
         }

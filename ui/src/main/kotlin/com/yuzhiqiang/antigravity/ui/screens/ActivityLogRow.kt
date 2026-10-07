@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.i18n.routing.RouteAttributionFormatter
 import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.i18n.Strings
@@ -67,6 +68,9 @@ internal fun ActivityLogRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val routeAttribution = remember(log, isPrivacyMode) {
+        RouteAttributionFormatter.format(log, isPrivacyMode)
+    }
 
     val statusColors = AppStatusColors
     val requestPending = execution?.requestPending ?: log.isPending
@@ -267,7 +271,8 @@ internal fun ActivityLogRow(
                         AccountBadge(
                             email = email, hostEmail = log.hostAccountEmail ?: email,
                             strategy = log.effectiveRoutingStrategy, isRelayed = log.isRelayed,
-                            isPrivacyMode = isPrivacyMode, s = s
+                            isPrivacyMode = isPrivacyMode, s = s,
+                            attribution = routeAttribution
                         )
                     }
                     log.sessionId?.takeIf { it.isNotBlank() }?.let {
