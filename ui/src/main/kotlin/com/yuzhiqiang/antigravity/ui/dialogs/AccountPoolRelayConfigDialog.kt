@@ -370,26 +370,43 @@ internal fun AccountPoolRelayPanel(
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
                                             Text(
-                                                text = s.relayDialogCandidateThresholdLabel,
+                                                text = s.accountsPoolThresholdPrefix,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            val status = MaterialTheme.statusColors
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                                                border = BorderStroke(1.dp, status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)),
+                                                modifier = Modifier.padding(horizontal = 1.dp)
                                             ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "$candidateMinPercent%",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = status.onWarningContainer
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Default.ArrowDropDown,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp),
+                                                        tint = status.onWarningContainer
+                                                    )
+                                                }
+                                            }
+                                            if (s.accountsPoolThresholdSuffix.isNotBlank()) {
                                                 Text(
-                                                    text = "$candidateMinPercent%",
+                                                    text = s.accountsPoolThresholdSuffix,
                                                     fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Default.ArrowDropDown,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.primary
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -400,7 +417,7 @@ internal fun AccountPoolRelayPanel(
                                         ) {
                                             AccountPoolRelayConfig.PRESET_CANDIDATE_MIN_PERCENTS.forEach { pct ->
                                                 StudioDropdownMenuItem(
-                                                    text = "$pct%${if (pct == AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT) " (默认)" else ""}",
+                                                    text = "$pct%${if (pct == AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT) " (${s.accountsPoolThresholdDefaultSuffix})" else ""}",
                                                     isSelected = candidateMinPercent == pct,
                                                     showCheckSlot = true,
                                                     onClick = {
@@ -414,58 +431,56 @@ internal fun AccountPoolRelayPanel(
                                 }
                             }
 
-                            // 动态策略单行说明条
-                            val currentStrategyDesc = when (strategy) {
-                                AccountPoolRelayStrategy.RESET_FIRST -> s.relayDialogStrategyResetFirstDesc
-                                AccountPoolRelayStrategy.FAILOVER_RELAY -> s.relayDialogStrategyFailoverDesc
-                                AccountPoolRelayStrategy.STICKY_SESSION -> s.relayDialogStrategyStickyDesc
-                                AccountPoolRelayStrategy.ROUND_ROBIN -> s.relayDialogStrategyRoundRobinDesc
-                            }
+                            // 动态策略选号机制说明卡片
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.40f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.15f else 0.25f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Info,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                                    )
-                                    Text(
-                                        text = currentStrategyDesc,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StudioTooltip(text = s.relayDialogSelectionHelpTooltip) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
-                                                contentDescription = s.relayDialogSelectionHelpTitle,
-                                                modifier = Modifier.size(12.dp),
-                                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                                            )
-                                            Text(
-                                                text = s.relayDialogSelectionHelpTitle,
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Medium
-                                            )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                                        )
+                                        Text(
+                                            text = s.strategySelectionLogicSummary(strategy),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.padding(start = 19.dp)
+                                    ) {
+                                        s.strategySelectionLogicRules(strategy).forEach { (label, detail) ->
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    text = "•",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                                                )
+                                                Text(
+                                                    text = "$label：$detail",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
                                         }
                                     }
                                 }

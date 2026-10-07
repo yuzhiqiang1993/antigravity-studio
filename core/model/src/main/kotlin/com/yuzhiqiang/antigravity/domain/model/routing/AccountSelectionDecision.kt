@@ -54,6 +54,9 @@ data class RouteAttributionSummary(
     @SerialName("account_email_or_provider") val accountEmailOrProvider: String = "",
     @SerialName("model_display_name") val modelDisplayName: String = "",
     @SerialName("status_code") val statusCode: Int = 200,
-    @SerialName("is_relayed") val isRelayed: Boolean = false
+    @SerialName("is_relayed") val isRelayed: Boolean = false,
+    @SerialName("strategy_display_name") val strategyDisplayName: String = "故障转移",
+    @SerialName("action_detail_text") val actionDetailText: String = "",
+    @SerialName("telemetry_metric_text") val telemetryMetricText: String = ""
 )
 
