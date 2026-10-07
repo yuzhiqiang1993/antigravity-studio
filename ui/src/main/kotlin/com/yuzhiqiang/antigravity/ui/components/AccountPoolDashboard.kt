@@ -89,8 +89,8 @@ fun AccountPoolDashboard(
                 )
         ) {
             val availableWidth = maxWidth
-            if (availableWidth >= 700.dp) {
-                // 正常桌面窗口：左侧控制中枢、状态微胶囊与配置按钮紧凑平铺在同一行，右侧双轨仪表靠右
+            if (availableWidth >= 560.dp) {
+                // 正常桌面窗口：左侧控制中枢与配置按钮紧凑平铺在同一行，右侧双轨仪表靠右
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -106,21 +106,6 @@ fun AccountPoolDashboard(
                             onToggleEnabled = onToggleEnabled,
                             onSelectStrategy = onSelectStrategy
                         )
-                        PoolStatus(
-                            accounts = accounts,
-                            relayConfig = relayConfig,
-                            servingAccount = servingAccount,
-                            activeRelayAccounts = activeRelayAccounts,
-                            standbyAccounts = standbyAccounts,
-                            isRelaying = isRelaying,
-                            isPrivacyMode = isPrivacyMode,
-                            boundAccountCounts = boundAccountCounts,
-                            sessionServingAccounts = sessionServingAccounts,
-                            sessions = sessions,
-                            snapshots = quotas.values.toList(),
-                            activeSessionIds = activeSessionIds,
-                            resolveParentSessionId = resolveParentSessionId
-                        )
                         PoolThresholdBadge(
                             relayConfig = relayConfig,
                             onUpdateCandidateMinPercent = onUpdateCandidateMinPercent
@@ -131,7 +116,7 @@ fun AccountPoolDashboard(
                     PoolQuotaAction(summaries)
                 }
             } else {
-                // 极小窄窗口场景：结构规整的双行
+                // 极窄窗口场景（< 560dp）：自适应双行
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -142,7 +127,7 @@ fun AccountPoolDashboard(
                             relayConfig = relayConfig,
                             onToggleEnabled = onToggleEnabled,
                             onSelectStrategy = onSelectStrategy,
-                            showTitle = availableWidth >= 520.dp
+                            showTitle = availableWidth >= 420.dp
                         )
                         PoolQuotaAction(summaries)
                     }
@@ -150,21 +135,6 @@ fun AccountPoolDashboard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PoolStatus(
-                            accounts = accounts,
-                            relayConfig = relayConfig,
-                            servingAccount = servingAccount,
-                            activeRelayAccounts = activeRelayAccounts,
-                            standbyAccounts = standbyAccounts,
-                            isRelaying = isRelaying,
-                            isPrivacyMode = isPrivacyMode,
-                            boundAccountCounts = boundAccountCounts,
-                            sessionServingAccounts = sessionServingAccounts,
-                            sessions = sessions,
-                            snapshots = quotas.values.toList(),
-                            activeSessionIds = activeSessionIds,
-                            resolveParentSessionId = resolveParentSessionId
-                        )
                         PoolThresholdBadge(
                             relayConfig = relayConfig,
                             onUpdateCandidateMinPercent = onUpdateCandidateMinPercent
@@ -428,439 +398,6 @@ private fun PoolThresholdBadge(
     }
 }
 
-internal data class AssignedSessionUiModel(
-    val sessionId: String,
-    val title: String,
-    val clientSource: String?,
-    val accountId: String,
-    val accountEmail: String?,
-    val updatedAtEpochMillis: Long,
-    val isSubagent: Boolean = false
-)
-
-
-private suspend fun isSubagentFast(sessionId: String, platform: DesktopPlatform): Boolean {
-    // sessionId 来自外部请求；不得让路径分隔符穿出会话目录。
-    if (sessionId.isBlank() || sessionId == "." || sessionId == ".." || sessionId.any { it == '/' || it == '\\' }) return false
-    val transcript = "${platform.environment.userHome}/.gemini/antigravity/brain/$sessionId/.system_generated/logs/transcript.jsonl"
-    return try {
-        platform.readFirstLines(transcript, 5).any { line ->
-            line.contains("reply to your parent") ||
-                line.contains("You are a specialized") ||
-                line.contains("You are an agent") ||
-                line.contains("pipeline coordinator") ||
-                (line.contains("**Task**:") && line.contains("**Additional Context**:"))
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        AppLog.w("AccountPoolDashboard", e) { "读取会话来源标记失败" }
-        false
-    }
-}
-
-/**
- * 调度实时状态微胶囊与详情浮层
- */
-@Composable
-private fun PoolStatus(
-    accounts: List<AccountInfo>,
-    relayConfig: AccountPoolRelayConfig,
-    servingAccount: AccountInfo?,
-    activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
-    standbyAccounts: List<AccountInfo>,
-    isRelaying: Boolean,
-    isPrivacyMode: Boolean,
-    boundAccountCounts: Map<String, Int>,
-    sessionServingAccounts: Map<String, String> = emptyMap(),
-    sessions: List<SessionSummary> = emptyList(),
-    snapshots: List<AccountQuotaSnapshot> = emptyList(),
-    activeSessionIds: Set<String> = emptySet(),
-    resolveParentSessionId: (String?) -> String? = { null },
-    modifier: Modifier = Modifier
-) {
-    val platform = LocalDesktopPlatform.current
-    val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val status = MaterialTheme.statusColors
-
-    val effectiveActiveRelays = if (activeRelayAccounts.isNotEmpty()) {
-        activeRelayAccounts
-    } else {
-        listOfNotNull(servingAccount?.let { ActiveRelayAccountUiModel(it, listOf("gemini")) })
-    }
-    val relayCount = effectiveActiveRelays.size
-    val primaryServingEmail = effectiveActiveRelays.firstOrNull()?.account?.email?.let {
-        if (isPrivacyMode) AppLog.maskEmail(it) else it
-    }
-
-    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
-        when {
-            !relayConfig.enabled -> {
-                StatusPill(
-                    text = s.accountsPoolDisabledStatus,
-                    leadingDotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-            }
-            relayConfig.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY -> {
-                var showRelayDetails by remember { mutableStateOf(false) }
-
-                Box {
-                    if (isRelaying && effectiveActiveRelays.isNotEmpty()) {
-                        val pillText = if (relayCount > 1) {
-                            s.accountsPoolStatusRelayingMulti(relayCount)
-                        } else {
-                            "${s.accountsPoolStatusRelaying} · $primaryServingEmail"
-                        }
-                        StatusPill(
-                            text = pillText,
-                            leadingDotColor = status.success,
-                            backgroundColor = status.successContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
-                            borderColor = status.success.copy(alpha = 0.4f),
-                            textColor = status.onSuccessContainer,
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = status.onSuccessContainer
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    } else if (standbyAccounts.isEmpty()) {
-                        StatusPill(
-                            text = s.accountsPoolNoStandby,
-                            leadingDotColor = status.warning,
-                            backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
-                            borderColor = status.warning.copy(alpha = 0.45f),
-                            textColor = status.onWarningContainer,
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = status.onWarningContainer
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    } else {
-                        StatusPill(
-                            text = s.accountsPoolStatusRelayStandby,
-                            leadingDotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    }
-
-                    StudioPopover(
-                        expanded = showRelayDetails,
-                        onDismissRequest = { showRelayDetails = false },
-                        modifier = Modifier.width(480.dp)
-                    ) {
-                        val threshold = if (relayConfig.enablePreemptiveRelay && relayConfig.preemptiveThresholdPercent > 0) {
-                            relayConfig.preemptiveThresholdPercent
-                        } else {
-                            0
-                        }
-                        RelayDispatchPopoverContent(
-                            servingAccount = servingAccount,
-                            activeRelayAccounts = effectiveActiveRelays,
-                            standbyAccounts = standbyAccounts,
-                            summaries = snapshots,
-                            isRelaying = isRelaying,
-                            isPrivacyMode = isPrivacyMode,
-                            threshold = threshold,
-                            isDark = isDark
-                        )
-                    }
-                }
-            }
-            relayConfig.strategy == AccountPoolRelayStrategy.RESET_FIRST -> {
-                var showRelayDetails by remember { mutableStateOf(false) }
-
-                Box {
-                    if (isRelaying && effectiveActiveRelays.isNotEmpty()) {
-                        val pillText = if (relayCount > 1) {
-                            "${s.accountsPoolStatusResetRelaying} · $relayCount"
-                        } else {
-                            "${s.accountsPoolStatusResetRelaying} · $primaryServingEmail"
-                        }
-                        StatusPill(
-                            text = pillText,
-                            leadingDotColor = status.warning,
-                            backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
-                            borderColor = status.warning.copy(alpha = 0.4f),
-                            textColor = status.onWarningContainer,
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = status.onWarningContainer
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    } else if (standbyAccounts.isEmpty()) {
-                        StatusPill(
-                            text = s.accountsPoolNoStandby,
-                            leadingDotColor = status.warning,
-                            backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
-                            borderColor = status.warning.copy(alpha = 0.45f),
-                            textColor = status.onWarningContainer,
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = status.onWarningContainer
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    } else {
-                        val topStandbyEmail = standbyAccounts.firstOrNull()?.email?.let {
-                            if (isPrivacyMode) AppLog.maskEmail(it) else it
-                        }
-                        val standbyText = if (topStandbyEmail != null) {
-                            "${s.accountsPoolStatusResetStandby} · $topStandbyEmail"
-                        } else {
-                            s.accountsPoolStatusResetStandby
-                        }
-                        StatusPill(
-                            text = standbyText,
-                            leadingDotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = { showRelayDetails = true }
-                        )
-                    }
-
-                    StudioPopover(
-                        expanded = showRelayDetails,
-                        onDismissRequest = { showRelayDetails = false },
-                        modifier = Modifier.width(480.dp)
-                    ) {
-                        val threshold = if (relayConfig.enablePreemptiveRelay && relayConfig.preemptiveThresholdPercent > 0) {
-                            relayConfig.preemptiveThresholdPercent
-                        } else {
-                            0
-                        }
-                        RelayDispatchPopoverContent(
-                            servingAccount = servingAccount,
-                            activeRelayAccounts = effectiveActiveRelays,
-                            standbyAccounts = standbyAccounts,
-                            summaries = snapshots,
-                            isRelaying = isRelaying,
-                            isPrivacyMode = isPrivacyMode,
-                            threshold = threshold,
-                            isDark = isDark
-                        )
-                    }
-                }
-            }
-            relayConfig.strategy == AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                var showRoundRobinDetails by remember { mutableStateOf(false) }
-
-                Box {
-                    StatusPill(
-                        text = s.accountsPoolStatusRoundRobin,
-                        leadingDotColor = MaterialTheme.colorScheme.primary,
-                        trailingContent = {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { showRoundRobinDetails = true }
-                    )
-
-                    StudioPopover(
-                        expanded = showRoundRobinDetails,
-                        onDismissRequest = { showRoundRobinDetails = false },
-                        modifier = Modifier.width(480.dp)
-                    ) {
-                        RoundRobinPoolPopoverContent(
-                            accounts = accounts,
-                            summaries = snapshots,
-                            relayConfig = relayConfig,
-                            isPrivacyMode = isPrivacyMode,
-                            isDark = isDark
-                        )
-                    }
-                }
-            }
-            else -> {
-                var showBindings by remember { mutableStateOf(false) }
-
-                // 解析已分配会话列表（仅保留活跃会话，过滤子代理）
-                var assignedSessions by remember { mutableStateOf<List<AssignedSessionUiModel>>(emptyList()) }
-                LaunchedEffect(sessionServingAccounts, accounts, sessions, activeSessionIds, platform) {
-                    assignedSessions = withContext(Dispatchers.IO) {
-                        if (sessionServingAccounts.isEmpty()) {
-                            emptyList()
-                        } else {
-                            val sessionToAccount = sessionServingAccounts.mapKeys { it.key.substringBeforeLast(':') }
-                            val sessionsMap = sessions.associateBy { it.id }
-                            sessionToAccount.mapNotNull { (sessionId, accId) ->
-                                if (sessionId.isBlank() ||
-                                    sessionId.equals("default_session", ignoreCase = true) ||
-                                    sessionId.equals("Antigravity 2.0", ignoreCase = true) ||
-                                    sessionId.equals("VS Code", ignoreCase = true) ||
-                                    sessionId.equals("VS Code Extension", ignoreCase = true) ||
-                                    sessionId.equals("CLI", ignoreCase = true)
-                                ) {
-                                    return@mapNotNull null
-                                }
-                                val summary = sessionsMap[sessionId]
-                                // 三层子代理检测（任一命中即过滤）：
-                                // 1.会话元数据标记 2.transcript特征匹配 3.父子关系数据库查表（终极兜底）
-                                val isSubagent = (summary?.isSubagent == true)
-                                    || isSubagentFast(sessionId, platform)
-                                    || resolveParentSessionId(sessionId) != null
-                                // 与会话管理列表保持一致：子代理会话不独立展示
-                                if (isSubagent) return@mapNotNull null
-                                // 仅保留有活跃请求的会话（自身活跃，或其派生的子会话处于活跃状态）
-                                val isSessionActive = sessionId in activeSessionIds || activeSessionIds.any {
-                                    resolveParentSessionId(it) == sessionId
-                                }
-                                if (!isSessionActive) return@mapNotNull null
-                                val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
-                                val title = when {
-                                    summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
-                                    else -> sessionId
-                                }
-                                val account = accounts.firstOrNull { it.id == accId }
-                                AssignedSessionUiModel(
-                                    sessionId = sessionId,
-                                    title = title,
-                                    clientSource = clientSource,
-                                    accountId = accId,
-                                    accountEmail = account?.email,
-                                    updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L,
-                                    isSubagent = false
-                                )
-                            }.sortedByDescending { it.updatedAtEpochMillis }
-                        }
-                    }
-                }
-
-                val bindingCount = assignedSessions.size
-                Box {
-                    StatusPill(
-                        text = s.accountsPoolBindingCount(bindingCount),
-                        leadingDotColor = AppTokens.Brand.extension,
-                        trailingContent = {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { showBindings = true }
-                    )
-
-                    StudioPopover(
-                        expanded = showBindings,
-                        onDismissRequest = { showBindings = false },
-                        modifier = Modifier.width(500.dp)
-                    ) {
-                        SessionIsolationPopoverContent(
-                            assignedSessions = assignedSessions,
-                            boundAccountCounts = boundAccountCounts,
-                            accounts = accounts,
-                            bindingCount = bindingCount,
-                            isPrivacyMode = isPrivacyMode,
-                            isDark = isDark
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// 浮层内容已抽取至 AccountPoolPopovers.kt
-
-/**
- * 统一状态胶囊基类 (28dp 高度，6dp 微圆角，带状态微光小圆点)
- */
-@Composable
-private fun StatusPill(
-    text: String,
-    modifier: Modifier = Modifier,
-    leadingDotColor: Color? = null,
-    backgroundColor: Color? = null,
-    borderColor: Color? = null,
-    textColor: Color? = null,
-    trailingContent: (@Composable () -> Unit)? = null,
-    onClick: (() -> Unit)? = null
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val defaultBg = backgroundColor ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f)
-    val defaultBorder = borderColor ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
-    val defaultText = textColor ?: MaterialTheme.colorScheme.onSurface
-
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = defaultBg,
-        border = BorderStroke(1.dp, defaultBorder),
-        modifier = modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (leadingDotColor != null) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(leadingDotColor)
-                )
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = defaultText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (trailingContent != null) {
-                trailingContent()
-            }
-        }
-    }
-}
-
-/**
- * 微型双轨仪表胶囊：高度严格对齐顶栏 28dp 规范，并排展示 Gemini/Claude 健康度圆环与百分比，点击弹出全景大盘
- */
 @Composable
 private fun PoolQuotaAction(
     summaries: List<PoolFamilyQuotaSummary>,
@@ -1001,3 +538,13 @@ private fun PoolModelCompactIndicator(
 private fun getQuotaBarColor(percent: Int, isDark: Boolean): Color {
     return StudioThemeColors.quotaColor(percent, isDark)
 }
+
+/**
+ * 活跃接管账号 UI 展示模型
+ */
+data class ActiveRelayAccountUiModel(
+    val account: AccountInfo,
+    val families: List<String> = emptyList(),
+    val hostAccountIds: List<String> = emptyList()
+)
+
