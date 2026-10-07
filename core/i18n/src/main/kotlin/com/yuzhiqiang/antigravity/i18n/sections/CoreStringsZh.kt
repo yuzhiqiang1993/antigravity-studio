@@ -224,6 +224,7 @@ object CoreStringsZh : CoreStrings {
                 "健康动态维护" to "处于 429 冷却或额度低于警戒线的账号自动跳过，额度恢复或冷却结束后自动重新入列参与轮询。"
             )
         }
+    override val relayDialogStrategyRulesHelp = "规则说明"
     override val relayDialogCandidateThresholdLabel = "5 小时额度触发换号"
     override val relayDialogCandidateThresholdTooltip = "5 小时额度警戒与备选筛选规则：\n• 故障转移触发：当前服务账号 5 小时剩余额度低于此阈值时判定为额度告急，自动转移至备用号接管；\n• 备选过滤：剩余额度低于该阈值的账号，默认不参与选举，避免切至同样见底的账号；\n• 全池见底兜底：若全池账号均低于阈值，限制自动暂缓，继续用余量最多的账号兜底服务。"
     override val accountsPoolThresholdPrefix = "5 小时额度低于"

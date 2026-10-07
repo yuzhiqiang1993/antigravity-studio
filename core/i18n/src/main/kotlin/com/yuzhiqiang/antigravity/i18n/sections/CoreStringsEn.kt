@@ -225,6 +225,7 @@ object CoreStringsEn : CoreStrings {
                 "Dynamic Health Filtering" to "Accounts in 429 cooldown or below warning threshold are skipped and rejoin rotation once recovered."
             )
         }
+    override val relayDialogStrategyRulesHelp = "Rules"
     override val relayDialogCandidateThresholdLabel = "5h Quota Failover"
     override val relayDialogCandidateThresholdTooltip = "5h quota threshold & candidate filter rules:\n• Failover trigger: When the active serving account's 5h remaining quota drops below this threshold, it is flagged as exhausted and automatically fails over to a standby account.\n• Standby filter: Accounts below this threshold are excluded from standby candidates to prevent switching to an equally depleted account.\n• Depletion fallback: If all pool accounts fall below the threshold, restrictions temporarily pause to maintain service using the highest available quota."
     override val accountsPoolThresholdPrefix = "Failover when 5h quota <"
