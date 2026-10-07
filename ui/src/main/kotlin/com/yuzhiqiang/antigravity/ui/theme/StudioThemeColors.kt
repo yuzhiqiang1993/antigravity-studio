@@ -113,16 +113,31 @@ object StudioBadgeColors {
     }
 
     /**
-     * 宿主挂起状态徽章 (宿主账号因额度不足被接力代跑 - 琥珀橙黄)
+     * 宿主让位/挂起状态徽章 (支持区分：良性待命中、额度告急、官方限流)
      */
     @Composable
-    fun suspendedBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+    fun suspendedBadge(
+        label: String? = null,
+        isDark: Boolean = MaterialTheme.isDark
+    ): BadgeStyle {
         val status = MaterialTheme.statusColors
-        return BadgeStyle(
-            bg = status.warningContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-            text = status.onWarningContainer,
-            border = status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)
-        )
+        return when {
+            label == "待命中" || label == "Standby" -> BadgeStyle(
+                bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.85f),
+                text = MaterialTheme.colorScheme.onSurfaceVariant,
+                border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.35f)
+            )
+            label == "官方限流" || label == "Rate Limited" -> BadgeStyle(
+                bg = status.errorContainer.copy(alpha = if (isDark) 0.50f else 0.65f),
+                text = status.onErrorContainer,
+                border = status.error.copy(alpha = if (isDark) 0.45f else 0.35f)
+            )
+            else -> BadgeStyle(
+                bg = status.warningContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                text = status.onWarningContainer,
+                border = status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)
+            )
+        }
     }
 
     /**

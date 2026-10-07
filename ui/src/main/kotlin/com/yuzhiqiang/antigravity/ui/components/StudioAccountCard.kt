@@ -431,7 +431,7 @@ fun StudioAccountCard(
 
                         // 挂起状态
                         if (effectiveHostSuspended) {
-                            val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
+                            val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(label = state.suspendedBadgeLabel, isDark = isDark)
                             StudioTooltip(
                                 text = state.suspendedTooltip ?: s.accountsBadgeSuspendedQuotaLow,
                                 positioning = TooltipAnchorPosition.Below

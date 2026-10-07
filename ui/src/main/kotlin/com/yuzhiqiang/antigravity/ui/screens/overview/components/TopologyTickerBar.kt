@@ -168,17 +168,67 @@ fun TopologyTickerBar(
                                 text = current.singleLineHeadline,
                                 positioning = TooltipAnchorPosition.Below
                             ) {
-                                Text(
-                                    text = current.singleLineHeadline,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    // 1. 客户端与模型徽章
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.7f)
+                                    ) {
+                                        Text(
+                                            text = "${current.clientSourceName} · ${current.modelDisplayName}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    // 2. 策略微胶囊
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.6f)
+                                    ) {
+                                        Text(
+                                            text = current.strategyDisplayName,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    // 3. 因果动作描述 (自适应挤压)
+                                    Text(
+                                        text = current.actionDetailText.ifBlank { current.selectionReasonText },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+
+                                    // 4. 遥测指标 (靠后紧凑展示)
+                                    if (current.telemetryMetricText.isNotBlank()) {
+                                        Text(
+                                            text = "· ${current.telemetryMetricText}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
+
                         Text(
                             text = if (state.isGatewayRunning) {
                                 "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
