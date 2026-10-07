@@ -486,4 +486,33 @@ class RouteAttributionFormatterTest {
         val summaryMinutes = RouteAttributionFormatter.format(logMinutes)
         assertTrue(summaryMinutes.singleLineHeadline.contains("周额度约 1 小时后清零"))
     }
+
+    @Test
+    fun testPreemptiveRelayFormattedDaysAndHoursHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "重置优先调度",
+            detailExplanation = "当前处于重置优先模式，周额度约 71 小时后清零，优先调用它抢先消耗，拒绝浪费。",
+            candidateCount = 3,
+            winnerResetCountdownSec = 71 * 3600L,
+            isRelayed = true
+        )
+        val log = createLog(
+            clientSource = "Antigravity 2.0",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 1700L,
+            isRelayed = true
+        )
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertTrue(
+            summary.singleLineHeadline.contains("周额度约 2 天 23 小时后清零"),
+            "超过24小时的倒计时必须格式化为'X 天 Y 小时'格式便于人类阅读，实际为: ${summary.singleLineHeadline}"
+        )
+        assertEquals("2 天 23 小时", summary.singleLineHeadline.substringAfter("周额度约 ").substringBefore("后清零"))
+    }
 }

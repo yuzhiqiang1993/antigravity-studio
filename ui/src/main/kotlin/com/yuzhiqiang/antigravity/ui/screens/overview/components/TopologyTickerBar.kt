@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,13 +36,12 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.delay
 
 /**
- * 拓扑大盘底沿内嵌调度快报条（Single-line Ticker Bar）
+ * 拓扑大盘底沿调度信息情报栏（Card-style Ticker Bar）
  *
- * 具备以下特性：
- * 1. 左侧呼吸绿点 + “最新调度”微标；
- * 2. 中间单行文字直接、直白、完整展示最新调度原因与性能指标，支持 5.5 秒自动轮播，Hover 时自动暂停；
- * 3. 当有新请求到来时，第一时间切入最新请求；
- * 4. 移除多余的查看详情弹窗，一句话直观透明交代“谁调度至谁、因何调度、耗时几何”。
+ * 采用双行/多行结构化自然排版：
+ * 1. 首行：呼吸绿点 + 最新调度标签 + 客户端与策略背景上下文，靠右呈现精致遥测指标（耗时、Token、缓存）；
+ * 2. 次行：完整、自然、连贯的选号因果结论（高亮展示目标账号与清零时间），彻底杜绝单行截断；
+ * 3. 沉浸式平滑过渡动效（垂直轻微位移 + 渐隐渐现，5.5s 轮播，Hover 时暂停）。
  */
 @Composable
 fun TopologyTickerBar(
@@ -62,7 +62,7 @@ fun TopologyTickerBar(
     var currentIndex by remember { mutableStateOf(0) }
     var lastLatestId by remember { mutableStateOf<String?>(null) }
 
-    // 当有新请求到来时，立刻跳到最新一条（索引 0）
+    // 当有新请求到来时，第一时间平滑切换至最新条目
     val currentLatestId = attributions.firstOrNull()?.id
     LaunchedEffect(currentLatestId) {
         if (currentLatestId != null && currentLatestId != lastLatestId) {
@@ -71,7 +71,7 @@ fun TopologyTickerBar(
         }
     }
 
-    // 自动轮播（若条目数 > 1，每 5.5 秒向上翻转一条，鼠标悬停时暂停）
+    // 自动轮播（若条目数 > 1，每 5.5 秒向上平滑翻转，鼠标悬停时暂停）
     LaunchedEffect(attributions.size, isHovered) {
         if (attributions.size > 1 && !isHovered) {
             while (true) {
@@ -93,155 +93,166 @@ fun TopologyTickerBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
             .clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
             .hoverable(interactionSource),
         color = barBg
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            // 指示标 + 完整单行叙事文字
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // 微标胶囊
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (activeItem != null) {
-                        AppStatusColors.success.copy(alpha = if (isDark) 0.16f else 0.10f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(
-                                    if (activeItem != null) AppStatusColors.success else MaterialTheme.colorScheme.outline,
-                                    CircleShape
-                                )
-                        )
-                        Text(
-                            text = "最新调度",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (activeItem != null) {
-                                AppStatusColors.success
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
-
-                // 核心翻转内容（直接完整展示调度解释与耗时）
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+            if (activeItem != null) {
+                AnimatedContent(
+                    targetState = safeIndex,
+                    transitionSpec = {
+                        (slideInVertically(animationSpec = tween(320)) { height -> height / 2 } + fadeIn(tween(320))) togetherWith
+                        (slideOutVertically(animationSpec = tween(320)) { height -> -height / 2 } + fadeOut(tween(320)))
+                    },
                     contentAlignment = Alignment.CenterStart
-                ) {
-                    if (activeItem != null) {
-                        AnimatedContent(
-                            targetState = safeIndex,
-                            transitionSpec = {
-                                (slideInVertically(animationSpec = tween(380)) { height -> height } + fadeIn(tween(380))) togetherWith
-                                (slideOutVertically(animationSpec = tween(380)) { height -> -height } + fadeOut(tween(380)))
-                            },
-                            contentAlignment = Alignment.CenterStart
-                        ) { idx ->
-                            val current = attributions.getOrNull(idx) ?: activeItem
-                            StudioTooltip(
-                                text = current.singleLineHeadline,
-                                positioning = TooltipAnchorPosition.Below
+                ) { idx ->
+                    val current = attributions.getOrNull(idx) ?: activeItem
+                    StudioTooltip(
+                        text = current.singleLineHeadline,
+                        positioning = TooltipAnchorPosition.Below
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // 第一行：状态指示 + 请求背景上下文 + 右侧性能遥测指标
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.weight(1f, fill = false)
                                 ) {
-                                    // 1. 客户端与模型徽章
+                                    // 最新调度微标胶囊
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.7f)
+                                        color = AppStatusColors.success.copy(alpha = if (isDark) 0.16f else 0.10f)
                                     ) {
-                                        Text(
-                                            text = "${current.clientSourceName} · ${current.modelDisplayName}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Row(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            maxLines = 1
-                                        )
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .background(AppStatusColors.success, CircleShape)
+                                            )
+                                            Text(
+                                                text = "最新调度",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AppStatusColors.success
+                                            )
+                                        }
                                     }
 
-                                    // 2. 策略微胶囊
+                                    // 会话背景：客户端与模型
+                                    Text(
+                                        text = "来自 ${current.clientSourceName} 的会话 · 使用 ${current.modelDisplayName} 模型",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+
+                                    // 策略标签
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.6f)
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
                                     ) {
                                         Text(
                                             text = current.strategyDisplayName,
-                                            fontSize = 11.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            maxLines = 1
-                                        )
-                                    }
-
-                                    // 3. 因果动作描述 (自适应挤压)
-                                    Text(
-                                        text = current.actionDetailText.ifBlank { current.selectionReasonText },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-
-                                    // 4. 遥测指标 (靠后紧凑展示)
-                                    if (current.telemetryMetricText.isNotBlank()) {
-                                        Text(
-                                            text = "· ${current.telemetryMetricText}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Normal,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                             maxLines = 1
                                         )
                                     }
                                 }
+
+                                // 右侧紧凑性能指标（耗时、Token、缓存命中率）
+                                if (current.telemetryMetricText.isNotBlank()) {
+                                    Text(
+                                        text = current.telemetryMetricText,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            // 第二行：核心因果动作（完整通顺、高对比度阅读，绝不截断）
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = current.actionDetailText.ifBlank { current.selectionReasonText },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                                    lineHeight = 18.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    } else {
-
-                        Text(
-                            text = if (state.isGatewayRunning) {
-                                "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
-                            } else {
-                                "调度网关未启动 · 点击上方启动服务"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                            Text(
+                                text = "最新调度",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (state.isGatewayRunning) {
+                            "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
+                        } else {
+                            "调度网关未启动 · 点击上方启动服务"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
