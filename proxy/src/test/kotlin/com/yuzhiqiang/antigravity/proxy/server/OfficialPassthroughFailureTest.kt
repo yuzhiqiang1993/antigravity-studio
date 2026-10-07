@@ -148,6 +148,23 @@ class OfficialPassthroughFailureTest {
     }
 
     @Test
+    fun downstreamClosedForWriteTerminatesLoopPromptly() = runBlocking {
+        for (observed in listOf(false, true)) {
+            val outcome = exercise(
+                observed = observed,
+                source = source(PREFIX) { awaitCancellation() },
+                closedDownstream = true
+            )
+            outcome.result.getOrThrow()
+            outcome.logId?.let { id ->
+                val snapshot = ActivityRecorder.requestLogs.value.first { it.id == id }
+                kotlin.test.assertFalse(snapshot.isPending)
+            }
+            assertTrue(ByteArrayPool.availableBuffers(ByteArrayPool.BUCKET_8K) >= 8)
+        }
+    }
+
+    @Test
     fun otherDownstreamFailureIs502ButStillDoesNotSendAnErrorFrame() = runBlocking {
         val outcome = exercise(
             observed = true,
@@ -364,7 +381,8 @@ class OfficialPassthroughFailureTest {
         externalTimeoutMs: Long? = null,
         flushFailure: Throwable? = null,
         failAtFlush: Int = 1,
-        writeFailure: Throwable? = null
+        writeFailure: Throwable? = null,
+        closedDownstream: Boolean = false
     ): Outcome {
         val logId = if (observed) ActivityRecorder.startActivity(
             "POST", "/official-failure-${UUID.randomUUID()}", providerName = "test", isOfficialPassthrough = true
@@ -391,6 +409,9 @@ class OfficialPassthroughFailureTest {
                             override val headers = content.headers
                             override suspend fun writeTo(channel: ByteWriteChannel) {
                                 content.writeTo(object : ByteWriteChannel by channel {
+                                    override val isClosedForWrite: Boolean
+                                        get() = closedDownstream || channel.isClosedForWrite
+
                                     override val writeBuffer: Sink
                                         get() {
                                             if (writeFailure != null) {
