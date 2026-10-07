@@ -168,6 +168,7 @@ interface CoreStrings {
     fun strategySelectionLogicTitle(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String
     fun strategySelectionLogicSummary(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): String
     fun strategySelectionLogicRules(strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy): List<Pair<String, String>>
+    val relayDialogStrategyRulesHelp: String
     val relayDialogCandidateThresholdLabel: String
     val relayDialogCandidateThresholdTooltip: String
     val accountsPoolThresholdPrefix: String
