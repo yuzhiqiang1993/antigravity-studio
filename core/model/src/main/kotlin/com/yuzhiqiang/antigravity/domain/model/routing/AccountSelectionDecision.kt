@@ -64,14 +64,20 @@ data class RouteAttributionSummary(
  * 格式化友好紧凑的人类可读倒计时（如 "2 天 23 小时"、"11 小时"、"即将"）。
  * 纯函数，可被任何模块直接复用，杜绝重复实现。
  */
-fun formatFriendlyCountdown(totalSeconds: Long?): String {
-    if (totalSeconds == null || totalSeconds <= 0L) return "即将"
+fun formatFriendlyCountdown(totalSeconds: Long?, isEnglish: Boolean = false): String {
+    if (totalSeconds == null || totalSeconds <= 0L) return if (isEnglish) "Soon" else "即将"
     val days = totalSeconds / 86400L
     val remSec = totalSeconds % 86400L
     val hours = (remSec + 1800L) / 3600L
     if (days > 0L) {
-        return if (hours > 0L) "$days 天 $hours 小时" else "$days 天"
+        return if (isEnglish) {
+            if (hours > 0L) "${days}d ${hours}h" else "${days}d"
+        } else {
+            if (hours > 0L) "$days 天 $hours 小时" else "$days 天"
+        }
     }
     val totalHours = maxOf(1L, (totalSeconds + 1800L) / 3600L)
-    return "$totalHours 小时"
+    return if (isEnglish) "${totalHours}h" else "$totalHours 小时"
 }
+
+

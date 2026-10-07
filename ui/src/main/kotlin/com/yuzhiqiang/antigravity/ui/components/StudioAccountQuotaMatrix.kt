@@ -397,25 +397,30 @@ fun ModelStatusBadge(
 ) {
     if (status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) return
 
+    val s = com.yuzhiqiang.antigravity.ui.i18n.LocalStrings.current
+    val isEnglish = s === com.yuzhiqiang.antigravity.i18n.StringsEn
+    val effectiveFamily = if ((modelFamily == "模型" || modelFamily == "Model") && isEnglish) "Model" else modelFamily
+
     val statusColors = MaterialTheme.statusColors
     val (dotColor, haloColor, tooltipText) = when (status) {
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> Triple(
             statusColors.success,
             statusColors.success.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "$modelFamily 稳定可用（体检通过）"
+            if (isEnglish) "$effectiveFamily is healthy and available" else "$modelFamily 稳定可用（体检通过）"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> Triple(
             statusColors.warning,
             statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
-            "$modelFamily 偶发限流（429 限流）"
+            if (isEnglish) "$effectiveFamily is rate-limited (429)" else "$modelFamily 偶发限流（429 限流）"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> Triple(
             statusColors.error,
             statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "$modelFamily 暂时不可用（受限/403）"
+            if (isEnglish) "$effectiveFamily is restricted (403)" else "$modelFamily 暂时不可用（受限/403）"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED -> return
     }
+
 
     StudioTooltip(text = tooltipText) {
         Box(

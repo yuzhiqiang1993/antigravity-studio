@@ -6,6 +6,11 @@ import com.yuzhiqiang.antigravity.i18n.routing.RouteAttributionFormatter as Shar
 
 /** Keeps the application API stable while sharing attribution formatting with UI. */
 object RouteAttributionFormatter {
-    fun format(log: ActivityLog, privacyMode: Boolean = false): RouteAttributionSummary =
-        SharedRouteAttributionFormatter.format(log, privacyMode)
+    fun format(
+        log: ActivityLog,
+        privacyMode: Boolean = false,
+        strings: com.yuzhiqiang.antigravity.i18n.Strings = com.yuzhiqiang.antigravity.i18n.currentStrings()
+    ): RouteAttributionSummary =
+        SharedRouteAttributionFormatter.format(log, privacyMode, strings)
+
 }

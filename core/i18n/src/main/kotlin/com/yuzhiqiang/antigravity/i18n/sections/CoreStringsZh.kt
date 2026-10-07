@@ -150,6 +150,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsProxyInheritGlobal = "跟随全局网络代理 (默认)"
     override val accountsProxyInheritGlobalDesc = "该账号出网请求将跟随全局设置中的网络代理配置，无需独立维护"
     override val accountsProxyCustomDedicated = "配置独立专属代理"
+    override val accountsDedicatedProxyUpdated = "专属代理配置已更新"
     override val accountsProxyHost = "代理主机 / IP"
     override val accountsProxyPort = "代理端口"
     override val accountsProxyUsername = "用户名 (选填)"
@@ -347,6 +348,48 @@ object CoreStringsZh : CoreStrings {
     override val overviewCopyAddress = "复制地址"
     override val overviewDiagnostics = "健康诊断"
     override val overviewCopiedProxyAddress = "已复制代理地址"
+
+    // Overview Topology, Ticker & Gateway
+    override val topologyTickerLatestDispatch = "最新调度"
+    override fun topologyTickerSessionContext(client: String, model: String) = "来自 $client 的会话 · 使用 $model 模型"
+    override val topologyTickerGatewayReady = "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
+    override val topologyTickerGatewayStopped = "调度网关未启动 · 点击上方启动服务"
+    override val topologyGatewayActiveSessions = "活跃会话"
+    override val topologyGatewayActiveUnit = "个"
+    override val topologyGatewayPoolStrategy = "账号池策略"
+    override val topologyGatewayRecentRequests = "最近调用"
+    override val topologyGatewayRecentUnit = "次"
+    override val topologyGatewayAvgLatency = "平均耗时"
+    override val topologyGatewayHubContentDesc = "Studio 调度中枢"
+    override val topologyHostUnintegratedTitle = "未接入代理宿主"
+    override val topologyHostUnintegratedDesc = "在下方卡片接入后展示"
+    override val topologyHostUnintegratedContentDesc = "未接入代理"
+    override fun topologyPortLabel(port: Int) = "端口: $port"
+
+    // Overview Port Drift Warning
+    override fun overviewPortDriftWarning(port: Int, count: Int, hosts: String) = "网关当前端口为 $port，检测到 $count 个已接管宿主配置需要更新（$hosts）"
+    override val overviewPortDriftHint = "系统端口漂移可能导致 IDE 代码补全脱节，点击右侧按钮可一键同步所有端点配置。"
+    override val overviewPortDriftSyncButton = "一键同步所有宿主配置"
+    override fun overviewPortDriftSyncSuccessNotice(count: Int) =
+        "已成功同步 $count 个宿主配置，IDE 补全已无缝恢复！若代码补全未立即恢复，请在 IDE 执行 Developer: Reload Window"
+
+    // Decision Trace Panel
+    override val decisionTraceTitle = "实时调度决策流水"
+    override fun decisionTraceRecordCount(count: Int) = "$count 条记录"
+    override val decisionTraceFilterAllHosts = "全部端"
+    override val decisionTraceFilterAllStatuses = "全状态"
+    override val decisionTraceFilterSuccess = "成功"
+    override val decisionTraceFilterError = "异常"
+    override val decisionTraceHeaderTime = "时间"
+    override val decisionTraceHeaderClient = "发起端"
+    override val decisionTraceHeaderStrategy = "路由策略"
+    override val decisionTraceHeaderTargetAccount = "目标账号 / 供应商"
+    override val decisionTraceHeaderModelTier = "承接模型与等级"
+    override val decisionTraceHeaderStatusCode = "状态码"
+    override val decisionTraceHeaderDuration = "总耗时"
+    override val decisionTraceStreaming = "发流中"
+    override val decisionTraceEmpty = "暂无匹配的路由决策流水记录"
+
 
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"

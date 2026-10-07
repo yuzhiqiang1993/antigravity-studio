@@ -219,23 +219,24 @@ fun OverviewScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "网关当前端口为 $actualPort，检测到 ${needsUpdateHosts.size} 个已接管宿主配置需要更新（${needsUpdateHosts.joinToString("、")}）",
+                                text = s.overviewPortDriftWarning(actualPort, needsUpdateHosts.size, needsUpdateHosts.joinToString(", ")),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "系统端口漂移可能导致 IDE 代码补全脱节，点击右侧按钮可一键同步所有端点配置。",
+                                text = s.overviewPortDriftHint,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         StudioButton(
-                            text = "一键同步所有宿主配置",
+                            text = s.overviewPortDriftSyncButton,
                             onClick = { hostViewModel.syncAllHostsPendingUpdate() },
                             icon = Icons.Outlined.Sync,
                             modifier = Modifier.height(32.dp)
                         )
+
                     }
                 }
             }

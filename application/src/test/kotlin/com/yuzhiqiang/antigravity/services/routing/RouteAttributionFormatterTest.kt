@@ -66,6 +66,36 @@ class RouteAttributionFormatterTest {
     }
 
     @Test
+    fun testEnglishNarrativeHeadline() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "Reset First Dispatch",
+            detailExplanation = "Routed to demo049@lab.test with healthy 5h quota; weekly quota resets in ~11h, prioritized to prevent waste",
+            candidateCount = 3,
+            winnerResetCountdownSec = 11 * 3600L,
+            isRelayed = true
+        )
+        val log = createLog(
+            clientSource = "Antigravity 2.0",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 1700L,
+            isRelayed = true
+        )
+
+        val summary = RouteAttributionFormatter.format(log, strings = com.yuzhiqiang.antigravity.i18n.StringsEn)
+
+        assertEquals(
+            "Session from Antigravity 2.0 using gemini-2.5-pro, strategy: Reset First. Routed to demo049@lab.test with healthy 5h quota; weekly quota resets in ~11h, prioritized to prevent waste · latency 1.7s · 512 tokens · 40% cache hit",
+            summary.singleLineHeadline
+        )
+        assertEquals("Reset First", summary.strategyDisplayName)
+    }
+
+
+    @Test
     fun testResetFirstHostFastestNarrativeHeadline() {
         val decision = AccountSelectionDecision(
             accountId = "acc-host",

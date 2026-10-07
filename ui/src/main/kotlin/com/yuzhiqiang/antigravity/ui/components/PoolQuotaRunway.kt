@@ -160,10 +160,12 @@ private fun PoolFamilyCard(
                     ) {
                         Text(
                             text = if (isExhaustedAlert) {
-                                "${s.accountsPoolQuotaSampleCount(validAccountCount)} · $exhaustedCount 耗尽"
+                                val exhaustedText = if (s === com.yuzhiqiang.antigravity.i18n.StringsEn) "$exhaustedCount exhausted" else "$exhaustedCount 耗尽"
+                                "${s.accountsPoolQuotaSampleCount(validAccountCount)} · $exhaustedText"
                             } else {
                                 s.accountsPoolQuotaSampleCount(validAccountCount)
                             },
+
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 11.sp

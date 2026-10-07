@@ -104,7 +104,8 @@ class HostLifecycleManager(
                     "app" -> s.hostAppNotInstalled
                     "cli" -> s.hostCliNotInstalled
                     "extension" -> s.hostExtensionNotInstalled
-                    else -> "$hostTitle 未安装"
+                    "ide" -> s.hostIdeNotDetected
+                    else -> s.hostStatusNotInstalled
                 },
                 NoticeKind.ERROR
             )

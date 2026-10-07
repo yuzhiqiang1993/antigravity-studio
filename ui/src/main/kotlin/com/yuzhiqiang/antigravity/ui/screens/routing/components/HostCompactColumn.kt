@@ -58,6 +58,8 @@ fun HostCompactColumn(
     onAnchorPositioned: (hostType: HostType, coordinates: LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalStrings.current
+
     Box(
         modifier = modifier.width(210.dp),
         contentAlignment = Alignment.Center
@@ -92,7 +94,7 @@ fun HostCompactColumn(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Dns,
-                            contentDescription = "未接入代理",
+                            contentDescription = s.topologyHostUnintegratedContentDesc,
                             tint = themePrimary.copy(alpha = if (isDark) 0.65f else 0.70f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -105,7 +107,7 @@ fun HostCompactColumn(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = "未接入代理宿主",
+                            text = s.topologyHostUnintegratedTitle,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -115,7 +117,7 @@ fun HostCompactColumn(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "在下方卡片接入后展示",
+                            text = s.topologyHostUnintegratedDesc,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                             ),
@@ -125,6 +127,7 @@ fun HostCompactColumn(
                 }
             }
         } else {
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -159,7 +162,17 @@ private fun HostCompactCard(
     onAnchorPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalStrings.current
+    val displayTitle = remember(state.hostType, s) {
+        when (state.hostType) {
+            HostType.APP -> s.hostAppTitle
+            HostType.CLI -> s.hostCliTitle
+            HostType.EXTENSION -> s.hostExtensionTitle
+            HostType.IDE -> s.hostIdeTitle
+        }
+    }
     val isWaitingModel = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING ||
+
         state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
     val isReplyReceived = state.phase?.hasDeliveredReply == true
     val hasActiveSession = state.phase != null
@@ -298,7 +311,7 @@ private fun HostCompactCard(
                 ) {
                     Icon(
                         painter = painterResource(drawableRes),
-                        contentDescription = state.title,
+                        contentDescription = displayTitle,
                         tint = iconTint,
                         modifier = Modifier.size(19.dp)
                     )
@@ -312,7 +325,7 @@ private fun HostCompactCard(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = state.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
@@ -321,6 +334,7 @@ private fun HostCompactCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+
                     if (statusText != null) {
                         Spacer(Modifier.height(2.dp))
                         Text(

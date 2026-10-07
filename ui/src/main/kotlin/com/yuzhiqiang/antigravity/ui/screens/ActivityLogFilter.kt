@@ -4,6 +4,8 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
+import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.i18n.currentStrings
 
 internal const val OFFICIAL_ROUTE_KEY = "__official_passthrough__"
 internal const val UNKNOWN_ROUTE_KEY = "__unknown_provider__"
@@ -48,98 +50,98 @@ internal data class ActivityEndpointInfo(
 )
 
 internal object ActivityEndpointRegistry {
-    fun resolve(path: String): ActivityEndpointInfo {
+    fun resolve(path: String, isEnglish: Boolean = (currentStrings() === StringsEn)): ActivityEndpointInfo {
         val clean = cleanEndpointDisplayPath(path).lowercase()
         return when {
             clean == "/" || clean.isEmpty() -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "服务连通性探测",
+                displayName = if (isEnglish) "Connectivity Ping" else "服务连通性探测",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "客户端网络连通与存活探测"
+                description = if (isEnglish) "Client connectivity and liveness check" else "客户端网络连通与存活探测"
             )
 
             clean == "health" || clean == "healthz" -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "服务健康检查",
+                displayName = if (isEnglish) "Health Check" else "服务健康检查",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "代理服务运行状态健康检查"
+                description = if (isEnglish) "Proxy service health status check" else "代理服务运行状态健康检查"
             )
 
             clean.contains("streamgeneratecontent") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "流式内容生成",
+                displayName = if (isEnglish) "Stream Generation" else "流式内容生成",
                 category = ActivityEndpointCategory.AI_CHAT,
-                description = "核心大模型对话与流式文本生成"
+                description = if (isEnglish) "Model chat and streaming text generation" else "核心大模型对话与流式文本生成"
             )
 
             clean.contains("generatecontent") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "内容生成 (非流式)",
+                displayName = if (isEnglish) "Content Generation" else "内容生成 (非流式)",
                 category = ActivityEndpointCategory.AI_CHAT,
-                description = "大模型单次文本生成"
+                description = if (isEnglish) "Single-turn text generation" else "大模型单次文本生成"
             )
 
             clean.contains("completecode") || clean.contains("inlinecompletion") || clean.contains("getcompletions") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "代码智能补全",
+                displayName = if (isEnglish) "Code Completion" else "代码智能补全",
                 category = ActivityEndpointCategory.CODE_ASSIST,
-                description = "编辑器代码补全与续写"
+                description = if (isEnglish) "Editor code completion and generation" else "编辑器代码补全与续写"
             )
 
             clean.contains("recordcodeassistmetrics") || clean.contains("recordmetrics") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "指标数据上报",
+                displayName = if (isEnglish) "Telemetry Report" else "指标数据上报",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "客户端性能监控与埋点"
+                description = if (isEnglish) "Client metrics and performance telemetry" else "客户端性能监控与埋点"
             )
 
             clean.contains("fetchavailablemodels") || clean.contains("models") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "可用模型拉取",
+                displayName = if (isEnglish) "Available Models" else "可用模型拉取",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "获取支持的模型目录"
+                description = if (isEnglish) "Fetch supported model catalog" else "获取支持的模型目录"
             )
 
             clean.contains("retrieveuserquotassummary") || clean.contains("quotas") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "账号配额同步",
+                displayName = if (isEnglish) "Quota Sync" else "账号配额同步",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "查询当前生效账号配额"
+                description = if (isEnglish) "Query active account quotas" else "查询当前生效账号配额"
             )
 
             clean.contains("fetchuserinfo") || clean.contains("userinfo") || clean.contains("getuserstatus") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "用户资料同步",
+                displayName = if (isEnglish) "User Profile" else "用户资料同步",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "用户账号信息获取"
+                description = if (isEnglish) "Fetch user account profile" else "用户账号信息获取"
             )
 
             clean.contains("listexperiments") || clean.contains("experiments") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "实验特性检测",
+                displayName = if (isEnglish) "Experiment Flags" else "实验特性检测",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "灰度特性开关同步"
+                description = if (isEnglish) "Sync rollout experiment flags" else "灰度特性开关同步"
             )
 
             clean.contains("cascadenuxes") || clean.contains("nuxes") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "新手指引状态",
+                displayName = if (isEnglish) "Onboarding Guide" else "新手指引状态",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "新功能引导与打点"
+                description = if (isEnglish) "Onboarding guide and status" else "新功能引导与打点"
             )
 
             clean.contains("loadcodeassist") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "辅助模块配置",
+                displayName = if (isEnglish) "Assist Config" else "辅助模块配置",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "IDE 辅助配置加载"
+                description = if (isEnglish) "Load IDE assist configuration" else "IDE 辅助配置加载"
             )
 
             clean.contains("fetchadmincontrols") -> ActivityEndpointInfo(
                 rawPath = path,
-                displayName = "企业策略拉取",
+                displayName = if (isEnglish) "Admin Controls" else "企业策略拉取",
                 category = ActivityEndpointCategory.SYSTEM,
-                description = "管理员控制策略"
+                description = if (isEnglish) "Admin control policies" else "管理员控制策略"
             )
 
             else -> ActivityEndpointInfo(
@@ -150,11 +152,16 @@ internal object ActivityEndpointRegistry {
                 } else {
                     ActivityEndpointCategory.SYSTEM
                 },
-                description = path
+                description = if (clean.contains("chat") || clean.contains("generate") || clean.contains("complet")) {
+                    if (isEnglish) "AI generation request" else "大模型生成请求"
+                } else {
+                    if (isEnglish) "General system request" else "通用系统请求"
+                }
             )
         }
     }
 }
+
 
 internal data class ActivityLogFilter(
     val clients: Set<ActivityClientKind> = emptySet(),

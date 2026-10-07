@@ -5,27 +5,37 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision
 import com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
+import com.yuzhiqiang.antigravity.domain.model.routing.formatFriendlyCountdown
+import com.yuzhiqiang.antigravity.i18n.Strings
+import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.i18n.currentStrings
 import java.util.Locale
 
 /**
  * 路由决策与执行指标人性化叙事生成引擎。
  * 纯函数式设计，将底层的调用日志与选号决策转换为自然、有人情味、高度精炼的结构化结论。
+ * 支持多语言自然切换（根据传入的 Strings 判定中英文）。
  */
 object RouteAttributionFormatter {
 
-    fun format(log: ActivityLog, privacyMode: Boolean = false): RouteAttributionSummary {
-        val clientName = resolveClientDisplayName(log.clientSource)
+    fun format(
+        log: ActivityLog,
+        privacyMode: Boolean = false,
+        strings: Strings = currentStrings()
+    ): RouteAttributionSummary {
+        val isEnglish = strings === StringsEn
+        val clientName = resolveClientDisplayName(log.clientSource, isEnglish)
         val requestedModel = log.modelIdentity?.requestedModelId
             ?: log.modelIdentity?.displayName
             ?: log.modelIdentity?.primaryModelId
-            ?: "未知模型"
+            ?: if (isEnglish) "Unknown Model" else "未知模型"
         val runtimeModel = log.modelIdentity?.primaryModelId ?: requestedModel
         val responseModel = log.modelIdentity?.responseModelId
 
         val rawAccount = log.routedAccountEmail
             ?: log.hostAccountEmail
             ?: log.providerName
-            ?: "官方账号"
+            ?: if (isEnglish) "Official Account" else "官方账号"
         val accountEmail = if (privacyMode && rawAccount.contains("@")) maskEmail(rawAccount) else rawAccount
 
         val decision = log.selectionDecision?.let { d ->
@@ -37,8 +47,8 @@ object RouteAttributionFormatter {
                 accountMatched.copy(
                     isRelayed = true,
                     category = DecisionCategory.FAILOVER_RATE_LIMIT,
-                    reasonSummary = "遇限流冷却避让",
-                    detailExplanation = "遭遇限流或异常，立即切换至备用号保障服务连贯性。"
+                    reasonSummary = if (isEnglish) "Cooling down from rate limit" else "遇限流冷却避让",
+                    detailExplanation = if (isEnglish) "Encountered rate limit or exception, immediately switched to standby to maintain service continuity." else "遭遇限流或异常，立即切换至备用号保障服务连贯性。"
                 )
             } else accountMatched
             if (privacyMode) {
@@ -55,23 +65,31 @@ object RouteAttributionFormatter {
                     detailExplanation = maskedExplanation
                 )
             } else reconciled
-        } ?: fallbackDecision(log, accountEmail)
+        } ?: fallbackDecision(log, accountEmail, isEnglish)
 
         // 1. 请求来源与映射行
-        val requestMapping = if (requestedModel.equals(runtimeModel, ignoreCase = true)) {
-            "来自 $clientName 的请求，直接调用 $runtimeModel"
+        val requestMapping = if (isEnglish) {
+            if (requestedModel.equals(runtimeModel, ignoreCase = true)) {
+                "Request from $clientName, directly invoking $runtimeModel"
+            } else {
+                "Request from $clientName specified $requestedModel, gateway converted to vendor $runtimeModel"
+            }
         } else {
-            "来自 $clientName 的请求，客户端指定了 $requestedModel，网关转换为厂商的 $runtimeModel"
+            if (requestedModel.equals(runtimeModel, ignoreCase = true)) {
+                "来自 $clientName 的请求，直接调用 $runtimeModel"
+            } else {
+                "来自 $clientName 的请求，客户端指定了 $requestedModel，网关转换为厂商的 $runtimeModel"
+            }
         }
 
         // 2. 选号决策归因行
         val selectionReason = decision.detailExplanation
 
         // 3. 性能画像行
-        val perfSummary = buildPerformanceMetrics(log, accountEmail, runtimeModel)
+        val perfSummary = buildPerformanceMetrics(log, accountEmail, runtimeModel, isEnglish)
 
         // 4. 模型一致性审计行（仅当检测到明显不一致且非相同别名时产生）
-        val modelAuditAlert = buildModelAuditAlert(requestedModel, responseModel)
+        val modelAuditAlert = buildModelAuditAlert(requestedModel, responseModel, isEnglish)
 
         // 单行快讯（供 Ticker 翻转条展示）与三段式微胶囊结构化要素
         val headlineResult = buildSingleLineHeadline(
@@ -79,7 +97,8 @@ object RouteAttributionFormatter {
             runtimeModel = runtimeModel,
             accountEmail = accountEmail,
             decision = decision,
-            log = log
+            log = log,
+            isEnglish = isEnglish
         )
 
         return RouteAttributionSummary(
@@ -114,19 +133,34 @@ object RouteAttributionFormatter {
         runtimeModel: String,
         accountEmail: String,
         decision: AccountSelectionDecision,
-        log: ActivityLog
+        log: ActivityLog,
+        isEnglish: Boolean
     ): HeadlineComponents {
         val perfParts = mutableListOf<String>()
-        perfParts.add("耗时 ${formatSeconds(maxOf(0L, log.durationMs))}")
-        val outputTokens = log.outputTokens
-        if (outputTokens != null && outputTokens > 0L) {
-            perfParts.add("${formatTokens(outputTokens)} token")
-        }
-        val totalTokens = log.totalTokens ?: 0L
-        val cacheTokens = log.cacheReadTokens ?: 0L
-        if (totalTokens > 0L && cacheTokens > 0L) {
-            val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
-            perfParts.add("命中 $cachePercent% 缓存")
+        if (isEnglish) {
+            perfParts.add("latency ${formatSeconds(maxOf(0L, log.durationMs))}")
+            val outputTokens = log.outputTokens
+            if (outputTokens != null && outputTokens > 0L) {
+                perfParts.add("${formatTokens(outputTokens)} tokens")
+            }
+            val totalTokens = log.totalTokens ?: 0L
+            val cacheTokens = log.cacheReadTokens ?: 0L
+            if (totalTokens > 0L && cacheTokens > 0L) {
+                val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
+                perfParts.add("$cachePercent% cache hit")
+            }
+        } else {
+            perfParts.add("耗时 ${formatSeconds(maxOf(0L, log.durationMs))}")
+            val outputTokens = log.outputTokens
+            if (outputTokens != null && outputTokens > 0L) {
+                perfParts.add("${formatTokens(outputTokens)} token")
+            }
+            val totalTokens = log.totalTokens ?: 0L
+            val cacheTokens = log.cacheReadTokens ?: 0L
+            if (totalTokens > 0L && cacheTokens > 0L) {
+                val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
+                perfParts.add("命中 $cachePercent% 缓存")
+            }
         }
 
         val perfStr = " · " + perfParts.joinToString(" · ")
@@ -142,50 +176,80 @@ object RouteAttributionFormatter {
 
         val (strategyName, actionDetail) = when {
             decision.category == DecisionCategory.SOLE_ACTIVE -> {
-                "故障转移" to "池内仅有一个可用账号，直接分配至：$targetEmail"
+                val sName = if (isEnglish) "Failover Relay" else "故障转移"
+                val detail = if (isEnglish) "Only one available account in the pool, routed directly to: $targetEmail" else "池内仅有一个可用账号，直接分配至：$targetEmail"
+                sName to detail
             }
             decision.category == DecisionCategory.LAST_GASP_FALLBACK -> {
-                "故障转移" to "池内账号额度均已见底，分配至余量最多的账号尽量保底：$targetEmail"
+                val sName = if (isEnglish) "Failover Relay" else "故障转移"
+                val detail = if (isEnglish) "Pool accounts depleted, routed to account with highest remaining quota: $targetEmail" else "池内账号额度均已见底，分配至余量最多的账号尽量保底：$targetEmail"
+                sName to detail
             }
             decision.category == DecisionCategory.FAILOVER_RATE_LIMIT || decision.triggeredByFailure -> {
-                "故障转移" to "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：$targetEmail"
+                val sName = if (isEnglish) "Failover Relay" else "故障转移"
+                val detail = if (isEnglish) "Primary rate-limited (429) and cooling down, failed over to standby: $targetEmail" else "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：$targetEmail"
+                sName to detail
             }
             decision.category == DecisionCategory.STICKY_SESSION || effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION -> {
-                "粘性会话" to "当前窗口已绑定专属账号，分配至：$targetEmail 保持上下文稳定"
+                val sName = if (isEnglish) "Sticky Session" else "粘性会话"
+                val detail = if (isEnglish) "Current window bound to dedicated account, routed to: $targetEmail for stable context" else "当前窗口已绑定专属账号，分配至：$targetEmail 保持上下文稳定"
+                sName to detail
             }
             decision.category == DecisionCategory.ROUND_ROBIN || effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                "负载均衡" to "请求轮流均摊，分配至当前轮次账号：$targetEmail"
+                val sName = if (isEnglish) "Round Robin" else "负载均衡"
+                val detail = if (isEnglish) "Requests distributed evenly, routed to round-robin account: $targetEmail" else "请求轮流均摊，分配至当前轮次账号：$targetEmail"
+                sName to detail
             }
             effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST || decision.category == DecisionCategory.PREEMPTIVE_RELAY -> {
+                val sName = if (isEnglish) "Reset First" else "重置优先"
                 val isRelayed = decision.isRelayed || log.isRelayed
-                if (isRelayed) {
-                    val countdownDesc = formatFriendlyResetCountdown(decision)
-                    "重置优先" to "分配至 $targetEmail，该账号 5 小时额度健康，周额度约 ${countdownDesc}后清零，优先使用以免浪费"
+                val detail = if (isRelayed) {
+                    val countdownDesc = formatFriendlyResetCountdown(decision, isEnglish)
+                    if (isEnglish) {
+                        "Routed to $targetEmail with healthy 5h quota; weekly quota resets in ~$countdownDesc, prioritized to prevent waste"
+                    } else {
+                        "分配至 $targetEmail，该账号 5 小时额度健康，周额度约 ${countdownDesc}后清零，优先使用以免浪费"
+                    }
                 } else {
-                    "重置优先" to "主号自身周额度最快重置，分配至主号：$targetEmail 优先使用以免浪费"
+                    if (isEnglish) {
+                        "Primary weekly quota resets earliest, routed to primary: $targetEmail to prevent waste"
+                    } else {
+                        "主号自身周额度最快重置，分配至主号：$targetEmail 优先使用以免浪费"
+                    }
                 }
+                sName to detail
             }
             decision.category == DecisionCategory.FAILOVER_EXHAUSTED || decision.isRelayed || log.isRelayed -> {
-                "故障转移" to "主号额度告急，已转移至备用号接管：$targetEmail"
+                val sName = if (isEnglish) "Failover Relay" else "故障转移"
+                val detail = if (isEnglish) "Primary quota critical, failed over to standby: $targetEmail" else "主号额度告急，已转移至备用号接管：$targetEmail"
+                sName to detail
             }
             else -> {
-                "故障转移" to "主号额度健康，分配至主号：$targetEmail"
+                val sName = if (isEnglish) "Failover Relay" else "故障转移"
+                val detail = if (isEnglish) "Primary quota healthy, routed to primary: $targetEmail" else "主号额度健康，分配至主号：$targetEmail"
+                sName to detail
             }
+        }
+
+        val fullHeadline = if (isEnglish) {
+            "Session from $clientName using $runtimeModel, strategy: $strategyName. $actionDetail$perfStr"
+        } else {
+            "来自 $clientName 的会话，使用 $runtimeModel 模型，当前策略是：$strategyName，$actionDetail$perfStr"
         }
 
         return HeadlineComponents(
             strategyName = strategyName,
             actionDetail = actionDetail,
             perfTelemetry = perfParts.joinToString(" · "),
-            fullHeadline = "来自 $clientName 的会话，使用 $runtimeModel 模型，当前策略是：$strategyName，$actionDetail$perfStr"
+            fullHeadline = fullHeadline
         )
     }
 
-    private fun formatFriendlyResetCountdown(decision: AccountSelectionDecision): String {
+    private fun formatFriendlyResetCountdown(decision: AccountSelectionDecision, isEnglish: Boolean): String {
         val countdown = decision.winnerResetCountdownSec
         if (countdown != null && countdown >= 0L) {
-            if (countdown <= 0L) return "1 小时"
-            return com.yuzhiqiang.antigravity.domain.model.routing.formatFriendlyCountdown(countdown)
+            if (countdown <= 0L) return if (isEnglish) "1h" else "1 小时"
+            return formatFriendlyCountdown(countdown, isEnglish)
         }
 
         // 兼容从历史文字中提取天数与小时
@@ -194,7 +258,11 @@ object RouteAttributionFormatter {
         if (daysMatch != null) {
             val d = daysMatch.groupValues[1]
             val h = daysMatch.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
-            return if (h != null) "$d 天 $h 小时" else "$d 天"
+            return if (isEnglish) {
+                if (h != null) "$d d $h h" else "$d d"
+            } else {
+                if (h != null) "$d 天 $h 小时" else "$d 天"
+            }
         }
 
         val regex = Regex("""约\s*(\d+)\s*小时""")
@@ -204,22 +272,27 @@ object RouteAttributionFormatter {
             if (totalHours >= 24L) {
                 val d = totalHours / 24L
                 val h = totalHours % 24L
-                return if (h > 0L) "$d 天 $h 小时" else "$d 天"
+                return if (isEnglish) {
+                    if (h > 0L) "$d d $h h" else "$d d"
+                } else {
+                    if (h > 0L) "$d 天 $h 小时" else "$d 天"
+                }
             }
-            return "$totalHours 小时"
+            return if (isEnglish) "${totalHours}h" else "$totalHours 小时"
         }
 
         val minRegex = Regex("""约\s*(\d+)\s*分钟""")
         if (minRegex.containsMatchIn(decision.detailExplanation)) {
-            return "1 小时"
+            return if (isEnglish) "1h" else "1 小时"
         }
-        return "12 小时"
+        return if (isEnglish) "12h" else "12 小时"
     }
 
     private fun buildPerformanceMetrics(
         log: ActivityLog,
         accountEmail: String,
-        modelName: String
+        modelName: String,
+        isEnglish: Boolean
     ): String = buildString {
         append("$accountEmail ($modelName)")
 
@@ -227,37 +300,66 @@ object RouteAttributionFormatter {
         val firstText = log.firstTextMs
         val firstToken = log.firstTokenMs
         if (firstText != null && firstText > 1000L) {
-            append(" · 思考 ${formatSeconds(firstText)}，总耗时 $durationSec")
+            if (isEnglish) {
+                append(" · Thinking ${formatSeconds(firstText)}, total $durationSec")
+            } else {
+                append(" · 思考 ${formatSeconds(firstText)}，总耗时 $durationSec")
+            }
         } else if (log.durationMs > 0L) {
-            append(" · 耗时 $durationSec")
+            if (isEnglish) {
+                append(" · Latency $durationSec")
+            } else {
+                append(" · 耗时 $durationSec")
+            }
         }
 
         val outputTokens = log.outputTokens
         if (outputTokens != null && outputTokens > 0L) {
-            append(" · ${formatTokens(outputTokens)} token")
+            if (isEnglish) {
+                append(" · ${formatTokens(outputTokens)} tokens")
+            } else {
+                append(" · ${formatTokens(outputTokens)} token")
+            }
         }
 
         if (firstToken != null && firstToken > 0L) {
-            append(" · ${formatSeconds(firstToken)} 首字")
+            if (isEnglish) {
+                append(" · ${formatSeconds(firstToken)} first token")
+            } else {
+                append(" · ${formatSeconds(firstToken)} 首字")
+            }
         }
         if (firstText != null && firstText > 0L && firstText != firstToken) {
-            append(" · ${formatSeconds(firstText)} 出正文")
+            if (isEnglish) {
+                append(" · ${formatSeconds(firstText)} first text")
+            } else {
+                append(" · ${formatSeconds(firstText)} 出正文")
+            }
         }
 
         val tps = log.tokensPerSecond
         if (tps != null && tps > 0.0) {
-            append(" · ${String.format(Locale.US, "%.0f", tps)} token/秒")
+            val formattedTps = String.format(Locale.US, "%.0f", tps)
+            if (isEnglish) {
+                append(" · $formattedTps tokens/s")
+            } else {
+                append(" · $formattedTps token/秒")
+            }
         }
 
         val totalTokens = log.totalTokens ?: 0L
         val cacheTokens = log.cacheReadTokens ?: 0L
         if (totalTokens > 0L && cacheTokens > 0L) {
             val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
-            append(" · 命中 $cachePercent% 缓存")
+            if (isEnglish) {
+                append(" · $cachePercent% cache hit")
+            } else {
+                append(" · 命中 $cachePercent% 缓存")
+            }
         }
     }
 
-    private fun buildModelAuditAlert(requestedModel: String, responseModel: String?): String? {
+    private fun buildModelAuditAlert(requestedModel: String, responseModel: String?, isEnglish: Boolean): String? {
         if (responseModel.isNullOrBlank()) return null
         val reqClean = requestedModel.trim().lowercase()
         val respClean = responseModel.trim().lowercase()
@@ -272,10 +374,14 @@ object RouteAttributionFormatter {
             return null
         }
 
-        return "🟠 要的是 $requestedModel，但厂商返回的是 $responseModel，背后可能被换了模型。"
+        return if (isEnglish) {
+            "🟠 Requested $requestedModel but vendor returned $responseModel; model may have been swapped."
+        } else {
+            "🟠 要的是 $requestedModel，但厂商返回的是 $responseModel，背后可能被换了模型。"
+        }
     }
 
-    private fun fallbackDecision(log: ActivityLog, email: String): AccountSelectionDecision {
+    private fun fallbackDecision(log: ActivityLog, email: String, isEnglish: Boolean): AccountSelectionDecision {
         val category = when {
             log.routingStrategy == AccountPoolRelayStrategy.STICKY_SESSION ->
                 DecisionCategory.STICKY_SESSION
@@ -287,19 +393,47 @@ object RouteAttributionFormatter {
             else -> DecisionCategory.HOST_PRIMARY
         }
         val (summary, explanation) = when (category) {
-            DecisionCategory.STICKY_SESSION ->
-                "粘性会话专属分发" to "当前窗口已绑定专属账号，分配至：$email 保持上下文稳定"
-            DecisionCategory.ROUND_ROBIN ->
-                "负载均衡轮流分发" to "请求轮流均摊，分配至当前轮次账号：$email"
-            DecisionCategory.PREEMPTIVE_RELAY ->
-                "重置优先调度" to "分配至 $email，该账号 5 小时额度健康，周额度约 12 小时后清零，优先使用以免浪费"
-            DecisionCategory.FAILOVER_EXHAUSTED ->
-                "主号额度告急接替" to "主号额度告急，已转移至备用号接管：$email"
+            DecisionCategory.STICKY_SESSION -> {
+                if (isEnglish) {
+                    "Sticky Session Dispatch" to "Current window bound to dedicated account, routed to: $email for stable context"
+                } else {
+                    "粘性会话专属分发" to "当前窗口已绑定专属账号，分配至：$email 保持上下文稳定"
+                }
+            }
+            DecisionCategory.ROUND_ROBIN -> {
+                if (isEnglish) {
+                    "Round Robin Dispatch" to "Requests distributed evenly, routed to round-robin account: $email"
+                } else {
+                    "负载均衡轮流分发" to "请求轮流均摊，分配至当前轮次账号：$email"
+                }
+            }
+            DecisionCategory.PREEMPTIVE_RELAY -> {
+                if (isEnglish) {
+                    "Reset First Dispatch" to "Routed to $email with healthy 5h quota; weekly quota resets in ~12h, prioritized to prevent waste"
+                } else {
+                    "重置优先调度" to "分配至 $email，该账号 5 小时额度健康，周额度约 12 小时后清零，优先使用以免浪费"
+                }
+            }
+            DecisionCategory.FAILOVER_EXHAUSTED -> {
+                if (isEnglish) {
+                    "Primary Quota Critical Handover" to "Primary quota critical, failed over to standby: $email"
+                } else {
+                    "主号额度告急接替" to "主号额度告急，已转移至备用号接管：$email"
+                }
+            }
             else -> {
                 if (log.routingStrategy == AccountPoolRelayStrategy.RESET_FIRST) {
-                    "重置优先服务" to "主号自身周额度最快重置，分配至主号：$email 优先使用以免浪费"
+                    if (isEnglish) {
+                        "Reset First Service" to "Primary weekly quota resets earliest, routed to primary: $email to prevent waste"
+                    } else {
+                        "重置优先服务" to "主号自身周额度最快重置，分配至主号：$email 优先使用以免浪费"
+                    }
                 } else {
-                    "主号稳定服务" to "主号额度健康，分配至主号：$email"
+                    if (isEnglish) {
+                        "Primary Stable Service" to "Primary quota healthy, routed to primary: $email"
+                    } else {
+                        "主号稳定服务" to "主号额度健康，分配至主号：$email"
+                    }
                 }
             }
         }
@@ -314,12 +448,12 @@ object RouteAttributionFormatter {
         )
     }
 
-    private fun resolveClientDisplayName(clientSource: String?): String {
-        if (clientSource.isNullOrBlank()) return "客户端"
+    private fun resolveClientDisplayName(clientSource: String?, isEnglish: Boolean): String {
+        if (clientSource.isNullOrBlank()) return if (isEnglish) "Client" else "客户端"
         val lower = clientSource.lowercase()
         return when {
             lower.contains("ide") -> "Antigravity IDE"
-            lower.contains("code") || lower.contains("extension") -> "VS Code 插件"
+            lower.contains("code") || lower.contains("extension") -> if (isEnglish) "VS Code Extension" else "VS Code 插件"
             lower.contains("app") -> "Antigravity 2.0"
             lower.contains("cli") -> "Antigravity CLI"
             else -> clientSource

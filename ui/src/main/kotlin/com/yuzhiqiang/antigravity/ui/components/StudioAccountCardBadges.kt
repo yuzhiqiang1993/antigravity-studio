@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import androidx.compose.animation.animateColorAsState
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -310,8 +312,13 @@ internal fun SessionBoundBadge(
                     append("\n")
                 }
                 if (boundSessions.size > 5) {
-                    append("... 等 ${boundSessions.size} 个会话\n")
+                    if (s === com.yuzhiqiang.antigravity.i18n.StringsEn) {
+                        append("... and ${boundSessions.size} sessions\n")
+                    } else {
+                        append("... 等 ${boundSessions.size} 个会话\n")
+                    }
                 }
+
                 if (onNavigateToSession != null) {
                     append(s.accountsClickToViewSession)
                 }
@@ -540,17 +547,30 @@ internal fun UrgencyScoreBadge(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalStrings.current
+    val isEnglish = s === com.yuzhiqiang.antigravity.i18n.StringsEn
     val badgeStyle = StudioBadgeColors.debugUrgencyBadge(tier = diagnosis.tier, isDark = isDark)
-    val tooltipText = remember(diagnosis) {
+    val tooltipText = remember(diagnosis, isEnglish) {
         buildString {
-            append("【周重置优先诊断 (Debug)】\n")
-            append("• 账号: ${diagnosis.email}\n")
-            append("• 周重置优先分: ${diagnosis.formattedWeeklyResetPriorityScore()} 分 (越高代表周额度越早重置)\n")
-            append("• 周重置倒计时: ${diagnosis.weeklyResetSec?.let { "${it / 3600}小时" } ?: "无"}\n")
-            append("• 选号资格: 周额度 > 0、存在未来重置时间、5 小时余量 > 阈值且不在 429 冷却；评分本身不代表资格通过\n")
-            append("• 5 小时配额分: ${diagnosis.formattedFiveHourScore()} (仅作诊断，不参与周重置优先排序)\n")
-            append("• 当前资格梯队: ${diagnosis.tier.label}\n")
-            append("• 裁决说明: ${diagnosis.description}")
+            if (isEnglish) {
+                append("[Weekly Reset Priority Diagnosis (Debug)]\n")
+                append("• Account: ${diagnosis.email}\n")
+                append("• Reset Priority Score: ${diagnosis.formattedWeeklyResetPriorityScore()} pts (higher means earlier reset)\n")
+                append("• Reset Countdown: ${diagnosis.weeklyResetSec?.let { "${it / 3600}h" } ?: "None"}\n")
+                append("• Eligibility: Weekly quota > 0, future reset time, 5h quota >= threshold, not in 429 cooldown\n")
+                append("• 5h Quota Score: ${diagnosis.formattedFiveHourScore()} (diagnostic only)\n")
+                append("• Eligibility Tier: ${diagnosis.tier.label}\n")
+                append("• Reason: ${diagnosis.description}")
+            } else {
+                append("【周重置优先诊断 (Debug)】\n")
+                append("• 账号: ${diagnosis.email}\n")
+                append("• 周重置优先分: ${diagnosis.formattedWeeklyResetPriorityScore()} 分 (越高代表周额度越早重置)\n")
+                append("• 周重置倒计时: ${diagnosis.weeklyResetSec?.let { "${it / 3600}小时" } ?: "无"}\n")
+                append("• 选号资格: 周额度 > 0、存在未来重置时间、5 小时余量 > 阈值且不在 429 冷却；评分本身不代表资格通过\n")
+                append("• 5 小时配额分: ${diagnosis.formattedFiveHourScore()} (仅作诊断，不参与周重置优先排序)\n")
+                append("• 当前资格梯队: ${diagnosis.tier.label}\n")
+                append("• 裁决说明: ${diagnosis.description}")
+            }
         }
     }
 
@@ -579,7 +599,7 @@ internal fun UrgencyScoreBadge(
 
                 if (diagnosis.isNearDeath) {
                     Text(
-                        text = diagnosis.unavailableBadgeText(),
+                        text = diagnosis.unavailableBadgeText(isEnglish),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = badgeStyle.text
@@ -596,7 +616,7 @@ internal fun UrgencyScoreBadge(
 
                     // 单位弱化字样
                     Text(
-                        text = "分",
+                        text = if (isEnglish) "pts" else "分",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Normal,
                         color = badgeStyle.text.copy(alpha = 0.70f)
@@ -606,6 +626,7 @@ internal fun UrgencyScoreBadge(
         }
     }
 }
+
 
 /**
  * 账号异常诊断信息模型

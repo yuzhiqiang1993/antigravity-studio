@@ -35,6 +35,8 @@ interface UsageStrings {
     val usagePreset7Days: String
     val usagePreset14Days: String
     val usagePreset30Days: String
+    fun usageCalendarYearMonth(year: Int, month: Int): String
+    val usageCalendarWeekdays: List<String>
 
     val usageKpiCostTitle: String
     val usageKpiTotalTokensTitle: String
@@ -67,6 +69,7 @@ interface UsageStrings {
 
 
     val usageRefreshSuccessNotice: (convoCount: Long) -> String
+    val usageRefreshFailedNotice: String
 
     val settingsCustomPricingTitle: String
     val settingsCustomPricingDesc: String
