@@ -75,7 +75,7 @@ class AccountDisplayDirectionTest {
             "d" to snapshot("d", slot(50, 0.4), slot(15, 0.6, QuotaWindow.WEEKLY))
         )
         val ascending = mapOf(
-            AccountsSortMode.DEFAULT to listOf("a", "c", "d", "b"),
+            AccountsSortMode.DEFAULT to listOf("c", "b", "d", "a"),
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("b", "d", "c", "a"),
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("a", "c", "d", "b"),
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC to listOf("c", "b", "a", "d"),
@@ -103,7 +103,7 @@ class AccountDisplayDirectionTest {
             "restricted" to snapshot("restricted", slot(1, 1.0), slot(1, 1.0, QuotaWindow.WEEKLY), restricted = true)
         )
         for (mode in windowModes) {
-            val ascKnown = listOf("a", "b") // DEFAULT 和其他模式 ascending 统一为相同方向
+            val ascKnown = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
             assertEquals(ascKnown + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
             assertEquals(ascKnown.reversed() + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
         }
@@ -120,7 +120,7 @@ class AccountDisplayDirectionTest {
             acc.id to snapshot(acc.id, *slots.toTypedArray())
         }
         for (mode in windowModes) {
-            val ascOrder = listOf("a", "b") // ascending 统一为值小在前
+            val ascOrder = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
             assertEquals(ascOrder, sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
             assertEquals(ascOrder.reversed(), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
             val selected = AccountDisplaySorter.sortingQuota(quotas["a"], mode, now)

@@ -94,8 +94,7 @@ class AccountQuotaEvaluator {
     }
 
     /**
-     * 计算账号针对指定模型族的当前有效可用容量 (归一化为 5h 满桶单位，范围 0.0 ~ 1.0)。
-     * 考虑 5h 窗口与周窗口的共同约束 (周额度的 13% 对应 1.0 满桶)。
+     * 计算账号针对指定模型族的当前有效可用容量 (范围 0.0 ~ 1.0)。
      */
     fun getEffectiveCapacity(
         quotas: Map<String, AccountQuotaSnapshot>,
@@ -117,8 +116,7 @@ class AccountQuotaEvaluator {
 
         if (weekly != null) {
             if (weekly.isExhausted || weekly.percentage <= 0 || weekly.remainingFraction <= 0.0) return 0.0
-            val weeklyCapacity = weekly.remainingFraction / AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO
-            return kotlin.math.min(fiveHour, weeklyCapacity).coerceIn(0.0, 1.0)
+            return kotlin.math.min(fiveHour, weekly.remainingFraction).coerceIn(0.0, 1.0)
         }
         return fiveHour.coerceIn(0.0, 1.0)
     }

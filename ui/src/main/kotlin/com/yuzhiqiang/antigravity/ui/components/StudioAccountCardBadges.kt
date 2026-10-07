@@ -576,22 +576,31 @@ internal fun UrgencyScoreBadge(
                         .background(badgeStyle.text)
                 )
 
-                // 核心分数值 (等宽数字加粗)
-                Text(
-                    text = diagnosis.formattedCombinedScore(),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeStyle.text
-                )
+                if (diagnosis.isNearDeath) {
+                    Text(
+                        text = "不可用",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeStyle.text
+                    )
+                } else {
+                    // 核心分数值 (等宽数字加粗)
+                    Text(
+                        text = diagnosis.formattedCombinedScore(),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeStyle.text
+                    )
 
-                // 单位弱化字样
-                Text(
-                    text = "分",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = badgeStyle.text.copy(alpha = 0.70f)
-                )
+                    // 单位弱化字样
+                    Text(
+                        text = "分",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = badgeStyle.text.copy(alpha = 0.70f)
+                    )
+                }
             }
         }
     }

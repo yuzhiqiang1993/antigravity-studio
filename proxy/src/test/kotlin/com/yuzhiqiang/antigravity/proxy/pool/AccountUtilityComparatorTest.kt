@@ -262,7 +262,7 @@ class AccountUtilityComparatorTest {
     }
 
     @Test
-    fun testWeeklyQuotaHardCapPrioritizedOverFiveHourQuota() {
+    fun testWeeklyResetTiedPrioritizesHigherFiveHourQuotaAccount() {
         val accHighWeekly = createAccount("high_weekly", "high_weekly@example.com")
         val accHighFiveHour = createAccount("high_five_hour", "high_5h@example.com")
 
@@ -290,12 +290,12 @@ class AccountUtilityComparatorTest {
             nowEpochSecondsProvider = { fixedNow }
         )
 
-        // 周额度属于 7 天一刷的硬顶资源，常规排序下周额度高的必须优先于 5h 额度高的账号
-        val diff = comparator.compare(accHighWeekly, accHighFiveHour)
-        assertTrue(diff < 0, "常规梯队下周额度硬顶 (90%) 必须优先于 5h 额度充裕号 (60% 周额度)")
+        // 周重置时间相同时，5h 滚动窗口内配额更充裕需冲刺消耗的账号优先
+        val diff = comparator.compare(accHighFiveHour, accHighWeekly)
+        assertTrue(diff < 0, "周重置时间相同时，5h 配额更充裕号 (80%) 优先于 (40%)")
 
-        val sorted = listOf(accHighFiveHour, accHighWeekly).sortedWith(comparator)
-        assertEquals(listOf(accHighWeekly, accHighFiveHour), sorted)
+        val sorted = listOf(accHighWeekly, accHighFiveHour).sortedWith(comparator)
+        assertEquals(listOf(accHighFiveHour, accHighWeekly), sorted)
     }
 
     @Test
@@ -346,11 +346,11 @@ class AccountUtilityComparatorTest {
     }
 
     @Test
-    fun testWeeklyExcessiveDepletionProtection() {
+    fun testWeeklyExcessiveDepletionProtectionRemoved() {
         val accHollow = createAccount("hollow", "hollow@example.com")
         val accSolid = createAccount("solid", "solid@example.com")
 
-        // accHollow: 5h 剩余 90%，但周配额已被严重透支仅剩 10% (4 天重置)；倒计时 60 分钟 (3600s)
+        // accHollow: 5h 剩余 90%，周配额剩余 10% (4 天重置)；倒计时 60 分钟 (3600s)
         val snapHollow = createSnapshot(
             account = accHollow,
             fiveHourPct = 90,
@@ -374,12 +374,12 @@ class AccountUtilityComparatorTest {
             nowEpochSecondsProvider = { fixedNow }
         )
 
-        // 周配额相差 80% (>= 20%)，周配额充裕的 accSolid 胜出，防止单号周预算被过度透支
-        val diff = comparator.compare(accSolid, accHollow)
-        assertTrue(diff < 0, "周配额严重透支保护生效：周配额充裕号 (90%) 优先于过度透支号 (10% 周配额)")
+        // 彻底移除 13% 容量折算打折与打折惩罚：只要 5h 额度充裕且未耗尽，5h 90% 账号正常抢跑冲刺，优于 5h 60% 账号
+        val diff = comparator.compare(accHollow, accSolid)
+        assertTrue(diff < 0, "彻底移除 13% 容量折算打折：5h 90% 冲刺账号优先于 5h 60% 账号")
 
-        val sorted = listOf(accHollow, accSolid).sortedWith(comparator)
-        assertEquals(listOf(accSolid, accHollow), sorted)
+        val sorted = listOf(accSolid, accHollow).sortedWith(comparator)
+        assertEquals(listOf(accHollow, accSolid), sorted)
     }
 
     @Test
@@ -622,15 +622,90 @@ class AccountUtilityComparatorTest {
         assertTrue(aDiag.fiveHourScore > 0.0)
         // 开放式真实打分：打破人造天花板，真实展示物理紧迫度
         assertEquals("120.0", aDiag.formattedFiveHourScore())
-        assertEquals("178.3", aDiag.formattedCombinedScore())
-        assertEquals("178.3分", aDiag.primaryScoreSummary())
+        assertEquals("184.8", aDiag.formattedCombinedScore())
+        assertEquals("184.8分", aDiag.primaryScoreSummary())
 
         val bDiag = comparator.diagnose(normalBAcc)
         assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NORMAL, bDiag.tier)
         assertTrue(!bDiag.isNearDeath && !bDiag.isWeeklyUrgent && !bDiag.isFiveHourUrgent)
         assertEquals("9.6", bDiag.formattedFiveHourScore())
-        assertEquals("46.3", bDiag.formattedCombinedScore())
-        assertEquals("46.3分", bDiag.primaryScoreSummary())
+        assertEquals("52.8", bDiag.formattedCombinedScore())
+        assertEquals("52.8分", bDiag.primaryScoreSummary())
+    }
+
+    @Test
+    fun testEarliestWeeklyResetWinsRegardlessOfWeeklyQuotaPercentage() {
+        val accYuhaochen = createAccount("yuhaochen", "demo057@lab.test")
+        val accOther = createAccount("other", "other@example.com")
+
+        // yuhaochen: 5h 配额 59% > 阈值，周配额 1%，周重置 2 天 17 小时 (65 小时 = 234000s，全场最早)
+        val snapYuhaochen = createSnapshot(
+            account = accYuhaochen,
+            fiveHourPct = 59,
+            fiveHourResetSeconds = 3 * 3600L,
+            weeklyPct = 1,
+            weeklyResetSeconds = 65 * 3600L
+        )
+
+        // other: 5h 配额 80%，周配额 100%，周重置 6 天 (518400s)
+        val snapOther = createSnapshot(
+            account = accOther,
+            fiveHourPct = 80,
+            fiveHourResetSeconds = 3 * 3600L,
+            weeklyPct = 100,
+            weeklyResetSeconds = 6 * 24 * 3600L
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(accYuhaochen.id to snapYuhaochen, accOther.id to snapOther),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diff = comparator.compare(accYuhaochen, accOther)
+        assertTrue(diff < 0, "周重置最早的账号 (yuhaochen) 必须优先于周重置更晚的账号 (other)")
+
+        val diagYuhaochen = comparator.diagnose(accYuhaochen)
+        assertTrue(diagYuhaochen.combinedScore > 50.0, "yuhaochen 不再被惩罚至 4.9 分，而是获得极具竞争力的紧迫分 (${diagYuhaochen.combinedScore})")
+
+        val sorted = listOf(accOther, accYuhaochen).sortedWith(comparator)
+        assertEquals(listOf(accYuhaochen, accOther), sorted)
+    }
+
+    @Test
+    fun testEarliestWeeklyResetWinsEvenWhenOtherAccountHasShorterFiveHourReset() {
+        val accYuhaochen = createAccount("yuhaochen", "demo057@lab.test")
+        val accOtherSprint5h = createAccount("other_sprint_5h", "other_sprint@example.com")
+
+        // yuhaochen: 5h 配额 59% > 阈值，周配额 1%，周重置 2 天 17 小时 (65 小时 = 234000s，全场最早)
+        val snapYuhaochen = createSnapshot(
+            account = accYuhaochen,
+            fiveHourPct = 59,
+            fiveHourResetSeconds = 3 * 3600L,
+            weeklyPct = 1,
+            weeklyResetSeconds = 65 * 3600L
+        )
+
+        // other_sprint_5h: 周重置 6 天 (518400s 远期)，但 5h 倒计时仅剩 15 分钟 (900s 冲刺，5h 得分高达 320分)
+        val snapOtherSprint5h = createSnapshot(
+            account = accOtherSprint5h,
+            fiveHourPct = 80,
+            fiveHourResetSeconds = 15 * 60L,
+            weeklyPct = 100,
+            weeklyResetSeconds = 6 * 24 * 3600L
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(accYuhaochen.id to snapYuhaochen, accOtherSprint5h.id to snapOtherSprint5h),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diff = comparator.compare(accYuhaochen, accOtherSprint5h)
+        assertTrue(diff < 0, "即使远期周账号拥有极短 5h 倒计时，周重置最早的账号 (yuhaochen) 依然必须优先消耗以避免周额度永久浪费")
+
+        val sorted = listOf(accOtherSprint5h, accYuhaochen).sortedWith(comparator)
+        assertEquals(listOf(accYuhaochen, accOtherSprint5h), sorted)
     }
 }
 

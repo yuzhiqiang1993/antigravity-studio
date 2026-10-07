@@ -543,19 +543,19 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testHostAccountRelaysWhenWeeklyQuotaBelowThreshold() = runBlocking {
+    fun testHostAccountRelaysWhenWeeklyQuotaExhausted() = runBlocking {
         configureRelay(AccountPoolRelayConfig(
             enabled = true,
             candidateMinPercent = 15
         ))
 
-        // 账号 A: 5小时额度 100%，但周额度见底 (3% ≤ 5%)
+        // 账号 A: 5小时额度 100%，但周额度彻底耗尽 (0%)
         val quotaA = groupedQuota(
             accountA,
             quotaGroup(
                 "gemini",
                 ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
-                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03)
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0)
             )
         )
 
@@ -572,8 +572,8 @@ class AccountPoolManagerTest {
         val quotas = mutableMapOf(accountA.id to quotaA, accountB.id to quotaB)
         poolManager.quotasProvider = { quotas }
 
-        // 1. 验证账号 A 被正确识别为低于临界阈值
-        assertTrue(poolManager.isAccountBelowThreshold(accountA.id), "周额度低于阈值时必须判定为低于阈值")
+        // 1. 验证账号 A 被正确识别为已耗尽/低于临界阈值
+        assertTrue(poolManager.isAccountBelowThreshold(accountA.id), "周额度耗尽时必须判定为低于阈值")
 
         // 2. 验证发起请求时自动切换到备用账号 B 接力服务
         val serving = poolManager.getOrSelectServingAccount(accountA)
@@ -759,13 +759,13 @@ class AccountPoolManagerTest {
             candidateMinPercent = 15
         ))
 
-        // 账号 A: Claude 充裕 (100%)，但 Gemini 周额度低于阈值 (2% ≤ 5%)
+        // 账号 A: Claude 充裕 (100%)，但 Gemini 周额度已彻底耗尽 (0%)
         val quotaA = groupedQuota(
             accountA,
             quotaGroup(
                 "gemini",
                 ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
-                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.02)
+                ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0)
             ),
             quotaGroup(
                 "claude",
@@ -796,7 +796,7 @@ class AccountPoolManagerTest {
 
     @Test
     fun testPriorityWeeklyOverFiveHourForSameFamily() {
-        // 场景 1: 周额度受限 (3%)，5小时充裕 (100%) -> 优先命中周额度
+        // 场景 1: 周额度彻底耗尽 (0%)，5小时充裕 (100%) -> 优先命中周额度耗尽
         val snapshotWeeklyLow = AccountQuotaSnapshot(
             accountId = "acc_test",
             email = "test@example.com",
@@ -804,13 +804,13 @@ class AccountPoolManagerTest {
                 quotaGroup(
                     "gemini",
                     ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", remainingFraction = 1.0),
-                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03)
+                    ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0)
                 )
             )
         )
         val trigger1 = snapshotWeeklyLow.findBelowThresholdQuota(thresholdPercent = 5, targetFamily = "gemini")
         assertNotNull(trigger1)
-        assertEquals(QuotaWindow.WEEKLY, trigger1.window, "周额度不满足时应优先命中周额度")
+        assertEquals(QuotaWindow.WEEKLY, trigger1.window, "周额度耗尽时应优先命中周额度")
 
         // 场景 2: 周额度充裕 (100%)，5小时受限 (2%) -> 周额度满足后命中 5 小时额度
         val snapshotFiveHourLow = AccountQuotaSnapshot(

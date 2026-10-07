@@ -363,7 +363,7 @@ private fun RingFamilySection(
             }
 
             // 右对齐展示紧迫性得分微胶囊 (与下方右侧百分比/进度圈垂直拉齐)
-            if (urgencyDiagnosis != null && !urgencyDiagnosis.isNearDeath) {
+            if (urgencyDiagnosis != null) {
                 UrgencyScoreBadge(
                     diagnosis = urgencyDiagnosis,
                     isDark = isDark

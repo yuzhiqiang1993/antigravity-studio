@@ -242,11 +242,12 @@ data class AccountQuotaSnapshot(
             }
 
             // 步骤 1：优先判断周额度 (Weekly Quota)
-            if (weekly != null && isLow(weekly)) {
+            // 周额度执行“用光为止”策略，只有真正耗尽 (<= 0% / isExhausted) 时才拦截，不受 5 小时警戒线提前截断
+            if (weekly != null && (weekly.isExhausted || weekly.percentage <= 0 || weekly.remainingFraction <= 0.0)) {
                 return weekly
             }
 
-            // 步骤 2：周额度满足后，再判断 5 小时额度 (5-Hour Quota)
+            // 步骤 2：周额度未耗尽，再按 5 小时警戒线判断 5 小时额度 (5-Hour Quota)
             val lowFiveHour = fiveHours.firstOrNull { isLow(it) }
             if (lowFiveHour != null) {
                 return lowFiveHour
@@ -276,11 +277,6 @@ data class AccountQuotaSnapshot(
     fun resolveModelFamily(modelId: String?): String? = Companion.resolveModelFamily(modelId)
 
     companion object {
-        /**
-         * 周配额与 5 小时满桶容量的折算比例：周额度的 13% 对应 5 小时的 100% (1 个满桶)
-         */
-        const val WEEKLY_TO_FIVE_HOUR_RATIO: Double = 0.13
-
         /**
          * 根据模型 ID 解析其归属模型族 (gemini / claude)
          */
