@@ -125,16 +125,22 @@ internal fun getAccountFiveHourPercent(acc: AccountInfo, quotas: Map<String, Acc
 
 internal fun getAccountMinPercent(acc: AccountInfo, quotas: Map<String, AccountQuotaSnapshot>): Int? {
     val snapshot = quotas[acc.id] ?: return null
-    val isPro = isProAccount(acc, quotas)
-    val checkQuotas = if (!isPro) {
-        val geminiOnly = snapshot.relayCheckQuotas().filter { it.family == "gemini" || it.id.contains("gemini", ignoreCase = true) }
-        if (geminiOnly.isNotEmpty()) geminiOnly else snapshot.relevantQuotasForFamily("gemini", null)
-    } else {
-        snapshot.relayCheckQuotas()
-    }
+    val checkQuotas = relayCheckQuotasForAccount(acc, snapshot, quotas)
     if (checkQuotas.isEmpty()) return null
     val minFraction = checkQuotas.map { it.remainingFraction }.minOrNull() ?: return null
     return (minFraction * 100).toInt().coerceIn(0, 100)
+}
+
+private fun relayCheckQuotasForAccount(
+    acc: AccountInfo,
+    snapshot: AccountQuotaSnapshot,
+    quotas: Map<String, AccountQuotaSnapshot>
+) = if (isProAccount(acc, quotas)) {
+    snapshot.relayCheckQuotas()
+} else {
+    val geminiOnly = snapshot.relayCheckQuotas()
+        .filter { it.family == "gemini" || it.id.contains("gemini", ignoreCase = true) }
+    if (geminiOnly.isNotEmpty()) geminiOnly else snapshot.relevantQuotasForFamily("gemini", null)
 }
 
 internal fun isTokenInvalid(acc: AccountInfo, quotas: Map<String, AccountQuotaSnapshot>): Boolean {
@@ -149,13 +155,7 @@ internal fun isAccountAvailable(
 ): Boolean {
     if (isTokenInvalid(acc, quotas)) return false
     val snapshot = quotas[acc.id] ?: return true
-    val isPro = isProAccount(acc, quotas)
-    val checkQuotas = if (!isPro) {
-        val geminiOnly = snapshot.relayCheckQuotas().filter { it.family == "gemini" || it.id.contains("gemini", ignoreCase = true) }
-        if (geminiOnly.isNotEmpty()) geminiOnly else snapshot.relevantQuotasForFamily("gemini", null)
-    } else {
-        snapshot.relayCheckQuotas()
-    }
+    val checkQuotas = relayCheckQuotasForAccount(acc, snapshot, quotas)
     if (checkQuotas.isEmpty()) return true
     return checkQuotas.any { !it.isExhausted && it.percentage > 0 }
 }
