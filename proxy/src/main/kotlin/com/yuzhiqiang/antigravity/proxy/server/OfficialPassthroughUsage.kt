@@ -25,7 +25,10 @@ internal data class OfficialSseObservation(
     val hasTextContent: Boolean = false,
     val textParts: List<String> = emptyList(),
     val hasUnsupportedContent: Boolean = false,
-    val toolCallName: String? = null
+    val toolCallName: String? = null,
+    val toolTarget: String? = null,
+    val toolSummary: String? = null,
+    val toolCallId: String? = null
 )
 
 internal object OfficialPassthroughUsage {
@@ -86,6 +89,9 @@ internal object OfficialPassthroughUsage {
         var hasTextContent = false
         var hasUnsupportedContent = false
         var capturedToolCallName: String? = null
+        var capturedToolTarget: String? = null
+        var capturedToolSummary: String? = null
+        var capturedToolId: String? = null
         while (true) {
             val boundary = findEventBoundary(buffer)
             if (boundary != null) {
@@ -97,6 +103,9 @@ internal object OfficialPassthroughUsage {
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
+                observation.toolTarget?.let { if (capturedToolTarget == null) capturedToolTarget = it }
+                observation.toolSummary?.let { if (capturedToolSummary == null) capturedToolSummary = it }
+                observation.toolCallId?.let { if (capturedToolId == null) capturedToolId = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
                 hasTextContent = hasTextContent || observation.hasTextContent
                 hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
@@ -108,6 +117,9 @@ internal object OfficialPassthroughUsage {
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
+                observation.toolTarget?.let { if (capturedToolTarget == null) capturedToolTarget = it }
+                observation.toolSummary?.let { if (capturedToolSummary == null) capturedToolSummary = it }
+                observation.toolCallId?.let { if (capturedToolId == null) capturedToolId = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
                 hasTextContent = hasTextContent || observation.hasTextContent
                 hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
@@ -122,7 +134,10 @@ internal object OfficialPassthroughUsage {
             hasMeaningfulContent = hasMeaningfulContent,
             hasTextContent = hasTextContent,
             hasUnsupportedContent = hasUnsupportedContent,
-            toolCallName = capturedToolCallName
+            toolCallName = capturedToolCallName,
+            toolTarget = capturedToolTarget,
+            toolSummary = capturedToolSummary,
+            toolCallId = capturedToolId
         )
     }
 
@@ -177,13 +192,19 @@ internal object OfficialPassthroughUsage {
             hasTextContent = inspection.hasTextContent,
             textParts = inspection.textParts,
             hasUnsupportedContent = inspection.hasUnsupportedContent,
-            toolCallName = inspection.toolCallName
+            toolCallName = inspection.toolCallName,
+            toolTarget = inspection.toolTarget,
+            toolSummary = inspection.toolSummary,
+            toolCallId = inspection.toolCallId
         )
     }
 
     private data class CandidateInspection(
         val textParts: List<String>,
         val toolCallName: String?,
+        val toolTarget: String? = null,
+        val toolSummary: String? = null,
+        val toolCallId: String? = null,
         val hasMeaningfulContent: Boolean,
         val hasTextContent: Boolean,
         val hasUnsupportedContent: Boolean
@@ -192,6 +213,9 @@ internal object OfficialPassthroughUsage {
     private fun inspectCandidatesSinglePass(jsonElement: JsonElement): CandidateInspection {
         var textParts: MutableList<String>? = null
         var capturedToolCallName: String? = null
+        var capturedToolTarget: String? = null
+        var capturedToolSummary: String? = null
+        var capturedToolId: String? = null
         var hasMeaningful = false
         var hasText = false
         var hasUnsupported = false
@@ -223,6 +247,16 @@ internal object OfficialPassthroughUsage {
                                 hasMeaningful = true
                                 if (capturedToolCallName == null) {
                                     capturedToolCallName = trimmedName
+                                }
+                                val callId = (fnCall["id"] as? JsonPrimitive)?.contentOrNull
+                                if (capturedToolId == null && !callId.isNullOrBlank()) {
+                                    capturedToolId = callId
+                                }
+                                val argsObj = (fnCall["args"] as? JsonObject) ?: (fnCall["arguments"] as? JsonObject)
+                                if (argsObj != null && capturedToolTarget == null) {
+                                    val digest = com.yuzhiqiang.antigravity.domain.model.ActivityToolDigestExtractor.extract(trimmedName, argsObj)
+                                    capturedToolTarget = digest.target
+                                    capturedToolSummary = digest.summary
                                 }
                             }
                             val args = fnCall["args"]?.toString()
@@ -275,6 +309,14 @@ internal object OfficialPassthroughUsage {
                         if (!name.isNullOrEmpty()) {
                             hasMeaningful = true
                             if (capturedToolCallName == null) capturedToolCallName = name
+                            val callId = (block["id"] as? JsonPrimitive)?.contentOrNull
+                            if (capturedToolId == null && !callId.isNullOrBlank()) capturedToolId = callId
+                            val inputObj = block["input"] as? JsonObject
+                            if (inputObj != null && capturedToolTarget == null) {
+                                val digest = com.yuzhiqiang.antigravity.domain.model.ActivityToolDigestExtractor.extract(name, inputObj)
+                                capturedToolTarget = digest.target
+                                capturedToolSummary = digest.summary
+                            }
                         }
                     }
                 }
@@ -287,6 +329,14 @@ internal object OfficialPassthroughUsage {
                     if (!name.isNullOrEmpty()) {
                         hasMeaningful = true
                         if (capturedToolCallName == null) capturedToolCallName = name
+                        val callId = (contentBlock["id"] as? JsonPrimitive)?.contentOrNull
+                        if (capturedToolId == null && !callId.isNullOrBlank()) capturedToolId = callId
+                        val inputObj = contentBlock["input"] as? JsonObject
+                        if (inputObj != null && capturedToolTarget == null) {
+                            val digest = com.yuzhiqiang.antigravity.domain.model.ActivityToolDigestExtractor.extract(name, inputObj)
+                            capturedToolTarget = digest.target
+                            capturedToolSummary = digest.summary
+                        }
                     }
                 }
             }
@@ -306,6 +356,18 @@ internal object OfficialPassthroughUsage {
                             if (!name.isNullOrEmpty()) {
                                 hasMeaningful = true
                                 if (capturedToolCallName == null) capturedToolCallName = name
+                                val callId = (toolObj["id"] as? JsonPrimitive)?.contentOrNull
+                                if (capturedToolId == null && !callId.isNullOrBlank()) capturedToolId = callId
+                                val argsElement = fn?.get("arguments")
+                                if (argsElement is JsonObject && capturedToolTarget == null) {
+                                    val digest = com.yuzhiqiang.antigravity.domain.model.ActivityToolDigestExtractor.extract(name, argsElement)
+                                    capturedToolTarget = digest.target
+                                    capturedToolSummary = digest.summary
+                                } else if (argsElement is JsonPrimitive && capturedToolTarget == null) {
+                                    val digest = com.yuzhiqiang.antigravity.domain.model.ActivityToolDigestExtractor.extractFromJsonString(name, argsElement.content)
+                                    capturedToolTarget = digest.target
+                                    capturedToolSummary = digest.summary
+                                }
                             }
                         }
                     }
@@ -327,6 +389,9 @@ internal object OfficialPassthroughUsage {
         return CandidateInspection(
             textParts = textParts ?: emptyList(),
             toolCallName = capturedToolCallName,
+            toolTarget = capturedToolTarget,
+            toolSummary = capturedToolSummary,
+            toolCallId = capturedToolId,
             hasMeaningfulContent = hasMeaningful,
             hasTextContent = hasText,
             hasUnsupportedContent = hasUnsupported

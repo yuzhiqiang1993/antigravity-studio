@@ -45,6 +45,14 @@ class AgentActionClassifierTest {
     }
 
     @Test
+    fun classifiesSubagentTools() {
+        assertEquals(AgentActionType.SUBAGENT, AgentActionClassifier.classify("invoke_subagent"))
+        assertEquals(AgentActionType.SUBAGENT, AgentActionClassifier.classify("manage_subagents"))
+        assertEquals(AgentActionType.SUBAGENT, AgentActionClassifier.classify("send_message"))
+        assertEquals(AgentActionType.SUBAGENT, AgentActionClassifier.classify("define_subagent"))
+    }
+
+    @Test
     fun classifiesCustomAndThirdPartyTools() {
         assertEquals(AgentActionType.CUSTOM_TOOL, AgentActionClassifier.classify("custom_mcp_tool"))
         assertEquals(AgentActionType.CUSTOM_TOOL, AgentActionClassifier.classify("mcp_server_query"))

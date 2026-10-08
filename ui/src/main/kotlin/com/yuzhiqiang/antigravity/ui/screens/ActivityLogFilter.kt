@@ -4,6 +4,8 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
+import com.yuzhiqiang.antigravity.domain.model.primaryToolTarget
+import com.yuzhiqiang.antigravity.domain.model.primaryToolSummary
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 
@@ -242,10 +244,13 @@ private fun matchesLogQuery(
             AgentActionType.CODE_EDIT -> if ("代码编辑".contains(normalizedQuery) || "修改代码".contains(normalizedQuery) || "edit".contains(normalizedQuery) || "write".contains(normalizedQuery)) return true
             AgentActionType.COMMAND_EXEC -> if ("命令执行".contains(normalizedQuery) || "终端命令".contains(normalizedQuery) || "command".contains(normalizedQuery) || "run".contains(normalizedQuery)) return true
             AgentActionType.WEB_SEARCH -> if ("联网检索".contains(normalizedQuery) || "web".contains(normalizedQuery)) return true
+            AgentActionType.SUBAGENT -> if ("委派代理".contains(normalizedQuery) || "子代理".contains(normalizedQuery) || "subagent".contains(normalizedQuery)) return true
             AgentActionType.CUSTOM_TOOL -> if ("工具".contains(normalizedQuery) || "tool".contains(normalizedQuery)) return true
             AgentActionType.CHAT_RESPONSE -> {}
         }
     }
+    if (log.primaryToolTarget?.lowercase()?.contains(normalizedQuery) == true) return true
+    if (log.primaryToolSummary?.lowercase()?.contains(normalizedQuery) == true) return true
     if (log.toolCallName == null && log.isAiChatRequest()) {
         if (log.isPending) {
             if ("正在响应".contains(normalizedQuery) || "响应中".contains(normalizedQuery) || "responding".contains(normalizedQuery)) return true

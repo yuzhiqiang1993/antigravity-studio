@@ -264,7 +264,14 @@ internal class OfficialPassthroughResponseHandler(
                 if (capturedToolCallName == null) {
                     capturedToolCallName = it
                     if (logId != null) {
-                        ActivityRecorder.updateToolCallName(logId, it)
+                        ActivityRecorder.updateToolCallName(
+                            id = logId,
+                            toolCallName = it,
+                            target = observation.toolTarget,
+                            summary = observation.toolSummary,
+                            callId = observation.toolCallId,
+                            deliveredAtMillis = atMs
+                        )
                     }
                 }
             }

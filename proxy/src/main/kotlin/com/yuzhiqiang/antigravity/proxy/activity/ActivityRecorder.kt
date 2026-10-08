@@ -260,18 +260,53 @@ object ActivityRecorder : LiveActivityBuffer {
     }
 
     /**
-     * 流式传输中途检测到工具调用时，原位更新工具名称
+     * 流式传输中途检测到工具调用时，原位更新工具名称与结构化目标特征
      */
     @Synchronized
-    fun updateToolCallName(id: String, toolCallName: String) {
-        updateRequest(id) { if (it.toolCallName == null) it.copy(toolCallName = toolCallName) else it }
+    fun updateToolCallName(
+        id: String,
+        toolCallName: String,
+        target: String? = null,
+        summary: String? = null,
+        callId: String? = null,
+        deliveredAtMillis: Long? = System.currentTimeMillis()
+    ) {
+        val toolCall = com.yuzhiqiang.antigravity.domain.model.ActivityToolCall(
+            choiceIndex = 0,
+            index = 0,
+            id = callId,
+            name = toolCallName,
+            deliveredAtMillis = deliveredAtMillis ?: System.currentTimeMillis(),
+            target = target,
+            summary = summary
+        )
+        val merge: (ActivityLog) -> ActivityLog = { current ->
+            val existingCalls = current.toolCalls
+            val mergedCalls = if (existingCalls.isEmpty()) {
+                listOf(toolCall)
+            } else {
+                existingCalls.mapIndexed { idx, c ->
+                    if (idx == 0) {
+                        c.copy(
+                            id = callId ?: c.id,
+                            name = toolCallName,
+                            deliveredAtMillis = deliveredAtMillis ?: c.deliveredAtMillis ?: System.currentTimeMillis(),
+                            target = target ?: c.target,
+                            summary = summary ?: c.summary
+                        )
+                    } else c
+                }
+            }
+            current.copy(
+                toolCallName = toolCallName,
+                toolCalls = mergedCalls
+            )
+        }
+
+        updateRequest(id, merge)
         sessionTracker.tool(id)
-        inFlightLogs.computeIfPresent(id) { _, current ->
-            if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
-        }
-        updateLogById(id) { current ->
-            if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
-        }
+        inFlightLogs.computeIfPresent(id) { _, current -> merge(current) }
+        updateLogById(id, merge)
     }
 
     /**
