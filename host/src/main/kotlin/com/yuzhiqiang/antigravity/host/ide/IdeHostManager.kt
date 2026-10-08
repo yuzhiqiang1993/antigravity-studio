@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.host.ide
 import com.yuzhiqiang.antigravity.host.app.AppHostLocator
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
+import com.yuzhiqiang.antigravity.host.version.readInstalledHostVersion
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
@@ -132,24 +133,7 @@ object IdeHostManager {
     fun detectVersion(customInstallation: String? = null): String? {
         val candidates = getCandidateInstallations(customInstallation)
         for (root in candidates) {
-            if (!root.exists()) continue
-            val infoPlist = File(root, "Contents/Info.plist")
-            if (infoPlist.exists()) {
-                val content = runCatching { infoPlist.readText() }.getOrNull() ?: continue
-                val match = Regex("<key>CFBundleShortVersionString</key>\\s*<string>([^<]+)</string>").find(content)
-                    ?: Regex("<key>CFBundleVersion</key>\\s*<string>([^<]+)</string>").find(content)
-                if (match != null) {
-                    return match.groupValues[1].trim()
-                }
-            }
-            val packageJson = File(root, "resources/app/package.json")
-            if (packageJson.exists()) {
-                val content = runCatching { packageJson.readText() }.getOrNull() ?: continue
-                val match = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(content)
-                if (match != null) {
-                    return match.groupValues[1].trim()
-                }
-            }
+            readInstalledHostVersion(root)?.let { return it }
         }
         return null
     }
