@@ -19,11 +19,8 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "gemini-2.5-flash"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertEquals(true to false, models["acc-1"])
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertEquals("gemini", families["acc-1"])
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertEquals(ActiveServingAccountState(true, false, "gemini"), states["acc-1"])
     }
 
     @Test
@@ -36,11 +33,8 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "claude-3-7-sonnet"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertEquals(false to true, models["acc-1"])
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertEquals("claude", families["acc-1"])
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertEquals(ActiveServingAccountState(false, true, "claude"), states["acc-1"])
     }
 
     @Test
@@ -59,11 +53,8 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "claude-3-7-sonnet"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertEquals(true to true, models["acc-1"])
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertEquals("mixed", families["acc-1"])
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertEquals(ActiveServingAccountState(true, true, "mixed"), states["acc-1"])
     }
 
     @Test
@@ -80,11 +71,8 @@ class ActiveServingModelResolutionTest {
             "sess-1:gemini" to "acc-1",
             "sess-2:claude" to "acc-1"
         )
-        val models = resolveActiveServingAccountModels(executions, sessionBindings)
-        assertEquals(true to true, models["acc-1"])
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertEquals("mixed", families["acc-1"])
+        val states = resolveActiveServingAccounts(executions, sessionBindings)
+        assertEquals(ActiveServingAccountState(true, true, "mixed"), states["acc-1"])
     }
 
     @Test
@@ -103,11 +91,8 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "claude-3-7-sonnet"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertTrue(models.isEmpty())
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertTrue(families.isEmpty())
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertTrue(states.isEmpty())
     }
 
     @Test
@@ -120,8 +105,8 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "gemini"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertTrue(models.isEmpty())
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertTrue(states.isEmpty())
     }
 
     @Test
@@ -134,10 +119,7 @@ class ActiveServingModelResolutionTest {
                 modelFamily = "unknown-model"
             )
         )
-        val models = resolveActiveServingAccountModels(executions, emptyMap())
-        assertEquals(true to false, models["acc-1"])
-
-        val families = resolveActiveServingAccountFamilies(executions, models)
-        assertEquals("gemini", families["acc-1"])
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertEquals(ActiveServingAccountState(true, false, "gemini"), states["acc-1"])
     }
 }

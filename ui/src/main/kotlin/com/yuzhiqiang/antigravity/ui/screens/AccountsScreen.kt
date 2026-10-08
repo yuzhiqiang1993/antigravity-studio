@@ -129,15 +129,10 @@ fun AccountsScreen(
     val activeSessionExecutionStates = remember(executionStates) {
         executionStates.filterValues { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() }
     }
-    val activeServingAccountIds = remember(activeSessionExecutionStates) {
-        activeSessionExecutionStates.values.mapNotNullTo(mutableSetOf()) { it.accountId }
+    val activeServingAccounts = remember(activeSessionExecutionStates, sessionServingAccounts) {
+        resolveActiveServingAccounts(activeSessionExecutionStates, sessionServingAccounts)
     }
-    val activeServingAccountModels = remember(activeSessionExecutionStates, sessionServingAccounts) {
-        resolveActiveServingAccountModels(activeSessionExecutionStates, sessionServingAccounts)
-    }
-    val activeServingAccountFamilies = remember(activeSessionExecutionStates, activeServingAccountModels) {
-        resolveActiveServingAccountFamilies(activeSessionExecutionStates, activeServingAccountModels)
-    }
+    val activeServingAccountIds = activeServingAccounts.keys
     val uncertainAccountIds = remember(executionStates) {
         executionStates.values.filter { it.status == SessionTurnStatus.UNKNOWN }.mapNotNullTo(mutableSetOf()) { it.accountId }
     }
@@ -663,9 +658,9 @@ fun AccountsScreen(
                                         boundSessions = accountBoundSessions,
                                         isInPool = isInPool,
                                         isActivelyServing = acc.id in activeServingAccountIds,
-                                        servingModelFamily = activeServingAccountFamilies[acc.id]?.takeIf { it.isNotBlank() },
-                                        isGeminiActive = (acc.id in activeServingAccountIds) && (activeServingAccountModels[acc.id]?.first ?: true),
-                                        isClaudeActive = (acc.id in activeServingAccountIds) && (activeServingAccountModels[acc.id]?.second ?: false),
+                                        servingModelFamily = activeServingAccounts[acc.id]?.modelFamily,
+                                        isGeminiActive = activeServingAccounts[acc.id]?.isGeminiActive == true,
+                                        isClaudeActive = activeServingAccounts[acc.id]?.isClaudeActive == true,
                                         hasUncertainSession = acc.id in uncertainAccountIds,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
@@ -836,19 +831,24 @@ private fun EmptyAccountsCard(onAddClick: () -> Unit) {
     }
 }
 
+internal data class ActiveServingAccountState(
+    val isGeminiActive: Boolean,
+    val isClaudeActive: Boolean,
+    val modelFamily: String
+)
+
 /**
- * 统计并解析所有账号当前活跃执行状态的模型族分布（Gemini / Claude）。
- * 优先依据实时执行状态中的 modelFamily，若缺失则从 sticky 会话绑定表 sessionServingAccounts 补齐多模型绑定。
+ * 按账号汇总活跃执行中的模型族状态，并用 sticky 会话绑定补齐缺失的模型信息。
  */
-internal fun resolveActiveServingAccountModels(
+internal fun resolveActiveServingAccounts(
     executionStates: Map<String, ActivityExecutionState>,
     sessionServingAccounts: Map<String, String>
-): Map<String, Pair<Boolean, Boolean>> {
-    val map = mutableMapOf<String, Pair<Boolean, Boolean>>()
+): Map<String, ActiveServingAccountState> {
     val grouped = executionStates.values
         .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
         .groupBy { it.accountId!! }
-    for ((accId, states) in grouped) {
+
+    return grouped.mapValues { (accountId, states) ->
         var gemini = false
         var claude = false
         for (state in states) {
@@ -856,10 +856,10 @@ internal fun resolveActiveServingAccountModels(
             if (fam.contains("gemini")) gemini = true
             if (fam.contains("claude")) claude = true
         }
-        // 若执行状态中未同时出现两模型（或均为空），从会话绑定表 sessionServingAccounts 补齐
+        // 执行状态缺少任一模型族时，从会话绑定表补齐
         if (!gemini || !claude) {
             val boundFamilies = sessionServingAccounts.entries
-                .filter { it.value == accId }
+                .filter { it.value == accountId }
                 .map { it.key.substringAfterLast(':').lowercase() }
             for (boundFamily in boundFamilies) {
                 if (boundFamily.contains("gemini")) gemini = true
@@ -869,34 +869,14 @@ internal fun resolveActiveServingAccountModels(
         if (!gemini && !claude) {
             gemini = true
         }
-        map[accId] = gemini to claude
-    }
-    return map
-}
 
-/**
- * 根据模型活跃状态输出规范的模型族标识字符串。
- * 双模型同时服务时统一输出 "mixed"；单模型输出对应模型标识；兜底输出 "gemini"。
- */
-internal fun resolveActiveServingAccountFamilies(
-    executionStates: Map<String, ActivityExecutionState>,
-    activeServingAccountModels: Map<String, Pair<Boolean, Boolean>>
-): Map<String, String> {
-    val map = mutableMapOf<String, String>()
-    val grouped = executionStates.values
-        .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
-        .groupBy { it.accountId!! }
-    for ((accId, states) in grouped) {
-        val (gemini, claude) = activeServingAccountModels[accId] ?: (true to false)
-        map[accId] = when {
+        val family = when {
             gemini && claude -> "mixed"
             claude && !gemini -> "claude"
             gemini && !claude -> "gemini"
-            else -> {
-                val families = states.mapNotNull { it.modelFamily?.lowercase()?.trim() }.filter { it.isNotEmpty() }.distinct()
-                families.firstOrNull() ?: "gemini"
-            }
+            else -> states.mapNotNull { it.modelFamily?.lowercase()?.trim() }.firstOrNull { it.isNotEmpty() } ?: "gemini"
         }
+
+        ActiveServingAccountState(gemini, claude, family)
     }
-    return map
 }
