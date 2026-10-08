@@ -350,7 +350,7 @@ object CoreStringsZh : CoreStrings {
     override val overviewCopiedProxyAddress = "已复制代理地址"
 
     // Overview Topology, Ticker & Gateway
-    override val topologyTickerLatestDispatch = "最新调度"
+    override val topologyTickerLatestDispatch = "调度信息："
     override fun topologyTickerSessionContext(client: String, model: String) = "来自 $client 的会话 · 使用 $model 模型"
     override val topologyTickerGatewayReady = "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
     override val topologyTickerGatewayStopped = "调度网关未启动 · 点击上方启动服务"
