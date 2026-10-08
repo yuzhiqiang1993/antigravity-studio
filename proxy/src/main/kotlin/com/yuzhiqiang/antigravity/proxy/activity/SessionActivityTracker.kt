@@ -171,8 +171,8 @@ internal class SessionActivityTracker(
         }
         val currentRequests = requests.filterValues { it.generation == generation }
         val executions = currentRequests.mapValues { (_, request) ->
-            ActivityExecutionState(request.accountId, SessionTurnStatus.WORKING, request.networkPending)
-        } + holds.mapValues { (_, hold) -> ActivityExecutionState(hold.request.accountId, hold.status) }
+            ActivityExecutionState(request.accountId, SessionTurnStatus.WORKING, request.networkPending, request.family)
+        } + holds.mapValues { (_, hold) -> ActivityExecutionState(hold.request.accountId, hold.status, modelFamily = hold.request.family) }
         val active = currentRequests.values + holds.values.filter { it.status == SessionTurnStatus.WORKING }.map { it.request }
         val accounts = executions.values.filter { it.status == SessionTurnStatus.WORKING }.mapNotNullTo(mutableSetOf()) { it.accountId }
         val sessions = active.flatMapTo(mutableSetOf()) { listOfNotNull(it.sessionId, it.parentId) }
