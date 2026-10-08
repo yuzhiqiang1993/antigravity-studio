@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.AccountPoolDashboard
@@ -125,29 +126,17 @@ fun AccountsScreen(
     val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val executionStates by activityViewModel.executionStates.collectAsState()
-    val activeServingAccountIds = remember(executionStates) {
-        executionStates.values.filter { it.status == SessionTurnStatus.WORKING }.mapNotNullTo(mutableSetOf()) { it.accountId }
+    val activeSessionExecutionStates = remember(executionStates) {
+        executionStates.filterValues { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() }
     }
-    val activeServingAccountFamilies = remember(executionStates, sessionServingAccounts) {
-        val map = mutableMapOf<String, String>()
-        val grouped = executionStates.values
-            .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
-            .groupBy { it.accountId!! }
-        for ((accId, states) in grouped) {
-            val families = states.mapNotNull { it.modelFamily?.lowercase()?.trim() }.filter { it.isNotEmpty() }.distinct()
-            map[accId] = when {
-                families.isEmpty() -> {
-                    sessionServingAccounts.entries
-                        .firstOrNull { it.value == accId }
-                        ?.key?.substringAfterLast(':')?.lowercase()
-                        ?: ""
-                }
-                families.size == 1 -> families.first()
-                families.contains("gemini") && families.contains("claude") -> "mixed"
-                else -> families.first()
-            }
-        }
-        map
+    val activeServingAccountIds = remember(activeSessionExecutionStates) {
+        activeSessionExecutionStates.values.mapNotNullTo(mutableSetOf()) { it.accountId }
+    }
+    val activeServingAccountModels = remember(activeSessionExecutionStates, sessionServingAccounts) {
+        resolveActiveServingAccountModels(activeSessionExecutionStates, sessionServingAccounts)
+    }
+    val activeServingAccountFamilies = remember(activeSessionExecutionStates, activeServingAccountModels) {
+        resolveActiveServingAccountFamilies(activeSessionExecutionStates, activeServingAccountModels)
     }
     val uncertainAccountIds = remember(executionStates) {
         executionStates.values.filter { it.status == SessionTurnStatus.UNKNOWN }.mapNotNullTo(mutableSetOf()) { it.accountId }
@@ -560,11 +549,16 @@ fun AccountsScreen(
                                 val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                 val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                 val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
+                                val activeSuspendedServingAccountId = activeRelayAssignments.firstOrNull {
+                                    it.hostAccountId == acc.id &&
+                                            it.servingAccountId != acc.id &&
+                                            it.servingAccountId in activeServingAccountIds
+                                }?.servingAccountId
                                 val isHostSuspended = isRelayEnabled && (isFailoverRelay || isExpiringRelay) && isHostAccount &&
-                                        (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
+                                        activeSuspendedServingAccountId != null
 
                                 val (suspendedBadgeLabel, suspendedTooltip) = if (isHostSuspended) {
-                                    val servingAccountId = hostServingAccounts[acc.id]
+                                    val servingAccountId = activeSuspendedServingAccountId
                                     val servingAccount = accounts.firstOrNull { it.id == servingAccountId }
                                     val servingEmail = servingAccount?.email?.let {
                                         if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(it) else it
@@ -670,6 +664,8 @@ fun AccountsScreen(
                                         isInPool = isInPool,
                                         isActivelyServing = acc.id in activeServingAccountIds,
                                         servingModelFamily = activeServingAccountFamilies[acc.id]?.takeIf { it.isNotBlank() },
+                                        isGeminiActive = (acc.id in activeServingAccountIds) && (activeServingAccountModels[acc.id]?.first ?: true),
+                                        isClaudeActive = (acc.id in activeServingAccountIds) && (activeServingAccountModels[acc.id]?.second ?: false),
                                         hasUncertainSession = acc.id in uncertainAccountIds,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
@@ -838,4 +834,69 @@ private fun EmptyAccountsCard(onAddClick: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 统计并解析所有账号当前活跃执行状态的模型族分布（Gemini / Claude）。
+ * 优先依据实时执行状态中的 modelFamily，若缺失则从 sticky 会话绑定表 sessionServingAccounts 补齐多模型绑定。
+ */
+internal fun resolveActiveServingAccountModels(
+    executionStates: Map<String, ActivityExecutionState>,
+    sessionServingAccounts: Map<String, String>
+): Map<String, Pair<Boolean, Boolean>> {
+    val map = mutableMapOf<String, Pair<Boolean, Boolean>>()
+    val grouped = executionStates.values
+        .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
+        .groupBy { it.accountId!! }
+    for ((accId, states) in grouped) {
+        var gemini = false
+        var claude = false
+        for (state in states) {
+            val fam = state.modelFamily?.lowercase()?.trim().orEmpty()
+            if (fam.contains("gemini")) gemini = true
+            if (fam.contains("claude")) claude = true
+        }
+        // 若执行状态中未同时出现两模型（或均为空），从会话绑定表 sessionServingAccounts 补齐
+        if (!gemini || !claude) {
+            val boundFamilies = sessionServingAccounts.entries
+                .filter { it.value == accId }
+                .map { it.key.substringAfterLast(':').lowercase() }
+            for (boundFamily in boundFamilies) {
+                if (boundFamily.contains("gemini")) gemini = true
+                if (boundFamily.contains("claude")) claude = true
+            }
+        }
+        if (!gemini && !claude) {
+            gemini = true
+        }
+        map[accId] = gemini to claude
+    }
+    return map
+}
+
+/**
+ * 根据模型活跃状态输出规范的模型族标识字符串。
+ * 双模型同时服务时统一输出 "mixed"；单模型输出对应模型标识；兜底输出 "gemini"。
+ */
+internal fun resolveActiveServingAccountFamilies(
+    executionStates: Map<String, ActivityExecutionState>,
+    activeServingAccountModels: Map<String, Pair<Boolean, Boolean>>
+): Map<String, String> {
+    val map = mutableMapOf<String, String>()
+    val grouped = executionStates.values
+        .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
+        .groupBy { it.accountId!! }
+    for ((accId, states) in grouped) {
+        val (gemini, claude) = activeServingAccountModels[accId] ?: (true to false)
+        map[accId] = when {
+            gemini && claude -> "mixed"
+            claude && !gemini -> "claude"
+            gemini && !claude -> "gemini"
+            else -> {
+                val families = states.mapNotNull { it.modelFamily?.lowercase()?.trim() }.filter { it.isNotEmpty() }.distinct()
+                families.firstOrNull() ?: "gemini"
+            }
+        }
+    }
+    return map
 }

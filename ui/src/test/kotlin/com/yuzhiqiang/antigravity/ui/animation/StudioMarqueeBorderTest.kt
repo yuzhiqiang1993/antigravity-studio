@@ -303,4 +303,82 @@ class StudioMarqueeBorderTest {
     fun testMarqueeSpeedTokenMatchesDesignTokens() {
         assertEquals(200.dp, AppTokens.Motion.servingBorderSpeed)
     }
+
+    @Test
+    fun testDualCometCruiseModeRendersBothComets() {
+        val scene = ImageComposeScene(width = 300, height = 150) {
+            Box(
+                modifier = Modifier
+                    .size(300.dp, 150.dp)
+                    .studioMarqueeBorder(
+                        enabled = true,
+                        primaryColor = Color(0xFF60A5FA),
+                        sparkleColor = Color(0xFF60A5FA),
+                        dualComet = true,
+                        secondaryPrimaryColor = Color(0xFFFBBF24),
+                        secondaryAccentColor = Color(0xFFD97706),
+                        secondarySparkleColor = Color(0xFFFBBF24)
+                    )
+            )
+        }
+        val image = scene.render()
+        assertNotNull(image)
+        scene.close()
+    }
+
+    @Test
+    fun testDualCometHeadSeparationCalculation() {
+        val totalLength = 1000f
+        val head1 = 120f
+        val head2 = ((head1 + totalLength * 0.5f) % totalLength + totalLength) % totalLength
+        assertEquals(620f, head2)
+        // 验证两者沿周长距离恒等于半圈周长 (180° / 500f)
+        val distanceAlongPath = kotlin.math.abs(head2 - head1)
+        assertEquals(500f, distanceAlongPath)
+
+        // 验证越过边界时的环形周期一致性
+        val headWrap = 950f
+        val headWrap2 = ((headWrap + totalLength * 0.5f) % totalLength + totalLength) % totalLength
+        assertEquals(450f, headWrap2)
+        val wrapDistance = (headWrap2 - headWrap + totalLength) % totalLength
+        assertEquals(500f, wrapDistance)
+    }
+
+    @Test
+    fun testDualCometWithDurationMillisOverload() {
+        val scene = ImageComposeScene(width = 240, height = 120) {
+            Box(
+                modifier = Modifier
+                    .size(240.dp, 120.dp)
+                    .studioMarqueeBorder(
+                        enabled = true,
+                        sparkleColor = Color(0xFF60A5FA),
+                        dualComet = true,
+                        secondarySparkleColor = Color(0xFFFBBF24),
+                        durationMillis = 3500
+                    )
+            )
+        }
+        val image = scene.render()
+        assertNotNull(image)
+        scene.close()
+    }
+
+    @Test
+    fun testSparkleColorCometRenders() {
+        val scene = ImageComposeScene(width = 200, height = 100) {
+            Box(
+                modifier = Modifier
+                    .size(200.dp, 100.dp)
+                    .studioMarqueeBorder(
+                        enabled = true,
+                        primaryColor = Color(0xFF60A5FA),
+                        sparkleColor = Color(0xFF93C5FD)
+                    )
+            )
+        }
+        val image = scene.render()
+        assertNotNull(image)
+        scene.close()
+    }
 }

@@ -26,12 +26,23 @@ data class AccountCardState(
     val isInPool: Boolean = false,
     val isActivelyServing: Boolean = false,
     val servingModelFamily: String? = null,
+    val isGeminiActive: Boolean = false,
+    val isClaudeActive: Boolean = false,
     val hasUncertainSession: Boolean = false,
     val isDebugMode: Boolean = false,
     val urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     val geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     val claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
-)
+) {
+    val effectiveGeminiActive: Boolean
+        get() = isGeminiActive || (isActivelyServing && !isClaudeActive && (servingModelFamily == null || servingModelFamily.contains("gemini", ignoreCase = true) || servingModelFamily == "mixed"))
+
+    val effectiveClaudeActive: Boolean
+        get() = isClaudeActive || (isActivelyServing && !isGeminiActive && (servingModelFamily?.contains("claude", ignoreCase = true) == true || servingModelFamily == "mixed"))
+
+    val isDualModelServing: Boolean
+        get() = (effectiveGeminiActive && effectiveClaudeActive) || (isActivelyServing && servingModelFamily == "mixed")
+}
 
 /**
  * 账号卡片用户交互事件回调集合。

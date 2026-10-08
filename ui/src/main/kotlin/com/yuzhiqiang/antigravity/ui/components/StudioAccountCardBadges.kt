@@ -5,12 +5,17 @@ import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import androidx.compose.animation.animateColorAsState
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -151,7 +156,6 @@ internal fun StudioCardActionButton(
         }
     }
 }
-
 @Deprecated(
     message = "Use Modifier.studioMarqueeBorder directly for cross-module consistency",
     replaceWith = ReplaceWith("this.studioMarqueeBorder(primaryColor = primaryColor, accentColor = accentColor)", "com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder")
@@ -1036,6 +1040,57 @@ internal fun AccountAnomalyDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 模型服务中微标 (微观层：“服务中”状态微标)
+ * 纯文字圆角矩形，微型字号加粗呈现，伴随克制优雅的微光呼吸。
+ */
+@Composable
+fun ModelServingBadge(
+    modelColor: Color,
+    isDark: Boolean = MaterialTheme.isDark,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    val motion = LocalStudioMotion.current
+    val breatheTransition = rememberInfiniteTransition(label = "modelServingBadgeBreathe")
+    val breatheAlpha by if (motion.repeat) {
+        breatheTransition.animateFloat(
+            initialValue = 0.82f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "modelServingBadgeAlpha"
+        )
+    } else {
+        rememberUpdatedState(1.0f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = modelColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = modelColor.copy(alpha = if (isDark) 0.45f else 0.32f)
+        ),
+        modifier = modifier.graphicsLayer { alpha = breatheAlpha }
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = s.accountsModelServing,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = modelColor,
+                maxLines = 1
+            )
         }
     }
 }
