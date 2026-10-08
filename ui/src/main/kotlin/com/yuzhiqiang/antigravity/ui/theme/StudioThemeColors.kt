@@ -377,8 +377,8 @@ object StudioThemeColors {
     fun modelBrandColor(modelName: String, isDark: Boolean): Color {
         val lower = modelName.lowercase()
         return when {
-            lower.contains("gemini") -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)      // Google Blue
-            lower.contains("claude") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)      // Anthropic Amber
+            lower.contains("gemini") -> geminiModelColor(isDark)
+            lower.contains("claude") -> claudeModelColor(isDark)
             lower.contains("gpt") -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)           // OpenAI Green
             lower.contains("deepseek") -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)    // DeepSeek Indigo
             lower.contains("qwen") || lower.contains("通义")
@@ -438,9 +438,8 @@ object StudioThemeColors {
     ): Color {
         val family = modelFamily?.lowercase()?.trim() ?: return fallbackColor
         return when {
-            family.contains("gemini") -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
-            family.contains("claude") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-            family == "mixed" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+            family.contains("gemini") -> geminiModelColor(isDark)
+            family.contains("claude") || family == "mixed" -> claudeModelColor(isDark)
             else -> fallbackColor
         }
     }
