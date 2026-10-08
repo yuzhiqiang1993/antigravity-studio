@@ -108,6 +108,7 @@ interface ActivityStrings {
     val activityEndpointCodeEdit: String
     val activityEndpointCommandExec: String
     val activityEndpointWebSearchTool: String
+    val activityEndpointSubagent: String
     fun activityEndpointCustomTool(name: String): String
     val activityDetailContextStateLabel: String
     val activityDetailToolCall: String
@@ -274,28 +275,28 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDurationLabel = "总耗时"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
-    override val activityToolProgressTitle = "工具调用与执行"
+    override val activityToolProgressTitle = "工具执行"
     override val activityToolProgressExplanation =
-        "模型请求与宿主工具执行分别计时。已发送不代表已执行；宿主不可观测时显示状态未知。"
-    override val activityToolDelivered = "调用已发送"
-    override val activityToolNotDelivered = "调用未发送"
-    override val activityToolDuration = "宿主执行耗时"
-    override fun activityToolRequest(name: String) = "工具调用 · $name"
+        "记录模型发起的工具调用与执行耗时。"
+    override val activityToolDelivered = "已发送"
+    override val activityToolNotDelivered = "未发送"
+    override val activityToolDuration = "执行耗时"
+    override fun activityToolRequest(name: String) = "工具 · $name"
     override fun activityRequestPhase(phase: ActivityRequestPhase): String = when (phase) {
         ActivityRequestPhase.WAITING_UPSTREAM -> "等待上游响应"
         ActivityRequestPhase.WAITING_MODEL -> "等待模型继续"
         ActivityRequestPhase.RECEIVING_RESPONSE -> "接收模型响应"
-        ActivityRequestPhase.PREPARING_TOOL -> "生成工具参数"
+        ActivityRequestPhase.PREPARING_TOOL -> "准备工具参数"
         ActivityRequestPhase.TOOL_DELIVERED -> "工具调用已发送"
         ActivityRequestPhase.RETRYING -> "等待重试"
     }
 
     override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
-        HostToolStatus.QUEUED -> "宿主等待执行"
-        HostToolStatus.RUNNING -> "宿主正在执行"
-        HostToolStatus.COMPLETED -> "宿主执行完成"
-        HostToolStatus.FAILED -> "宿主执行失败或取消"
-        HostToolStatus.UNKNOWN -> "宿主执行状态未知"
+        HostToolStatus.QUEUED -> "排队中"
+        HostToolStatus.RUNNING -> "正在执行"
+        HostToolStatus.COMPLETED -> "执行完成"
+        HostToolStatus.FAILED -> "执行失败"
+        HostToolStatus.UNKNOWN -> "状态未知"
     }
 
     override val activityExecutionWorking = "会话执行中"
@@ -357,11 +358,12 @@ object ActivityStringsZh : ActivityStrings {
     override val activityEndpointWebSearch = "联网搜索"
     override val activityEndpointPendingResponse = "正在响应"
     override val activityEndpointChatResponse = "会话回复"
-    override val activityEndpointCodeSearch = "代码检索"
-    override val activityEndpointFileRead = "文件阅读"
-    override val activityEndpointCodeEdit = "代码编辑"
-    override val activityEndpointCommandExec = "命令执行"
-    override val activityEndpointWebSearchTool = "联网检索"
+    override val activityEndpointCodeSearch = "搜索代码"
+    override val activityEndpointFileRead = "查看文件"
+    override val activityEndpointCodeEdit = "修改代码"
+    override val activityEndpointCommandExec = "执行命令"
+    override val activityEndpointWebSearchTool = "网页搜索"
+    override val activityEndpointSubagent = "子代理"
     override fun activityEndpointCustomTool(name: String) = "工具: $name"
     override val activityDetailContextStateLabel = "上下文状态"
     override val activityDetailToolCall = "智能体操作"
@@ -551,28 +553,28 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDurationLabel = "Total"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
-    override val activityToolProgressTitle = "Tool calls and execution"
+    override val activityToolProgressTitle = "Tool Execution"
     override val activityToolProgressExplanation =
-        "Model requests and host tool execution are timed separately. Delivery does not confirm execution; unavailable host evidence is shown as unknown."
-    override val activityToolDelivered = "Call delivered"
-    override val activityToolNotDelivered = "Call not delivered"
-    override val activityToolDuration = "Host execution time"
-    override fun activityToolRequest(name: String) = "Tool call · $name"
+        "Track tool calls dispatched by the model and execution latency."
+    override val activityToolDelivered = "Delivered"
+    override val activityToolNotDelivered = "Not Delivered"
+    override val activityToolDuration = "Duration"
+    override fun activityToolRequest(name: String) = "Tool · $name"
     override fun activityRequestPhase(phase: ActivityRequestPhase): String = when (phase) {
         ActivityRequestPhase.WAITING_UPSTREAM -> "Waiting for upstream"
-        ActivityRequestPhase.WAITING_MODEL -> "Waiting for model to continue"
-        ActivityRequestPhase.RECEIVING_RESPONSE -> "Receiving model response"
-        ActivityRequestPhase.PREPARING_TOOL -> "Generating tool arguments"
+        ActivityRequestPhase.WAITING_MODEL -> "Waiting for model"
+        ActivityRequestPhase.RECEIVING_RESPONSE -> "Receiving response"
+        ActivityRequestPhase.PREPARING_TOOL -> "Preparing tool arguments"
         ActivityRequestPhase.TOOL_DELIVERED -> "Tool call delivered"
-        ActivityRequestPhase.RETRYING -> "Waiting to retry"
+        ActivityRequestPhase.RETRYING -> "Retrying"
     }
 
     override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
-        HostToolStatus.QUEUED -> "Queued on host"
-        HostToolStatus.RUNNING -> "Running on host"
-        HostToolStatus.COMPLETED -> "Completed on host"
-        HostToolStatus.FAILED -> "Failed or cancelled on host"
-        HostToolStatus.UNKNOWN -> "Host execution unknown"
+        HostToolStatus.QUEUED -> "Queued"
+        HostToolStatus.RUNNING -> "Running"
+        HostToolStatus.COMPLETED -> "Completed"
+        HostToolStatus.FAILED -> "Failed"
+        HostToolStatus.UNKNOWN -> "Unknown"
     }
 
     override val activityExecutionWorking = "Session working"
@@ -634,11 +636,12 @@ object ActivityStringsEn : ActivityStrings {
     override val activityEndpointWebSearch = "Web Search"
     override val activityEndpointPendingResponse = "Responding"
     override val activityEndpointChatResponse = "Chat Response"
-    override val activityEndpointCodeSearch = "Code Search"
-    override val activityEndpointFileRead = "File Read"
-    override val activityEndpointCodeEdit = "Code Edit"
-    override val activityEndpointCommandExec = "Command Execution"
+    override val activityEndpointCodeSearch = "Search Code"
+    override val activityEndpointFileRead = "View File"
+    override val activityEndpointCodeEdit = "Edit Code"
+    override val activityEndpointCommandExec = "Run Command"
     override val activityEndpointWebSearchTool = "Web Search"
+    override val activityEndpointSubagent = "Subagent"
     override fun activityEndpointCustomTool(name: String) = "Tool: $name"
     override val activityDetailContextStateLabel = "Context State"
     override val activityDetailToolCall = "Agent Action"

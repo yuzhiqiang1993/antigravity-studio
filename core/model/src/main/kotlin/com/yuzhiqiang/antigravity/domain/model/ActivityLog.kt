@@ -76,3 +76,9 @@ enum class ContextCompressionState {
     }
 }
 
+val ActivityLog.primaryToolTarget: String?
+    get() = toolCalls.firstOrNull { !it.target.isNullOrBlank() }?.target
+
+val ActivityLog.primaryToolSummary: String?
+    get() = toolCalls.firstOrNull { !it.summary.isNullOrBlank() }?.summary
+

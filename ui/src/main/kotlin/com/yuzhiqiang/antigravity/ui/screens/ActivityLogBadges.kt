@@ -340,8 +340,6 @@ internal fun ActivityEndpointBadge(
         val phase = log.requestPhase
         if (log.isPending && phase != null) {
             s.activityRequestPhase(phase)
-        } else if (!log.toolCallName.isNullOrBlank() && log.compressionState == ContextCompressionState.NONE) {
-            s.activityToolRequest(log.toolCallName.orEmpty())
         } else when (log.compressionState) {
             ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
             ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
@@ -353,6 +351,7 @@ internal fun ActivityEndpointBadge(
                 AgentActionType.CODE_EDIT -> s.activityEndpointCodeEdit
                 AgentActionType.COMMAND_EXEC -> s.activityEndpointCommandExec
                 AgentActionType.WEB_SEARCH -> s.activityEndpointWebSearchTool
+                AgentActionType.SUBAGENT -> s.activityEndpointSubagent
                 AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(log.toolCallName.orEmpty())
                 AgentActionType.CHAT_RESPONSE -> {
                     if (isAiChat) {
@@ -378,6 +377,7 @@ internal fun ActivityEndpointBadge(
                 AgentActionType.CODE_EDIT -> Icons.Outlined.Edit
                 AgentActionType.COMMAND_EXEC -> Icons.Outlined.Terminal
                 AgentActionType.WEB_SEARCH -> Icons.Outlined.Language
+                AgentActionType.SUBAGENT -> Icons.Outlined.SmartToy
                 AgentActionType.CUSTOM_TOOL -> Icons.Outlined.Extension
                 AgentActionType.CHAT_RESPONSE -> {
                     if (isAiChat) {
@@ -400,6 +400,7 @@ internal fun ActivityEndpointBadge(
         actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f)
         actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
         isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f)
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
@@ -413,6 +414,7 @@ internal fun ActivityEndpointBadge(
         actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.onTertiaryContainer
         actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary
         actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.onSurfaceVariant
+        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.onPrimaryContainer
         actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.onSecondaryContainer
         isAiChat -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -426,6 +428,7 @@ internal fun ActivityEndpointBadge(
         actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
         actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
         actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
         isAiChat -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)

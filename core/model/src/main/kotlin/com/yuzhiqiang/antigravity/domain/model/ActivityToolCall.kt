@@ -9,7 +9,9 @@ data class ActivityToolCall(
     val index: Int,
     val id: String? = null,
     val name: String = "",
-    val deliveredAtMillis: Long? = null
+    val deliveredAtMillis: Long? = null,
+    val target: String? = null,
+    val summary: String? = null
 )
 
 enum class ActivityRequestPhase {

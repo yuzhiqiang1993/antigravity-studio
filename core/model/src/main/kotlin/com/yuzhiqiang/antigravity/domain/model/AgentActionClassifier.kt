@@ -7,6 +7,7 @@ enum class AgentActionType {
     CODE_EDIT,
     COMMAND_EXEC,
     WEB_SEARCH,
+    SUBAGENT,
     CUSTOM_TOOL
 }
 
@@ -21,6 +22,7 @@ object AgentActionClassifier {
             "replace_file_content", "write_to_file" -> AgentActionType.CODE_EDIT
             "run_command", "manage_task" -> AgentActionType.COMMAND_EXEC
             "search_web", "read_url_content" -> AgentActionType.WEB_SEARCH
+            "invoke_subagent", "manage_subagents", "send_message", "define_subagent" -> AgentActionType.SUBAGENT
             else -> AgentActionType.CUSTOM_TOOL
         }
     }

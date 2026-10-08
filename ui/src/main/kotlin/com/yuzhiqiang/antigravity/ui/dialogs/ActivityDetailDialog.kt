@@ -271,6 +271,7 @@ fun ActivityDetailDialog(
                                 AgentActionType.CODE_EDIT -> "${s.activityEndpointCodeEdit} ($toolName)"
                                 AgentActionType.COMMAND_EXEC -> "${s.activityEndpointCommandExec} ($toolName)"
                                 AgentActionType.WEB_SEARCH -> "${s.activityEndpointWebSearchTool} ($toolName)"
+                                AgentActionType.SUBAGENT -> "${s.activityEndpointSubagent} ($toolName)"
                                 AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(toolName)
                                 AgentActionType.CHAT_RESPONSE -> s.activityEndpointChatResponse
                             }
