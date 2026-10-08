@@ -499,8 +499,4 @@ internal object OpenAiChatCompletionsCodec {
             }
         }
     }
-
-    private fun JsonObject.stringValue(vararg keys: String): String? {
-        return keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.contentOrNull }
-    }
 }
