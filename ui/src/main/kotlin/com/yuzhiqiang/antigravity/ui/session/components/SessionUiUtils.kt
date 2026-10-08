@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.ui.utils.formatByteSize
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
@@ -72,21 +73,10 @@ fun SessionRelativeTimeText(
     )
 }
 
-private val BYTE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
-
 /**
  * 格式化字节数大小为紧凑人类可读字符串 (B / KB / MB / GB)
  */
-fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    var value = bytes.toDouble()
-    var unitIndex = 0
-    while (value >= 1024.0 && unitIndex < BYTE_UNITS.lastIndex) {
-        value /= 1024.0
-        unitIndex++
-    }
-    return if (unitIndex == 0) "$bytes B" else "${(value * 10).toLong() / 10.0} ${BYTE_UNITS[unitIndex]}"
-}
+fun formatBytes(bytes: Long): String = formatByteSize(bytes, maxUnitIndex = 4)
 
 /**
  * 防御性会话标题清洗：全面基于 SessionTitleRules 清洗各类 XML/系统标签，
