@@ -394,7 +394,9 @@ fun SessionRenameDialog(
                                 onClick = {
                                     if (hasLoggedInAccount) onTriggerAiSuggest()
                                 },
-                                height = 32.dp
+                                height = 32.dp,
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                contentColor = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
