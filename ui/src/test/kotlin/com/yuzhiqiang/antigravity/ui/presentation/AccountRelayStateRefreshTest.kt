@@ -97,9 +97,9 @@ class AccountRelayStateRefreshTest {
         assertEquals("额度告急", sZh.accountsBadgeSuspendedQuotaLowLabel)
         assertEquals("官方限流", sZh.accountsBadgeSuspendedRateLimitedLabel)
 
-        // 故障转移胜出备用号 Tag: '接管中'；重置优先胜出账号 Tag: '重置抢跑'
+        // 故障转移胜出备用号 Tag: '接管中'；重置优先胜出账号 Tag: '使用中'
         assertEquals("接管中", sZh.accountsBadgeRelayServing)
-        assertEquals("重置抢跑", sZh.accountsBadgeExpiringServing)
+        assertEquals("使用中", sZh.accountsBadgeExpiringServing)
         kotlin.test.assertNotEquals(sZh.accountsBadgeSuspendedQuotaLowLabel, sZh.accountsBadgeRelayServing)
         kotlin.test.assertNotEquals(sZh.accountsBadgeSuspendedPreemptiveLabel, sZh.accountsBadgeRelayServing)
 
@@ -120,14 +120,14 @@ class AccountRelayStateRefreshTest {
         assertEquals("故障转移接管中：主号发生故障，正由本账号接管服务", relayServingTip)
 
         val expiringServingTip = sZh.accountsBadgeExpiringServingTooltip
-        assertEquals("重置优先服务中：周配额即将清零，正优先抢跑消耗", expiringServingTip)
+        assertEquals("重置优先服务中：周配额即将清零，正优先使用消耗", expiringServingTip)
 
         // 3. 英文对齐验证
         assertEquals("Standby", sEn.accountsBadgeSuspendedPreemptiveLabel)
         assertEquals("Quota Alert", sEn.accountsBadgeSuspendedQuotaLowLabel)
         assertEquals("Rate Limited", sEn.accountsBadgeSuspendedRateLimitedLabel)
         assertEquals("Taking Over", sEn.accountsBadgeRelayServing)
-        assertEquals("Reset Sprint", sEn.accountsBadgeExpiringServing)
+        assertEquals("In Use", sEn.accountsBadgeExpiringServing)
     }
 
     @Test
@@ -240,7 +240,7 @@ class AccountRelayStateRefreshTest {
 
         // 2. 被排除在池外：isEffectiveExpiring 严禁为 true
         val excludedEffective = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST && false
-        assertFalse(excludedEffective, "被排除在账号池外的账号严禁打上重置抢跑标记")
+        assertFalse(excludedEffective, "被排除在账号池外的账号严禁打上使用中标记")
     }
 
     @Test
@@ -253,9 +253,9 @@ class AccountRelayStateRefreshTest {
         assertEquals("接管中", sZh.accountsBadgeRelayServing)
         assertEquals("故障转移接管中：主号发生故障，正由本账号接管服务", sZh.accountsBadgeRelayServingTooltip)
 
-        // 2. 重置优先模式：主号让位（待命中） -> 胜出账号（重置抢跑）
+        // 2. 重置优先模式：主号让位（待命中） -> 胜出账号（使用中）
         assertEquals("待命中", sZh.accountsBadgeSuspendedPreemptiveLabel)
-        assertEquals("重置抢跑", sZh.accountsBadgeExpiringServing)
-        assertEquals("重置优先服务中：周配额即将清零，正优先抢跑消耗", sZh.accountsBadgeExpiringServingTooltip)
+        assertEquals("使用中", sZh.accountsBadgeExpiringServing)
+        assertEquals("重置优先服务中：周配额即将清零，正优先使用消耗", sZh.accountsBadgeExpiringServingTooltip)
     }
 }

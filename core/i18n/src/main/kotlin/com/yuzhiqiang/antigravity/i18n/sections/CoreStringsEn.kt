@@ -57,7 +57,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsHostTooltipAll = "Current account logged into Antigravity IDE, Antigravity & CLI"
     override val accountsBadgeRelayServing = "Taking Over"
     override val accountsBadgeRelayServingTooltip = "Failover in progress: Primary account failed, currently taken over by this account"
-    override val accountsBadgeExpiringServing = "Reset Sprint"
+    override val accountsBadgeExpiringServing = "In Use"
     override val accountsBadgeExpiringServingTooltip = "Reset-first in progress: Weekly quota expiring soon, prioritizing consumption"
     override val accountsSessionStateUnknown = "Session status unknown"
     override val accountsSessionStateUnknownTooltip = "Session execution cannot currently be confirmed. The status updates when reliable observation resumes."
