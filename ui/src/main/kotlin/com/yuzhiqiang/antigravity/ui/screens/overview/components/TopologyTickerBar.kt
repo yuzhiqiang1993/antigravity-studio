@@ -35,7 +35,6 @@ import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import kotlinx.coroutines.delay
 
 /**
  * 拓扑大盘底沿调度信息情报栏（Card-style Ticker Bar）
@@ -43,7 +42,7 @@ import kotlinx.coroutines.delay
  * 采用双行/多行结构化自然排版：
  * 1. 首行：呼吸绿点 + 最新调度标签 + 客户端与策略背景上下文，靠右呈现精致遥测指标（耗时、Token、缓存）；
  * 2. 次行：完整、自然、连贯的选号因果结论（高亮展示目标账号与清零时间），彻底杜绝单行截断；
- * 3. 沉浸式平滑过渡动效（垂直轻微位移 + 渐隐渐现，5.5s 轮播，Hover 时暂停）。
+ * 3. 始终只展示当前最新一条调度信息；有新调度到来时以平滑过渡动效（垂直位移 + 渐隐渐现）切换至新条目。
  */
 @Composable
 fun TopologyTickerBar(
@@ -56,37 +55,8 @@ fun TopologyTickerBar(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val attributions = remember(state.recentAttributions, state.latestAttribution) {
-        val list = state.recentAttributions.ifEmpty {
-            listOfNotNull(state.latestAttribution)
-        }
-        list
-    }
-
-    var currentIndex by remember { mutableStateOf(0) }
-    var lastLatestId by remember { mutableStateOf<String?>(null) }
-
-    // 当有新请求到来时，第一时间平滑切换至最新条目
-    val currentLatestId = attributions.firstOrNull()?.id
-    LaunchedEffect(currentLatestId) {
-        if (currentLatestId != null && currentLatestId != lastLatestId) {
-            lastLatestId = currentLatestId
-            currentIndex = 0
-        }
-    }
-
-    // 自动轮播（若条目数 > 1，每 5.5 秒向上平滑翻转，鼠标悬停时暂停）
-    LaunchedEffect(attributions.size, isHovered) {
-        if (attributions.size > 1 && !isHovered) {
-            while (true) {
-                delay(5500L)
-                currentIndex = (currentIndex + 1) % attributions.size
-            }
-        }
-    }
-
-    val safeIndex = if (attributions.isNotEmpty()) currentIndex.coerceIn(0, attributions.size - 1) else 0
-    val activeItem = attributions.getOrNull(safeIndex)
+    // 始终只展示最新一条调度信息，不轮播历史
+    val activeItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
 
     val barBg = if (isHovered) {
         if (isDark) Color(0xFF1F2430).copy(alpha = 0.65f) else Color(0xFFF1F3F9).copy(alpha = 0.85f)
@@ -108,15 +78,15 @@ fun TopologyTickerBar(
             contentAlignment = Alignment.CenterStart
         ) {
             if (activeItem != null) {
+                val item = activeItem!!
                 AnimatedContent(
-                    targetState = safeIndex,
+                    targetState = item,
                     transitionSpec = {
                         (slideInVertically(animationSpec = tween(320)) { height -> height / 2 } + fadeIn(tween(320))) togetherWith
                         (slideOutVertically(animationSpec = tween(320)) { height -> -height / 2 } + fadeOut(tween(320)))
                     },
                     contentAlignment = Alignment.CenterStart
-                ) { idx ->
-                    val current = attributions.getOrNull(idx) ?: activeItem
+                ) { current ->
                     StudioTooltip(
                         text = current.singleLineHeadline,
                         positioning = TooltipAnchorPosition.Below
