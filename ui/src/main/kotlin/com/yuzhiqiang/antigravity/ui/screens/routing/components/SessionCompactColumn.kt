@@ -198,7 +198,7 @@ private fun TargetCardItem(
     }
 
 
-    val isThinking = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
+    val isServingActive = state.phase.isInFlight && !state.isCompleted
 
     Surface(
         modifier = modifier
@@ -208,7 +208,7 @@ private fun TargetCardItem(
             .onGloballyPositioned(onAnchorPositioned)
             .graphicsLayer { alpha = state.exitAlpha }
             .studioMarqueeBorder(
-                enabled = isThinking,
+                enabled = isServingActive,
                 cornerRadius = 12.dp
             ),
         shape = RoundedCornerShape(12.dp),
