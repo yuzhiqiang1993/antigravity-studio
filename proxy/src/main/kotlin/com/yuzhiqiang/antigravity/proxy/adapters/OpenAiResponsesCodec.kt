@@ -663,18 +663,6 @@ object OpenAiResponsesCodec {
         }
     }
 
-    private fun JsonObject.objectValue(vararg keys: String): JsonObject? {
-        return keys.firstNotNullOfOrNull { key -> this[key] as? JsonObject }
-    }
-
-    private fun JsonObject.stringValue(vararg keys: String): String? {
-        return keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.contentOrNull }
-    }
-
-    private fun JsonObject.intValue(vararg keys: String): Int? {
-        return keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.intOrNull }
-    }
-
     private fun inlineDataFilename(mimeType: String): String {
         return when (mimeType.lowercase()) {
             "application/pdf" -> "input.pdf"
