@@ -61,8 +61,7 @@ internal fun RingQuotaMatrixBlock(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        val geminiSpotlightColor = StudioThemeColors.geminiModelColor(isDark)
-        val claudeSpotlightColor = StudioThemeColors.claudeModelColor(isDark)
+        val themeServingColor = MaterialTheme.colorScheme.primary
 
         StudioCrossfade(
             targetState = groups,
@@ -97,7 +96,7 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = geminiStatus,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
                             isServing = isGeminiActive,
-                            servingColor = geminiSpotlightColor
+                            servingColor = themeServingColor
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -108,7 +107,7 @@ internal fun RingQuotaMatrixBlock(
                             isForbidden = isForbidden,
                             isError = isError,
                             isServing = isGeminiActive,
-                            servingColor = geminiSpotlightColor
+                            servingColor = themeServingColor
                         )
                     }
 
@@ -127,7 +126,7 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
                             isServing = isClaudeActive,
-                            servingColor = claudeSpotlightColor
+                            servingColor = themeServingColor
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -138,7 +137,7 @@ internal fun RingQuotaMatrixBlock(
                             isForbidden = isForbidden,
                             isError = isError,
                             isServing = isClaudeActive,
-                            servingColor = claudeSpotlightColor
+                            servingColor = themeServingColor
                         )
                     }
                 }
@@ -164,8 +163,7 @@ private fun QuotaDashboardSkeleton(
     isClaudeActive: Boolean = false
 ) {
     val s = strings()
-    val geminiSpotlightColor = StudioThemeColors.geminiModelColor(isDark)
-    val claudeSpotlightColor = StudioThemeColors.claudeModelColor(isDark)
+    val themeServingColor = MaterialTheme.colorScheme.primary
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -179,7 +177,7 @@ private fun QuotaDashboardSkeleton(
             isForbidden = isForbidden,
             isError = isError,
             isServing = isGeminiActive,
-            servingColor = geminiSpotlightColor
+            servingColor = themeServingColor
         )
 
         HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 1.dp)
@@ -193,7 +191,7 @@ private fun QuotaDashboardSkeleton(
             isForbidden = isForbidden,
             isError = isError,
             isServing = isClaudeActive,
-            servingColor = claudeSpotlightColor
+            servingColor = themeServingColor
         )
     }
 }
@@ -212,11 +210,14 @@ private fun SkeletonFamilyBlock(
     val s = strings()
     val motion = LocalStudioMotion.current
     val shouldBreathe = isServing && motion.repeat
+    val minAlpha = if (isDark) 0.05f else 0.025f
+    val maxAlpha = if (isDark) 0.10f else 0.065f
+    val staticAlpha = if (isDark) 0.075f else 0.045f
     val spotlightAlpha by if (shouldBreathe) {
         val spotlightTransition = rememberInfiniteTransition(label = "skeletonSpotlight")
         spotlightTransition.animateFloat(
-            initialValue = 0.038f,
-            targetValue = 0.065f,
+            initialValue = minAlpha,
+            targetValue = maxAlpha,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
@@ -224,7 +225,7 @@ private fun SkeletonFamilyBlock(
             label = "skeletonSpotlightAlpha"
         )
     } else {
-        rememberUpdatedState(if (isServing) 0.05f else 0f)
+        rememberUpdatedState(if (isServing) staticAlpha else 0f)
     }
 
     val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
@@ -239,7 +240,12 @@ private fun SkeletonFamilyBlock(
                 if (isServing) {
                     Modifier.border(
                         width = 1.dp,
-                        color = servingColor.copy(alpha = (spotlightAlpha * 2.2f).coerceAtMost(0.18f)),
+                        color = servingColor.copy(
+                            alpha = (spotlightAlpha * 2.0f).coerceIn(
+                                if (isDark) 0.10f else 0.06f,
+                                if (isDark) 0.24f else 0.15f
+                            )
+                        ),
                         shape = containerShape
                     )
                 } else Modifier
@@ -264,12 +270,6 @@ private fun SkeletonFamilyBlock(
                 ModelStatusBadge(
                     status = modelStatus,
                     modelFamily = title,
-                    isDark = isDark
-                )
-            }
-            if (isServing) {
-                ModelServingBadge(
-                    modelColor = servingColor,
                     isDark = isDark
                 )
             }
@@ -412,11 +412,14 @@ private fun RingFamilySection(
     val s = strings()
     val motion = LocalStudioMotion.current
     val shouldBreathe = isServing && motion.repeat
+    val minAlpha = if (isDark) 0.05f else 0.025f
+    val maxAlpha = if (isDark) 0.10f else 0.065f
+    val staticAlpha = if (isDark) 0.075f else 0.045f
     val spotlightAlpha by if (shouldBreathe) {
         val spotlightTransition = rememberInfiniteTransition(label = "familySpotlight")
         spotlightTransition.animateFloat(
-            initialValue = 0.038f,
-            targetValue = 0.065f,
+            initialValue = minAlpha,
+            targetValue = maxAlpha,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
@@ -424,7 +427,7 @@ private fun RingFamilySection(
             label = "spotlightAlpha"
         )
     } else {
-        rememberUpdatedState(if (isServing) 0.05f else 0f)
+        rememberUpdatedState(if (isServing) staticAlpha else 0f)
     }
 
     val fiveHour = group.buckets.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
@@ -444,7 +447,12 @@ private fun RingFamilySection(
                 if (isServing) {
                     Modifier.border(
                         width = 1.dp,
-                        color = servingColor.copy(alpha = (spotlightAlpha * 2.2f).coerceAtMost(0.18f)),
+                        color = servingColor.copy(
+                            alpha = (spotlightAlpha * 2.0f).coerceIn(
+                                if (isDark) 0.10f else 0.06f,
+                                if (isDark) 0.24f else 0.15f
+                            )
+                        ),
                         shape = containerShape
                     )
                 } else Modifier
@@ -476,13 +484,6 @@ private fun RingFamilySection(
                     ModelStatusBadge(
                         status = modelStatus,
                         modelFamily = group.label,
-                        isDark = isDark
-                    )
-                }
-
-                if (isServing) {
-                    ModelServingBadge(
-                        modelColor = servingColor,
                         isDark = isDark
                     )
                 }

@@ -357,21 +357,6 @@ fun StudioAccountCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.hasUncertainSession && !isActivelyServing) {
-                        StudioTooltip(text = s.accountsSessionStateUnknownTooltip, positioning = TooltipAnchorPosition.Below) {
-                            Surface(
-                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    text = s.accountsSessionStateUnknown,
-                                    fontSize = StudioDesignTokens.TextSize.micro,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
                     // 1. 宿主激活徽章 (IDE / App & CLI)
                     if (activeHostLabel != null) {
                         val hostBadgeStyle = StudioBadgeColors.hostBadge(
@@ -447,7 +432,7 @@ fun StudioAccountCard(
                         )
                     }
 
-                    // 4. 接力中服务态 (非宿主) 或 重置抢跑态
+                    // 4. 接力中服务态 (非宿主) 或 临期服务态 (使用中)
                     if (isActivelyServing && isRealFailoverServing && activeHostLabel == null) {
                         RelayServingBadge(isDark = isDark, s = s)
                     } else if (isActivelyServing && ((isExpiringServing && activeHostLabel == null) || (isEffectiveExpiring && activeHostLabel != null && !effectiveHostSuspended))) {
