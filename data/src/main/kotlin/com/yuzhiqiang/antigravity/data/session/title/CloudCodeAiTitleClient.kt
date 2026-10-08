@@ -57,7 +57,6 @@ class CloudCodeAiTitleClient(
 
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private val TAG_BLOCK_REGEX = Regex("""<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?<\/\1>""", RegexOption.IGNORE_CASE)
-        private val CODE_BLOCK_REGEX = Regex("""```[\s\S]*?```""")
         private val NEWLINE_CONSECUTIVE_REGEX = Regex("""\n{3,}""")
         private const val CLIENT_HEADER = "antigravity-cockpit"
 
@@ -361,7 +360,7 @@ class CloudCodeAiTitleClient(
         val codeBlockPlaceholder = if (isZh) "\n[代码块已省略]\n" else "\n[Code block omitted]\n"
         val sanitized = raw
             .replace(TAG_BLOCK_REGEX, " ")
-            .replace(CODE_BLOCK_REGEX, codeBlockPlaceholder)
+            .replace(SESSION_TITLE_CODE_BLOCK_REGEX, codeBlockPlaceholder)
             .replace(NEWLINE_CONSECUTIVE_REGEX, "\n\n")
             .trim()
         return sanitized.takeLast(6000)
