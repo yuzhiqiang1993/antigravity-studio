@@ -30,6 +30,7 @@ import antigravity_studio.shared.generated.resources.Res
 import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.ui.utils.currentPlatformAsset
+import com.yuzhiqiang.antigravity.ui.utils.formatByteSize
 import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
@@ -386,12 +387,12 @@ fun UpdateDialog(
                                             val speedText = formatSpeed(downloadState.speedBytesPerSec)
                                             val sizeText = if (downloadState.totalBytes > 0) {
                                                 s.updateDownloadProgress(
-                                                    formatBytes(downloadState.bytesDownloaded),
-                                                    formatBytes(downloadState.totalBytes),
+                                                    formatByteSize(downloadState.bytesDownloaded, maxUnitIndex = 3),
+                                                    formatByteSize(downloadState.totalBytes, maxUnitIndex = 3),
                                                     percent
                                                 )
                                             } else {
-                                                formatBytes(downloadState.bytesDownloaded)
+                                                formatByteSize(downloadState.bytesDownloaded, maxUnitIndex = 3)
                                             }
 
                                             Text(
@@ -723,19 +724,6 @@ fun UpdateDialog(
                 }
             }
         }
-    }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    val gb = mb / 1024.0
-    return when {
-        gb >= 1.0 -> "${(gb * 10).toInt() / 10.0} GB"
-        mb >= 1.0 -> "${(mb * 10).toInt() / 10.0} MB"
-        kb >= 1.0 -> "${(kb * 10).toInt() / 10.0} KB"
-        else -> "$bytes B"
     }
 }
 
