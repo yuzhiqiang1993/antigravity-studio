@@ -35,7 +35,10 @@ object AppTokens {
         const val cardEnter = 240
         const val tabScroll = 240
         const val cardBreathing = 1800
-        const val servingBorderCycle = 5600
+        const val servingBorderCycle = 4500
+        const val servingBorderBaseCycle = servingBorderCycle
+        const val servingBorderBaseDuration = servingBorderCycle
+        val servingBorderBasePerimeter = 960.dp
         val servingBorderSpeed = 200.dp
 
         val standardEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)

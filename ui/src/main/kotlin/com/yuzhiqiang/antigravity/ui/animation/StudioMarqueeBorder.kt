@@ -33,6 +33,8 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
  * 通用高级巡航跑马灯流光边框动效 Modifier。
  *
  * 账号模块与概览/拓扑模块统一复用本组件，保持流光样式、转动速度、线条粗细与主题色彩一致。
+ * 默认采用【方案二：感知频率阻尼平衡法】自适应调节不同尺寸卡片的周期与巡航速度，
+ * 并收敛流光彗尾长度至 180dp ~ 240dp 黄金弧长（周长占比约 21% ~ 25%），呈现精致利落的高能脉冲彗星质感。
  *
  * @param enabled 是否开启跑马灯流光动画
  * @param cornerRadius 卡片圆角，默认 StudioDesignTokens.CornerRadius.card (12.dp)
@@ -40,7 +42,10 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
  * @param glowWidth 外层漫射光晕粗细，默认 8.0.dp（通透霓虹光环）
  * @param primaryColor 跑马灯彗头核心高亮色，默认跟随主题色 MaterialTheme.colorScheme.primary
  * @param accentColor 跑马灯彗尾过渡色，默认跟随主题色弱化 primaryColor.copy(alpha = 0.60f)
- * @param speed 跑马灯恒定巡航线速度，默认统一为 AppTokens.Motion.servingBorderSpeed (200.dp/s)
+ * @param speed 跑马灯恒定巡航线速度；若为 null 则采用感知频率阻尼平衡法基于基准参考周长与舒适周期自适应调节
+ * @param basePerimeter 感知频率阻尼基准参考周长，默认 AppTokens.Motion.servingBorderBasePerimeter (960.dp)
+ * @param baseDurationMillis 感知频率阻尼基准舒适周期，默认 AppTokens.Motion.servingBorderBaseCycle (4500ms)
+ * @param beamRatio 跑马灯彗尾占卡片周长比例；若为 null 则自适应收敛至 180dp ~ 240dp 黄金物理弧长折中
  * @param fallbackBorderOnReducedMotion 当弱动效模式关闭重复循环时是否退守绘制静态高亮边框；默认为 false，由宿主卡片自身的静态边框承担模型品牌或激活态呈现，避免重叠双边框
  */
 @Composable
@@ -51,7 +56,10 @@ fun Modifier.studioMarqueeBorder(
     glowWidth: Dp = 8.0.dp,
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     accentColor: Color = primaryColor.copy(alpha = 0.60f),
-    speed: Dp = AppTokens.Motion.servingBorderSpeed,
+    speed: Dp? = null,
+    basePerimeter: Dp = AppTokens.Motion.servingBorderBasePerimeter,
+    baseDurationMillis: Int = AppTokens.Motion.servingBorderBaseCycle,
+    beamRatio: Float? = null,
     fallbackBorderOnReducedMotion: Boolean = false
 ): Modifier {
     if (!enabled) return this
@@ -71,8 +79,8 @@ fun Modifier.studioMarqueeBorder(
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    // 采用 120 秒平滑连续时钟，速度恒定无视卡片尺寸与周长差异
-    val cycleSeconds = 120f
+    // 采用 3600 秒（1小时）平滑连续长时钟驱动，彻底平抑短周期求模重置导致的单帧相位跳变，同时保持高精微秒级时间步长
+    val cycleSeconds = 3600f
     val infiniteTransition = rememberInfiniteTransition(label = "studioMarqueeBorder")
     val elapsedSeconds by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -85,7 +93,6 @@ fun Modifier.studioMarqueeBorder(
     )
 
     return this.drawWithCache {
-        val speedPxPerSec = speed.toPx()
         val coreStrokeWidth = strokeWidth.toPx()
         val glowStrokeWidth = glowWidth.toPx()
         // 关键居中对齐：卡片边框中心线固定位于 1.dp 处，流光以此为中轴严格对称绘制，杜绝内缩或偏离
@@ -103,19 +110,36 @@ fun Modifier.studioMarqueeBorder(
         val measure = PathMeasure().apply { setPath(path, true) }
         val totalLength = measure.length
 
-        // 流光长度占总周长比例 (约 36% 的大气华丽彗尾，极具视觉存在感)
-        val beamRatio = 0.36f
-        val totalBeamLength = totalLength * beamRatio
+        // 感知频率阻尼平衡法计算等效巡航速度 (v = sqrt(L * L_base) / T_base)
+        val speedPxPerSec = if (speed != null) {
+            speed.toPx()
+        } else {
+            val basePerimeterPx = basePerimeter.toPx()
+            val baseDurationSeconds = (baseDurationMillis / 1000f).coerceAtLeast(0.1f)
+            calculateDampedMarqueeSpeed(
+                perimeter = totalLength,
+                basePerimeter = basePerimeterPx,
+                baseDurationSeconds = baseDurationSeconds
+            )
+        }
+
+        // 彗尾长度收敛（精炼克制，保持约 180dp ~ 240dp 黄金弧长，周长占比约 21% ~ 25%）
+        val totalBeamLength = calculateMarqueeBeamLength(
+            totalLength = totalLength,
+            density = density,
+            customRatio = beamRatio
+        )
+
         // 无缝微元切片数 (48 片无缝对接采样，完全杜绝分段色斑与结节)
         val sliceCount = 48
-        val sliceLength = totalBeamLength / sliceCount
+        val sliceLength = if (sliceCount > 0) totalBeamLength / sliceCount else 0f
 
         val segment = Path()
 
         onDrawWithContent {
             drawContent()
 
-            if (totalLength <= 0f) return@onDrawWithContent
+            if (totalLength <= 0f || totalBeamLength <= 0f) return@onDrawWithContent
 
             fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, width: Float, cap: StrokeCap = StrokeCap.Butt) {
                 if (startDist == endDist) return
@@ -249,7 +273,7 @@ private fun buildClockwiseRoundRectPath(
 }
 
 /**
- * 兼容按固定单圈耗时 durationMillis 驱动的重载。
+ * 兼容按基准单圈耗时 durationMillis 驱动的重载。
  */
 @Composable
 fun Modifier.studioMarqueeBorder(
@@ -262,8 +286,6 @@ fun Modifier.studioMarqueeBorder(
     durationMillis: Int,
     fallbackBorderOnReducedMotion: Boolean = false
 ): Modifier {
-    // 假设以标准卡片周长（约 1120dp）为基准换算等效线速度
-    val effectiveSpeed = (1120.dp * 1000f / durationMillis.coerceAtLeast(100)).coerceIn(50.dp, 600.dp)
     return studioMarqueeBorder(
         enabled = enabled,
         cornerRadius = cornerRadius,
@@ -271,7 +293,93 @@ fun Modifier.studioMarqueeBorder(
         glowWidth = glowWidth,
         primaryColor = primaryColor,
         accentColor = accentColor,
-        speed = effectiveSpeed,
+        baseDurationMillis = durationMillis,
         fallbackBorderOnReducedMotion = fallbackBorderOnReducedMotion
     )
 }
+
+/**
+ * 感知频率阻尼平衡法：根据卡片闭合路径周长 L 计算单圈周期（秒）。
+ *
+ * 采用平方根阻尼平衡：
+ * T = T_base * sqrt(L / L_base)
+ *
+ * 效果：
+ * - 标准卡片（L = 960dp）周期为基准 4.5s
+ * - 大卡片（L = 1120dp）周期约 4.86s（~4.8s），有效避免尺寸变大导致转圈过慢拖沓
+ * - 小卡片（L = 720dp）周期约 3.90s（~3.9s），平抑转角频率，彻底消除急促晃眼感
+ *
+ * @param perimeter 闭合路径周长（单位与 basePerimeter 保持一致，例如 px 或 dp）
+ * @param basePerimeter 基准参考周长（默认 960dp）
+ * @param baseDurationSeconds 基准舒适周期（默认 4.5s）
+ */
+fun calculateDampedMarqueeDurationSeconds(
+    perimeter: Float,
+    basePerimeter: Float,
+    baseDurationSeconds: Float
+): Float {
+    if (!perimeter.isFinite() || perimeter <= 0f ||
+        !basePerimeter.isFinite() || basePerimeter <= 0f ||
+        !baseDurationSeconds.isFinite() || baseDurationSeconds <= 0f
+    ) return 0f
+    return baseDurationSeconds * kotlin.math.sqrt(perimeter / basePerimeter)
+}
+
+/**
+ * 感知频率阻尼平衡法：根据卡片闭合路径周长 L 计算等效物理巡航线速度（单位：距离/秒）。
+ *
+ * 对应的物理等效速度：
+ * v(L) = L / T = sqrt(L * L_base) / T_base
+ *
+ * 满足恒等式：v(L) * T(L) == L
+ *
+ * @param perimeter 闭合路径周长（单位与 basePerimeter 保持一致，例如 px 或 dp）
+ * @param basePerimeter 基准参考周长（例如 px 或 dp）
+ * @param baseDurationSeconds 基准舒适周期（单位：秒）
+ */
+fun calculateDampedMarqueeSpeed(
+    perimeter: Float,
+    basePerimeter: Float,
+    baseDurationSeconds: Float
+): Float {
+    if (!perimeter.isFinite() || perimeter <= 0f ||
+        !basePerimeter.isFinite() || basePerimeter <= 0f ||
+        !baseDurationSeconds.isFinite() || baseDurationSeconds <= 0f
+    ) return 0f
+    return kotlin.math.sqrt(perimeter * basePerimeter) / baseDurationSeconds
+}
+
+/**
+ * 彗尾长度收敛（精炼克制高能彗星）：
+ *
+ * 基准占周长比例为 24%（0.24f），相比原 36% 大幅收敛，消除蛇形臃肿感；
+ * 在大卡片（~1120dp）与小卡片（~720dp）上自适应折中，保持在 180dp ~ 240dp 黄金物理弧长，
+ * 超大容器（>1120dp）严格收敛于 240dp 黄金弧长上限（不随周长无节制暴涨），
+ * 超小容器（<720dp）限制不超过周长 25%，防止过度侵占小界面空间。
+ *
+ * @param totalLength 卡片总周长（像素）
+ * @param density 屏幕密度，用于换算 dp 物理弧长限制
+ * @param customRatio 自定义周长占比（若提供则直接按指定比例计算，并做安全区间约束）
+ */
+fun calculateMarqueeBeamLength(
+    totalLength: Float,
+    density: Float,
+    customRatio: Float? = null
+): Float {
+    if (!totalLength.isFinite() || totalLength <= 0f) return 0f
+    val safeDensity = if (density.isFinite() && density > 0f) density else 1f
+
+    if (customRatio != null) {
+        if (!customRatio.isFinite()) return 0f
+        return (totalLength * customRatio.coerceIn(0.05f, 0.90f)).coerceAtLeast(0f)
+    }
+
+    val standardRatio = 0.24f
+    val rawBeamLength = totalLength * standardRatio
+    val minArcPx = 180f * safeDensity
+    val maxArcPx = 240f * safeDensity
+    val clampedArc = rawBeamLength.coerceIn(minArcPx, maxArcPx)
+    val maxAllowedPx = totalLength * 0.25f
+    return minOf(clampedArc, maxAllowedPx)
+}
+
