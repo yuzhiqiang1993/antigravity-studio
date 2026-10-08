@@ -15,7 +15,6 @@ data class AgyHubSummaryItem(
     val isSubagent: Boolean = false
 )
 
-private val URI_REGEX = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
 private val TIME_FIELD_NUMBERS = intArrayOf(3, 10, 7)
 
 private fun isValidWorkspaceUri(uri: String): Boolean {
@@ -113,7 +112,7 @@ object AgyHubSummariesDecoder {
                         val sfBytes = sf.bytes ?: continue
                         if (sf.wireType == 2) {
                             val text = sf.asString().trim()
-                            val match = URI_REGEX.find(text)
+                            val match = WORKSPACE_URI_REGEX.find(text)
                             if (match != null) {
                                 allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(match.value))
                             } else if (isValidWorkspaceUri(text) && (text.startsWith("file://") || text.startsWith("/"))) {
