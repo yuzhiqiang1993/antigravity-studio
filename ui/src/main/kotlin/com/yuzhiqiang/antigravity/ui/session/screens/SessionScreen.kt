@@ -102,6 +102,12 @@ fun SessionScreen(
         DisposableEffect(targetSession.id, currentLang.code, appConfig.aiTitleModel) {
             onDispose { sessionViewModel.onIntent(SessionIntent.CancelAiTitle(targetSession.id)) }
         }
+        // 弹窗打开后自动触发 AI 标题生成
+        LaunchedEffect(targetSession.id) {
+            if (hasLoggedInAccount) {
+                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id, currentLang.code))
+            }
+        }
         val isAiGenerating =
             targetSession.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == targetSession.id
         SessionRenameDialog(
