@@ -166,7 +166,9 @@ class DesignTokensComplianceTest {
             "cardEnter" to AppTokens.Motion.cardEnter,
             "tabScroll" to AppTokens.Motion.tabScroll,
             "cardBreathing" to AppTokens.Motion.cardBreathing,
-            "servingBorderCycle" to AppTokens.Motion.servingBorderCycle
+            "servingBorderCycle" to AppTokens.Motion.servingBorderCycle,
+            "servingBorderBaseCycle" to AppTokens.Motion.servingBorderBaseCycle,
+            "servingBorderBaseDuration" to AppTokens.Motion.servingBorderBaseDuration
         )
 
         for ((name, ms) in durations) {
@@ -176,6 +178,7 @@ class DesignTokensComplianceTest {
 
         assertEvenIntegerDp("Motion.navigationOffset", AppTokens.Motion.navigationOffset)
         assertEvenIntegerDp("Motion.servingBorderSpeed", AppTokens.Motion.servingBorderSpeed)
+        assertEvenIntegerDp("Motion.servingBorderBasePerimeter", AppTokens.Motion.servingBorderBasePerimeter)
     }
 
     @Test

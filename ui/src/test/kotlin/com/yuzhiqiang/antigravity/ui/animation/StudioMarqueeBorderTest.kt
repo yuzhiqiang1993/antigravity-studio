@@ -133,7 +133,101 @@ class StudioMarqueeBorderTest {
 
     @Test
     fun testMarqueeBorderCycleMatchesServingBorderCycle() {
-        assertEquals(5600, AppTokens.Motion.servingBorderCycle)
+        assertEquals(4500, AppTokens.Motion.servingBorderCycle)
+        assertEquals(AppTokens.Motion.servingBorderCycle, AppTokens.Motion.servingBorderBaseCycle)
+        assertEquals(AppTokens.Motion.servingBorderCycle, AppTokens.Motion.servingBorderBaseDuration)
+        assertEquals(960.dp, AppTokens.Motion.servingBorderBasePerimeter)
+    }
+
+    @Test
+    fun testDampedMarqueeDurationAndSpeedFormulas() {
+        val baseL = 960f
+        val baseT = 4.5f
+
+        // 1. 标准卡片（L = 960dp）：周期正好为 4.5s
+        val stdDuration = calculateDampedMarqueeDurationSeconds(perimeter = 960f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        val stdSpeed = calculateDampedMarqueeSpeed(perimeter = 960f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        assertEquals(4.5f, stdDuration, 0.001f)
+        assertEquals(960f / 4.5f, stdSpeed, 0.01f)
+        assertEquals(960f, stdDuration * stdSpeed, 0.05f)
+
+        // 2. 大卡片（L = 1120dp）：周期约 4.86s（~4.8s），速度约 230.4dp/s
+        val largeDuration = calculateDampedMarqueeDurationSeconds(perimeter = 1120f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        val largeSpeed = calculateDampedMarqueeSpeed(perimeter = 1120f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        kotlin.test.assertTrue(largeDuration in 4.80f..4.90f, "大卡片周期约 4.8s: $largeDuration")
+        kotlin.test.assertTrue(largeSpeed in 228f..232f, "大卡片速度约 230dp/s: $largeSpeed")
+        assertEquals(1120f, largeDuration * largeSpeed, 0.05f)
+
+        // 3. 小卡片（L = 720dp）：周期约 3.90s（~3.9s），平抑转弯急促感，速度约 184.8dp/s
+        val smallDuration = calculateDampedMarqueeDurationSeconds(perimeter = 720f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        val smallSpeed = calculateDampedMarqueeSpeed(perimeter = 720f, basePerimeter = baseL, baseDurationSeconds = baseT)
+        kotlin.test.assertTrue(smallDuration in 3.85f..3.95f, "小卡片周期约 3.9s: $smallDuration")
+        kotlin.test.assertTrue(smallSpeed in 183f..187f, "小卡片速度约 185dp/s: $smallSpeed")
+        assertEquals(720f, smallDuration * smallSpeed, 0.05f)
+
+        // 4. 边界异常输入：周长、基准或耗时 <= 0、NaN、Infinite 时安全兜底返回 0f
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(0f, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(-100f, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(Float.NaN, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(100f, Float.NaN, baseT))
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(100f, baseL, Float.NaN))
+        assertEquals(0f, calculateDampedMarqueeDurationSeconds(Float.POSITIVE_INFINITY, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeSpeed(0f, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeSpeed(100f, 0f, baseT))
+        assertEquals(0f, calculateDampedMarqueeSpeed(Float.NaN, baseL, baseT))
+        assertEquals(0f, calculateDampedMarqueeSpeed(100f, Float.NaN, baseT))
+        assertEquals(0f, calculateDampedMarqueeSpeed(100f, baseL, Float.POSITIVE_INFINITY))
+    }
+
+    @Test
+    fun testConvergedCometBeamLength() {
+        val density = 1f
+
+        // 1. 标准卡片（960dp）：黄金比例 24%，弧长 230.4dp
+        val stdBeam = calculateMarqueeBeamLength(totalLength = 960f, density = density)
+        assertEquals(230.4f, stdBeam, 0.1f)
+        assertEquals(0.24f, stdBeam / 960f, 0.005f)
+
+        // 2. 大卡片（1120dp）：收敛至 240dp 黄金弧长上限，占比约 21.4%
+        val largeBeam = calculateMarqueeBeamLength(totalLength = 1120f, density = density)
+        assertEquals(240f, largeBeam, 0.1f)
+        kotlin.test.assertTrue(largeBeam / 1120f in 0.21f..0.22f, "大卡片流光占比收敛至约 21.4%: ${largeBeam / 1120f}")
+
+        // 3. 小卡片（720dp）：收敛至 180dp 黄金弧长下限，占比 25.0%
+        val smallBeam = calculateMarqueeBeamLength(totalLength = 720f, density = density)
+        assertEquals(180f, smallBeam, 0.1f)
+        assertEquals(0.25f, smallBeam / 720f, 0.005f)
+
+        // 4. 超大容器（3000dp）：严格封顶于 240dp 黄金弧长上限，不随尺寸暴涨（杜绝 450dp 长蛇）
+        val ultraLargeBeam = calculateMarqueeBeamLength(totalLength = 3000f, density = density)
+        assertEquals(240f, ultraLargeBeam, 0.1f)
+
+        // 5. 超小容器（400dp / 100dp）：收敛至不超过周长 25%，防止过度吞噬界面空间
+        val smallCardBeam = calculateMarqueeBeamLength(totalLength = 400f, density = density)
+        assertEquals(100f, smallCardBeam, 0.1f)
+        assertEquals(0.25f, smallCardBeam / 400f, 0.005f)
+
+        val tinyBeam = calculateMarqueeBeamLength(totalLength = 100f, density = density)
+        assertEquals(25f, tinyBeam, 0.1f)
+
+        // 6. 自定义比例与屏幕密度缩放
+        val customBeam = calculateMarqueeBeamLength(totalLength = 1000f, density = density, customRatio = 0.20f)
+        assertEquals(200f, customBeam, 0.1f)
+
+        val retinaBeam = calculateMarqueeBeamLength(totalLength = 1920f, density = 2f)
+        assertEquals(460.8f, retinaBeam, 0.1f) // 460.8px / 2 = 230.4dp
+
+        // 7. 边界异常输入测试（零、负数、NaN、Infinity、无效密度兜底）
+        assertEquals(0f, calculateMarqueeBeamLength(0f, density))
+        assertEquals(0f, calculateMarqueeBeamLength(-50f, density))
+        assertEquals(0f, calculateMarqueeBeamLength(Float.NaN, density))
+        assertEquals(0f, calculateMarqueeBeamLength(Float.POSITIVE_INFINITY, density))
+        assertEquals(0f, calculateMarqueeBeamLength(1000f, density, Float.NaN))
+
+        // 无效密度（<= 0 或 NaN）安全兜底为 1f，保证不崩溃
+        assertEquals(230.4f, calculateMarqueeBeamLength(960f, 0f), 0.1f)
+        assertEquals(230.4f, calculateMarqueeBeamLength(960f, -1.5f), 0.1f)
+        assertEquals(230.4f, calculateMarqueeBeamLength(960f, Float.NaN), 0.1f)
     }
 
     @Test
@@ -163,6 +257,46 @@ class StudioMarqueeBorderTest {
         }
         assertNotNull(smallScene.render())
         smallScene.close()
+    }
+
+    @Test
+    fun testAdaptiveDampedMarqueeBorderRendersAcrossDifferentSizes() {
+        // 测试默认方案二（感知频率阻尼平衡法 + 黄金弧长收敛）在大、中、小卡片下均能正常绘制
+        val sizes = listOf(
+            400.dp to 300.dp, // 大卡片
+            300.dp to 180.dp, // 标准卡片
+            160.dp to 68.dp   // 小卡片
+        )
+
+        for ((w, h) in sizes) {
+            val scene = ImageComposeScene(width = w.value.toInt(), height = h.value.toInt()) {
+                Box(
+                    modifier = Modifier
+                        .size(w, h)
+                        .studioMarqueeBorder(
+                            enabled = true
+                        )
+                )
+            }
+            assertNotNull(scene.render())
+            scene.close()
+        }
+    }
+
+    @Test
+    fun testMarqueeBorderWithDurationMillisOverload() {
+        val scene = ImageComposeScene(width = 240, height = 120) {
+            Box(
+                modifier = Modifier
+                    .size(240.dp, 120.dp)
+                    .studioMarqueeBorder(
+                        enabled = true,
+                        durationMillis = 4000
+                    )
+            )
+        }
+        assertNotNull(scene.render())
+        scene.close()
     }
 
     @Test
