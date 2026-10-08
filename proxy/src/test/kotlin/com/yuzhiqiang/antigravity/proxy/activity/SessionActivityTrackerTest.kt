@@ -240,4 +240,20 @@ class SessionActivityTrackerTest {
         assertEquals(setOf("working"), bounded.activeSessions.value)
         assertEquals(1, probe.closeCount)
     }
+
+    @Test
+    fun executionStatesPreserveModelFamilyForGeminiAndClaude() {
+        start("req-gemini", account = "acc-gemini", sid = "s1", family = "gemini")
+        start("req-claude", account = "acc-claude", sid = "s2", family = "claude")
+
+        val executions = tracker.executionStates.value
+        assertEquals("gemini", executions["req-gemini"]?.modelFamily)
+        assertEquals("claude", executions["req-claude"]?.modelFamily)
+
+        // 请求进入 hold 状态后仍然正确保留 modelFamily
+        tracker.tool("req-gemini")
+        end("req-gemini")
+        val heldExecutions = tracker.executionStates.value
+        assertEquals("gemini", heldExecutions["req-gemini"]?.modelFamily)
+    }
 }

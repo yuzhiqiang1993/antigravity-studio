@@ -6,5 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 data class ActivityExecutionState(
     val accountId: String?,
     val status: SessionTurnStatus,
-    val requestPending: Boolean = false
+    val requestPending: Boolean = false,
+    val modelFamily: String? = null
 )
