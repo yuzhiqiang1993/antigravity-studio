@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SessionMasterList(
     state: SessionUiState,
+    workspaceSessionCounts: Map<String, Int>,
     onIntent: (SessionIntent) -> Unit,
     onOpenRenameDialog: (SessionSummary) -> Unit,
     onOpenMoveWorkspaceDialog: (SessionSummary) -> Unit,
@@ -64,26 +65,6 @@ fun SessionMasterList(
     val listState = rememberLazyListState()
     val listFocusRequester = remember { FocusRequester() }
     var dismissedError by remember { mutableStateOf<String?>(null) }
-
-    // 各工程对应的主会话数量映射（基于当前激活的宿主平台维度联动计算，打破数据割裂）
-    val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
-        val targetSessions = if (state.activeSourceTab != null) {
-            state.sessions.filter { it.sourceType == state.activeSourceTab }
-        } else {
-            state.sessions
-        }
-        val map = mutableMapOf<String, Int>()
-        for (session in targetSessions) {
-            val targets = if (session.workspacePaths.isNotEmpty()) session.workspacePaths else listOf(session.workspacePath)
-            for (ws in targets) {
-                val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
-                if (clean.isNotBlank()) {
-                    map[clean] = (map[clean] ?: 0) + 1
-                }
-            }
-        }
-        map
-    }
 
     // 按会话数倒序排列的工程列表 (循环外单次 O(N) 预提取清洗元数据，比较器直接进行基本类型比对)
     val sortedWorkspaces = remember(state.availableWorkspaces, workspaceSessionCounts) {

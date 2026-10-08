@@ -65,6 +65,9 @@ fun SessionScreen(
             "$currentSourceCount"
         }
     }
+    val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
+        countWorkspaceSessions(state.sessions, state.activeSourceTab)
+    }
 
     Column(
         modifier = modifier
@@ -81,6 +84,7 @@ fun SessionScreen(
         // 2. 会话管理列表（自适应全宽展示）
         SessionMasterList(
             state = state,
+            workspaceSessionCounts = workspaceSessionCounts,
             onIntent = sessionViewModel::onIntent,
             onOpenRenameDialog = { renameTargetSession = it },
             onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSessions = listOf(it) },
@@ -122,19 +126,6 @@ fun SessionScreen(
     }
 
     StudioDialogHost(value = moveWorkspaceTargetSessions) { targetSessions ->
-        val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
-            val targetList = if (state.activeSourceTab != null) {
-                state.sessions.filter { it.sourceType == state.activeSourceTab }
-            } else {
-                state.sessions
-            }
-            targetList
-                .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
-                .map { com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils.sanitizeWorkspacePath(it) }
-                .filter { it.isNotBlank() }
-                .groupingBy { it }
-                .eachCount()
-        }
         SessionMoveWorkspaceDialog(
             targetSessions = targetSessions,
             availableWorkspaces = state.availableWorkspaces,

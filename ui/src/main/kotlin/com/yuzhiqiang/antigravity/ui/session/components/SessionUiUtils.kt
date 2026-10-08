@@ -6,12 +6,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+
+internal fun countWorkspaceSessions(
+    sessions: List<SessionSummary>,
+    sourceTab: SessionSourceType?
+): Map<String, Int> {
+    val targetSessions = if (sourceTab == null) sessions else sessions.filter { it.sourceType == sourceTab }
+    val counts = mutableMapOf<String, Int>()
+    for (session in targetSessions) {
+        val workspaces = session.workspacePaths.ifEmpty { listOf(session.workspacePath) }
+        for (workspace in workspaces) {
+            val clean = WorkspacePathUtils.sanitizeWorkspacePath(workspace)
+            if (clean.isNotBlank()) {
+                counts[clean] = (counts[clean] ?: 0) + 1
+            }
+        }
+    }
+    return counts
+}
 
 /**
  * 全局共享时间驱动器：单例共享热流驱动相对时间（每 30 秒广播一次），
