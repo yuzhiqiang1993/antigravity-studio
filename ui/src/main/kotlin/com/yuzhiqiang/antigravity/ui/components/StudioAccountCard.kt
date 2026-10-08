@@ -247,13 +247,7 @@ fun StudioAccountCard(
         modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(0, hoverLift.value.roundToPx()) }
-            .hoverable(cardInteractionSource)
-            .studioMarqueeBorder(
-                enabled = isActivelyServing,
-                cornerRadius = StudioDesignTokens.CornerRadius.card,
-                primaryColor = servingGlow.headBeam,
-                accentColor = servingGlow.tailBeam
-            ),
+            .hoverable(cardInteractionSource),
         shape = cardShape,
         color = animatedCardBg,
         shadowElevation = cardElevation,
@@ -263,6 +257,12 @@ fun StudioAccountCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .studioMarqueeBorder(
+                    enabled = isActivelyServing,
+                    cornerRadius = StudioDesignTokens.CornerRadius.card,
+                    primaryColor = servingGlow.headBeam,
+                    accentColor = servingGlow.tailBeam
+                )
                 .border(BorderStroke(animatedBorderWidth, animatedBorderColor), cardShape)
                 .drawBehind {
                     val alpha = activeBreathingAlpha.value * breathingCycle.value
