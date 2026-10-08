@@ -225,7 +225,7 @@ class AccountUtilityComparator(
             AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> when {
                 isWeeklyQuotaExhausted -> "周额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
                 isFiveHourQuotaExhausted -> "5 小时额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
-                else -> "配额数据不可用或 5 小时余量小于等于准入阈值；故障转移与重置优先会跳过该账号。"
+                else -> "配额数据不可用或 5 小时余量低于准入阈值；故障转移与重置优先会跳过该账号。"
             }
             AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT -> "周配额重置时间较近；故障转移与重置优先按周重置时间排序，5 小时余量只用于资格判断。"
             AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT -> "5 小时窗口重置时间较近；该窗口的分值不参与故障转移与重置优先排序，只用于资格判断。"
@@ -360,7 +360,7 @@ data class AccountUrgencyDiagnosis(
     val isWeeklyQuotaExhausted: Boolean = false
 ) {
     enum class UrgencyTier(val label: String, val shortLabel: String) {
-        NEAR_DEATH("不可用(一票否决)", "不可用"),
+        NEAR_DEATH("低于阈值(一票否决)", "低于阈值"),
         WEEKLY_URGENT("周临期抢占", "周临期"),
         FIVE_HOUR_SPRINT("滚动冲刺", "冲刺"),
         NORMAL("常规保底", "常规")
@@ -379,7 +379,7 @@ data class AccountUrgencyDiagnosis(
         if (isWeeklyQuotaExhausted) {
             if (isEnglish) "Exhausted" else "额度耗尽"
         } else {
-            if (isEnglish) "Unavailable" else "不可用"
+            if (isEnglish) "Below Threshold" else "低于阈值"
         }
 
     /**
@@ -394,7 +394,7 @@ data class AccountUrgencyDiagnosis(
     fun debugSummary(): String = buildString {
         append("[${tier.label}] ")
         when (tier) {
-            UrgencyTier.NEAR_DEATH -> append("余量不足或风控不可用，一票否决后置")
+            UrgencyTier.NEAR_DEATH -> append("余量低于阈值或风控受限，一票否决后置")
             UrgencyTier.WEEKLY_URGENT -> append("周配额24h临期抢占 (综合分=${formattedCombinedScore()}分, 周紧迫分=${formattedWeeklyScore()}分, 5h紧迫分=${formattedFiveHourScore()}分, 重置倒计时: ${weeklyResetSec ?: 0}s)")
             UrgencyTier.FIVE_HOUR_SPRINT -> append("双窗口冲刺 (综合紧迫分=${formattedCombinedScore()}分, 5h分=${formattedFiveHourScore()}分, 周分=${formattedWeeklyScore()}分, 5h倒计时: ${fiveHourResetSec ?: 0}s)")
             UrgencyTier.NORMAL -> append("常规保底 (综合分=${formattedCombinedScore()}分, 5h分=${formattedFiveHourScore()}分, 周倒计时: ${weeklyResetSec ?: 0}s, 5h倒计时: ${fiveHourResetSec ?: 0}s)")
