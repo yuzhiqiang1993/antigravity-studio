@@ -351,7 +351,7 @@ object CoreStringsEn : CoreStrings {
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"
 
     // Overview Topology, Ticker & Gateway
-    override val topologyTickerLatestDispatch = "Latest Dispatch"
+    override val topologyTickerLatestDispatch = "Dispatch Info:"
     override fun topologyTickerSessionContext(client: String, model: String) = "Session from $client · using $model"
     override val topologyTickerGatewayReady = "Dispatch service ready · Waiting for IDE or extension model requests..."
     override val topologyTickerGatewayStopped = "Gateway not running · Click above to start service"
