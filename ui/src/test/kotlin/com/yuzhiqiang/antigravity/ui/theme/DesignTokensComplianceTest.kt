@@ -175,6 +175,7 @@ class DesignTokensComplianceTest {
         }
 
         assertEvenIntegerDp("Motion.navigationOffset", AppTokens.Motion.navigationOffset)
+        assertEvenIntegerDp("Motion.servingBorderSpeed", AppTokens.Motion.servingBorderSpeed)
     }
 
     @Test

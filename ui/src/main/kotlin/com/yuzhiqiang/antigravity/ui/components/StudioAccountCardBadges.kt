@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import androidx.compose.animation.animateColorAsState
@@ -55,15 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -159,122 +152,18 @@ internal fun StudioCardActionButton(
     }
 }
 
+@Deprecated(
+    message = "Use Modifier.studioMarqueeBorder directly for cross-module consistency",
+    replaceWith = ReplaceWith("this.studioMarqueeBorder(primaryColor = primaryColor, accentColor = accentColor)", "com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder")
+)
 @Composable
-internal fun servingBorder(
+internal fun Modifier.servingBorder(
     primaryColor: Color = MaterialTheme.colorScheme.primary,
-    accentColor: Color = MaterialTheme.colorScheme.tertiary
-): Modifier {
-    if (!com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.repeat) {
-        return Modifier.border(
-            width = 2.dp,
-            color = primaryColor.copy(alpha = 0.85f),
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
-        )
-    }
-    val infiniteTransition = rememberInfiniteTransition(label = "servingBorder")
-    val phase = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = AppTokens.Motion.servingBorderCycle, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "servingBorderPhase"
-    )
-    val radius = StudioDesignTokens.CornerRadius.card
-    return Modifier.drawWithCache {
-        val coreStrokeWidth = 2.dp.toPx()
-        val glowStrokeWidth = 8.dp.toPx()
-        val inset = coreStrokeWidth / 2f
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = inset,
-                    top = inset,
-                    right = size.width - inset,
-                    bottom = size.height - inset,
-                    cornerRadius = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
-                )
-            )
-        }
-        val measure = PathMeasure().apply { setPath(path, true) }
-        val totalLength = measure.length
-
-        // 流光长度占总周长比例 (约 24% 的大气彗尾)
-        val beamRatio = 0.24f
-        val totalBeamLength = totalLength * beamRatio
-        // 无缝微元切片数 (连续采样，杜绝间断锯齿)
-        val sliceCount = 32
-        val sliceLength = totalBeamLength / sliceCount
-
-        val segment = Path()
-
-        onDrawWithContent {
-            drawContent()
-
-            fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, strokeWidth: Float) {
-                if (startDist < endDist) {
-                    segment.reset()
-                    measure.getSegment(startDist, endDist, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                } else {
-                    // 跨越终点无缝回到起点
-                    segment.reset()
-                    measure.getSegment(startDist, totalLength, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                    segment.reset()
-                    measure.getSegment(0f, endDist, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                }
-            }
-
-            val head = (phase.value * totalLength) % totalLength
-
-            // 顺时针巡航：从 tail (i=0) 到 head (i=sliceCount-1)
-            for (i in 0 until sliceCount) {
-                val progress = (i + 1f) / sliceCount
-                val intensity = progress * progress * progress
-                val beamColor = lerp(accentColor, primaryColor, progress)
-
-                val distFromHeadStart = (sliceCount - i) * sliceLength
-                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
-
-                val origStart = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
-                val origEnd = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
-
-                val startDist = ((totalLength - origEnd) % totalLength + totalLength) % totalLength
-                val endDist = ((totalLength - origStart) % totalLength + totalLength) % totalLength
-
-                // 1. 底层：环境柔和漫射光晕 (Ambient Glow)
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = intensity * 0.35f),
-                    strokeWidth = glowStrokeWidth
-                )
-
-                // 2. 顶层：清晰顺滑核心流光轨 (Core Beam)
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = intensity * 0.95f),
-                    strokeWidth = coreStrokeWidth
-                )
-
-                // 3. 彗核聚焦高光 (Head Sparkle): 最尖端叠加纯净微白亮辉
-                if (i >= sliceCount - 2) {
-                    val sparkleAlpha = (i - (sliceCount - 3)) / 2f
-                    drawSubPath(
-                        startDist = startDist,
-                        endDist = endDist,
-                        strokeColor = Color.White.copy(alpha = sparkleAlpha * 0.85f),
-                        strokeWidth = coreStrokeWidth
-                    )
-                }
-            }
-        }
-    }
-}
+    accentColor: Color = primaryColor.copy(alpha = 0.60f)
+): Modifier = this.studioMarqueeBorder(
+    primaryColor = primaryColor,
+    accentColor = accentColor
+)
 
 /**
  * 账号卡片绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）

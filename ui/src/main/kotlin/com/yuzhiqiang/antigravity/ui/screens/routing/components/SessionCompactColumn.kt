@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens.routing.components
 
 import androidx.compose.animation.animateColorAsState
+import com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -170,7 +171,7 @@ private fun TargetCardItem(
         targetValue = when (state.phase) {
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> modelColor.copy(alpha = if (isDark) 0.55f else 0.35f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981).copy(alpha = 0.65f) else Color(0xFF047857).copy(alpha = 0.45f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = if (isDark) 0.50f else 0.35f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> modelColor.copy(alpha = if (isDark) 0.60f else 0.40f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> modelColor.copy(alpha = if (isDark) 0.50f else 0.30f)
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.FAILED,
             com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.INTERRUPTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
@@ -199,23 +200,6 @@ private fun TargetCardItem(
 
     val isThinking = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
 
-    val infiniteTransition = rememberInfiniteTransition(label = "ThinkingAnim")
-
-    // 顺时针跑马灯相位（周期舒缓放慢至 4500ms，优雅从容）
-    val beamPhase by if (isThinking) {
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "BorderBeamPhase"
-        )
-    } else {
-        remember { mutableStateOf(0f) }
-    }
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -223,83 +207,9 @@ private fun TargetCardItem(
             .wrapContentHeight()
             .onGloballyPositioned(onAnchorPositioned)
             .graphicsLayer { alpha = state.exitAlpha }
-            .then(
-                if (isThinking) {
-                    Modifier.drawWithContent {
-                        drawContent()
-
-                        // 与账号卡片完全一致的顺时针巡航跑马灯流光算法
-                        val coreStrokeWidth = 2.0.dp.toPx()
-                        val glowStrokeWidth = 6.0.dp.toPx()
-                        val inset = coreStrokeWidth / 2f
-                        val cornerRadius = 12.dp.toPx()
-
-                        val path = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    left = inset,
-                                    top = inset,
-                                    right = size.width - inset,
-                                    bottom = size.height - inset,
-                                    cornerRadius = CornerRadius((cornerRadius - inset).coerceAtLeast(0f))
-                                )
-                            )
-                        }
-                        val measure = PathMeasure().apply { setPath(path, true) }
-                        val totalLength = measure.length
-                        if (totalLength > 0f) {
-                            val beamRatio = 0.28f
-                            val totalBeamLength = totalLength * beamRatio
-                            val sliceCount = 28
-                            val sliceLength = totalBeamLength / sliceCount
-
-                            val segment = Path()
-                            fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, strokeWidth: Float) {
-                                if (startDist < endDist) {
-                                    segment.reset()
-                                    measure.getSegment(startDist, endDist, segment)
-                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                                } else {
-                                    segment.reset()
-                                    measure.getSegment(startDist, totalLength, segment)
-                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                                    segment.reset()
-                                    measure.getSegment(0f, endDist, segment)
-                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                                }
-                            }
-
-                            val head = (beamPhase * totalLength) % totalLength
-                            val primaryColor = themePrimary
-                            val accentColor = themePrimary.copy(alpha = 0.65f)
-
-                            // 顺时针巡航：从 tail 到 head 翻转坐标映射
-                            for (i in 0 until sliceCount) {
-                                val progress = (i + 1f) / sliceCount
-                                val intensity = progress * progress * progress
-                                val beamColor = lerp(accentColor, primaryColor, progress)
-
-                                val distFromHeadStart = (sliceCount - i) * sliceLength
-                                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
-
-                                val origStart = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
-                                val origEnd = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
-
-                                val startDist = ((totalLength - origEnd) % totalLength + totalLength) % totalLength
-                                val endDist = ((totalLength - origStart) % totalLength + totalLength) % totalLength
-
-                                // 1. 环境柔和光晕（浅色模式收敛透明度，保持素雅）
-                                drawSubPath(startDist, endDist, beamColor.copy(alpha = intensity * if (isDark) 0.40f else 0.18f), glowStrokeWidth)
-                                // 2. 核心流光轨
-                                drawSubPath(startDist, endDist, beamColor.copy(alpha = intensity * if (isDark) 0.95f else 0.85f), coreStrokeWidth)
-                                // 3. 彗核尖端高光
-                                if (i >= sliceCount - 2) {
-                                    drawSubPath(startDist, endDist, Color.White.copy(alpha = 0.95f), coreStrokeWidth)
-                                }
-                            }
-                        }
-                    }
-                } else Modifier
+            .studioMarqueeBorder(
+                enabled = isThinking,
+                cornerRadius = 12.dp
             ),
         shape = RoundedCornerShape(12.dp),
         color = cardBg,

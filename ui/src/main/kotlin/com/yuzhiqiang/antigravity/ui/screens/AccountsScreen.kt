@@ -128,6 +128,27 @@ fun AccountsScreen(
     val activeServingAccountIds = remember(executionStates) {
         executionStates.values.filter { it.status == SessionTurnStatus.WORKING }.mapNotNullTo(mutableSetOf()) { it.accountId }
     }
+    val activeServingAccountFamilies = remember(executionStates, sessionServingAccounts) {
+        val map = mutableMapOf<String, String>()
+        val grouped = executionStates.values
+            .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
+            .groupBy { it.accountId!! }
+        for ((accId, states) in grouped) {
+            val families = states.mapNotNull { it.modelFamily?.lowercase()?.trim() }.filter { it.isNotEmpty() }.distinct()
+            map[accId] = when {
+                families.isEmpty() -> {
+                    sessionServingAccounts.entries
+                        .firstOrNull { it.value == accId }
+                        ?.key?.substringAfterLast(':')?.lowercase()
+                        ?: ""
+                }
+                families.size == 1 -> families.first()
+                families.contains("gemini") && families.contains("claude") -> "mixed"
+                else -> families.first()
+            }
+        }
+        map
+    }
     val uncertainAccountIds = remember(executionStates) {
         executionStates.values.filter { it.status == SessionTurnStatus.UNKNOWN }.mapNotNullTo(mutableSetOf()) { it.accountId }
     }
@@ -648,6 +669,7 @@ fun AccountsScreen(
                                         boundSessions = accountBoundSessions,
                                         isInPool = isInPool,
                                         isActivelyServing = acc.id in activeServingAccountIds,
+                                        servingModelFamily = activeServingAccountFamilies[acc.id]?.takeIf { it.isNotBlank() },
                                         hasUncertainSession = acc.id in uncertainAccountIds,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
