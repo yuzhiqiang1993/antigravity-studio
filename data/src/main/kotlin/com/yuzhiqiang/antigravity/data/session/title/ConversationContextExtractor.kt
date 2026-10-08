@@ -66,7 +66,6 @@ class ConversationContextExtractor(
 ) {
     companion object {
         private const val TAG = "ConversationContextExtractor"
-        private val CODE_BLOCK_REGEX = Regex("""```[\s\S]*?```""")
         private val REQUEST_CLAUSE_REGEX = Regex("""(?<=[。！？])|[\r\n]+|(?<=[.!?])\s+""")
         private val INTENT_REGEX = Regex("""我想|我希望|需要|目标|改成|改为|不要|请|修复|实现|增加|合并|排查|分析|设计|instead|want|need|please|fix|implement|change|investigate|goal|build|add|support""", RegexOption.IGNORE_CASE)
         private val SYSTEM_MESSAGE_REGEX = Regex("""<SYSTEM_MESSAGE>[\s\S]*?</SYSTEM_MESSAGE>""", RegexOption.IGNORE_CASE)
@@ -94,7 +93,7 @@ class ConversationContextExtractor(
         fun addUserInput(content: String) {
             // 先剥离大段代码和系统通知，再分配预算，避免正文中间的目标被挤掉。
             val cleaned = SessionTitleRules.cleanPromptLines(
-                content.replace(CODE_BLOCK_REGEX, "\n").replace(SYSTEM_MESSAGE_REGEX, "")
+                content.replace(SESSION_TITLE_CODE_BLOCK_REGEX, "\n").replace(SYSTEM_MESSAGE_REGEX, "")
             ).filterNot { it.startsWith("The following is a <SYSTEM_MESSAGE>") ||
                 it.startsWith("The following is a  not actually sent by the user") ||
                 it.startsWith("Created At:") || it.startsWith("Completed At:")
@@ -140,7 +139,7 @@ class ConversationContextExtractor(
                                 val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
                                 if (content.isNotBlank() && !content.startsWith("<")) {
                                     val sanitized = content
-                                        .replace(CODE_BLOCK_REGEX, "")
+                                        .replace(SESSION_TITLE_CODE_BLOCK_REGEX, "")
                                         .replace(HTML_TAG_REGEX, "")
                                         .lines()
                                         .map { it.trim() }
