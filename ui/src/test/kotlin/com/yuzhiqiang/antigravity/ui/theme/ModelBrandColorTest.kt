@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class ModelBrandColorTest {
 
@@ -46,51 +47,29 @@ class ModelBrandColorTest {
     }
 
     @Test
-    fun testServingGlowColorsDistinguishesGeminiAndClaude() {
+    fun testServingGlowColorsFollowsThemeAndDeeperStreamer() {
         val defaultPrimary = Color(0xFF123456)
         val defaultTertiary = Color(0xFF654321)
 
-        // 1. Gemini: 跑马灯流光统一跟随主题色，静态边框与底色为 Gemini 科技蓝
-        val geminiDark = StudioThemeColors.servingGlowColors("gemini", isDark = true, defaultPrimary, defaultTertiary)
-        val geminiLight = StudioThemeColors.servingGlowColors("gemini", isDark = false, defaultPrimary, defaultTertiary)
-        assertEquals(defaultPrimary, geminiDark.headBeam)
-        assertEquals(defaultTertiary, geminiDark.tailBeam)
-        assertEquals(Color(0xFF60A5FA), geminiDark.baseBorder)
-        assertEquals(Color(0xFF60A5FA), geminiDark.breathingGlow)
-        assertEquals(defaultPrimary, geminiLight.headBeam)
-        assertEquals(defaultTertiary, geminiLight.tailBeam)
-        assertEquals(Color(0xFF2563EB), geminiLight.baseBorder)
-        assertEquals(Color(0xFF2563EB), geminiLight.breathingGlow)
+        val servingDark = StudioThemeColors.servingGlowColors(isDark = true, defaultPrimary, defaultTertiary)
+        val servingLight = StudioThemeColors.servingGlowColors(isDark = false, defaultPrimary, defaultTertiary)
 
-        // 2. Claude: 跑马灯流光统一跟随主题色，静态边框与底色为 Claude 琥珀暖金
-        val claudeDark = StudioThemeColors.servingGlowColors("claude", isDark = true, defaultPrimary, defaultTertiary)
-        val claudeLight = StudioThemeColors.servingGlowColors("claude", isDark = false, defaultPrimary, defaultTertiary)
-        assertEquals(defaultPrimary, claudeDark.headBeam)
-        assertEquals(defaultTertiary, claudeDark.tailBeam)
-        assertEquals(Color(0xFFFBBF24), claudeDark.baseBorder)
-        assertEquals(Color(0xFFFBBF24), claudeDark.breathingGlow)
-        assertEquals(defaultPrimary, claudeLight.headBeam)
-        assertEquals(defaultTertiary, claudeLight.tailBeam)
-        assertEquals(Color(0xFFD97706), claudeLight.baseBorder)
-        assertEquals(Color(0xFFD97706), claudeLight.breathingGlow)
+        // 边框直接跟随主题色
+        assertEquals(defaultPrimary, servingDark.baseBorder)
+        assertEquals(defaultPrimary, servingLight.baseBorder)
+        assertEquals(defaultPrimary, servingDark.breathingGlow)
+        assertEquals(defaultPrimary, servingLight.breathingGlow)
 
-        // 3. 静态边框在不同模型下具备绝对明显的色彩区分度，流光色彩则保持一致遵循主题色
-        assertNotEquals(geminiDark.baseBorder, claudeDark.baseBorder)
-        assertNotEquals(geminiLight.baseBorder, claudeLight.baseBorder)
-        assertEquals(geminiDark.headBeam, claudeDark.headBeam)
-        assertEquals(geminiDark.tailBeam, claudeDark.tailBeam)
+        // 跑马线是比主题色更深一个层次的颜色
+        val deeperDark = StudioThemeColors.deeperServingStreamerColor(defaultPrimary, isDark = true)
+        val deeperLight = StudioThemeColors.deeperServingStreamerColor(defaultPrimary, isDark = false)
+        assertEquals(deeperDark, servingDark.headBeam)
+        assertEquals(deeperLight, servingLight.headBeam)
 
-        // 4. 双模型并发 (Mixed)
-        val mixedDark = StudioThemeColors.servingGlowColors("mixed", isDark = true, defaultPrimary, defaultTertiary)
-        assertEquals(defaultPrimary, mixedDark.headBeam)
-        assertEquals(Color(0xFFFBBF24), mixedDark.baseBorder)
-
-        // 5. 默认兜底
-        val fallback = StudioThemeColors.servingGlowColors(null, isDark = true, defaultPrimary, defaultTertiary)
-        assertEquals(defaultPrimary, fallback.headBeam)
-        assertEquals(defaultTertiary, fallback.tailBeam)
-        assertEquals(defaultPrimary, fallback.baseBorder)
-        assertEquals(defaultPrimary, fallback.breathingGlow)
+        // 浅色模式下压暗加深
+        assertTrue(servingLight.headBeam.red < defaultPrimary.red)
+        assertTrue(servingLight.headBeam.green < defaultPrimary.green)
+        assertTrue(servingLight.headBeam.blue < defaultPrimary.blue)
 
         // 6. 静态边框解析函数独立校验（支持简写及全名变体）
         assertEquals(Color(0xFF60A5FA), StudioThemeColors.servingModelBorderColor("gemini", isDark = true, defaultPrimary))
@@ -104,5 +83,11 @@ class ModelBrandColorTest {
         assertEquals(StudioThemeColors.modelBrandColor("gemini", isDark = false), StudioThemeColors.servingModelBorderColor("gemini", isDark = false, defaultPrimary))
         assertEquals(StudioThemeColors.modelBrandColor("claude", isDark = true), StudioThemeColors.servingModelBorderColor("claude", isDark = true, defaultPrimary))
         assertEquals(StudioThemeColors.modelBrandColor("claude", isDark = false), StudioThemeColors.servingModelBorderColor("claude", isDark = false, defaultPrimary))
+
+        // 8. 专属模型辅助颜色 geminiModelColor 与 claudeModelColor 与品牌规范色完全一致
+        assertEquals(Color(0xFF60A5FA), StudioThemeColors.geminiModelColor(isDark = true))
+        assertEquals(Color(0xFF2563EB), StudioThemeColors.geminiModelColor(isDark = false))
+        assertEquals(Color(0xFFFBBF24), StudioThemeColors.claudeModelColor(isDark = true))
+        assertEquals(Color(0xFFD97706), StudioThemeColors.claudeModelColor(isDark = false))
     }
 }

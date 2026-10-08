@@ -7,5 +7,6 @@ data class ActivityExecutionState(
     val accountId: String?,
     val status: SessionTurnStatus,
     val requestPending: Boolean = false,
-    val modelFamily: String? = null
+    val modelFamily: String? = null,
+    val sessionId: String? = null
 )

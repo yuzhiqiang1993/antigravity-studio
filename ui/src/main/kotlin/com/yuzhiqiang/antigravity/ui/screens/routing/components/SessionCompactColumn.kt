@@ -199,6 +199,9 @@ private fun TargetCardItem(
 
 
     val isServingActive = state.phase.isInFlight && !state.isCompleted
+    val deeperStreamerColor = remember(themePrimary, isDark) {
+        StudioThemeColors.deeperServingStreamerColor(themePrimary, isDark)
+    }
 
     Surface(
         modifier = modifier
@@ -209,7 +212,9 @@ private fun TargetCardItem(
             .graphicsLayer { alpha = state.exitAlpha }
             .studioMarqueeBorder(
                 enabled = isServingActive,
-                cornerRadius = 12.dp
+                cornerRadius = 12.dp,
+                primaryColor = deeperStreamerColor,
+                accentColor = themePrimary.copy(alpha = 0.55f)
             ),
         shape = RoundedCornerShape(12.dp),
         color = cardBg,

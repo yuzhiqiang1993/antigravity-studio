@@ -59,6 +59,7 @@ interface AdvancedStrings {
     val accountsDeleteThisTooltip: String
     val accountsMoreActionsTooltip: String
     fun accountsModelFamily(label: String): String
+    val accountsModelServing: String
     val accountsQuotaFiveHour: String
     val accountsQuotaWeekly: String
     val accountsFetchingQuota: String
@@ -252,6 +253,7 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsDeleteThisTooltip = "删除此账号"
     override val accountsMoreActionsTooltip = "更多操作"
     override fun accountsModelFamily(label: String) = "$label 模型"
+    override val accountsModelServing = "服务中"
     override val accountsQuotaFiveHour = "5 小时配额"
     override val accountsQuotaWeekly = "周配额"
     override val accountsFetchingQuota = "正在获取配额数据..."
@@ -480,6 +482,7 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsDeleteThisTooltip = "Delete this account"
     override val accountsMoreActionsTooltip = "More actions"
     override fun accountsModelFamily(label: String) = "$label Models"
+    override val accountsModelServing = "Serving"
     override val accountsQuotaFiveHour = "5-Hour Quota"
     override val accountsQuotaWeekly = "Weekly Quota"
     override val accountsFetchingQuota = "Fetching quota data..."

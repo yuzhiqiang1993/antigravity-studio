@@ -390,8 +390,46 @@ object StudioThemeColors {
     }
 
     /**
-     * 会话中服务态静态边框与底色规范。
-     * 用于通过卡片静态边框区分当前服务的是 Gemini 会话还是 Claude 会话。
+     * Gemini 模型专属代表色（科技蓝）
+     */
+    fun geminiModelColor(isDark: Boolean): Color =
+        if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+
+    /**
+     * Claude 模型专属代表色（琥珀金）
+     */
+    fun claudeModelColor(isDark: Boolean): Color =
+        if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+
+    /**
+     * 计算比当前主题色更深一个层次的流光颜色。
+     * - 浅色模式下：底色为浅白/浅面板底，对主题色做约 30% 加深压暗处理 (0.70x)，
+     *   在浅底上呈现为对比鲜明、深邃凝聚的高级流光线；
+     * - 深色模式下：底色为暗黑底，保持纯正饱满的高亮主题色，确保在黑底上具备通透高能的可见度。
+     */
+    fun deeperServingStreamerColor(primary: Color, isDark: Boolean): Color {
+        return if (isDark) {
+            primary
+        } else {
+            Color(
+                red = (primary.red * 0.70f).coerceIn(0f, 1f),
+                green = (primary.green * 0.70f).coerceIn(0f, 1f),
+                blue = (primary.blue * 0.70f).coerceIn(0f, 1f),
+                alpha = 1.0f
+            )
+        }
+    }
+
+    /**
+     * 会话中服务态静态边框规范：完全跟随当前主题色。
+     */
+    fun servingBorderColor(
+        themePrimary: Color,
+        isDark: Boolean
+    ): Color = themePrimary
+
+    /**
+     * 兼容历史模型品牌边框色解析函数。
      */
     fun servingModelBorderColor(
         modelFamily: String?,
@@ -408,8 +446,8 @@ object StudioThemeColors {
     }
 
     /**
-     * 会话中服务态跑马灯与边框光晕色彩规范 (ServingGlowColors)
-     * 跑马灯流光 (headBeam/tailBeam) 统一跟随主题色，卡片静态边框 (baseBorder) 与呼吸底色 (breathingGlow) 区分 Gemini 与 Claude
+     * 会话中服务态跑马灯与边框色彩规范 (ServingGlowColors)
+     * 卡片边框完全跟随主题色，跑马线为比主题色更深一个层次的颜色。
      */
     @Immutable
     data class ServingGlowColors(
@@ -420,19 +458,25 @@ object StudioThemeColors {
     )
 
     fun servingGlowColors(
+        isDark: Boolean,
+        defaultPrimary: Color,
+        defaultTertiary: Color = defaultPrimary.copy(alpha = 0.55f)
+    ): ServingGlowColors {
+        val deeperStreamer = deeperServingStreamerColor(defaultPrimary, isDark)
+        return ServingGlowColors(
+            headBeam = deeperStreamer,
+            tailBeam = defaultPrimary.copy(alpha = 0.55f),
+            baseBorder = defaultPrimary,
+            breathingGlow = defaultPrimary
+        )
+    }
+
+    fun servingGlowColors(
         modelFamily: String?,
         isDark: Boolean,
         defaultPrimary: Color,
         defaultTertiary: Color
-    ): ServingGlowColors {
-        val borderColor = servingModelBorderColor(modelFamily, isDark, defaultPrimary)
-        return ServingGlowColors(
-            headBeam = defaultPrimary,
-            tailBeam = defaultTertiary,
-            baseBorder = borderColor,
-            breathingGlow = borderColor
-        )
-    }
+    ): ServingGlowColors = servingGlowColors(isDark, defaultPrimary, defaultTertiary)
 
     /**
      * 宿主官方品牌基准色（用于宿主卡片图标、文字强调等，在明暗主题下均具备高对比度）

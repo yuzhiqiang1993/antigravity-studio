@@ -60,6 +60,11 @@ fun Modifier.studioMarqueeBorder(
     basePerimeter: Dp = AppTokens.Motion.servingBorderBasePerimeter,
     baseDurationMillis: Int = AppTokens.Motion.servingBorderBaseCycle,
     beamRatio: Float? = null,
+    sparkleColor: Color? = null,
+    dualComet: Boolean = false,
+    secondarySparkleColor: Color? = null,
+    secondaryPrimaryColor: Color? = null,
+    secondaryAccentColor: Color? = null,
     fallbackBorderOnReducedMotion: Boolean = false
 ): Modifier {
     if (!enabled) return this
@@ -157,74 +162,134 @@ fun Modifier.studioMarqueeBorder(
                 }
             }
 
-            val distance = elapsedSeconds * speedPxPerSec
-            val head = if (totalLength > 0f) ((distance % totalLength) + totalLength) % totalLength else 0f
+            fun drawComet(
+                headDist: Float,
+                cometPrimary: Color,
+                cometAccent: Color,
+                cometSparkle: Color?
+            ) {
+                // 顺时针同向巡航：所有切片与收口头部统一基于 headDist 向后展开，杜绝反向独立点
+                for (i in 0 until sliceCount) {
+                    val progress = (i + 1f) / sliceCount
+                    // 宽动态发光强度：尾部保持清晰可见 (0.12 起步)，向头部强劲加速至 1.0 满格高光
+                    val intensity = 0.12f + 0.88f * (progress * progress)
+                    val beamColor = lerp(cometAccent, cometPrimary, progress)
 
-            // 顺时针同向巡航：所有切片与收口头部统一基于 head 向后展开，杜绝反向独立点
-            for (i in 0 until sliceCount) {
-                val progress = (i + 1f) / sliceCount
-                // 宽动态发光强度：尾部保持清晰可见 (0.12 起步)，向头部强劲加速至 1.0 满格高光
-                val intensity = 0.12f + 0.88f * (progress * progress)
-                val beamColor = lerp(accentColor, primaryColor, progress)
+                    val distFromHeadStart = (sliceCount - i) * sliceLength
+                    val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
 
-                val distFromHeadStart = (sliceCount - i) * sliceLength
-                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
+                    val startDist = ((headDist - distFromHeadStart) % totalLength + totalLength) % totalLength
+                    val endDist = ((headDist - distFromHeadEnd) % totalLength + totalLength) % totalLength
 
-                val startDist = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
-                val endDist = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
-
-                // 1. 底层：柔和环境微晕 (Aura Glow) - 显著提升通透霓虹光环
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = intensity * (if (isDark) 0.50f else 0.35f)),
-                    width = glowStrokeWidth,
-                    cap = StrokeCap.Butt
-                )
-
-                // 2. 顶层：核心高能光轨 (Core Streamer) - 激光般连续纯净且高能饱满
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = (intensity * (if (isDark) 1.0f else 0.96f)).coerceIn(0f, 1f)),
-                    width = coreStrokeWidth,
-                    cap = StrokeCap.Butt
-                )
-
-                // 3. 彗核聚焦晶透亮辉 (Crystal Sparkle): 最前端 8 个切片叠加高能晶透白光核心
-                if (i >= sliceCount - 8) {
-                    val sparkleFactor = (i - (sliceCount - 9f)) / 8f
-                    val sparkleAlpha = sparkleFactor * sparkleFactor
+                    // 1. 底层：柔和环境微晕 (Aura Glow) - 显著提升通透霓虹光环
                     drawSubPath(
                         startDist = startDist,
                         endDist = endDist,
-                        strokeColor = Color.White.copy(alpha = sparkleAlpha * (if (isDark) 0.95f else 0.85f)),
-                        width = (coreStrokeWidth * 0.65f).coerceAtLeast(1.8f),
+                        strokeColor = beamColor.copy(alpha = intensity * (if (isDark) 0.50f else 0.35f)),
+                        width = glowStrokeWidth,
                         cap = StrokeCap.Butt
+                    )
+
+                    // 2. 顶层：核心高能光轨 (Core Streamer) - 激光般连续纯净且高能饱满
+                    drawSubPath(
+                        startDist = startDist,
+                        endDist = endDist,
+                        strokeColor = beamColor.copy(alpha = (intensity * (if (isDark) 1.0f else 0.96f)).coerceIn(0f, 1f)),
+                        width = coreStrokeWidth,
+                        cap = StrokeCap.Butt
+                    )
+
+                    // 3. 彗核聚焦晶透亮辉 / 模型专属星辉 (最前端 8 个切片高能绽放)
+                    if (i >= sliceCount - 8) {
+                        val sparkleFactor = (i - (sliceCount - 9f)) / 8f
+                        val sparkleAlpha = sparkleFactor * sparkleFactor
+                        if (cometSparkle != null) {
+                            // 彗核前端专属模型色星辉微晕扩散 (与流光环境微晕有机融合，绽放宝石蓝/暖金光辉)
+                            drawSubPath(
+                                startDist = startDist,
+                                endDist = endDist,
+                                strokeColor = cometSparkle.copy(alpha = sparkleAlpha * (if (isDark) 0.60f else 0.42f)),
+                                width = glowStrokeWidth * 0.80f,
+                                cap = StrokeCap.Butt
+                            )
+                            // 融入模型专属色彩的高能光核 (完整包裹彗核前端，确立清晰辨识度)
+                            drawSubPath(
+                                startDist = startDist,
+                                endDist = endDist,
+                                strokeColor = cometSparkle.copy(alpha = (sparkleAlpha * (if (isDark) 1.0f else 0.95f)).coerceIn(0f, 1f)),
+                                width = (coreStrokeWidth * 1.08f).coerceAtLeast(2.4f),
+                                cap = StrokeCap.Butt
+                            )
+                        }
+                        // 核心高能晶透白光极核 (极前端中心钻石高光)
+                        drawSubPath(
+                            startDist = startDist,
+                            endDist = endDist,
+                            strokeColor = Color.White.copy(alpha = sparkleAlpha * (if (isDark) 0.95f else 0.85f)),
+                            width = (coreStrokeWidth * (if (cometSparkle != null) 0.45f else 0.65f)).coerceAtLeast(1.2f),
+                            cap = StrokeCap.Butt
+                        )
+                    }
+                }
+
+                // 4. 彗头极尖圆润收口 (Head Round Cap)，在同一个 headDist 坐标处绘制圆润饱满的彗头，严格与彗身同向
+                val headPos = measure.getPosition(headDist)
+                if (headPos != Offset.Unspecified) {
+                    // 外层环境微晕圆头
+                    drawCircle(
+                        color = cometPrimary.copy(alpha = if (isDark) 0.50f else 0.35f),
+                        radius = glowStrokeWidth / 2f,
+                        center = headPos
+                    )
+                    if (cometSparkle != null) {
+                        // 模型专属星辉外圈微晕圆头
+                        drawCircle(
+                            color = cometSparkle.copy(alpha = if (isDark) 0.65f else 0.45f),
+                            radius = (glowStrokeWidth * 0.75f) / 2f,
+                            center = headPos
+                        )
+                        // 模型专属星辉实心核心圆头 (完整呈现纯正科技蓝/琥珀金光芒)
+                        drawCircle(
+                            color = cometSparkle.copy(alpha = if (isDark) 1.0f else 0.96f),
+                            radius = (coreStrokeWidth * 1.08f) / 2f,
+                            center = headPos
+                        )
+                    } else {
+                        // 默认核心实心圆头
+                        drawCircle(
+                            color = cometPrimary.copy(alpha = if (isDark) 1.0f else 0.96f),
+                            radius = coreStrokeWidth / 2f,
+                            center = headPos
+                        )
+                    }
+                    // 彗核晶透亮辉极核圆点 (聚焦在极中心)
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (isDark) 0.95f else 0.85f),
+                        radius = (coreStrokeWidth * (if (cometSparkle != null) 0.45f else 0.65f)).coerceAtLeast(1.2f) / 2f,
+                        center = headPos
                     )
                 }
             }
 
-            // 4. 彗头极尖圆润收口 (Head Round Cap)，在同一个 head 坐标处绘制圆润饱满的彗头，严格与彗身同向
-            val headPos = measure.getPosition(head)
-            if (headPos != Offset.Unspecified) {
-                // 外层环境微晕圆头
-                drawCircle(
-                    color = primaryColor.copy(alpha = if (isDark) 0.50f else 0.35f),
-                    radius = glowStrokeWidth / 2f,
-                    center = headPos
-                )
-                // 核心实心圆头
-                drawCircle(
-                    color = primaryColor.copy(alpha = if (isDark) 1.0f else 0.96f),
-                    radius = coreStrokeWidth / 2f,
-                    center = headPos
-                )
-                // 彗核晶透亮辉圆点
-                drawCircle(
-                    color = Color.White.copy(alpha = if (isDark) 0.95f else 0.85f),
-                    radius = (coreStrokeWidth * 0.65f).coerceAtLeast(1.8f) / 2f,
-                    center = headPos
+            val distance = elapsedSeconds * speedPxPerSec
+            val head = if (totalLength > 0f) ((distance % totalLength) + totalLength) % totalLength else 0f
+
+            // 绘制主彗星
+            drawComet(
+                headDist = head,
+                cometPrimary = primaryColor,
+                cometAccent = accentColor,
+                cometSparkle = sparkleColor
+            )
+
+            // 若开启双星巡航模式，相隔 180° (相差半圈周长) 同向巡航追逐
+            if (dualComet) {
+                val head2 = if (totalLength > 0f) ((head + totalLength * 0.5f) % totalLength + totalLength) % totalLength else 0f
+                drawComet(
+                    headDist = head2,
+                    cometPrimary = secondaryPrimaryColor ?: primaryColor,
+                    cometAccent = secondaryAccentColor ?: accentColor,
+                    cometSparkle = secondarySparkleColor ?: sparkleColor
                 )
             }
         }
@@ -283,6 +348,11 @@ fun Modifier.studioMarqueeBorder(
     glowWidth: Dp = 8.0.dp,
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     accentColor: Color = primaryColor.copy(alpha = 0.60f),
+    sparkleColor: Color? = null,
+    dualComet: Boolean = false,
+    secondarySparkleColor: Color? = null,
+    secondaryPrimaryColor: Color? = null,
+    secondaryAccentColor: Color? = null,
     durationMillis: Int,
     fallbackBorderOnReducedMotion: Boolean = false
 ): Modifier {
@@ -293,6 +363,11 @@ fun Modifier.studioMarqueeBorder(
         glowWidth = glowWidth,
         primaryColor = primaryColor,
         accentColor = accentColor,
+        sparkleColor = sparkleColor,
+        dualComet = dualComet,
+        secondarySparkleColor = secondarySparkleColor,
+        secondaryPrimaryColor = secondaryPrimaryColor,
+        secondaryAccentColor = secondaryAccentColor,
         baseDurationMillis = durationMillis,
         fallbackBorderOnReducedMotion = fallbackBorderOnReducedMotion
     )

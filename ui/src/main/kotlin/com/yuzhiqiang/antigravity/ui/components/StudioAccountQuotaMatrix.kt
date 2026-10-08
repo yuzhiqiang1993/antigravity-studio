@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.SpanStyle
@@ -48,6 +52,8 @@ internal fun RingQuotaMatrixBlock(
     isDebugMode: Boolean = false,
     geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    isGeminiActive: Boolean = false,
+    isClaudeActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -55,6 +61,9 @@ internal fun RingQuotaMatrixBlock(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
+        val geminiSpotlightColor = StudioThemeColors.geminiModelColor(isDark)
+        val claudeSpotlightColor = StudioThemeColors.claudeModelColor(isDark)
+
         StudioCrossfade(
             targetState = groups,
             label = "quota_matrix_crossfade"
@@ -70,7 +79,9 @@ internal fun RingQuotaMatrixBlock(
                     geminiStatus = geminiStatus,
                     claudeStatus = claudeStatus,
                     isForbidden = isForbidden,
-                    isError = isError
+                    isError = isError,
+                    isGeminiActive = isGeminiActive,
+                    isClaudeActive = isClaudeActive
                 )
             } else {
                 val s = strings()
@@ -84,7 +95,9 @@ internal fun RingQuotaMatrixBlock(
                             group = geminiGroup,
                             isDark = isDark,
                             modelStatus = geminiStatus,
-                            urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null
+                            urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
+                            isServing = isGeminiActive,
+                            servingColor = geminiSpotlightColor
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -93,7 +106,9 @@ internal fun RingQuotaMatrixBlock(
                             isRefreshing = isRefreshing,
                             modelStatus = geminiStatus,
                             isForbidden = isForbidden,
-                            isError = isError
+                            isError = isError,
+                            isServing = isGeminiActive,
+                            servingColor = geminiSpotlightColor
                         )
                     }
 
@@ -110,7 +125,9 @@ internal fun RingQuotaMatrixBlock(
                             group = claudeGroup,
                             isDark = isDark,
                             modelStatus = claudeStatus,
-                            urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null
+                            urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
+                            isServing = isClaudeActive,
+                            servingColor = claudeSpotlightColor
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -119,7 +136,9 @@ internal fun RingQuotaMatrixBlock(
                             isRefreshing = isRefreshing,
                             modelStatus = claudeStatus,
                             isForbidden = isForbidden,
-                            isError = isError
+                            isError = isError,
+                            isServing = isClaudeActive,
+                            servingColor = claudeSpotlightColor
                         )
                     }
                 }
@@ -140,9 +159,13 @@ private fun QuotaDashboardSkeleton(
     geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
-    isError: Boolean = false
+    isError: Boolean = false,
+    isGeminiActive: Boolean = false,
+    isClaudeActive: Boolean = false
 ) {
     val s = strings()
+    val geminiSpotlightColor = StudioThemeColors.geminiModelColor(isDark)
+    val claudeSpotlightColor = StudioThemeColors.claudeModelColor(isDark)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -154,7 +177,9 @@ private fun QuotaDashboardSkeleton(
             isRefreshing = isRefreshing,
             modelStatus = geminiStatus,
             isForbidden = isForbidden,
-            isError = isError
+            isError = isError,
+            isServing = isGeminiActive,
+            servingColor = geminiSpotlightColor
         )
 
         HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 1.dp)
@@ -166,7 +191,9 @@ private fun QuotaDashboardSkeleton(
             isRefreshing = isRefreshing,
             modelStatus = claudeStatus,
             isForbidden = isForbidden,
-            isError = isError
+            isError = isError,
+            isServing = isClaudeActive,
+            servingColor = claudeSpotlightColor
         )
     }
 }
@@ -178,10 +205,49 @@ private fun SkeletonFamilyBlock(
     isRefreshing: Boolean = false,
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     isForbidden: Boolean = false,
-    isError: Boolean = false
+    isError: Boolean = false,
+    isServing: Boolean = false,
+    servingColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val s = strings()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val motion = LocalStudioMotion.current
+    val shouldBreathe = isServing && motion.repeat
+    val spotlightAlpha by if (shouldBreathe) {
+        val spotlightTransition = rememberInfiniteTransition(label = "skeletonSpotlight")
+        spotlightTransition.animateFloat(
+            initialValue = 0.038f,
+            targetValue = 0.065f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "skeletonSpotlightAlpha"
+        )
+    } else {
+        rememberUpdatedState(if (isServing) 0.05f else 0f)
+    }
+
+    val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isServing) servingColor.copy(alpha = spotlightAlpha) else Color.Transparent,
+                shape = containerShape
+            )
+            .then(
+                if (isServing) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = servingColor.copy(alpha = (spotlightAlpha * 2.2f).coerceAtMost(0.18f)),
+                        shape = containerShape
+                    )
+                } else Modifier
+            )
+            .clip(containerShape)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -192,10 +258,20 @@ private fun SkeletonFamilyBlock(
                     fontWeight = FontWeight.Bold,
                     fontSize = StudioDesignTokens.TextSize.body
                 ),
-                color = if (modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = if ((modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) || isServing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
             if (modelStatus != null) {
-                ModelStatusBadge(status = modelStatus, modelFamily = title, isDark = isDark)
+                ModelStatusBadge(
+                    status = modelStatus,
+                    modelFamily = title,
+                    isDark = isDark
+                )
+            }
+            if (isServing) {
+                ModelServingBadge(
+                    modelColor = servingColor,
+                    isDark = isDark
+                )
             }
             if (isRefreshing) {
                 Box(
@@ -329,15 +405,54 @@ private fun RingFamilySection(
     group: QuotaGroup,
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
-    urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
+    urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    isServing: Boolean = false,
+    servingColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val s = strings()
+    val motion = LocalStudioMotion.current
+    val shouldBreathe = isServing && motion.repeat
+    val spotlightAlpha by if (shouldBreathe) {
+        val spotlightTransition = rememberInfiniteTransition(label = "familySpotlight")
+        spotlightTransition.animateFloat(
+            initialValue = 0.038f,
+            targetValue = 0.065f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "spotlightAlpha"
+        )
+    } else {
+        rememberUpdatedState(if (isServing) 0.05f else 0f)
+    }
+
     val fiveHour = group.buckets.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
         ?: group.buckets.firstOrNull()
     val weekly = group.buckets.firstOrNull { it.window == QuotaWindow.WEEKLY }
         ?: group.buckets.getOrNull(1)
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isServing) servingColor.copy(alpha = spotlightAlpha) else Color.Transparent,
+                shape = containerShape
+            )
+            .then(
+                if (isServing) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = servingColor.copy(alpha = (spotlightAlpha * 2.2f).coerceAtMost(0.18f)),
+                        shape = containerShape
+                    )
+                } else Modifier
+            )
+            .clip(containerShape)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         // 模型族标题栏 (左侧：模型族名与状态点；右侧：紧迫度微指标，两端对齐拉齐网格)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -350,15 +465,26 @@ private fun RingFamilySection(
             ) {
                 Text(
                     text = s.accountsModelFamily(group.label),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = StudioDesignTokens.TextSize.label
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = StudioDesignTokens.TextSize.body
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
                 if (modelStatus != null) {
-                    ModelStatusBadge(status = modelStatus, modelFamily = group.label, isDark = isDark)
+                    ModelStatusBadge(
+                        status = modelStatus,
+                        modelFamily = group.label,
+                        isDark = isDark
+                    )
+                }
+
+                if (isServing) {
+                    ModelServingBadge(
+                        modelColor = servingColor,
+                        isDark = isDark
+                    )
                 }
             }
 
@@ -382,8 +508,8 @@ private fun RingFamilySection(
 }
 
 /**
- * 模型状态标记徽章（Gemini / Claude 一视同仁）：
- * - 可用 (AVAILABLE): 绿色微圆点 (提示“此账号 {模型族} 模型稳定可用”)
+ * 账号模型可用性健康状态圆点 (ModelStatusBadge)
+ * - 稳定可用 (AVAILABLE): 绿色微圆点 (提示“此账号 {模型族} 模型稳定可用（体检通过）”)
  * - 偶发限流 (RATE_LIMITED): 黄色/警告色微圆点 (提示“此账号 {模型族} 模型遭遇限流 (429)”)
  * - 不可用/受限 (RESTRICTED): 红色/错误色微圆点 (提示“此账号 {模型族} 模型暂时不可用 (403/受限)”)
  * - 未检测 (UNTESTED): 不显示圆点，保持干净纯粹
@@ -420,7 +546,6 @@ fun ModelStatusBadge(
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED -> return
     }
-
 
     StudioTooltip(text = tooltipText) {
         Box(
