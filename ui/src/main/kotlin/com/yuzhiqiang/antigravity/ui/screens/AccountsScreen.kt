@@ -133,9 +133,6 @@ fun AccountsScreen(
         resolveActiveServingAccounts(activeSessionExecutionStates, sessionServingAccounts)
     }
     val activeServingAccountIds = activeServingAccounts.keys
-    val uncertainAccountIds = remember(executionStates) {
-        executionStates.values.filter { it.status == SessionTurnStatus.UNKNOWN }.mapNotNullTo(mutableSetOf()) { it.accountId }
-    }
     val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
@@ -661,7 +658,6 @@ fun AccountsScreen(
                                         servingModelFamily = activeServingAccounts[acc.id]?.modelFamily,
                                         isGeminiActive = activeServingAccounts[acc.id]?.isGeminiActive == true,
                                         isClaudeActive = activeServingAccounts[acc.id]?.isClaudeActive == true,
-                                        hasUncertainSession = acc.id in uncertainAccountIds,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
                                         urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,

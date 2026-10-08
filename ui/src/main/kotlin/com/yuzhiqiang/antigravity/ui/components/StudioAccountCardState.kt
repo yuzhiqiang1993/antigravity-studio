@@ -28,7 +28,6 @@ data class AccountCardState(
     val servingModelFamily: String? = null,
     val isGeminiActive: Boolean = false,
     val isClaudeActive: Boolean = false,
-    val hasUncertainSession: Boolean = false,
     val isDebugMode: Boolean = false,
     val urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     val geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
