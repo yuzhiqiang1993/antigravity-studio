@@ -390,6 +390,51 @@ object StudioThemeColors {
     }
 
     /**
+     * 会话中服务态静态边框与底色规范。
+     * 用于通过卡片静态边框区分当前服务的是 Gemini 会话还是 Claude 会话。
+     */
+    fun servingModelBorderColor(
+        modelFamily: String?,
+        isDark: Boolean,
+        fallbackColor: Color
+    ): Color {
+        val family = modelFamily?.lowercase()?.trim() ?: return fallbackColor
+        return when {
+            family.contains("gemini") -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+            family.contains("claude") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+            family == "mixed" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+            else -> fallbackColor
+        }
+    }
+
+    /**
+     * 会话中服务态跑马灯与边框光晕色彩规范 (ServingGlowColors)
+     * 跑马灯流光 (headBeam/tailBeam) 统一跟随主题色，卡片静态边框 (baseBorder) 与呼吸底色 (breathingGlow) 区分 Gemini 与 Claude
+     */
+    @Immutable
+    data class ServingGlowColors(
+        val headBeam: Color,
+        val tailBeam: Color,
+        val baseBorder: Color,
+        val breathingGlow: Color
+    )
+
+    fun servingGlowColors(
+        modelFamily: String?,
+        isDark: Boolean,
+        defaultPrimary: Color,
+        defaultTertiary: Color
+    ): ServingGlowColors {
+        val borderColor = servingModelBorderColor(modelFamily, isDark, defaultPrimary)
+        return ServingGlowColors(
+            headBeam = defaultPrimary,
+            tailBeam = defaultTertiary,
+            baseBorder = borderColor,
+            breathingGlow = borderColor
+        )
+    }
+
+    /**
      * 宿主官方品牌基准色（用于宿主卡片图标、文字强调等，在明暗主题下均具备高对比度）
      */
     fun hostBrandColor(hostType: HostType, isDark: Boolean): Color {

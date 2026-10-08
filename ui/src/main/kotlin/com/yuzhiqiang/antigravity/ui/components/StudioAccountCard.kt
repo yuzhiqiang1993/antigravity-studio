@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
@@ -92,6 +93,7 @@ fun StudioAccountCard(
     val boundSessions = state.boundSessions
     val isInPool = state.isInPool
     val isActivelyServing = state.isActivelyServing
+    val servingModelFamily = state.servingModelFamily
 
     val onSetActive = actions.onSetActive
     val onRefresh = actions.onRefresh
@@ -178,6 +180,17 @@ fun StudioAccountCard(
         animationSpec = tween(AppTokens.Motion.hover)
     )
 
+    val defaultPrimary = MaterialTheme.colorScheme.primary
+    val defaultTertiary = MaterialTheme.colorScheme.tertiary
+    val servingGlow = remember(servingModelFamily, isDark, defaultPrimary, defaultTertiary) {
+        StudioThemeColors.servingGlowColors(
+            modelFamily = servingModelFamily,
+            isDark = isDark,
+            defaultPrimary = defaultPrimary,
+            defaultTertiary = defaultTertiary
+        )
+    }
+
     val status = MaterialTheme.statusColors
     val targetBorderColor = when {
         isRestricted -> {
@@ -187,6 +200,10 @@ fun StudioAccountCard(
         isAnomaly -> {
             // 其他异常账号 (失效/错误): 异常色边框
             if (isCardHovered) status.error else status.error.copy(alpha = if (isDark) 0.80f else 0.65f)
+        }
+        isActivelyServing -> {
+            // 处于活跃服务态: 静态边框颜色精确区分 Gemini 科技蓝 与 Claude 琥珀金 (或默认主题色)
+            servingGlow.baseBorder.copy(alpha = if (isCardHovered) 0.85f else 0.65f)
         }
         isDualActive -> {
             if (effectiveHostSuspended) {
@@ -210,7 +227,6 @@ fun StudioAccountCard(
         isExpiringServing -> status.warning.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 临期代跑: 琥珀金高亮边框
         isStickyBound -> MaterialTheme.colorScheme.secondary.copy(alpha = if (isCardHovered) 0.75f else 0.45f) // 会话隔离绑定: 稳态青蓝
         isRoundRobinPoolMember -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.70f else 0.40f) // 负载均衡在池: 稳态微蓝紫
-        isActivelyServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.85f else 0.65f) // 独立处于活跃服务态
         isStickyIdle -> {
             // 会话待分配账号: 优雅灰色边框
             if (isDark) {
@@ -267,14 +283,18 @@ fun StudioAccountCard(
         animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationShort)),
         label = "activeBreathingAlpha"
     )
-    val breathingColor = MaterialTheme.colorScheme.primary
+    val breathingColor = if (isActivelyServing) servingGlow.breathingGlow else MaterialTheme.colorScheme.primary
     val cardShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(0, hoverLift.value.roundToPx()) }
-            .hoverable(cardInteractionSource),
+            .hoverable(cardInteractionSource)
+            .studioMarqueeBorder(
+                enabled = isActivelyServing,
+                cornerRadius = StudioDesignTokens.CornerRadius.card
+            ),
         shape = cardShape,
         color = animatedCardBg,
         shadowElevation = cardElevation,
@@ -284,7 +304,6 @@ fun StudioAccountCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (isActivelyServing) servingBorder() else Modifier)
                 .border(BorderStroke(animatedBorderWidth, animatedBorderColor), cardShape)
                 .drawBehind {
                     val alpha = activeBreathingAlpha.value * breathingCycle.value
@@ -774,6 +793,7 @@ fun StudioAccountCard(
     onNavigateToSession: ((String) -> Unit)? = null,
     isInPool: Boolean = false,
     isActivelyServing: Boolean = false,
+    servingModelFamily: String? = null,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
     onCopyToken: () -> Unit,
@@ -801,7 +821,8 @@ fun StudioAccountCard(
             boundSessionCount = boundSessionCount,
             boundSessions = boundSessions,
             isInPool = isInPool,
-            isActivelyServing = isActivelyServing
+            isActivelyServing = isActivelyServing,
+            servingModelFamily = servingModelFamily
         ),
         actions = AccountCardActions(
             onSetActive = onSetActive,
