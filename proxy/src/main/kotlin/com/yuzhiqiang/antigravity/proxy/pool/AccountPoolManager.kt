@@ -891,7 +891,7 @@ class AccountPoolManager(
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN ->
                 "负载均衡轮流分发" to "当前处于负载均衡模式，请求在可用账号间均衡分发。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_RATE_LIMIT ->
-                "遇限流冷却避让" to "主号遭遇限流，正在冷却避让中，由备用号临时顶替。"
+                "遇限流冷却避让" to "账号 ${hostAccount?.email ?: currentAccount.email} 遭遇限流，正在冷却避让中，由 ${currentAccount.email} 临时顶替。"
             com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY -> {
                 val weeklySec = diag.weeklyResetSec
                 val fiveHourSec = diag.fiveHourResetSec

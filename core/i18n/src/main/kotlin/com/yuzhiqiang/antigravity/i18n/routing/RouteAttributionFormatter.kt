@@ -189,6 +189,7 @@ object RouteAttributionFormatter {
         }
 
         val targetEmail = accountEmail.ifBlank { decision.accountEmail }
+        val hostEmail = log.hostAccountEmail?.let { if (it.contains("@")) it else null }
 
         val (strategyName, actionDetail) = when {
             decision.category == DecisionCategory.SOLE_ACTIVE -> {
@@ -203,7 +204,8 @@ object RouteAttributionFormatter {
             }
             decision.category == DecisionCategory.FAILOVER_RATE_LIMIT || decision.triggeredByFailure -> {
                 val sName = if (isEnglish) "Failover Relay" else "故障转移"
-                val detail = if (isEnglish) "Primary rate-limited (429) and cooling down, failed over to standby: $targetEmail" else "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：$targetEmail"
+                val rateLimitedAccount = hostEmail ?: (if (isEnglish) "previous account" else "前序账号")
+                val detail = if (isEnglish) "Account $rateLimitedAccount hit 429 rate limit and cooling down, failed over to: $targetEmail" else "账号 $rateLimitedAccount 遭遇 429 限流正在冷却，已切换至 $targetEmail 接管"
                 sName to detail
             }
             decision.category == DecisionCategory.STICKY_SESSION || effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION -> {
@@ -237,7 +239,8 @@ object RouteAttributionFormatter {
             }
             decision.category == DecisionCategory.FAILOVER_EXHAUSTED || decision.isRelayed || log.isRelayed -> {
                 val sName = if (isEnglish) "Failover Relay" else "故障转移"
-                val detail = if (isEnglish) "Primary quota critical, failed over to standby: $targetEmail" else "主号额度告急，已转移至备用号接管：$targetEmail"
+                val exhaustedAccount = hostEmail ?: (if (isEnglish) "previous account" else "前序账号")
+                val detail = if (isEnglish) "Account $exhaustedAccount quota critical, failed over to: $targetEmail" else "账号 $exhaustedAccount 额度告急，已切换至 $targetEmail 接管"
                 sName to detail
             }
             else -> {
@@ -258,10 +261,12 @@ object RouteAttributionFormatter {
                 text to true
             }
             decision.category == DecisionCategory.FAILOVER_RATE_LIMIT || decision.triggeredByFailure -> {
-                (if (isEnglish) "Primary hit 429 rate limit, switched to standby $targetEmail" else "主号触发 429 限流，已切换备用号 $targetEmail") to true
+                val rateLimitedAccount = hostEmail ?: (if (isEnglish) "previous account" else "前序账号")
+                (if (isEnglish) "Account $rateLimitedAccount hit 429 rate limit, switched to $targetEmail" else "账号 $rateLimitedAccount 触发 429 限流，已切换至 $targetEmail") to true
             }
             decision.category == DecisionCategory.FAILOVER_EXHAUSTED -> {
-                (if (isEnglish) "Primary quota critical, switched to standby $targetEmail" else "主号额度告急，已切换备用号 $targetEmail") to true
+                val exhaustedAccount = hostEmail ?: (if (isEnglish) "previous account" else "前序账号")
+                (if (isEnglish) "Account $exhaustedAccount quota critical, switched to $targetEmail" else "账号 $exhaustedAccount 额度告急，已切换至 $targetEmail") to true
             }
             decision.category == DecisionCategory.LAST_GASP_FALLBACK -> {
                 (if (isEnglish) "Pool quota low, fallback to $targetEmail" else "池内额度见底，保底分配至 $targetEmail") to true
@@ -449,10 +454,13 @@ object RouteAttributionFormatter {
                 }
             }
             DecisionCategory.FAILOVER_EXHAUSTED -> {
+                val hostEmail = log.hostAccountEmail?.takeIf { it.contains("@") }
                 if (isEnglish) {
-                    "Primary Quota Critical Handover" to "Primary quota critical, failed over to standby: $email"
+                    val exhausted = hostEmail ?: "previous account"
+                    "Account Quota Critical Handover" to "Account $exhausted quota critical, failed over to: $email"
                 } else {
-                    "主号额度告急接替" to "主号额度告急，已转移至备用号接管：$email"
+                    val exhausted = hostEmail ?: "前序账号"
+                    "额度告急接替" to "账号 $exhausted 额度告急，已切换至 $email 接管"
                 }
             }
             else -> {
