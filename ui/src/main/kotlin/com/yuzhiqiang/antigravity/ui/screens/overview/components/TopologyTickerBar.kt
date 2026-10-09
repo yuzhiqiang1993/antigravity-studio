@@ -147,8 +147,21 @@ fun TopologyTickerBar(
                         val run = current.modelDisplayName.trim()
                         if (req.isNotBlank() && !req.equals(run, ignoreCase = true)) "$req → $run" else run
                     }
-                    val upstreamModel = remember(current.responseModelName, current.requestedModelName, current.modelDisplayName) {
-                        val resp = current.responseModelName?.trim().orEmpty()
+                    val upstreamModel = remember(
+                        current.responseModelName,
+                        current.requestedModelName,
+                        current.modelDisplayName,
+                        fallbackItem?.responseModelName,
+                        fallbackItem?.modelDisplayName,
+                        fallbackItem?.sessionId,
+                        current.sessionId
+                    ) {
+                        val rawResp = current.responseModelName
+                            ?: fallbackItem?.takeIf {
+                                (it.sessionId.isNullOrBlank() || it.sessionId == current.sessionId) &&
+                                        it.modelDisplayName == current.modelDisplayName
+                            }?.responseModelName
+                        val resp = rawResp?.trim().orEmpty()
                         val req = current.requestedModelName.trim()
                         val run = current.modelDisplayName.trim()
                         if (resp.isNotBlank() && !resp.equals(run, ignoreCase = true) && !resp.equals(req, ignoreCase = true)) {
@@ -190,8 +203,12 @@ fun TopologyTickerBar(
                     val dispatchTimeText = remember(current.timestamp) {
                         formatDispatchTime(current.timestamp)
                     }
-                    val telemetryMetricsText = remember(current.isPending, current.telemetryMetricText) {
-                        if (current.isPending) "" else current.telemetryMetricText
+                    val telemetryMetricsText = remember(current.isPending, current.telemetryMetricText, s) {
+                        if (current.isPending) {
+                            s.topologyTickerStreamingTelemetry
+                        } else {
+                            current.telemetryMetricText
+                        }
                     }
 
                     Column(
@@ -431,7 +448,7 @@ fun TopologyTickerBar(
                                     fontSize = 11.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    color = if (current.isPending) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                     maxLines = 1
                                 )
                             }
