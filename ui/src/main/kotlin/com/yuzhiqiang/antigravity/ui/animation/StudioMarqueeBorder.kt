@@ -135,8 +135,8 @@ fun Modifier.studioMarqueeBorder(
             customRatio = beamRatio
         )
 
-        // 无缝微元切片数 (48 片无缝对接采样，完全杜绝分段色斑与结节)
-        val sliceCount = 48
+        // 极致性能无缝微元切片数 (24 片采样平衡视觉丝滑与 GPU DrawPath 负载，降低 50% 底层剖分与绘制开销)
+        val sliceCount = 24
         val sliceLength = if (sliceCount > 0) totalBeamLength / sliceCount else 0f
 
         val segment = Path()
@@ -199,9 +199,10 @@ fun Modifier.studioMarqueeBorder(
                         cap = StrokeCap.Butt
                     )
 
-                    // 3. 彗核聚焦晶透亮辉 / 模型专属星辉 (最前端 8 个切片高能绽放)
-                    if (i >= sliceCount - 8) {
-                        val sparkleFactor = (i - (sliceCount - 9f)) / 8f
+                    // 3. 彗核聚焦晶透亮辉 / 模型专属星辉 (最前端比例高能绽放)
+                    val sparkleSlices = (sliceCount / 6).coerceAtLeast(4)
+                    if (i >= sliceCount - sparkleSlices) {
+                        val sparkleFactor = (i - (sliceCount - (sparkleSlices + 1f))) / sparkleSlices.toFloat()
                         val sparkleAlpha = sparkleFactor * sparkleFactor
                         if (cometSparkle != null) {
                             // 彗核前端专属模型色星辉微晕扩散 (与流光环境微晕有机融合，绽放宝石蓝/暖金光辉)

@@ -42,6 +42,20 @@ object StudioMotionDefaults {
     )
 }
 
+private class StudioShimmerShaderBrush(
+    private val translateAnim: State<Float>,
+    private val colors: List<Color>
+) : androidx.compose.ui.graphics.ShaderBrush() {
+    override fun createShader(size: Size): androidx.compose.ui.graphics.Shader {
+        val t = translateAnim.value
+        return androidx.compose.ui.graphics.LinearGradientShader(
+            from = Offset(t, t),
+            to = Offset(t + 220f, t + 220f),
+            colors = colors
+        )
+    }
+}
+
 /**
  * 通用高级流光扫光 Brush：
  * 在父级或大盘中共享同一个 Brush，避免为每个骨架块创建独立的 Transition，极大降低 CPU/GPU 负载与 Recomposition。
@@ -56,7 +70,7 @@ fun rememberStudioShimmerBrush(
         return Brush.linearGradient(listOf(color, color))
     }
     val transition = rememberInfiniteTransition(label = "studio_shimmer_transition")
-    val translateAnim by transition.animateFloat(
+    val translateAnim = transition.animateFloat(
         initialValue = -300f,
         targetValue = 600f,
         animationSpec = infiniteRepeatable(
@@ -78,11 +92,13 @@ fun rememberStudioShimmerBrush(
         Color.White.copy(alpha = 0.95f)
     }
 
-    return Brush.linearGradient(
-        colors = listOf(baseColor, highlightColor, baseColor),
-        start = Offset(translateAnim, translateAnim),
-        end = Offset(translateAnim + 220f, translateAnim + 220f)
-    )
+    val colors = remember(baseColor, highlightColor) {
+        listOf(baseColor, highlightColor, baseColor)
+    }
+
+    return remember(translateAnim, colors) {
+        StudioShimmerShaderBrush(translateAnim, colors)
+    }
 }
 
 

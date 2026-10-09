@@ -67,15 +67,16 @@ fun TopologyCanvas(
     }
 
     val flightPackets = remember { TopologyFlightPackets() }
+    val pathMeasure = remember { PathMeasure() }
+    val pathDash = remember { Path() }
+    val pathThrough = remember { Path() }
+    val dashIntervals = remember { floatArrayOf(0f, 0f) }
 
     // 色彩规范：底层待机虚线高对比度调优（跟随当前选中的主题色）
     val themePrimary = MaterialTheme.colorScheme.primary
     val passiveDashColor = themePrimary.copy(alpha = if (isDark) 0.48f else 0.52f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        val pathMeasure = PathMeasure()
-        val pathDash = Path()
-        val pathThrough = Path()
         val packets = flightPackets.update(
             sessions, sessionHostAnchors, sessionAnchors,
             if (motion.repeat) currentWallClockMs else System.currentTimeMillis(), motion.repeat
@@ -83,7 +84,9 @@ fun TopologyCanvas(
         val cableTracks = topologyCableTracks(sessions, sessionHostAnchors, sessionAnchors, packets)
         val dashCyclePx = 9.dp.toPx()
         val dashPhase = if (motion.repeat) ((currentWallClockMs * 0.016f) % dashCyclePx) else 0f
-        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), -dashPhase)
+        dashIntervals[0] = 5.dp.toPx()
+        dashIntervals[1] = 4.dp.toPx()
+        val dashEffect = PathEffect.dashPathEffect(dashIntervals, -dashPhase)
 
         val hostCount = min(hostAnchors.size, hubLeftAnchors.size)
 
@@ -272,6 +275,17 @@ fun TopologyCanvas(
     }
 }
 
+private data class CometTailSpec(val offsetDp: Float, val radiusDp: Float, val alphaRatio: Float)
+
+private val COMET_TAIL_SPECS = arrayOf(
+    CometTailSpec(5.0f, 2.8f, 0.60f),
+    CometTailSpec(11.0f, 2.3f, 0.46f),
+    CometTailSpec(18.0f, 1.9f, 0.34f),
+    CometTailSpec(26.0f, 1.5f, 0.24f),
+    CometTailSpec(35.0f, 1.1f, 0.15f),
+    CometTailSpec(45.0f, 0.7f, 0.08f)
+)
+
 /**
  * 绘制高亮流星光脉冲粒子（严密遵循流向：顺流向左拖尾、逆流向右拖尾，无端点死点堆叠）
  */
@@ -288,25 +302,15 @@ private fun DrawScope.drawCometPacket(
     val clampedDist = distance.coerceIn(0f, totalLen)
     val headPos = pathMeasure.getPosition(clampedDist)
 
-    // 严谨计算沿切线反向拖尾的微光粒子（越界自动略过，消除死点堆叠）
-    // isForward = true（从左向右运动）：拖尾在后方，距离为 clampedDist - offset
-    // isForward = false（从右向左运动）：拖尾在后方，距离为 clampedDist + offset
-    val tailSpecs = listOf(
-        5.0.dp.toPx() to (2.8.dp.toPx() to 0.60f),
-        11.0.dp.toPx() to (2.3.dp.toPx() to 0.46f),
-        18.0.dp.toPx() to (1.9.dp.toPx() to 0.34f),
-        26.0.dp.toPx() to (1.5.dp.toPx() to 0.24f),
-        35.0.dp.toPx() to (1.1.dp.toPx() to 0.15f),
-        45.0.dp.toPx() to (0.7.dp.toPx() to 0.08f)
-    )
-
-    for ((offset, spec) in tailSpecs) {
+    // 严谨计算沿切线反向拖尾的微光粒子（静态规格迭代，零内存抖动与零临时集合分配）
+    for (spec in COMET_TAIL_SPECS) {
+        val offset = spec.offsetDp.dp.toPx()
         val tailDist = if (isForward) clampedDist - offset else clampedDist + offset
         if (tailDist in 0f..totalLen) {
             val tailPos = pathMeasure.getPosition(tailDist)
             drawCircle(
-                color = color.copy(alpha = color.alpha * spec.second),
-                radius = spec.first,
+                color = color.copy(alpha = color.alpha * spec.alphaRatio),
+                radius = spec.radiusDp.dp.toPx(),
                 center = tailPos
             )
         }
