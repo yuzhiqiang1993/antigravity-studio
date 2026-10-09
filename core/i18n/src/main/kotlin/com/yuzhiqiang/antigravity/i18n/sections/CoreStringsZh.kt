@@ -361,6 +361,7 @@ object CoreStringsZh : CoreStrings {
     }
     override fun topologyTickerStatusFailed(statusCode: Int) = "请求失败 ($statusCode)"
     override val topologyTickerStatusInProgress = "处理中"
+    override val topologyTickerStreamingTelemetry = "实时流式处理中..."
     override val topologyTickerStatusCompleted = "请求成功"
     override val topologyTickerGatewayReady = "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
     override val topologyTickerGatewayStopped = "调度网关未启动 · 点击上方启动服务"

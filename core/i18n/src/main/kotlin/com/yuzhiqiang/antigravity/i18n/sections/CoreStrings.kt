@@ -299,6 +299,7 @@ interface CoreStrings {
     fun topologyTickerRequestIdentity(sessionId: String?, requestId: String): String
     fun topologyTickerStatusFailed(statusCode: Int): String
     val topologyTickerStatusInProgress: String
+    val topologyTickerStreamingTelemetry: String
     val topologyTickerStatusCompleted: String
     val topologyTickerGatewayReady: String
     val topologyTickerGatewayStopped: String

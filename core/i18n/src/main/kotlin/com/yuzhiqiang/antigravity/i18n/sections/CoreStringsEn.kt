@@ -362,6 +362,7 @@ object CoreStringsEn : CoreStrings {
     }
     override fun topologyTickerStatusFailed(statusCode: Int) = "Failed ($statusCode)"
     override val topologyTickerStatusInProgress = "In Progress"
+    override val topologyTickerStreamingTelemetry = "Streaming in progress..."
     override val topologyTickerStatusCompleted = "Succeeded"
     override val topologyTickerGatewayReady = "Dispatch service ready · Waiting for IDE or extension model requests..."
     override val topologyTickerGatewayStopped = "Gateway not running · Click above to start service"
