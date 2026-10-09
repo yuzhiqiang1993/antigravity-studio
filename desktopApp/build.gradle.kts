@@ -50,12 +50,12 @@ val studioJvmArgs = listOf(
     "-XX:MaxMetaspaceSize=192m",
     "-XX:CompressedClassSpaceSize=96m",
 
-    // 积极归还空闲物理内存给 macOS
+    // 积极归还空闲物理内存给 macOS（适度放宽比率，避免过低阈值造成高频 GC 丢帧）
     "-XX:+UseG1GC",
     "-XX:G1PeriodicGCInterval=10000",
     "-XX:+G1PeriodicGCInvokesConcurrent",
-    "-XX:MinHeapFreeRatio=10",
-    "-XX:MaxHeapFreeRatio=15",
+    "-XX:MinHeapFreeRatio=20",
+    "-XX:MaxHeapFreeRatio=40",
     "-XX:-ShrinkHeapInSteps",
 
     // 线程栈、代码缓存与并发压制
@@ -67,9 +67,9 @@ val studioJvmArgs = listOf(
     "-XX:+UseCodeCacheFlushing",
     "-XX:+UseStringDeduplication",
 
-    // Skiko 显存与图形缓冲深度约束
+    // Skiko 显存与图形缓冲（提升显存缓存至 64M，彻底避免高分屏/Retina 纹理颠簸丢帧）
     "-Dskiko.buffering=DOUBLE",
-    "-Dskiko.gpu.resourceCacheLimit=16M",
+    "-Dskiko.gpu.resourceCacheLimit=64M",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",
