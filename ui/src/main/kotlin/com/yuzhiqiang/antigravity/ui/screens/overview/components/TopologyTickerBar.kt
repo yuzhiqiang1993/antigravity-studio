@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
+import kotlinx.coroutines.delay
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
@@ -78,7 +79,7 @@ fun TopologyTickerBar(
     val hasActiveSession = state.activeSessions.isNotEmpty() || inFlightItems.isNotEmpty()
 
     // 2. 多会话并发判定：当多个会话同时在时，直接展示最新的那条，不提供宿主切换胶囊
-    val activeItem = if (hasActiveSession) {
+    val rawActiveItem = if (hasActiveSession) {
         if (inFlightItems.isNotEmpty()) {
             inFlightItems.maxByOrNull { it.timestamp } ?: inFlightItems.first()
         } else {
@@ -88,7 +89,33 @@ fun TopologyTickerBar(
         null
     }
 
-    val currentSessionKey = activeItem?.resolveSessionKey()
+    val rawSessionKey = rawActiveItem?.resolveSessionKey()
+
+    // ── 去抖缓冲：防止请求从 pending→completed 瞬间的文案突变闪烁 ──
+    // 当同一会话从 pending 变为 completed 时，保持展示最后的 pending 版本约 600ms，
+    // 等新会话到来后直接平滑过渡，跳过中间态的文案突变；超时后再平稳更新为已完成版本。
+    var displayItem by remember { mutableStateOf(rawActiveItem) }
+    LaunchedEffect(rawSessionKey, rawActiveItem?.isPending, rawActiveItem?.id) {
+        when {
+            rawActiveItem == null -> {
+                displayItem = null
+            }
+            rawSessionKey != displayItem?.resolveSessionKey() -> {
+                // 新会话到达，立即切换
+                displayItem = rawActiveItem
+            }
+            displayItem?.isPending == true && rawActiveItem.isPending == false -> {
+                // 同一会话 pending→completed：保持旧的 pending 版本一小段时间
+                delay(600)
+                displayItem = rawActiveItem
+            }
+            else -> {
+                displayItem = rawActiveItem
+            }
+        }
+    }
+
+    val currentSessionKey = displayItem?.resolveSessionKey()
 
     val barBg = if (isHovered) {
         if (isDark) Color(0xFF1F2430).copy(alpha = 0.65f) else Color(0xFFF1F3F9).copy(alpha = 0.85f)
@@ -143,8 +170,8 @@ fun TopologyTickerBar(
                 },
                 contentAlignment = Alignment.CenterStart
             ) { sessionKey ->
-                if (sessionKey != null && activeItem != null) {
-                    val current = inFlightItems.firstOrNull { it.resolveSessionKey() == sessionKey } ?: activeItem
+                if (sessionKey != null && displayItem != null) {
+                    val current = displayItem!!
                     val primaryColor = MaterialTheme.colorScheme.primary
                     val displayAccount = remember(current.accountEmailOrProvider, state.isPrivacyMode) {
                         if (state.isPrivacyMode) {
