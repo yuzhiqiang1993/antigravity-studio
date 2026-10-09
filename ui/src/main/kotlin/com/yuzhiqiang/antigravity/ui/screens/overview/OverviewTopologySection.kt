@@ -41,6 +41,7 @@ import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import androidx.compose.material3.TooltipAnchorPosition
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
@@ -289,12 +290,12 @@ fun OverviewTopologySection(
 
     var tickerHeightPx by remember { mutableStateOf(0) }
     val tickerHeightDp = remember(tickerHeightPx, density) {
-        if (tickerHeightPx > 0) with(density) { tickerHeightPx.toDp() } else 45.dp
+        if (tickerHeightPx > 0) with(density) { tickerHeightPx.toDp() } else 67.dp
     }
 
     // 仿侧边栏贴边抽屉 Tab：展开时垂挂在分割线下方，折叠时立在卡片底边上方
     val handleBottomOffset by animateDpAsState(
-        targetValue = if (isTickerCollapsed) 0.dp else (tickerHeightDp - 15.dp).coerceAtLeast(0.dp),
+        targetValue = if (isTickerCollapsed) 0.dp else (tickerHeightDp - 14.dp).coerceAtLeast(0.dp),
         animationSpec = tween(
             durationMillis = motion.duration(if (isTickerCollapsed) 220 else 280),
             easing = if (isTickerCollapsed) gsapPower1In else gsapPower2Out
@@ -305,7 +306,7 @@ fun OverviewTopologySection(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(348.dp),
+            .height(380.dp),
         shape = RoundedCornerShape(16.dp),
         color = cardBg,
         border = BorderStroke(StudioGlassTokens.borderWidth, borderColor)
@@ -479,7 +480,7 @@ fun OverviewTopologySection(
             onClick = { isTickerCollapsed = !isTickerCollapsed },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = -handleBottomOffset)
+                .offset { IntOffset(0, -handleBottomOffset.roundToPx()) }
                 .zIndex(30f)
         )
     }
@@ -525,38 +526,39 @@ private fun TickerUnifiedEdgeHandle(
 
     // 单边圆角贴边形态：展开时上平下圆(贴分割线)，折叠时下平上圆(贴底边)
     val shape = if (isCollapsed) {
-        RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+        RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     } else {
-        RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp, topStart = 0.dp, topEnd = 0.dp)
+        RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp, topStart = 0.dp, topEnd = 0.dp)
     }
 
-    // 纯白/深色卡片实体背景，绝不半透穿帮
+    // 默认保持极淡半透明背景，融入底栏；悬浮时再提亮显示实体背景
     val bg by animateColorAsState(
         targetValue = if (isHovered) {
-            if (isDark) Color(0xFF262C3D) else Color(0xFFF1F5F9)
+            if (isDark) Color(0xFF262C3D) else Color(0xFFFFFFFF)
         } else {
-            if (isDark) Color(0xFF1E2330) else Color(0xFFFFFFFF)
+            if (isDark) Color(0xFF1E2330).copy(alpha = 0.50f) else Color(0xFFF1F5F9).copy(alpha = 0.65f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleBg"
     )
 
-    // 清晰精致的 1px 细边框，悬浮时高亮主题色
+    // 默认极细极淡边框，不夺取视觉重心；悬浮时高亮主题色
     val borderCol by animateColorAsState(
         targetValue = if (isHovered) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
         } else {
-            if (isDark) Color(0xFF3B455B) else Color(0xFFCBD5E1)
+            if (isDark) Color(0xFF334155).copy(alpha = 0.40f) else Color(0xFFCBD5E1).copy(alpha = 0.45f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleBorder"
     )
 
+    // 默认浅淡灰柔和箭头，悬浮时响应主题色
     val iconTint by animateColorAsState(
         targetValue = if (isHovered) {
             MaterialTheme.colorScheme.primary
         } else {
-            if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+            if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8).copy(alpha = 0.85f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleIcon"
@@ -569,11 +571,11 @@ private fun TickerUnifiedEdgeHandle(
                 scaleX = hoverScale
                 scaleY = hoverScale
             }
-            .size(width = 36.dp, height = 15.dp)
+            .size(width = 32.dp, height = 14.dp)
             .shadow(
-                elevation = if (isHovered) 2.dp else 1.dp,
+                elevation = if (isHovered) 1.dp else 0.dp,
                 shape = shape,
-                spotColor = Color(0x22000000),
+                spotColor = Color(0x18000000),
                 ambientColor = Color.Transparent
             )
             .clip(shape)
@@ -597,7 +599,7 @@ private fun TickerUnifiedEdgeHandle(
                     contentDescription = if (isCollapsed) s.topologyTickerExpand else s.topologyTickerCollapse,
                     tint = iconTint,
                     modifier = Modifier
-                        .size(13.dp)
+                        .size(11.dp)
                         .graphicsLayer { rotationZ = iconRotation }
                 )
             }

@@ -106,7 +106,7 @@ fun TopologyTickerBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 44.dp)
+                .defaultMinSize(minHeight = 66.dp)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             contentAlignment = Alignment.CenterStart
         ) {
