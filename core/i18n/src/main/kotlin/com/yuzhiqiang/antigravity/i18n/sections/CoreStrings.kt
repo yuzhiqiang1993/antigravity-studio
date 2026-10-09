@@ -301,6 +301,8 @@ interface CoreStrings {
     val topologyTickerStatusInProgress: String
     val topologyTickerStreamingTelemetry: String
     val topologyTickerStatusCompleted: String
+    val topologyTickerCollapse: String
+    val topologyTickerExpand: String
     val topologyTickerGatewayReady: String
     val topologyTickerGatewayStopped: String
     val topologyGatewayActiveSessions: String
