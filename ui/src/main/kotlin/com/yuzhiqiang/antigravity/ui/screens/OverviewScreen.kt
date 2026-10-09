@@ -290,6 +290,7 @@ fun OverviewScreen(
                 version = appDetailedStatus.version,
                 latestVersion = appVer?.latestVersion,
                 hasVersionUpdate = appVer?.hasUpdate == true,
+                rolloutPercent = appVer?.rolloutPercent,
                 versionUpdateUrl = appVer?.releaseUrl,
                 officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP.officialUrl,
                 configuredEndpoint = appDetailedStatus.configuredEndpoint,
@@ -346,6 +347,7 @@ fun OverviewScreen(
                 version = extensionDetailedStatus.version,
                 latestVersion = extVer?.latestVersion,
                 hasVersionUpdate = extVer?.hasUpdate == true,
+                rolloutPercent = extVer?.rolloutPercent,
                 versionUpdateUrl = extVer?.releaseUrl,
                 officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION.officialUrl,
                 configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
@@ -399,6 +401,7 @@ fun OverviewScreen(
                 version = cliDetailedStatus.version,
                 latestVersion = cliVer?.latestVersion,
                 hasVersionUpdate = cliVer?.hasUpdate == true,
+                rolloutPercent = cliVer?.rolloutPercent,
                 versionUpdateUrl = cliVer?.releaseUrl,
                 officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI.officialUrl,
                 configuredEndpoint = cliDetailedStatus.configuredEndpoint,
@@ -452,6 +455,7 @@ fun OverviewScreen(
                 version = ideDetailedStatus.version,
                 latestVersion = ideVer?.latestVersion,
                 hasVersionUpdate = ideVer?.hasUpdate == true,
+                rolloutPercent = ideVer?.rolloutPercent,
                 versionUpdateUrl = ideVer?.releaseUrl,
                 officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
                 configuredEndpoint = ideDetailedStatus.configuredEndpoint,
@@ -668,7 +672,7 @@ fun OverviewScreen(
                         title = s.hostAppTitle,
                         subtitle = s.hostAppSubtitle,
                         isInstalled = isAppInstalled,
-                        downloadUrl = "https://antigravity.google/product/antigravity-2",
+                        downloadUrl = "https://antigravity.google/download#antigravity-2",
                         onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) }
                     ),
                     HostDiscoveryItemState(
@@ -684,7 +688,7 @@ fun OverviewScreen(
                         title = s.hostCliTitle,
                         subtitle = s.hostCliSubtitle,
                         isInstalled = isCliInstalled,
-                        downloadUrl = "https://antigravity.google/product/antigravity-cli",
+                        downloadUrl = "https://antigravity.google/download#antigravity-cli",
                         onCopyCommand = { hostViewModel.copyCliLaunchCommand() },
                         onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) }
                     ),
@@ -693,7 +697,7 @@ fun OverviewScreen(
                         title = s.hostIdeTitle,
                         subtitle = s.hostIdeSubtitle,
                         isInstalled = isIdeInstalled,
-                        downloadUrl = "https://antigravity.google/product/antigravity-ide",
+                        downloadUrl = "https://antigravity.google/download#antigravity-ide",
                         onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) }
                     )
                 ),

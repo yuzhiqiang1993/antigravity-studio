@@ -47,4 +47,24 @@ class LocalizedDialogStringsTest {
             assertFalse(Regex("\\p{IsHan}").containsMatchIn(text), text)
         }
     }
+
+    @Test
+    fun hostVersionUpdateAvailableHandlesRolloutPercent() {
+        // 全量版本 (无 rollout 或 100%)
+        assertEquals("可更新至 v2.22.0", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.hostVersionUpdateAvailable("v2.22.0"))
+        assertEquals("可更新至 v2.22.0", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.hostVersionUpdateAvailable("v2.22.0", 100))
+        assertEquals("Update to v2.22.0", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.hostVersionUpdateAvailable("v2.22.0"))
+        assertEquals("Update to v2.22.0", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.hostVersionUpdateAvailable("v2.22.0", 100))
+
+        // 灰度版本 (< 100%)
+        assertEquals("可更新至 v2.22.0 (灰度 10%)", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.hostVersionUpdateAvailable("v2.22.0", 10))
+        assertEquals("Update to v2.22.0 (10% rollout)", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.hostVersionUpdateAvailable("v2.22.0", 10))
+
+        // 灰度 Tooltip
+        val zhTooltip = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.hostVersionStagedRolloutTooltip(10)
+        val enTooltip = com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.hostVersionStagedRolloutTooltip(10)
+        assertTrue(zhTooltip.contains("10% 灰度"))
+        assertTrue(enTooltip.contains("10% staged rollout"))
+        assertFalse(Regex("\\p{IsHan}").containsMatchIn(enTooltip))
+    }
 }

@@ -602,7 +602,11 @@ object CoreStringsZh : CoreStrings {
         "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？"
     override fun hostKillSuccess(hostName: String) = "已终止 $hostName 进程"
     override fun hostKillFailed(hostName: String) = "终止 $hostName 进程失败"
-    override fun hostVersionUpdateAvailable(version: String) = "可更新至 $version"
+    override fun hostVersionUpdateAvailable(version: String) = hostVersionUpdateAvailable(version, null)
+    override fun hostVersionUpdateAvailable(version: String, rolloutPercent: Int?): String =
+        if (rolloutPercent != null && rolloutPercent < 100) "可更新至 $version (灰度 $rolloutPercent%)" else "可更新至 $version"
+    override fun hostVersionStagedRolloutTooltip(rolloutPercent: Int) =
+        "该版本当前处于官方 $rolloutPercent% 灰度发布阶段，官网可能暂未同步提供安装包。若客户端尚未自动更新，请耐心等待官方全量推送。"
     override val hostOpenOfficialPageTooltip = "在浏览器中打开官方页面"
 
     override fun hostPathDialogTitle(hostTitle: String) = "配置 $hostTitle 路径"

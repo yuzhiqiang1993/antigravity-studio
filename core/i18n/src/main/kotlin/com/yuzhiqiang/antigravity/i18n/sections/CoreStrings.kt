@@ -511,7 +511,9 @@ interface CoreStrings {
     fun hostKillConfirmMessage(hostName: String): String
     fun hostKillSuccess(hostName: String): String
     fun hostKillFailed(hostName: String): String
-    fun hostVersionUpdateAvailable(version: String): String
+    fun hostVersionUpdateAvailable(version: String): String = hostVersionUpdateAvailable(version, null)
+    fun hostVersionUpdateAvailable(version: String, rolloutPercent: Int?): String
+    fun hostVersionStagedRolloutTooltip(rolloutPercent: Int): String
     val hostOpenOfficialPageTooltip: String
 
     // Custom Host Path Dialog
