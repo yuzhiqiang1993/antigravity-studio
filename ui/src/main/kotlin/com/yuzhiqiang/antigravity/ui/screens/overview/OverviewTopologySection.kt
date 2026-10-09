@@ -108,26 +108,20 @@ fun OverviewTopologySection(
                 // 初次加载：按宿主在左侧的垂直顺序（从上到下）初始定序，彻底避免连线交叉
                 val sortedInitial = newCards.sortedWith(
                     compareBy<TargetAccountModelNodeState> { card ->
-                        val matching = state.activeSessions.filter { "${it.accountEmailOrProvider}@@${it.modelName}" == card.key }
-                        matching.mapNotNull { hostTypeToIndex[it.sourceHost] }.minOrNull() ?: 999
+                        card.sourceHost?.let { hostTypeToIndex[it] } ?: 999
                     }.thenBy { it.key }
                 )
                 stableCardKeys.addAll(sortedInitial.map { it.key })
             } else {
                 // 已有卡片正在稳定展示：根据新卡片关联宿主在左侧的高度，将其平稳插入到对应合理区间，已有卡片绝不随意互换乱跳
+                val rawCardLookup = rawCards.associateBy { it.key }
                 for (newCard in newCards) {
-                    val newHostIdx = state.activeSessions
-                        .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == newCard.key }
-                        .mapNotNull { hostTypeToIndex[it.sourceHost] }
-                        .minOrNull() ?: 999
+                    val newHostIdx = newCard.sourceHost?.let { hostTypeToIndex[it] } ?: 999
 
                     var insertPos = stableCardKeys.size
                     for (i in stableCardKeys.indices) {
                         val existingKey = stableCardKeys[i]
-                        val existingHostIdx = state.activeSessions
-                            .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == existingKey }
-                            .mapNotNull { hostTypeToIndex[it.sourceHost] }
-                            .minOrNull() ?: 999
+                        val existingHostIdx = rawCardLookup[existingKey]?.sourceHost?.let { hostTypeToIndex[it] } ?: 999
                         if (newHostIdx < existingHostIdx) {
                             insertPos = i
                             break
@@ -176,9 +170,7 @@ fun OverviewTopologySection(
         val currentSessionIds = state.activeSessions.map { it.topologySlotKey }.toSet()
         sessionTargetSlotMap.keys.retainAll(currentSessionIds)
 
-        val sessionsByCard = state.activeSessions.groupBy {
-            "${it.accountEmailOrProvider}@@${it.modelName}"
-        }
+        val sessionsByCard = state.activeSessions.groupBy { it.targetCardKey }
         for ((_, cardSessions) in sessionsByCard) {
             val usedSlots = cardSessions.mapNotNull { sessionTargetSlotMap[it.topologySlotKey] }.toMutableSet()
             for (s in cardSessions) {
@@ -192,8 +184,7 @@ fun OverviewTopologySection(
 
         state.activeSessions.indices.map { sIdx ->
             val sNode = state.activeSessions[sIdx]
-            val cardKey = "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
-            val bounds = targetCardBounds[cardKey] ?: return@map Offset.Zero
+            val bounds = targetCardBounds[sNode.targetCardKey] ?: return@map Offset.Zero
             val slot = sessionTargetSlotMap[sNode.topologySlotKey] ?: 0
             bounds.centerLeft + TopologyAnchorGeometry.calculateTargetAnchorOffset(slot, bounds.size, density)
         }

@@ -114,11 +114,14 @@ data class ActiveSessionNodeState(
 ) {
     val topologySlotKey: String
         get() = "$sessionId@@$accountEmailOrProvider@@$modelName"
+
+    val targetCardKey: String
+        get() = "${sourceHost?.name ?: clientSourceName}@@${accountEmailOrProvider}@@${modelName}"
 }
 
 /**
- * 右侧目标节点卡片状态（按 账号 + 模型 聚合）
- * 同一个账号和模型只展示一张卡片，无论并发多少个会话
+ * 右侧目标节点卡片状态（按 宿主 + 账号 + 模型 聚合）
+ * 同一个宿主、账号和模型聚合为一张卡片
  */
 data class TargetAccountModelNodeState(
     val key: String,
@@ -136,17 +139,18 @@ data class TargetAccountModelNodeState(
     val exitAlpha: Float = 1.0f,
     val sessionIds: List<String> = emptyList(),
     val phase: SessionFlowPhase = if (isCompleted) SessionFlowPhase.COMPLETED else SessionFlowPhase.STREAMING_BACK,
-    val clientSourceNames: List<String> = emptyList()
+    val clientSourceNames: List<String> = emptyList(),
+    val sourceHost: HostType? = null
 )
 
 /**
- * 将活跃会话列表按 (账号, 模型) 聚合为目标卡片列表
+ * 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表
  */
 fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccountModelNodeState> {
     if (isEmpty()) return emptyList()
     val groups = LinkedHashMap<String, MutableList<ActiveSessionNodeState>>()
     for (session in this) {
-        val key = "${session.accountEmailOrProvider}@@${session.modelName}"
+        val key = session.targetCardKey
         groups.getOrPut(key) { mutableListOf() }.add(session)
     }
     return groups.map { (key, sessionList) ->
@@ -177,7 +181,8 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
             exitAlpha = maxAlpha,
             sessionIds = distinctSessions,
             phase = dominantPhase,
-            clientSourceNames = sessionList.map { it.clientSourceName }.distinct()
+            clientSourceNames = sessionList.map { it.clientSourceName }.distinct(),
+            sourceHost = first.sourceHost
         )
     }
 }
