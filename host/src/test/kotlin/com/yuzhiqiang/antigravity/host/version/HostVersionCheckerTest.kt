@@ -40,7 +40,7 @@ class HostVersionCheckerTest {
         assertEquals("1.2.7", info.currentVersion)
         assertEquals("1.2.9", info.latestVersion)
         assertTrue(info.hasUpdate)
-        assertEquals("https://antigravity.google/product/antigravity-cli", info.releaseUrl)
+        assertEquals("https://antigravity.google/download#antigravity-cli", info.releaseUrl)
     }
 
     @Test
@@ -74,7 +74,9 @@ class HostVersionCheckerTest {
         assertEquals("2.15.1", info.currentVersion)
         assertEquals("2.16.0", info.latestVersion)
         assertTrue(info.hasUpdate)
-        assertEquals("https://antigravity.google/product/antigravity-2", info.releaseUrl)
+        assertEquals(10, info.rolloutPercent)
+        assertTrue(info.isStagedRollout)
+        assertEquals("https://antigravity.google/download#antigravity-2", info.releaseUrl)
     }
 
     @Test
@@ -90,6 +92,8 @@ class HostVersionCheckerTest {
         assertEquals("ide", info.hostKey)
         assertEquals("2.5.5", info.currentVersion)
         assertEquals("2.5.5", info.latestVersion)
+        assertEquals(100, info.rolloutPercent)
+        assertFalse(info.isStagedRollout)
         assertFalse(info.hasUpdate)
     }
 

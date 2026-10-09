@@ -607,7 +607,11 @@ object CoreStringsEn : CoreStrings {
         "Are you sure you want to forcibly terminate $hostName and all related child processes? Any unsaved work may be lost. Continue?"
     override fun hostKillSuccess(hostName: String) = "Terminated $hostName process"
     override fun hostKillFailed(hostName: String) = "Failed to terminate $hostName process"
-    override fun hostVersionUpdateAvailable(version: String) = "Update to $version"
+    override fun hostVersionUpdateAvailable(version: String) = hostVersionUpdateAvailable(version, null)
+    override fun hostVersionUpdateAvailable(version: String, rolloutPercent: Int?): String =
+        if (rolloutPercent != null && rolloutPercent < 100) "Update to $version ($rolloutPercent% rollout)" else "Update to $version"
+    override fun hostVersionStagedRolloutTooltip(rolloutPercent: Int) =
+        "This version is currently in official $rolloutPercent% staged rollout. The official website may not provide the download package yet. Please wait for full release if your client hasn't auto-updated."
     override val hostOpenOfficialPageTooltip = "Open official page in browser"
 
     override fun hostPathDialogTitle(hostTitle: String) = "Configure $hostTitle Path"

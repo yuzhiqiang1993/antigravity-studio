@@ -140,7 +140,8 @@ object HostVersionChecker {
                 old.currentVersion != finalInfo.currentVersion ||
                 old.latestVersion != finalInfo.latestVersion ||
                 old.hasUpdate != finalInfo.hasUpdate ||
-                old.releaseUrl != finalInfo.releaseUrl
+                old.releaseUrl != finalInfo.releaseUrl ||
+                old.rolloutPercent != finalInfo.rolloutPercent
             ) {
                 current + (hostKey to finalInfo)
             } else {
@@ -157,7 +158,7 @@ object HostVersionChecker {
                 hostKey = "ide",
                 url = OFFICIAL_IDE_URL,
                 currentVersion = currentVersion,
-                releaseUrl = "https://antigravity.google/product/antigravity-ide"
+                releaseUrl = "https://antigravity.google/download#antigravity-ide"
             )
         }.getOrNull()
 
@@ -170,7 +171,7 @@ object HostVersionChecker {
             hostKey = "ide",
             caskName = "antigravity-ide",
             currentVersion = currentVersion,
-            fallbackHomepage = "https://antigravity.google/product/antigravity-ide"
+            fallbackHomepage = "https://antigravity.google/download#antigravity-ide"
         )
     }
 
@@ -181,7 +182,7 @@ object HostVersionChecker {
                 hostKey = "app",
                 url = OFFICIAL_APP_URL,
                 currentVersion = currentVersion,
-                releaseUrl = "https://antigravity.google/product/antigravity-2"
+                releaseUrl = "https://antigravity.google/download#antigravity-2"
             )
         }.getOrNull()
 
@@ -194,7 +195,7 @@ object HostVersionChecker {
             hostKey = "app",
             caskName = "antigravity",
             currentVersion = currentVersion,
-            fallbackHomepage = "https://antigravity.google/product/antigravity-2"
+            fallbackHomepage = "https://antigravity.google/download#antigravity-2"
         )
     }
 
@@ -212,7 +213,7 @@ object HostVersionChecker {
                     currentVersion = currentVersion,
                     latestVersion = latest,
                     hasUpdate = hasUpdate,
-                    releaseUrl = "https://antigravity.google/product/antigravity-cli"
+                    releaseUrl = "https://antigravity.google/download#antigravity-cli"
                 )
             } else null
         }.getOrNull()
@@ -226,7 +227,7 @@ object HostVersionChecker {
             hostKey = "cli",
             url = "$OFFICIAL_CLI_BASE/",
             currentVersion = currentVersion,
-            releaseUrl = "https://antigravity.google/product/antigravity-cli"
+            releaseUrl = "https://antigravity.google/download#antigravity-cli"
         )
     }
 
@@ -259,13 +260,16 @@ object HostVersionChecker {
         val body = defaultHttpFetch(url)
         val match = Regex("""(?:Stable\s+)?Version:\s*([0-9]+(?:\.[0-9]+)*)""", RegexOption.IGNORE_CASE).find(body)
         val latest = match?.groupValues?.get(1)?.trim()?.trimEnd('.')
+        val rolloutMatch = Regex("""Rolled\s+out\s+to\s+([0-9]+)%""", RegexOption.IGNORE_CASE).find(body)
+        val rolloutPercent = rolloutMatch?.groupValues?.get(1)?.toIntOrNull()
         val hasUpdate = !latest.isNullOrBlank() && !currentVersion.isNullOrBlank() && SemVer.isNewer(latest, currentVersion)
         return HostVersionInfo(
             hostKey = hostKey,
             currentVersion = currentVersion,
             latestVersion = latest,
             hasUpdate = hasUpdate,
-            releaseUrl = releaseUrl
+            releaseUrl = releaseUrl,
+            rolloutPercent = rolloutPercent
         )
     }
 

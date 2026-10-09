@@ -75,8 +75,12 @@ data class HostCardData(
     val customPath: String? = null,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
+    val rolloutPercent: Int? = null,
     val hostType: com.yuzhiqiang.antigravity.domain.model.host.HostType? = null
-)
+) {
+    val isStagedRollout: Boolean
+        get() = rolloutPercent != null && rolloutPercent < 100
+}
 
 /**
  * 宿主环境卡片组件 (HostCardItem)：
@@ -430,34 +434,47 @@ fun HostCardItem(
                                         label = "UpdatePillBorder"
                                     )
 
-                                    Surface(
-                                        shape = RoundedCornerShape(AppTokens.Radius.pill),
-                                        color = pillBg,
-                                        border = BorderStroke(1.dp, pillBorderColor),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                                            .hoverable(updateInteractionSource)
-                                            .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
-                                            .clickable(
-                                                enabled = data.versionUpdateUrl != null,
-                                                interactionSource = updateInteractionSource,
-                                                indication = null
-                                            ) {
-                                                data.versionUpdateUrl?.let { url ->
-                                                    platform.openBrowser(url)
+                                    val pillContent = @Composable {
+                                        Surface(
+                                            shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                            color = pillBg,
+                                            border = BorderStroke(1.dp, pillBorderColor),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                                .hoverable(updateInteractionSource)
+                                                .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
+                                                .clickable(
+                                                    enabled = data.versionUpdateUrl != null,
+                                                    interactionSource = updateInteractionSource,
+                                                    indication = null
+                                                ) {
+                                                    data.versionUpdateUrl?.let { url ->
+                                                        platform.openBrowser(url)
+                                                    }
                                                 }
-                                            }
-                                    ) {
-                                        Text(
-                                            text = s.hostVersionUpdateAvailable(targetVerText),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = StudioDesignTokens.TextSize.micro,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = accentColor,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
+                                        ) {
+                                            Text(
+                                                text = s.hostVersionUpdateAvailable(targetVerText, data.rolloutPercent),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = StudioDesignTokens.TextSize.micro,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = accentColor,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+
+                                    val stagedRolloutPercent = data.rolloutPercent
+                                    if (data.isStagedRollout && stagedRolloutPercent != null) {
+                                        StudioTooltip(
+                                            text = s.hostVersionStagedRolloutTooltip(stagedRolloutPercent)
+                                        ) {
+                                            pillContent()
+                                        }
+                                    } else {
+                                        pillContent()
                                     }
                                 }
                             }

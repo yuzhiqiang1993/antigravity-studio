@@ -13,8 +13,12 @@ data class HostVersionInfo(
     val latestVersion: String? = null,
     val hasUpdate: Boolean = false,
     val releaseUrl: String? = null,
-    val lastCheckedAt: Long = 0L
-)
+    val lastCheckedAt: Long = 0L,
+    val rolloutPercent: Int? = null
+) {
+    val isStagedRollout: Boolean
+        get() = rolloutPercent != null && rolloutPercent < 100
+}
 
 data class HostIntegrationResult(
     val succeeded: Boolean,
