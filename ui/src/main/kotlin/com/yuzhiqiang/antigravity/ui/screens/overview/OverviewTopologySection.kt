@@ -149,16 +149,16 @@ fun OverviewTopologySection(
 
     // 计算每个会话专属的宿主引出端点（同一宿主多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
     val sessionHostAnchors = remember(state.activeSessions, hostBounds.toMap(), density) {
-        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        val currentSessionIds = state.activeSessions.map { it.topologySlotKey }.toSet()
         sessionHostSlotMap.keys.retainAll(currentSessionIds)
 
         val sessionsByHost = state.activeSessions.groupBy { it.sourceHost }
         for ((_, hostSessions) in sessionsByHost) {
-            val usedSlots = hostSessions.mapNotNull { sessionHostSlotMap[it.sessionId] }.toMutableSet()
+            val usedSlots = hostSessions.mapNotNull { sessionHostSlotMap[it.topologySlotKey] }.toMutableSet()
             for (s in hostSessions) {
-                if (s.sessionId !in sessionHostSlotMap) {
+                if (s.topologySlotKey !in sessionHostSlotMap) {
                     val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
-                    sessionHostSlotMap[s.sessionId] = nextSlot
+                    sessionHostSlotMap[s.topologySlotKey] = nextSlot
                     usedSlots.add(nextSlot)
                 }
             }
@@ -166,25 +166,25 @@ fun OverviewTopologySection(
 
         state.activeSessions.map { session ->
             val bounds = hostBounds[session.sourceHost] ?: return@map Offset.Zero
-            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val slot = sessionHostSlotMap[session.topologySlotKey] ?: 0
             bounds.centerRight + TopologyAnchorGeometry.calculateHostAnchorOffset(slot, bounds.size, density)
         }
     }
 
     // 计算每个会话在目标卡片上的专属接入端点（根据实测边界分散，超出时向顶边/底边延展，生命周期内静止不变）
     val sessionTargetAnchors = remember(state.activeSessions, targetCardBounds.toMap(), density) {
-        val currentSessionIds = state.activeSessions.map { it.sessionId }.toSet()
+        val currentSessionIds = state.activeSessions.map { it.topologySlotKey }.toSet()
         sessionTargetSlotMap.keys.retainAll(currentSessionIds)
 
         val sessionsByCard = state.activeSessions.groupBy {
             "${it.accountEmailOrProvider}@@${it.modelName}"
         }
         for ((_, cardSessions) in sessionsByCard) {
-            val usedSlots = cardSessions.mapNotNull { sessionTargetSlotMap[it.sessionId] }.toMutableSet()
+            val usedSlots = cardSessions.mapNotNull { sessionTargetSlotMap[it.topologySlotKey] }.toMutableSet()
             for (s in cardSessions) {
-                if (s.sessionId !in sessionTargetSlotMap) {
+                if (s.topologySlotKey !in sessionTargetSlotMap) {
                     val nextSlot = generateSequence(0) { it + 1 }.first { it !in usedSlots }
-                    sessionTargetSlotMap[s.sessionId] = nextSlot
+                    sessionTargetSlotMap[s.topologySlotKey] = nextSlot
                     usedSlots.add(nextSlot)
                 }
             }
@@ -194,7 +194,7 @@ fun OverviewTopologySection(
             val sNode = state.activeSessions[sIdx]
             val cardKey = "${sNode.accountEmailOrProvider}@@${sNode.modelName}"
             val bounds = targetCardBounds[cardKey] ?: return@map Offset.Zero
-            val slot = sessionTargetSlotMap[sNode.sessionId] ?: 0
+            val slot = sessionTargetSlotMap[sNode.topologySlotKey] ?: 0
             bounds.centerLeft + TopologyAnchorGeometry.calculateTargetAnchorOffset(slot, bounds.size, density)
         }
     }
@@ -239,7 +239,7 @@ fun OverviewTopologySection(
             } else {
                 Offset(leftX, hubCenter.y)
             }
-            val slot = sessionHostSlotMap[session.sessionId] ?: 0
+            val slot = sessionHostSlotMap[session.topologySlotKey] ?: 0
             val offsetPx = when {
                 slot == 0 -> 0f
                 slot % 2 == 1 -> 4f + ((slot - 1) / 2) * 4f
@@ -291,7 +291,7 @@ fun OverviewTopologySection(
             ) {
                 val totalWidth = maxWidth
                 // 视空间动态分配右侧卡片宽度：
-                // 基础预留：横向 padding (36dp) + 左列 (210dp) + 中列 (192dp) = 438dp
+                // 基础预留：横向 padding (36dp) + 左列 (228dp) + 中列 (192dp) = 438dp
                 // 右列卡片在 340dp 到 480dp 之间自适应弹性拉长，大屏下充分舒展展开长邮箱，空间窄时自动收敛
                 val rightColumnWidth = remember(totalWidth) {
                     when {
@@ -339,7 +339,7 @@ fun OverviewTopologySection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 左列：仅展示已开启代理的宿主微卡（宽度 210dp）
+                    // 左列：仅展示已开启代理的宿主微卡（宽度 228dp）
                     HostCompactColumn(
                         hosts = sortedHosts,
                         isDark = isDark,
@@ -350,7 +350,7 @@ fun OverviewTopologySection(
                                 }
                             }
                         },
-                        modifier = Modifier.width(210.dp)
+                        modifier = Modifier.width(228.dp)
                     )
 
                     // 中列：Studio 调度动力中枢（高长型科技外框：宽 192dp x 高 268dp）

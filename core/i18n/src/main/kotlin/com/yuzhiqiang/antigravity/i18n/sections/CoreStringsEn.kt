@@ -353,12 +353,23 @@ object CoreStringsEn : CoreStrings {
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "Dispatch Info:"
     override fun topologyTickerSessionContext(client: String, model: String) = "Session from $client · using $model"
+    override fun topologyTickerUpstreamModel(model: String) = "upstream $model"
+    override val topologyTickerUpstreamModelTooltip = "Actual model version returned by upstream vendor"
+    override fun topologyTickerConcurrentRequests(count: Int) = "$count in progress"
+    override fun topologyTickerRequestIdentity(sessionId: String?, requestId: String): String {
+        val req = requestId.takeLast(6)
+        return if (sessionId.isNullOrBlank()) "Req #$req" else "Session #${sessionId.takeLast(6)} · Req #$req"
+    }
+    override fun topologyTickerStatusFailed(statusCode: Int) = "Failed ($statusCode)"
+    override val topologyTickerStatusInProgress = "In Progress"
+    override val topologyTickerStatusCompleted = "Succeeded"
     override val topologyTickerGatewayReady = "Dispatch service ready · Waiting for IDE or extension model requests..."
     override val topologyTickerGatewayStopped = "Gateway not running · Click above to start service"
     override val topologyGatewayActiveSessions = "Active Sessions"
     override val topologyGatewayActiveUnit = ""
     override val topologyGatewayPoolStrategy = "Pool Strategy"
-    override val topologyGatewayRecentRequests = "Recent Requests"
+    override val topologyGatewayRecentRequests = "Recent Sample"
+    override val topologyGatewayRecentSampleTooltip = "Sampled from up to the latest 50 buffered requests and their average latency"
     override val topologyGatewayRecentUnit = ""
     override val topologyGatewayAvgLatency = "Avg Latency"
     override val topologyGatewayHubContentDesc = "Studio Gateway Hub"

@@ -293,12 +293,20 @@ interface CoreStrings {
     // Overview Topology, Ticker & Gateway
     val topologyTickerLatestDispatch: String
     fun topologyTickerSessionContext(client: String, model: String): String
+    fun topologyTickerUpstreamModel(model: String): String
+    val topologyTickerUpstreamModelTooltip: String
+    fun topologyTickerConcurrentRequests(count: Int): String
+    fun topologyTickerRequestIdentity(sessionId: String?, requestId: String): String
+    fun topologyTickerStatusFailed(statusCode: Int): String
+    val topologyTickerStatusInProgress: String
+    val topologyTickerStatusCompleted: String
     val topologyTickerGatewayReady: String
     val topologyTickerGatewayStopped: String
     val topologyGatewayActiveSessions: String
     val topologyGatewayActiveUnit: String
     val topologyGatewayPoolStrategy: String
     val topologyGatewayRecentRequests: String
+    val topologyGatewayRecentSampleTooltip: String
     val topologyGatewayRecentUnit: String
     val topologyGatewayAvgLatency: String
     val topologyGatewayHubContentDesc: String

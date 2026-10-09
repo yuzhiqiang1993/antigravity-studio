@@ -91,7 +91,7 @@ internal class TopologyFlightPackets {
         val currentRequests = sessions.map { RequestKey(it.requestId) }.toSet()
         for ((index, session) in sessions.withIndex()) {
             val key = RequestKey(session.requestId)
-            val previousRequest = lastRequestBySession.put(session.sessionId, session.requestId)
+            val previousRequest = lastRequestBySession.put(session.topologySlotKey, session.requestId)
             val replacedRequest = previousRequest != null && previousRequest != session.requestId
             val launch = requests.getOrPut(key) {
                 // 聚合会话可能沿用旧的 startedAtMs；替换请求从本次观察开始独立发球。
@@ -134,7 +134,7 @@ internal class TopologyFlightPackets {
         }
         val inFlightRequests = flights.map { it.request }.toSet()
         requests.keys.retainAll(currentRequests + inFlightRequests)
-        lastRequestBySession.keys.retainAll(sessions.map { it.sessionId }.toSet())
+        lastRequestBySession.keys.retainAll(sessions.map { it.topologySlotKey }.toSet())
         return flights.map { it.packet }
     }
 }

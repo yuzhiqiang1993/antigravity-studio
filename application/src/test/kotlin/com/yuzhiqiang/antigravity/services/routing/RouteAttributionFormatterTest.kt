@@ -545,4 +545,75 @@ class RouteAttributionFormatterTest {
         )
         assertEquals("2 天 23 小时", summary.singleLineHeadline.substringAfter("周额度约 ").substringBefore("后清零"))
     }
+
+    @Test
+    fun testCompactReasonOutputTokenTelemetryAndRequestedModelMapping() {
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 demo049@lab.test，该账号 5 小时额度健康，周额度约 11 小时后清零，优先使用以免浪费",
+            candidateCount = 3,
+            winnerResetCountdownSec = 11 * 3600L,
+            isRelayed = true
+        )
+        val completedLog = createLog(
+            clientSource = "VS Code 插件",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 1700L,
+            outputTokens = 109L,
+            totalTokens = 1000L,
+            cacheReadTokens = 950L,
+            isRelayed = true
+        ).copy(
+            sessionId = "sess-123456",
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "gpt-4o",
+                runtimeModelId = "gemini-3.8-flash-high",
+                displayName = "gemini-3.8-flash-high"
+            )
+        )
+
+        val summary = RouteAttributionFormatter.format(completedLog)
+        assertEquals("gpt-4o", summary.requestedModelName)
+        assertEquals("gemini-3.8-flash-high", summary.modelDisplayName)
+        assertEquals("分配至 demo049@lab.test · 周额度约 11 小时 后重置", summary.compactReasonText)
+        assertTrue(summary.telemetryMetricText.contains("输出 109 Token"))
+        assertFalse(summary.isPending)
+        assertEquals("sess-123456", summary.sessionId)
+
+        val pendingLog = completedLog.copy(isPending = true)
+        val pendingSummary = RouteAttributionFormatter.format(pendingLog)
+        assertTrue(pendingSummary.isPending)
+        assertEquals("", pendingSummary.telemetryMetricText)
+    }
+
+    @Test
+    fun testResponseModelNamePreservedObjectivelyWithoutHeuristicAlerts() {
+        val officialVariantLog = createLog().copy(
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-high",
+                runtimeModelId = "gemini-3.8-flash-high",
+                responseModelId = "gemini-3.8-flash-n",
+                displayName = "gemini-3.8-flash-high"
+            )
+        )
+        val officialSummary = RouteAttributionFormatter.format(officialVariantLog)
+        assertEquals("gemini-3.8-flash-n", officialSummary.responseModelName)
+        assertEquals(null, officialSummary.modelAuditAlertText)
+
+        val mismatchedLog = createLog().copy(
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "claude-opus-4-6-thinking",
+                runtimeModelId = "claude-opus-4-6-thinking",
+                responseModelId = "gemini-2.5-flash",
+                displayName = "claude-opus-4-6-thinking"
+            )
+        )
+        val mismatchedSummary = RouteAttributionFormatter.format(mismatchedLog)
+        assertEquals("gemini-2.5-flash", mismatchedSummary.responseModelName)
+        assertEquals(null, mismatchedSummary.modelAuditAlertText)
+    }
 }

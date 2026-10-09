@@ -352,13 +352,24 @@ object CoreStringsZh : CoreStrings {
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "调度信息："
     override fun topologyTickerSessionContext(client: String, model: String) = "来自 $client 的会话 · 使用 $model 模型"
+    override fun topologyTickerUpstreamModel(model: String) = "上游 $model"
+    override val topologyTickerUpstreamModelTooltip = "上游厂商实际响应的模型版本"
+    override fun topologyTickerConcurrentRequests(count: Int) = "$count 个请求处理中"
+    override fun topologyTickerRequestIdentity(sessionId: String?, requestId: String): String {
+        val req = requestId.takeLast(6)
+        return if (sessionId.isNullOrBlank()) "请求 #$req" else "会话 #${sessionId.takeLast(6)} · 请求 #$req"
+    }
+    override fun topologyTickerStatusFailed(statusCode: Int) = "请求失败 ($statusCode)"
+    override val topologyTickerStatusInProgress = "处理中"
+    override val topologyTickerStatusCompleted = "请求成功"
     override val topologyTickerGatewayReady = "调度服务就绪 · 等待 IDE 或插件发起模型请求..."
     override val topologyTickerGatewayStopped = "调度网关未启动 · 点击上方启动服务"
     override val topologyGatewayActiveSessions = "活跃会话"
     override val topologyGatewayActiveUnit = "个"
     override val topologyGatewayPoolStrategy = "账号池策略"
-    override val topologyGatewayRecentRequests = "最近调用"
-    override val topologyGatewayRecentUnit = "次"
+    override val topologyGatewayRecentRequests = "近期采样"
+    override val topologyGatewayRecentSampleTooltip = "统计内存缓冲中最近保留的最多 50 条请求及其平均耗时"
+    override val topologyGatewayRecentUnit = "条"
     override val topologyGatewayAvgLatency = "平均耗时"
     override val topologyGatewayHubContentDesc = "Studio 调度中枢"
     override val topologyHostUnintegratedTitle = "未接入代理宿主"

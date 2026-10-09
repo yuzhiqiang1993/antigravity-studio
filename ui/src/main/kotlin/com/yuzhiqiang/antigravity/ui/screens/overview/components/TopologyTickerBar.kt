@@ -5,6 +5,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -13,6 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -32,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import androidx.compose.material3.TooltipAnchorPosition
@@ -40,14 +47,17 @@ import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 拓扑大盘底沿调度信息情报栏（Card-style Ticker Bar）
  *
  * 采用双行/多行结构化自然排版：
- * 1. 首行：呼吸绿点 + 最新调度标签 + 策略标签聚合呈现，会话背景自适应缩略，靠右呈现等宽性能遥测指标；
- * 2. 次行：完整、自然、连贯的选号因果结论（字阶提升至 13sp，行高 20sp，舒适易读），彻底杜绝单行截断；
- * 3. 始终只展示当前最新一条调度信息；新条目到来时采用物理微位移与非对称平滑曲线切换，优雅无抖动。
+ * 1. 首行：调度标签 + 策略胶囊 + 请求状态徽标 + 会话与模型上下文（仅模型发生转换时展示映射），支持多并发在途请求切换；
+ * 2. 次行：精简选号结论（默认脱敏邮箱，悬浮策略胶囊向上展示完整归因，不遮挡下方宿主卡片），检测到模型不一致时追加告警；
+ * 3. 优先聚焦在途请求；无在途请求时展示最近一次调度结果与发生时间。
  */
 @Composable
 fun TopologyTickerBar(
@@ -61,8 +71,13 @@ fun TopologyTickerBar(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    // 始终只展示最新一条调度信息，不轮播历史
-    val activeItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
+    val inFlightItems = state.activeAttributions
+    var selectedRequestId by remember { mutableStateOf<String?>(null) }
+    var isRequestMenuExpanded by remember { mutableStateOf(false) }
+    val fallbackItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
+    val activeItem = inFlightItems.firstOrNull { it.id == selectedRequestId }
+        ?: inFlightItems.firstOrNull()
+        ?: fallbackItem
 
     val barBg = if (isHovered) {
         if (isDark) Color(0xFF1F2430).copy(alpha = 0.65f) else Color(0xFFF1F3F9).copy(alpha = 0.85f)
@@ -86,7 +101,7 @@ fun TopologyTickerBar(
             if (activeItem != null) {
                 val item = activeItem!!
                 AnimatedContent(
-                    targetState = item,
+                    targetState = item.id,
                     transitionSpec = {
                         if (motion.animate) {
                             // 借鉴 GSAP Core 动效哲学 (autoAlpha 与 power2.out / power1.in 缓动)
@@ -119,122 +134,305 @@ fun TopologyTickerBar(
                         }
                     },
                     contentAlignment = Alignment.CenterStart
-                ) { current ->
-                    StudioTooltip(
-                        text = current.singleLineHeadline,
-                        positioning = TooltipAnchorPosition.Below
+                ) { requestId ->
+                    val current = inFlightItems.firstOrNull { it.id == requestId }
+                        ?: fallbackItem?.takeIf { it.id == requestId }
+                        ?: item
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val maskedAccount = remember(current.accountEmailOrProvider) {
+                        maskOverviewEmail(current.accountEmailOrProvider)
+                    }
+                    val modelLabel = remember(current.requestedModelName, current.modelDisplayName) {
+                        val req = current.requestedModelName.trim()
+                        val run = current.modelDisplayName.trim()
+                        if (req.isNotBlank() && !req.equals(run, ignoreCase = true)) "$req → $run" else run
+                    }
+                    val upstreamModel = remember(current.responseModelName, current.requestedModelName, current.modelDisplayName) {
+                        val resp = current.responseModelName?.trim().orEmpty()
+                        val req = current.requestedModelName.trim()
+                        val run = current.modelDisplayName.trim()
+                        if (resp.isNotBlank() && !resp.equals(run, ignoreCase = true) && !resp.equals(req, ignoreCase = true)) {
+                            resp
+                        } else {
+                            null
+                        }
+                    }
+                    val statusColor = when {
+                        current.isPending -> primaryColor
+                        current.statusCode >= 400 -> MaterialTheme.colorScheme.error
+                        else -> AppStatusColors.success
+                    }
+                    val statusText = when {
+                        current.isPending -> s.topologyTickerStatusInProgress
+                        current.statusCode >= 400 -> s.topologyTickerStatusFailed(current.statusCode)
+                        else -> s.topologyTickerStatusCompleted
+                    }
+                    val fullReasonTooltip = remember(
+                        current.actionDetailText,
+                        current.selectionReasonText,
+                        current.accountEmailOrProvider
                     ) {
-                        Column(
+                        val raw = current.actionDetailText.ifBlank { current.selectionReasonText }
+                        replaceRawEmailWithMasked(raw, current.accountEmailOrProvider, maskedAccount)
+                    }
+                    val compactReasonText = remember(
+                        current.compactReasonText,
+                        current.actionDetailText,
+                        current.selectionReasonText,
+                        current.accountEmailOrProvider,
+                        maskedAccount
+                    ) {
+                        val base = current.compactReasonText
+                            .ifBlank { current.actionDetailText }
+                            .ifBlank { current.selectionReasonText }
+                        replaceRawEmailWithMasked(base, current.accountEmailOrProvider, maskedAccount)
+                    }
+                    val dispatchTimeText = remember(current.timestamp) {
+                        formatDispatchTime(current.timestamp)
+                    }
+                    val telemetryMetricsText = remember(current.isPending, current.telemetryMetricText) {
+                        if (current.isPending) "" else current.telemetryMetricText
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // 第一行：标题 + 并发切换（若有）+ 策略标签（带上方完整归因 Tooltip）+ 状态胶囊 + 会话与模型上下文 + 右侧时间与遥测指标
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // 第一行：状态指示 + 策略标签 + 请求背景上下文 + 右侧性能遥测指标
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    // 1. 调度信息字段引导（呼应全景拓扑路由图标 + 纯文本标题，零多余外框，视觉纯净大方）
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = s.topologyTickerLatestDispatch,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            lineHeight = 16.sp
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                                        contentDescription = null,
+                                        tint = primaryColor,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = s.topologyTickerLatestDispatch,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        lineHeight = 16.sp
+                                    )
+                                }
 
-                                    // 2. 策略标签胶囊 (行内唯一的精致 Chip，通透微底与细描边，突出策略属性)
+                                if (inFlightItems.size > 1) {
+                                    Box {
+                                        Surface(
+                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                            modifier = Modifier
+                                                .clickable { isRequestMenuExpanded = true }
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = s.topologyTickerConcurrentRequests(inFlightItems.size),
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    lineHeight = 16.sp
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = isRequestMenuExpanded,
+                                            onDismissRequest = { isRequestMenuExpanded = false },
+                                            modifier = Modifier.widthIn(min = 280.dp, max = 440.dp)
+                                        ) {
+                                            inFlightItems.forEach { request ->
+                                                val reqAccount = maskOverviewEmail(request.accountEmailOrProvider)
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Text(
+                                                                text = "${request.clientSourceName} · ${request.modelDisplayName} → $reqAccount",
+                                                                fontSize = 12.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = s.topologyTickerRequestIdentity(request.sessionId, request.id),
+                                                                fontSize = 11.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedRequestId = request.id
+                                                        isRequestMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                StudioTooltip(
+                                    text = fullReasonTooltip.takeIf { it != compactReasonText },
+                                    positioning = TooltipAnchorPosition.Above
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
                                     ) {
                                         Text(
                                             text = current.strategyDisplayName,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            color = primaryColor,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             maxLines = 1,
                                             lineHeight = 16.sp
                                         )
                                     }
+                                }
 
-                                    // 3. 会话背景：客户端与模型 (提升至 12.sp，宿主与模型名高亮为主题色，加 weight 防挤压策略标签)
-                                    val sessionContextText = s.topologyTickerSessionContext(current.clientSourceName, current.modelDisplayName)
-                                    val primaryColor = MaterialTheme.colorScheme.primary
-                                    val annotatedSessionContext = remember(sessionContextText, current.clientSourceName, current.modelDisplayName, primaryColor) {
-                                        buildHighlightedText(
-                                            fullText = sessionContextText,
-                                            targets = listOf(current.clientSourceName, current.modelDisplayName),
-                                            highlightColor = primaryColor
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = statusColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                    border = BorderStroke(1.dp, statusColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(statusColor)
+                                        )
+                                        Text(
+                                            text = statusText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = statusColor,
+                                            maxLines = 1,
+                                            lineHeight = 16.sp
                                         )
                                     }
+                                }
 
-                                    Text(
-                                        text = annotatedSessionContext,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                val sessionContextText = s.topologyTickerSessionContext(current.clientSourceName, modelLabel)
+                                val annotatedSessionContext = remember(sessionContextText, current.clientSourceName, modelLabel, primaryColor) {
+                                    buildHighlightedText(
+                                        fullText = sessionContextText,
+                                        targets = listOf(current.clientSourceName, modelLabel),
+                                        highlightColor = primaryColor
                                     )
                                 }
 
-                                // 右侧紧凑性能指标（耗时、Token、缓存命中率）
-                                if (current.telemetryMetricText.isNotBlank()) {
-                                    Text(
-                                        text = current.telemetryMetricText,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Normal,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                        maxLines = 1
-                                    )
+                                Text(
+                                    text = annotatedSessionContext,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                if (upstreamModel != null) {
+                                    StudioTooltip(text = s.topologyTickerUpstreamModelTooltip) {
+                                        Surface(
+                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        ) {
+                                            Text(
+                                                text = s.topologyTickerUpstreamModel(upstreamModel),
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                maxLines = 1,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
-                            // 第二行：核心因果动作（叙事结论，账号高亮为主题色，字号提升至 13.sp，行高 20.sp）
-                            val rawActionText = current.actionDetailText.ifBlank { current.selectionReasonText }
-                            val primaryColor = MaterialTheme.colorScheme.primary
-                            val annotatedActionText = remember(rawActionText, current.accountEmailOrProvider, primaryColor) {
-                                buildHighlightedText(
-                                    fullText = rawActionText,
-                                    targets = listOf(current.accountEmailOrProvider),
-                                    highlightColor = primaryColor
+                            if (dispatchTimeText.isNotBlank()) {
+                                Text(
+                                    text = dispatchTimeText,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                    maxLines = 1
                                 )
                             }
+                        }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                        // 第二行：左侧精简选号结论 + 右侧性能遥测指标（耗时、Token、缓存命中）
+                        val reasonHighlightColor = if (current.statusCode >= 400) {
+                            MaterialTheme.colorScheme.error
+                        } else if (current.isNotableDispatch) {
+                            AppStatusColors.warning
+                        } else {
+                            primaryColor
+                        }
+                        val annotatedActionText = remember(compactReasonText, maskedAccount, reasonHighlightColor) {
+                            buildHighlightedText(
+                                fullText = compactReasonText,
+                                targets = listOf(maskedAccount),
+                                highlightColor = reasonHighlightColor
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = annotatedActionText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                                lineHeight = 19.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (telemetryMetricsText.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(16.dp))
                                 Text(
-                                    text = annotatedActionText,
-                                    fontSize = 13.sp,
+                                    text = telemetryMetricsText,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                                    lineHeight = 20.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -279,6 +477,26 @@ fun TopologyTickerBar(
             }
         }
     }
+}
+
+private fun maskOverviewEmail(account: String): String {
+    if (!account.contains("@")) return account
+    if (account.substringBefore('@').contains('*')) return account
+    return AppLog.maskEmail(account)
+}
+
+private fun replaceRawEmailWithMasked(text: String, rawAccount: String, maskedAccount: String): String {
+    if (text.isBlank()) return text
+    return if (rawAccount.contains("@") && rawAccount != maskedAccount) {
+        text.replace(rawAccount, maskedAccount)
+    } else {
+        text
+    }
+}
+
+private fun formatDispatchTime(timestamp: Long): String {
+    if (timestamp <= 0L) return ""
+    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
 }
 
 /**
