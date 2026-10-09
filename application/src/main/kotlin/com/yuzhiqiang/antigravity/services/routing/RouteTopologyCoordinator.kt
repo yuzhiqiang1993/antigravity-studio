@@ -34,6 +34,17 @@ class RouteTopologyCoordinator(
     private val _traceLogs = MutableStateFlow<List<DecisionTraceItem>>(emptyList())
     override val traceLogs = _traceLogs.asStateFlow()
     private val hostProxyActiveMap = MutableStateFlow<Map<HostType, Boolean>>(emptyMap())
+    private val activeAttributions = combine(
+        activityRepository.requestLogs,
+        activityRepository.isPrivacyMode
+    ) { logs, privacy ->
+        logs.asSequence()
+            .filter { it.isPending && it.isTopologyGenerationRequest() }
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
+            .map { log -> RouteAttributionFormatter.format(log, privacy) }
+            .toList()
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override fun updateHostProxyActiveStates(activeStates: Map<HostType, Boolean>) {
         hostProxyActiveMap.value = activeStates
@@ -58,7 +69,7 @@ class RouteTopologyCoordinator(
         hostService.isProxyRunning, hostService.actualProxyPort, activityRepository.proxySummaryMetrics,
         activityRepository.isPrivacyMode, _activeSessions, hostProxyActiveMap,
         configRepository?.configState ?: MutableStateFlow(AppConfig()),
-        activityRepository.liveLogs
+        activityRepository.liveLogs, activeAttributions
     ) { args: Array<Any?> ->
         val isRunning = args[0] as Boolean
         val port = args[1] as Int
@@ -68,6 +79,7 @@ class RouteTopologyCoordinator(
         @Suppress("UNCHECKED_CAST") val proxyActiveMap = args[5] as Map<HostType, Boolean>
         val relayConfig = (args[6] as AppConfig).accountPoolRelayConfig
         @Suppress("UNCHECKED_CAST") val liveLogs = args[7] as List<ActivityLog>
+        @Suppress("UNCHECKED_CAST") val currentAttributions = args[8] as List<RouteAttributionSummary>
         val strategyName = if (!relayConfig.enabled) "DISABLED" else relayConfig.strategy.name
 
         val hostPhases = sessions.filter { it.sourceHost != null }.groupBy { it.sourceHost }
@@ -85,13 +97,14 @@ class RouteTopologyCoordinator(
         }.sortedBy { it.hostType.displayOrder }
         val relevantLogs = liveLogs.filter { it.isTopologyGenerationRequest() }.ifEmpty { liveLogs }
         val recentAttributions = relevantLogs.take(5).map { RouteAttributionFormatter.format(it, privacy) }
-        val latestAttribution = recentAttributions.firstOrNull()
+        val latestAttribution = currentAttributions.firstOrNull() ?: recentAttributions.firstOrNull()
 
         RouteTopologyState(hosts = hosts, gatewayPort = if (port > 0) port else 8045,
             isGatewayRunning = isRunning, totalRequestsToday = metrics.totalRequests.toLong(),
             avgLatencyText = metrics.avgLatencyText, activeChannelsCount = sessions.count { it.isStreaming },
             routingStrategyName = strategyName, activeSessions = sessions, isPrivacyMode = privacy,
-            latestAttribution = latestAttribution, recentAttributions = recentAttributions)
+            latestAttribution = latestAttribution, recentAttributions = recentAttributions,
+            activeAttributions = currentAttributions)
     }.stateIn(scope, SharingStarted.Eagerly, RouteTopologyState(hosts = emptyList()))
 
     private suspend fun refresh() = stateMutex.withLock {
@@ -176,14 +189,22 @@ class RouteTopologyCoordinator(
     }
 
     private fun publishSessions() {
-        _activeSessions.value = requests.values.groupBy { it.sessionId }.values.map { group ->
+        _activeSessions.value = requests.values.groupBy { it.sessionId }.values.flatMap { group ->
             val inFlight = group.filter { it.isStreaming }
-            val visible = inFlight.ifEmpty { listOf(group.last { it.startedAtMs == group.maxOf { item -> item.startedAtMs } }) }
-            val phase = visible.map { it.phase }.dominantFlowPhase()
-            val dominant = visible.filter { it.phase == phase }.maxByOrNull { it.startedAtMs } ?: visible.last()
-            dominant.copy(isStreaming = inFlight.isNotEmpty(), isCompleted = visible.all { it.isCompleted },
-                exitAlpha = visible.maxOf { it.exitAlpha },
-                tokenCount = visible.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum())
+            val visible = inFlight.ifEmpty {
+                val latestStart = group.maxOf { item -> item.startedAtMs }
+                listOf(group.last { it.startedAtMs == latestStart })
+            }
+            visible.groupBy { "${it.accountEmailOrProvider}@@${it.modelName}" }.values.map { modelGroup ->
+                val phase = modelGroup.map { it.phase }.dominantFlowPhase()
+                val dominant = modelGroup.filter { it.phase == phase }.maxByOrNull { it.startedAtMs } ?: modelGroup.last()
+                dominant.copy(
+                    isStreaming = modelGroup.any { it.isStreaming },
+                    isCompleted = modelGroup.all { it.isCompleted },
+                    exitAlpha = modelGroup.maxOf { it.exitAlpha },
+                    tokenCount = modelGroup.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum()
+                )
+            }
         }
     }
 

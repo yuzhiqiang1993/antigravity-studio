@@ -57,7 +57,13 @@ data class RouteAttributionSummary(
     @SerialName("is_relayed") val isRelayed: Boolean = false,
     @SerialName("strategy_display_name") val strategyDisplayName: String = "故障转移",
     @SerialName("action_detail_text") val actionDetailText: String = "",
-    @SerialName("telemetry_metric_text") val telemetryMetricText: String = ""
+    @SerialName("telemetry_metric_text") val telemetryMetricText: String = "",
+    @SerialName("requested_model_name") val requestedModelName: String = "",
+    @SerialName("response_model_name") val responseModelName: String? = null,
+    @SerialName("compact_reason_text") val compactReasonText: String = "",
+    @SerialName("is_pending") val isPending: Boolean = false,
+    @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("is_notable_dispatch") val isNotableDispatch: Boolean = false
 )
 
 /**
@@ -79,5 +85,4 @@ fun formatFriendlyCountdown(totalSeconds: Long?, isEnglish: Boolean = false): St
     val totalHours = maxOf(1L, (totalSeconds + 1800L) / 3600L)
     return if (isEnglish) "${totalHours}h" else "$totalHours 小时"
 }
-
 

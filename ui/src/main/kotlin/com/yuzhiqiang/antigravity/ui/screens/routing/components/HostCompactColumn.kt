@@ -46,7 +46,7 @@ import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.i18n.topologyPhaseLabel
 
 /**
- * 左侧宿主微卡列表（仅展示开启了代理的宿主，宽度 210dp，自适应垂直居中）
+ * 左侧宿主微卡列表（仅展示开启了代理的宿主，宽度 228dp，自适应垂直居中）
  * 1. 移除无用的端口号，文本更简洁醒目；
  * 2. 前置图标与底部四大宿主卡片完全一致（官方专用矢量图 + 品牌微色背景盒）；
  * 3. 宿主右边缘配备高科技发光同心锚点圆环。
@@ -61,7 +61,7 @@ fun HostCompactColumn(
     val s = LocalStrings.current
 
     Box(
-        modifier = modifier.width(210.dp),
+        modifier = modifier.width(228.dp),
         contentAlignment = Alignment.Center
     ) {
         if (hosts.isEmpty()) {
@@ -327,7 +327,7 @@ private fun HostCompactCard(
                     Text(
                         text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurface,

@@ -663,5 +663,48 @@ class RouteTopologyCoordinatorTest {
 
         coordinator.close()
     }
-}
 
+    @Test
+    fun testSameSessionConcurrentMultiModelRequestsKeepDistinctModelNodesWithoutCrossModelTokenSum() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        coordinator.updateHostProxyActiveStates(mapOf(HostType.IDE to true))
+
+        val sharedSessionId = "sess-concurrent-models"
+        val flashLog = log("req-flash").copy(
+            sessionId = sharedSessionId,
+            timestamp = 1000L,
+            isPending = true,
+            routedAccountEmail = "demo058@lab.test",
+            outputTokens = 120L,
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-3.8-flash")
+        )
+        val proLog = log("req-pro").copy(
+            sessionId = sharedSessionId,
+            timestamp = 1050L,
+            isPending = true,
+            routedAccountEmail = "demo058@lab.test",
+            outputTokens = 340L,
+            modelIdentity = ActivityModelIdentity(displayName = "gemini-2.5-pro")
+        )
+
+        repo.liveLogsFlow.value = listOf(proLog, flashLog)
+        runCurrent()
+
+        val state = coordinator.topologyState.value
+        assertEquals(2, state.activeSessions.size)
+        assertEquals(1, state.activeSessions.map { it.sessionId }.distinct().size)
+        assertEquals(2, state.activeAttributions.size)
+        assertEquals("req-pro", state.latestAttribution?.id)
+
+        val byModel = state.activeSessions.associateBy { it.modelName }
+        assertEquals(120L, byModel["gemini-3.8-flash"]?.tokenCount)
+        assertEquals(340L, byModel["gemini-2.5-pro"]?.tokenCount)
+
+        val targetCards = state.activeSessions.aggregateByAccountAndModel()
+        assertEquals(2, targetCards.size)
+        assertTrue(targetCards.all { it.activeSessionCount == 1 })
+
+        coordinator.close()
+    }
+}

@@ -88,9 +88,6 @@ object RouteAttributionFormatter {
         // 3. 性能画像行
         val perfSummary = buildPerformanceMetrics(log, accountEmail, runtimeModel, isEnglish)
 
-        // 4. 模型一致性审计行（仅当检测到明显不一致且非相同别名时产生）
-        val modelAuditAlert = buildModelAuditAlert(requestedModel, responseModel, isEnglish)
-
         // 单行快讯（供 Ticker 翻转条展示）与三段式微胶囊结构化要素
         val headlineResult = buildSingleLineHeadline(
             clientName = clientName,
@@ -108,7 +105,7 @@ object RouteAttributionFormatter {
             requestMappingText = requestMapping,
             selectionReasonText = selectionReason,
             performanceMetricsText = perfSummary,
-            modelAuditAlertText = modelAuditAlert,
+            modelAuditAlertText = null,
             category = decision.category,
             clientSourceName = clientName,
             accountEmailOrProvider = accountEmail,
@@ -117,15 +114,23 @@ object RouteAttributionFormatter {
             isRelayed = log.isRelayed,
             strategyDisplayName = headlineResult.strategyName,
             actionDetailText = headlineResult.actionDetail,
-            telemetryMetricText = headlineResult.perfTelemetry
+            telemetryMetricText = headlineResult.perfTelemetry,
+            requestedModelName = requestedModel,
+            responseModelName = responseModel,
+            compactReasonText = headlineResult.compactReason,
+            isPending = log.isPending,
+            sessionId = log.sessionId,
+            isNotableDispatch = headlineResult.isNotable
         )
     }
 
     internal data class HeadlineComponents(
         val strategyName: String,
         val actionDetail: String,
+        val compactReason: String,
         val perfTelemetry: String,
-        val fullHeadline: String
+        val fullHeadline: String,
+        val isNotable: Boolean
     )
 
     private fun buildSingleLineHeadline(
@@ -136,34 +141,45 @@ object RouteAttributionFormatter {
         log: ActivityLog,
         isEnglish: Boolean
     ): HeadlineComponents {
-        val perfParts = mutableListOf<String>()
+        val headlinePerfParts = mutableListOf<String>()
+        val tickerPerfParts = mutableListOf<String>()
         if (isEnglish) {
-            perfParts.add("latency ${formatSeconds(maxOf(0L, log.durationMs))}")
+            val latencyPart = "latency ${formatSeconds(maxOf(0L, log.durationMs))}"
+            headlinePerfParts.add(latencyPart)
+            if (!log.isPending) tickerPerfParts.add(latencyPart)
             val outputTokens = log.outputTokens
             if (outputTokens != null && outputTokens > 0L) {
-                perfParts.add("${formatTokens(outputTokens)} tokens")
+                headlinePerfParts.add("${formatTokens(outputTokens)} tokens")
+                if (!log.isPending) tickerPerfParts.add("${formatTokens(outputTokens)} output tokens")
             }
             val totalTokens = log.totalTokens ?: 0L
             val cacheTokens = log.cacheReadTokens ?: 0L
             if (totalTokens > 0L && cacheTokens > 0L) {
                 val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
-                perfParts.add("$cachePercent% cache hit")
+                val cachePart = "$cachePercent% cache hit"
+                headlinePerfParts.add(cachePart)
+                if (!log.isPending) tickerPerfParts.add(cachePart)
             }
         } else {
-            perfParts.add("耗时 ${formatSeconds(maxOf(0L, log.durationMs))}")
+            val latencyPart = "耗时 ${formatSeconds(maxOf(0L, log.durationMs))}"
+            headlinePerfParts.add(latencyPart)
+            if (!log.isPending) tickerPerfParts.add(latencyPart)
             val outputTokens = log.outputTokens
             if (outputTokens != null && outputTokens > 0L) {
-                perfParts.add("${formatTokens(outputTokens)} token")
+                headlinePerfParts.add("${formatTokens(outputTokens)} token")
+                if (!log.isPending) tickerPerfParts.add("输出 ${formatTokens(outputTokens)} Token")
             }
             val totalTokens = log.totalTokens ?: 0L
             val cacheTokens = log.cacheReadTokens ?: 0L
             if (totalTokens > 0L && cacheTokens > 0L) {
                 val cachePercent = ((cacheTokens.toDouble() / totalTokens.toDouble()) * 100).toInt().coerceIn(1, 99)
-                perfParts.add("命中 $cachePercent% 缓存")
+                val cachePart = "命中 $cachePercent% 缓存"
+                headlinePerfParts.add(cachePart)
+                if (!log.isPending) tickerPerfParts.add(cachePart)
             }
         }
 
-        val perfStr = " · " + perfParts.joinToString(" · ")
+        val perfStr = " · " + headlinePerfParts.joinToString(" · ")
 
         val effectiveStrategy = log.routingStrategy ?: when (decision.category) {
             DecisionCategory.PREEMPTIVE_RELAY -> AccountPoolRelayStrategy.RESET_FIRST
@@ -231,6 +247,43 @@ object RouteAttributionFormatter {
             }
         }
 
+        val (compactReason, isNotable) = when {
+            log.statusCode >= 400 -> {
+                val msg = log.errorMessage?.trim()?.takeIf { it.isNotEmpty() }?.take(48)
+                val text = if (isEnglish) {
+                    msg ?: "Request failed (HTTP ${log.statusCode}) on $targetEmail"
+                } else {
+                    msg ?: "请求失败（HTTP ${log.statusCode}）· 账号 $targetEmail"
+                }
+                text to true
+            }
+            decision.category == DecisionCategory.FAILOVER_RATE_LIMIT || decision.triggeredByFailure -> {
+                (if (isEnglish) "Primary hit 429 rate limit, switched to standby $targetEmail" else "主号触发 429 限流，已切换备用号 $targetEmail") to true
+            }
+            decision.category == DecisionCategory.FAILOVER_EXHAUSTED -> {
+                (if (isEnglish) "Primary quota critical, switched to standby $targetEmail" else "主号额度告急，已切换备用号 $targetEmail") to true
+            }
+            decision.category == DecisionCategory.LAST_GASP_FALLBACK -> {
+                (if (isEnglish) "Pool quota low, fallback to $targetEmail" else "池内额度见底，保底分配至 $targetEmail") to true
+            }
+            effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST || decision.category == DecisionCategory.PREEMPTIVE_RELAY -> {
+                val countdownDesc = formatFriendlyResetCountdown(decision, isEnglish)
+                (if (isEnglish) "Routed to $targetEmail · weekly quota resets in ~$countdownDesc" else "分配至 $targetEmail · 周额度约 $countdownDesc 后重置") to false
+            }
+            decision.category == DecisionCategory.STICKY_SESSION || effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION -> {
+                (if (isEnglish) "Bound to $targetEmail · sticky session" else "分配至 $targetEmail · 保持粘性会话") to false
+            }
+            decision.category == DecisionCategory.ROUND_ROBIN || effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                (if (isEnglish) "Routed to $targetEmail · round-robin turn" else "分配至 $targetEmail · 当前轮询顺位") to false
+            }
+            decision.category == DecisionCategory.SOLE_ACTIVE -> {
+                (if (isEnglish) "Routed to $targetEmail · sole active account" else "分配至 $targetEmail · 池内唯一可用账号") to false
+            }
+            else -> {
+                (if (isEnglish) "Routed to $targetEmail · primary quota healthy" else "分配至 $targetEmail · 主号额度健康") to false
+            }
+        }
+
         val fullHeadline = if (isEnglish) {
             "Session from $clientName using $runtimeModel, strategy: $strategyName. $actionDetail$perfStr"
         } else {
@@ -240,8 +293,10 @@ object RouteAttributionFormatter {
         return HeadlineComponents(
             strategyName = strategyName,
             actionDetail = actionDetail,
-            perfTelemetry = perfParts.joinToString(" · "),
-            fullHeadline = fullHeadline
+            compactReason = compactReason,
+            perfTelemetry = tickerPerfParts.joinToString(" · "),
+            fullHeadline = fullHeadline,
+            isNotable = isNotable
         )
     }
 
@@ -359,27 +414,6 @@ object RouteAttributionFormatter {
         }
     }
 
-    private fun buildModelAuditAlert(requestedModel: String, responseModel: String?, isEnglish: Boolean): String? {
-        if (responseModel.isNullOrBlank()) return null
-        val reqClean = requestedModel.trim().lowercase()
-        val respClean = responseModel.trim().lowercase()
-        if (reqClean == respClean) return null
-
-        // 排除常见相同模型的日期后缀或官方细化前缀差异
-        val isSimilar = reqClean.contains(respClean) || respClean.contains(reqClean) ||
-                (reqClean.contains("gemini") && respClean.contains("gemini") && reqClean.take(10) == respClean.take(10)) ||
-                (reqClean.contains("claude") && respClean.contains("claude") && reqClean.take(10) == respClean.take(10))
-
-        if (isSimilar && !respClean.endsWith("-n") && !respClean.contains("fallback")) {
-            return null
-        }
-
-        return if (isEnglish) {
-            "🟠 Requested $requestedModel but vendor returned $responseModel; model may have been swapped."
-        } else {
-            "🟠 要的是 $requestedModel，但厂商返回的是 $responseModel，背后可能被换了模型。"
-        }
-    }
 
     private fun fallbackDecision(log: ActivityLog, email: String, isEnglish: Boolean): AccountSelectionDecision {
         val category = when {

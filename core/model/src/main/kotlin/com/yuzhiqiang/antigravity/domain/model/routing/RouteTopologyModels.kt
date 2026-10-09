@@ -43,7 +43,8 @@ data class RouteTopologyState(
     val activeSessions: List<ActiveSessionNodeState> = emptyList(),
     val isPrivacyMode: Boolean = false,
     val latestAttribution: RouteAttributionSummary? = null,
-    val recentAttributions: List<RouteAttributionSummary> = emptyList()
+    val recentAttributions: List<RouteAttributionSummary> = emptyList(),
+    val activeAttributions: List<RouteAttributionSummary> = emptyList()
 )
 
 /**
@@ -110,7 +111,10 @@ data class ActiveSessionNodeState(
     },
     val clientSourceName: String = "Unknown Client",
     val requestId: String = sessionId
-)
+) {
+    val topologySlotKey: String
+        get() = "$sessionId@@$accountEmailOrProvider@@$modelName"
+}
 
 /**
  * 右侧目标节点卡片状态（按 账号 + 模型 聚合）
@@ -155,6 +159,7 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
         val quotaPercent = sessionList.mapNotNull { it.fiveHourQuotaPercent }.firstOrNull()
 
         val dominantPhase = sessionList.map { it.phase }.dominantFlowPhase() ?: first.phase
+        val distinctSessions = sessionList.map { it.sessionId }.distinct()
 
         TargetAccountModelNodeState(
             key = key,
@@ -164,13 +169,13 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
             isOfficial = first.isOfficial,
             quotaBadgeText = first.quotaBadgeText,
             fiveHourQuotaPercent = quotaPercent,
-            activeSessionCount = sessionList.size,
+            activeSessionCount = distinctSessions.size,
             isStreaming = isAnyStreaming,
             isCompleted = !isAnyStreaming && isAllCompleted,
             elapsedSeconds = maxElapsed,
             tokenCount = totalTokens,
             exitAlpha = maxAlpha,
-            sessionIds = sessionList.map { it.sessionId },
+            sessionIds = distinctSessions,
             phase = dominantPhase,
             clientSourceNames = sessionList.map { it.clientSourceName }.distinct()
         )

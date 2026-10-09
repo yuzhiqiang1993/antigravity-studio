@@ -37,6 +37,7 @@ import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
@@ -474,13 +475,15 @@ fun StudioGatewayHub(
                 // 第一行：活跃会话 & 账号池策略
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = s.topologyGatewayActiveSessions, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
-                            val activeCount = state.activeSessions.size
+                            val activeCount = remember(state.activeSessions) {
+                                state.activeSessions.map { it.sessionId }.distinct().size
+                            }
                             Text(
                                 text = "$activeCount",
                                 fontSize = 15.sp,
@@ -515,24 +518,30 @@ fun StudioGatewayHub(
                 // 第二行：最近调用 & 平均耗时
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = s.topologyGatewayRecentRequests, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            val formattedCount = remember(state.totalRequestsToday) {
-                                String.format(java.util.Locale.US, "%,d", state.totalRequestsToday)
-                            }
-                            Text(
-                                text = formattedCount,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = valueColor
-                            )
-                            if (s.topologyGatewayRecentUnit.isNotBlank()) {
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(text = s.topologyGatewayRecentUnit, fontSize = 11.sp, color = unitColor)
+                        StudioTooltip(
+                            text = s.topologyGatewayRecentSampleTooltip
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(text = s.topologyGatewayRecentRequests, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    val formattedCount = remember(state.totalRequestsToday) {
+                                        String.format(java.util.Locale.US, "%,d", state.totalRequestsToday)
+                                    }
+                                    Text(
+                                        text = formattedCount,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = valueColor
+                                    )
+                                    if (s.topologyGatewayRecentUnit.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(text = s.topologyGatewayRecentUnit, fontSize = 11.sp, color = unitColor)
+                                    }
+                                }
                             }
                         }
                     }
@@ -578,4 +587,3 @@ private fun formatStrategyName(rawName: String, s: Strings): String {
         else -> if (rawName.isBlank()) s.accountsPoolStrategyRelay else rawName
     }
 }
-
