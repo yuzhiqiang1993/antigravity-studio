@@ -18,6 +18,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -706,5 +707,38 @@ class RouteTopologyCoordinatorTest {
         assertTrue(targetCards.all { it.activeSessionCount == 1 })
 
         coordinator.close()
+    }
+
+    @Test
+    fun testAggregateByAccountAndModelDistinguishesByHost() {
+        val appSession = com.yuzhiqiang.antigravity.domain.model.routing.ActiveSessionNodeState(
+            sessionId = "sess-1",
+            sourceHost = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
+            isOfficial = true,
+            accountEmailOrProvider = "test@example.com",
+            quotaBadgeText = "5h 90%",
+            modelName = "gemini-3.8-flash",
+            inferenceTier = "Fast",
+            isStreaming = true,
+            isCompleted = false,
+            elapsedSeconds = 1.0f,
+            clientSourceName = "Antigravity 2.0"
+        )
+        val appSession2 = appSession.copy(sessionId = "sess-2")
+        val extensionSession = appSession.copy(
+            sessionId = "sess-3",
+            sourceHost = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION,
+            clientSourceName = "VS Code"
+        )
+
+        val cards = listOf(appSession, appSession2, extensionSession).aggregateByAccountAndModel()
+        // 同账号同模型，但来自 2 个不同宿主，应区分出 2 张独立卡片
+        assertEquals(2, cards.size)
+        val appCard = requireNotNull(cards.find { it.sourceHost == com.yuzhiqiang.antigravity.domain.model.host.HostType.APP })
+        val extCard = requireNotNull(cards.find { it.sourceHost == com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION })
+        // APP 宿主有 2 个并发会话聚合
+        assertEquals(2, appCard.activeSessionCount)
+        // EXTENSION 宿主有 1 个会话
+        assertEquals(1, extCard.activeSessionCount)
     }
 }
