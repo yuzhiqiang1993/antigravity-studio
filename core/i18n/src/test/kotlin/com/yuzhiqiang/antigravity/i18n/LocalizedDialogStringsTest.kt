@@ -66,5 +66,11 @@ class LocalizedDialogStringsTest {
         assertTrue(zhTooltip.contains("10% 灰度"))
         assertTrue(enTooltip.contains("10% staged rollout"))
         assertFalse(Regex("\\p{IsHan}").containsMatchIn(enTooltip))
+
+        // 调度信息折叠/展开
+        assertEquals("折叠调度信息", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.topologyTickerCollapse)
+        assertEquals("展开调度信息", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh.topologyTickerExpand)
+        assertEquals("Collapse dispatch info", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.topologyTickerCollapse)
+        assertEquals("Expand dispatch info", com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn.topologyTickerExpand)
     }
 }
