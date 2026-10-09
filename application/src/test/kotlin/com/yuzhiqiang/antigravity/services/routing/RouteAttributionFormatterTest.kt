@@ -20,7 +20,8 @@ class RouteAttributionFormatterTest {
         outputTokens: Long? = 512L,
         totalTokens: Long? = 1000L,
         cacheReadTokens: Long? = 400L,
-        isRelayed: Boolean = false
+        isRelayed: Boolean = false,
+        hostAccountEmail: String? = null
     ) = ActivityLog(
         id = "test-log-1",
         timestamp = System.currentTimeMillis(),
@@ -28,6 +29,7 @@ class RouteAttributionFormatterTest {
         path = "/v1/chat/completions",
         clientSource = clientSource,
         routedAccountEmail = accountEmail,
+        hostAccountEmail = hostAccountEmail,
         selectionDecision = decision,
         durationMs = durationMs,
         outputTokens = outputTokens,
@@ -162,7 +164,7 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo049@lab.test",
             category = DecisionCategory.FAILOVER_EXHAUSTED,
             reasonSummary = "主号额度告急接替",
-            detailExplanation = "主号额度告急，已转移至备用号接管：demo049@lab.test",
+            detailExplanation = "账号 demo050@lab.test 额度告急，已切换至 demo049@lab.test 接管",
             candidateCount = 2,
             isRelayed = true
         )
@@ -174,13 +176,14 @@ class RouteAttributionFormatterTest {
             outputTokens = null,
             totalTokens = null,
             cacheReadTokens = null,
-            isRelayed = true
+            isRelayed = true,
+            hostAccountEmail = "demo050@lab.test"
         )
 
         val summary = RouteAttributionFormatter.format(log)
 
         assertEquals(
-            "来自 VS Code 插件 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号额度告急，已转移至备用号接管：demo049@lab.test · 耗时 850ms",
+            "来自 VS Code 插件 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，账号 demo050@lab.test 额度告急，已切换至 demo049@lab.test 接管 · 耗时 850ms",
             summary.singleLineHeadline
         )
     }
@@ -192,7 +195,7 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo049@lab.test",
             category = DecisionCategory.FAILOVER_RATE_LIMIT,
             reasonSummary = "遇限流冷却避让",
-            detailExplanation = "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test",
+            detailExplanation = "账号 demo050@lab.test 遭遇 429 限流正在冷却，已切换至 demo049@lab.test 接管",
             candidateCount = 2,
             isRelayed = true,
             triggeredByFailure = true
@@ -205,13 +208,14 @@ class RouteAttributionFormatterTest {
             outputTokens = null,
             totalTokens = null,
             cacheReadTokens = null,
-            isRelayed = true
+            isRelayed = true,
+            hostAccountEmail = "demo050@lab.test"
         )
 
         val summary = RouteAttributionFormatter.format(log)
 
         assertEquals(
-            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test · 耗时 1.2s",
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，账号 demo050@lab.test 遭遇 429 限流正在冷却，已切换至 demo049@lab.test 接管 · 耗时 1.2s",
             summary.singleLineHeadline
         )
     }
@@ -373,7 +377,8 @@ class RouteAttributionFormatterTest {
             clientSource = "Antigravity 2.0",
             accountEmail = "demo049@lab.test",
             decision = null,
-            isRelayed = true
+            isRelayed = true,
+            hostAccountEmail = "demo050@lab.test"
         )
         val directLog = createLog(
             clientSource = "Antigravity 2.0",
@@ -387,8 +392,8 @@ class RouteAttributionFormatterTest {
 
         assertEquals(DecisionCategory.FAILOVER_EXHAUSTED, relayedSummary.category)
         assertTrue(
-            relayedSummary.singleLineHeadline.contains("主号额度告急，已转移至备用号接管：demo049@lab.test"),
-            "接力 fallback 决策必须使用'主号额度告急，已转移至备用号接管'，实际为: ${relayedSummary.singleLineHeadline}"
+            relayedSummary.singleLineHeadline.contains("账号 demo050@lab.test 额度告急，已切换至 demo049@lab.test 接管"),
+            "接力 fallback 决策必须显示具体限流账号和切换目标，实际为: ${relayedSummary.singleLineHeadline}"
         )
 
         assertEquals(DecisionCategory.HOST_PRIMARY, directSummary.category)
@@ -417,7 +422,8 @@ class RouteAttributionFormatterTest {
             outputTokens = null,
             totalTokens = null,
             cacheReadTokens = null,
-            isRelayed = true
+            isRelayed = true,
+            hostAccountEmail = "demo050@lab.test"
         )
 
         val summary = RouteAttributionFormatter.format(logAfterFailover)
@@ -425,7 +431,7 @@ class RouteAttributionFormatterTest {
         assertEquals(DecisionCategory.FAILOVER_RATE_LIMIT, summary.category, "当日志已发生换号时，旧决策必须对齐为避让限流")
         assertTrue(summary.isRelayed, "isRelayed 必须保持为 true")
         assertEquals(
-            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test · 耗时 900ms",
+            "来自 Antigravity IDE 的会话，使用 gemini-2.5-pro 模型，当前策略是：故障转移，账号 demo050@lab.test 遭遇 429 限流正在冷却，已切换至 demo049@lab.test 接管 · 耗时 900ms",
             summary.singleLineHeadline
         )
     }
@@ -463,7 +469,7 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo049@lab.test",
             category = DecisionCategory.FAILOVER_RATE_LIMIT,
             reasonSummary = "遇限流冷却避让",
-            detailExplanation = "主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test",
+            detailExplanation = "账号 demo050@lab.test 遭遇 429 限流正在冷却，已切换至 demo049@lab.test 接管",
             candidateCount = 2,
             isRelayed = true,
             triggeredByFailure = true
@@ -473,13 +479,14 @@ class RouteAttributionFormatterTest {
             accountEmail = "demo049@lab.test",
             decision = decision,
             durationMs = 900L,
-            isRelayed = true
+            isRelayed = true,
+            hostAccountEmail = "demo050@lab.test"
         ).copy(routingStrategy = AccountPoolRelayStrategy.RESET_FIRST)
 
         val summary = RouteAttributionFormatter.format(log)
 
         assertTrue(
-            summary.singleLineHeadline.contains("当前策略是：故障转移，主号遭遇官方 429 限流正在冷却，已转移至备用号接管：demo049@lab.test"),
+            summary.singleLineHeadline.contains("当前策略是：故障转移，账号 demo050@lab.test 遭遇 429 限流正在冷却，已切换至 demo049@lab.test 接管"),
             "在重置优先策略下若遭遇429限流换号，横幅必须准确揭示故障转移与429限流接管：${summary.singleLineHeadline}"
         )
     }
