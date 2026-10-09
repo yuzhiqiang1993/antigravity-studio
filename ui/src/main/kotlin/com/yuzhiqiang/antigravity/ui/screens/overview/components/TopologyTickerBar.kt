@@ -72,12 +72,23 @@ fun TopologyTickerBar(
     val isHovered by interactionSource.collectIsHoveredAsState()
 
     val inFlightItems = state.activeAttributions
-    var selectedRequestId by remember { mutableStateOf<String?>(null) }
-    var isRequestMenuExpanded by remember { mutableStateOf(false) }
     val fallbackItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
-    val activeItem = inFlightItems.firstOrNull { it.id == selectedRequestId }
-        ?: inFlightItems.firstOrNull()
-        ?: fallbackItem
+
+    // 1. 无会话判定：只有存在活跃会话或在途请求时，才展示活跃调度信息；否则同步进入无最新调度就绪状态
+    val hasActiveSession = state.activeSessions.isNotEmpty() || inFlightItems.isNotEmpty()
+
+    // 2. 多会话并发判定：当多个会话同时在时，直接展示最新的那条，不提供宿主切换胶囊
+    val activeItem = if (hasActiveSession) {
+        if (inFlightItems.isNotEmpty()) {
+            inFlightItems.maxByOrNull { it.timestamp } ?: inFlightItems.first()
+        } else {
+            fallbackItem
+        }
+    } else {
+        null
+    }
+
+    val currentSessionKey = activeItem?.resolveSessionKey()
 
     val barBg = if (isHovered) {
         if (isDark) Color(0xFF1F2430).copy(alpha = 0.65f) else Color(0xFFF1F3F9).copy(alpha = 0.85f)
@@ -95,52 +106,52 @@ fun TopologyTickerBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 11.dp),
+                .defaultMinSize(minHeight = 44.dp)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            if (activeItem != null) {
-                val item = activeItem!!
-                AnimatedContent(
-                    targetState = item.id,
-                    transitionSpec = {
-                        if (motion.animate) {
-                            // 借鉴 GSAP Core 动效哲学 (autoAlpha 与 power2.out / power1.in 缓动)
-                            // 彻底摒弃带来视觉眩晕与跳动的垂直位移 (Slide)，采用原位纯净平滑交叉淡隐渐显 (Crossfade)
-                            // 行高与文字基线纹丝不动，新旧信息如墨晕染平滑更替，彻底消灭晃眼跳动感
-                            val gsapPower2Out = CubicBezierEasing(0.25f, 1.0f, 0.5f, 1.0f)
-                            val gsapPower1In = CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f)
+            AnimatedContent(
+                targetState = currentSessionKey,
+                transitionSpec = {
+                    if (motion.animate) {
+                        // 借鉴 GSAP Core / Apple 空间动效哲学：会话切换使用轻量定向微推移与淡入淡出
+                        val gsapPower2Out = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
+                        val gsapPower1In = CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f)
 
-                            val enterTransition = fadeIn(
-                                animationSpec = tween(
-                                    durationMillis = 260,
-                                    easing = gsapPower2Out
-                                )
-                            )
+                        val enterTransition = fadeIn(
+                            animationSpec = tween(durationMillis = 200, easing = gsapPower2Out)
+                        ) + slideInHorizontally(
+                            animationSpec = tween(durationMillis = 200, easing = gsapPower2Out),
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.02f).toInt().coerceIn(4, 12) }
+                        )
 
-                            val exitTransition = fadeOut(
-                                animationSpec = tween(
-                                    durationMillis = 180,
-                                    easing = gsapPower1In
-                                )
-                            )
+                        val exitTransition = fadeOut(
+                            animationSpec = tween(durationMillis = 150, easing = gsapPower1In)
+                        ) + slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 150, easing = gsapPower1In),
+                            targetOffsetX = { fullWidth -> (-fullWidth * 0.02f).toInt().coerceIn(-12, -4) }
+                        )
 
-                            (enterTransition togetherWith exitTransition).using(
-                                SizeTransform(clip = false) { _, _ ->
-                                    tween(durationMillis = 200, easing = gsapPower2Out)
-                                }
-                            )
-                        } else {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        }
-                    },
-                    contentAlignment = Alignment.CenterStart
-                ) { requestId ->
-                    val current = inFlightItems.firstOrNull { it.id == requestId }
-                        ?: fallbackItem?.takeIf { it.id == requestId }
-                        ?: item
+                        (enterTransition togetherWith exitTransition).using(
+                            SizeTransform(clip = false) { _, _ ->
+                                tween(durationMillis = 180, easing = gsapPower2Out)
+                            }
+                        )
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                contentAlignment = Alignment.CenterStart
+            ) { sessionKey ->
+                if (sessionKey != null && activeItem != null) {
+                    val current = inFlightItems.firstOrNull { it.resolveSessionKey() == sessionKey } ?: activeItem
                     val primaryColor = MaterialTheme.colorScheme.primary
-                    val maskedAccount = remember(current.accountEmailOrProvider) {
-                        maskOverviewEmail(current.accountEmailOrProvider)
+                    val displayAccount = remember(current.accountEmailOrProvider, state.isPrivacyMode) {
+                        if (state.isPrivacyMode) {
+                            maskOverviewEmail(current.accountEmailOrProvider)
+                        } else {
+                            current.accountEmailOrProvider
+                        }
                     }
                     val modelLabel = remember(current.requestedModelName, current.modelDisplayName) {
                         val req = current.requestedModelName.trim()
@@ -183,29 +194,30 @@ fun TopologyTickerBar(
                     val fullReasonTooltip = remember(
                         current.actionDetailText,
                         current.selectionReasonText,
-                        current.accountEmailOrProvider
+                        current.accountEmailOrProvider,
+                        displayAccount
                     ) {
                         val raw = current.actionDetailText.ifBlank { current.selectionReasonText }
-                        replaceRawEmailWithMasked(raw, current.accountEmailOrProvider, maskedAccount)
+                        replaceRawEmailWithMasked(raw, current.accountEmailOrProvider, displayAccount)
                     }
                     val compactReasonText = remember(
                         current.compactReasonText,
                         current.actionDetailText,
                         current.selectionReasonText,
                         current.accountEmailOrProvider,
-                        maskedAccount
+                        displayAccount
                     ) {
                         val base = current.compactReasonText
                             .ifBlank { current.actionDetailText }
                             .ifBlank { current.selectionReasonText }
-                        replaceRawEmailWithMasked(base, current.accountEmailOrProvider, maskedAccount)
+                        replaceRawEmailWithMasked(base, current.accountEmailOrProvider, displayAccount)
                     }
                     val dispatchTimeText = remember(current.timestamp) {
                         formatDispatchTime(current.timestamp)
                     }
-                    val telemetryMetricsText = remember(current.isPending, current.telemetryMetricText, s) {
+                    val telemetryMetricsText = remember(current.isPending, current.telemetryMetricText) {
                         if (current.isPending) {
-                            s.topologyTickerStreamingTelemetry
+                            ""
                         } else {
                             current.telemetryMetricText
                         }
@@ -215,7 +227,7 @@ fun TopologyTickerBar(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // 第一行：标题 + 并发切换（若有）+ 策略标签（带上方完整归因 Tooltip）+ 状态胶囊 + 会话与模型上下文 + 右侧时间与遥测指标
+                        // 第一行：标题 + 会话与模型上下文 + 上游实际版本（若有） ────── 右侧：状态胶囊 + 时间
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -245,118 +257,7 @@ fun TopologyTickerBar(
                                     )
                                 }
 
-                                if (inFlightItems.size > 1) {
-                                    Box {
-                                        Surface(
-                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                            modifier = Modifier
-                                                .clickable { isRequestMenuExpanded = true }
-                                                .pointerHoverIcon(PointerIcon.Hand)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = s.topologyTickerConcurrentRequests(inFlightItems.size),
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    lineHeight = 16.sp
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                        DropdownMenu(
-                                            expanded = isRequestMenuExpanded,
-                                            onDismissRequest = { isRequestMenuExpanded = false },
-                                            modifier = Modifier.widthIn(min = 280.dp, max = 440.dp)
-                                        ) {
-                                            inFlightItems.forEach { request ->
-                                                val reqAccount = maskOverviewEmail(request.accountEmailOrProvider)
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                            Text(
-                                                                text = "${request.clientSourceName} · ${request.modelDisplayName} → $reqAccount",
-                                                                fontSize = 12.sp,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                            Text(
-                                                                text = s.topologyTickerRequestIdentity(request.sessionId, request.id),
-                                                                fontSize = 11.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        selectedRequestId = request.id
-                                                        isRequestMenuExpanded = false
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
 
-                                StudioTooltip(
-                                    text = fullReasonTooltip.takeIf { it != compactReasonText },
-                                    positioning = TooltipAnchorPosition.Above
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
-                                        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
-                                    ) {
-                                        Text(
-                                            text = current.strategyDisplayName,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = primaryColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            maxLines = 1,
-                                            lineHeight = 16.sp
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = statusColor.copy(alpha = if (isDark) 0.16f else 0.10f),
-                                    border = BorderStroke(1.dp, statusColor.copy(alpha = if (isDark) 0.35f else 0.25f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(statusColor)
-                                        )
-                                        Text(
-                                            text = statusText,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = statusColor,
-                                            maxLines = 1,
-                                            lineHeight = 16.sp
-                                        )
-                                    }
-                                }
 
                                 val sessionContextText = s.topologyTickerSessionContext(current.clientSourceName, modelLabel)
                                 val annotatedSessionContext = remember(sessionContextText, current.clientSourceName, modelLabel, primaryColor) {
@@ -398,19 +299,52 @@ fun TopologyTickerBar(
                                 }
                             }
 
-                            if (dispatchTimeText.isNotBlank()) {
-                                Text(
-                                    text = dispatchTimeText,
-                                    fontSize = 11.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
-                                    maxLines = 1
-                                )
+                            // 第一行右侧：状态胶囊 + 发生时间
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = statusColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                    border = BorderStroke(1.dp, statusColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(statusColor)
+                                        )
+                                        Text(
+                                            text = statusText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = statusColor,
+                                            maxLines = 1,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                }
+
+                                if (dispatchTimeText.isNotBlank()) {
+                                    Text(
+                                        text = dispatchTimeText,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        // 第二行：左侧精简选号结论 + 右侧性能遥测指标（耗时、Token、缓存命中）
+                        // 第二行：左侧[策略胶囊] + 选号决策归因 ─────── 右侧：性能遥测指标
                         val reasonHighlightColor = if (current.statusCode >= 400) {
                             MaterialTheme.colorScheme.error
                         } else if (current.isNotableDispatch) {
@@ -418,10 +352,10 @@ fun TopologyTickerBar(
                         } else {
                             primaryColor
                         }
-                        val annotatedActionText = remember(compactReasonText, maskedAccount, reasonHighlightColor) {
+                        val annotatedActionText = remember(compactReasonText, displayAccount, reasonHighlightColor) {
                             buildHighlightedText(
                                 fullText = compactReasonText,
-                                targets = listOf(maskedAccount),
+                                targets = listOf(displayAccount),
                                 highlightColor = reasonHighlightColor
                             )
                         }
@@ -431,16 +365,43 @@ fun TopologyTickerBar(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = annotatedActionText,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                                lineHeight = 19.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f, fill = false)
-                            )
+                            ) {
+                                StudioTooltip(
+                                    text = fullReasonTooltip.takeIf { it != compactReasonText },
+                                    positioning = TooltipAnchorPosition.Above
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                    ) {
+                                        Text(
+                                            text = current.strategyDisplayName,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = primaryColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = annotatedActionText,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                                    lineHeight = 19.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             if (telemetryMetricsText.isNotBlank()) {
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Text(
@@ -454,8 +415,7 @@ fun TopologyTickerBar(
                             }
                         }
                     }
-                }
-            } else {
+                } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -494,6 +454,7 @@ fun TopologyTickerBar(
             }
         }
     }
+}
 }
 
 private fun maskOverviewEmail(account: String): String {
@@ -589,5 +550,16 @@ private fun buildHighlightedText(
         if (lastIndex < fullText.length) {
             append(fullText.substring(lastIndex))
         }
+    }
+}
+
+
+
+private fun RouteAttributionSummary.resolveSessionKey(): String {
+    val sid = sessionId?.trim().orEmpty()
+    return if (sid.isNotEmpty()) {
+        sid
+    } else {
+        "${clientSourceName.trim()}@@${modelDisplayName.trim()}"
     }
 }
