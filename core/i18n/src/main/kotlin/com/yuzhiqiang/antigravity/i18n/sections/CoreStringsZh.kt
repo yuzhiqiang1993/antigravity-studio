@@ -388,12 +388,6 @@ object CoreStringsZh : CoreStrings {
     override val topologyHostUnintegratedContentDesc = "未接入代理"
     override fun topologyPortLabel(port: Int) = "端口: $port"
 
-    // Overview Port Drift Warning
-    override fun overviewPortDriftWarning(port: Int, count: Int, hosts: String) = "网关当前端口为 $port，检测到 $count 个已接管宿主配置需要更新（$hosts）"
-    override val overviewPortDriftHint = "系统端口漂移可能导致 IDE 代码补全脱节，点击右侧按钮可一键同步所有端点配置。"
-    override val overviewPortDriftSyncButton = "一键同步所有宿主配置"
-    override fun overviewPortDriftSyncSuccessNotice(count: Int) =
-        "已成功同步 $count 个宿主配置，IDE 补全已无缝恢复！若代码补全未立即恢复，请在 IDE 执行 Developer: Reload Window"
 
     // Decision Trace Panel
     override val decisionTraceTitle = "实时调度决策流水"

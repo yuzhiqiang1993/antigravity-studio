@@ -1,16 +1,12 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
-import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 /**
  * 宗主 (Host) 生命周期管理 ViewModel —— 从 AppViewModel 拆分。
@@ -26,40 +22,6 @@ class HostViewModel(
     val config: StateFlow<AppConfig> = service.config
     val isProxyRunning: StateFlow<Boolean> = service.isProxyRunning
     val actualProxyPort: StateFlow<Int> = service.actualProxyPort
-
-
-    fun syncAllHostsPendingUpdate() = viewModelScope.launch(Dispatchers.IO) {
-        val port = actualProxyPort.value
-        val needsApp = appDetailedStatus.value.needsUpdate
-        val needsExt = extensionDetailedStatus.value.needsUpdate
-        val needsCli = cliDetailedStatus.value.needsUpdate
-        val needsIde = ideDetailedStatus.value.needsUpdate
-
-        var updatedCount = 0
-        if (needsApp) {
-            hostDelegate.requestToggleAppHost(port)
-            updatedCount++
-        }
-        if (needsExt) {
-            hostDelegate.requestToggleExtensionHost(port)
-            updatedCount++
-        }
-        if (needsCli) {
-            hostDelegate.requestToggleCliHost(port)
-            updatedCount++
-        }
-        if (needsIde) {
-            hostDelegate.requestToggleIdeHost(port)
-            updatedCount++
-        }
-        if (updatedCount > 0) {
-            val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
-            UiEventBus.showNotice(
-                s.overviewPortDriftSyncSuccessNotice(updatedCount),
-                NoticeKind.SUCCESS
-            )
-        }
-    }
 
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRepository.proxySummaryMetrics
     val ideDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.ideDetailedStatus

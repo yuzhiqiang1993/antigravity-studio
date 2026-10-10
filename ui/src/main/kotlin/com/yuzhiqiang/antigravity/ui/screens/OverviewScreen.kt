@@ -32,8 +32,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -152,54 +150,6 @@ fun OverviewScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
         ) {
-            // 全局端口漂移自愈横幅 (Global Port Drift Banner)
-            val needsUpdateHosts = listOfNotNull(
-                if (appDetailedStatus.needsUpdate) s.hostAppTitle else null,
-                if (extensionDetailedStatus.needsUpdate) s.hostExtensionTitle else null,
-                if (cliDetailedStatus.needsUpdate) s.hostCliTitle else null,
-                if (ideDetailedStatus.needsUpdate) s.hostIdeTitle else null
-            )
-            if (needsUpdateHosts.isNotEmpty()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = AppStatusColors.warning.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, AppStatusColors.warning.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = AppStatusColors.warning,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.overviewPortDriftWarning(actualPort, needsUpdateHosts.size, needsUpdateHosts.joinToString(", ")),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = s.overviewPortDriftHint,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        StudioButton(
-                            text = s.overviewPortDriftSyncButton,
-                            onClick = { hostViewModel.syncAllHostsPendingUpdate() },
-                            icon = Icons.Outlined.Sync,
-                            modifier = Modifier.height(32.dp)
-                        )
-
-                    }
-                }
-            }
 
             // 顶部核心调度拓扑驾驶舱大盘
             OverviewTopologySection(
