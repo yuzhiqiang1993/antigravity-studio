@@ -108,6 +108,33 @@ class AccountCooldownTracker(
         circuitBreaker.recordFailure(failedAccountId, targetFamily, 429)
     }
 
+    /**
+     * 记录 403 Forbidden 权限或地区受限，保留长冷却但不锁定配额耗尽版本锁。
+     */
+    fun recordForbidden(
+        failedAccountId: String,
+        targetFamily: String,
+        effectiveCooldownMs: Long
+    ) {
+        val now = System.currentTimeMillis()
+        if (effectiveCooldownMs > 0L) {
+            rateLimitExpirations["$failedAccountId:$targetFamily"] = now + effectiveCooldownMs
+        }
+        circuitBreaker.recordFailure(failedAccountId, targetFamily, 403)
+    }
+
+    /**
+     * 记录 5xx 上游异常或网络传输故障等瞬态错误。
+     * 仅交由断路器指数退避与探针管理，绝不写入配额耗尽版本锁，避免误杀配额充足的健康账号。
+     */
+    fun recordTransientFailure(
+        failedAccountId: String,
+        targetFamily: String,
+        statusCode: Int = 503
+    ) {
+        circuitBreaker.recordFailure(failedAccountId, targetFamily, statusCode)
+    }
+
     fun cleanRecoveredExpirations(
         quotas: Map<String, AccountQuotaSnapshot>,
         effectiveCooldownMs: Long,

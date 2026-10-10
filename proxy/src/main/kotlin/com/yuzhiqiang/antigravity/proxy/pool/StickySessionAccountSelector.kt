@@ -63,8 +63,15 @@ class StickySessionAccountSelector(
         }
     }
 
-    fun removeBindingsForAccount(accountId: String) = synchronized(lock) {
-        val removed = sessionServingAccountsMap.entries.removeIf { it.value == accountId }
+    fun removeBindingsForAccount(accountId: String, family: String? = null) = synchronized(lock) {
+        val removed = if (family == null) {
+            sessionServingAccountsMap.entries.removeIf { it.value == accountId }
+        } else {
+            val suffix = ":$family"
+            sessionServingAccountsMap.entries.removeIf {
+                it.value == accountId && (it.key.endsWith(suffix) || it.key.endsWith(":default"))
+            }
+        }
         if (removed) syncState()
     }
 
@@ -220,7 +227,7 @@ class StickySessionAccountSelector(
         val targetFamily = family ?: "default"
 
         synchronized(lock) {
-            removeBindingsForAccount(failedAccountId)
+            removeBindingsForAccount(failedAccountId, targetFamily)
 
             val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
                 .filter { it.id != failedAccountId }

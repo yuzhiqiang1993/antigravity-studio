@@ -131,6 +131,7 @@ sealed class NeutralStreamChunk {
         val statusCode: Int = 500,
         /** 上游 HTTP 流已经建立后发生的解析/断流错误不能再修改下游状态码。 */
         val responseStarted: Boolean = false,
-        val source: StreamErrorSource = StreamErrorSource.STUDIO_PROXY
+        val source: StreamErrorSource = StreamErrorSource.STUDIO_PROXY,
+        val retryAfterMs: Long? = null
     ) : NeutralStreamChunk()
 }

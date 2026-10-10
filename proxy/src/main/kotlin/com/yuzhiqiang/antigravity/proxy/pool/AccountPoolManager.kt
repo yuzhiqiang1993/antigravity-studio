@@ -701,30 +701,61 @@ class AccountPoolManager(
         syncBindingStrategy(configRepository.currentConfig.accountPoolRelayConfig)
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
+        val snapshot = quotaSnapshots.value[failedAccountId]
+        val isRateLimited = reason == RelayReason.RateLimited
         val isForbidden = reason == RelayReason.Forbidden
 
-        val snapshot = quotaSnapshots.value[failedAccountId]
-        val cooldownMs = if (isForbidden) {
-            cooldownTracker.testCooldownMsOverride ?: maxOf(effectiveCooldownMs, 30 * 60 * 1000L)
-        } else {
-            cooldownTracker.calculateSmartCooldownMs(
-                snapshot = snapshot,
-                family = targetFamily,
-                configuredCooldownMs = effectiveCooldownMs
-            )
-        }
-
-        cooldownTracker.record429(
-            failedAccountId = failedAccountId,
-            targetFamily = targetFamily,
-            effectiveCooldownMs = cooldownMs,
-            fetchedAt = snapshot?.fetchedAt ?: 0L
-        )
-
-        if (cooldownMs > 0L) {
-            submitBackgroundTask {
-                delay((cooldownMs + 500L).milliseconds)
-                checkAndRestoreHostRelay()
+        when {
+            isRateLimited -> {
+                val cooldownMs = cooldownTracker.calculateSmartCooldownMs(
+                    snapshot = snapshot,
+                    family = targetFamily,
+                    configuredCooldownMs = effectiveCooldownMs
+                )
+                cooldownTracker.record429(
+                    failedAccountId = failedAccountId,
+                    targetFamily = targetFamily,
+                    effectiveCooldownMs = cooldownMs,
+                    fetchedAt = snapshot?.fetchedAt ?: 0L
+                )
+                if (cooldownMs > 0L) {
+                    submitBackgroundTask {
+                        delay((cooldownMs + 500L).milliseconds)
+                        checkAndRestoreHostRelay()
+                    }
+                }
+            }
+            isForbidden -> {
+                val cooldownMs = cooldownTracker.testCooldownMsOverride ?: maxOf(effectiveCooldownMs, 30 * 60 * 1000L)
+                cooldownTracker.recordForbidden(
+                    failedAccountId = failedAccountId,
+                    targetFamily = targetFamily,
+                    effectiveCooldownMs = cooldownMs
+                )
+                if (cooldownMs > 0L) {
+                    submitBackgroundTask {
+                        delay((cooldownMs + 500L).milliseconds)
+                        checkAndRestoreHostRelay()
+                    }
+                }
+            }
+            else -> {
+                // 5xx 上游错误、网络传输异常、401 刷新失败等瞬态非配额错误
+                val statusCode = when (reason) {
+                    is RelayReason.Custom -> {
+                        val msg = reason.description
+                        msg.substringAfter("HTTP ", "").substringBefore(" ").substringBefore(")").toIntOrNull()
+                            ?: msg.substringAfter("status=", "").substringBefore(" ").toIntOrNull()
+                            ?: 503
+                    }
+                    RelayReason.AuthFailed -> 401
+                    else -> 503
+                }
+                cooldownTracker.recordTransientFailure(
+                    failedAccountId = failedAccountId,
+                    targetFamily = targetFamily,
+                    statusCode = statusCode
+                )
             }
         }
 

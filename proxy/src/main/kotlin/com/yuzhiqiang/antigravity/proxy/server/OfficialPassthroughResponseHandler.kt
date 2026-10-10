@@ -44,6 +44,8 @@ internal data class OfficialResponseHandlingResult(
 
 internal class OfficialPassthroughResponseHandler(
     private val nonStreamingReadTimeoutMs: Long = 120_000L,
+    private val streamFirstByteTimeoutMs: Long = 60_000L,
+    private val streamIdleTimeoutMs: Long = 120_000L,
     private val actualPortProvider: () -> Int
 ) {
     suspend fun handle(
@@ -215,7 +217,10 @@ internal class OfficialPassthroughResponseHandler(
         var firstRead = -1
         var firstReadFailure: NeutralStreamChunk.Error? = null
         try {
-            firstRead = source.readAvailable(firstBuffer)
+            val bytesRead = withTimeoutOrNull(streamFirstByteTimeoutMs.milliseconds) {
+                source.readAvailable(firstBuffer)
+            } ?: throw SocketTimeoutException("Official stream first byte timed out ($streamFirstByteTimeoutMs ms)")
+            firstRead = bytesRead
             if (firstRead <= 0) {
                 throw source.closedCause ?: java.io.IOException("Stream closed before receiving initial data")
             }
@@ -368,7 +373,9 @@ internal class OfficialPassthroughResponseHandler(
                             currentCoroutineContext().ensureActive()
                             failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
                             failureStage = "upstream-read"
-                            val read = source.readAvailable(firstBuffer)
+                            val read = withTimeoutOrNull(streamIdleTimeoutMs.milliseconds) {
+                                source.readAvailable(firstBuffer)
+                            } ?: throw SocketTimeoutException("Official stream idle timed out ($streamIdleTimeoutMs ms)")
                             if (read < 0) break
                             if (read == 0) continue
                             failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
@@ -493,7 +500,9 @@ internal class OfficialPassthroughResponseHandler(
                                 currentCoroutineContext().ensureActive()
                                 failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
                                 failureStage = "upstream-read"
-                                val read = source.readAvailable(buffer)
+                                val read = withTimeoutOrNull(streamIdleTimeoutMs.milliseconds) {
+                                    source.readAvailable(buffer)
+                                } ?: throw SocketTimeoutException("Official stream idle timed out ($streamIdleTimeoutMs ms)")
                                 if (read <= 0) {
                                     if (read < 0) break
                                     continue

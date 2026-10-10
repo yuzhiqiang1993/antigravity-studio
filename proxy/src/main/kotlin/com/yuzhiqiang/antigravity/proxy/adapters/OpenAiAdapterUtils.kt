@@ -47,10 +47,12 @@ internal object OpenAiAdapterUtils {
         val status = bodyResult.exceptionOrNull()
             ?.let(ProviderAdapter::upstreamFailureStatus)
             ?: response.status.value
+        val retryAfterMs = com.yuzhiqiang.antigravity.proxy.network.RetryAfterParser.parseRetryAfterMs(response.headers)
         collector.emit(ObservedChunk(
             NeutralStreamChunk.Error(
                 providerName + " API error (" + response.status.value + "): " + displayMessage,
-                status
+                status,
+                retryAfterMs = retryAfterMs
             )
         ))
     }

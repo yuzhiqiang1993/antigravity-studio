@@ -347,23 +347,34 @@ internal class OfficialPassthroughForwarder(
                             } else {
                                 false
                             }
-                            val effectiveMaxInPlaceRetries = resolveMaxInPlace429Retries(
-                                isRelayEnabled = accountPoolManager?.isRelayEnabled == true,
-                                hasHealthyBackup = hasHealthyBackup,
-                                isCurrentAccountLowOrDepleted = isCurrentAccountLowOrDepleted,
-                                strategy = activeStrategy
-                            )
+                            val retryAfterMs = com.yuzhiqiang.antigravity.proxy.network.RetryAfterParser.parseRetryAfterMs(response.headers)
+                            val hasLongRetryAfter = (retryAfterMs ?: 0L) > 2_000L
+                            val effectiveMaxInPlaceRetries = if (hasLongRetryAfter && hasHealthyBackup) {
+                                0 // 上游明确要求等待超过2秒且池中有备用账号，立刻换号接力，不浪费原地时间
+                            } else {
+                                resolveMaxInPlace429Retries(
+                                    isRelayEnabled = accountPoolManager?.isRelayEnabled == true,
+                                    hasHealthyBackup = hasHealthyBackup,
+                                    isCurrentAccountLowOrDepleted = isCurrentAccountLowOrDepleted,
+                                    strategy = activeStrategy
+                                )
+                            }
                             val totalSameAccountAttempts = effectiveMaxInPlaceRetries + 1
 
                             // 1.1 偶发瞬时速率/并发抖动：断路器未熔断且在原地重试限额内
                             if (!isBreakerOpen && consecutiveFailures <= effectiveMaxInPlaceRetries) {
-                                val inPlaceBackoff = calculateInPlace429BackoffMs(
+                                val computedBackoff = calculateInPlace429BackoffMs(
                                     attemptCount = consecutiveFailures,
                                     hasHealthyBackup = hasHealthyBackup
                                 )
+                                val inPlaceBackoff = if (retryAfterMs != null && retryAfterMs > 0L) {
+                                    maxOf(computedBackoff, minOf(retryAfterMs, 3_000L))
+                                } else {
+                                    computedBackoff
+                                }
                                 lastInPlaceBackoffMs = inPlaceBackoff
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $consecutiveFailures/$totalSameAccountAttempts 次），原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $consecutiveFailures/$totalSameAccountAttempts 次，Retry-After=${retryAfterMs ?: 0}ms），原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
                                 }
                                 return@execute OfficialResponseHandlingResult(
                                     status = 429,
@@ -659,9 +670,14 @@ internal class OfficialPassthroughForwarder(
 
                     if (responseStarted) {
                         val respondingId = currentAccount?.id ?: hostAccount?.id ?: effectiveAccountId
-                        if (respondingId != null && lastStatus in 200..299) {
-                            circuitBreaker.recordSuccess(respondingId, family)
-                            telemetryTracker.recordObservation(respondingId, timing.elapsedMs(), true)
+                        if (respondingId != null) {
+                            if (lastStatus in 200..299) {
+                                circuitBreaker.recordSuccess(respondingId, family)
+                                telemetryTracker.recordObservation(respondingId, timing.elapsedMs(), true)
+                            } else if (lastErrorSource == StreamErrorSource.UPSTREAM_TRANSPORT || lastErrorSource == StreamErrorSource.UPSTREAM_RESPONSE) {
+                                circuitBreaker.recordFailure(respondingId, family, lastStatus)
+                                telemetryTracker.recordObservation(respondingId, timing.elapsedMs(), false)
+                            }
                         }
                         return
                     }
