@@ -77,7 +77,7 @@ fun AccountWakeDialog(
 
     // 官方模型配置与禁用列表
     val officialModels by modelViewModel.officialModels.collectAsState()
-    val probeModels by accountViewModel.claudeScreeningService.catalogUpdates.collectAsState()
+    val probeModels by accountViewModel.probeCatalogModels.collectAsState()
     val isFetchingOfficialModels by modelViewModel.isFetchingOfficialModels.collectAsState()
     val config by modelViewModel.config.collectAsState()
 
