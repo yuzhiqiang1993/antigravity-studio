@@ -9,7 +9,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
-/** Shares the repository and engine-owned refresh runtime with every page. */
+/**
+ * 会话管理服务默认实现。
+ *
+ * 聚合底层 [SessionRepository] 会话持久化仓储与 [SessionRefreshRuntime] 定时刷新运行时，
+ * 为 UI 表现层提供跨页面的会话数据源、自动刷新调度控制以及 AI 会话标题提炼模型配置。
+ *
+ * 架构特性：
+ * - 采用 Kotlin 接口委托语法（`by repository`）实现仓储能力的透明转发与按需解耦。
+ * - 异步修改配置派发至 [Dispatchers.IO]。
+ *
+ * @param repository 底层会话仓储
+ * @param configStore 配置仓储
+ * @param refreshRuntime 会话后台刷新运行时
+ * @param accounts 账号列表状态流
+ * @param officialModels 官方模型状态流
+ */
 class DefaultSessionService(
     repository: SessionRepository,
     private val configStore: ConfigRepository,

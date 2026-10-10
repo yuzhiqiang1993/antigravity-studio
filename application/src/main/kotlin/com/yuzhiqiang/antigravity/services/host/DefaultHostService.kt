@@ -7,6 +7,19 @@ import com.yuzhiqiang.antigravity.domain.model.host.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * 宿主环境管理服务默认实现。
+ *
+ * 封装 IDE、CLI 及集成宿主的探测、生命周期进程控制（启动/重启/重置）与环境补丁注入。
+ * 遵循职责分明原则，将底层操作系统交互与文件检测委托给 [HostOperations]，配置读取委托给 [ConfigRepository]。
+ *
+ * 线程安全性：所有挂起方法均在 [Dispatchers.IO] 上下文中安全调度，并确保正确的协程取消传播。
+ *
+ * @param store 配置持久化仓储接口
+ * @param operations 宿主底层操作适配器
+ * @param isProxyRunning 代理服务当前运行状态流
+ * @param actualProxyPort 代理服务当前实际监听端口流
+ */
 class DefaultHostService(
     private val store: ConfigRepository,
     private val operations: HostOperations,

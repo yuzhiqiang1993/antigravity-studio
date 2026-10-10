@@ -12,7 +12,19 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * 账号 Token 自动续签与生命周期巡检管理器。
- * 周期性扫描所有托管账号，在 Access Token 到期前 5 分钟自动静默刷新。
+ *
+ * 周期性扫描所有托管账号，在 Access Token 到期前 5 分钟自动静默刷新；
+ * 支持外部 IDE 凭据自愈恢复、账号级并发互斥加锁防重复刷新。
+ *
+ * 线程安全与并发设计：
+ * - 采用 [ConcurrentHashMap] 维护单账号细粒度 [Mutex]，避免全局锁阻塞，确保不同账号刷新完全并行，同一账号刷新互斥。
+ * - 周期循环协程绑定独立的 [SupervisorJob]，异常隔离，不影响外部组件生命周期。
+ *
+ * @param accountStore 账号持久化仓储
+ * @param refreshTokens 底层 OAuth 刷新令牌调用函数
+ * @param readExternalAccount 外部宿主凭据解析函数（用于自愈）
+ * @param dispatcher 内部协程调度器，默认为 [Dispatchers.IO]
+ * @param waitForNext 定时等待函数（便于单测精准时间模拟）
  */
 class TokenRenewalManager(
     private val accountStore: AccountPersistence,

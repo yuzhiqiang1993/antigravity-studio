@@ -7,6 +7,23 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * 账号登录与凭据导入认证服务默认实现。
+ *
+ * 负责 Google OAuth 浏览器重定向授权、本地回调监听、OAuth 授权取消以及 Token 字符串/批量账号的导入解析与入库。
+ *
+ * 线程安全设计：
+ * - 内部维护 [runtimeJob] 配合 [SupervisorJob]，避免单一授权异常导致全局 Scope 损坏。
+ * - 采用 `@Synchronized` 锁与状态检查保障单一时刻仅允许一个 OAuth 授权任务运行，杜绝并发授权竞态。
+ *
+ * @param authenticate 底层 OAuth 认证执行函数
+ * @param importToken 单 Token 导入解析函数
+ * @param importAccounts 批量账号导入解析函数
+ * @param saveAccount 账号信息持久化保存函数
+ * @param submitCallback 手动授权重定向 URL 提交回调
+ * @param cancelAuthentication 取消正在进行的授权操作回调
+ * @param dispatcher 内部协程调度器，默认为 [Dispatchers.IO]
+ */
 class DefaultAccountAuthenticationService(
     private val authenticate: suspend (Boolean, (String) -> Unit) -> Result<AccountInfo>,
     private val importToken: suspend (String) -> Result<AccountInfo>,
