@@ -198,7 +198,8 @@ private fun TargetCardItem(
     }
 
 
-    val isServingActive = state.phase.isInFlight && !state.isCompleted
+    // Hold 覆盖：工具间隙时 Hold 机制保持 isStreaming=true（即使 phase 已非 isInFlight），防止跑马灯闪断
+    val isServingActive = (state.phase.isInFlight || state.isStreaming) && !state.isCompleted
     val deeperStreamerColor = remember(themePrimary, isDark) {
         StudioThemeColors.deeperServingStreamerColor(themePrimary, isDark)
     }

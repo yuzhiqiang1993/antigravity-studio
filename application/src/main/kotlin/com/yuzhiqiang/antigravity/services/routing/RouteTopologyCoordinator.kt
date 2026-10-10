@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.routing.*
+import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import kotlinx.coroutines.*
 
@@ -23,6 +24,11 @@ class RouteTopologyCoordinator(
     private val quotaService: com.yuzhiqiang.antigravity.contracts.app.account.QuotaService? = null,
     externalScope: CoroutineScope? = null
 ) : RouteTopologyService {
+    /** 退场淡出步数（每步间隔 RETIREMENT_STEP_DELAY_MS，总时长 = 步数 × 间隔） */
+    private companion object {
+        const val RETIREMENT_STEPS = 5
+        const val RETIREMENT_STEP_DELAY_MS = 60L
+    }
     private val coordinatorJob = SupervisorJob(externalScope?.coroutineContext?.job)
     private val scope = CoroutineScope((externalScope?.coroutineContext ?: Dispatchers.Default) + coordinatorJob)
     private val stateMutex = Mutex()
@@ -112,13 +118,25 @@ class RouteTopologyCoordinator(
         val privacy = activityRepository.isPrivacyMode.value
         _traceLogs.value = activityRepository.liveLogs.value.take(50).map { logToTraceItem(it, privacy) }
         // 展示缓冲只生成决策流水，网络生命周期只消费共享请求快照。
-        val excludedIds = activityRepository.requestLogs.value.filterNot { it.isTopologyGenerationRequest() }.map { it.id }
+        // 但 Hold 中仍为 WORKING 的会话不应被移除，保持与账号卡片活跃态同步。
+        val heldSessionIds = activityRepository.executionStates.value.values
+            .filter { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() }
+            .mapNotNull { it.sessionId }
+            .toSet()
+        val excludedIds = activityRepository.requestLogs.value
+            .filterNot { it.isTopologyGenerationRequest() }
+            .filter { log -> val sid = log.sessionId?.trim()?.takeIf { it.isNotEmpty() } ?: log.id; sid !in heldSessionIds }
+            .map { it.id }
         for (id in excludedIds) {
             requests.remove(id)
             retirementJobs.remove(id)?.cancel()
         }
         val logs = activityRepository.requestLogs.value
-            .distinctBy { it.id }.filter { it.isTopologyGenerationRequest() }
+            .distinctBy { it.id }
+            .filter { log ->
+                log.isTopologyGenerationRequest() ||
+                    (log.sessionId?.trim()?.takeIf { it.isNotEmpty() } ?: log.id) in heldSessionIds
+            }
         val currentIds = logs.map { it.id }.toSet()
         for (log in logs) {
             val previous = requests[log.id]
@@ -189,6 +207,12 @@ class RouteTopologyCoordinator(
     }
 
     private fun publishSessions() {
+        // 读取 SessionActivityTracker 的 Hold 机制：工具间隙时仍保持 WORKING 的会话 ID
+        val heldSessionIds = activityRepository.executionStates.value.values
+            .filter { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() }
+            .mapNotNull { it.sessionId }
+            .toSet()
+
         _activeSessions.value = requests.values.groupBy { it.sessionId }.values.flatMap { group ->
             val inFlight = group.filter { it.isStreaming }
             val visible = inFlight.ifEmpty {
@@ -198,11 +222,14 @@ class RouteTopologyCoordinator(
             visible.groupBy { "${it.accountEmailOrProvider}@@${it.modelName}" }.values.map { modelGroup ->
                 val phase = modelGroup.map { it.phase }.dominantFlowPhase()
                 val dominant = modelGroup.filter { it.phase == phase }.maxByOrNull { it.startedAtMs } ?: modelGroup.last()
+                // Hold 覆盖：工具间隙时 Hold 机制保持该会话为 WORKING，防止跑马灯闪断
+                val isHeld = dominant.sessionId in heldSessionIds
                 dominant.copy(
-                    isStreaming = modelGroup.any { it.isStreaming },
-                    isCompleted = modelGroup.all { it.isCompleted },
+                    isStreaming = modelGroup.any { it.isStreaming } || isHeld,
+                    isCompleted = modelGroup.all { it.isCompleted } && !isHeld,
                     exitAlpha = modelGroup.maxOf { it.exitAlpha },
-                    tokenCount = modelGroup.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum()
+                    tokenCount = modelGroup.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum(),
+                    phase = if (isHeld && phase?.isInFlight != true) SessionFlowPhase.THINKING else (phase ?: dominant.phase)
                 )
             }
         }
@@ -211,13 +238,19 @@ class RouteTopologyCoordinator(
     private fun scheduleRequestRetirement(requestId: String) {
         retirementJobs[requestId]?.cancel()
         retirementJobs[requestId] = scope.launch {
-            for (step in 1..5) {
-                delay(60L)
+            var step = 0
+            while (step < RETIREMENT_STEPS) {
+                delay(RETIREMENT_STEP_DELAY_MS)
                 stateMutex.withLock {
                     val request = requests[requestId] ?: return@launch
                     if (request.isStreaming || requestId !in handledCompletedLogIds) return@launch
-                    requests[requestId] = request.copy(exitAlpha = 1f - step / 5f)
-                    if (step == 5) {
+                    // Hold 保护：会话仍在工具间隙 Hold 中时，跳过本轮不推进退场步数
+                    val isHeld = activityRepository.executionStates.value.values
+                        .any { it.sessionId == request.sessionId && it.status == SessionTurnStatus.WORKING }
+                    if (isHeld) return@withLock
+                    step++
+                    requests[requestId] = request.copy(exitAlpha = 1f - step.toFloat() / RETIREMENT_STEPS)
+                    if (step == RETIREMENT_STEPS) {
                         requests.remove(requestId)
                         retirementJobs.remove(requestId)
                     }
