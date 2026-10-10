@@ -88,7 +88,8 @@ val applicationServiceModule = module {
             get(),
             get(),
             proxy.isRunning,
-            proxy.actualPort
+            proxy.actualPort,
+            isPrimaryInstanceProvider = { com.yuzhiqiang.antigravity.studio.platform.AppInstanceLock.isLockHeld }
         )
     }
 

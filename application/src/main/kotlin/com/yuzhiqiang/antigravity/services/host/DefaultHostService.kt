@@ -24,16 +24,32 @@ class DefaultHostService(
     private val store: ConfigRepository,
     private val operations: HostOperations,
     override val isProxyRunning: StateFlow<Boolean>,
-    override val actualProxyPort: StateFlow<Int>
+    override val actualProxyPort: StateFlow<Int>,
+    private val isPrimaryInstanceProvider: () -> Boolean = { true }
 ) : HostService {
     override val config = store.configState
     override val versionUpdates = operations.versionUpdates
 
+    /**
+     * 仅当当前实例未持有主实例排他锁（即有另一主实例在运行）且发生了端口顺延时，
+     * 判定为受保护的次级调试实例。
+     * 生产环境下始终为主实例（持有排他锁），此项恒为 false，保证生产环境不受任何限制。
+     */
+    private val isProtectedSecondaryInstance: Boolean
+        get() = !isPrimaryInstanceProvider() && isProxyRunning.value && actualProxyPort.value != store.currentConfig.proxyPort
+
+    private fun effectiveInspectionPort(port: Int): Int {
+        val desired = store.currentConfig.proxyPort
+        return if (isProtectedSecondaryInstance && port == actualProxyPort.value) desired else port
+    }
+
     override suspend fun inspectHost(hostKey: String, port: Int) = withContext(Dispatchers.IO) {
-        operations.inspect(hostKey, port, isProxyRunning.value, config.value.customHostPaths)
+        val effectivePort = effectiveInspectionPort(port)
+        operations.inspect(hostKey, effectivePort, isProxyRunning.value, config.value.customHostPaths)
     }
     override suspend fun inspectAll(port: Int) = withContext(Dispatchers.IO) {
-        operations.inspectAll(port, isProxyRunning.value, config.value.customHostPaths)
+        val effectivePort = effectiveInspectionPort(port)
+        operations.inspectAll(effectivePort, isProxyRunning.value, config.value.customHostPaths)
     }
     override suspend fun checkVersions(versions: Map<String, String?>, force: Boolean) = withContext(Dispatchers.IO) {
         versions.map { (key, version) -> async { operations.checkVersion(key, version, force) } }.awaitAll()
@@ -41,6 +57,17 @@ class DefaultHostService(
     }
 
     override suspend fun setIntegration(hostKey: String, enabled: Boolean, wasRunning: Boolean, port: Int) = withContext(Dispatchers.IO) {
+        if (isProtectedSecondaryInstance) {
+            com.yuzhiqiang.antigravity.logging.AppLog.w("Host/Service") {
+                "当前实例处于伴随次级模式 (${actualProxyPort.value} != ${store.currentConfig.proxyPort})，禁止修改宿主配置以保护主实例代理。"
+            }
+            return@withContext HostIntegrationResult(
+                succeeded = false,
+                wasRunning = wasRunning,
+                status = null,
+                error = "主实例代理正在运行，已阻止次级实例修改宿主配置"
+            )
+        }
         val paths = config.value.customHostPaths
         val running = hostKey != "cli" && (wasRunning || operations.isRunning(hostKey, paths[hostKey]))
         val result = operations.setIntegration(hostKey, enabled, port, paths[hostKey]).propagateCancellation()
@@ -58,6 +85,12 @@ class DefaultHostService(
 
     override suspend fun executeProcess(hostKey: String, action: HostProcessAction, port: Int) = withContext(Dispatchers.IO) {
         val path = config.value.customHostPaths[hostKey]
+        if (hostKey == "ide" && action == HostProcessAction.RESET && isProtectedSecondaryInstance) {
+            com.yuzhiqiang.antigravity.logging.AppLog.w("Host/Service") {
+                "当前实例处于伴随次级模式，禁止重置宿主配置以保护主实例代理。"
+            }
+            return@withContext HostProcessResult(false, error = "主实例代理正在运行，已阻止次级实例重置宿主配置")
+        }
         if (hostKey == "ide" && action == HostProcessAction.LAUNCH && operations.isIdeActive(port) && !isProxyRunning.value) {
             return@withContext HostProcessResult(false, requiresProxy = true)
         }

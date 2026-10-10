@@ -51,7 +51,8 @@ class HostServiceBoundaryTest {
         val operations = Operations()
         val running = MutableStateFlow(false)
         val port = MutableStateFlow(8321)
-        val service = DefaultHostService(store, operations, running, port)
+        var isPrimary = true
+        val service = DefaultHostService(store, operations, running, port, isPrimaryInstanceProvider = { isPrimary })
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
@@ -214,5 +215,52 @@ class HostServiceBoundaryTest {
         assertTrue(f.service.pathExists("/test"))
         assertFalse(f.service.isCockpitPluginInstalled())
         assertEquals(listOf("discover:app", "exists:/test", "plugin"), f.operations.calls)
+    }
+
+    @Test
+    fun fallbackPortBlocksSetIntegrationAndResetToProtectRunningPrimaryInstance() = withFixture { f ->
+        // 模拟当前实例为开发伴随次级实例（未持有主实例锁），端口顺延至 8322，而期望主端口为 8321
+        f.isPrimary = false
+        f.running.value = true
+        f.port.value = 8322
+        f.store.updateConfig { it.copy(proxyPort = 8321) }
+
+        // 尝试以顺延端口修改 IDE 接入，必须被坚决拦截以保护生产环境主实例
+        val integrationResult = f.service.setIntegration("ide", true, false, 8322)
+        assertFalse(integrationResult.succeeded, "次级顺延实例必须被禁止修改宿主配置")
+        assertTrue(f.operations.calls.none { it.startsWith("integration:") }, "不得向底层下发 integration 调用")
+
+        // 尝试以顺延端口重置 IDE 接入，也必须被坚决拦截
+        val resetResult = f.service.executeProcess("ide", HostProcessAction.RESET, 8322)
+        assertFalse(resetResult.succeeded, "次级顺延实例必须被禁止重置宿主配置")
+        assertTrue(f.operations.calls.none { it.startsWith("process:ide:RESET") }, "不得向底层下发 RESET 调用")
+    }
+
+    @Test
+    fun fallbackPortInspectUsesDesiredPortToAvoidMismatch() = withFixture { f ->
+        // 模拟当前实例为开发伴随次级实例（未持有主实例锁），端口顺延至 8322，而期望主端口为 8321
+        f.isPrimary = false
+        f.running.value = true
+        f.port.value = 8322
+        f.store.updateConfig { it.copy(proxyPort = 8321) }
+
+        // 当次级顺延实例执行宿主探测时，目标端口自动映射为期望主端口 8321，保持与主实例代理一致
+        f.service.inspectHost("ide", 8322)
+        assertEquals(listOf("inspect:ide:8321:true:null"), f.operations.calls)
+    }
+
+    @Test
+    fun primaryInstanceCanAlwaysManageHostRegardlessOfPortFallback() = withFixture { f ->
+        // 模拟发布后的生产环境唯一实例（持有排他锁 isPrimary = true），即使在罕见端口顺延下依然完全具备合法宿主管理权限
+        f.isPrimary = true
+        f.running.value = true
+        f.port.value = 8322
+        f.store.updateConfig { it.copy(proxyPort = 8321) }
+        f.operations.active = true
+
+        // 生产环境下主实例正常执行接入，不受次级拦截
+        val integrationResult = f.service.setIntegration("ide", true, false, 8322)
+        assertTrue(integrationResult.succeeded, "生产环境下主实例应始终具备正常的宿主接入管理能力")
+        assertTrue(f.operations.calls.any { it.startsWith("integration:ide:true:8322:") }, "生产环境下正常向底层下发调用")
     }
 }
