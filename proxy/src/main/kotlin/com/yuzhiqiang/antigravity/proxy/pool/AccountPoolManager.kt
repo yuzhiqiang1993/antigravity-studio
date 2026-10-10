@@ -516,6 +516,87 @@ class AccountPoolManager(
         )
     }
 
+    enum class PreflightNoAccountReason {
+        NO_ACCOUNTS,
+        CLAUDE_RESTRICTED,
+        ALL_TRULY_EXHAUSTED,
+        ALL_RATE_LIMITED,
+        ALL_BELOW_THRESHOLD,
+        GENERIC_UNQUALIFIED
+    }
+
+    fun isAccountQuotaZero(
+        accountId: String,
+        family: String?,
+        modelId: String? = null
+    ): Boolean {
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
+        return quotaEvaluator.isQuotaZero(
+            quotas = quotaSnapshots.value,
+            accountId = accountId,
+            family = targetFamily,
+            modelId = modelId
+        )
+    }
+
+    fun resolvePreflightNoAccountReason(
+        family: String?,
+        modelId: String? = null
+    ): PreflightNoAccountReason {
+        val allAccounts = accountOperations.currentAccounts()
+        if (allAccounts.isEmpty()) return PreflightNoAccountReason.NO_ACCOUNTS
+
+        val config = configRepository.currentConfig.accountPoolRelayConfig
+        val excludedIds = config.excludedAccountIds.toSet()
+        val candidateAccounts = allAccounts.filter {
+            it.id !in excludedIds && (it.tokens.refreshToken.isNotBlank() || it.tokens.accessToken.isNotBlank())
+        }
+        if (candidateAccounts.isEmpty()) return PreflightNoAccountReason.NO_ACCOUNTS
+
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId) ?: "gemini").lowercase()
+        if (targetFamily == "claude" && candidateAccounts.all { it.claudeStatus == ClaudeStatus.RESTRICTED }) {
+            return PreflightNoAccountReason.CLAUDE_RESTRICTED
+        }
+
+        val quotas = quotaSnapshots.value
+
+        // 1. 检查是否所有候选账号的额度真的清零了 (0%)
+        val allTrulyExhausted = candidateAccounts.all { acc ->
+            quotaEvaluator.isQuotaZero(quotas, acc.id, targetFamily, modelId)
+        }
+        if (allTrulyExhausted) {
+            return PreflightNoAccountReason.ALL_TRULY_EXHAUSTED
+        }
+
+        // 2. 额度未全部清零，检查是否全都处于 429 限流冷却中
+        val allRateLimited = candidateAccounts.all { acc ->
+            isAccountRateLimited(acc.id, targetFamily)
+        }
+        if (allRateLimited) {
+            return PreflightNoAccountReason.ALL_RATE_LIMITED
+        }
+
+        // 3. 检查是否是因为都低于准入门槛
+        val threshold = config.effectiveCandidateMinPercent
+        if (threshold > 0) {
+            val allBelowThreshold = candidateAccounts.all { acc ->
+                quotaEvaluator.isAccountBelowThreshold(
+                    quotas = quotas,
+                    accountId = acc.id,
+                    thresholdPercent = threshold,
+                    enablePreemptiveRelay = true,
+                    isRateLimited = false,
+                    modelId = modelId
+                )
+            }
+            if (allBelowThreshold) {
+                return PreflightNoAccountReason.ALL_BELOW_THRESHOLD
+            }
+        }
+
+        return PreflightNoAccountReason.GENERIC_UNQUALIFIED
+    }
+
     fun hasAnyAccountWithFiveHourQuota(
         family: String?,
         modelId: String? = null,
@@ -867,7 +948,8 @@ class AccountPoolManager(
             isLastGasp -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.LAST_GASP_FALLBACK
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.STICKY_SESSION
             strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.ROUND_ROBIN
-            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
+            strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST || (!isHostBelowThreshold && diag.isWeeklyUrgent) ->
+                com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.PREEMPTIVE_RELAY
             else -> com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED
         }
 

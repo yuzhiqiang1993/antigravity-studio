@@ -83,6 +83,13 @@ interface CoreStrings {
     val accountsRelayReasonForbidden: String
     val accountsRelayTokenRefreshed: String
     fun accountsAllExhaustedError(modelOrFamily: String): String
+    fun accountsQuotaExhaustedError(modelOrFamily: String): String
+    fun accountRateLimitedError(accountEmail: String, modelOrFamily: String): String
+    fun accountsAllRateLimitedError(modelOrFamily: String): String
+    fun accountsAllBelowThresholdError(modelOrFamily: String, thresholdPercent: Int): String
+    fun accountsNoneAvailableError(modelOrFamily: String): String
+    fun accountsClaudeRestrictedError(): String
+    fun accountForbiddenError(accountEmail: String, modelOrFamily: String): String
     val commonFetchFailed: String
     fun claudeModelFetchFailed(error: String): String
     fun claudeModelSyncSuccess(count: Int): String
