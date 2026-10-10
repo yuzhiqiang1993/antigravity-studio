@@ -898,12 +898,10 @@ class AccountPoolManager(
                 val isResetStrategy = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST
                 val (windowName, countdownText) = when {
                     (isResetStrategy || diag.isWeeklyUrgent) && weeklySec != null -> {
-                        val hours = maxOf(1L, weeklySec / 3600L)
-                        "周额度" to "$hours 小时"
+                        "周额度" to com.yuzhiqiang.antigravity.domain.model.routing.formatFriendlyCountdown(weeklySec)
                     }
                     fiveHourSec != null -> {
-                        val minutes = maxOf(1L, fiveHourSec / 60L)
-                        if (minutes < 60) "5小时额度" to "$minutes 分钟" else "5小时额度" to "${minutes / 60} 小时"
+                        "5小时额度" to com.yuzhiqiang.antigravity.domain.model.routing.formatFriendlyCountdown(fiveHourSec)
                     }
                     else -> "额度" to "不久"
                 }
