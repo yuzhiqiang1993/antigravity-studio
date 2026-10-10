@@ -325,10 +325,11 @@ object RouteAttributionFormatter {
             }
         }
 
-        val regex = Regex("""约\s*(\d+)\s*小时""")
-        val match = regex.find(decision.detailExplanation)
-        if (match != null) {
-            val totalHours = match.groupValues[1].toLongOrNull() ?: 12L
+        val hoursMinsRegex = Regex("""约\s*(\d+)\s*小时(?:\s*(\d+)\s*分钟)?""")
+        val hoursMinsMatch = hoursMinsRegex.find(decision.detailExplanation)
+        if (hoursMinsMatch != null) {
+            val totalHours = hoursMinsMatch.groupValues[1].toLongOrNull() ?: 12L
+            val mins = hoursMinsMatch.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }?.toLongOrNull()
             if (totalHours >= 24L) {
                 val d = totalHours / 24L
                 val h = totalHours % 24L
@@ -338,7 +339,11 @@ object RouteAttributionFormatter {
                     if (h > 0L) "$d 天 $h 小时" else "$d 天"
                 }
             }
-            return if (isEnglish) "${totalHours}h" else "$totalHours 小时"
+            return if (isEnglish) {
+                if (mins != null && mins > 0L) "${totalHours}h ${mins}m" else "${totalHours}h"
+            } else {
+                if (mins != null && mins > 0L) "$totalHours 小时 $mins 分钟" else "$totalHours 小时"
+            }
         }
 
         val minRegex = Regex("""约\s*(\d+)\s*分钟""")

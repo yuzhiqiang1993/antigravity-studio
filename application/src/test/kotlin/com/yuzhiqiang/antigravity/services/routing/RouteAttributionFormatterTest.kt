@@ -554,6 +554,48 @@ class RouteAttributionFormatterTest {
     }
 
     @Test
+    fun testPreemptiveRelayFormattedHoursAndMinutesHeadline() {
+        // 场景 1: 2小时 30分钟 (9000秒)
+        val decision = AccountSelectionDecision(
+            accountId = "acc-backup",
+            accountEmail = "demo049@lab.test",
+            category = DecisionCategory.PREEMPTIVE_RELAY,
+            reasonSummary = "重置优先调度",
+            detailExplanation = "分配至 demo049@lab.test，该账号 5 小时额度健康，周额度约 2 小时 30 分钟后清零，优先使用以免浪费",
+            candidateCount = 3,
+            winnerResetCountdownSec = 2 * 3600L + 30 * 60L,
+            isRelayed = true
+        )
+        val log = createLog(
+            clientSource = "Antigravity 2.0",
+            accountEmail = "demo049@lab.test",
+            decision = decision,
+            durationMs = 1700L,
+            isRelayed = true
+        )
+
+        val summary = RouteAttributionFormatter.format(log)
+
+        assertTrue(
+            summary.singleLineHeadline.contains("周额度约 2 小时 30 分钟后清零"),
+            "2小时30分钟倒计时必须精确展示小时与分钟，杜绝错误四舍五入为整小时，实际为: ${summary.singleLineHeadline}"
+        )
+        assertEquals("分配至 demo049@lab.test · 周额度约 2 小时 30 分钟 后重置", summary.compactReasonText)
+
+        // 场景 2: winnerResetCountdownSec 为 null，从 detailExplanation 提取小时和分钟
+        val fallbackDecision = decision.copy(winnerResetCountdownSec = null)
+        val fallbackLog = createLog(
+            clientSource = "Antigravity 2.0",
+            accountEmail = "demo049@lab.test",
+            decision = fallbackDecision,
+            durationMs = 1700L,
+            isRelayed = true
+        )
+        val fallbackSummary = RouteAttributionFormatter.format(fallbackLog)
+        assertEquals("分配至 demo049@lab.test · 周额度约 2 小时 30 分钟 后重置", fallbackSummary.compactReasonText)
+    }
+
+    @Test
     fun testCompactReasonOutputTokenTelemetryAndRequestedModelMapping() {
         val decision = AccountSelectionDecision(
             accountId = "acc-backup",

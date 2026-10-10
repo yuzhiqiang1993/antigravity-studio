@@ -72,9 +72,12 @@ data class RouteAttributionSummary(
  */
 fun formatFriendlyCountdown(totalSeconds: Long?, isEnglish: Boolean = false): String {
     if (totalSeconds == null || totalSeconds <= 0L) return if (isEnglish) "Soon" else "即将"
-    val days = totalSeconds / 86400L
-    val remSec = totalSeconds % 86400L
-    val hours = (remSec + 1800L) / 3600L
+    val totalMinutes = maxOf(0L, totalSeconds / 60L)
+    val totalHours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    val days = totalHours / 24L
+    val hours = totalHours % 24L
+
     if (days > 0L) {
         return if (isEnglish) {
             if (hours > 0L) "${days}d ${hours}h" else "${days}d"
@@ -82,7 +85,16 @@ fun formatFriendlyCountdown(totalSeconds: Long?, isEnglish: Boolean = false): St
             if (hours > 0L) "$days 天 $hours 小时" else "$days 天"
         }
     }
-    val totalHours = maxOf(1L, (totalSeconds + 1800L) / 3600L)
-    return if (isEnglish) "${totalHours}h" else "$totalHours 小时"
+
+    if (totalHours > 0L) {
+        return if (isEnglish) {
+            if (minutes > 0L) "${totalHours}h ${minutes}m" else "${totalHours}h"
+        } else {
+            if (minutes > 0L) "$totalHours 小时 $minutes 分钟" else "$totalHours 小时"
+        }
+    }
+
+    val displayMinutes = maxOf(1L, minutes)
+    return if (isEnglish) "${displayMinutes}m" else "$displayMinutes 分钟"
 }
 
