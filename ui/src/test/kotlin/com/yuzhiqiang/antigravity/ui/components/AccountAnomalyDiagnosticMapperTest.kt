@@ -92,6 +92,18 @@ class AccountAnomalyDiagnosticMapperTest {
     }
 
     @Test
+    fun testExtractVerificationUrlAccountsUrlWithTrailingPunctuation() {
+        val textWithDot = "Please visit https://accounts.google.com/signin/challenge."
+        assertEquals("https://accounts.google.com/signin/challenge", extractVerificationUrl(textWithDot))
+
+        val textWithParenthesis = "Security alert (see https://accounts.google.com/signin/challenge)"
+        assertEquals("https://accounts.google.com/signin/challenge", extractVerificationUrl(textWithParenthesis))
+
+        val textWithSemicolon = "Please visit https://accounts.google.com/signin/challenge; then retry."
+        assertEquals("https://accounts.google.com/signin/challenge", extractVerificationUrl(textWithSemicolon))
+    }
+
+    @Test
     fun testExtractVerificationUrlBlankReturnsNull() {
         assertNull(extractVerificationUrl(""))
         assertNull(extractVerificationUrl("   "))

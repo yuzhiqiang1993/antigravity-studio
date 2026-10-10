@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server.buffer
 
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.readByteArray
 import java.io.File
@@ -26,8 +26,8 @@ class AdaptiveBodySpoolerTest {
             assertTrue(payload.copyOf(1024).contentEquals(body.sniffPrefix(1024)))
 
             // 验证可以多次重复读取
-            val read1 = body.openChannel().readRemaining().readByteArray()
-            val read2 = body.openChannel().readRemaining().readByteArray()
+            val read1 = body.openChannel().readBuffer().readByteArray()
+            val read2 = body.openChannel().readBuffer().readByteArray()
             assertTrue(payload.contentEquals(read1))
             assertTrue(payload.contentEquals(read2))
         } finally {
@@ -50,8 +50,8 @@ class AdaptiveBodySpoolerTest {
             assertTrue(payload.copyOf(64 * 1024).contentEquals(body.sniffPrefix(64 * 1024)))
 
             // 验证多次 openChannel 重放一致性（模拟 429 换号重试）
-            val read1 = body.openChannel().readRemaining().readByteArray()
-            val read2 = body.openChannel().readRemaining().readByteArray()
+            val read1 = body.openChannel().readBuffer().readByteArray()
+            val read2 = body.openChannel().readBuffer().readByteArray()
             assertTrue(payload.contentEquals(read1))
             assertTrue(payload.contentEquals(read2))
         } finally {
@@ -82,10 +82,10 @@ class AdaptiveBodySpoolerTest {
             assertTrue(payload.copyOf(64 * 1024).contentEquals(sniffed))
 
             // 验证多次重放
-            val read1 = body.openChannel().readRemaining().readByteArray()
+            val read1 = body.openChannel().readBuffer().readByteArray()
             assertTrue(payload.contentEquals(read1))
 
-            val read2 = body.openChannel().readRemaining().readByteArray()
+            val read2 = body.openChannel().readBuffer().readByteArray()
             assertTrue(payload.contentEquals(read2))
         } finally {
             body.close()
@@ -111,8 +111,8 @@ class AdaptiveBodySpoolerTest {
             spooledFile = (body as SpooledFileReplayableRequestBody).file
             assertTrue(spooledFile.exists())
 
-            val read1 = body.openChannel().readRemaining().readByteArray()
-            val read2 = body.openChannel().readRemaining().readByteArray()
+            val read1 = body.openChannel().readBuffer().readByteArray()
+            val read2 = body.openChannel().readBuffer().readByteArray()
             assertTrue(payload.contentEquals(read1))
             assertTrue(payload.contentEquals(read2))
         } finally {

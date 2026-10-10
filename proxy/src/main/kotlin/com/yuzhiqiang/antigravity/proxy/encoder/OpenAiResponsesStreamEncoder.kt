@@ -12,9 +12,21 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 
 /**
- * OpenAI Responses SSE 协议下发编码器。
- * 遵循 response.output_item.added, delta, completed 等规范，
- * 并在检测到 namespace__tool 时还原命名空间结构。
+ * 标准 OpenAI Responses SSE 协议下发编码器。
+ *
+ * ## 严格遵循 OpenAI Responses API SSE 事件规范
+ * 1. **分级 Output Item 事件机**：
+ *    - `response.created`：首包下发响应创建帧与元数据；
+ *    - `response.output_item.added`：声明新的输出项（`message` 文本项或 `function_call` 工具项）；
+ *    - `response.text.delta` / `response.function_call_arguments.delta`：按 output item 索引持续下发正文或参数增量；
+ *    - `response.output_item.done`：单项输出完毕后显式标记完成；
+ *    - `response.completed`：下发最终完成帧，同步累计 usage 统计与状态。
+ *
+ * 2. **命名空间平铺与还原 (Namespace Handling)**：
+ *    - 当检测到形如 `namespace__tool` 的双下划线复合工具名时，自动还原命名空间调用结构，对齐多代理工具协同标准。
+ *
+ * 3. **线程安全性与单次调用生命周期**：
+ *    - 维护当前活跃项索引（[currentOutputIndex]）与文本增量缓存（[textBuffers]），设计为非线程安全单请求专用。
  */
 class OpenAiResponsesStreamEncoder(
     private var modelVersion: String? = null
