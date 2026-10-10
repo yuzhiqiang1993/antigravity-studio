@@ -330,8 +330,9 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolQuotaNoData = "No data yet"
     override fun accountsPoolQuotaSampleCount(count: Int) = if (count <= 1) "1 account" else "$count accounts"
     override fun accountsPoolQuotaWeeklyExhaustedCount(count: Int) = if (count <= 1) "1 weekly exhausted" else "$count weekly exhausted"
-    override val accountsQuotaWeeklyExhaustedBadge = "Weekly exhausted"
-    override fun accountsQuotaWaitWeeklyReset(countdown: String) = "Available after weekly reset ($countdown)"
+    override val accountsQuotaWeeklyExhaustedBadge = "Wait weekly"
+    override fun accountsQuotaWaitWeeklyReset(countdown: String) =
+        if (countdown.isBlank()) "Resets with weekly" else "After weekly reset ($countdown)"
 
     // Account Tags & Groups
     override val accountsTagFilter = "Tags"

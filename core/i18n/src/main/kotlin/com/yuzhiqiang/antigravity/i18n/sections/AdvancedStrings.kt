@@ -260,12 +260,12 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsNoQuotaData = "暂无数据"
     override val accountsQuotaResetSoon = "即将重置"
     override val accountsQuotaFull = "● 满额可用"
-    override val accountsQuotaResetInSuffix = " 后重置"
+    override val accountsQuotaResetInSuffix = "后重置"
 
     // Time & Countdown formatting
-    override fun formatCountdownDaysHours(days: Long, hours: Long) = "${days}天 ${hours}小时"
+    override fun formatCountdownDaysHours(days: Long, hours: Long) = "${days}天${hours}小时"
     override fun formatCountdownDays(days: Long) = "${days}天"
-    override fun formatCountdownHoursMinutes(hours: Long, minutes: Long) = "${hours}小时 ${minutes}分钟"
+    override fun formatCountdownHoursMinutes(hours: Long, minutes: Long) = "${hours}小时${minutes}分"
     override fun formatCountdownHours(hours: Long) = "${hours}小时"
     override fun formatCountdownMinutes(minutes: Long) = "${minutes}分钟"
     override val formatCountdownLessThanMinute = "< 1分钟"

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -639,17 +640,16 @@ private fun RingQuotaRow(
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val textTertiary = textMutedColor
 
-    val descAnnotated = remember(resetDescription, formattedDate, isFull, fullColor, textSecondary, textTertiary, isBlockedByWeekly, weeklyResetCountdown) {
-        if (isBlockedByWeekly && !weeklyResetCountdown.isNullOrBlank()) {
+    val descAnnotated = remember(s, resetDescription, formattedDate, isFull, fullColor, textSecondary, textTertiary, isBlockedByWeekly) {
+        if (isBlockedByWeekly && formattedDate == null) {
             buildAnnotatedString {
                 withStyle(
                     SpanStyle(
                         color = textTertiary,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace
+                        fontWeight = FontWeight.Medium
                     )
                 ) {
-                    append(s.accountsQuotaWaitWeeklyReset(weeklyResetCountdown))
+                    append(s.accountsQuotaWaitWeeklyReset(""))
                 }
             }
         } else {
@@ -657,8 +657,7 @@ private fun RingQuotaRow(
                 withStyle(
                     SpanStyle(
                         color = if (isBlockedByWeekly) textTertiary else if (isFull) fullColor else textSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = if (formattedDate != null || !isFull) FontFamily.Monospace else null
+                        fontWeight = FontWeight.SemiBold
                     )
                 ) {
                     append(resetDescription)
@@ -666,7 +665,7 @@ private fun RingQuotaRow(
                 if (formattedDate != null) {
                     withStyle(
                         SpanStyle(
-                            color = if (isFull) fullColor else textTertiary,
+                            color = if (isBlockedByWeekly) textTertiary else if (isFull) fullColor else textTertiary,
                             fontWeight = FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
@@ -687,7 +686,7 @@ private fun RingQuotaRow(
     ) {
         // 左侧：名称 + 高亮完整时间文案
         Column(
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            modifier = Modifier.weight(1f).padding(end = 4.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Row(
@@ -712,7 +711,7 @@ private fun RingQuotaRow(
                             text = s.accountsQuotaWeeklyExhaustedBadge,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Normal
+                                fontWeight = FontWeight.Medium
                             ),
                             color = textMutedColor,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
@@ -726,14 +725,16 @@ private fun RingQuotaRow(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = StudioDesignTokens.TextSize.resetCountdown
                 ),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
         // 右侧：绝对垂直拉齐的 [平滑滚动百分比] + [弹性 Spring 环形圈 Gauge]
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "${animatedPctFloat.toInt()}%",

@@ -88,7 +88,7 @@ class ModelQuotaUiExtTest {
         val hoursAndMins = ModelQuotaInfo(id = "m", displayName = "M", resetTimeEpochSeconds = now + 7200L + 900L)
         val zhHoursMins = hoursAndMins.formattedCountdown(StringsZh)
         assertNotNull(zhHoursMins)
-        assertTrue(zhHoursMins.contains("小时") && zhHoursMins.contains("分钟"))
+        assertTrue(zhHoursMins.contains("小时") && zhHoursMins.contains("分"))
 
         // Days and hours (e.g. 2 days 3 hours)
         val daysAndHours = ModelQuotaInfo(id = "m", displayName = "M", resetTimeEpochSeconds = now + 2 * 86400L + 3 * 3600L)
@@ -174,7 +174,7 @@ class ModelQuotaUiExtTest {
                     for (fraction in listOf(1.0, 0.5, 0.0)) {
                         val quota = ModelQuotaInfo(id = family, displayName = family, family = family,
                             window = window, remainingFraction = fraction, resetTimeEpochSeconds = reset)
-                        val countdown = if (strings === StringsZh) "2小时 15分钟" else "2h 15m"
+                        val countdown = if (strings === StringsZh) "2小时15分" else "2h 15m"
                         assertEquals(countdown, quota.formattedCountdown(strings, now))
                         assertEquals(countdown + strings.accountsQuotaResetInSuffix to date,
                             quota.resetDisplayText(strings, now), "$family / $window / $fraction")
@@ -211,7 +211,7 @@ class ModelQuotaUiExtTest {
         val cases = listOf(
             Triple(1L, "< 1分钟", "< 1m"), Triple(60L, "1分钟", "1m"),
             Triple(3600L, "1小时", "1h"), Triple(86400L, "1天", "1d"),
-            Triple(90000L, "1天 1小时", "1d 1h")
+            Triple(90000L, "1天1小时", "1d 1h")
         )
         for ((seconds, zh, en) in cases) {
             val quota = ModelQuotaInfo("gemini", "Gemini", resetTimeEpochSeconds = now + seconds)

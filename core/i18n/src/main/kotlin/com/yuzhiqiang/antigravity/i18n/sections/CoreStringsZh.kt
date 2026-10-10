@@ -328,9 +328,10 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolQuotaKnownOnly = "按已同步账号的剩余配额实时累计"
     override val accountsPoolQuotaNoData = "暂无数据"
     override fun accountsPoolQuotaSampleCount(count: Int) = "$count 个账号"
-    override fun accountsPoolQuotaWeeklyExhaustedCount(count: Int) = "$count 个周额度用完"
-    override val accountsQuotaWeeklyExhaustedBadge = "周额度已用完"
-    override fun accountsQuotaWaitWeeklyReset(countdown: String) = "可用需等周重置 (还需 $countdown)"
+    override fun accountsPoolQuotaWeeklyExhaustedCount(count: Int) = "$count 个周耗尽"
+    override val accountsQuotaWeeklyExhaustedBadge = "待周重置"
+    override fun accountsQuotaWaitWeeklyReset(countdown: String) =
+        if (countdown.isBlank()) "随周配额恢复" else "待周重置 ($countdown)"
 
     // Account Tags & Groups
     override val accountsTagFilter = "标签"
