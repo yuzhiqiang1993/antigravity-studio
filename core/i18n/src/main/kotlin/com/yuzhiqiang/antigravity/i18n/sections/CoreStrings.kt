@@ -268,6 +268,9 @@ interface CoreStrings {
     val accountsPoolQuotaKnownOnly: String
     val accountsPoolQuotaNoData: String
     fun accountsPoolQuotaSampleCount(count: Int): String
+    fun accountsPoolQuotaWeeklyExhaustedCount(count: Int): String
+    val accountsQuotaWeeklyExhaustedBadge: String
+    fun accountsQuotaWaitWeeklyReset(countdown: String): String
 
     // Account Tags & Groups
     val accountsTagFilter: String

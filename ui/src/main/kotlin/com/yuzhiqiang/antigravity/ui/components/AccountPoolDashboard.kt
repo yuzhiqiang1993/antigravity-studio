@@ -440,8 +440,8 @@ private fun PoolQuotaAction(
     var showQuotaDetails by remember { mutableStateOf(false) }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val s = strings()
-    val gemini = summaries.firstOrNull { it.family == "gemini" }?.fiveHour
-    val claude = summaries.firstOrNull { it.family == "claude" }?.fiveHour
+    val gemini = summaries.firstOrNull { it.family == "gemini" }?.let { it.effectiveCapacity ?: it.fiveHour }
+    val claude = summaries.firstOrNull { it.family == "claude" }?.let { it.effectiveCapacity ?: it.fiveHour }
 
     Box(modifier = modifier) {
         StudioTooltip(text = s.accountsPoolQuotaTooltip) {

@@ -1259,7 +1259,7 @@ class AccountPoolManagerTest {
             candidateMinPercent = 5
         ))
 
-        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.AVAILABLE)
         accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
         val accountD = AccountInfo(
             id = "acc_d",
@@ -1754,7 +1754,7 @@ class AccountPoolManagerTest {
         )
         assertNotNull(decisionExhausted)
         assertEquals(com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory.FAILOVER_EXHAUSTED, decisionExhausted.category)
-        assertEquals("主号额度告急接替", decisionExhausted.reasonSummary)
+        assertEquals("主号资格失效", decisionExhausted.reasonSummary)
 
         // 5. 备用号临期抢跑 (backup has urgent weekly reset countdown, host >= 20%) -> PREEMPTIVE_RELAY
         quotas[accountA.id] = quota(accountA, remaining = 0.60)

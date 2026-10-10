@@ -23,7 +23,8 @@ data class PoolFamilyQuotaSummary(
     val family: String,             // "gemini" / "claude"
     val label: String,              // "Gemini" / "Claude"
     val fiveHour: PoolWindowQuota?,
-    val weekly: PoolWindowQuota?
+    val weekly: PoolWindowQuota?,
+    val effectiveCapacity: PoolWindowQuota? = null
 )
 
 /**
@@ -60,6 +61,10 @@ object PoolQuotaAggregator {
         var weeklyValidAccounts = 0
         var weeklyExhaustedAccounts = 0
 
+        var effectiveRemainingSum = 0
+        var effectiveValidAccounts = 0
+        var effectiveExhaustedAccounts = 0
+
         for (acc in accounts) {
             val snapshot = quotas[acc.id]
 
@@ -90,6 +95,21 @@ object PoolQuotaAggregator {
                 weeklyValidAccounts += 1
                 if (pct <= 0 || weeklyBucket.isExhausted) {
                     weeklyExhaustedAccounts += 1
+                }
+            }
+
+            // 计算有效可调度 5 小时容量：
+            // 周额度耗尽的账号被硬性门控锁死，无法输出算力，其有效容量贡献为 0；
+            // 只要周额度 > 0，实打实按其自身 5 小时额度计入，绝不与周额度折算混用。
+            if (fiveHourBucket != null || weeklyBucket != null) {
+                val isWeeklyExhausted = weeklyBucket != null && (weeklyBucket.percentage <= 0 || weeklyBucket.isExhausted)
+                val rawFiveHourPct = fiveHourBucket?.percentage?.coerceIn(0, 100) ?: 100
+                val effectiveContribution = if (isWeeklyExhausted) 0 else rawFiveHourPct
+
+                effectiveRemainingSum += effectiveContribution
+                effectiveValidAccounts += 1
+                if (effectiveContribution <= 0 || isWeeklyExhausted || (fiveHourBucket != null && fiveHourBucket.isExhausted)) {
+                    effectiveExhaustedAccounts += 1
                 }
             }
         }
@@ -126,11 +146,26 @@ object PoolQuotaAggregator {
             )
         } else null
 
+        val effectiveQuota = if (effectiveValidAccounts > 0) {
+            val maxPct = effectiveValidAccounts * 100
+            val overall = if (maxPct > 0) {
+                ((effectiveRemainingSum.toDouble() / maxPct.toDouble()) * 100).roundToInt().coerceIn(0, 100)
+            } else 0
+            PoolWindowQuota(
+                remainingPercentSum = effectiveRemainingSum,
+                maxPercentSum = maxPct,
+                overallPercentage = overall,
+                validAccountCount = effectiveValidAccounts,
+                exhaustedAccountCount = effectiveExhaustedAccounts
+            )
+        } else null
+
         return PoolFamilyQuotaSummary(
             family = family,
             label = label,
             fiveHour = fiveHourQuota,
-            weekly = weeklyQuota
+            weekly = weeklyQuota,
+            effectiveCapacity = effectiveQuota
         )
     }
 }
