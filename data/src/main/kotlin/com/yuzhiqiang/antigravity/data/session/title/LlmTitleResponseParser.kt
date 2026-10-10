@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.data.session.title
 
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlinx.serialization.json.*
 
 /**
@@ -35,7 +35,8 @@ class LlmTitleResponseParser(
     private suspend fun readStream(channel: ByteReadChannel): String {
         val body = StringBuilder()
         while (true) {
-            val line = channel.readUTF8Line(MAX_STREAM_CHARS) ?: break
+            val line = channel.readLine() ?: break
+            if (line.length > MAX_STREAM_CHARS) return ""
             if (!line.startsWith("data:")) continue
             if (body.length + line.length + 1 > MAX_STREAM_CHARS) return ""
             body.append(line).append('\n')

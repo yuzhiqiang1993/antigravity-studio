@@ -35,7 +35,6 @@ import com.yuzhiqiang.antigravity.ui.screens.UsageScreen
 import com.yuzhiqiang.antigravity.ui.session.screens.SessionScreen
 
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
-import org.koin.compose.KoinContext
 import com.yuzhiqiang.antigravity.ui.presentation.UiNotificationCenter
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -83,7 +82,6 @@ fun App(
         }
     }
 
-    KoinContext {
     CompositionLocalProvider(
         com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion provides
             com.yuzhiqiang.antigravity.ui.animation.StudioMotionPolicy(config.reduceMotion, windowVisible),
@@ -186,7 +184,6 @@ fun App(
                 }
             }
         }
-    }
     }
 }
 

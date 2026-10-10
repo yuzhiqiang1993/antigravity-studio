@@ -27,6 +27,7 @@ dependencies {
 
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutinesSwing)
+    implementation(libs.compose.components.resources)
     implementation(libs.compose.components.uiToolingPreview)
     implementation(libs.koin.core)
     implementation(libs.koin.compose)

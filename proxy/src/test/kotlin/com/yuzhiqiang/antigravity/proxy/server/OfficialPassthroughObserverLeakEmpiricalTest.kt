@@ -15,7 +15,7 @@ import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -108,7 +108,7 @@ class OfficialPassthroughObserverLeakEmpiricalTest {
                         // Read first 2 chunks
                         var chunksRead = 0
                         while (chunksRead < 2) {
-                            val line = source.readUTF8Line() ?: break
+                            val line = source.readLine() ?: break
                             if (line.startsWith("data: ") && !line.contains("[DONE]")) {
                                 chunksRead++
                             }
@@ -122,7 +122,7 @@ class OfficialPassthroughObserverLeakEmpiricalTest {
 
                         // Continue reading rest of stream until EOF
                         while (true) {
-                            val line = source.readUTF8Line() ?: break
+                            val line = source.readLine() ?: break
                             if (line.contains("[DONE]")) break
                         }
                     }

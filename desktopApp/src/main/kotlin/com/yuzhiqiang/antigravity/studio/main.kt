@@ -6,8 +6,8 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.loadImageBitmap
-import androidx.compose.ui.res.loadSvgPainter
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import org.jetbrains.compose.resources.decodeToSvgPainter
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -61,7 +61,7 @@ private object AppIconCache {
             val stream = Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")
-            stream?.use { BitmapPainter(loadImageBitmap(it)) }
+            stream?.use { BitmapPainter(it.readAllBytes().decodeToImageBitmap()) }
         } catch (_: Exception) {
             null
         }
@@ -75,7 +75,7 @@ private object AppIconCache {
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream(resName)
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("app-icon.png")
-            stream?.use { BitmapPainter(loadImageBitmap(it)) } ?: appIconPainter
+            stream?.use { BitmapPainter(it.readAllBytes().decodeToImageBitmap()) } ?: appIconPainter
         } catch (_: Exception) {
             appIconPainter
         }
@@ -87,7 +87,7 @@ private object AppIconCache {
             ?: Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/$resourceName")
             ?: return null
         return try {
-            stream.use { loadSvgPainter(it, density) }
+            stream.use { it.readAllBytes().decodeToSvgPainter(density) }
         } catch (_: Exception) {
             null
         }
