@@ -49,6 +49,10 @@ class AccountViewModel(
 
     val operationFeedback = accountDelegate.operationFeedback.state
 
+    /** 探测与筛选所用的模型目录流 */
+    val probeCatalogModels: StateFlow<List<com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel>> =
+        claudeScreeningService.catalogUpdates
+
     val wakeProgress: StateFlow<com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress> =
         accountWakeService?.progress ?: MutableStateFlow(com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress())
 
