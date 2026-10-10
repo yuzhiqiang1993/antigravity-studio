@@ -18,6 +18,27 @@ class I18nProxyMessageFormatter(
     override fun accountsAllExhaustedError(familyName: String): String =
         s.accountsAllExhaustedError(familyName)
 
+    override fun accountsQuotaExhaustedError(familyName: String): String =
+        s.accountsQuotaExhaustedError(familyName)
+
+    override fun accountRateLimitedError(accountEmail: String, familyName: String): String =
+        s.accountRateLimitedError(accountEmail, familyName)
+
+    override fun accountsAllRateLimitedError(familyName: String): String =
+        s.accountsAllRateLimitedError(familyName)
+
+    override fun accountsAllBelowThresholdError(familyName: String, thresholdPercent: Int): String =
+        s.accountsAllBelowThresholdError(familyName, thresholdPercent)
+
+    override fun accountsNoneAvailableError(familyName: String): String =
+        s.accountsNoneAvailableError(familyName)
+
+    override fun accountsClaudeRestrictedError(): String =
+        s.accountsClaudeRestrictedError()
+
+    override fun accountForbiddenError(accountEmail: String, familyName: String): String =
+        s.accountForbiddenError(accountEmail, familyName)
+
     override fun accountsRelayNotice(fromEmail: String, toEmail: String, reason: String): String =
         s.accountsRelayNotice(fromEmail, toEmail, reason)
 

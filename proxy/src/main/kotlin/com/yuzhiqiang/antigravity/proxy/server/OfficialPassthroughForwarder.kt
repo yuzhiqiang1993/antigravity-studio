@@ -140,9 +140,25 @@ internal class OfficialPassthroughForwarder(
 
         if (isAiChat && isPoolEnabled && currentAccount == null) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
-            val errorMessage = messageFormatter.accountsAllExhaustedError(familyName)
+            val reason = accountPoolManager?.resolvePreflightNoAccountReason(family, resolvedModelId)
+            val config = configRepository.currentConfig.accountPoolRelayConfig
+            val threshold = config.effectiveCandidateMinPercent
+            val errorMessage = when (reason) {
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.NO_ACCOUNTS ->
+                    messageFormatter.accountsNoneAvailableError(familyName)
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.CLAUDE_RESTRICTED ->
+                    messageFormatter.accountsClaudeRestrictedError()
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.ALL_TRULY_EXHAUSTED ->
+                    messageFormatter.accountsQuotaExhaustedError(familyName)
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.ALL_RATE_LIMITED ->
+                    messageFormatter.accountsAllRateLimitedError(familyName)
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.ALL_BELOW_THRESHOLD ->
+                    messageFormatter.accountsAllBelowThresholdError(familyName, threshold)
+                com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager.PreflightNoAccountReason.GENERIC_UNQUALIFIED, null ->
+                    messageFormatter.accountsAllExhaustedError(familyName)
+            }
             AppLog.w("Proxy/Forwarder") {
-                "⚠️ 账号池没有符合 [$familyName] 选号条件的账号，拦截请求并直接报错给下游"
+                "⚠️ 账号池无法为 [$familyName] 分配服务账号（原因=$reason）: $errorMessage，拦截请求并直接报错给下游"
             }
             val preLogId = if (shouldRecord) {
                 ActivityRecorder.startActivity(
@@ -410,9 +426,18 @@ internal class OfficialPassthroughForwarder(
                                         )
                                     } else {
                                         val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
-                                        val exhaustedMsg = messageFormatter.accountsAllExhaustedError(familyName)
+                                        val respondingId = currentAccount?.id ?: hostAccount?.id
+                                        val isCurrentAccountQuotaZero = if (respondingId != null) {
+                                            accountPoolManager.isAccountQuotaZero(respondingId, family, resolvedModelId)
+                                        } else false
+
+                                        val exhaustedMsg = if (isCurrentAccountQuotaZero) {
+                                            messageFormatter.accountsQuotaExhaustedError(familyName)
+                                        } else {
+                                            messageFormatter.accountRateLimitedError(respondingAccountEmail, familyName)
+                                        }
                                         AppLog.w("Proxy/Forwarder") {
-                                            "⚠️ 账号 $respondingAccountEmail 持续遭遇 429 且重试耗尽，账号池针对 [$familyName] 无可用备用账号，停止重试并报错给下游"
+                                            "⚠️ 账号 $respondingAccountEmail 持续遭遇 429 且重试耗尽（额度清零=$isCurrentAccountQuotaZero），账号池针对 [$familyName] 无可用备用账号，停止重试并报错给下游: $exhaustedMsg"
                                         }
                                         return@execute OfficialResponseHandlingResult(
                                             status = 429,
@@ -593,14 +618,14 @@ internal class OfficialPassthroughForwarder(
                                 )
                             } else {
                                 val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
-                                val exhaustedMsg = messageFormatter.accountsAllExhaustedError(familyName)
+                                val forbiddenMsg = messageFormatter.accountForbiddenError(respondingAccountEmail, familyName)
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 403，且账号池针对 [$familyName] 无可用备用账号，果断停止重试并报错给下游"
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 403，且账号池针对 [$familyName] 无可用备用账号，果断停止重试并报错给下游: $forbiddenMsg"
                                 }
                                 return@execute OfficialResponseHandlingResult(
                                     status = 403,
                                     retryNeeded = false,
-                                    errorMessage = exhaustedMsg,
+                                    errorMessage = forbiddenMsg,
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }

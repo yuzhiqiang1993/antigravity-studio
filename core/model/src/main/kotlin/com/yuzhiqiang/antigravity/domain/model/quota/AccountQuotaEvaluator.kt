@@ -172,6 +172,27 @@ class AccountQuotaEvaluator {
         return true
     }
 
+    /**
+     * 判断账号针对指定模型族的额度是否真正清零或彻底耗尽（0%）。
+     * 仅当周额度彻底耗尽、5 小时额度彻底耗尽或完全无该族额度槽位时返回 true。
+     * 若快照中额度大于 0，即使账号当前处于 429 冷却或低于警戒线，也坚决返回 false。
+     */
+    fun isQuotaZero(
+        quotas: Map<String, AccountQuotaSnapshot>,
+        accountId: String,
+        family: String?,
+        modelId: String? = null
+    ): Boolean {
+        val snapshot = quotas[accountId] ?: return false
+        if (snapshot.isForbidden || snapshot.isError) return false
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
+        return snapshot.findBelowThresholdQuota(
+            thresholdPercent = 0,
+            targetFamily = targetFamily,
+            specificModelId = modelId
+        ) != null
+    }
+
     fun isEligibleForWeeklyResetSelection(
         snapshot: AccountQuotaSnapshot?,
         family: String?,
@@ -179,8 +200,9 @@ class AccountQuotaEvaluator {
         nowEpochSeconds: Long,
         modelId: String? = null
     ): Boolean {
+        if (snapshot == null) return true
+        if (snapshot.isForbidden || snapshot.isError) return false
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId) ?: "gemini").lowercase()
-        if (snapshot == null || snapshot.isForbidden || snapshot.isError) return false
 
         val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
         if (weekly != null) {
