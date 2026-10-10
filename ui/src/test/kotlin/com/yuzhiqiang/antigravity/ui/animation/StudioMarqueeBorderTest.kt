@@ -1,12 +1,15 @@
 package com.yuzhiqiang.antigravity.ui.animation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import kotlin.test.Test
@@ -380,5 +383,99 @@ class StudioMarqueeBorderTest {
         val image = scene.render()
         assertNotNull(image)
         scene.close()
+    }
+
+    @Test
+    fun testAccountCardMarqueeRendersAndAnimatesAcrossHover() {
+        val account = com.yuzhiqiang.antigravity.domain.model.account.AccountInfo(
+            "hover",
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProfile("hover@example.invalid"),
+            com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens("", "", System.currentTimeMillis() / 1000 + 3600)
+        )
+        for (theme in listOf("light", "dark")) {
+            var bounds = androidx.compose.ui.geometry.Rect.Zero
+            val activeState = androidx.compose.runtime.mutableStateOf(false)
+            val scene = ImageComposeScene(440, 460) {
+                CompositionLocalProvider(
+                    com.yuzhiqiang.antigravity.ui.i18n.LocalStrings provides com.yuzhiqiang.antigravity.i18n.StringsEn,
+                    com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform provides com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform()
+                ) {
+                    com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme(themeMode = theme) {
+                        com.yuzhiqiang.antigravity.ui.components.StudioAccountCard(
+                            account = account,
+                            quotaSnapshot = null,
+                            state = com.yuzhiqiang.antigravity.ui.components.AccountCardState(isActivelyServing = activeState.value),
+                            actions = com.yuzhiqiang.antigravity.ui.components.AccountCardActions({}, {}, {}, {}),
+                            modifier = Modifier.padding(16.dp)
+                                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                        )
+                    }
+                }
+            }
+            try {
+                var timeMs = 0L
+                fun capture(targetMs: Long): java.awt.image.BufferedImage {
+                    while (timeMs < targetMs) {
+                        scene.render(timeMs * 1_000_000).close()
+                        timeMs += 16
+                    }
+                    val bytes = scene.render(timeMs * 1_000_000).use { requireNotNull(it.encodeToData()).bytes }
+                    return javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
+                }
+
+                fun countBorderChanges(first: java.awt.image.BufferedImage, second: java.awt.image.BufferedImage): Pair<Int, Int> {
+                    var totalChanged = 0
+                    var outerGlowChanged = 0
+                    val left = bounds.left.toInt()
+                    val right = bounds.right.toInt() - 1
+                    val top = bounds.top.toInt()
+                    val bottom = bounds.bottom.toInt() - 1
+                    for (y in (top - 3).coerceAtLeast(0)..(bottom + 3).coerceAtMost(first.height - 1)) {
+                        for (x in (left - 3).coerceAtLeast(0)..(right + 3).coerceAtMost(first.width - 1)) {
+                            if (x > left + 4 && x < right - 4 && y > top + 4 && y < bottom - 4) continue
+                            val a = first.getRGB(x, y)
+                            val b = second.getRGB(x, y)
+                            val diff = (0..2).sumOf { ch -> kotlin.math.abs((a shr (ch * 8) and 255) - (b shr (ch * 8) and 255)) }
+                            if (diff > 90) {
+                                totalChanged++
+                            }
+                            if ((x < left || x > right || y < top || y > bottom) && diff > 15) {
+                                outerGlowChanged++
+                            }
+                        }
+                    }
+                    return totalChanged to outerGlowChanged
+                }
+
+                // 1. 初始空闲态：无流动像素
+                val idle1 = capture(200)
+                val idle2 = capture(600)
+                assertEquals(0, countBorderChanges(idle1, idle2).first, "$theme idle should not animate")
+
+                // 2. 动态切换为活跃态（鼠标全程未移入）：跑马灯必须立即显现并流动，且外发光未被裁剪
+                activeState.value = true
+                val activated1 = capture(1000)
+                val activated2 = capture(1400)
+                val (activatedChanged, outerGlow) = countBorderChanges(activated1, activated2)
+                kotlin.test.assertTrue(activatedChanged > 20, "$theme activated without hover: moving border pixels=$activatedChanged")
+                kotlin.test.assertTrue(outerGlow > 0, "$theme outer glow must not be clipped: outerGlow=$outerGlow")
+
+                // 3. 鼠标移入悬停：持续流动
+                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(80f, 60f))
+                val hovered = capture(2000)
+                val hoveredNext = capture(2400)
+                val (hoveredChanged, _) = countBorderChanges(hovered, hoveredNext)
+                kotlin.test.assertTrue(hoveredChanged > 20, "$theme hovered: moving border pixels=$hoveredChanged")
+
+                // 4. 鼠标移出：持续流动，绝不丢失
+                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(435f, 455f))
+                val after = capture(3000)
+                val afterNext = capture(3400)
+                val (afterChanged, _) = countBorderChanges(after, afterNext)
+                kotlin.test.assertTrue(afterChanged > 20, "$theme after hover exit: moving border pixels=$afterChanged")
+            } finally {
+                scene.close()
+            }
+        }
     }
 }

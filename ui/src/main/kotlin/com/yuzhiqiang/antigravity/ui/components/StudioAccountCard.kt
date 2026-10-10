@@ -169,7 +169,7 @@ fun StudioAccountCard(
     val isSelected = isActivelyServing
 
     val targetBorderWidth = if (isSelected) {
-        StudioGlassTokens.activeBorderWidth
+        1.2.dp
     } else {
         StudioGlassTokens.borderWidth
     }
@@ -193,7 +193,13 @@ fun StudioAccountCard(
     }
 
     val targetBorderColor = if (isActivelyServing) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.85f else 0.65f)
+        servingGlow.baseBorder.copy(
+            alpha = if (isDark) {
+                if (isCardHovered) 0.75f else 0.60f
+            } else {
+                if (isCardHovered) 0.55f else 0.40f
+            }
+        )
     } else {
         StudioGlassTokens.cleanBorderColor(isDark)
     }
@@ -207,12 +213,6 @@ fun StudioAccountCard(
         targetValue = if (isCardHovered && motion.animate) (-2).dp else 0.dp,
         animationSpec = tween(AppTokens.Motion.hover),
         label = "AccountCardHoverLift"
-    )
-
-    val cardElevation by animateDpAsState(
-        targetValue = if (isCardHovered) 4.dp else 0.dp,
-        animationSpec = tween(AppTokens.Motion.hover),
-        label = "AccountCardElevation"
     )
 
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
@@ -243,20 +243,12 @@ fun StudioAccountCard(
     val breathingColor = MaterialTheme.colorScheme.primary
     val cardShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
-            .hoverable(cardInteractionSource),
-        shape = cardShape,
-        color = animatedCardBg,
-        shadowElevation = cardElevation,
-        tonalElevation = 0.dp
-    ) {
-
+    CompositionLocalProvider(LocalContentColor provides contentColorFor(animatedCardBg)) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
+                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
+                .hoverable(cardInteractionSource)
                 .studioMarqueeBorder(
                     enabled = isActivelyServing,
                     cornerRadius = StudioDesignTokens.CornerRadius.card,
@@ -264,10 +256,12 @@ fun StudioAccountCard(
                     accentColor = servingGlow.tailBeam
                 )
                 .border(BorderStroke(animatedBorderWidth, animatedBorderColor), cardShape)
+                .background(animatedCardBg, cardShape)
                 .drawBehind {
                     val alpha = activeBreathingAlpha.value * breathingCycle.value
                     if (alpha > 0.001f) {
-                        drawRect(
+                        val r = StudioDesignTokens.CornerRadius.card.toPx()
+                        drawRoundRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
                                     breathingColor.copy(alpha = alpha * 1.25f),
@@ -276,7 +270,8 @@ fun StudioAccountCard(
                                 ),
                                 startY = 0f,
                                 endY = size.height * 0.85f
-                            )
+                            ),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r)
                         )
                     }
                 }
