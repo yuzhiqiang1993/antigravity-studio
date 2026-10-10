@@ -122,4 +122,19 @@ class ActiveServingModelResolutionTest {
         val states = resolveActiveServingAccounts(executions, emptyMap())
         assertEquals(ActiveServingAccountState(true, false, "gemini"), states["acc-1"])
     }
+
+    @Test
+    fun testExecutionWithoutSessionIdStillResolvesClaudeModelFamily() {
+        val executions = mapOf(
+            "req-claude-no-session" to ActivityExecutionState(
+                accountId = "acc-claude",
+                status = SessionTurnStatus.WORKING,
+                requestPending = true,
+                modelFamily = "claude-opus-4-6-thinking",
+                sessionId = null
+            )
+        )
+        val states = resolveActiveServingAccounts(executions, emptyMap())
+        assertEquals(ActiveServingAccountState(false, true, "claude"), states["acc-claude"])
+    }
 }

@@ -24,7 +24,15 @@ internal class SessionActivityTracker(
         var observationLost: Boolean = false,
         var hasTool: Boolean = false
     )
-    private data class Hold(val request: Request, var status: SessionTurnStatus)
+    companion object {
+        private const val MAX_HOLD_DURATION_MS = 60_000L
+    }
+
+    private data class Hold(
+        val request: Request,
+        var status: SessionTurnStatus,
+        val heldAt: Long = System.currentTimeMillis()
+    )
     private class Watch(val token: Long, val since: Long) {
         var handle: AutoCloseable? = null
         var status: SessionTurnStatus? = null
@@ -96,6 +104,19 @@ internal class SessionActivityTracker(
 
     data class FinishResult(val endedAccount: String?, val observationPending: Boolean, val observationLost: Boolean)
 
+    fun cancelSession(sessionId: String?) {
+        if (sessionId.isNullOrBlank()) return
+        val handle = synchronized(lock) {
+            holds.entries.removeIf { it.value.request.sessionId == sessionId }
+            requests.entries.removeIf { it.value.sessionId == sessionId }
+            val removed = watches.remove(sessionId)?.handle
+            publishLocked()
+            removed
+        }
+        handle?.close()
+        cleanupWatches()
+    }
+
     /** 返回原子交接结果；观测回调不能改变调用方已经取得的 pending 判断。 */
     fun finish(id: String, hasTool: Boolean, observationComplete: Boolean, failed: Boolean): FinishResult? {
         val result = synchronized(lock) {
@@ -162,6 +183,9 @@ internal class SessionActivityTracker(
     }
 
     private fun publishLocked() {
+        val now = System.currentTimeMillis()
+        holds.entries.removeIf { now - it.value.heldAt > MAX_HOLD_DURATION_MS }
+
         val uncertainIds = holds.values.filter { it.status == SessionTurnStatus.UNKNOWN }
             .mapNotNull { it.request.sessionId }.distinct()
         val excess = uncertainIds.size - maxUncertainSessions

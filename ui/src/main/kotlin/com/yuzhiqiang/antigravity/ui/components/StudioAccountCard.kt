@@ -435,7 +435,7 @@ fun StudioAccountCard(
                     // 4. 接力中服务态 (非宿主) 或 临期服务态 (使用中)
                     if (isActivelyServing && isRealFailoverServing && activeHostLabel == null) {
                         RelayServingBadge(isDark = isDark, s = s)
-                    } else if (isActivelyServing && ((isExpiringServing && activeHostLabel == null) || (isEffectiveExpiring && activeHostLabel != null && !effectiveHostSuspended))) {
+                    } else if (isActivelyServing && isEffectiveExpiring && !effectiveHostSuspended) {
                         ExpiringServingBadge(isDark = isDark, s = s)
                     }
 

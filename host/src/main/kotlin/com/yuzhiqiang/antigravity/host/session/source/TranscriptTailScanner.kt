@@ -47,10 +47,10 @@ object TranscriptTailScanner {
         val typeStr = lastMatch.groupValues[1]
         val trailingContent = rawText.substring(lastMatch.range.first)
 
-        // 错误状态
+        // 错误与中断状态
         if (typeStr.equals("ERROR_MESSAGE", ignoreCase = true) ||
             typeStr.equals("CORTEX_STEP_TYPE_ERROR_MESSAGE", ignoreCase = true) ||
-            trailingContent.contains("\"status\"\\s*:\\s*\"ERROR\"".toRegex(RegexOption.IGNORE_CASE))
+            trailingContent.contains("\"status\"\\s*:\\s*\"(?:ERROR|CANCELLED|CANCELED|ABORTED|INTERRUPTED|STOPPED)\"".toRegex(RegexOption.IGNORE_CASE))
         ) {
             return SessionTurnStatus.UNKNOWN
         }
@@ -91,8 +91,13 @@ object TranscriptTailScanner {
         val typeStr = (json["type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val statusStr = (json["status"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-        // 1. 显式错误或终止状态
+        // 1. 显式错误或终止状态 (包含手动取消与中断)
         if (statusStr.equals("ERROR", ignoreCase = true) ||
+            statusStr.equals("CANCELLED", ignoreCase = true) ||
+            statusStr.equals("CANCELED", ignoreCase = true) ||
+            statusStr.equals("ABORTED", ignoreCase = true) ||
+            statusStr.equals("INTERRUPTED", ignoreCase = true) ||
+            statusStr.equals("STOPPED", ignoreCase = true) ||
             typeStr.equals("ERROR_MESSAGE", ignoreCase = true) ||
             typeStr.equals("CORTEX_STEP_TYPE_ERROR_MESSAGE", ignoreCase = true)
         ) {
