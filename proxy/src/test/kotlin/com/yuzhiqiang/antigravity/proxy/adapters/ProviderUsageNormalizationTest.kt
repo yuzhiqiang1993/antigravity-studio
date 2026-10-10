@@ -102,4 +102,27 @@ class ProviderUsageNormalizationTest {
         val completed = chunks.single() as NeutralStreamChunk.Completed
         assertNull(completed.usage)
     }
+
+    @Test
+    fun openAiChatPreservesFullOutputTokensWithoutDeductingReasoning() {
+        val chunks = OpenAiChatCompletionsCodec.parseNonStreamingResponse(
+            """
+            {
+              "choices": [],
+              "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 80,
+                "total_tokens": 180,
+                "completion_tokens_details": {"reasoning_tokens": 30}
+              }
+            }
+            """.trimIndent()
+        ).getOrThrow()
+        val usage = (chunks.single() as NeutralStreamChunk.Completed).usage
+
+        assertEquals(100L, usage?.inputTokens)
+        assertEquals(80L, usage?.outputTokens, "outputTokens 应保持完整的 completion_tokens，不扣减 reasoningTokens 导致缩水")
+        assertEquals(30L, usage?.reasoningTokens)
+    }
 }
+

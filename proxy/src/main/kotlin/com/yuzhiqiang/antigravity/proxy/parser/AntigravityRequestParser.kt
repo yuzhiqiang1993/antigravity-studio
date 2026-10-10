@@ -2,11 +2,15 @@ package com.yuzhiqiang.antigravity.proxy.parser
 
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector
+import com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes
+import com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -52,17 +56,19 @@ object AntigravityRequestParser {
     fun parse(
         rawJson: String,
         targetUpstreamModelId: String = "",
-        fallbackOriginalModelId: String? = null
+        fallbackOriginalModelId: String? = null,
+        diagnosticCollector: ConversionDiagnosticCollector? = null
     ): Result<NeutralChatRequest> {
         val root = parseObject(rawJson).getOrElse { return Result.failure(it) }
-        return parse(root, targetUpstreamModelId, fallbackOriginalModelId)
+        return parse(root, targetUpstreamModelId, fallbackOriginalModelId, diagnosticCollector)
     }
 
     /** 复用已解析的请求对象，避免路由识别和完整请求转换各解析一次大型 JSON。 */
     fun parse(
         root: JsonObject,
         targetUpstreamModelId: String = "",
-        fallbackOriginalModelId: String? = null
+        fallbackOriginalModelId: String? = null,
+        diagnosticCollector: ConversionDiagnosticCollector? = null
     ): Result<NeutralChatRequest> {
         val originalModel = extractModelId(root).getOrElse { error ->
             val fallback = fallbackOriginalModelId
@@ -81,7 +87,7 @@ object AntigravityRequestParser {
         val pendingToolCalls = PendingToolCalls()
         val systemPrompt = readSystemPrompt(root, request)
         val messages = readMessages(root, request, pendingToolCalls)
-        val tools = readTools(root, request)
+        val tools = readTools(root, request, diagnosticCollector)
         val generation = firstObject(request, root, "generationConfig", "generation_config")
         val stream = firstBoolean(request, root, "stream") ?: true
 
@@ -106,7 +112,8 @@ object AntigravityRequestParser {
                     root,
                     "imageConfig",
                     "image_config"
-                )
+                ),
+                includeThoughts = readIncludeThoughts(root, request, generation)
             )
         )
     }
@@ -404,19 +411,84 @@ object AntigravityRequestParser {
         }
     }
 
-    private fun readTools(root: JsonObject, payload: JsonObject): List<NeutralToolDefinition> {
+    private fun readTools(
+        root: JsonObject,
+        payload: JsonObject,
+        diagnosticCollector: ConversionDiagnosticCollector? = null
+    ): List<NeutralToolDefinition> {
         val array = firstArray(payload, root, "tools") ?: return emptyList()
         val tools = mutableListOf<NeutralToolDefinition>()
         array.forEach { element ->
             val tool = element.jsonObjectOrNull() ?: return@forEach
-            val declarations = tool.arrayValue("functionDeclarations", "function_declarations")
-            if (declarations != null) {
-                declarations.forEach { declaration ->
-                    addToolDefinition(declaration.jsonObjectOrNull(), tools)
+            val toolType = tool.stringValue("type")?.lowercase()
+            when {
+                toolType == "namespace" -> {
+                    val ns = tool.stringValue("namespace", "name") ?: "ns"
+                    val children = tool.arrayValue("tools", "functions", "function_declarations", "functionDeclarations")
+                    children?.forEach { childEl ->
+                        val child = childEl.jsonObjectOrNull() ?: return@forEach
+                        val function = child.objectValue("function") ?: child
+                        val childName = function.stringValue("name") ?: return@forEach
+                        val flattenedName = "${ns}__${childName}"
+                        val description = function.stringValue("description") ?: ""
+                        val parameters = function.elementValue("parameters", "parameters_schema", "input_schema")
+                            ?: JsonObject(emptyMap())
+                        tools.add(
+                            NeutralToolDefinition(
+                                name = flattenedName,
+                                description = description,
+                                parametersJson = parameters,
+                                type = NeutralToolType.FUNCTION,
+                                namespace = ns
+                            )
+                        )
+                        diagnosticCollector?.record(
+                            code = DiagnosticCodes.RESPONSES_NAMESPACE_FLATTENED,
+                            message = "OpenAI Responses 命名空间 '$ns' 工具被扁平化为 '$flattenedName'",
+                            severity = DiagnosticSeverity.WARNING
+                        )
+                    }
                 }
-            } else {
-                val function = tool.objectValue("function") ?: tool
-                addToolDefinition(function, tools)
+                toolType == "custom" -> {
+                    val name = tool.stringValue("name") ?: return@forEach
+                    val description = tool.stringValue("description") ?: ""
+                    val format = tool.stringValue("format", "custom_format")
+                    val parameters = tool.elementValue("parameters", "parameters_schema", "input_schema")
+                        ?: JsonObject(emptyMap())
+                    tools.add(
+                        NeutralToolDefinition(
+                            name = name,
+                            description = description,
+                            parametersJson = parameters,
+                            type = NeutralToolType.CUSTOM,
+                            customFormat = format
+                        )
+                    )
+                }
+                toolType in setOf("web_search", "web_search_preview", "hosted_web_search") ||
+                    tool.containsKey("googleSearch") || tool.containsKey("google_search") -> {
+                    val name = tool.stringValue("name") ?: "web_search"
+                    val description = tool.stringValue("description") ?: "Hosted web search tool"
+                    tools.add(
+                        NeutralToolDefinition(
+                            name = name,
+                            description = description,
+                            parametersJson = JsonObject(emptyMap()),
+                            type = NeutralToolType.HOSTED_WEB_SEARCH
+                        )
+                    )
+                }
+                else -> {
+                    val declarations = tool.arrayValue("functionDeclarations", "function_declarations")
+                    if (declarations != null) {
+                        declarations.forEach { declaration ->
+                            addToolDefinition(declaration.jsonObjectOrNull(), tools)
+                        }
+                    } else {
+                        val function = tool.objectValue("function") ?: tool
+                        addToolDefinition(function, tools)
+                    }
+                }
             }
         }
         return tools.distinctBy { it.name }
@@ -430,9 +502,11 @@ object AntigravityRequestParser {
     }
 
     private fun readReasoningBudget(root: JsonObject, payload: JsonObject): Int? {
+        val generationConfig = firstObject(payload, root, "generationConfig", "generation_config")
         val direct = firstInt(
             payload,
             root,
+            generationConfig,
             "reasoningBudgetTokens",
             "reasoning_budget_tokens",
             "thinkingBudget",
@@ -441,7 +515,6 @@ object AntigravityRequestParser {
             "budget_tokens"
         )
         if (direct != null) return direct
-        val generationConfig = firstObject(payload, root, "generationConfig", "generation_config")
         val thinkingConfig = firstObject(
             payload,
             root,
@@ -461,6 +534,7 @@ object AntigravityRequestParser {
         val value = firstElement(
             payload,
             root,
+            generationConfig,
             "reasoningLevel",
             "reasoning_level",
             "thinkingLevel",
@@ -474,7 +548,7 @@ object AntigravityRequestParser {
         val normalizedValue = value?.lowercase() ?: return null
         return when (normalizedValue.replace('-', '_')) {
             "off", "none", "disabled" -> ReasoningLevel.OFF
-            "low" -> ReasoningLevel.LOW
+            "low", "minimal" -> ReasoningLevel.LOW
             "medium" -> ReasoningLevel.MEDIUM
             "high" -> ReasoningLevel.HIGH
             "x_high", "xhigh" -> ReasoningLevel.X_HIGH
@@ -483,6 +557,25 @@ object AntigravityRequestParser {
             "auto" -> ReasoningLevel.AUTO
             else -> null
         }
+    }
+
+    private fun readIncludeThoughts(
+        root: JsonObject,
+        payload: JsonObject,
+        generation: JsonObject?
+    ): Boolean? {
+        val direct = payload.booleanValue("includeThoughts", "include_thoughts")
+            ?: root.booleanValue("includeThoughts", "include_thoughts")
+            ?: generation?.booleanValue("includeThoughts", "include_thoughts")
+        if (direct != null) return direct
+
+        val thinkingConfig = firstObject(payload, root, "thinkingConfig", "thinking_config")
+            ?: generation?.objectValue("thinkingConfig", "thinking_config")
+        val fromThinking = thinkingConfig?.booleanValue("includeThoughts", "include_thoughts")
+        if (fromThinking != null) return fromThinking
+
+        val reasoning = firstObject(payload, root, "reasoning")
+        return reasoning?.booleanValue("includeThoughts", "include_thoughts")
     }
 
     private fun readOutputModalities(
@@ -519,9 +612,18 @@ object AntigravityRequestParser {
         if (value == null) return
         val name = value.stringValue("name")?.takeIf { it.isNotEmpty() } ?: return
         val description = value.stringValue("description") ?: ""
+        val typeStr = value.stringValue("type")?.lowercase()
         val parameters = value.elementValue("parameters", "parameters_schema", "input_schema")
             ?: JsonObject(emptyMap())
-        target.add(NeutralToolDefinition(name, description, parameters))
+        val toolType = when {
+            typeStr in setOf("web_search", "web_search_preview", "hosted_web_search") ||
+                name.equals("web_search", ignoreCase = true) && parameters is JsonObject && parameters.isEmpty() ->
+                NeutralToolType.HOSTED_WEB_SEARCH
+            typeStr == "custom" -> NeutralToolType.CUSTOM
+            else -> NeutralToolType.FUNCTION
+        }
+        val customFormat = if (toolType == NeutralToolType.CUSTOM) value.stringValue("format", "custom_format") else null
+        target.add(NeutralToolDefinition(name, description, parameters, toolType, customFormat = customFormat))
     }
 
     private fun roleOf(value: String?): NeutralRole {
@@ -577,8 +679,10 @@ object AntigravityRequestParser {
         }
     }
 
-    private fun firstElement(first: JsonObject, second: JsonObject, vararg keys: String): JsonElement? {
-        return keys.firstNotNullOfOrNull { key -> first[key] ?: second[key] }
+    private fun firstElement(vararg objectsAndKeys: Any?): JsonElement? {
+        val keyNames = objectsAndKeys.filterIsInstance<String>()
+        val objects = objectsAndKeys.filterIsInstance<JsonObject>()
+        return keyNames.firstNotNullOfOrNull { key -> objects.firstNotNullOfOrNull { it[key] } }
     }
 
     private fun firstObject(first: JsonObject, second: JsonObject, vararg keys: String): JsonObject? {
@@ -615,7 +719,14 @@ object AntigravityRequestParser {
         keys.firstNotNullOfOrNull { this[it]?.jsonPrimitive?.contentOrNull }
 
     private fun JsonObject.booleanValue(vararg keys: String): Boolean? =
-        keys.firstNotNullOfOrNull { this[it]?.jsonPrimitive?.booleanOrNull }
+        keys.firstNotNullOfOrNull { key ->
+            val prim = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
+            prim.booleanOrNull ?: when (prim.contentOrNull?.trim()?.lowercase()) {
+                "1", "true", "yes", "on" -> true
+                "0", "false", "no", "off" -> false
+                else -> null
+            }
+        }
 
     private fun JsonObject.floatValue(key: String): Float? = this[key]?.jsonPrimitive?.floatOrNull
 

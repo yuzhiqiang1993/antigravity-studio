@@ -165,7 +165,8 @@ class ByokRequestFailureTest {
         override suspend fun sendStream(
             provider: Provider,
             request: NeutralChatRequest,
-            clockMs: () -> Long
+            clockMs: () -> Long,
+            diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
         ): Flow<ObservedChunk> {
             attempts.incrementAndGet()
             return flow {

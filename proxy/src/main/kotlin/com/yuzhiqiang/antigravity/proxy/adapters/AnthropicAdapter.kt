@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy.adapters
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
+import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
@@ -12,6 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.mergeNonZero
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import io.ktor.client.call.body
 import io.ktor.client.request.prepareGet
@@ -45,10 +47,19 @@ internal data class AnthropicStreamEventResult(
 class AnthropicAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
+    override fun preconvertOrValidate(
+        provider: Provider,
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
+    ) {
+        buildRequestBody(request, diagnostics)
+    }
+
     override suspend fun sendStream(
         provider: Provider,
         request: NeutralChatRequest,
-        clockMs: () -> Long
+        clockMs: () -> Long,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
     ): Flow<ObservedChunk> = flow {
         if (request.outputModalities.contains(ModelModality.IMAGE)) {
             emit(ObservedChunk(
@@ -65,7 +76,7 @@ class AnthropicAdapter : ProviderAdapter {
             ?.takeIf { it.isNotEmpty() }
             ?.replace("{model}", model)
             ?: normalizeUrl(provider.effectiveBaseUrl, "/messages")
-        val requestBodyResult = buildRequestBody(request)
+        val requestBodyResult = buildRequestBody(request, diagnostics)
         if (requestBodyResult.isFailure) {
             emit(ObservedChunk(
                 NeutralStreamChunk.Error(
@@ -273,9 +284,22 @@ class AnthropicAdapter : ProviderAdapter {
 
     private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
-    internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    internal fun buildRequestBody(
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition, JsonObject>>()
-        for (tool in request.tools) {
+        val hasHostedSearch = request.tools.any { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.HOSTED_WEB_SEARCH }
+        val functionTools = request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.FUNCTION }
+        request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.CUSTOM }.forEach { tool ->
+            diagnostics?.record(
+                code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.UNSUPPORTED_TOOL_TYPE,
+                message = "Anthropic 协议不支持自定义格式工具 (工具: ${tool.name})",
+                severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.ERROR,
+                targetProtocol = ProviderProtocol.ANTHROPIC_MESSAGES
+            )
+        }
+        for (tool in functionTools) {
             val cached = schemaCache[tool.parametersJson]
             val schema = if (cached != null) {
                 cached
@@ -284,7 +308,16 @@ class AnthropicAdapter : ProviderAdapter {
                 if (parsed.isFailure) {
                     return Result.failure(parsed.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
                 }
-                val result = OpenAiAdapterUtils.normalizeJsonSchema(parsed.getOrThrow()) as JsonObject
+                val rawSchema = parsed.getOrThrow()
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(rawSchema) as JsonObject
+                if (result != rawSchema) {
+                    diagnostics?.record(
+                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.TOOL_SCHEMA_SANITIZED,
+                        message = "工具 '${tool.name}' 参数 Schema 被规范化清理",
+                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                        targetProtocol = ProviderProtocol.ANTHROPIC_MESSAGES
+                    )
+                }
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }
@@ -303,44 +336,76 @@ class AnthropicAdapter : ProviderAdapter {
             messages.add(parsedMessage.getOrThrow())
         }
 
-        val mapping = request.reasoningMapping
-        if (mapping != null && !ReasoningMappingSupport.isSupported(ProviderProtocol.ANTHROPIC_MESSAGES, mapping)) {
-            return Result.failure(IllegalArgumentException("Anthropic 不支持推理映射 ${mapping.kind}"))
-        }
-        val budget = mapping
+        val baseMapping = request.reasoningMapping
+            ?: request.reasoningBudgetTokens?.let {
+                ReasoningMapping("budget_tokens", JsonPrimitive(it))
+            }
+        val budget = baseMapping
             ?.takeIf { item -> item.kind.equals("budget_tokens", ignoreCase = true) }
             ?.let(ReasoningMappingSupport::mappingValueAsInt)
-        if (mapping?.kind.equals("budget_tokens", ignoreCase = true) && budget == null) {
+            ?: request.reasoningBudgetTokens
+        if (baseMapping?.kind.equals("budget_tokens", ignoreCase = true) && budget == null) {
             return Result.failure(IllegalArgumentException("Anthropic 思考预算不是有效整数"))
         }
-        val requestedMaxTokens = request.maxTokens ?: 4096
-        val maxTokens = if (budget != null && budget > 0 && requestedMaxTokens <= budget) {
-            budget + 4096
+        val effectiveBudget = if (budget != null && budget != -1) {
+            if (budget < 1024) {
+                diagnostics?.record(
+                    code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.CLAUDE_BUDGET_CLAMPED,
+                    message = "Claude 思考预算低于 1024 被钳位至 1024 (原值 $budget)",
+                    severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                    targetProtocol = ProviderProtocol.ANTHROPIC_MESSAGES
+                )
+            }
+            maxOf(budget, 1024)
         } else {
-            maxOf(requestedMaxTokens, (budget?.takeIf { it > 0 } ?: 0) + 1)
+            budget
+        }
+        val effectiveMapping = if (baseMapping?.kind.equals("budget_tokens", ignoreCase = true) && effectiveBudget != null) {
+            ReasoningMapping("budget_tokens", JsonPrimitive(effectiveBudget))
+        } else {
+            baseMapping
+        }
+        if (effectiveMapping != null && !ReasoningMappingSupport.isSupported(ProviderProtocol.ANTHROPIC_MESSAGES, effectiveMapping)) {
+            return Result.failure(IllegalArgumentException("Anthropic 不支持推理映射 ${effectiveMapping.kind}"))
+        }
+        val hasThinking = effectiveMapping != null && !effectiveMapping.kind.equals("disabled", ignoreCase = true)
+        val requestedMaxTokens = request.maxTokens ?: 4096
+        val maxTokens = if (effectiveBudget != null && effectiveBudget > 0 && requestedMaxTokens <= effectiveBudget) {
+            effectiveBudget + 4096
+        } else {
+            maxOf(requestedMaxTokens, (effectiveBudget?.takeIf { it > 0 } ?: 0) + 1)
         }
 
-        val sanitizedMessages = sanitizeAnthropicMessages(messages)
+        val sanitizedMessages = sanitizeAnthropicMessages(messages, diagnostics)
         val baseBody = buildJsonObject {
             put("model", request.targetUpstreamModelId)
             put("messages", buildJsonArray { sanitizedMessages.forEach { add(it) } })
             put("max_tokens", maxTokens)
             put("stream", request.stream)
             request.systemPrompt?.let { put("system", it) }
-            request.temperature?.let { put("temperature", it) }
-            request.topP?.let { put("top_p", it) }
-            if (mapping != null) {
-                when (mapping.kind.lowercase()) {
+            if (!hasThinking) {
+                request.temperature?.let { put("temperature", it) }
+                request.topP?.let { put("top_p", it) }
+            } else if (request.temperature != null || request.topP != null) {
+                diagnostics?.record(
+                    code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.ANTHROPIC_SAMPLING_STRIPPED,
+                    message = "Anthropic 开启 thinking 时清洗了 temperature/top_p 采样参数",
+                    severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                    targetProtocol = ProviderProtocol.ANTHROPIC_MESSAGES
+                )
+            }
+            if (effectiveMapping != null) {
+                when (effectiveMapping.kind.lowercase()) {
                     "disabled" -> put("thinking", buildJsonObject {
                         put("type", "disabled")
                     })
 
                     "budget_tokens" -> put("thinking", buildJsonObject {
-                        if (budget == -1) {
+                        if (effectiveBudget == -1) {
                             put("type", "adaptive")
                         } else {
                             put("type", "enabled")
-                            put("budget_tokens", budget ?: 0)
+                            put("budget_tokens", effectiveBudget ?: 1024)
                         }
                     })
 
@@ -348,7 +413,7 @@ class AnthropicAdapter : ProviderAdapter {
                         put("type", "adaptive")
                     })
 
-                    "effort" -> ReasoningMappingSupport.mappingValueAsString(mapping)?.let { effort ->
+                    "effort" -> ReasoningMappingSupport.mappingValueAsString(effectiveMapping)?.let { effort ->
                         put("thinking", buildJsonObject {
                             put("type", "adaptive")
                         })
@@ -356,8 +421,15 @@ class AnthropicAdapter : ProviderAdapter {
                     }
                 }
             }
-            if (tools.isNotEmpty()) {
+            if (tools.isNotEmpty() || hasHostedSearch) {
                 put("tools", buildJsonArray {
+                    if (hasHostedSearch) {
+                        val searchTool = request.tools.firstOrNull { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.HOSTED_WEB_SEARCH }
+                        add(buildJsonObject {
+                            put("type", "web_search_20250305")
+                            put("name", searchTool?.name?.ifBlank { "web_search" } ?: "web_search")
+                        })
+                    }
                     tools.forEach { (tool, schema) ->
                         add(buildJsonObject {
                             put("name", tool.name)
@@ -656,26 +728,8 @@ class AnthropicAdapter : ProviderAdapter {
         )
     }
 
-    private fun mergeUsage(base: NeutralUsage?, update: NeutralUsage?): NeutralUsage? {
-        if (base == null) return update
-        if (update == null) return base
-
-        val inputTokens = update.inputTokens ?: base.inputTokens
-        val outputTokens = update.outputTokens ?: base.outputTokens
-        val cacheReadTokens = update.cacheReadTokens ?: base.cacheReadTokens
-        val cacheWriteTokens = update.cacheWriteTokens ?: base.cacheWriteTokens
-        val reasoningTokens = update.reasoningTokens ?: base.reasoningTokens
-        val reportedTotal = listOfNotNull(base.totalTokens, update.totalTokens).maxOrNull()
-
-        return normalizedNeutralUsage(
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
-            cacheReadTokens = cacheReadTokens,
-            cacheWriteTokens = cacheWriteTokens,
-            reasoningTokens = reasoningTokens,
-            reportedTotalTokens = reportedTotal
-        ) ?: update
-    }
+    private fun mergeUsage(base: NeutralUsage?, update: NeutralUsage?): NeutralUsage? =
+        base.mergeNonZero(update)
 
     private fun parseJsonObject(value: JsonElement, label: String): Result<JsonObject> {
         val parsed = if (value is JsonPrimitive && value.isString) {
@@ -716,7 +770,10 @@ class AnthropicAdapter : ProviderAdapter {
         return if (pathPart.endsWith(path)) base else "${pathPart.trimEnd('/')}$path$queryPart"
     }
 
-    private fun sanitizeAnthropicMessages(messages: List<JsonObject>): List<JsonObject> {
+    private fun sanitizeAnthropicMessages(
+        messages: List<JsonObject>,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): List<JsonObject> {
         val validToolUseIds = mutableSetOf<String>()
         messages.forEach { msg ->
             if (msg.stringValue("role") == "assistant") {
@@ -739,6 +796,12 @@ class AnthropicAdapter : ProviderAdapter {
                     val toolUseId = part.stringValue("tool_use_id")
                     if (toolUseId.isNullOrBlank() || toolUseId !in validToolUseIds) {
                         modified = true
+                        diagnostics?.record(
+                            code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.ORPHAN_TOOL_RESULT_SYNTHESIZED,
+                            message = "Anthropic 孤立工具输出 (tool_use_id: $toolUseId) 被合成为用户消息",
+                            severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                            targetProtocol = ProviderProtocol.ANTHROPIC_MESSAGES
+                        )
                         val outputText = part["content"]?.let {
                             if (it is JsonPrimitive) it.content else it.toString()
                         } ?: "{}"

@@ -22,10 +22,23 @@ import kotlinx.serialization.json.Json
 class OpenAiAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
+    override fun preconvertOrValidate(
+        provider: Provider,
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
+    ) {
+        if (provider.protocol == ProviderProtocol.OPENAI_RESPONSES) {
+            OpenAiResponsesCodec.buildRequestBody(request, diagnostics)
+        } else {
+            OpenAiChatCompletionsCodec.buildRequestBody(request, diagnostics)
+        }
+    }
+
     override suspend fun sendStream(
         provider: Provider,
         request: NeutralChatRequest,
-        clockMs: () -> Long
+        clockMs: () -> Long,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
     ): Flow<ObservedChunk> = flow {
         if (provider.protocol == ProviderProtocol.OPENAI_RESPONSES &&
             request.outputModalities.contains(ModelModality.IMAGE)
@@ -37,7 +50,7 @@ class OpenAiAdapter : ProviderAdapter {
             return@flow
         }
         if (provider.protocol == ProviderProtocol.OPENAI_RESPONSES) {
-            emitAll(sendResponsesStream(provider, request, clockMs))
+            emitAll(sendResponsesStream(provider, request, clockMs, diagnostics))
             return@flow
         }
         if (request.outputModalities.contains(ModelModality.IMAGE)) {
@@ -51,7 +64,7 @@ class OpenAiAdapter : ProviderAdapter {
             ?.takeIf { it.isNotEmpty() }
             ?.replace("{model}", model)
             ?: OpenAiAdapterUtils.normalizeUrl(provider.effectiveBaseUrl, "/chat/completions")
-        val requestBodyResult = OpenAiChatCompletionsCodec.buildRequestBody(request)
+        val requestBodyResult = OpenAiChatCompletionsCodec.buildRequestBody(request, diagnostics)
         if (requestBodyResult.isFailure) {
             emit(ObservedChunk(
                 NeutralStreamChunk.Error(
@@ -233,7 +246,8 @@ class OpenAiAdapter : ProviderAdapter {
     private fun sendResponsesStream(
         provider: Provider,
         request: NeutralChatRequest,
-        clockMs: () -> Long
+        clockMs: () -> Long,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
     ): Flow<ObservedChunk> = flow {
         val model = request.targetUpstreamModelId.removePrefix("models/")
         val url = provider.generateEndpoint
@@ -241,7 +255,7 @@ class OpenAiAdapter : ProviderAdapter {
             ?.takeIf { it.isNotEmpty() }
             ?.replace("{model}", model)
             ?: OpenAiAdapterUtils.normalizeUrl(provider.effectiveBaseUrl, "/responses")
-        val requestBodyResult = OpenAiResponsesCodec.buildRequestBody(request)
+        val requestBodyResult = OpenAiResponsesCodec.buildRequestBody(request, diagnostics)
         if (requestBodyResult.isFailure) {
             emit(ObservedChunk(
                 NeutralStreamChunk.Error(

@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.mergeNonZero
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 import kotlin.time.Duration.Companion.milliseconds
@@ -49,7 +50,7 @@ internal data class StreamAttemptResult(
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun streamProviderAttempt(
     channel: ReceiveChannel<ObservedChunk>,
-    encoder: ResponseEncoder.GeminiStreamEncoder,
+    encoder: com.yuzhiqiang.antigravity.proxy.encoder.DownstreamResponseEncoder,
     requestStartTimeMs: Long,
     idleTimeoutMs: Long,
     heartbeatIntervalMs: Long = 15_000L,
@@ -61,7 +62,7 @@ internal suspend fun streamProviderAttempt(
     onFirstText: suspend (Long) -> Unit = {},
     onToolCall: suspend (String) -> Unit = {},
     onToolPrepared: (NeutralStreamChunk.ToolCallDelta) -> Unit = {},
-    onToolsDelivered: (List<ResponseEncoder.EncodedToolContent>) -> Unit = {},
+    onToolsDelivered: (List<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>) -> Unit = {},
     onContentDelivered: () -> Unit = {},
     onHeartbeat: suspend () -> Unit = {}
 ): StreamAttemptResult {
@@ -86,18 +87,18 @@ internal suspend fun streamProviderAttempt(
     val bufferedToolObservedAtMs = mutableMapOf<Pair<Int, Int>, Long>()
     val eventFrames = mutableListOf<String>()
     val eventTextParts = mutableListOf<String>()
-    val eventTools = mutableListOf<ResponseEncoder.EncodedToolContent>()
+    val eventTools = mutableListOf<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>()
     var eventHasOtherContent = false
     var eventHasText = false
     var eventObservedAtMs: Long? = null
 
-    fun toolObservedAtMs(tools: List<ResponseEncoder.EncodedToolContent>): Long? =
+    fun toolObservedAtMs(tools: List<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>): Long? =
         tools.mapNotNull { bufferedToolObservedAtMs[it.choiceIndex to it.index] }.minOrNull()
 
     suspend fun emitFrames(
         frames: List<String>,
         textParts: List<String> = emptyList(),
-        tools: List<ResponseEncoder.EncodedToolContent> = emptyList(),
+        tools: List<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent> = emptyList(),
         hasOtherContent: Boolean = false,
         observedAtMs: Long? = null,
         hasText: Boolean = false
@@ -284,7 +285,7 @@ internal suspend fun streamProviderAttempt(
             responseModelId = chunk.responseModelId
         }
         if (chunk is NeutralStreamChunk.Completed) {
-            latestUsage = chunk.usage ?: latestUsage
+            latestUsage = latestUsage.mergeNonZero(chunk.usage)
             sawCompleted = true
             sawCandidateFinish = sawCandidateFinish || chunk.finishReason != null
         }

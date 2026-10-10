@@ -1,0 +1,17 @@
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<ID>","type":"message","role":"assistant","content":[{"type":"output_text","text":""}]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"Hello "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"world!"}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","output_index":0,"content_index":0,"text":"Hello world!"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_<ID>","type":"message","role":"assistant","content":[{"type":"output_text","text":"Hello world!"}]}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_<ID>","status":"completed","model":"test-model","output":[],"usage":{"input_tokens":12,"output_tokens":6,"total_tokens":18}}}

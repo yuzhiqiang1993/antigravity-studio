@@ -34,3 +34,8 @@ dependencies {
     testImplementation(testFixtures(project(":core:contracts")))
     testImplementation(libs.ktor.client.cio)
 }
+
+tasks.test {
+    systemProperty("updateGolden", System.getProperty("updateGolden") ?: "false")
+}
+

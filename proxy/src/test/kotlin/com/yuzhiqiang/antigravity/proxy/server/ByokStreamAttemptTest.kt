@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
+import com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
@@ -86,7 +87,7 @@ class ByokStreamAttemptTest {
             ObservedChunk(NeutralStreamChunk.Error("late error", 502))
         )
         val events = mutableListOf<String>()
-        val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
+        val delivered = mutableListOf<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>()
         val result = streamProviderAttempt(
             channel, ResponseEncoder.newStreamEncoder(), 0L, 60_000L,
             onFrames = { events += "write" },
@@ -113,7 +114,7 @@ class ByokStreamAttemptTest {
                     if (scenario == "write_failure") "{}" else "{", isComplete = scenario != "partial")),
                 ObservedChunk(NeutralStreamChunk.Error("upstream error", 502))
             )
-            val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
+            val delivered = mutableListOf<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>()
             try {
                 val result = streamProviderAttempt(
                     channel, ResponseEncoder.newStreamEncoder(), 0L, 60_000L,

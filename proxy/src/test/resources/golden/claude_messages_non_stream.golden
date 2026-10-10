@@ -1,0 +1,18 @@
+{
+    "id": "msg_<ID>",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model",
+    "content": [
+        {
+            "type": "text",
+            "text": "Hello world!"
+        }
+    ],
+    "stop_reason": "stop",
+    "stop_sequence": null,
+    "usage": {
+        "input_tokens": 12,
+        "output_tokens": 6
+    }
+}

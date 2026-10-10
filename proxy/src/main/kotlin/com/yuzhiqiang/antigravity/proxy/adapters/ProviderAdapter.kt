@@ -36,8 +36,17 @@ interface ProviderAdapter {
     suspend fun sendStream(
         provider: Provider,
         request: NeutralChatRequest,
-        clockMs: () -> Long = ::monotonicTimeMs
+        clockMs: () -> Long = ::monotonicTimeMs,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
     ): Flow<ObservedChunk>
+
+    fun preconvertOrValidate(
+        provider: Provider,
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ) {
+    }
+
     suspend fun fetchModels(provider: Provider): List<String>
     suspend fun fetchDiscoveredModels(provider: Provider): List<DiscoveredModelInfo> {
         return fetchModels(provider).map { DiscoveredModelInfo(id = it) }

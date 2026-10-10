@@ -1,0 +1,7 @@
+data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"Hello "}]}}],"modelVersion":"test-model"}
+
+data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"world!"}]}}],"modelVersion":"test-model"}
+
+data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":""}]},"finishReason":"STOP"}],"modelVersion":"test-model","usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":6,"totalTokenCount":18}}
+
+data: [DONE]

@@ -1,0 +1,29 @@
+{
+    "candidates": [
+        {
+            "index": 0,
+            "content": {
+                "role": "model",
+                "parts": [
+                    {
+                        "functionCall": {
+                            "id": "call_<ID>",
+                            "name": "calc_sum",
+                            "args": {
+                                "a": 1,
+                                "b": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "finishReason": "TOOL_CALL"
+        }
+    ],
+    "modelVersion": "test-model",
+    "usageMetadata": {
+        "promptTokenCount": 20,
+        "candidatesTokenCount": 15,
+        "totalTokenCount": 35
+    }
+}

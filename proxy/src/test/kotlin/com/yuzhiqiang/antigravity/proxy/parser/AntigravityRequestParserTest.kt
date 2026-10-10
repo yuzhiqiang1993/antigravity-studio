@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.parser
 
+import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,5 +70,56 @@ class AntigravityRequestParserTest {
         assertEquals("execute_command", toolCall.functionName)
         assertEquals("""{"command":"ls"}""", toolCall.argumentsJson)
         assertEquals("call_0_0", toolCall.id)
+    }
+
+    @Test
+    fun parseIncludeThoughtsFromDifferentLocations() {
+        val req1 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","includeThoughts":true,"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(true, req1.includeThoughts)
+
+        val req2 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","generationConfig":{"include_thoughts":false},"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(false, req2.includeThoughts)
+
+        val req3 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","generationConfig":{"thinkingConfig":{"includeThoughts":true}},"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(true, req3.includeThoughts)
+
+        val req4 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","reasoning":{"include_thoughts":true},"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(true, req4.includeThoughts)
+
+        val req5 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","includeThoughts":"true","contents":[]}"""
+        ).getOrThrow()
+        assertEquals(true, req5.includeThoughts)
+
+        val req6 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","includeThoughts":1,"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(true, req6.includeThoughts)
+
+        val req7 = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","includeThoughts":0,"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(false, req7.includeThoughts)
+    }
+
+    @Test
+    fun parseReasoningFromDirectGenerationConfig() {
+        val reqBudget = AntigravityRequestParser.parse(
+            """{"model":"gemini-2.5-flash","generationConfig":{"thinkingBudget":8192},"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(8192, reqBudget.reasoningBudgetTokens)
+
+        val reqLevel = AntigravityRequestParser.parse(
+            """{"model":"gemini-3.7-flash","generationConfig":{"thinkingLevel":"minimal"},"contents":[]}"""
+        ).getOrThrow()
+        assertEquals(ReasoningLevel.LOW, reqLevel.reasoningLevel)
     }
 }

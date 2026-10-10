@@ -1,7 +1,10 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
+import com.yuzhiqiang.antigravity.domain.model.ModelThinkingCapabilityRegistry
 import com.yuzhiqiang.antigravity.domain.model.Provider
+import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
+import com.yuzhiqiang.antigravity.domain.model.ThinkingStyle
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
@@ -36,15 +39,24 @@ import kotlinx.serialization.json.put
 class GeminiAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
+    override fun preconvertOrValidate(
+        provider: Provider,
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
+    ) {
+        buildRequestBody(request, diagnostics)
+    }
+
     override suspend fun sendStream(
         provider: Provider,
         request: NeutralChatRequest,
-        clockMs: () -> Long
+        clockMs: () -> Long,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector?
     ): Flow<ObservedChunk> = flow {
         val model = request.targetUpstreamModelId.removePrefix("models/")
         val stream = request.stream
         val url = buildGenerateUrl(provider, model, stream)
-        val requestBodyResult = buildRequestBody(request)
+        val requestBodyResult = buildRequestBody(request, diagnostics)
         if (requestBodyResult.isFailure) {
             emit(ObservedChunk(
                 NeutralStreamChunk.Error(
@@ -298,9 +310,22 @@ class GeminiAdapter : ProviderAdapter {
 
     private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
-    internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    internal fun buildRequestBody(
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): Result<JsonObject> {
+        val hasWebSearch = request.tools.any { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.HOSTED_WEB_SEARCH }
+        val functionTools = request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.FUNCTION }
+        request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.CUSTOM }.forEach { tool ->
+            diagnostics?.record(
+                code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.UNSUPPORTED_TOOL_TYPE,
+                message = "Gemini 协议不支持自定义格式工具 (工具: ${tool.name})",
+                severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.ERROR,
+                targetProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT
+            )
+        }
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition, JsonObject>>()
-        for (tool in request.tools) {
+        for (tool in functionTools) {
             val cached = schemaCache[tool.parametersJson]
             val schema = if (cached != null) {
                 cached
@@ -374,6 +399,12 @@ class GeminiAdapter : ProviderAdapter {
                         val isOrphaned = (content.functionName == null || content.functionName !in validCallNames) &&
                                 (content.toolCallId !in validCallIds)
                         if (isOrphaned) {
+                            diagnostics?.record(
+                                code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.ORPHAN_TOOL_RESULT_SYNTHESIZED,
+                                message = "Gemini 孤立工具输出 (tool_call_id: ${content.toolCallId}) 被合成为文本消息",
+                                severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                                targetProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT
+                            )
                             parts.add(buildJsonObject {
                                 put("text", "[Tool Output]:\n${content.content}")
                             })
@@ -408,6 +439,11 @@ class GeminiAdapter : ProviderAdapter {
             })
         }
 
+        val targetModel = request.targetUpstreamModelId.removePrefix("models/").ifBlank {
+            request.originalModelId.removePrefix("models/")
+        }
+        val thinkingConfig = buildThinkingConfig(request, targetModel, diagnostics)
+
         val baseBody = buildJsonObject {
             put("contents", JsonArray(contents))
             request.systemPrompt?.let { system ->
@@ -415,19 +451,24 @@ class GeminiAdapter : ProviderAdapter {
                     put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
                 })
             }
-            if (tools.isNotEmpty()) {
+            if (tools.isNotEmpty() || hasWebSearch) {
                 put("tools", buildJsonArray {
-                    add(buildJsonObject {
-                        put("functionDeclarations", buildJsonArray {
-                            tools.forEach { (tool, schema) ->
-                                add(buildJsonObject {
-                                    put("name", tool.name)
-                                    put("description", tool.description)
-                                    put("parameters", schema)
-                                })
-                            }
+                    if (hasWebSearch) {
+                        add(buildJsonObject { put("googleSearch", buildJsonObject {}) })
+                    }
+                    if (tools.isNotEmpty()) {
+                        add(buildJsonObject {
+                            put("functionDeclarations", buildJsonArray {
+                                tools.forEach { (tool, schema) ->
+                                    add(buildJsonObject {
+                                        put("name", tool.name)
+                                        put("description", tool.description)
+                                        put("parameters", schema)
+                                    })
+                                }
+                            })
                         })
-                    })
+                    }
                 })
             }
             put("generationConfig", buildJsonObject {
@@ -435,27 +476,7 @@ class GeminiAdapter : ProviderAdapter {
                 request.maxTokens?.let { put("maxOutputTokens", it) }
                 request.topP?.let { put("topP", it) }
                 request.topK?.let { put("topK", it) }
-                request.reasoningMapping?.let { mapping ->
-                    when (mapping.kind.lowercase()) {
-                        "disabled" -> put("thinkingConfig", buildJsonObject {
-                            put("thinkingBudget", 0)
-                        })
-
-                        "budget_tokens" -> ReasoningMappingSupport.mappingValueAsInt(mapping)
-                            ?.let { budget ->
-                                put("thinkingConfig", buildJsonObject {
-                                    put("thinkingBudget", budget)
-                                })
-                            }
-
-                        "native_level" -> ReasoningMappingSupport.mappingValueAsString(mapping)
-                            ?.let { level ->
-                                put("thinkingConfig", buildJsonObject {
-                                    put("thinkingLevel", level)
-                                })
-                            }
-                    }
-                }
+                thinkingConfig?.let { put("thinkingConfig", it) }
                 if (request.outputModalities.isNotEmpty()) {
                     put("responseModalities", buildJsonArray {
                         request.outputModalities.forEach { modality ->
@@ -469,6 +490,159 @@ class GeminiAdapter : ProviderAdapter {
             })
         }
         return Result.success(ProviderAdapter.mergeSafeExtraBody(baseBody, request))
+    }
+
+    internal fun buildThinkingConfig(
+        request: NeutralChatRequest,
+        targetModel: String = request.targetUpstreamModelId.removePrefix("models/").ifBlank {
+            request.originalModelId.removePrefix("models/")
+        },
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): JsonObject? {
+        val capability = ModelThinkingCapabilityRegistry.getCapability(targetModel)
+        val style = capability.style
+
+        val mapping = request.reasoningMapping
+        if (mapping != null) {
+            when (mapping.kind.lowercase()) {
+                "disabled" -> {
+                    return buildJsonObject {
+                        when (style) {
+                            ThinkingStyle.LEVEL -> {
+                                put("thinkingLevel", "OFF")
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                            ThinkingStyle.BUDGET, ThinkingStyle.NONE -> {
+                                put("thinkingBudget", 0)
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                        }
+                    }
+                }
+
+                "budget_tokens" -> {
+                    val rawBudget = ReasoningMappingSupport.mappingValueAsInt(mapping)
+                        ?: request.reasoningBudgetTokens
+                        ?: 0
+                    return buildJsonObject {
+                        when (style) {
+                            ThinkingStyle.LEVEL -> {
+                                val level = ModelThinkingCapabilityRegistry.budgetToThinkingLevel(rawBudget)
+                                put("thinkingLevel", level)
+                                put("includeThoughts", request.includeThoughts ?: true)
+                            }
+                            ThinkingStyle.BUDGET -> {
+                                val clamped = ModelThinkingCapabilityRegistry.clampBudget(targetModel, rawBudget)
+                                if (clamped != rawBudget) {
+                                    diagnostics?.record(
+                                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.GEMINI_BUDGET_CLAMPED,
+                                        message = "Gemini 模型 $targetModel 思考预算由 $rawBudget 钳位至 $clamped",
+                                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                                        targetProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT
+                                    )
+                                }
+                                put("thinkingBudget", clamped)
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                            ThinkingStyle.NONE -> {
+                                put("thinkingBudget", rawBudget)
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                        }
+                    }
+                }
+
+                "native_level" -> {
+                    val rawLevel = ReasoningMappingSupport.mappingValueAsString(mapping) ?: "medium"
+                    return buildJsonObject {
+                        when (style) {
+                            ThinkingStyle.LEVEL -> {
+                                val level = ModelThinkingCapabilityRegistry.normalizeThinkingLevelString(rawLevel)
+                                put("thinkingLevel", level)
+                                put("includeThoughts", request.includeThoughts ?: true)
+                            }
+                            ThinkingStyle.BUDGET -> {
+                                val budget = ModelThinkingCapabilityRegistry.levelStringToBudget(rawLevel)
+                                put("thinkingBudget", budget)
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                            ThinkingStyle.NONE -> {
+                                put("thinkingLevel", rawLevel)
+                                request.includeThoughts?.let { put("includeThoughts", it) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val directBudget = request.reasoningBudgetTokens
+        if (directBudget != null) {
+            return buildJsonObject {
+                when (style) {
+                    ThinkingStyle.LEVEL -> {
+                        val level = ModelThinkingCapabilityRegistry.budgetToThinkingLevel(directBudget)
+                        put("thinkingLevel", level)
+                        put("includeThoughts", request.includeThoughts ?: true)
+                    }
+                    ThinkingStyle.BUDGET -> {
+                        val clamped = ModelThinkingCapabilityRegistry.clampBudget(targetModel, directBudget)
+                        if (clamped != directBudget) {
+                            diagnostics?.record(
+                                code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.GEMINI_BUDGET_CLAMPED,
+                                message = "Gemini 模型 $targetModel 思考预算由 $directBudget 钳位至 $clamped",
+                                severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                                targetProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT
+                            )
+                        }
+                        put("thinkingBudget", clamped)
+                        request.includeThoughts?.let { put("includeThoughts", it) }
+                    }
+                    ThinkingStyle.NONE -> {
+                        put("thinkingBudget", directBudget)
+                        request.includeThoughts?.let { put("includeThoughts", it) }
+                    }
+                }
+            }
+        }
+
+        val directLevel = request.reasoningLevel
+        if (directLevel != null) {
+            return buildJsonObject {
+                when (style) {
+                    ThinkingStyle.LEVEL -> {
+                        val level = ModelThinkingCapabilityRegistry.normalizeThinkingLevel(directLevel)
+                        put("thinkingLevel", level)
+                        put("includeThoughts", request.includeThoughts ?: (level != "OFF"))
+                    }
+                    ThinkingStyle.BUDGET -> {
+                        val budget = ModelThinkingCapabilityRegistry.levelToBudget(directLevel)
+                        put("thinkingBudget", budget)
+                        request.includeThoughts?.let { put("includeThoughts", it) }
+                    }
+                    ThinkingStyle.NONE -> {
+                        put("thinkingLevel", directLevel.name.lowercase())
+                        request.includeThoughts?.let { put("includeThoughts", it) }
+                    }
+                }
+            }
+        }
+
+        if (request.includeThoughts != null) {
+            return buildJsonObject {
+                when (style) {
+                    ThinkingStyle.LEVEL -> {
+                        put("thinkingLevel", if (request.includeThoughts == true) "HIGH" else "OFF")
+                        put("includeThoughts", request.includeThoughts == true)
+                    }
+                    ThinkingStyle.BUDGET, ThinkingStyle.NONE -> {
+                        put("includeThoughts", request.includeThoughts == true)
+                    }
+                }
+            }
+        }
+
+        return null
     }
 
     internal fun parseResponse(
