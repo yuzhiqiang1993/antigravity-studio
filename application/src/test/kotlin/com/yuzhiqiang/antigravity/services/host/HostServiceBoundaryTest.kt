@@ -51,8 +51,7 @@ class HostServiceBoundaryTest {
         val operations = Operations()
         val running = MutableStateFlow(false)
         val port = MutableStateFlow(8321)
-        val service = DefaultHostService(store, operations, running, port,
-            start = { operations.calls += "start:$it"; Result.success(it) }, stop = { operations.calls += "stop" })
+        val service = DefaultHostService(store, operations, running, port)
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
@@ -193,16 +192,14 @@ class HostServiceBoundaryTest {
     }
 
     @Test
-    fun proxyAndCliCommandsAreExplicitAndUseLatestConfiguration() = withFixture { f ->
+    fun cliCommandsAreExplicitAndUseLatestConfiguration() = withFixture { f ->
         f.store.updateConfig { it.copy(proxyPort = 9000) }
-        f.service.startProxy()
-        f.service.stopProxy()
         f.service.saveCustomHostPath("cli", "/cli")
         assertEquals("test-command", f.service.buildCliLaunchCommand(9000).getOrThrow())
         assertFalse(f.operations.calls.any { it.startsWith("copied:") })
         assertTrue(f.service.markCliLaunchCommandCopied(9000))
         assertTrue(f.service.migrateSharedEnvironment().isSuccess)
-        assertEquals(listOf("start:9000", "stop", "command:9000:/cli", "copied:9000", "migrate"), f.operations.calls)
+        assertEquals(listOf("command:9000:/cli", "copied:9000", "migrate"), f.operations.calls)
     }
 
     @Test
@@ -217,21 +214,5 @@ class HostServiceBoundaryTest {
         assertTrue(f.service.pathExists("/test"))
         assertFalse(f.service.isCockpitPluginInstalled())
         assertEquals(listOf("discover:app", "exists:/test", "plugin"), f.operations.calls)
-    }
-
-    @Test
-    fun startProxyPropagatesFailureResult() = runBlocking {
-        val store = FakeConfigRepository()
-        val operations = Operations()
-        val running = MutableStateFlow(false)
-        val port = MutableStateFlow(8321)
-        val failingService = DefaultHostService(
-            store, operations, running, port,
-            start = { Result.failure(IllegalStateException("Port 8321 in use")) },
-            stop = {}
-        )
-        val result = failingService.startProxy()
-        assertTrue(result.isFailure)
-        assertEquals("Port 8321 in use", result.exceptionOrNull()?.message)
     }
 }

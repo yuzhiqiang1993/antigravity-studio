@@ -30,11 +30,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -121,7 +118,6 @@ fun OverviewScreen(
     val hostVersions by hostViewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
     val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
-    val isProxyRunning by hostViewModel.isProxyRunning.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
     var showDiscoveryDialog by remember { mutableStateOf(false) }
@@ -151,36 +147,12 @@ fun OverviewScreen(
         PageHeader(
             title = s.navOverview,
             action = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (isProxyRunning) {
-                        StudioTonalButton(
-                            text = s.overviewStopProxy,
-                            onClick = { hostViewModel.stopProxy() },
-                            icon = Icons.Outlined.Pause
-                        )
-                        StudioTonalButton(
-                            text = s.hostRestart,
-                            onClick = { hostViewModel.restartProxy() },
-                            icon = Icons.Outlined.RestartAlt
-                        )
-                    } else {
-                        StudioButton(
-                            text = s.overviewStartProxy,
-                            onClick = { hostViewModel.startProxy() },
-                            icon = Icons.Outlined.PlayArrow
-                        )
-                    }
-
-                    // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
-                    StudioTonalButton(
-                        text = s.overviewDiagnostics,
-                        onClick = onOpenDiagnostics,
-                        icon = Icons.Outlined.HealthAndSafety
-                    )
-                }
+                // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
+                StudioTonalButton(
+                    text = s.overviewDiagnostics,
+                    onClick = onOpenDiagnostics,
+                    icon = Icons.Outlined.HealthAndSafety
+                )
             }
         )
 
