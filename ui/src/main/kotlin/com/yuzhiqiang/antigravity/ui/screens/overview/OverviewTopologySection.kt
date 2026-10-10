@@ -517,13 +517,6 @@ private fun TickerUnifiedEdgeHandle(
         label = "tickerHandleRotation"
     )
 
-    // 悬浮缩放动效（GPU transform 变形别名，无布局重排）
-    val hoverScale by animateFloatAsState(
-        targetValue = if (isHovered) 1.06f else 1.0f,
-        animationSpec = tween(durationMillis = 150, easing = gsapPower2Out),
-        label = "tickerHandleHoverScale"
-    )
-
     // 单边圆角贴边形态：展开时上平下圆(贴分割线)，折叠时下平上圆(贴底边)
     val shape = if (isCollapsed) {
         RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
@@ -567,10 +560,6 @@ private fun TickerUnifiedEdgeHandle(
     Surface(
         onClick = onClick,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = hoverScale
-                scaleY = hoverScale
-            }
             .size(width = 32.dp, height = 14.dp)
             .shadow(
                 elevation = if (isHovered) 1.dp else 0.dp,
@@ -579,16 +568,16 @@ private fun TickerUnifiedEdgeHandle(
                 ambientColor = Color.Transparent
             )
             .clip(shape)
-            .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(PointerIcon.Hand),
         shape = shape,
         color = bg,
         border = BorderStroke(1.dp, borderCol),
         interactionSource = interactionSource
     ) {
+        // 浮层统一向上弹出：展开态避免垂在下方遮挡调度信息且规避移出鼠标高频闪烁；折叠态向上探出符合抽屉预期
         StudioTooltip(
             text = if (isCollapsed) s.topologyTickerExpand else s.topologyTickerCollapse,
-            positioning = if (isCollapsed) TooltipAnchorPosition.Above else TooltipAnchorPosition.Below
+            positioning = TooltipAnchorPosition.Above
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
