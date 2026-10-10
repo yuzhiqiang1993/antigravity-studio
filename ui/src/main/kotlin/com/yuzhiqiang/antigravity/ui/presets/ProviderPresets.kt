@@ -83,6 +83,19 @@ object ProviderPresets {
             isCustomCard = true
         ),
         PresetProviderTemplate(
+            id = "magpie",
+            name = "Magpie",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
+            defaultBaseUrl = "http://127.0.0.1:3425/v1",
+            categories = setOf(PresetCategory.AGGREGATOR),
+            description = "本地 Magpie 聚合网关",
+            descriptionEn = "Local Magpie Gateway",
+            iconChar = "M",
+            iconColor = ProviderPresetColors.Teal,
+            tagText = "网关",
+            tagType = PresetTagType.AGGREGATOR
+        ),
+        PresetProviderTemplate(
             id = "cpa",
             name = "CLIProxyAPI",
             protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
