@@ -258,8 +258,8 @@ internal fun SessionBoundBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Link,
@@ -298,8 +298,8 @@ internal fun RoundRobinPoolBadge(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Autorenew,
@@ -341,7 +341,7 @@ internal fun RelayServingBadge(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = servingBadgeStyle.text,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             )
         }
     }
@@ -370,7 +370,7 @@ internal fun ExpiringServingBadge(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = servingBadgeStyle.text,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             )
         }
     }

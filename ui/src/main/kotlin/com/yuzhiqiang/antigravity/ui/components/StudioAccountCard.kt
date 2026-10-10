@@ -323,10 +323,11 @@ fun StudioAccountCard(
                                 text = displayEmail,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = StudioDesignTokens.TextSize.cardTitle,
+                                    fontSize = StudioDesignTokens.TextSize.bodyPrimary,
                                 ),
                                 color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.primary,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val customNote = account.customNote?.trim()
@@ -340,6 +341,7 @@ fun StudioAccountCard(
                                     ),
                                     color = MaterialTheme.textColors.secondary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -349,7 +351,7 @@ fun StudioAccountCard(
 
                 // 右侧状态与属性徽章组 (极致紧凑排版)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // 1. 宿主激活徽章 (IDE / App & CLI)
@@ -382,7 +384,7 @@ fun StudioAccountCard(
                                     fontSize = StudioDesignTokens.TextSize.micro,
                                     fontWeight = FontWeight.Bold,
                                     color = hostBadgeStyle.text,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -404,7 +406,7 @@ fun StudioAccountCard(
                                         fontSize = StudioDesignTokens.TextSize.micro,
                                         fontWeight = FontWeight.Bold,
                                         color = suspendedBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -477,7 +479,7 @@ fun StudioAccountCard(
                             fontSize = StudioDesignTokens.TextSize.micro,
                             fontWeight = FontWeight.SemiBold,
                             color = tierBadgeStyle.text,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
