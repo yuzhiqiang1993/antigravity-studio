@@ -214,8 +214,8 @@ class AccountPoolManager(
     val effectiveCooldownMs: Long
         get() = cooldownTracker.calculateEffectiveCooldownMs(configRepository.currentConfig.accountPoolRelayConfig.rateLimitCooldownSeconds.toLong())
 
-    // Token 刷新并发互斥锁池 (accountId -> Mutex)
-    private val refreshLocks = ConcurrentHashMap<String, Mutex>()
+    // 令牌刷新协调器
+    private val tokenRefreshCoordinator = PoolTokenRefreshCoordinator(accountOperations)
 
     // 轮询计数器
     val roundRobinCounter: AtomicInteger get() = strategyEngine.roundRobinCounter
@@ -878,37 +878,7 @@ class AccountPoolManager(
     }
 
     suspend fun refreshAccountToken(accountId: String): Result<AccountInfo> {
-        val mutex = refreshLocks.computeIfAbsent(accountId) { Mutex() }
-        return mutex.withLock {
-            val account = accountOperations.currentAccounts().firstOrNull { it.id == accountId }
-                ?: return Result.failure(IllegalArgumentException("账号不存在: $accountId"))
-
-            if (account.tokens.refreshToken.isBlank()) {
-                return Result.failure(IllegalStateException("账号缺失 RefreshToken"))
-            }
-
-            AppLog.i(logTag) { "正在为账号 ${account.email} 刷新 Access Token..." }
-            val refreshResult = accountOperations.refreshAccessToken(account.tokens.refreshToken, account.id)
-            if (refreshResult.isFailure) {
-                val err = refreshResult.exceptionOrNull() ?: IllegalStateException("Token 刷新失败")
-                AppLog.e(logTag, err) { "账号 ${account.email} Token 刷新失败" }
-                return Result.failure(err)
-            }
-
-            val newTokens = refreshResult.getOrThrow()
-            val mergedAccount = account.copy(tokens = account.tokens.mergeRefreshResult(newTokens))
-            val updateResult = accountOperations.updateTokens(
-                email = mergedAccount.email,
-                tokens = mergedAccount.tokens,
-                name = mergedAccount.profile.name,
-                avatarUrl = mergedAccount.profile.avatarUrl
-            )
-            if (updateResult.isFailure) {
-                return Result.failure(updateResult.exceptionOrNull() ?: IllegalStateException("Token 持久化失败"))
-            }
-            AppLog.i(logTag) { "账号 ${account.email} Token 刷新成功并已持久化" }
-            Result.success(mergedAccount)
-        }
+        return tokenRefreshCoordinator.refreshAccountToken(accountId)
     }
 
     override fun resetToHostActive() {
@@ -931,16 +901,7 @@ class AccountPoolManager(
         val allAccounts = accountOperations.currentAccounts()
         val family = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot.resolveModelFamily(modelId)
         val isRateLimited = hostAccount?.let { cooldownTracker.isAccountRateLimited(it.id, family, effectiveCooldownMs) } ?: false
-        val isHostBelowThreshold = hostAccount?.let {
-            quotaEvaluator.isAccountBelowThreshold(
-                quotas = quotaSnapshots.value,
-                accountId = it.id,
-                thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.effectiveCandidateMinPercent,
-                enablePreemptiveRelay = true,
-                isRateLimited = isRateLimited,
-                modelId = modelId
-            )
-        } ?: false
+        val isHostBelowThreshold = hostAccount?.let { isAccountBelowThreshold(it.id, modelId) } ?: false
 
         val comparator = com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
             quotas = quotaSnapshots.value,
@@ -951,14 +912,7 @@ class AccountPoolManager(
         val diag = comparator.diagnose(currentAccount)
         val strategy = activeStrategy
 
-        val isCurrentBelowThreshold = quotaEvaluator.isAccountBelowThreshold(
-            quotas = quotaSnapshots.value,
-            accountId = currentAccount.id,
-            thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.effectiveCandidateMinPercent,
-            enablePreemptiveRelay = true,
-            isRateLimited = isAccountRateLimited(currentAccount.id, family),
-            modelId = modelId
-        )
+        val isCurrentBelowThreshold = isAccountBelowThreshold(currentAccount.id, modelId)
 
         val supportsQuotaFallback = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ||
                 strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
