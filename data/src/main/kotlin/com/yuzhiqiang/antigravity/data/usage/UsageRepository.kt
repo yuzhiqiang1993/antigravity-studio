@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlin.time.Duration.Companion.seconds
@@ -211,14 +212,14 @@ class UsageRepository(
                     // 价格目录与权威汇率并行拉取，失败/超时不应阻断本地 Token 统计与即时呈现
                     val (priceResult, _) = coroutineScope {
                         val priceDeferred = async {
-                            runCatching {
+                            runCatchingCancellable {
                                 kotlinx.coroutines.withTimeoutOrNull(5.seconds) {
                                     pricingService.refreshCatalog(force = force)
                                 }
                             }
                         }
                         val rateDeferred = async {
-                            runCatching {
+                            runCatchingCancellable {
                                 kotlinx.coroutines.withTimeoutOrNull(5.seconds) {
                                     exchangeRateService.refreshRate(force = force)
                                 }

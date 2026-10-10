@@ -170,8 +170,8 @@ fun TopologyTickerBar(
                 },
                 contentAlignment = Alignment.CenterStart
             ) { sessionKey ->
-                if (sessionKey != null && displayItem != null) {
-                    val current = displayItem!!
+                val current = displayItem
+                if (sessionKey != null && current != null) {
                     val primaryColor = MaterialTheme.colorScheme.primary
                     val displayAccount = remember(current.accountEmailOrProvider, state.isPrivacyMode) {
                         if (state.isPrivacyMode) {

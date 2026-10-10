@@ -94,13 +94,13 @@ class OpenAiResponsesStreamEncoder(
             }
             is NeutralStreamChunk.TextDelta -> {
                 val frames = mutableListOf<String>()
-                if (openTextIndex == null) {
-                    val outIdx = currentOutputIndex++
-                    openTextIndex = outIdx
-                    textBuffers[outIdx] = StringBuilder()
+                val outIdx = openTextIndex ?: run {
+                    val idx = currentOutputIndex++
+                    openTextIndex = idx
+                    textBuffers[idx] = StringBuilder()
                     frames.add(sseEvent("response.output_item.added", buildJsonObject {
                         put("type", "response.output_item.added")
-                        put("output_index", outIdx)
+                        put("output_index", idx)
                         put("item", buildJsonObject {
                             put("id", "msg_${UUID.randomUUID().toString().replace("-", "").take(16)}")
                             put("type", "message")
@@ -113,8 +113,8 @@ class OpenAiResponsesStreamEncoder(
                             })
                         })
                     }))
+                    idx
                 }
-                val outIdx = openTextIndex!!
                 textBuffers[outIdx]?.append(chunk.text)
                 frames.add(sseEvent("response.output_text.delta", buildJsonObject {
                     put("type", "response.output_text.delta")
@@ -134,17 +134,14 @@ class OpenAiResponsesStreamEncoder(
             is NeutralStreamChunk.ToolCallDelta -> {
                 val frames = mutableListOf<String>()
                 frames.addAll(closeCurrentTextItem())
-                val existing = pendingToolCalls[chunk.index]
-                if (existing == null) {
+                val call = pendingToolCalls.getOrPut(chunk.index) {
                     val outIdx = currentOutputIndex++
-                    val call = PendingToolCall(
+                    PendingToolCall(
                         outputIndex = outIdx,
                         id = chunk.id ?: "call_${UUID.randomUUID().toString().replace("-", "").take(16)}",
                         name = chunk.name.orEmpty()
                     )
-                    pendingToolCalls[chunk.index] = call
                 }
-                val call = pendingToolCalls[chunk.index]!!
                 if (!chunk.id.isNullOrBlank()) call.id = chunk.id
                 if (!chunk.name.isNullOrBlank()) call.name = chunk.name
                 call.arguments.append(chunk.argsText)

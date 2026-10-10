@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.data.update
 
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.model.update.SemVer
 
 import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
@@ -42,7 +43,7 @@ object UpdateChecker {
         currentVersion: String = AppVersion.CURRENT,
         targetEndpoint: String = AppVersion.LATEST_METADATA_URL
     ): Result<ReleaseInfo?> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val userAgent = "AntigravityStudio/$currentVersion"
             val body = httpFetcher?.invoke(targetEndpoint, userAgent)
                 ?: fetchUrlWithRedirects(targetEndpoint, userAgent)
@@ -56,7 +57,7 @@ object UpdateChecker {
             } else {
                 null
             }
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private fun fetchUrlWithRedirects(initialUrl: String, userAgent: String): String {

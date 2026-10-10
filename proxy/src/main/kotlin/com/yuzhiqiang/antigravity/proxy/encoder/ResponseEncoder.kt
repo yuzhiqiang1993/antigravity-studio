@@ -13,9 +13,7 @@ import kotlinx.serialization.json.put
 
 /** 将中立流事件编码为 Gemini/Cloud Code 响应。 */
 object ResponseEncoder {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val EXPLICITLY_FAILED_REASONS = setOf("FAILED", "ERROR", "CANCELLED", "CANCELED")
-    private val NORMAL_FINISH_REASONS = setOf("STOP", "TOOL_CALL")
+    private val json = ResponseEncoderSupport.json
 
     class ResponseValidationException(val error: NeutralStreamChunk.Error) : IllegalArgumentException(error.message)
 
@@ -127,7 +125,7 @@ object ResponseEncoder {
         var hasReasoningContent = false
         fun candidate(index: Int): CandidateBuffer = candidates.getOrPut(index) { CandidateBuffer() }
         chunks.forEach { chunk ->
-            hasDeliverable = hasDeliverable || isDeliverableContent(chunk)
+            hasDeliverable = hasDeliverable || ResponseEncoderSupport.isDeliverableContent(chunk)
             when (chunk) {
                 is NeutralStreamChunk.ResponseMetadata -> responseModelId = chunk.responseModelId
                 is NeutralStreamChunk.TextDelta -> candidate(chunk.choiceIndex).parts.add(
@@ -156,22 +154,22 @@ object ResponseEncoder {
 
                 is NeutralStreamChunk.ToolCallDelta -> {
                     val pending = candidate(chunk.choiceIndex).toolCalls.getOrPut(chunk.index) { PendingToolCall() }
-                    if (pending.isComplete && toolDeltaConflicts(pending, chunk)) {
-                        return Result.failure(ResponseValidationException(adapterError("工具调用完成后收到参数追加或元数据冲突")))
+                    if (pending.isComplete && ResponseEncoderSupport.toolDeltaConflicts(pending, chunk)) {
+                        return Result.failure(ResponseValidationException(ResponseEncoderSupport.adapterError("工具调用完成后收到参数追加或元数据冲突")))
                     }
                     if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
                     if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
                     pending.arguments.append(chunk.argsText)
                     pending.isComplete = pending.isComplete ||
-                            (chunk.isComplete && isNormalFinishReason(candidate(chunk.choiceIndex).finishReason))
+                            (chunk.isComplete && ResponseEncoderSupport.isNormalFinishReason(candidate(chunk.choiceIndex).finishReason))
                 }
 
                 is NeutralStreamChunk.Completed -> {
                     usage = usage.mergeNonZero(chunk.usage)
                     if (chunk.finishReason != null || chunk.usage == null || candidates.isEmpty() || chunk.choiceIndex in candidates) {
                         val buffer = candidate(chunk.choiceIndex)
-                        buffer.finishReason = mergeFinishReason(buffer.finishReason, chunk.finishReason)
-                        if (chunk.finishReason != null && isNormalFinishReason(buffer.finishReason)) {
+                        buffer.finishReason = ResponseEncoderSupport.mergeFinishReason(buffer.finishReason, chunk.finishReason)
+                        if (chunk.finishReason != null && ResponseEncoderSupport.isNormalFinishReason(buffer.finishReason)) {
                             buffer.toolCalls.values.forEach { it.isComplete = true }
                         }
                     }
@@ -185,25 +183,25 @@ object ResponseEncoder {
             candidates.values.forEach { buffer ->
                 // 截断或安全阻断不能把未完成工具变成一次可执行调用；已完成工具仍须保留。
                 buffer.toolCalls.toSortedMap().values
-                    .filter { it.isComplete || isNormalFinishReason(buffer.finishReason) }
+                    .filter { it.isComplete || ResponseEncoderSupport.isNormalFinishReason(buffer.finishReason) }
                     .forEach { call ->
-                        val arguments = toolArguments(call).getOrElse {
-                            throw ResponseValidationException(adapterError(it.message ?: "Invalid tool arguments"))
+                        val arguments = ResponseEncoderSupport.toolArguments(call).getOrElse {
+                            throw ResponseValidationException(ResponseEncoderSupport.adapterError(it.message ?: "Invalid tool arguments"))
                         }
                         buffer.parts.add(functionCallPart(call, arguments))
                         hasDeliverable = true
                     }
             }
-            validationError(hasDeliverable, candidates.values.map { it.finishReason }, hasReasoningContent)?.let {
+            ResponseEncoderSupport.validationError(hasDeliverable, candidates.values.map { it.finishReason }, hasReasoningContent)?.let {
                 throw ResponseValidationException(it)
             }
             val response = buildJsonObject {
                 put("candidates", buildJsonArray {
                     candidates.toSortedMap().forEach { (choiceIndex, buffer) ->
-                        val effectiveFinishReason = if (buffer.toolCalls.isNotEmpty() && isNormalFinishReason(buffer.finishReason)) {
+                        val effectiveFinishReason = if (buffer.toolCalls.isNotEmpty() && ResponseEncoderSupport.isNormalFinishReason(buffer.finishReason)) {
                             "TOOL_CALL"
                         } else {
-                            finishReasonValue(buffer.finishReason)
+                            ResponseEncoderSupport.finishReasonValue(buffer.finishReason)
                         }
                         add(buildJsonObject {
                             put("index", choiceIndex)
@@ -216,9 +214,9 @@ object ResponseEncoder {
                     }
                 })
                 (responseModelId ?: modelVersion)?.takeIf { it.isNotBlank() }?.let { put("modelVersion", it) }
-                usage?.let { put("usageMetadata", usageMetadata(it)) }
+                usage?.let { put("usageMetadata", ResponseEncoderSupport.usageMetadata(it)) }
             }
-            Result.success(if (cloudCodeEnvelope) wrapEnvelope(response).toString() else response.toString())
+            Result.success(if (cloudCodeEnvelope) ResponseEncoderSupport.wrapEnvelope(response).toString() else response.toString())
         } catch (error: Exception) {
             Result.failure(error)
         }
@@ -226,95 +224,6 @@ object ResponseEncoder {
 
     fun encodeErrorToGeminiJson(message: String, statusCode: Int, cloudCodeEnvelope: Boolean = false): String {
         return errorPayload(statusCode, message, false).toString()
-    }
-
-    private fun isDeliverableContent(chunk: NeutralStreamChunk): Boolean = when (chunk) {
-        is NeutralStreamChunk.TextDelta -> chunk.text.isNotBlank()
-        is NeutralStreamChunk.InlineDataDelta -> chunk.mimeType.isNotBlank() && chunk.base64Data.isNotBlank()
-        else -> false
-    }
-
-    private fun validationError(
-        hasDeliverable: Boolean,
-        finishReasons: Collection<String?>,
-        hasReasoning: Boolean = false
-    ): NeutralStreamChunk.Error? {
-        val explicitlyFailed = finishReasons.any { it?.uppercase() in EXPLICITLY_FAILED_REASONS }
-        if (hasDeliverable && !explicitlyFailed) return null
-        val reasons = finishReasons.map(::finishReasonValue)
-        val message = when {
-            explicitlyFailed -> "failed_upstream_response: 上游明确报告响应失败。"
-            "SAFETY" in reasons -> "blocked_upstream_response: 上游安全策略阻断了响应，未返回可用结果。"
-            "MAX_TOKENS" in reasons -> "truncated_upstream_response: 上游响应被截断，未返回可用结果。"
-            "OTHER" in reasons -> "failed_upstream_response: 上游响应异常结束，未返回可用结果。"
-            hasReasoning -> return null
-            else -> "empty_upstream_response: 上游响应已结束，但未返回可用的正文、工具调用或媒体结果，请重试。"
-        }
-        return NeutralStreamChunk.Error(
-            message,
-            if (message.startsWith("empty_upstream_response:")) 502 else 422,
-            source = StreamErrorSource.UPSTREAM_RESPONSE
-        )
-    }
-
-    private fun isNormalFinishReason(reason: String?): Boolean = finishReasonValue(reason) in NORMAL_FINISH_REASONS
-
-    // Anthropic 的 message_stop 可能再次给出通用 stop，不能覆盖先前的截断或安全阻断。
-    private fun mergeFinishReason(previous: String?, next: String?): String? =
-        if (!isNormalFinishReason(previous)) previous else next ?: previous
-
-    private fun adapterError(message: String): NeutralStreamChunk.Error =
-        NeutralStreamChunk.Error(message, 502, source = StreamErrorSource.STUDIO_ADAPTER)
-
-    private fun toolArguments(call: PendingToolCall, rawArguments: String = call.arguments.toString()): Result<JsonObject> =
-        if (call.name.isNullOrBlank()) Result.failure(IllegalArgumentException("Tool call name must not be blank"))
-        else parseArguments(rawArguments)
-
-    private fun toolDeltaConflicts(call: PendingToolCall, chunk: NeutralStreamChunk.ToolCallDelta): Boolean =
-        chunk.argsText.isNotEmpty() || (!chunk.id.isNullOrBlank() && chunk.id != call.id) ||
-                (!chunk.name.isNullOrBlank() && chunk.name != call.name)
-
-    private fun finishReasonValue(value: String?): String {
-        return when (value?.uppercase()) {
-            "STOP", "END_TURN", "STOP_SEQUENCE" -> "STOP"
-            "MAX_TOKENS", "MAX_OUTPUT_TOKENS", "MAX_OUTPUT_TOKEN", "LENGTH", "INCOMPLETE" -> "MAX_TOKENS"
-            "TOOL_CALL", "TOOL_CALLS", "TOOL_USE", "FUNCTION_CALL", "FUNCTION_CALLS" -> "TOOL_CALL"
-            "SAFETY", "CONTENT_FILTER", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "REFUSAL",
-            "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT" -> "SAFETY"
-
-            "OTHER" -> "OTHER"
-            null -> "STOP"
-            else -> "OTHER"
-        }
-    }
-
-    private fun usageMetadata(usage: NeutralUsage): JsonObject {
-        return buildJsonObject {
-            val prompt = (usage.inputTokens ?: 0L) +
-                    (usage.cacheReadTokens ?: 0L) +
-                    (usage.cacheWriteTokens ?: 0L)
-            val output = usage.outputTokens ?: 0L
-            val reasoning = usage.reasoningTokens ?: 0L
-            put("promptTokenCount", prompt)
-            put("candidatesTokenCount", output)
-            usage.reasoningTokens?.let { put("thoughtsTokenCount", it) }
-            put("totalTokenCount", usage.totalTokens ?: prompt + output + reasoning)
-            usage.cacheReadTokens?.let { put("cachedContentTokenCount", it) }
-        }
-    }
-
-    private fun parseArguments(value: String): Result<JsonObject> {
-        if (value.isBlank()) return Result.success(JsonObject(emptyMap()))
-        return try {
-            val parsed = json.parseToJsonElement(value)
-            if (parsed is JsonObject) {
-                Result.success(parsed)
-            } else {
-                Result.failure(IllegalArgumentException("Tool arguments must be a JSON object"))
-            }
-        } catch (error: Exception) {
-            Result.failure(IllegalArgumentException("Failed to parse tool arguments JSON: ${error.message}", error))
-        }
     }
 
     private fun functionCallPart(call: PendingToolCall, arguments: JsonObject): JsonElement {
@@ -327,82 +236,16 @@ object ResponseEncoder {
         }
     }
 
-    private fun toolCallPayload(candidateIndex: Int, id: String?, name: String?, arguments: JsonObject): JsonObject {
-        return buildJsonObject {
-            put("candidates", buildJsonArray {
-                add(buildJsonObject {
-                    put("index", candidateIndex)
-                    put("content", buildJsonObject {
-                        put("role", "model")
-                        put("parts", buildJsonArray {
-                            add(buildJsonObject {
-                                put("functionCall", buildJsonObject {
-                                    id?.let { put("id", it) }
-                                    put("name", name ?: "")
-                                    put("args", arguments)
-                                })
-                            })
-                        })
-                    })
-                })
-            })
-        }
-    }
-
     private fun errorPayload(statusCode: Int, message: String, cloudCodeEnvelope: Boolean): JsonObject {
         val payload = buildJsonObject {
             put("error", buildJsonObject {
                 put("code", statusCode)
-                put("category", errorCategory(statusCode, message))
+                put("category", ResponseEncoderSupport.errorCategory(statusCode, message))
                 put("message", message)
             })
         }
-        return if (cloudCodeEnvelope) wrapEnvelope(payload) else payload
+        return if (cloudCodeEnvelope) ResponseEncoderSupport.wrapEnvelope(payload) else payload
     }
-
-    private fun errorCategory(statusCode: Int, message: String): String {
-        return when {
-            message.contains("stream", ignoreCase = true) || message.contains("SSE", ignoreCase = true) ||
-                    message.contains(
-                        "tool arguments",
-                        ignoreCase = true
-                    ) || message.contains("流") -> "stream_interrupted"
-
-            message.contains("unsupported", ignoreCase = true) || message.contains("不支持") -> "unsupported_feature"
-            statusCode == 400 -> "invalid_request"
-            statusCode == 401 || statusCode == 403 -> "authentication"
-            statusCode == 404 -> "model_not_found"
-            statusCode == 408 || statusCode == 504 -> "timeout"
-            statusCode == 413 -> "payload_too_large"
-            statusCode == 422 -> "unsupported_feature"
-            statusCode == 429 -> "rate_limit"
-            statusCode in 500..599 -> "upstream_server_error"
-            else -> "internal"
-        }
-    }
-
-    private fun sse(payload: JsonObject): String = "data: ${payload}\n\n"
-
-    private fun wrapEnvelope(payload: JsonObject): JsonObject {
-        return buildJsonObject {
-            put("response", payload)
-            put("traceId", "")
-            put("metadata", buildJsonObject {})
-        }
-    }
-
-    private data class PendingToolCall(
-        var id: String? = null,
-        var name: String? = null,
-        val arguments: StringBuilder = StringBuilder(),
-        var isComplete: Boolean = false
-    )
-
-    private data class CandidateBuffer(
-        val parts: MutableList<JsonElement> = mutableListOf(),
-        val toolCalls: MutableMap<Int, PendingToolCall> = linkedMapOf(),
-        var finishReason: String? = null
-    )
 
 
 

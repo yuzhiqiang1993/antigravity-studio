@@ -7,7 +7,9 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.ptr.IntByReference
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -138,12 +140,13 @@ object RuntimeAccountProbe {
                     }
                     hasInvalidResponse = true
                 } catch (exception: Throwable) {
+                    if (exception is CancellationException) throw exception
                     if (cachedPortsByPid[candidate.pid] == candidate.port) {
                         cachedPortsByPid.remove(candidate.pid)
-                        val freshPorts = runCatching { getListeningPortsForPid(candidate.pid) }.getOrDefault(emptyList())
+                        val freshPorts = runCatchingCancellable { getListeningPortsForPid(candidate.pid) }.getOrDefault(emptyList())
                         for (freshPort in freshPorts) {
                             if (freshPort == candidate.port) continue
-                            val freshProfile = runCatching {
+                            val freshProfile = runCatchingCancellable {
                                 requestUserStatus(target.displayName, candidate.copy(port = freshPort))
                             }.getOrNull()
                             if (freshProfile != null) {

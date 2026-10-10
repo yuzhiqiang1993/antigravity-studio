@@ -102,7 +102,7 @@ object AccountDisplaySorter {
             AccountsSortMode.DEFAULT,
             AccountsSortMode.CLAUDE_PRIORITY -> Comparator { a, b ->
                 if (usableForPriority[a.id] != true || usableForPriority[b.id] != true) 0
-                else priorityComparator!!.compare(b, a) // 外层默认降序后，周重置更早的合格账号排前
+                else priorityComparator?.compare(b, a) ?: 0 // 外层默认降序后，周重置更早的合格账号排前
             }
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
             AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
