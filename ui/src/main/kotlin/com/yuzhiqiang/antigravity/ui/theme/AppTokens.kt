@@ -77,8 +77,8 @@ object AppTokens {
 
         val dialogWidth = 880.dp
         val dialogHeight = 650.dp
-        val doctorDialogWidth = 720.dp
-        val doctorDialogMaxHeight = 660.dp
+        val modelLatencyDialogWidth = 720.dp
+        val modelLatencyDialogMaxHeight = 660.dp
         val singleModelDialogHeight = 540.dp
         val debugDialogWidth = 680.dp
         val debugDialogMinHeight = 360.dp

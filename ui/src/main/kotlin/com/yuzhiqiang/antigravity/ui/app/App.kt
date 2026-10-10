@@ -21,7 +21,6 @@ import com.yuzhiqiang.antigravity.ui.components.AppSnackbarHost
 import com.yuzhiqiang.antigravity.ui.components.StudioAmbientBackground
 import com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.CustomHostPathDialog
-import com.yuzhiqiang.antigravity.ui.dialogs.DoctorDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.UpdateDialog
 import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
@@ -125,7 +124,6 @@ fun App(
                                 ) { tab ->
                                     when (tab) {
                                         NavTab.OVERVIEW -> OverviewScreen(
-                                            onOpenDiagnostics = { viewModel.openDoctorDialog() },
                                             onNavigateToActivity = { viewModel.selectTab(NavTab.ACTIVITY) }
                                         )
                                         NavTab.ACCOUNTS -> AccountsScreen(
@@ -171,7 +169,6 @@ fun App(
                 }
 
                 // 对话框宿主层（状态下沉，避免触发全 App 树级联重组）
-                DoctorDialogHost(viewModel = viewModel)
                 ConfirmDialogHost(notificationCenter = notificationCenter)
                 CustomHostPathDialogHost(viewModel = viewModel)
                 UpdateDialogHost(viewModel = viewModel)
@@ -204,17 +201,6 @@ private fun NoticeSnackbarHost(
         onDismiss = { notificationCenter.dismissNotice() },
         modifier = modifier
     )
-}
-
-@Composable
-private fun DoctorDialogHost(viewModel: AppShellViewModel) {
-    val showDoctor by viewModel.showDoctorDialog.collectAsState()
-    StudioDialogHost(visible = showDoctor) {
-        DoctorDialog(
-            viewModel = viewModel,
-            onDismiss = { viewModel.closeDoctorDialog() }
-        )
-    }
 }
 
 @Composable

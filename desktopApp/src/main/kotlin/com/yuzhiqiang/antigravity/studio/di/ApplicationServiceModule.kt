@@ -8,7 +8,6 @@ import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.data.usage.estimateActivityCost
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
-import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
@@ -51,7 +50,6 @@ import com.yuzhiqiang.antigravity.services.auth.DefaultHostAccountService
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
-import com.yuzhiqiang.antigravity.services.doctor.DoctorEngine
 import com.yuzhiqiang.antigravity.services.host.DefaultHostService
 import com.yuzhiqiang.antigravity.services.host.HostObservationRuntime
 import com.yuzhiqiang.antigravity.services.models.DefaultModelService
@@ -325,15 +323,6 @@ val applicationServiceModule = module {
         }
     }
 
-    single {
-        DoctorEngine(
-            configStore = get(),
-            hostOperations = get(),
-            proxyPort = get(),
-            networkPort = get()
-        )
-    }
-    single<DoctorService> { get<DoctorEngine>() }
 
     single<UpdateService> {
         DefaultUpdateService(

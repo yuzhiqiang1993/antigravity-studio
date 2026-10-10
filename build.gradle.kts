@@ -387,7 +387,6 @@ subprojects {
                 "$applicationPackage.services.auth.DefaultAccountAuthenticationService",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
                 "$applicationPackage.services.auth.HostActiveStateHolder",
-                "$applicationPackage.services.doctor",
                 "$applicationPackage.services.update",
                 "$applicationPackage.services.usage.DefaultUsageService",
                 "$applicationPackage.data.update",
@@ -509,21 +508,6 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(updateCheck) }
-        val doctorCheck = tasks.register<CheckModuleArchitecture>("checkDoctorPresentationArchitecture") {
-            group = "verification"
-            sources.from(fileTree("src/main/kotlin") {
-                include("**/DoctorDelegate.kt", "**/DoctorDialog.kt", "**/ui/dialogs/doctor/**/*.kt")
-            })
-            allowedPackages.set(listOf("$applicationPackage.ui"))
-            allowedProjects.set(emptyList())
-            actualProjects.set(emptyList())
-            forbiddenImports.set(listOf(
-                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
-                "$applicationPackage.services", "$applicationPackage.network",
-                "$applicationPackage.studio.di", "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
-            ))
-        }
-        moduleCheck.configure { dependsOn(doctorCheck) }
         val hostPresentationCheck = tasks.register<CheckModuleArchitecture>("checkHostPresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {

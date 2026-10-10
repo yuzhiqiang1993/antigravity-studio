@@ -4,10 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
-import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
-import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
-import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
@@ -23,12 +20,11 @@ import kotlinx.coroutines.launch
 
 /**
  * 顶层应用外壳 ViewModel (AppShellViewModel)：
- * 专职负责顶层导航 Tab 切换、侧边栏折叠/展开、Doctor 诊断弹窗状态、Onboarding 引导蒙层与更新检查。
+ * 专职负责顶层导航 Tab 切换、侧边栏折叠/展开、Onboarding 引导蒙层与更新检查。
  * 消费契约与专用委托，不耦合具体的 AppRuntime 上帝类。
  */
 class AppShellViewModel(
     val configStore: ConfigRepository,
-    val doctorService: DoctorService,
     val hostService: HostService,
     val hostLifecycleDelegate: HostLifecycleDelegate,
     val updateDelegate: UpdateDelegate,
@@ -47,15 +43,6 @@ class AppShellViewModel(
     private val _isSidebarCollapsed = MutableStateFlow(false)
     val isSidebarCollapsed: StateFlow<Boolean> = _isSidebarCollapsed.asStateFlow()
 
-    private val _doctorReport = MutableStateFlow<DoctorReport?>(null)
-    val doctorReport: StateFlow<DoctorReport?> = _doctorReport.asStateFlow()
-
-    private val _isDoctorRunning = MutableStateFlow(false)
-    val isDoctorRunning: StateFlow<Boolean> = _isDoctorRunning.asStateFlow()
-
-    private val _showDoctorDialog = MutableStateFlow(false)
-    val showDoctorDialog: StateFlow<Boolean> = _showDoctorDialog.asStateFlow()
-
     private val _showOnboardingDialog = MutableStateFlow(false)
     val showOnboardingDialog: StateFlow<Boolean> = _showOnboardingDialog.asStateFlow()
 
@@ -67,25 +54,6 @@ class AppShellViewModel(
     val hasNewVersionBadge: StateFlow<Boolean> get() = updateDelegate.hasNewVersionBadge
     val activeRelease: StateFlow<ReleaseInfo?> get() = updateDelegate.activeRelease
     val downloadState: StateFlow<AppUpdateDownloadState> get() = updateDelegate.downloadState
-
-    private val doctorDelegate by lazy {
-        DoctorDelegate(
-            scope = viewModelScope,
-            doctorService = doctorService,
-            isDoctorRunningFlow = _isDoctorRunning,
-            doctorReportFlow = _doctorReport,
-            showDoctorDialogFlow = _showDoctorDialog,
-            onOpenAddProvider = {
-                selectTab(NavTab.MODELS)
-            },
-            onOpenNetworkSettings = {
-                openNetworkSettings()
-            },
-            onRefreshHostStatus = {
-                hostLifecycleDelegate.refreshHostStatus(proxyPortProvider())
-            }
-        )
-    }
 
     init {
         onStart?.invoke(
@@ -118,13 +86,7 @@ class AppShellViewModel(
         _isSidebarCollapsed.value = true
     }
 
-    fun openDoctorDialog() = doctorDelegate.openDoctorDialog()
-    fun closeDoctorDialog() = doctorDelegate.closeDoctorDialog()
-    fun runDoctor() = doctorDelegate.runDoctor()
-    suspend fun runDoctorAutoFix(action: DoctorFixAction) = doctorDelegate.runDoctorAutoFix(action)
-
     fun openNetworkSettings() {
-        _showDoctorDialog.value = false
         _currentTab.value = NavTab.SETTINGS
     }
 

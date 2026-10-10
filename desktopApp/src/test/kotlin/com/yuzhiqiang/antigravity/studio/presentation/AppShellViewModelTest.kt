@@ -93,8 +93,7 @@ class AppShellViewModelTest {
         )
         runtime.close() // Close runtime background jobs for unit testing
 
-        val doctorService = FakeDoctorService()
-        val viewModel = runtime.createAppShellViewModel(doctorService)
+        val viewModel = runtime.createAppShellViewModel()
 
         try {
             test(viewModel, runtime)
@@ -135,17 +134,6 @@ class AppShellViewModelTest {
             assertFalse(viewModel.isSidebarCollapsed.value)
             viewModel.collapseSidebar()
             assertTrue(viewModel.isSidebarCollapsed.value)
-        }
-    }
-
-    @Test
-    fun doctorDialog_openAndClose() = runBlocking {
-        withViewModel { viewModel, _ ->
-            assertFalse(viewModel.showDoctorDialog.value)
-            viewModel.openDoctorDialog()
-            assertTrue(viewModel.showDoctorDialog.value)
-            viewModel.closeDoctorDialog()
-            assertFalse(viewModel.showDoctorDialog.value)
         }
     }
 

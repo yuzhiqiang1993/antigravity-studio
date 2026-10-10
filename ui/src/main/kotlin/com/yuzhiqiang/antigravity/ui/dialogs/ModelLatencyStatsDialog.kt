@@ -117,8 +117,8 @@ fun ModelLatencyStatsDialog(
     Dialog(onDismissRequest = onDismiss) {
         StudioDialogSurface(
             modifier = Modifier
-                .width(AppTokens.Size.doctorDialogWidth)
-                .heightIn(min = 400.dp, max = AppTokens.Size.doctorDialogMaxHeight)
+                .width(AppTokens.Size.modelLatencyDialogWidth)
+                .heightIn(min = 400.dp, max = AppTokens.Size.modelLatencyDialogMaxHeight)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth()

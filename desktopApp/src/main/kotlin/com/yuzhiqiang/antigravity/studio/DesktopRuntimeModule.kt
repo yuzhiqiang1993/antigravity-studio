@@ -57,7 +57,7 @@ val desktopRuntimeModule = module {
 
     viewModel {
         val runtime: AppRuntime = get()
-        runtime.createAppShellViewModel(doctorService = get())
+        runtime.createAppShellViewModel()
     }
 
     viewModel {

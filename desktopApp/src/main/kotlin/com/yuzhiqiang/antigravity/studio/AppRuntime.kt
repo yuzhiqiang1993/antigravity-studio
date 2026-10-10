@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
-import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
@@ -184,10 +183,9 @@ class AppRuntime(
         dispatchers = DefaultAppDispatchers()
     )
 
-    fun createAppShellViewModel(doctorService: DoctorService): AppShellViewModel = AppShellViewModel(
+    fun createAppShellViewModel(): AppShellViewModel = AppShellViewModel(
         platform = platform,
         configStore = configStore,
-        doctorService = doctorService,
         hostService = hostService,
         hostLifecycleDelegate = hostDelegate,
         updateDelegate = updateDelegate,

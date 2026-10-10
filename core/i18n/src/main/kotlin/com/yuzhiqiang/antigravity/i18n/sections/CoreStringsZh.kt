@@ -344,7 +344,6 @@ object CoreStringsZh : CoreStrings {
     override val overviewProxyRunning = "运行中"
     override val overviewProxyStopped = "已停止"
     override val overviewCopyAddress = "复制地址"
-    override val overviewDiagnostics = "健康诊断"
     override val overviewCopiedProxyAddress = "已复制代理地址"
 
     // Overview Topology, Ticker & Gateway
@@ -634,7 +633,7 @@ object CoreStringsZh : CoreStrings {
     override val tourStep1Desc = "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点顶部的「<」可随时收起或展开。接下来我们看看各项功能怎么用。"
 
     override val tourStep2Title = "本地代理服务"
-    override val tourStep2Desc = "Studio 默认在 127.0.0.1:8321 运行本地代理。启动后，开发工具的请求会经由这里转发。如果提示端口冲突或无法启动，点右上角「健康诊断」排查修复。"
+    override val tourStep2Desc = "Studio 默认在 127.0.0.1:8321 运行本地代理。启动后，开发工具的请求会经由这里转发。"
 
     override val tourStep3Title = "开发工具一键接入"
     override val tourStep3Desc = "这里能直接识别电脑里装好的 Antigravity IDE、VS Code 与 CLI。点对应卡片的「接入代理」就会自动配好转发，不需要手动改环境变量或系统代理。"
@@ -653,4 +652,21 @@ object CoreStringsZh : CoreStrings {
 
     override val tourStep8Title = "偏好设置与重看指引"
     override val tourStep8Desc = "在这里可以改代理端口、配置出站代理和界面语言。如果忘了怎么用，在「关于」选项卡里点「新手指引」，随时能再看一遍这份向导。"
+
+    override val commonSave = "保存配置"
+    override val commonCancel = "取消"
+    override val commonConfirm = "确认"
+    override val commonDelete = "删除"
+    override val commonClose = "关闭"
+    override val commonError = "操作失败"
+    override val commonCopied = "已复制到剪贴板"
+    override val commonGotIt = "知道了"
+    override val commonRefresh = "刷新"
+    override val commonSearch = "搜索..."
+    override val commonClear = "清除"
+    override val commonNotSet = "未设置"
+    override val commonUnknown = "未知"
+    override val commonAndMore = "等"
+    override val trayShowMainWindow = "显示主窗口"
+    override val trayQuitApplication = "退出应用"
 }
