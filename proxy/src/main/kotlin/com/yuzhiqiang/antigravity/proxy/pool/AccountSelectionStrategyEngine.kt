@@ -99,7 +99,9 @@ class AccountSelectionStrategyEngine(
             }
             if (eligible.isEmpty()) return emptyList()
 
-            val comparator = WeeklyResetPriorityComparator(context.quotas, family)
+            val comparator = WeeklyResetPriorityComparator(context.quotas, family, nowEpochSeconds)
+                .thenBy { it.addedAt }
+                .thenBy { it.id }
             val sorted = eligible.sortedWith(comparator)
 
             AppLog.d("Proxy/WeeklyReset") {

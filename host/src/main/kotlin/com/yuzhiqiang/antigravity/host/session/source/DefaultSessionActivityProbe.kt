@@ -17,6 +17,8 @@ class DefaultSessionActivityProbe(
     private val pollIntervalMs: Long = 600L,
     private val maxTrackedSessions: Int = 1000
 ) : SessionActivityProbe {
+    private val probeJob = SupervisorJob(scope.coroutineContext[Job])
+    private val probeScope = CoroutineScope(scope.coroutineContext + probeJob)
     private class Watch(val startedAt: Long, val notify: (SessionTurnStatus) -> Unit) {
         var source: String? = null
         var length = -1L
@@ -68,7 +70,7 @@ class DefaultSessionActivityProbe(
                 watches.remove(key)
             } else null
             if (pollingJob?.isActive != true) {
-                pollingJob = scope.launch {
+                pollingJob = probeScope.launch {
                     while (isActive) {
                         val batch = synchronized(lock) {
                             if (watches.isEmpty()) { pollingJob = null; null } else watches.toMap()
@@ -164,6 +166,6 @@ class DefaultSessionActivityProbe(
             pollingJob?.cancel()
             pollingJob = null
         }
-        scope.cancel()
+        probeJob.cancel()
     }
 }

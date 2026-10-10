@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.account.isValidAccountEmail
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -157,6 +158,7 @@ class AccountStore(
             if (!hadDirtyData) _loadError.value = null
             return Result.success(normalizedAccounts)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             requiresInvalidAccountsBackup = true
             val errorMsg = "加载账号配置失败: ${e.message ?: "未知错误"}"
             _loadError.value = errorMsg
@@ -219,6 +221,7 @@ class AccountStore(
 
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -243,6 +246,7 @@ class AccountStore(
 
             Result.success(active)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -275,6 +279,7 @@ class AccountStore(
 
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -317,6 +322,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -353,6 +359,7 @@ class AccountStore(
             _activeAccountState.value = committed
             Result.success(committed)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Result.failure(error)
         }
     }
@@ -393,6 +400,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -422,6 +430,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -438,6 +447,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -462,6 +472,7 @@ class AccountStore(
             _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -481,6 +492,7 @@ class AccountStore(
             _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -499,6 +511,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -524,6 +537,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -543,6 +557,7 @@ class AccountStore(
             _accountsState.value = current
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -567,6 +582,7 @@ class AccountStore(
             }
             Result.success(removedCount)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -613,6 +629,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -635,6 +652,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -654,6 +672,7 @@ class AccountStore(
             _activeAccountState.value = current.firstOrNull { it.isActive }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -675,6 +694,7 @@ class AccountStore(
             }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -694,6 +714,7 @@ class AccountStore(
             _activeAccountState.value = current.firstOrNull { it.isActive }
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
