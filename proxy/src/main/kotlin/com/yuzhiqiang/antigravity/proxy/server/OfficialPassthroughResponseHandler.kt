@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.core.buffer.ByteArrayPool
 import com.yuzhiqiang.antigravity.core.buffer.PooledChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.mergeNonZero
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 import io.ktor.client.call.body
@@ -258,7 +259,7 @@ internal class OfficialPassthroughResponseHandler(
 
         fun recordObservation(observation: OfficialSseObservation, atMs: Long, deliveryId: Long) {
             hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
-            observation.usage?.let { latestUsage = it }
+            observation.usage?.let { latestUsage = latestUsage.mergeNonZero(it) }
             observation.responseModelId?.let { latestResponseModelId = it }
             observation.toolCallName?.let {
                 if (capturedToolCallName == null) {

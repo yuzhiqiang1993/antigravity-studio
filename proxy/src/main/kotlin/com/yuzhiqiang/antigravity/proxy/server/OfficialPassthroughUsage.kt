@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.mergeNonZero
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -100,7 +101,7 @@ internal object OfficialPassthroughUsage {
                 buffer.delete(0, eventEndIndex + delimiterLength)
                 val observation = processSingleSseEvent(rawEvent)
                 onEvent(observation)
-                observation.usage?.let { foundUsage = it }
+                observation.usage?.let { foundUsage = foundUsage.mergeNonZero(it) }
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 observation.toolTarget?.let { if (capturedToolTarget == null) capturedToolTarget = it }
@@ -114,7 +115,7 @@ internal object OfficialPassthroughUsage {
                 buffer.clear()
                 val observation = processSingleSseEvent(rawEvent)
                 onEvent(observation)
-                observation.usage?.let { foundUsage = it }
+                observation.usage?.let { foundUsage = foundUsage.mergeNonZero(it) }
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 observation.toolTarget?.let { if (capturedToolTarget == null) capturedToolTarget = it }
