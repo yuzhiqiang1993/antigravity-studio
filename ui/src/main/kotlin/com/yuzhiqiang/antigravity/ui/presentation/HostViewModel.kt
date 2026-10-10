@@ -27,28 +27,6 @@ class HostViewModel(
     val isProxyRunning: StateFlow<Boolean> = service.isProxyRunning
     val actualProxyPort: StateFlow<Int> = service.actualProxyPort
 
-    fun startProxy() = viewModelScope.launch(Dispatchers.IO) {
-        val result = service.startProxy()
-        result.onFailure { error ->
-            UiEventBus.showNotice(
-                error.message ?: s.commonError,
-                NoticeKind.ERROR
-            )
-        }
-    }
-    fun stopProxy() = viewModelScope.launch(Dispatchers.IO) { service.stopProxy() }
-
-    fun restartProxy() = viewModelScope.launch(Dispatchers.IO) {
-        service.stopProxy()
-        kotlinx.coroutines.delay(200L)
-        val result = service.startProxy()
-        result.onFailure { error ->
-            UiEventBus.showNotice(
-                error.message ?: s.commonError,
-                NoticeKind.ERROR
-            )
-        }
-    }
 
     fun syncAllHostsPendingUpdate() = viewModelScope.launch(Dispatchers.IO) {
         val port = actualProxyPort.value

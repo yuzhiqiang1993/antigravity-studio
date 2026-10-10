@@ -86,9 +86,7 @@ val applicationServiceModule = module {
             get(),
             get(),
             proxy.isRunning,
-            proxy.actualPort,
-            start = { proxy.start(it) },
-            stop = { proxy.stop() }
+            proxy.actualPort
         )
     }
 

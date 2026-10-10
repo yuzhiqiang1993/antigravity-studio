@@ -10,8 +10,6 @@ interface HostService {
     val actualProxyPort: StateFlow<Int>
     val versionUpdates: StateFlow<Map<String, HostVersionInfo>>
 
-    suspend fun startProxy(): Result<Int>
-    suspend fun stopProxy()
     suspend fun inspectHost(hostKey: String, port: Int): HostDetailedStatus
     suspend fun inspectAll(port: Int): HostInspectionResult
     suspend fun checkVersions(versions: Map<String, String?>, force: Boolean)

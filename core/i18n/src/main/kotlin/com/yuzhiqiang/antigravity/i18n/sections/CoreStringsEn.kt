@@ -344,8 +344,6 @@ object CoreStringsEn : CoreStrings {
     override val overviewProxyCardTitle = "Local Proxy Server"
     override val overviewProxyRunning = "Running"
     override val overviewProxyStopped = "Stopped"
-    override val overviewStartProxy = "Start Proxy"
-    override val overviewStopProxy = "Stop Proxy"
     override val overviewCopyAddress = "Copy address"
     override val overviewDiagnostics = "Run Diagnostics"
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"

@@ -343,8 +343,6 @@ object CoreStringsZh : CoreStrings {
     override val overviewProxyCardTitle = "本地代理服务"
     override val overviewProxyRunning = "运行中"
     override val overviewProxyStopped = "已停止"
-    override val overviewStartProxy = "启动代理"
-    override val overviewStopProxy = "停止代理"
     override val overviewCopyAddress = "复制地址"
     override val overviewDiagnostics = "健康诊断"
     override val overviewCopiedProxyAddress = "已复制代理地址"

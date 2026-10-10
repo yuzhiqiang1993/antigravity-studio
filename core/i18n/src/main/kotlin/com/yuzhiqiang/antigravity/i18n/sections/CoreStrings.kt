@@ -284,8 +284,6 @@ interface CoreStrings {
     val overviewProxyCardTitle: String
     val overviewProxyRunning: String
     val overviewProxyStopped: String
-    val overviewStartProxy: String
-    val overviewStopProxy: String
     val overviewCopyAddress: String
     val overviewDiagnostics: String
     val overviewCopiedProxyAddress: String
