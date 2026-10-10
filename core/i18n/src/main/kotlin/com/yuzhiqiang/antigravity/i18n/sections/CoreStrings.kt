@@ -325,11 +325,6 @@ interface CoreStrings {
     val topologyHostUnintegratedContentDesc: String
     fun topologyPortLabel(port: Int): String
 
-    // Overview Port Drift Warning
-    fun overviewPortDriftWarning(port: Int, count: Int, hosts: String): String
-    val overviewPortDriftHint: String
-    val overviewPortDriftSyncButton: String
-    fun overviewPortDriftSyncSuccessNotice(count: Int): String
 
     // Decision Trace Panel
     val decisionTraceTitle: String

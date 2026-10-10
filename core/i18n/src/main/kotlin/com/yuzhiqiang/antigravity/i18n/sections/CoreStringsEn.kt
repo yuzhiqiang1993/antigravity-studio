@@ -389,12 +389,6 @@ object CoreStringsEn : CoreStrings {
     override val topologyHostUnintegratedContentDesc = "Proxy not integrated"
     override fun topologyPortLabel(port: Int) = "Port: $port"
 
-    // Overview Port Drift Warning
-    override fun overviewPortDriftWarning(port: Int, count: Int, hosts: String) = "Gateway port is $port. Detected $count managed hosts needing update ($hosts)"
-    override val overviewPortDriftHint = "Port drift may break IDE completions. Click the right button to sync all endpoints."
-    override val overviewPortDriftSyncButton = "Sync All Host Configs"
-    override fun overviewPortDriftSyncSuccessNotice(count: Int) =
-        "Successfully synced $count host configuration(s). IDE completion restored! If not effective immediately, run 'Developer: Reload Window' in your IDE."
 
     // Decision Trace Panel
     override val decisionTraceTitle = "Live Dispatch Trace"
