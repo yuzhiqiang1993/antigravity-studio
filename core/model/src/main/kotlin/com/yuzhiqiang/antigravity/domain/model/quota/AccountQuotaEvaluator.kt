@@ -182,21 +182,26 @@ class AccountQuotaEvaluator {
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId) ?: "gemini").lowercase()
         if (snapshot == null || snapshot.isForbidden || snapshot.isError) return false
 
-        val weekly = snapshot.weeklyQuotaForFamily(targetFamily) ?: return false
-        val weeklyFraction = weekly.remainingFraction
-        if (weekly.isExhausted || weekly.percentage <= 0 || !weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weeklyFraction <= 0.0) return false
-        if ((weekly.resetTimeEpochSeconds ?: return false) <= nowEpochSeconds) return false
+        val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
+        if (weekly != null) {
+            val weeklyFraction = weekly.remainingFraction
+            if (weekly.isExhausted || weekly.percentage <= 0 || !weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weeklyFraction <= 0.0) return false
+            val resetTime = weekly.resetTimeEpochSeconds
+            if (resetTime != null && resetTime > 0L && resetTime <= nowEpochSeconds) return false
+        }
 
         val thresholdFraction = thresholdPercent.coerceAtLeast(0) / 100.0
         val fiveHourQuotas = snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
-        if (fiveHourQuotas.isEmpty()) return false
-
-        return fiveHourQuotas.all { quota ->
-            val fraction = quota.remainingFraction
-            !quota.isExhausted && quota.percentage > thresholdPercent &&
-                    fraction.isFinite() && fraction in 0.0..1.0 &&
-                    fraction > thresholdFraction
+        if (fiveHourQuotas.isNotEmpty()) {
+            return fiveHourQuotas.all { quota ->
+                val fraction = quota.remainingFraction
+                !quota.isExhausted && quota.percentage > thresholdPercent &&
+                        fraction.isFinite() && fraction in 0.0..1.0 &&
+                        fraction > thresholdFraction
+            }
         }
+
+        return weekly != null
     }
 
     fun isAccountBelowThreshold(
