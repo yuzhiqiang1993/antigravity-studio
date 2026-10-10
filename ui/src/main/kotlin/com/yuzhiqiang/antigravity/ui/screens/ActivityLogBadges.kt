@@ -75,8 +75,8 @@ internal fun ActionTypeBadge(
     containerColor: Color,
     contentColor: Color,
     borderColor: Color,
-    isBold: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBold: Boolean = true
 ) {
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
@@ -113,8 +113,8 @@ internal fun MetricPill(
     icon: ImageVector,
     text: String,
     color: Color,
-    tooltip: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tooltip: String? = null
 ) {
     val pillContent = @Composable {
         Surface(

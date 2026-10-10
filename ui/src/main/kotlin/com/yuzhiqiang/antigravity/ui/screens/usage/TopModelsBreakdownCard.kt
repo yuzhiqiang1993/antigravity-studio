@@ -37,8 +37,8 @@ import com.yuzhiqiang.antigravity.ui.theme.textColors
 @Composable
 fun TopModelsBreakdownCard(
     modelBuckets: List<ModelUsageBucket>,
-    cnyRate: Double = 7.25,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cnyRate: Double = 7.25
 ) {
     val s = strings()
     val language = LocalAppLanguage.current

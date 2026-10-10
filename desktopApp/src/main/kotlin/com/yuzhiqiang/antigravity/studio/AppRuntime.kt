@@ -154,7 +154,7 @@ class AppRuntime(
         quotaService = quotaPoller,
         hostAccountService = hostAccountService,
         hostObservationService = hostObservationService,
-        isAccountSwitchingFlow = _isAccountSwitching,
+        _isAccountSwitchingFlow = _isAccountSwitching,
         onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
         activeAccountsProvider = accountQuotaRuntime::currentActiveAccounts

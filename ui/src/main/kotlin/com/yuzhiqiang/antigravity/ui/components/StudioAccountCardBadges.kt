@@ -566,8 +566,8 @@ internal fun AccountAnomalyBadge(
 @Composable
 fun ModelServingBadge(
     modelColor: Color,
-    isDark: Boolean = MaterialTheme.isDark,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDark: Boolean = MaterialTheme.isDark
 ) {
     val s = LocalStrings.current
     val motion = LocalStudioMotion.current
