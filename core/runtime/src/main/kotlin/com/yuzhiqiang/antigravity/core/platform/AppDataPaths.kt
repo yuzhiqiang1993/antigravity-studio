@@ -24,22 +24,23 @@ object AppDataPaths {
         configuredConfigPath()?.parentFile?.let { return it }
         configuredStudioHome()?.let { return it }
 
+        val appDirName = "Antigravity Studio"
         val userHome = System.getProperty("user.home")
         val osName = System.getProperty("os.name", "").lowercase()
         return when {
-            osName.contains("mac") -> File(userHome, "Library/Application Support/Antigravity Studio")
+            osName.contains("mac") -> File(userHome, "Library/Application Support/$appDirName")
             osName.contains("win") -> {
                 val appData = System.getenv("APPDATA")
                     ?.takeIf { it.isNotBlank() }
                     ?: File(userHome, "AppData/Roaming").absolutePath
-                File(appData, "Antigravity Studio")
+                File(appData, appDirName)
             }
 
             else -> {
                 val configHome = System.getenv("XDG_CONFIG_HOME")
                     ?.takeIf { it.isNotBlank() }
                     ?: File(userHome, ".config").absolutePath
-                File(configHome, "Antigravity Studio")
+                File(configHome, appDirName)
             }
         }
     }

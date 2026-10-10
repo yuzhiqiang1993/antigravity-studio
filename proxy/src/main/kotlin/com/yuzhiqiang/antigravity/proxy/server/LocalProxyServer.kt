@@ -42,7 +42,8 @@ class LocalProxyServer(
     },
     private val gatewayPrewarm: () -> Unit = {
         StudioHttpClientFactory.prewarmGatewayConnection("https://daily-cloudcode-pa.googleapis.com")
-    }
+    },
+    private val allowPortFallback: Boolean = false
 ) {
     private var serverEngine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val lifecycleMutex = Mutex()
@@ -108,7 +109,7 @@ class LocalProxyServer(
         // 在开始监听前完成有界预热，避免首个生成请求等待或错过 macOS 系统代理。
         systemProxyPrewarm()
         currentCoroutineContext().ensureActive()
-        val maxPort = (desiredPort + 20).coerceAtMost(65535)
+        val maxPort = if (allowPortFallback) (desiredPort + 20).coerceAtMost(65535) else desiredPort
         var lastError: Exception? = null
 
         for (candidatePort in desiredPort..maxPort) {
@@ -117,7 +118,6 @@ class LocalProxyServer(
             try {
                 server = buildServer(candidatePort, requests)
                 startEngine(server)
-                persistActualPort(candidatePort)
                 gatewayPrewarm()
                 currentCoroutineContext().ensureActive()
             } catch (error: Exception) {
@@ -141,6 +141,19 @@ class LocalProxyServer(
                 currentCoroutineContext().ensureActive()
                 lastError = error
                 if (!isBindError) return Result.failure(error)
+
+                if (!allowPortFallback) {
+                    com.yuzhiqiang.antigravity.logging.AppLog.i(TAG) {
+                        "代理端口 $desiredPort 已被先前启动的实例监听，当前实例保持端口 $desiredPort 一致，不重复启动代理服务"
+                    }
+                    serverEngine = null
+                    requestLifecycle = null
+                    _actualPort.value = desiredPort
+                    PortHostTracker.currentProxyPort = desiredPort
+                    _isRunning.value = true
+                    return Result.success(desiredPort)
+                }
+
                 continue
             }
             serverEngine = server
@@ -184,23 +197,14 @@ class LocalProxyServer(
         }
     }
 
-    private suspend fun persistActualPort(actualPort: Int) {
-        if (configRepository.currentConfig.proxyPort == actualPort) {
-            return
-        }
-        try {
-            configRepository.updateConfig { it.copy(proxyPort = actualPort) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            throw IllegalStateException("代理实际端口回写配置失败：${error.message ?: "未知错误"}", error)
-        }
-    }
-
     suspend fun stop() = lifecycleMutex.withLock { stopLocked() }
 
     private suspend fun stopLocked() {
-        val server = serverEngine ?: return
+        val server = serverEngine ?: run {
+            _isRunning.value = false
+            currentCoroutineContext().ensureActive()
+            return
+        }
         val requests = requireNotNull(requestLifecycle)
         requests.stopAccepting()
         var drainFailure: Exception? = null

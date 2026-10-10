@@ -50,18 +50,23 @@ class LocalProxyServerTest {
         )
     }
 
-    private fun localServer(store: ConfigRepository = FakeConfigRepository(AppConfig(proxyPort = 9000))) =
+    private fun localServer(
+        store: ConfigRepository = FakeConfigRepository(AppConfig(proxyPort = 9000)),
+        allowPortFallback: Boolean = false
+    ) =
         LocalProxyServer(
             configRepository = store,
             modelRegistryPort = FakeModelRegistry(),
             systemProxyPrewarm = {},
-            gatewayPrewarm = {}
+            gatewayPrewarm = {},
+            allowPortFallback = allowPortFallback
         )
 
-
-
-    private fun fakeServer(store: ConfigRepository = FakeConfigRepository(AppConfig(proxyPort = 9000))) =
-        localServer(store).also {
+    private fun fakeServer(
+        store: ConfigRepository = FakeConfigRepository(AppConfig(proxyPort = 9000)),
+        allowPortFallback: Boolean = false
+    ) =
+        localServer(store, allowPortFallback).also {
             it.startEngine = {}
             it.stopEngine = {}
         }
@@ -69,14 +74,15 @@ class LocalProxyServerTest {
     @Test
     fun unchangedActualPortKeepsEngineAfterBindFallback() = runTest {
         val store = FakeConfigRepository(AppConfig(proxyPort = 9000))
-        val server = fakeServer(store)
+        val server = fakeServer(store, allowPortFallback = true)
         var starts = 0
         var stops = 0
         server.startEngine = { if (++starts == 1) throw BindException("Address already in use") }
         server.stopEngine = { stops++ }
         assertEquals(9001, server.start(9000).getOrThrow())
         val requests = server.requestLifecycle
-        assertEquals(9001, store.currentConfig.proxyPort)
+        assertEquals(9000, store.currentConfig.proxyPort, "端口顺延为临时运行时降级，绝不可污染持久化配置")
+        assertEquals(9001, server.actualPort.value, "实际运行端口正确反映顺延结果")
         assertEquals(9001, server.restart(9001).getOrThrow())
         assertSame(requests, server.requestLifecycle)
         assertEquals(2, starts)
@@ -87,7 +93,7 @@ class LocalProxyServerTest {
     @Test
     fun bindFallbackHandlesCancellationWrappedBindException() = runTest {
         val store = FakeConfigRepository(AppConfig(proxyPort = 9000))
-        val server = fakeServer(store)
+        val server = fakeServer(store, allowPortFallback = true)
         var starts = 0
         server.startEngine = {
             if (++starts == 1) {
@@ -97,7 +103,8 @@ class LocalProxyServerTest {
             }
         }
         assertEquals(9001, server.start(9000).getOrThrow())
-        assertEquals(9001, store.currentConfig.proxyPort)
+        assertEquals(9000, store.currentConfig.proxyPort, "被动顺延不污染持久化配置")
+        assertEquals(9001, server.actualPort.value)
         assertTrue(server.isRunning.value)
         server.stop()
     }
@@ -329,20 +336,51 @@ class LocalProxyServerTest {
     }
 
     @Test
-    fun portPersistenceCancellationKeepsItsTypeAndCleansTemporaryEngine() = runTest {
-        val cancellation = CancellationException("cancel persist")
+    fun portFallbackDoesNotTriggerConfigPersistence() = runTest {
+        var updateConfigCalled = false
         val store = object : FakeConfigRepository(AppConfig(proxyPort = 9000)) {
             override fun updateConfig(transform: (AppConfig) -> AppConfig) {
-                throw cancellation
+                updateConfigCalled = true
+                super.updateConfig(transform)
             }
         }
+        val server = fakeServer(store, allowPortFallback = true)
+        var starts = 0
+        server.startEngine = { if (++starts == 1) throw BindException("Address already in use") }
+        assertEquals(9001, server.start(9000).getOrThrow())
+        assertFalse(updateConfigCalled, "端口顺延降级绝不能调用 updateConfig 污染持久化配置")
+        assertEquals(9000, store.currentConfig.proxyPort)
+        assertEquals(9001, server.actualPort.value)
+        assertTrue(server.isRunning.value)
+        server.stop()
+    }
+
+    @Test
+    fun defaultConflictPreservesDesiredPortAndRunsAttachedWithoutPortFallback() = runTest {
+        var updateConfigCalled = false
+        val store = object : FakeConfigRepository(AppConfig(proxyPort = 8321)) {
+            override fun updateConfig(transform: (AppConfig) -> AppConfig) {
+                updateConfigCalled = true
+                super.updateConfig(transform)
+            }
+        }
+        // 默认 allowPortFallback = false（开发调试态/热重载默认行为）
         val server = fakeServer(store)
-        var cleanups = 0
-        server.stopEngine = { cleanups++ }
-        assertCancellationPreserved(cancellation, assertFailsWith<CancellationException> { server.start(9001) })
-        assertEquals(1, cleanups)
+        var starts = 0
+        server.startEngine = { starts++; throw BindException("Address already in use") }
+
+        // 当 8321 已被先前实例占用时，端口必须严格保持 8321 一致，不顺延至 8322
+        val startedPort = server.start(8321).getOrThrow()
+        assertEquals(8321, startedPort, "端口必须保持 8321 严格一致，不顺延")
+        assertEquals(8321, server.actualPort.value, "实际对外端口必须为 8321")
+        assertEquals(8321, store.currentConfig.proxyPort, "持久化配置绝不改变")
+        assertFalse(updateConfigCalled, "绝不写盘更新配置")
+        assertTrue(server.isRunning.value, "服务状态正常标记为已运行")
+        assertNull(server.requestLifecycle, "后启动实例不启动独立的 serverEngine，不破坏前序实例代理")
+
+        // 退出时不影响外部 socket
+        server.stop()
         assertFalse(server.isRunning.value)
-        assertNull(server.requestLifecycle)
     }
 
     @Test

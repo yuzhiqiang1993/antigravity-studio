@@ -29,6 +29,8 @@ import com.yuzhiqiang.antigravity.studio.tray.AppTray
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.context.startKoin
+import com.yuzhiqiang.antigravity.BuildInfo
+import com.yuzhiqiang.antigravity.studio.platform.AppInstanceLock
 import java.awt.Desktop
 import java.awt.Frame
 import java.awt.Taskbar
@@ -113,6 +115,7 @@ private fun setupPlatformAppIcon() {
 }
 
 private fun cleanupAppResources() {
+    AppInstanceLock.release()
     com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
 }
 
@@ -151,6 +154,17 @@ private const val MIN_WINDOW_HEIGHT = 720
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 fun main() {
+    val lockAcquired = AppInstanceLock.tryAcquire()
+    if (!BuildInfo.DEBUG && !lockAcquired) {
+        // Release 生产环境下禁止多实例并行踩踏配置与端口，直接请求前台并退出
+        try {
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().requestForeground(true)
+            }
+        } catch (_: Exception) {}
+        return
+    }
+
     configureDesktopSystemProperties()
 
     startKoin {
@@ -399,7 +413,7 @@ fun main() {
                 isVisible = false
             },
             state = windowState,
-            title = "Antigravity Studio",
+            title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
             icon = appIcon
         ) {
             DisposableEffect(window) {
