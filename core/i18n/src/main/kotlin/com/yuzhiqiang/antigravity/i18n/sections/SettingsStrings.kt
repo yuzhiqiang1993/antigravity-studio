@@ -147,8 +147,6 @@ interface SettingsStrings {
     fun settingsActivityRetentionDesc(databaseSize: String): String
     val settingsActivityClearDatabase: String
     val settingsCustomPricingFileDialogTitle: String
-
-    // Doctor Diagnostics
 }
 
 object SettingsStringsZh : SettingsStrings {

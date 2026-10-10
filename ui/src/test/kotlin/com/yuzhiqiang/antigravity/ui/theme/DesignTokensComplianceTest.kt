@@ -78,8 +78,8 @@ class DesignTokensComplianceTest {
 
         assertEvenIntegerDp("Size.dialogWidth", AppTokens.Size.dialogWidth)
         assertEvenIntegerDp("Size.dialogHeight", AppTokens.Size.dialogHeight)
-        assertEvenIntegerDp("Size.doctorDialogWidth", AppTokens.Size.doctorDialogWidth)
-        assertEvenIntegerDp("Size.doctorDialogMaxHeight", AppTokens.Size.doctorDialogMaxHeight)
+        assertEvenIntegerDp("Size.modelLatencyDialogWidth", AppTokens.Size.modelLatencyDialogWidth)
+        assertEvenIntegerDp("Size.modelLatencyDialogMaxHeight", AppTokens.Size.modelLatencyDialogMaxHeight)
         assertEvenIntegerDp("Size.singleModelDialogHeight", AppTokens.Size.singleModelDialogHeight)
         assertEvenIntegerDp("Size.debugDialogWidth", AppTokens.Size.debugDialogWidth)
         assertEvenIntegerDp("Size.debugDialogMinHeight", AppTokens.Size.debugDialogMinHeight)

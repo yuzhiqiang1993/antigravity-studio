@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -88,7 +87,6 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun OverviewScreen(
-    onOpenDiagnostics: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     routeTopologyViewModel: RouteTopologyViewModel = org.koin.compose.viewmodel.koinViewModel(),
@@ -143,18 +141,8 @@ fun OverviewScreen(
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
     ) {
-        // 顶部紧凑单行 Header: 页面标题及全局操作控制栏 (固定在顶部，不参与上下滚动)
-        PageHeader(
-            title = s.navOverview,
-            action = {
-                // 健康诊断按钮 (统一采用 App 标准次级色调按钮规范，默认 32.dp 高度)
-                StudioTonalButton(
-                    text = s.overviewDiagnostics,
-                    onClick = onOpenDiagnostics,
-                    icon = Icons.Outlined.HealthAndSafety
-                )
-            }
-        )
+        // 顶部紧凑单行 Header: 页面标题 (固定在顶部，不参与上下滚动)
+        PageHeader(title = s.navOverview)
 
         // 主体内容滚动容器
         Column(

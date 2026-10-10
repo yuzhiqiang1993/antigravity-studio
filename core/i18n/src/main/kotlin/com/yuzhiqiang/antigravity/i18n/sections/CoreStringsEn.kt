@@ -345,7 +345,6 @@ object CoreStringsEn : CoreStrings {
     override val overviewProxyRunning = "Running"
     override val overviewProxyStopped = "Stopped"
     override val overviewCopyAddress = "Copy address"
-    override val overviewDiagnostics = "Run Diagnostics"
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"
 
     // Overview Topology, Ticker & Gateway
@@ -640,7 +639,7 @@ object CoreStringsEn : CoreStrings {
     override val tourStep1Desc = "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click \"<\" at the top to collapse or expand anytime. Next, let's explore how each feature works."
 
     override val tourStep2Title = "Local Proxy Service"
-    override val tourStep2Desc = "Studio runs a local proxy at 127.0.0.1:8321 by default. Once started, developer tools forward requests through it. If port conflict occurs or startup fails, click Diagnostics at the top right to investigate and fix."
+    override val tourStep2Desc = "Studio runs a local proxy at 127.0.0.1:8321 by default. Once started, developer tools forward requests through it."
 
     override val tourStep3Title = "Connect Developer Tools"
     override val tourStep3Desc = "Directly detects installed Antigravity IDE, VS Code, and CLI on your machine. Click Connect on any card to configure forwarding automatically—no manual environment variables or system proxy tweaks needed."
@@ -659,4 +658,21 @@ object CoreStringsEn : CoreStrings {
 
     override val tourStep8Title = "Settings & Reopen Guide"
     override val tourStep8Desc = "Customize proxy port, outbound proxy, and UI language here. If you ever need a refresher, click Quick Start Guide under the About tab to view this guide again."
+
+    override val commonSave = "Save"
+    override val commonCancel = "Cancel"
+    override val commonConfirm = "Confirm"
+    override val commonDelete = "Delete"
+    override val commonClose = "Close"
+    override val commonError = "Error"
+    override val commonCopied = "Copied to clipboard"
+    override val commonGotIt = "Got it"
+    override val commonRefresh = "Refresh"
+    override val commonSearch = "Search..."
+    override val commonClear = "Clear"
+    override val commonNotSet = "Not Set"
+    override val commonUnknown = "Unknown"
+    override val commonAndMore = "etc."
+    override val trayShowMainWindow = "Show Main Window"
+    override val trayQuitApplication = "Quit"
 }

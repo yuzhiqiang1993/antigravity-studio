@@ -3,8 +3,6 @@ package com.yuzhiqiang.antigravity.studio.di
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort
-import com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort
-import com.yuzhiqiang.antigravity.contracts.port.DoctorProxyPort
 import com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
@@ -12,8 +10,6 @@ import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
-import com.yuzhiqiang.antigravity.proxy.doctor.DefaultDoctorNetworkPort
-import com.yuzhiqiang.antigravity.proxy.doctor.DefaultDoctorProxyPort
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.screening.DefaultClaudeScreeningPort
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
@@ -75,13 +71,5 @@ val proxyModule = module {
                 }
             )
         }
-    }
-
-    single<DoctorProxyPort> {
-        DefaultDoctorProxyPort(get())
-    }
-
-    single<DoctorNetworkPort> {
-        DefaultDoctorNetworkPort()
     }
 }

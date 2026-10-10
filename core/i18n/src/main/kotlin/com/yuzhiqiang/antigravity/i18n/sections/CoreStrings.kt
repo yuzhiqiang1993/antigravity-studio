@@ -285,7 +285,6 @@ interface CoreStrings {
     val overviewProxyRunning: String
     val overviewProxyStopped: String
     val overviewCopyAddress: String
-    val overviewDiagnostics: String
     val overviewCopiedProxyAddress: String
 
     // Overview Topology, Ticker & Gateway
@@ -553,4 +552,22 @@ interface CoreStrings {
     val tourStep7Desc: String
     val tourStep8Title: String
     val tourStep8Desc: String
+
+    // Common Feedback & Tray
+    val commonSave: String
+    val commonCancel: String
+    val commonConfirm: String
+    val commonDelete: String
+    val commonClose: String
+    val commonError: String
+    val commonCopied: String
+    val commonGotIt: String
+    val commonRefresh: String
+    val commonSearch: String
+    val commonClear: String
+    val commonNotSet: String
+    val commonUnknown: String
+    val commonAndMore: String
+    val trayShowMainWindow: String
+    val trayQuitApplication: String
 }

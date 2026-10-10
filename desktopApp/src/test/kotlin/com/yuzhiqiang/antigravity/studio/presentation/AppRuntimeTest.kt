@@ -277,7 +277,7 @@ class AppRuntimeTest {
     fun shellAndPagesUseTheSameRuntimeEvenAfterRuntimeWasClosed() = runBlocking {
         withRuntime { runtime ->
             runtime.close() // 构造 Shell 时阻止真实启动链；测试只检查接线。
-            val shell = runtime.createAppShellViewModel(FakeDoctorService())
+            val shell = runtime.createAppShellViewModel()
             assertSame(HostViewModel(runtime.hostService, runtime.hostDelegate, runtime.activityRepository).hostPathDialogState, shell.hostPathDialogState)
             assertSame(runtime.hostPathDialogState, shell.hostPathDialogState)
             assertFalse(runtime.scope.isActive)
