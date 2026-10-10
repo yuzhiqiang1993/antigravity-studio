@@ -53,10 +53,11 @@ internal object OfficialPassthroughRequestSupport {
         call: ApplicationCall,
         rawBody: ByteArray,
         overrideAccessToken: String? = null,
-        forceSanitize: Boolean = false
+        forceSanitize: Boolean = false,
+        modelId: String? = null
     ) {
         val replayable = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(rawBody)
-        applyRequest(builder, call, replayable, overrideAccessToken, forceSanitize)
+        applyRequest(builder, call, replayable, overrideAccessToken, forceSanitize, modelId)
     }
 
     fun applyRequest(
@@ -64,7 +65,8 @@ internal object OfficialPassthroughRequestSupport {
         call: ApplicationCall,
         body: com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody,
         overrideAccessToken: String? = null,
-        forceSanitize: Boolean = false
+        forceSanitize: Boolean = false,
+        modelId: String? = null
     ) {
         // 性能极致优化：首发请求对齐直连官方，跳过昂贵的全量 JSON AST 解析与序列化；
         // 仅在遭遇 400 触发自愈重试（forceSanitize = true）或包含 Studio 等待占位符时执行清洗。
@@ -80,7 +82,7 @@ internal object OfficialPassthroughRequestSupport {
 
             val needsSanitize = forceSanitize || (body.size <= 2 * 1024 * 1024L && containsAnySanitizeTriggerBytes(body.sniffPrefix(minOf(body.size, 64 * 1024L).toInt())))
             if (needsSanitize) {
-                val sanitizedBytes = sanitizeOfficialRequestBody(body.toByteArray(), forceSanitize = forceSanitize)
+                val sanitizedBytes = sanitizeOfficialRequestBody(body.toByteArray(), forceSanitize = forceSanitize, modelId = modelId)
                 builder.setBody(sanitizedBytes)
             } else if (body.storageType == com.yuzhiqiang.antigravity.proxy.server.buffer.BufferStorageType.HEAP) {
                 builder.setBody(body.toByteArray())
@@ -199,10 +201,14 @@ internal object OfficialPassthroughRequestSupport {
             text.contains("[Studio 协议适配异常") ||
             text.contains("[Studio 代理内部异常")
 
-    internal fun forceSanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray =
-        sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
+    internal fun forceSanitizeOfficialRequestBody(rawBody: ByteArray, modelId: String? = null): ByteArray =
+        sanitizeOfficialRequestBody(rawBody, forceSanitize = true, modelId = modelId)
 
-    internal fun sanitizeOfficialRequestBody(rawBody: ByteArray, forceSanitize: Boolean = false): ByteArray {
+    internal fun sanitizeOfficialRequestBody(
+        rawBody: ByteArray,
+        forceSanitize: Boolean = false,
+        modelId: String? = null
+    ): ByteArray {
         if (rawBody.isEmpty()) return rawBody
         if (!forceSanitize && !containsAnySanitizeTriggerBytes(rawBody)) {
             return rawBody
@@ -214,6 +220,12 @@ internal object OfficialPassthroughRequestSupport {
             val targetContainer = requestObj ?: root
             val contents = targetContainer["contents"] as? JsonArray ?: return rawBody
             var modified = false
+
+            val effectiveModelId = modelId ?: extractModelId(root, requestObj)
+            val isNonGemini = isNonGeminiModel(effectiveModelId)
+
+            val preservedSignedCallNames = mutableSetOf<String>()
+            val preservedSignedCallIds = mutableSetOf<String>()
 
             data class ProcessedMessage(val role: String, val parts: List<JsonObject>)
             val processedMessages = mutableListOf<ProcessedMessage>()
@@ -249,7 +261,12 @@ internal object OfficialPassthroughRequestSupport {
                     // 检查 functionCall / function_call
                     val fnCall = (part["functionCall"] ?: part["function_call"]) as? JsonObject
                     if (fnCall != null) {
-                        if (!hasSignature || forceSanitize) {
+                        // 仅在遭遇 400 触发强制自愈重试 (forceSanitize == true) 且缺失签名时，
+                        // 才作为跨模型切换（如切回严格校验签名的 Gemini 思考模型）的保底兜底手段将其降级为文本。
+                        // 在首发正常请求 (forceSanitize == false) 或目标为不需要签名的模型 (Claude、GPT 及其他第三方模型) 时，
+                        // 必须 100% 完整保留结构化工具调用节点，严禁污染上下文！
+                        val shouldDowngrade = forceSanitize && !hasSignature && !isNonGemini
+                        if (shouldDowngrade) {
                             modified = true
                             val name = fnCall["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
                             val args = fnCall["args"] ?: fnCall["arguments"]
@@ -258,25 +275,46 @@ internal object OfficialPassthroughRequestSupport {
                                 put("text", "\n\n[工具调用: $name]\n参数: $argsStr\n\n")
                             })
                             continue
+                        } else {
+                            if (hasSignature) {
+                                fnCall["name"]?.jsonPrimitive?.contentOrNull?.let(preservedSignedCallNames::add)
+                                fnCall["id"]?.jsonPrimitive?.contentOrNull?.let(preservedSignedCallIds::add)
+                            }
+                            cleanedParts.add(part)
+                            continue
                         }
                     }
 
                     // 检查 functionResponse / function_response
                     val fnResp = (part["functionResponse"] ?: part["function_response"]) as? JsonObject
                     if (fnResp != null) {
-                        modified = true
-                        val name = fnResp["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
-                        val resp = fnResp["response"] ?: fnResp["content"]
-                        val respObj = resp as? JsonObject
-                        val respContent = respObj?.get("output")?.jsonPrimitive?.contentOrNull
-                            ?: respObj?.get("content")?.jsonPrimitive?.contentOrNull
-                            ?: resp?.toString()
-                            ?: "{}"
-                        cleanedParts.add(buildJsonObject {
-                            put("text", "\n\n[工具执行结果: $name]\n$respContent\n\n")
-                        })
-                        effectiveRole = "user"
-                        continue
+                        val callId = fnResp["id"]?.jsonPrimitive?.contentOrNull
+                        val callName = fnResp["name"]?.jsonPrimitive?.contentOrNull
+                        val hasPreservedSignedCall = (callId != null && callId in preservedSignedCallIds) ||
+                                (callName != null && callName in preservedSignedCallNames)
+
+                        // 仅在强制自愈重试 (forceSanitize == true) 且对应调用被降级时，才将工具结果降级为文本合并。
+                        // 首发正常请求 (forceSanitize == false) 必须保留原始结构化 functionResponse 节点与 role，
+                        // 绝不能将合法工具响应降级为文本！
+                        val shouldDowngrade = forceSanitize && !isNonGemini && !hasPreservedSignedCall
+                        if (shouldDowngrade) {
+                            modified = true
+                            val name = callName ?: "tool"
+                            val resp = fnResp["response"] ?: fnResp["content"]
+                            val respObj = resp as? JsonObject
+                            val respContent = respObj?.get("output")?.jsonPrimitive?.contentOrNull
+                                ?: respObj?.get("content")?.jsonPrimitive?.contentOrNull
+                                ?: resp?.toString()
+                                ?: "{}"
+                            cleanedParts.add(buildJsonObject {
+                                put("text", "\n\n[工具执行结果: $name]\n$respContent\n\n")
+                            })
+                            effectiveRole = "user"
+                            continue
+                        } else {
+                            cleanedParts.add(part)
+                            continue
+                        }
                     }
 
                     // 纯空白或空文本块过滤
@@ -288,7 +326,7 @@ internal object OfficialPassthroughRequestSupport {
                     cleanedParts.add(part)
                 }
 
-                if (effectiveRole == "function" || effectiveRole == "tool") {
+                if (forceSanitize && !isNonGemini && (effectiveRole == "function" || effectiveRole == "tool")) {
                     effectiveRole = "user"
                     modified = true
                 }
@@ -349,6 +387,36 @@ internal object OfficialPassthroughRequestSupport {
             AppLog.d("Proxy/Sanitizer") { "官方请求体清洗跳过（解析异常）: ${t.message}" }
             rawBody
         }
+    }
+
+    private fun extractModelId(root: JsonObject, requestObj: JsonObject?): String? {
+        val direct = root["model"]?.jsonPrimitive?.contentOrNull
+            ?: root["requestedModel"]?.jsonPrimitive?.contentOrNull
+            ?: requestObj?.get("model")?.jsonPrimitive?.contentOrNull
+            ?: requestObj?.get("requestedModel")?.jsonPrimitive?.contentOrNull
+        return direct?.removePrefix("models/")
+    }
+
+    private fun isNonGeminiModel(modelId: String?): Boolean {
+        if (modelId.isNullOrBlank()) return false
+        val lower = modelId.lowercase()
+        return !lower.contains("gemini") ||
+                lower.contains("claude") ||
+                lower.contains("anthropic") ||
+                lower.contains("sonnet") ||
+                lower.contains("opus") ||
+                lower.contains("haiku") ||
+                lower.contains("gpt") ||
+                lower.contains("o1") ||
+                lower.contains("o3") ||
+                lower.contains("deepseek") ||
+                lower.contains("qwen") ||
+                lower.contains("mistral") ||
+                lower.contains("llama") ||
+                lower.contains("glm") ||
+                lower.contains("moonshot") ||
+                lower.contains("minimax") ||
+                lower.contains("3p")
     }
 
     private fun copyRequestHeaders(call: ApplicationCall, builder: HttpRequestBuilder) {

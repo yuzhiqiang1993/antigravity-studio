@@ -316,7 +316,8 @@ internal class OfficialPassthroughForwarder(
                             call,
                             currentRawBody,
                             overrideAccessToken = overrideToken,
-                            forceSanitize = forceSanitized
+                            forceSanitize = forceSanitized,
+                            modelId = resolvedModelId
                         )
                     }.execute { response ->
                         failureStage = "upstream-response"
