@@ -11,6 +11,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/**
+ * 大模型目录、提供商绑定与模型探测管理服务默认实现。
+ *
+ * 负责官方目录拉取、第三方提供商（OpenAI/Claude兼容）模型动态发现、连接性测试、
+ * 官方模型显隐开关以及自定义模型绑定的增删改查。
+ *
+ * 线程安全设计：
+ * - 配置更新统一通过内部 [configWriteMutex] 互斥同步，杜绝并发覆写。
+ * - IO 操作均派发至 [Dispatchers.IO] 上下文执行。
+ *
+ * @param configStore 配置仓储接口
+ * @param accounts 账号列表状态流
+ * @param catalogUpdates 官方模型目录动态更新流
+ */
 class DefaultModelService(
     private val configStore: ConfigRepository,
     override val accounts: StateFlow<List<AccountInfo>>,

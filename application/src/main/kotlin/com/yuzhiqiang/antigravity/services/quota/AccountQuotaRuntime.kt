@@ -11,7 +11,25 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-/** Engine-owned quota polling and relay subscriptions; construction has no side effects. */
+/**
+ * 账号配额轮询与中继事件响应运行时。
+ *
+ * 负责绑定账号配额流、中继变更事件及活跃账号提供者。
+ * 遵循无副作用构造原则，仅在显式调用 [start] 时启动后台监听与轮询，并在 [closeAndJoin] 时优雅等待所有协程退出。
+ *
+ * 线程安全与生命周期：
+ * - 采用 `@Synchronized` 保证启动与关闭操作状态单调递进，杜绝重复启动或死锁。
+ * - 内部生命周期由独立 [SupervisorJob] 管理，在 [closeAndJoin] 中同步取消并等待完成。
+ *
+ * @param relayEvents 代理中继事件流
+ * @param quotaSnapshots 配额快照流
+ * @param startPolling 启动轮询器回调
+ * @param stopPolling 停止轮询器回调
+ * @param refreshActiveAccounts 活跃账号刷新回调
+ * @param restoreHostRelay 宿主中继恢复回调
+ * @param activeAccountsProvider 活跃账号列表提供函数
+ * @param dispatcher 内部调度器，默认为 [Dispatchers.IO]
+ */
 class AccountQuotaRuntime(
     private val relayEvents: Flow<*>,
     private val quotaSnapshots: Flow<Map<String, AccountQuotaSnapshot>>,

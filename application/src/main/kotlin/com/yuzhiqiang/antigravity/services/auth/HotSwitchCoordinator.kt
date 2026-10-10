@@ -17,7 +17,23 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
- * 管理账号切换互斥状态，并将单次宿主切换交给 [AccountSwitchSession] 执行。
+ * 账号热切换协调器。
+ *
+ * 负责宿主（IDE/CLI）活跃账号的无缝切换事务编排，包含跨进程锁竞争保护、凭据原子覆写、
+ * 目标宿主进程探测与平滑重载、以及切换失败时的自动回滚与状态补偿。
+ *
+ * 架构设计：
+ * - 采用双层互斥机制：内存内 [switchMutex] 保护单实例并发，跨进程 [crossProcessLock] 防止与外部 CLI 工具冲突。
+ * - 切换执行委托给独立会话对象 [AccountSwitchSession]，实现会话隔离与职责清晰。
+ * - 切换状态与当前 IDE 活跃账号通过只读 [StateFlow] 响应式暴露。
+ *
+ * @param accountStore 账号数据仓储
+ * @param credentialOperations 凭据文件读写端口
+ * @param customHostPathsProvider 自定义宿主安装路径提供者
+ * @param proxyPortProvider 代理端口提供者
+ * @param googleAuthService 账号 Token 刷新服务
+ * @param hostOperations 宿主操作端口
+ * @param crossProcessLock 跨进程文件互斥锁
  */
 class HotSwitchCoordinator(
     private val accountStore: AccountPersistence,

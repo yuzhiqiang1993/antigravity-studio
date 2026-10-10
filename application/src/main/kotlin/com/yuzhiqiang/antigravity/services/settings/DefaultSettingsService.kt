@@ -12,7 +12,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Uses the existing stores and runtime; owns no background work. */
+/**
+ * 应用全局设置管理服务默认实现。
+ *
+ * 负责应用级偏好设置（多语言、主题、动效减弱、开发者模式、更新检查开关）持久化，
+ * 以及本地代理服务端口变更重载与上游出站代理（Outbound Proxy）连通性校验与配置分发。
+ *
+ * 线程安全设计：
+ * - 端口动态切换受 [proxyPortMutex] 互斥保护，防止高频点击触发并发端口竞争。
+ * - 所有配置落盘与重载逻辑派发至 [Dispatchers.IO]。
+ *
+ * @param configStore 配置仓储
+ * @param configLoadError 配置文件异常状态流
+ * @param configDirectoryPath 本地配置目录物理路径
+ * @param activityRepository 历史活动记录仓储
+ * @param restartProxy 代理服务器动态重启回调
+ * @param applyOutboundProxy 上游代理生效回调
+ * @param testProxy 上游代理可用性测试回调
+ * @param inspectProxy 上游代理配置解析与静态检查回调
+ * @param applyPricingSource 计费定价源生效回调
+ */
 class DefaultSettingsService(
     private val configStore: ConfigRepository,
     override val configLoadError: kotlinx.coroutines.flow.StateFlow<String?>,

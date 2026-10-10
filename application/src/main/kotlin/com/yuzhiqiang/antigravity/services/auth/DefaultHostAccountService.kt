@@ -10,7 +10,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Synchronizes host evidence and persisted accounts independently of presentation lifetimes. */
+/**
+ * 宿主环境账号同步与状态感知服务默认实现。
+ *
+ * 独立于 UI 表现层生命周期，持续同步宿主证据（IDE/CLI 活跃凭据文件）、数据库账号记录与活跃态标识。
+ * 管理 IDE/CLI 当前使用的账号感知、宽限期（Grace Period）缓存与自动同步。
+ *
+ * 线程安全设计：
+ * - 核心状态使用 [syncMutex] 互斥同步与 [stateLock] 保护，避免并发探测冲突。
+ * - 生命周期由独立 [SupervisorJob] 驱动，与表现层完全解耦。
+ *
+ * @param configStore 配置仓储
+ * @param accountStore 账号持久化仓储
+ * @param hostActiveState 宿主活跃状态持有者
+ * @param probePort 宿主账号探测端口
+ * @param refreshAccount 单账号令牌刷新回调
+ * @param refreshActiveAccounts 活跃账号列表通知回调
+ * @param activeAccountsProvider 活跃账号获取器
+ * @param nowMillis 当前时间戳获取器（便于单测模拟）
+ * @param dispatcher 内部协程调度器，默认为 [Dispatchers.IO]
+ */
 class DefaultHostAccountService(
     private val configStore: ConfigRepository,
     private val accountStore: AccountPersistence,
