@@ -223,7 +223,7 @@ class ByokForwardHandler(
             val failure = errorChunk ?: break
             if (!canRetryAttempt(failure, false, attempt, maxRetries, emptyResponseRetries)) break
             if (isEmptyResponse(failure)) emptyResponseRetries++
-            delay((calculateBackoff(attempt, baseDelayMs)).milliseconds)
+            delay((calculateBackoff(attempt, baseDelayMs, failure.retryAfterMs)).milliseconds)
         }
 
         val retryCount = attempt - 1
@@ -446,7 +446,7 @@ class ByokForwardHandler(
                     if (isEmptyResponse(retryError)) emptyResponseRetries++
 
                     ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RETRYING)
-                    delay((calculateBackoff(attempt, baseDelayMs)).milliseconds)
+                    delay((calculateBackoff(attempt, baseDelayMs, retryError.retryAfterMs)).milliseconds)
                     writeHeartbeat()
                 }
 
@@ -585,13 +585,36 @@ class ByokForwardHandler(
             return sb.toString()
         }
 
+        fun sanitizeSensitiveTokens(message: String): String {
+            if (message.isBlank()) return message
+            var sanitized = message
+            sanitized = sanitized.replace(Regex("""(?i)\b(sk-[a-zA-Z0-9_-]{6})[a-zA-Z0-9_-]+([a-zA-Z0-9_-]{4})\b""")) {
+                "${it.groupValues[1]}***${it.groupValues[2]}"
+            }
+            sanitized = sanitized.replace(Regex("""(?i)\b(AIza[a-zA-Z0-9_-]{4})[a-zA-Z0-9_-]+([a-zA-Z0-9_-]{4})\b""")) {
+                "${it.groupValues[1]}***${it.groupValues[2]}"
+            }
+            sanitized = sanitized.replace(Regex("""(?i)\b(ya29\.[a-zA-Z0-9_.-]{4})[a-zA-Z0-9_.-]+([a-zA-Z0-9_.-]{4})\b""")) {
+                "${it.groupValues[1]}***${it.groupValues[2]}"
+            }
+            sanitized = sanitized.replace(Regex("""(?i)([?&]key=)[^&\s]+""")) {
+                "${it.groupValues[1]}***REDACTED***"
+            }
+            sanitized = sanitized.replace(Regex("""(?i)(bearer\s+)[a-zA-Z0-9_.-]{8,}""")) {
+                "${it.groupValues[1]}***REDACTED***"
+            }
+            return sanitized
+        }
+
         internal fun toUserFacingError(
             error: NeutralStreamChunk.Error,
             includeSystemProxyGuidance: Boolean = false
         ): NeutralStreamChunk.Error {
-            if (error.source != StreamErrorSource.UPSTREAM_TRANSPORT) return error
-            val message = error.message.trim()
-            val normalized = message.lowercase()
+            val sanitizedOriginal = sanitizeSensitiveTokens(error.message.trim())
+            if (error.source != StreamErrorSource.UPSTREAM_TRANSPORT) {
+                return if (sanitizedOriginal != error.message) error.copy(message = sanitizedOriginal) else error
+            }
+            val normalized = sanitizedOriginal.lowercase()
             val guidance = when {
                 normalized.contains("failed to connect") ||
                     normalized.contains("connection refused") ||
@@ -615,8 +638,8 @@ class ByokForwardHandler(
                     "上游服务连接异常，请检查上游服务状态与网络连接"
                 }
             }
-            if (message.startsWith(guidance)) return error
-            return error.copy(message = "$guidance（原始错误：$message）")
+            if (sanitizedOriginal.startsWith(guidance)) return error.copy(message = sanitizedOriginal)
+            return error.copy(message = "$guidance（原始错误：$sanitizedOriginal）")
         }
 
         internal fun classifyErrorSource(error: NeutralStreamChunk.Error): NeutralStreamChunk.Error {
@@ -686,6 +709,20 @@ class ByokForwardHandler(
             if (error.source == StreamErrorSource.STUDIO_ADAPTER || error.source == StreamErrorSource.UPSTREAM_PROTOCOL ||
                 error.source == StreamErrorSource.REQUEST_CANCELLED || error.source == StreamErrorSource.DOWNSTREAM_TRANSPORT
             ) return false
+
+            if (error.statusCode == 429) {
+                val message = error.message.lowercase()
+                val isFatalQuota = message.contains("insufficient_quota") ||
+                    message.contains("billing_hard_limit_reached") ||
+                    message.contains("credit balance is too low") ||
+                    message.contains("account_deactivated") ||
+                    message.contains("account has been deactivated") ||
+                    message.contains("exceeded your current quota") ||
+                    message.contains("quota exceeded")
+                if (isFatalQuota) return false
+                return true
+            }
+
             if (isRetryableError(error.statusCode)) return true
             if (error.statusCode in 400..499) return false
             if (!error.responseStarted) return true
@@ -707,10 +744,20 @@ class ByokForwardHandler(
                 message.contains("reset")
         }
 
-        fun calculateBackoff(attempt: Int, baseDelayMs: Long, maxDelayMs: Long = 5_000L): Long {
+        fun calculateBackoff(
+            attempt: Int,
+            baseDelayMs: Long,
+            retryAfterMs: Long? = null,
+            maxDelayMs: Long = 10_000L
+        ): Long {
             val factor = 1L shl minOf(attempt - 1, 5)
-            val rawDelay = minOf(baseDelayMs * factor, maxDelayMs)
-            val jitter = (rawDelay * 0.2 * kotlin.random.Random.nextDouble(-1.0, 1.0)).toLong()
+            val exponentialDelay = minOf(baseDelayMs * factor, maxDelayMs)
+            val rawDelay = if (retryAfterMs != null && retryAfterMs > 0L) {
+                maxOf(exponentialDelay, minOf(retryAfterMs, maxDelayMs))
+            } else {
+                exponentialDelay
+            }
+            val jitter = (rawDelay * 0.15 * kotlin.random.Random.nextDouble(-1.0, 1.0)).toLong()
             return maxOf(50L, rawDelay + jitter)
         }
     }

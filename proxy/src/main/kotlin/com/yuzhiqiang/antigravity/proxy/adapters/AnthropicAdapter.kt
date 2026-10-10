@@ -109,10 +109,12 @@ class AnthropicAdapter : ProviderAdapter {
                         val status = bodyResult.exceptionOrNull()
                             ?.let(ProviderAdapter::upstreamFailureStatus)
                             ?: response.status.value
+                        val retryAfterMs = com.yuzhiqiang.antigravity.proxy.network.RetryAfterParser.parseRetryAfterMs(response.headers)
                         emit(ObservedChunk(
                             NeutralStreamChunk.Error(
                                 "Anthropic API error (${response.status.value}): $body",
-                                status
+                                status,
+                                retryAfterMs = retryAfterMs
                             )
                         ))
                         return@execute
