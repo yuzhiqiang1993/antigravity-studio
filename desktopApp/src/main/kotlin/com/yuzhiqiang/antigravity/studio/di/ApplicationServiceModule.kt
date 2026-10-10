@@ -72,9 +72,13 @@ import java.net.URI
 
 val applicationServiceModule = module {
     single<ModelRegistryPort>(createdAtStart = true) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         ModelIdentityRegistryHolder().also { registry ->
-            ActivityRecorder.modelRegistryProvider = registry::snapshot
-            OfficialCatalogProbe.onModelsChanged = registry::updateOfficialModels
+            scope.launch {
+                OfficialCatalogProbe.officialModelsFlow.collect { models ->
+                    registry.updateOfficialModels(models)
+                }
+            }
         }
     }
 
@@ -213,12 +217,14 @@ val applicationServiceModule = module {
     single<HostObservationService> {
         val accounts = get<HostAccountService>()
         val poller = get<QuotaPoller>()
+        val host = get<HostService>()
         HostObservationRuntime(
             events = HostEventHub.events,
             startWatchers = { HostFileWatcher.start(); HostProcessWatcher.start() },
             stopWatchers = { try { HostFileWatcher.stop() } finally { HostProcessWatcher.stop() } },
             syncAccounts = { accounts.syncHostAccounts().join() },
             refreshActiveAccounts = poller::refreshActiveAccountsNow,
+            hostService = host,
             dispatcher = get<AppDispatchers>().io
         ).also { runtime ->
             AppLifecycle.register(

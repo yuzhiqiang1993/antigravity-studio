@@ -23,8 +23,6 @@ object ActivityRecorder : LiveActivityBuffer {
     @Volatile private var persistenceSink: ((ActivityLog) -> Unit)? = null
     @Volatile var parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery =
         com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery { null }
-    @Volatile var modelRegistryProvider: () -> com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry =
-        com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry::empty
 
     @Volatile var sessionActivityProbe: com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe =
         com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe.NO_OP
@@ -451,7 +449,7 @@ object ActivityRecorder : LiveActivityBuffer {
             statusCode = params.statusCode,
             durationMs = params.durationMs,
             modelIdentity = (params.modelIdentity ?: log.modelIdentity)
-                ?.withResponseModelId(params.responseModelId, modelRegistryProvider()),
+                ?.withResponseModelId(params.responseModelId, params.modelRegistry ?: com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry.empty()),
             providerName = params.providerName ?: log.providerName,
             errorMessage = params.errorMessage,
             errorSource = params.errorSource,
@@ -579,6 +577,7 @@ object ActivityRecorder : LiveActivityBuffer {
         persistToDatabase: Boolean = true,
         observationComplete: Boolean = true,
         observationLost: Boolean = false,
+        modelRegistry: com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry? = null,
         diagnostics: List<com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnostic> = emptyList()
     ) {
         finishActivity(
@@ -615,6 +614,7 @@ object ActivityRecorder : LiveActivityBuffer {
                 persistToDatabase = persistToDatabase,
                 observationComplete = observationComplete,
                 observationLost = observationLost,
+                modelRegistry = modelRegistry,
                 diagnostics = diagnostics
             )
         )
@@ -820,7 +820,7 @@ object ActivityRecorder : LiveActivityBuffer {
 
     @Synchronized
     override fun clear() {
-        _requestLogs.value = _requestLogs.value.filter { it.isPending }
+        _requestLogs.update { current -> current.filter { it.isPending } }
         _logs.value = emptyList()
         // 在途记录与会话贡献继续存在，后续结束仍能正常统计。
     }

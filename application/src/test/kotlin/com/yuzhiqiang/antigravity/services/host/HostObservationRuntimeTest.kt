@@ -163,4 +163,44 @@ class HostObservationRuntimeTest {
         f.runtime.closeAndJoin()
         assertEquals(1, f.calls.count { it == "stop" })
     }
+
+    @Test
+    fun refreshHostStatusWithInjectedServicePublishesToFlows() = runBlocking {
+        val fakeHostService = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostService()
+        val ideStatus = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostService.status("ide", active = true, running = true)
+        val appStatus = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostService.status("app", active = false, running = true)
+        fakeHostService.inspectAllHosts = { _ ->
+            com.yuzhiqiang.antigravity.domain.model.host.HostInspectionResult(
+                ideStatus = ideStatus,
+                appStatus = appStatus,
+                cliStatus = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostService.status("cli"),
+                extensionStatus = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostService.status("extension")
+            )
+        }
+        val runtime = HostObservationRuntime(
+            events = kotlinx.coroutines.flow.emptyFlow(),
+            startWatchers = {},
+            stopWatchers = {},
+            syncAccounts = {},
+            refreshActiveAccounts = {},
+            hostService = fakeHostService,
+            dispatcher = Dispatchers.Unconfined
+        )
+        try {
+            assertFalse(runtime.ideStatus.value.isRunning)
+            runtime.refreshHostStatus(8045)
+            assertTrue(runtime.ideStatus.value.isRunning)
+            assertTrue(runtime.ideStatus.value.isProxyActive)
+            assertTrue(runtime.appStatus.value.isRunning)
+            assertFalse(runtime.appStatus.value.isProxyActive)
+            assertEquals(1L, runtime.statusRefreshRevision.value)
+
+            val customIde = ideStatus.copy(isRunning = false)
+            runtime.updateHostStatus(customIde)
+            assertFalse(runtime.ideStatus.value.isRunning)
+        } finally {
+            runtime.closeAndJoin()
+        }
+    }
 }
+

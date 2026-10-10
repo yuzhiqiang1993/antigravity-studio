@@ -109,7 +109,8 @@ class AppRuntime(
     val hostDelegate = HostLifecycleDelegate(
         scope = scope,
         service = hostService,
-        platform = platform
+        platform = platform,
+        observationService = hostObservationService
     )
 
     val isIdeHostActive: StateFlow<Boolean> = hostDelegate.isIdeHostActive
@@ -137,26 +138,9 @@ class AppRuntime(
             hostService = hostService,
             configRepository = configStore,
             quotaService = quotaPoller,
+            hostObservationService = hostObservationService,
             externalScope = scope
-        ).also { coordinator ->
-            scope.launch {
-                kotlinx.coroutines.flow.combine(
-                    hostDelegate.isIdeHostActive,
-                    hostDelegate.isAppHostActive,
-                    hostDelegate.isCliHostActive,
-                    hostDelegate.isExtensionHostActive
-                ) { ide, app, cli, ext ->
-                    mapOf(
-                        com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE to ide,
-                        com.yuzhiqiang.antigravity.domain.model.host.HostType.APP to app,
-                        com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI to cli,
-                        com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION to ext
-                    )
-                }.collect { activeMap ->
-                    coordinator.updateHostProxyActiveStates(activeMap)
-                }
-            }
-        }
+        )
     }
 
     val accountDelegate = AccountDelegate(

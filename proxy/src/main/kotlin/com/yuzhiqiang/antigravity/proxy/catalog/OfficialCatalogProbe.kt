@@ -72,15 +72,11 @@ object OfficialCatalogProbe {
     var lastParsedSnapshot: OfficialCatalogSnapshot = OfficialCatalogSnapshot()
         private set
 
-    @Volatile
-    var onModelsChanged: (List<OfficialCatalogModel>) -> Unit = {}
-
     @Synchronized
     fun clearRawOfficialCatalog() {
         rawOfficialCatalogBody = null
         lastParsedModels = emptyList()
         lastParsedSnapshot = OfficialCatalogSnapshot()
-        onModelsChanged(emptyList())
         _officialModelsFlow.value = emptyList()
     }
 
@@ -97,10 +93,7 @@ object OfficialCatalogProbe {
         }
         lastParsedSnapshot = snapshot.copy(models = models)
         lastParsedModels = models
-        onModelsChanged(models)
-        if (models.isNotEmpty()) {
-            _officialModelsFlow.value = models
-        }
+        _officialModelsFlow.value = models
     }
 
     /**

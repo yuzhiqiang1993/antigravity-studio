@@ -43,7 +43,10 @@ internal class OfficialPassthroughForwarder(
     private val telemetryTracker: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker =
         telemetryTracker ?: accountPoolManager?.telemetryTracker
         ?: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker()
-    private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider = actualPortProvider)
+    private val responseHandler = OfficialPassthroughResponseHandler(
+        actualPortProvider = actualPortProvider,
+        modelRegistryPort = modelRegistryPort
+    )
 
     suspend fun forwardOfficial(
         call: ApplicationCall,
