@@ -26,6 +26,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import org.koin.compose.viewmodel.koinViewModel
 import com.yuzhiqiang.antigravity.data.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.studio.tray.AppTray
+import com.yuzhiqiang.antigravity.studio.tray.AppTrayTooltipSupport
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.context.startKoin
@@ -356,34 +357,13 @@ fun main() {
 
         if (trayIcon != null) {
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
-            val isRelayEnabled = configState.accountPoolRelayConfig.enabled
-            val strategy = configState.accountPoolRelayConfig.strategy
-            val hostAccount = activeAccount ?: accounts.firstOrNull()
-            val isFailoverRelaying = isRelayEnabled &&
-                    strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY &&
-                    servingAccountId != null && servingAccountId != hostAccount?.id
-            val servingAccount = accounts.firstOrNull { it.id == servingAccountId }
-
-            val trayTooltip = remember(isRelayEnabled, strategy, isFailoverRelaying, servingAccount, hostAccount, accounts.size, s) {
-                when {
-                    isFailoverRelaying && servingAccount != null -> {
-                        s.trayTooltipRelaying(servingAccount.email, hostAccount?.email ?: "--")
-                    }
-                    isRelayEnabled && strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST -> {
-                        s.trayTooltipExpiring(servingAccount?.email ?: hostAccount?.email ?: "--", hostAccount?.email ?: "--")
-                    }
-                    isRelayEnabled && strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                        s.trayTooltipRoundRobin(servingAccount?.email ?: hostAccount?.email ?: "--", accounts.size)
-                    }
-                    isRelayEnabled && strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> {
-                        s.trayTooltipSticky(servingAccount?.email ?: hostAccount?.email ?: "--", hostAccount?.email ?: "--")
-                    }
-                    hostAccount != null -> {
-                        s.trayTooltipNormal(hostAccount.email)
-                    }
-                    else -> s.appName
-                }
-            }
+            val trayTooltip = AppTrayTooltipSupport.rememberTrayTooltip(
+                relayConfig = configState.accountPoolRelayConfig,
+                servingAccountId = servingAccountId,
+                activeAccount = activeAccount,
+                accounts = accounts,
+                strings = s
+            )
 
             AppTray(
                 trayIcon = trayIcon,

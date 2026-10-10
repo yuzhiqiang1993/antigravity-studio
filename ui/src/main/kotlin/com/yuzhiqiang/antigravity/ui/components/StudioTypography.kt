@@ -173,12 +173,12 @@ fun EmptyStateView(
 fun HighlightedText(
     text: String,
     query: String,
+    modifier: Modifier = Modifier,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = MaterialTheme.colorScheme.onSurface,
     highlightColor: Color = MaterialTheme.colorScheme.primaryContainer,
     highlightTextColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    maxLines: Int = Int.MAX_VALUE,
-    modifier: Modifier = Modifier
+    maxLines: Int = Int.MAX_VALUE
 ) {
     if (query.isBlank() || !text.contains(query, ignoreCase = true)) {
         Text(

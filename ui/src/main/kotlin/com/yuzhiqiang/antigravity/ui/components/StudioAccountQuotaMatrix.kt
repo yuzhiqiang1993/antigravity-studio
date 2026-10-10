@@ -47,6 +47,7 @@ import com.yuzhiqiang.antigravity.ui.theme.statusColors
 internal fun RingQuotaMatrixBlock(
     groups: List<QuotaGroup>,
     isDark: Boolean,
+    modifier: Modifier = Modifier,
     isRefreshing: Boolean = false,
     geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
@@ -56,8 +57,7 @@ internal fun RingQuotaMatrixBlock(
     geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     isGeminiActive: Boolean = false,
-    isClaudeActive: Boolean = false,
-    modifier: Modifier = Modifier
+    isClaudeActive: Boolean = false
 ) {
     Box(
         modifier = modifier
@@ -544,9 +544,9 @@ private fun RingFamilySection(
 @Composable
 fun ModelStatusBadge(
     status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus,
+    modifier: Modifier = Modifier,
     modelFamily: String = "模型",
-    isDark: Boolean = MaterialTheme.isDark,
-    modifier: Modifier = Modifier
+    isDark: Boolean = MaterialTheme.isDark
 ) {
     if (status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) return
 
@@ -605,10 +605,10 @@ fun ModelStatusBadge(
 @Composable
 fun ClaudeStatusBadge(
     status: ClaudeStatus,
-    isDark: Boolean = MaterialTheme.isDark,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDark: Boolean = MaterialTheme.isDark
 ) {
-    ModelStatusBadge(status = status, modelFamily = "Claude", isDark = isDark, modifier = modifier)
+    ModelStatusBadge(status = status, modifier = modifier, modelFamily = "Claude", isDark = isDark)
 }
 
 /**

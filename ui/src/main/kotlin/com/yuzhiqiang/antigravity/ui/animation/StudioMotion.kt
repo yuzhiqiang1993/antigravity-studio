@@ -274,10 +274,10 @@ fun StudioAnimatedCounterText(
 @Composable
 fun StudioTickerText(
     text: String,
+    modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = MaterialTheme.colorScheme.onSurface,
     textAlign: TextAlign = TextAlign.Start,
-    modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.CenterStart
 ) {
     val motion = LocalStudioMotion.current

@@ -89,7 +89,7 @@ class AccountRelayPriorityAndRefreshTest {
             quotaService = QuotaPoller(snapshotStore = com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore(), quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService()),
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
-            isAccountSwitchingFlow = MutableStateFlow(false),
+            _isAccountSwitchingFlow = MutableStateFlow(false),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { Job() },
             activeAccountsProvider = { activeAccounts }

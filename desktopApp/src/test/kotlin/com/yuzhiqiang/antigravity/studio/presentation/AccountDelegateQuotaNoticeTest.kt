@@ -69,7 +69,7 @@ class AccountDelegateQuotaNoticeTest {
             quotaService = quotaPoller,
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
-            isAccountSwitchingFlow = MutableStateFlow(false),
+            _isAccountSwitchingFlow = MutableStateFlow(false),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = accountStore::currentAccounts
@@ -110,7 +110,7 @@ class AccountDelegateQuotaNoticeTest {
             quotaService = quotaPoller,
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
-            isAccountSwitchingFlow = MutableStateFlow(false),
+            _isAccountSwitchingFlow = MutableStateFlow(false),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = accountStore::currentAccounts

@@ -62,7 +62,7 @@ class AccountHostContractTest {
             quotaService = quotaPoller,
             hostAccountService = service,
             hostObservationService = observation,
-            isAccountSwitchingFlow = MutableStateFlow(false),
+            _isAccountSwitchingFlow = MutableStateFlow(false),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = { service.currentHostActiveAccounts() }

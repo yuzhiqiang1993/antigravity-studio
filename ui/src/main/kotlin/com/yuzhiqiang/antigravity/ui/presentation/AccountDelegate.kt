@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -40,11 +41,12 @@ class AccountDelegate(
     val quotaService: QuotaService,
     val hostAccountService: HostAccountService,
     private val hostObservationService: HostObservationService,
-    val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
+    private val _isAccountSwitchingFlow: MutableStateFlow<Boolean>,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
     private val activeAccountsProvider: () -> List<AccountInfo>
 ) {
+    val isAccountSwitchingFlow: StateFlow<Boolean> = _isAccountSwitchingFlow.asStateFlow()
     val quotaPoller: QuotaService get() = quotaService
     val isOAuthAuthorizingFlow get() = authenticationService.isAuthorizing
     val oauthAuthUrlFlow get() = authenticationService.authUrl
@@ -132,7 +134,7 @@ class AccountDelegate(
             showNotice(s.noticeSwitchAlreadyRunning, NoticeKind.WARNING)
             return
         }
-        isAccountSwitchingFlow.value = true
+        _isAccountSwitchingFlow.value = true
 
         val feedbackId = operationFeedback.begin(targetAccount.id, AccountOperation.SWITCH, s.accountsSwitching)
         scope.launch(Dispatchers.IO) {
@@ -196,7 +198,7 @@ class AccountDelegate(
             } finally {
                 operationFeedback.cancelPending(targetAccount.id, AccountOperation.SWITCH, feedbackId)
                 accountSwitchRequestActive.set(false)
-                isAccountSwitchingFlow.value = false
+                _isAccountSwitchingFlow.value = false
             }
         }
     }
