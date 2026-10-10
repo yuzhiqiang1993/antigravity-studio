@@ -13,7 +13,19 @@ import java.util.UUID
 
 /**
  * 标准 Anthropic Messages SSE 协议下发编码器。
- * 遵循 message_start, content_block_start, content_block_delta, content_block_stop, message_delta, message_stop 规范。
+ *
+ * ## 严格遵循 Anthropic SSE 状态机规范
+ * 1. **全生命周期流转状态转移**：
+ *    - `message_start`：首帧下发消息元数据（随机生成的 24 位唯一 msg_id、模型名称与初始输入 Usage）；
+ *    - `content_block_start`：开启指定索引的内容块（`type` 支持 `text`、`thinking`、`tool_use`）；
+ *    - `content_block_delta`：在已开启的块内下发增量更新（`text_delta`、`thinking_delta`、`input_json_delta`）；
+ *    - `content_block_stop`：显式闭合当前块并递增 `currentBlockIndex`，保证块结构绝无交错混乱；
+ *    - `message_delta`：流末下发最终的 `stop_reason`（`end_turn`、`tool_use`、`max_tokens`）与累计 `output_tokens`；
+ *    - `message_stop`：标志全量 SSE 消息流安全结束。
+ *
+ * 2. **块切换闭合保证 (Block Transition Safety)**：
+ *    - 在接收到新类型的增量分片（如从正文切换为工具调用或思考块）前，自动调用 [closeCurrentBlock]，
+ *      确保前置块已发射对应的 `content_block_stop`，维持客户端流式解析器的强一致契约。
  */
 class ClaudeMessagesStreamEncoder(
     private var modelVersion: String? = null

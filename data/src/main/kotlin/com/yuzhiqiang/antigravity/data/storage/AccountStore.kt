@@ -46,8 +46,22 @@ data class ActiveAccountSnapshot(
 )
 
 /**
- * Studio 账号状态持久化存储器。
- * 外部账号由装配处提供，本类不定位或读写宿主凭据文件。
+ * Studio 账号状态持久化存储器与核心并发仓储。
+ *
+ * ## 并发与持久化安全架构
+ * 1. **协程互斥锁体系 ([Mutex])**：
+ *    - 维护私有协程互斥锁 [mutex]，所有写操作（新增、更新、删除、切号、修改备注等）统一收口至 `withStoreLock`；
+ *    - `withStoreLock` 结合 `withContext(Dispatchers.IO)`，在保证线程非阻塞的同时，严格杜绝多协程并发写入竞争与脏读写。
+ * 2. **响应式单向数据流 ([StateFlow])**：
+ *    - 对外暴露只读不可变的 [accountsState]、[activeAccountState]、[customTagsState] 与 [loadError]；
+ *    - 内部写操作成功落地磁盘后，原子同步更新 StateFlow，驱动表现层 UI 实时响应。
+ * 3. **容灾备份与防误删机制 (Crash-Safe Snapshot)**：
+ *    - 启动加载时若发现配置损坏或含有历史脏数据，自动开启 `requiresInvalidAccountsBackup` 标记；
+ *    - 下次写入前通过 [backupInvalidAccountsBeforeOverwrite] 将损坏原文件安全备份为 `.invalid.UUID` 快照，
+ *      严禁直接以空列表静默覆盖用户既有凭据。
+ * 4. **原子文件提交与权限加固**：
+ *    - 依托 [AtomicFileWriter] 走临时文件写盘、fsync 同步与原子重命名三步走，文件强制限制为 `OWNER_ONLY` (0600) 权限，
+ *      严禁使用符号链接 (`disallowSymlinks = true`)，抵御提权与文件破坏。
  */
 class AccountStore(
     private val customRootDir: File? = null,
@@ -62,6 +76,9 @@ class AccountStore(
     }
 
     private val mutex = Mutex()
+    /**
+     * 在 Dispatchers.IO 调度器下以协程互斥锁保护执行写操作事务。
+     */
     private suspend fun <T> withStoreLock(action: suspend () -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock { action() }
     }
@@ -719,6 +736,11 @@ class AccountStore(
         }
     }
 
+    /**
+     * 将账号列表序列化并原子持久化落盘。
+     *
+     * 写入前强制执行 [backupInvalidAccountsBeforeOverwrite] 防御，落盘后自动清理无用 HTTP 客户端连接池缓存。
+     */
     private fun saveAccountsInternal(
         accounts: List<AccountInfo>,
         activeAccountId: String?,
@@ -737,7 +759,15 @@ class AccountStore(
         com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry.evictUnusedClients(accounts.mapNotNull { it.proxyConfig })
     }
 
-    /** 所有写入均经过此处，避免加载失败后以空列表静默覆盖原始凭据。 */
+    /**
+     * 在发生覆盖写入前执行损坏凭据安全备份。
+     *
+     * ## 关键防御机制
+     * 所有账号保存均经过此处。当此前加载阶段检测到 JSON 损坏、缺失字段或非法账号时，
+     * 在覆盖写入新内容前，使用 [AtomicFileWriter.writeBytes] 将既有损坏文件备份为
+     * `${accountsFile.name}.invalid.${UUID.randomUUID()}`，并限制 0600 私有权限；
+     * 避免因程序异常启动或反序列化失败，导致用户原本保存的 OAuth RefreshToken 等宝贵资产被静默抹除。
+     */
     private fun backupInvalidAccountsBeforeOverwrite() {
         if (!requiresInvalidAccountsBackup || !Files.exists(accountsFile.toPath(), NOFOLLOW_LINKS)) return
         try {

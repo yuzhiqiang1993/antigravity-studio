@@ -10,13 +10,24 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 账号池令牌刷新协调器。
  *
- * 负责针对账号并发 401 或预刷新的互斥同步、上游令牌交换以及写回持久化。
- * 针对相同账号使用细粒度 [Mutex] 保证同一时刻仅发起一次上游刷新，避免并发击穿。
+ * ## 并发控制与防击穿架构
+ * 1. **账号级细粒度互斥锁**：
+ *    - 维护按账号 ID 隔离的 `ConcurrentHashMap<String, Mutex>`。针对同一账号并发涌入的多个 401 刷新请求，
+ *      只有排在首位的协程会真正向上游 OAuth 服务器发起交换，后续请求安全排队等待，彻底杜绝并发刷新打垮上游或被风控拉黑。
+ * 2. **轻量非阻塞挂起**：
+ *    - 锁采用协程原生 [Mutex.withLock]，在等待时不阻塞底层工作线程，保证高性能代理的高并发吞吐。
+ * 3. **事务性合并与原子回写**：
+ *    - 刷新成功后，新旧 Token 走 `mergeRefreshResult` 安全增量合并，并经由 [PoolAccountOperations.updateTokens]
+ *      原子写回持久化存储，随后将最新 [AccountInfo] 返回给调用者，保证全池视图即时刷新。
  */
 class PoolTokenRefreshCoordinator(
     private val accountOperations: PoolAccountOperations
 ) {
     private val logTag = "Proxy/TokenRefresh"
+
+    /**
+     * 按账号唯一标识分片的协程互斥锁池，确保同一账号在任意时刻仅有一个并发刷新任务在飞。
+     */
     private val refreshLocks = ConcurrentHashMap<String, Mutex>()
 
     /**

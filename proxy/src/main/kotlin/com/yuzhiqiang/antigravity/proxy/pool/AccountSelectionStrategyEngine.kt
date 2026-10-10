@@ -11,7 +11,16 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 账号池候选账号选取与调度策略引擎。
- * 协调故障转移、重置优先、会话隔离和负载均衡选择器。
+ *
+ * ## 核心职责与调度架构
+ * 1. **统一策略路由**：
+ *    - 维护并协调四类选择器：
+ *      - [FailoverRelayAccountSelector]：单号主力日常首选，主号优先，主号健康时独占，异常时接力切备用号；
+ *      - [ResetFirstAccountSelector]：周配额防浪费，全池账号按周重置时间先后选举，最早重置者优先消耗；
+ *      - [StickySessionAccountSelector]：会话强粘性与隔离，新会话独占绑定账号，守护上游 Prompt Cache；
+ *      - [RoundRobinAccountSelector]：平滑加权轮询 (SWRR)，根据紧迫度与健康分平滑分摊请求负载。
+ * 2. **通用健康过滤与候选仲裁**：
+ *    - 提供静态仲裁逻辑 [rankEligibleCandidates]、健康池构造 [getHealthyRoutingPool] 以及极度匮乏下的保底兜底 [selectLastGaspFallbackAccount]。
  */
 class AccountSelectionStrategyEngine(
     private val cooldownTracker: AccountCooldownTracker,
@@ -23,6 +32,9 @@ class AccountSelectionStrategyEngine(
 ) {
     val roundRobinCounter: AtomicInteger get() = roundRobinSelector.roundRobinCounter
 
+    /**
+     * 根据配置的 [AccountPoolRelayStrategy] 获取对应的选择器实例。
+     */
     fun selectorFor(strategy: AccountPoolRelayStrategy): AccountSelector = when (strategy) {
         AccountPoolRelayStrategy.RESET_FIRST -> resetFirstSelector
         AccountPoolRelayStrategy.FAILOVER_RELAY -> failoverRelaySelector
@@ -30,6 +42,9 @@ class AccountSelectionStrategyEngine(
         AccountPoolRelayStrategy.ROUND_ROBIN -> roundRobinSelector
     }
 
+    /**
+     * 根据请求上下文及当前配额与限流状态，派发至目标策略执行账号挑选。
+     */
     fun selectAccount(
         context: AccountSelectionContext,
         tracker: AccountCooldownTracker = cooldownTracker,
@@ -38,6 +53,9 @@ class AccountSelectionStrategyEngine(
         return selectorFor(context.config.strategy).selectAccount(context, tracker, evaluator)
     }
 
+    /**
+     * 为外部管理界面或备用列表排序候选可用账号。
+     */
     fun rankBackupCandidates(
         allAccounts: List<AccountInfo>,
         config: AccountPoolRelayConfig,
@@ -60,6 +78,9 @@ class AccountSelectionStrategyEngine(
     }
 
     companion object {
+        /**
+         * 排除宿主主账号及外部活跃账号后，对池内剩余备用候选账号进行健康排序。
+         */
         fun rankBackupCandidates(
             context: AccountSelectionContext,
             tracker: AccountCooldownTracker,
@@ -72,6 +93,20 @@ class AccountSelectionStrategyEngine(
             return rankEligibleCandidates(context, tracker, evaluator, excludedIds)
         }
 
+        /**
+         * 针对指定模型族筛选合格候选账号，并按「周重置优先（Reset First）」规则完成精准排序。
+         *
+         * ## 准入过滤条件
+         * 1. 凭据有效（持有非空 RefreshToken 或 AccessToken）；
+         * 2. 未被用户在设置中显式排除（`excludedAccountIds`）；
+         * 3. 未处于该模型族的 429 速率限制冷却窗口期（`cooldownTracker`）；
+         * 4. 针对 Claude 模型族时账号未受限（`claudeStatus != RESTRICTED`）；
+         * 5. 配额准入门槛：周额度大于 0、周重置时间戳有效且 5 小时剩余比例不低于门槛百分比。
+         *
+         * ## 排序权重
+         * - 基于 [WeeklyResetPriorityComparator] 计算周重置剩余秒数优先分（越早重置优先级越高，避免额度清零浪费）；
+         * - 优先分相同时按账号加入时间（`addedAt`）与账号 ID 稳定二次排序。
+         */
         fun rankEligibleCandidates(
             context: AccountSelectionContext,
             tracker: AccountCooldownTracker,
@@ -119,6 +154,14 @@ class AccountSelectionStrategyEngine(
             return sorted
         }
 
+        /**
+         * 构建用于负载均衡与会话绑定的健康候选账号池。
+         *
+         * ## 两级门槛降级设计
+         * 1. **健康主池**：优先获取满足配置门槛百分比（例如 5 小时余量 >= 20%）的优质账号，主号若健康优先排在首位；
+         * 2. **退守底池**：若全池无一账号满足配置门槛，自动降级为「放宽门槛（checkThreshold = false）」，
+         *    仅保留 5 小时额度非零且未被 429 限流的账号，防止请求被硬性拦截报错。
+         */
         fun getHealthyRoutingPool(
             context: AccountSelectionContext,
             tracker: AccountCooldownTracker,
@@ -181,6 +224,13 @@ class AccountSelectionStrategyEngine(
             return fallbackPool
         }
 
+        /**
+         * 绝境保底兜底（榨干模式 Last-Gasp Fallback）。
+         *
+         * 当健康池彻底枯竭时被唤醒：
+         * 1. 优先检查宿主主号是否仍有残存的 5 小时额度；
+         * 2. 若主号耗尽，寻找池中 5 小时剩余配额比例最大的备用账号保底服务。
+         */
         fun selectLastGaspFallbackAccount(
             context: AccountSelectionContext,
             tracker: AccountCooldownTracker,

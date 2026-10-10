@@ -12,18 +12,33 @@ import kotlinx.serialization.json.put
 
 /**
  * 流式与非流式响应编码器的共享辅助组件。
+ *
+ * 提供跨协议（Gemini、OpenAI、Claude）统一的校验算法、完成原因归一化与工具调用防御。
  */
 internal object ResponseEncoderSupport {
     val json = Json { ignoreUnknownKeys = true }
     val EXPLICITLY_FAILED_REASONS = setOf("FAILED", "ERROR", "CANCELLED", "CANCELED")
     val NORMAL_FINISH_REASONS = setOf("STOP", "TOOL_CALL")
 
+    /**
+     * 判断分片是否包含实质可交付的正文或内联多媒体数据。
+     */
     fun isDeliverableContent(chunk: NeutralStreamChunk): Boolean = when (chunk) {
         is NeutralStreamChunk.TextDelta -> chunk.text.isNotBlank()
         is NeutralStreamChunk.InlineDataDelta -> chunk.mimeType.isNotBlank() && chunk.base64Data.isNotBlank()
         else -> false
     }
 
+    /**
+     * 流式响应结束时的完整性校验规则。
+     *
+     * ## 异常裁决优先级
+     * 1. **明确上游失败**：若任何候选包含 `FAILED/ERROR/CANCELLED`，裁定为上游明确失败；
+     * 2. **有效内容已交付**：若已有实质正文/工具下发且未明确失败，判定为合法成功响应；
+     * 3. **安全拦截 (SAFETY)**：若命中安全审核阻断，返回对应的 422 语义错误；
+     * 4. **截断阻断 (MAX_TOKENS)**：输出达上限但未产出有效结果，返回截断错误；
+     * 5. **空响应判定**：若无正文、无工具调用且无思维链内容，裁定为 502 空上游响应（`empty_upstream_response`）。
+     */
     fun validationError(
         hasDeliverable: Boolean,
         finishReasons: Collection<String?>,
@@ -47,6 +62,9 @@ internal object ResponseEncoderSupport {
         )
     }
 
+    /**
+     * 判断是否属于正常终止原因（`STOP` 或 `TOOL_CALL`）。
+     */
     fun isNormalFinishReason(reason: String?): Boolean = finishReasonValue(reason) in NORMAL_FINISH_REASONS
 
     fun mergeFinishReason(previous: String?, next: String?): String? =

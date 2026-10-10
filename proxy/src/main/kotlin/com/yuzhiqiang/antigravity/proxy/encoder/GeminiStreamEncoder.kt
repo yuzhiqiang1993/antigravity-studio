@@ -12,10 +12,22 @@ import kotlinx.serialization.json.put
 /**
  * 标准 Gemini / Cloud Code 流式 SSE 协议下发编码器。
  *
- * 工具调用参数在请求内聚合，并把 Finish 延迟到上游流真正结束时再发出。
- * byok 的流事件把候选完成与整个响应结束分开处理：多个候选可以分别完成，
- * 最终 usage 也只能在 ResponseEnd 时确定。Studio 因此不能在第一个 Completed
- * 上直接关闭 SSE，否则会丢掉后续候选和最后一帧 usage。
+ * ## 状态转移与协议生命周期规范
+ * 1. **状态转移流**：
+ *    - 初始化：处于活跃流式状态，`streamFinished = false`；
+ *    - 元数据接收：[NeutralStreamChunk.ResponseMetadata] 动态注入当前响应的模型版本；
+ *    - 增量正文/思维链：[NeutralStreamChunk.TextDelta] 与 [NeutralStreamChunk.ReasoningDelta] 经由极速序列化通道立即生成 SSE 帧下发；
+ *    - 工具调用增量：[NeutralStreamChunk.ToolCallDelta] 参数在请求内聚合，进行大小上限与格式防御；
+ *    - 候选结束：[NeutralStreamChunk.Completed] 聚合 Usage 与候选完成原因，延迟触发工具调用帧刷新；
+ *    - 流式终止：[finish] 统一发射最终候选结构（Finish Payload）与 `data: [DONE]\n\n`，流转为终止态。
+ *
+ * 2. **延迟完成与 Usage 保持策略**：
+ *    - BYOK 流事件将候选完成（Completed）与整个流终止（ResponseEnd）解耦；多个候选可能分批完成，最终 usage 亦在末帧到达；
+ *    - Studio 严禁在首个 Completed 到达时关闭 SSE 连接，必须等待全量完成或调用 [finish]，避免截断后续候选与统计指标。
+ *
+ * 3. **工具调用防御边界**：
+ *    - 单请求工具调用总数限制为 [MAX_PENDING_TOOL_CALLS] (1000)；
+ *    - 单个工具累积参数字符串长度限制为 [MAX_SINGLE_TOOL_ARGUMENT_CHARS] (16MB)，防止恶意超大报文引发 OOM。
  */
 class GeminiStreamEncoder internal constructor(
     private val cloudCodeEnvelope: Boolean,
@@ -38,6 +50,11 @@ class GeminiStreamEncoder internal constructor(
     val failureStatusCode: Int? get() = failureError?.statusCode
     val failureMessage: String? get() = failureError?.message
 
+    /**
+     * 将中立流式分片 [NeutralStreamChunk] 编码为标准 Gemini SSE 协议文本帧。
+     *
+     * 状态机转移处理：流一旦因错误或调用 finish 终止，后续分片自动静默丢弃。
+     */
     override fun encode(chunk: NeutralStreamChunk): List<String> {
         encodedToolContent = emptyList()
         if (streamFinished) return emptyList()

@@ -32,6 +32,24 @@ class RoundRobinAccountSelector(
     private val currentWeights = ConcurrentHashMap<String, Int>()
     private val swrrLock = Any()
 
+    /**
+     * NGINX 经典平滑加权轮询 (Smooth Weighted Round-Robin, SWRR) 算法实现。
+     *
+     * ## 算法数学原理与并发互斥
+     * 1. **状态流转**：
+     *    - 设候选账号集为 $A$，每个账号配置有效权重为 $W_i$，全池权重总和为 $S = \sum W_i$；
+     *    - 每次调度时，对每个候选账号的当前动态权重更新：$C_i \leftarrow C_i + W_i$；
+     *    - 选出当前动态权重最大的账号 $k = \arg\max(C_i)$ 作为本次服务节点；
+     *    - 被选中的节点削减总权重：$C_k \leftarrow C_k - S$。
+     * 2. **并发锁 [swrrLock] 保障**：
+     *    - 虽然 `currentWeights` 采用 [ConcurrentHashMap]，但整个「累加权重 -> 寻最大值 -> 扣减总权重」
+     *      是一组复合原子事务，必须在 `synchronized(swrrLock)` 内部完成，防止并发请求导致权重状态错乱；
+     * 3. **防内存泄漏清理机制**：
+     *    - 当 `currentWeights` 尺寸超过当前候选集容量的 2 倍 + 16 时，自动触发 `retainAll` 清理已经退池的历史账号权重。
+     *
+     * @param candidates 当前健康候选账号列表
+     * @param weights 各账号动态计算出的调度权重映射（综合紧迫度与健康评分）
+     */
     internal fun smoothWeightedRoundRobin(
         candidates: List<AccountInfo>,
         weights: Map<String, Int>
@@ -65,6 +83,19 @@ class RoundRobinAccountSelector(
         }
     }
 
+    /**
+     * 执行负载均衡账号挑选。
+     *
+     * ## 调度机制与会话跟随
+     * 1. **子代理透明穿透跟随**：
+     *    - 若当前请求属于子代理会话（`isSubagentSession`），透明跟随父会话此前绑定的账号，
+     *      避免子代理与父代理在不同账号间上下文颠簸；子代理不独立推进轮询计数器。
+     * 2. **动态加权打分**：
+     *    - 基于 [AccountUtilityComparator] 与遥测健康分 [AccountTelemetryTracker]，
+     *      对即将重置的急迫账号施加权重提升，平衡全池配额利用率与健康度。
+     * 3. **主会话绑定记录**：
+     *    - 调度完成后，将本次选中的账号记录进 [StickySessionAccountSelector]，供后续衍生子会话透明跟随。
+     */
     override fun selectAccount(
         context: AccountSelectionContext,
         tracker: AccountCooldownTracker,
@@ -125,6 +156,14 @@ class RoundRobinAccountSelector(
         }
     }
 
+    /**
+     * 当选定账号发生 429 速率限制或不可逆 5xx 故障时，挑选下一个接力账号。
+     *
+     * ## 故障降级与解绑保证
+     * 1. 立即清除故障账号在 [StickySessionAccountSelector] 中的映射，防止子会话继续向已死账号发送流量；
+     * 2. 从健康池中剔除该故障账号，重新加权选出下一个节点；
+     * 3. 选定后为当前会话重绑新账号。
+     */
     override fun selectNextAfterFailure(
         failedAccountId: String,
         context: AccountSelectionContext,

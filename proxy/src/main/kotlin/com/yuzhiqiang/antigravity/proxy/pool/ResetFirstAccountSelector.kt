@@ -33,23 +33,39 @@ class ResetFirstAccountSelector(
         private const val LOG_TAG = "Proxy/ResetFirst"
     }
 
+    /**
+     * 宿主主号代跑映射表（Key 格式为 "hostId:family"，Value 为当前选举出的服务账号 ID）。
+     * 并发读写由 [servingLock] 同步锁严格保护。
+     */
     private val hostServingAccountsByFamily = ConcurrentHashMap<String, String>()
     private val servingLock = Any()
 
     private val _hostServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** 宿主主号 ID 到当前代跑服务账号 ID 的只读映射流。 */
     val hostServingAccounts: StateFlow<Map<String, String>> = _hostServingAccounts.asStateFlow()
 
     private val _allServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+    /** 当前正在承担代跑职责的所有服务账号 ID 集合。 */
     val allServingAccountIds: StateFlow<Set<String>> = _allServingAccountIds.asStateFlow()
 
     private val _activeRelayAssignments = MutableStateFlow<List<RelayServingAssignment>>(emptyList())
+    /** 结构化的活跃代跑绑定清单，供 UI 实时展示接力指示器。 */
     val activeRelayAssignments: StateFlow<List<RelayServingAssignment>> = _activeRelayAssignments.asStateFlow()
 
+    /**
+     * 获取指定宿主与模型族当前锁定的代跑服务账号 ID。
+     */
     fun getHostServingAccount(hostId: String, family: String? = null): String? = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         return hostServingAccountsByFamily["$hostId:$targetFamily"]
     }
 
+    /**
+     * 设置或清除指定宿主主号的代跑服务账号。
+     *
+     * 线程安全：受 [servingLock] 保护，若 `servingId == null` 或与宿主主号自身相同，
+     * 表示恢复主号自主服务，从代跑映射表中移除；随后自动触发响应式 StateFlow 状态同步与外部回调通知。
+     */
     fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         val key = "$hostId:$targetFamily"
