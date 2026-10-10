@@ -41,6 +41,11 @@ class WeeklyResetPriorityComparator(
         val remainingDiff = remB.compareTo(remA)
         if (remainingDiff != 0) return remainingDiff
 
+        val fiveHourA = quotas[a.id]?.fiveHourQuotasForFamily(family)?.map { it.remainingFraction }?.minOrNull() ?: 0.0
+        val fiveHourB = quotas[b.id]?.fiveHourQuotasForFamily(family)?.map { it.remainingFraction }?.minOrNull() ?: 0.0
+        val fiveHourDiff = fiveHourB.compareTo(fiveHourA)
+        if (fiveHourDiff != 0) return fiveHourDiff
+
         return a.id.compareTo(b.id)
     }
 }

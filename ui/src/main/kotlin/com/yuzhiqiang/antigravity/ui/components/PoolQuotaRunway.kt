@@ -91,13 +91,13 @@ private fun PoolFamilyCard(
     val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
     val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
 
-    val validAccountCount = summary?.fiveHour?.validAccountCount
+    val validAccountCount = summary?.effectiveCapacity?.validAccountCount
+        ?: summary?.fiveHour?.validAccountCount
         ?: summary?.weekly?.validAccountCount
         ?: 0
-    val exhaustedCount = maxOf(
-        summary?.fiveHour?.exhaustedAccountCount ?: 0,
-        summary?.weekly?.exhaustedAccountCount ?: 0
-    )
+    val weeklyExhaustedCount = summary?.weekly?.exhaustedAccountCount
+        ?: summary?.effectiveCapacity?.exhaustedAccountCount
+        ?: 0
 
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -136,7 +136,7 @@ private fun PoolFamilyCard(
                 }
 
                 if (validAccountCount > 0) {
-                    val isExhaustedAlert = exhaustedCount > 0
+                    val isExhaustedAlert = weeklyExhaustedCount > 0
                     val badgeBorder = if (isExhaustedAlert) {
                         MaterialTheme.statusColors.destructiveBorder
                     } else {
@@ -160,8 +160,7 @@ private fun PoolFamilyCard(
                     ) {
                         Text(
                             text = if (isExhaustedAlert) {
-                                val exhaustedText = if (s === com.yuzhiqiang.antigravity.i18n.StringsEn) "$exhaustedCount exhausted" else "$exhaustedCount 耗尽"
-                                "${s.accountsPoolQuotaSampleCount(validAccountCount)} · $exhaustedText"
+                                "${s.accountsPoolQuotaSampleCount(validAccountCount)} · ${s.accountsPoolQuotaWeeklyExhaustedCount(weeklyExhaustedCount)}"
                             } else {
                                 s.accountsPoolQuotaSampleCount(validAccountCount)
                             },
@@ -192,7 +191,7 @@ private fun PoolFamilyCard(
                 ) {
                     PoolWindowTile(
                         label = s.accountsPoolQuotaFiveHourLabel,
-                        quota = summary.fiveHour,
+                        quota = summary.effectiveCapacity ?: summary.fiveHour,
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )

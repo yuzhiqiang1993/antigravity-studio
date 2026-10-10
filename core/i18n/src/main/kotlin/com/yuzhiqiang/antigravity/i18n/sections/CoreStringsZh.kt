@@ -324,10 +324,13 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolQuotaFiveHourLabel = "5h"
     override val accountsPoolQuotaWeeklyLabel = "周"
     override val accountsPoolQuotaOverview = "账号池总配额"
-    override val accountsPoolQuotaTooltip = "点击查看更多信息"
+    override val accountsPoolQuotaTooltip = "当前可调度的 5 小时有效额度。周额度用完的账号已剔除，不计入容量。"
     override val accountsPoolQuotaKnownOnly = "按已同步账号的剩余配额实时累计"
     override val accountsPoolQuotaNoData = "暂无数据"
     override fun accountsPoolQuotaSampleCount(count: Int) = "$count 个账号"
+    override fun accountsPoolQuotaWeeklyExhaustedCount(count: Int) = "$count 个周额度用完"
+    override val accountsQuotaWeeklyExhaustedBadge = "周额度已用完"
+    override fun accountsQuotaWaitWeeklyReset(countdown: String) = "可用需等周重置 (还需 $countdown)"
 
     // Account Tags & Groups
     override val accountsTagFilter = "标签"

@@ -333,10 +333,9 @@ class FailoverRelayAccountSelector(
                     nowEpochSeconds = nowEpochSeconds,
                     modelId = context.modelId
                 )
-        val nextAccount = if (hostEligible) host else {
-            AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-                .firstOrNull { it.id != failedAccountId }
-        }
+        val rankedBackups = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
+            .filter { it.id != failedAccountId }
+        val nextAccount = rankedBackups.firstOrNull() ?: if (hostEligible) host else null
 
         if (nextAccount != null && nextAccount.id != effectiveHostId) {
             setHostServingAccount(effectiveHostId, nextAccount.id, family)

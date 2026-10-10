@@ -1,8 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -511,8 +513,18 @@ private fun RingFamilySection(
             }
         }
 
+        val isWeeklyExhausted = weekly != null && (weekly.percentage <= 0 || weekly.isExhausted)
+        val weeklyResetCountdown = if (isWeeklyExhausted) weekly.formattedCountdown(s) else null
+
         fiveHour?.let { item ->
-            RingQuotaRow(groupName = group.label, title = s.accountsQuotaFiveHour, item = item, isDark = isDark)
+            RingQuotaRow(
+                groupName = group.label,
+                title = s.accountsQuotaFiveHour,
+                item = item,
+                isDark = isDark,
+                isBlockedByWeekly = isWeeklyExhausted,
+                weeklyResetCountdown = weeklyResetCountdown
+            )
         }
 
         weekly?.let { item ->
@@ -608,11 +620,14 @@ private fun RingQuotaRow(
     groupName: String,
     title: String,
     item: ModelQuotaInfo,
-    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+    isBlockedByWeekly: Boolean = false,
+    weeklyResetCountdown: String? = null
 ) {
     val s = strings()
     val targetPct = item.percentage.coerceIn(0, 100)
-    val barColor = StudioThemeColors.quotaColor(targetPct, isDark)
+    val textMutedColor = if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.TextMuted
+    val barColor = if (isBlockedByWeekly) textMutedColor else StudioThemeColors.quotaColor(targetPct, isDark)
     val isFull = targetPct >= 100
     val (resetDescription, formattedDate) = item.resetDisplayText(s)
 
@@ -622,28 +637,42 @@ private fun RingQuotaRow(
     // 精简沉稳倒计时与精确时间点 (2天 20小时后重置 · 08/28 14:53)，满额时使用独立的健康暗绿色
     val fullColor = StudioThemeColors.quotaColor(100, isDark)
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val textTertiary = if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.TextMuted // 方案 A：Slate-600 (7.1:1 AAA 高对比度)
+    val textTertiary = textMutedColor
 
-    val descAnnotated = remember(resetDescription, formattedDate, isFull, fullColor, textSecondary, textTertiary) {
-        buildAnnotatedString {
-            withStyle(
-                SpanStyle(
-                    color = if (isFull) fullColor else textSecondary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = if (formattedDate != null || !isFull) FontFamily.Monospace else null
-                )
-            ) {
-                append(resetDescription)
-            }
-            if (formattedDate != null) {
+    val descAnnotated = remember(resetDescription, formattedDate, isFull, fullColor, textSecondary, textTertiary, isBlockedByWeekly, weeklyResetCountdown) {
+        if (isBlockedByWeekly && !weeklyResetCountdown.isNullOrBlank()) {
+            buildAnnotatedString {
                 withStyle(
                     SpanStyle(
-                        color = if (isFull) fullColor else textTertiary,
-                        fontWeight = FontWeight.Normal,
+                        color = textTertiary,
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace
                     )
                 ) {
-                    append(" ($formattedDate)")
+                    append(s.accountsQuotaWaitWeeklyReset(weeklyResetCountdown))
+                }
+            }
+        } else {
+            buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        color = if (isBlockedByWeekly) textTertiary else if (isFull) fullColor else textSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = if (formattedDate != null || !isFull) FontFamily.Monospace else null
+                    )
+                ) {
+                    append(resetDescription)
+                }
+                if (formattedDate != null) {
+                    withStyle(
+                        SpanStyle(
+                            color = if (isFull) fullColor else textTertiary,
+                            fontWeight = FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    ) {
+                        append(" ($formattedDate)")
+                    }
                 }
             }
         }
@@ -661,14 +690,36 @@ private fun RingQuotaRow(
             modifier = Modifier.weight(1f).padding(end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (isBlockedByWeekly) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.8f),
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = s.accountsQuotaWeeklyExhaustedBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            color = textMutedColor,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                        )
+                    }
+                }
+            }
 
             Text(
                 text = descAnnotated,

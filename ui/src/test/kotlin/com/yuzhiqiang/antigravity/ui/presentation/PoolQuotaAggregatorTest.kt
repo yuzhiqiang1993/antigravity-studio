@@ -223,4 +223,40 @@ class PoolQuotaAggregatorTest {
         assertEquals(42, gemini.weekly?.overallPercentage)
         assertEquals(1, gemini.weekly?.validAccountCount)
     }
+
+    @Test
+    fun testEffectiveCapacityWithWeeklyExhaustedGating() {
+        val a1 = createDummyAccount("1")
+        val a2 = createDummyAccount("2")
+        val accounts = listOf(a1, a2)
+
+        // a1: Claude 5h 94%, weekly 0% (被周额度耗尽锁死)
+        // a2: Claude 5h 59%, weekly 17% (周额度 > 0，实打实输出 59%)
+        val quotas = mapOf(
+            "1" to createSnapshot("1", 100, 100, claude5h = 94, claudeWeekly = 0),
+            "2" to createSnapshot("2", 100, 100, claude5h = 59, claudeWeekly = 17)
+        )
+
+        val summaries = PoolQuotaAggregator.calculate(accounts, quotas)
+        val claude = summaries.first { it.family == "claude" }
+
+        // 1. 原始 5h 窗口保持纯净: (94 + 59) / 2 = 76.5% => 77%
+        assertEquals(77, claude.fiveHour?.overallPercentage)
+        assertEquals(153, claude.fiveHour?.remainingPercentSum)
+        assertEquals(0, claude.fiveHour?.exhaustedAccountCount)
+
+        // 2. 原始周额度窗口保持纯净: (0 + 17) / 2 = 8.5% => 9%
+        assertEquals(9, claude.weekly?.overallPercentage)
+        assertEquals(1, claude.weekly?.exhaustedAccountCount)
+
+        // 3. 有效可调度容量: a1 贡献 0% (被锁死), a2 贡献 59% (不受 17% 截断)
+        // (0 + 59) / 200 => 29.5% => 30%
+        val effective = claude.effectiveCapacity
+        assertNotNull(effective)
+        assertEquals(30, effective.overallPercentage)
+        assertEquals(59, effective.remainingPercentSum)
+        assertEquals(200, effective.maxPercentSum)
+        assertEquals(2, effective.validAccountCount)
+        assertEquals(1, effective.exhaustedAccountCount)
+    }
 }
