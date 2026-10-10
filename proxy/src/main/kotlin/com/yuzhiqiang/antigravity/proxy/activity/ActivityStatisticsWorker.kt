@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ object ActivityStatisticsWorker {
                 try {
                     work()
                 } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     AppLog.w("ActivityStatistics", throwable = error) { "后台统计失败" }
                 }
             }

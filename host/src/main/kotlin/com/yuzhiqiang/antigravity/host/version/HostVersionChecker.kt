@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.host.version
 
 import com.yuzhiqiang.antigravity.domain.model.host.HostVersionInfo
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.model.update.SemVer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,7 +116,7 @@ object HostVersionChecker {
             return@withContext cached
         }
 
-        val result = runCatching {
+        val result = runCatchingCancellable {
             when (hostKey) {
                 "ide" -> checkIde(currentVersion)
                 "app" -> checkApp(currentVersion)
@@ -153,7 +154,7 @@ object HostVersionChecker {
 
     private fun checkIde(currentVersion: String?): HostVersionInfo {
         // 1. 优先尝试 Google 官方 Cloud Run 自动更新服务
-        val official = runCatching {
+        val official = runCatchingCancellable {
             checkOfficialUpdaterRoot(
                 hostKey = "ide",
                 url = OFFICIAL_IDE_URL,
@@ -177,7 +178,7 @@ object HostVersionChecker {
 
     private fun checkApp(currentVersion: String?): HostVersionInfo {
         // 1. 优先尝试 Google 官方 Cloud Run 自动更新服务 (秒级捕获灰度与全量最新版)
-        val official = runCatching {
+        val official = runCatchingCancellable {
             checkOfficialUpdaterRoot(
                 hostKey = "app",
                 url = OFFICIAL_APP_URL,
@@ -202,7 +203,7 @@ object HostVersionChecker {
     private fun checkCli(currentVersion: String?): HostVersionInfo {
         // 1. 优先从官方 Manifest 纯 JSON API 获取
         val manifestUrl = getCliManifestUrl()
-        val fromManifest = runCatching {
+        val fromManifest = runCatchingCancellable {
             val jsonText = defaultHttpFetch(manifestUrl)
             val resp = json.decodeFromString<CliManifestResponse>(jsonText)
             val latest = resp.version?.trim()?.trimEnd('.')

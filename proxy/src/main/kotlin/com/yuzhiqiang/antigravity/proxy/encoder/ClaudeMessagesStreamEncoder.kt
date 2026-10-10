@@ -150,29 +150,27 @@ class ClaudeMessagesStreamEncoder(
             is NeutralStreamChunk.ToolCallDelta -> {
                 val frames = mutableListOf<String>()
                 frames.addAll(ensureMessageStart())
-                val existing = pendingToolCalls[chunk.index]
-                if (existing == null) {
+                val call = pendingToolCalls.getOrPut(chunk.index) {
                     frames.addAll(closeCurrentBlock())
-                    val call = PendingToolCall(
+                    val newCall = PendingToolCall(
                         blockIndex = currentBlockIndex,
                         id = chunk.id ?: "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}",
                         name = chunk.name.orEmpty()
                     )
-                    pendingToolCalls[chunk.index] = call
                     openBlockType = "tool_use"
                     val startPayload = buildJsonObject {
                         put("type", "content_block_start")
                         put("index", currentBlockIndex)
                         put("content_block", buildJsonObject {
                             put("type", "tool_use")
-                            put("id", call.id!!)
-                            put("name", call.name!!)
+                            put("id", newCall.id.orEmpty())
+                            put("name", newCall.name.orEmpty())
                             put("input", buildJsonObject {})
                         })
                     }
                     frames.add(sseEvent("content_block_start", startPayload))
+                    newCall
                 }
-                val call = pendingToolCalls[chunk.index]!!
                 if (!chunk.id.isNullOrBlank()) call.id = chunk.id
                 if (!chunk.name.isNullOrBlank()) call.name = chunk.name
                 call.arguments.append(chunk.argsText)

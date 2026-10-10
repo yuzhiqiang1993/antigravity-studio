@@ -138,7 +138,7 @@ class ByokForwardHandler(
                 forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug, downstreamProtocol, diagnostics, policy)
             } catch (error: Throwable) {
                 val failure = requestFailure(
-                    if (error is DownstreamWriteException) error.cause!! else error,
+                    if (error is DownstreamWriteException) error.cause ?: error else error,
                     if (error is DownstreamWriteException) StreamErrorSource.DOWNSTREAM_TRANSPORT else StreamErrorSource.STUDIO_PROXY
                 )
                 logFailure(logId, error, failure)
@@ -473,7 +473,7 @@ class ByokForwardHandler(
             }
         } catch (error: Throwable) {
             val failure = requestFailure(
-                if (error is DownstreamWriteException) error.cause!! else error,
+                if (error is DownstreamWriteException) error.cause ?: error else error,
                 if (error is DownstreamWriteException) StreamErrorSource.DOWNSTREAM_TRANSPORT else StreamErrorSource.STUDIO_PROXY
             )
             status = failure.statusCode

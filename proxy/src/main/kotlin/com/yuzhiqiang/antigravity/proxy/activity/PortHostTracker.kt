@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.contracts.port.PortProcessProbe
 import com.yuzhiqiang.antigravity.domain.model.host.ProcessCommandInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.CoroutineScope
@@ -134,6 +135,7 @@ object PortHostTracker {
                         scanAndRefreshPorts(proxyPort)
                     }
                 } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     AppLog.d(TAG) { "异步端口反查扫描异常: ${e.message}" }
                 } finally {
                     isScanning.set(false)

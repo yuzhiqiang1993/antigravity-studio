@@ -842,7 +842,7 @@ internal fun resolveActiveServingAccounts(
 ): Map<String, ActiveServingAccountState> {
     val grouped = executionStates.values
         .filter { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
-        .groupBy { it.accountId!! }
+        .groupBy { it.accountId.orEmpty() }
 
     return grouped.mapValues { (accountId, states) ->
         var gemini = false

@@ -199,14 +199,14 @@ class OpenAiChatStreamEncoder(
         if (streamFinished || failureError != null) return emptyList()
         flushToolCalls()
         val frames = mutableListOf<String>()
-        if (lastUsage != null) {
+        lastUsage?.let { usage ->
             frames.add(sse(buildJsonObject {
                 put("id", responseId)
                 put("object", "chat.completion.chunk")
                 put("created", createdTimestamp)
                 modelVersion?.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 put("choices", buildJsonArray {})
-                put("usage", openAiUsage(lastUsage!!))
+                put("usage", openAiUsage(usage))
             }))
         }
         frames.add("data: [DONE]\n\n")

@@ -172,6 +172,7 @@ object ActivityDatabaseManager {
             }
             deletedCount
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             AppLog.w(TAG, e) { "修剪过期日志失败" }
             throw e
         }
@@ -186,6 +187,7 @@ object ActivityDatabaseManager {
             dao.clearAll()
             AppLog.i(TAG) { "已清空所有本地持久化调用日志" }
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             AppLog.e(TAG, e) { "清空调用日志数据库失败" }
             throw e
         }
@@ -225,6 +227,7 @@ object ActivityDatabaseManager {
         try {
             dao.getRecentLogs(limit = clampedPageSize, offset = offset).map { it.toDomainModel() }
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             AppLog.w(TAG, e) { "按页查询历史调用日志失败: page=$page, pageSize=$pageSize" }
             emptyList()
         }

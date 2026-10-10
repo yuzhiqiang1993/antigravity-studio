@@ -143,7 +143,7 @@ object ExtensionHostManager {
     fun detectRunningProcessCloudCodeUrl(customInstallation: String? = null): String? {
         val targetPids = mutableListOf<Long>()
         // 检查扩展核心后台 (agy) 进程 PID，它是真正发起 AI 网络请求的 LS 进程
-        val lsServers = runCatching { LanguageServerRpcNotifier.discoverRunningLanguageServers() }.getOrDefault(emptyList())
+        val lsServers = runCatchingCancellable { LanguageServerRpcNotifier.discoverRunningLanguageServers() }.getOrDefault(emptyList())
         for (server in lsServers) {
             if (server.hostType == HostType.EXTENSION) {
                 server.pid.toLongOrNull()?.let { targetPids.add(it) }
@@ -320,7 +320,7 @@ object ExtensionHostManager {
 
         // 2. 对当前运行中的 Language Server 实例进行 ConnectRPC 热注入（零重启、免白屏、原生认证正常）
         val targetEndpoint = "http://127.0.0.1:$proxyPort"
-        val injectedCount = runCatching {
+        val injectedCount = runCatchingCancellable {
             LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.EXTENSION)
         }.getOrDefault(0)
 
@@ -342,7 +342,7 @@ object ExtensionHostManager {
      */
     suspend fun forceReset(): Boolean {
         // 1. 运行时热重置端点为官方默认（ConnectRPC 秒级直连，不中断扩展会话）
-        val resetCount = runCatching {
+        val resetCount = runCatchingCancellable {
             LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.EXTENSION)
         }.getOrDefault(0)
 

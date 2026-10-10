@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
@@ -204,7 +205,7 @@ object AppHostManager {
         enableDetailed(proxyPort, customInstallation).isSuccess
 
     /** 干净安装不写 App 包；历史包装器必须先恢复，否则不能宣告接入成功。运行中实例需重启后读取新配置。 */
-    suspend fun enableDetailed(proxyPort: Int, customInstallation: String? = null): Result<Unit> = runCatching {
+    suspend fun enableDetailed(proxyPort: Int, customInstallation: String? = null): Result<Unit> = runCatchingCancellable {
         require(proxyPort in 1..65535) { "代理端口无效" }
         check(AppHostLocator.isInstalled(customInstallation)) { "未找到 Antigravity App" }
         AppHostShimManager.restoreLegacyIntegration(customInstallation).getOrThrow()
@@ -212,14 +213,14 @@ object AppHostManager {
 
         // 对运行中的 Antigravity App 实例进行 ConnectRPC 热注入（零重启即时生效）
         val targetEndpoint = "http://127.0.0.1:$proxyPort"
-        runCatching { LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.APP) }
+        runCatchingCancellable { LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.APP) }
     }
 
 
     /** 仅停用 App 专属启动设置，外部环境与 CLI 设置保持不变。运行中实例通过 ConnectRPC 热重置恢复直连。 */
     suspend fun disable(customInstallation: String? = null): Boolean {
         // 1. 对运行中的 App 实例进行运行时热重置为空（即时恢复官方直连）
-        runCatching { LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.APP) }
+        runCatchingCancellable { LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.APP) }
         if (AppHostShimManager.restoreLegacyIntegration(customInstallation).isFailure) return false
         return HostOwnershipStore.disableLaunchIntegration(HostOwnershipStore.EnvironmentOwner.APP).isSuccess
     }

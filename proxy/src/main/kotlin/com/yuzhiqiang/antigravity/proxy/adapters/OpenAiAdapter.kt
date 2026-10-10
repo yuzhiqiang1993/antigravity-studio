@@ -287,8 +287,9 @@ class OpenAiAdapter : ProviderAdapter {
                         }
                         val observedAtMs = clockMs()
                         val parsed = OpenAiResponsesCodec.parseNonStreamingResponse(responseBody.getOrThrow())
-                        if (parsed.isFailure) {
-                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(parsed.exceptionOrNull()!!)))
+                        val parseError = parsed.exceptionOrNull()
+                        if (parseError != null) {
+                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(parseError)))
                             return@execute
                         }
                         val chunks = parsed.getOrThrow()
@@ -316,8 +317,9 @@ class OpenAiAdapter : ProviderAdapter {
                             continue
                         }
                         val parsed = OpenAiResponsesCodec.parseStreamEvent(data, state)
-                        if (parsed.isFailure) {
-                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(parsed.exceptionOrNull()!!, responseStarted = true)))
+                        val streamError = parsed.exceptionOrNull()
+                        if (streamError != null) {
+                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(streamError, responseStarted = true)))
                             return@execute
                         }
                         val chunks = parsed.getOrThrow()
