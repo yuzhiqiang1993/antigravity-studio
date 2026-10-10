@@ -9,6 +9,9 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.proxy.parser.AntigravityRequestParser
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionLossException
+import com.yuzhiqiang.antigravity.domain.model.proxy.ToolLossPolicy
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.routing.RouteResolutionException
 import com.yuzhiqiang.antigravity.proxy.routing.RouteResolver
@@ -280,9 +283,11 @@ class ProxyRouteRegistry(
         }
 
         if (RouteResolver.isPotentialCustomModelId(config, requestedModelId)) {
+            val diagnosticCollector = ConversionDiagnosticCollector()
             val parsedRequest = AntigravityRequestParser.parse(
                 root = requestRoot,
-                fallbackOriginalModelId = requestedModelId
+                fallbackOriginalModelId = requestedModelId,
+                diagnosticCollector = diagnosticCollector
             )
             if (parsedRequest.isFailure) {
                 val message = parsedRequest.exceptionOrNull()?.message ?: "Invalid request"
@@ -299,6 +304,31 @@ class ProxyRouteRegistry(
                 )
                 return
             }
+
+            val policyHeader = call.request.headers["X-Antigravity-Tool-Loss-Policy"]
+            val policy = when (policyHeader?.lowercase()) {
+                "allow" -> ToolLossPolicy.ALLOW
+                "strict" -> ToolLossPolicy.STRICT
+                else -> ToolLossPolicy.SAFE
+            }
+
+            try {
+                diagnosticCollector.checkLossPolicy(policy)
+            } catch (ex: ConversionLossException) {
+                respondFailure(
+                    call,
+                    path,
+                    requestedModelId,
+                    timing,
+                    422,
+                    ex.message ?: "Tool loss policy violation",
+                    requestHeaders = reqHeaders,
+                    requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug),
+                    responseBody = if (isDebug) ex.message else null
+                )
+                return
+            }
+
             val request = parsedRequest.getOrThrow().copy(
                 stream = isStreamRoute(path, rawBody, parsedRequest.getOrThrow().stream)
             )
@@ -321,11 +351,13 @@ class ProxyRouteRegistry(
                 return
             }
             byokHandler.forwardToByok(
-                call,
-                path,
-                timing,
-                routeResult.getOrThrow(),
-                rawBody
+                call = call,
+                path = path,
+                timing = timing,
+                route = routeResult.getOrThrow(),
+                rawBody = rawBody,
+                diagnostics = diagnosticCollector,
+                policy = policy
             )
             return
         }
@@ -405,14 +437,21 @@ class ProxyRouteRegistry(
         message: String,
         category: String = errorCategory(status.value, message)
     ) {
-        call.respondText(
+        val path = normalizeProxyPath(call.request.path())
+        val protocol = ByokForwardHandler.resolveDownstreamProtocol(path)
+        val body = if (protocol == com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.GEMINI_GENERATE_CONTENT) {
             buildJsonObject {
                 put("error", buildJsonObject {
                     put("code", status.value)
                     put("category", category)
                     put("message", message)
                 })
-            }.toString(),
+            }.toString()
+        } else {
+            com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder.encodeErrorToJson(protocol, message, status.value)
+        }
+        call.respondText(
+            body,
             ContentType.Application.Json,
             status
         )

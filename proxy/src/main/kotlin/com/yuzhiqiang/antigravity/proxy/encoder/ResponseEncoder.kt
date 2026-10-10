@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.encoder
 
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.mergeNonZero
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -12,22 +13,90 @@ import kotlinx.serialization.json.put
 
 /** 将中立流事件编码为 Gemini/Cloud Code 响应。 */
 object ResponseEncoder {
-    internal data class EncodedToolContent(
-        val name: String, val arguments: JsonObject, val rawArgumentChars: Int,
-        val id: String? = null, val choiceIndex: Int = 0, val index: Int = 0
-    )
     private val json = Json { ignoreUnknownKeys = true }
     private val EXPLICITLY_FAILED_REASONS = setOf("FAILED", "ERROR", "CANCELLED", "CANCELED")
     private val NORMAL_FINISH_REASONS = setOf("STOP", "TOOL_CALL")
 
     class ResponseValidationException(val error: NeutralStreamChunk.Error) : IllegalArgumentException(error.message)
 
-    /** 每个请求必须创建独立实例，工具调用参数不会在请求间共享。 */
+    /** 根据目标协议工厂化创建下发编码器。 */
+    fun newStreamEncoder(
+        protocol: com.yuzhiqiang.antigravity.domain.model.ProviderProtocol,
+        cloudCodeEnvelope: Boolean = false,
+        modelVersion: String? = null
+    ): DownstreamResponseEncoder {
+        return when (protocol) {
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS ->
+                OpenAiChatStreamEncoder(modelVersion)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.ANTHROPIC_MESSAGES ->
+                ClaudeMessagesStreamEncoder(modelVersion)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_RESPONSES ->
+                OpenAiResponsesStreamEncoder(modelVersion)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.GEMINI_GENERATE_CONTENT ->
+                GeminiStreamEncoder(cloudCodeEnvelope, modelVersion)
+        }
+    }
+
+    /** 默认创建 GeminiStreamEncoder 保证原有调用兼容。 */
     fun newStreamEncoder(
         cloudCodeEnvelope: Boolean = false,
         modelVersion: String? = null
     ): GeminiStreamEncoder {
         return GeminiStreamEncoder(cloudCodeEnvelope, modelVersion)
+    }
+
+    /** 将非流式中立事件聚合为目标协议的 JSON 响应。 */
+    fun encodeChunksToJsonResult(
+        protocol: com.yuzhiqiang.antigravity.domain.model.ProviderProtocol,
+        chunks: List<NeutralStreamChunk>,
+        modelVersion: String? = null,
+        cloudCodeEnvelope: Boolean = false
+    ): Result<String> {
+        return when (protocol) {
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.GEMINI_GENERATE_CONTENT ->
+                encodeChunksToGeminiJsonResult(chunks, modelVersion, cloudCodeEnvelope)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS ->
+                encodeChunksToOpenAiJsonResult(chunks, modelVersion)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.ANTHROPIC_MESSAGES ->
+                encodeChunksToClaudeJsonResult(chunks, modelVersion)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_RESPONSES ->
+                encodeChunksToResponsesJsonResult(chunks, modelVersion)
+        }
+    }
+
+    fun encodeErrorToJson(
+        protocol: com.yuzhiqiang.antigravity.domain.model.ProviderProtocol,
+        message: String,
+        statusCode: Int,
+        cloudCodeEnvelope: Boolean = false
+    ): String {
+        return when (protocol) {
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.GEMINI_GENERATE_CONTENT ->
+                encodeErrorToGeminiJson(message, statusCode, cloudCodeEnvelope)
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS ->
+                buildJsonObject {
+                    put("error", buildJsonObject {
+                        put("message", message)
+                        put("type", "api_error")
+                        put("code", statusCode)
+                    })
+                }.toString()
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.ANTHROPIC_MESSAGES ->
+                buildJsonObject {
+                    put("type", "error")
+                    put("error", buildJsonObject {
+                        put("type", "api_error")
+                        put("message", message)
+                    })
+                }.toString()
+            com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_RESPONSES ->
+                buildJsonObject {
+                    put("error", buildJsonObject {
+                        put("message", message)
+                        put("code", statusCode)
+                    })
+                }.toString()
+        }
     }
 
     /** 将非流式中立事件聚合为一个 Gemini JSON 响应。 */
@@ -98,7 +167,7 @@ object ResponseEncoder {
                 }
 
                 is NeutralStreamChunk.Completed -> {
-                    usage = chunk.usage ?: usage
+                    usage = usage.mergeNonZero(chunk.usage)
                     if (chunk.finishReason != null || chunk.usage == null || candidates.isEmpty() || chunk.choiceIndex in candidates) {
                         val buffer = candidate(chunk.choiceIndex)
                         buffer.finishReason = mergeFinishReason(buffer.finishReason, chunk.finishReason)
@@ -345,25 +414,25 @@ object ResponseEncoder {
     class GeminiStreamEncoder internal constructor(
         private val cloudCodeEnvelope: Boolean,
         private var modelVersion: String?
-    ) {
+    ) : DownstreamResponseEncoder {
         private val pendingToolCalls = linkedMapOf<Pair<Int, Int>, PendingToolCall>()
         private val emittedToolCalls = mutableSetOf<Pair<Int, Int>>()
-        var emittedToolCallCount: Int = 0
+        override var emittedToolCallCount: Int = 0
             private set
         // 与本次工具帧对应，复用解析后的参数；统计序列化留给后台。
-        internal var encodedToolContent: List<EncodedToolContent> = emptyList()
+        override var encodedToolContent: List<EncodedToolContent> = emptyList()
             private set
         private val finishReasons = linkedMapOf<Int, String?>()
         private var streamFinished = false
         private var lastUsage: NeutralUsage? = null
         private var hasDeliverableContent = false
         private var hasReasoningContent = false
-        var failureError: NeutralStreamChunk.Error? = null
+        override var failureError: NeutralStreamChunk.Error? = null
             private set
         val failureStatusCode: Int? get() = failureError?.statusCode
         val failureMessage: String? get() = failureError?.message
 
-        fun encode(chunk: NeutralStreamChunk): List<String> {
+        override fun encode(chunk: NeutralStreamChunk): List<String> {
             encodedToolContent = emptyList()
             if (streamFinished) return emptyList()
             hasDeliverableContent = hasDeliverableContent || isDeliverableContent(chunk)
@@ -461,7 +530,7 @@ object ResponseEncoder {
                 }
 
                 is NeutralStreamChunk.Completed -> {
-                    lastUsage = chunk.usage ?: lastUsage
+                    lastUsage = lastUsage.mergeNonZero(chunk.usage)
                     // Gemini/OpenAI 可能在所有候选已经结束后单独发送 usage-only
                     // 帧；它只更新最终 usage，不应凭空创建 index=0 候选。
                     if (!(chunk.finishReason == null && chunk.usage != null &&
@@ -532,7 +601,7 @@ object ResponseEncoder {
         }
 
         /** 结束上游流，刷新所有工具调用、候选 Finish、最终 usage 与 DONE。 */
-        fun finish(): List<String> {
+        override fun finish(): List<String> {
             encodedToolContent = emptyList()
             if (streamFinished || failureStatusCode != null) return emptyList()
             val frames = mutableListOf<String>()
@@ -644,5 +713,226 @@ object ResponseEncoder {
         fun from(elements: List<JsonElement>): kotlinx.serialization.json.JsonArray {
             return kotlinx.serialization.json.JsonArray(elements)
         }
+    }
+
+    private fun encodeChunksToOpenAiJsonResult(
+        chunks: List<NeutralStreamChunk>,
+        modelVersion: String?
+    ): Result<String> {
+        val errorChunk = chunks.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
+        if (errorChunk != null) return Result.failure(ResponseValidationException(errorChunk))
+
+        val textBuilder = StringBuilder()
+        var reasoningText: String? = null
+        var usage: NeutralUsage? = null
+        var responseModelId: String? = null
+        val toolCalls = linkedMapOf<Int, PendingToolCall>()
+        var finishReason = "stop"
+
+        chunks.forEach { chunk ->
+            when (chunk) {
+                is NeutralStreamChunk.ResponseMetadata -> responseModelId = chunk.responseModelId
+                is NeutralStreamChunk.TextDelta -> textBuilder.append(chunk.text)
+                is NeutralStreamChunk.ReasoningDelta -> reasoningText = (reasoningText ?: "") + chunk.thinkingText
+                is NeutralStreamChunk.ToolCallDelta -> {
+                    val pending = toolCalls.getOrPut(chunk.index) { PendingToolCall() }
+                    if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
+                    if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
+                    pending.arguments.append(chunk.argsText)
+                    pending.isComplete = pending.isComplete || chunk.isComplete
+                }
+                is NeutralStreamChunk.Completed -> {
+                    usage = usage.mergeNonZero(chunk.usage)
+                    chunk.finishReason?.let { finishReason = it.lowercase() }
+                }
+                else -> Unit
+            }
+        }
+
+        val effectiveFinishReason = if (toolCalls.isNotEmpty()) "tool_calls" else finishReason
+        val response = buildJsonObject {
+            put("id", "chatcmpl-${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}")
+            put("object", "chat.completion")
+            put("created", System.currentTimeMillis() / 1000L)
+            (responseModelId ?: modelVersion)?.takeIf { it.isNotBlank() }?.let { put("model", it) }
+            put("choices", buildJsonArray {
+                add(buildJsonObject {
+                    put("index", 0)
+                    put("message", buildJsonObject {
+                        put("role", "assistant")
+                        val content = textBuilder.toString()
+                        if (content.isNotEmpty()) put("content", content) else put("content", kotlinx.serialization.json.JsonNull)
+                        reasoningText?.let { put("reasoning_content", it) }
+                        if (toolCalls.isNotEmpty()) {
+                            put("tool_calls", buildJsonArray {
+                                toolCalls.toSortedMap().forEach { (idx, call) ->
+                                    add(buildJsonObject {
+                                        put("id", call.id ?: "call_$idx")
+                                        put("type", "function")
+                                        put("function", buildJsonObject {
+                                            put("name", call.name.orEmpty())
+                                            put("arguments", call.arguments.toString())
+                                        })
+                                    })
+                                }
+                            })
+                        }
+                    })
+                    put("finish_reason", effectiveFinishReason)
+                })
+            })
+            usage?.let {
+                put("usage", buildJsonObject {
+                    put("prompt_tokens", (it.inputTokens ?: 0L) + (it.cacheReadTokens ?: 0L))
+                    put("completion_tokens", it.outputTokens ?: 0L)
+                    put("total_tokens", it.totalTokens ?: ((it.inputTokens ?: 0L) + (it.outputTokens ?: 0L)))
+                })
+            }
+        }
+        return Result.success(response.toString())
+    }
+
+    private fun encodeChunksToClaudeJsonResult(
+        chunks: List<NeutralStreamChunk>,
+        modelVersion: String?
+    ): Result<String> {
+        val errorChunk = chunks.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
+        if (errorChunk != null) return Result.failure(ResponseValidationException(errorChunk))
+
+        val textBuilder = StringBuilder()
+        var usage: NeutralUsage? = null
+        var responseModelId: String? = null
+        val toolCalls = linkedMapOf<Int, PendingToolCall>()
+        var stopReason = "end_turn"
+
+        chunks.forEach { chunk ->
+            when (chunk) {
+                is NeutralStreamChunk.ResponseMetadata -> responseModelId = chunk.responseModelId
+                is NeutralStreamChunk.TextDelta -> textBuilder.append(chunk.text)
+                is NeutralStreamChunk.ToolCallDelta -> {
+                    val pending = toolCalls.getOrPut(chunk.index) { PendingToolCall() }
+                    if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
+                    if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
+                    pending.arguments.append(chunk.argsText)
+                    pending.isComplete = pending.isComplete || chunk.isComplete
+                }
+                is NeutralStreamChunk.Completed -> {
+                    usage = usage.mergeNonZero(chunk.usage)
+                    chunk.finishReason?.let { stopReason = it.lowercase() }
+                }
+                else -> Unit
+            }
+        }
+
+        val effectiveStopReason = if (toolCalls.isNotEmpty()) "tool_use" else stopReason
+        val response = buildJsonObject {
+            put("id", "msg_${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}")
+            put("type", "message")
+            put("role", "assistant")
+            (responseModelId ?: modelVersion)?.takeIf { it.isNotBlank() }?.let { put("model", it) }
+            put("content", buildJsonArray {
+                val text = textBuilder.toString()
+                if (text.isNotEmpty()) {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", text)
+                    })
+                }
+                toolCalls.toSortedMap().forEach { (idx, call) ->
+                    val rawArgs = call.arguments.toString()
+                    val parsed = runCatching { json.parseToJsonElement(rawArgs) as? JsonObject }.getOrNull()
+                        ?: JsonObject(emptyMap())
+                    add(buildJsonObject {
+                        put("type", "tool_use")
+                        put("id", call.id ?: "toolu_$idx")
+                        put("name", call.name.orEmpty())
+                        put("input", parsed)
+                    })
+                }
+            })
+            put("stop_reason", effectiveStopReason)
+            put("stop_sequence", kotlinx.serialization.json.JsonNull)
+            put("usage", buildJsonObject {
+                put("input_tokens", usage?.inputTokens ?: 0L)
+                put("output_tokens", usage?.outputTokens ?: 0L)
+            })
+        }
+        return Result.success(response.toString())
+    }
+
+    private fun encodeChunksToResponsesJsonResult(
+        chunks: List<NeutralStreamChunk>,
+        modelVersion: String?
+    ): Result<String> {
+        val errorChunk = chunks.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
+        if (errorChunk != null) return Result.failure(ResponseValidationException(errorChunk))
+
+        val textBuilder = StringBuilder()
+        var usage: NeutralUsage? = null
+        var responseModelId: String? = null
+        val toolCalls = linkedMapOf<Int, PendingToolCall>()
+
+        chunks.forEach { chunk ->
+            when (chunk) {
+                is NeutralStreamChunk.ResponseMetadata -> responseModelId = chunk.responseModelId
+                is NeutralStreamChunk.TextDelta -> textBuilder.append(chunk.text)
+                is NeutralStreamChunk.ToolCallDelta -> {
+                    val pending = toolCalls.getOrPut(chunk.index) { PendingToolCall() }
+                    if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
+                    if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
+                    pending.arguments.append(chunk.argsText)
+                    pending.isComplete = pending.isComplete || chunk.isComplete
+                }
+                is NeutralStreamChunk.Completed -> usage = usage.mergeNonZero(chunk.usage)
+                else -> Unit
+            }
+        }
+
+        val response = buildJsonObject {
+            put("id", "resp_${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}")
+            put("status", "completed")
+            (responseModelId ?: modelVersion)?.takeIf { it.isNotBlank() }?.let { put("model", it) }
+            put("output", buildJsonArray {
+                val text = textBuilder.toString()
+                if (text.isNotEmpty()) {
+                    add(buildJsonObject {
+                        put("id", "msg_${java.util.UUID.randomUUID().toString().replace("-", "").take(16)}")
+                        put("type", "message")
+                        put("role", "assistant")
+                        put("content", buildJsonArray {
+                            add(buildJsonObject {
+                                put("type", "output_text")
+                                put("text", text)
+                            })
+                        })
+                    })
+                }
+                toolCalls.toSortedMap().forEach { (idx, call) ->
+                    val rawName = call.name.orEmpty()
+                    val (actualName, namespace) = if (rawName.contains("__")) {
+                        val parts = rawName.split("__", limit = 2)
+                        parts[1] to parts[0]
+                    } else {
+                        rawName to null
+                    }
+                    add(buildJsonObject {
+                        put("id", call.id ?: "call_$idx")
+                        put("type", "function_call")
+                        put("name", actualName)
+                        namespace?.let { put("namespace", it) }
+                        put("arguments", call.arguments.toString())
+                        put("status", "completed")
+                    })
+                }
+            })
+            usage?.let {
+                put("usage", buildJsonObject {
+                    put("input_tokens", (it.inputTokens ?: 0L) + (it.cacheReadTokens ?: 0L))
+                    put("output_tokens", it.outputTokens ?: 0L)
+                    put("total_tokens", it.totalTokens ?: ((it.inputTokens ?: 0L) + (it.outputTokens ?: 0L)))
+                })
+            }
+        }
+        return Result.success(response.toString())
     }
 }

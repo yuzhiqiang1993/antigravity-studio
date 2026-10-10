@@ -4,8 +4,12 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
+import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -124,4 +128,253 @@ class GeminiAdapterTest {
         val chunks2 = adapter.parseResponse(malformedCandidateItem).getOrThrow()
         assertTrue(chunks2.isEmpty())
     }
+
+    @Test
+    fun gemini3ConvertsBudgetTokensGradientToThinkingLevel() {
+        val testCases = listOf(
+            -1 to "OFF",
+            0 to "OFF",
+            1024 to "LOW",
+            2047 to "LOW",
+            2048 to "MEDIUM",
+            4096 to "MEDIUM",
+            8191 to "MEDIUM",
+            8192 to "HIGH",
+            16384 to "HIGH"
+        )
+
+        for ((budget, expectedLevel) in testCases) {
+            val request = NeutralChatRequest(
+                originalModelId = "gemini-3.7-flash",
+                targetUpstreamModelId = "gemini-3.7-flash",
+                reasoningMapping = ReasoningMapping("budget_tokens", JsonPrimitive(budget))
+            )
+            val body = adapter.buildRequestBody(request).getOrThrow()
+            val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+
+            assertEquals(
+                expectedLevel,
+                thinkingConfig["thinkingLevel"]?.jsonPrimitive?.contentOrNull,
+                "Budget $budget 应转换为 thinkingLevel $expectedLevel"
+            )
+            assertEquals(
+                true,
+                thinkingConfig["includeThoughts"]?.jsonPrimitive?.booleanOrNull,
+                "Gemini 3 思考配置中 includeThoughts 应默认置为 true"
+            )
+            assertFalse(
+                thinkingConfig.containsKey("thinkingBudget"),
+                "Gemini 3 绝不应包含 thinkingBudget，避免上游 400"
+            )
+        }
+    }
+
+    @Test
+    fun gemini3RespectsExplicitIncludeThoughts() {
+        val requestExplicitFalse = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash",
+            reasoningMapping = ReasoningMapping("budget_tokens", JsonPrimitive(4096)),
+            includeThoughts = false
+        )
+        val bodyFalse = adapter.buildRequestBody(requestExplicitFalse).getOrThrow()
+        val configFalse = bodyFalse["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("MEDIUM", configFalse["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(false, configFalse["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+
+        val requestExplicitTrue = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash",
+            reasoningMapping = ReasoningMapping("budget_tokens", JsonPrimitive(4096)),
+            includeThoughts = true
+        )
+        val bodyTrue = adapter.buildRequestBody(requestExplicitTrue).getOrThrow()
+        val configTrue = bodyTrue["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("MEDIUM", configTrue["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, configTrue["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun gemini3ConvertsNativeLevel() {
+        val mappings = listOf(
+            "low" to "LOW",
+            "medium" to "MEDIUM",
+            "high" to "HIGH",
+            "x_high" to "HIGH",
+            "off" to "OFF"
+        )
+        for ((nativeLevel, expected) in mappings) {
+            val request = NeutralChatRequest(
+                originalModelId = "gemini-3.8-flash",
+                targetUpstreamModelId = "gemini-3.8-flash",
+                reasoningMapping = ReasoningMapping("native_level", JsonPrimitive(nativeLevel))
+            )
+            val body = adapter.buildRequestBody(request).getOrThrow()
+            val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+            assertEquals(expected, thinkingConfig["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+            assertEquals(true, thinkingConfig["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+            assertFalse(thinkingConfig.containsKey("thinkingBudget"))
+        }
+    }
+
+    @Test
+    fun gemini3HandlesDisabledReasoning() {
+        val request = NeutralChatRequest(
+            originalModelId = "gemini-3-flash",
+            targetUpstreamModelId = "gemini-3-flash",
+            reasoningMapping = ReasoningMapping("disabled")
+        )
+        val body = adapter.buildRequestBody(request).getOrThrow()
+        val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("OFF", thinkingConfig["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(thinkingConfig.containsKey("thinkingBudget"))
+    }
+
+    @Test
+    fun gemini25FlashClampsBudgetWithinSafeRange() {
+        val testCases = listOf(
+            -50 to 0,
+            0 to 0,
+            1024 to 1024,
+            4096 to 4096,
+            24576 to 24576,
+            50000 to 24576
+        )
+        for ((budget, expectedClamped) in testCases) {
+            val request = NeutralChatRequest(
+                originalModelId = "gemini-2.5-flash",
+                targetUpstreamModelId = "gemini-2.5-flash",
+                reasoningMapping = ReasoningMapping("budget_tokens", JsonPrimitive(budget))
+            )
+            val body = adapter.buildRequestBody(request).getOrThrow()
+            val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+            assertEquals(
+                expectedClamped,
+                thinkingConfig["thinkingBudget"]?.jsonPrimitive?.intOrNull,
+                "Budget $budget 应安全钳位到 $expectedClamped"
+            )
+            assertFalse(
+                thinkingConfig.containsKey("thinkingLevel"),
+                "Gemini 2.5 Flash 不应包含 thinkingLevel"
+            )
+        }
+    }
+
+    @Test
+    fun gemini25FlashSupportsIncludeThoughts() {
+        val request = NeutralChatRequest(
+            originalModelId = "gemini-2.5-flash",
+            targetUpstreamModelId = "gemini-2.5-flash",
+            reasoningMapping = ReasoningMapping("budget_tokens", JsonPrimitive(4096)),
+            includeThoughts = true
+        )
+        val body = adapter.buildRequestBody(request).getOrThrow()
+        val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals(4096, thinkingConfig["thinkingBudget"]?.jsonPrimitive?.intOrNull)
+        assertEquals(true, thinkingConfig["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun gemini25FlashConvertsNativeLevelToBudget() {
+        val request = NeutralChatRequest(
+            originalModelId = "gemini-2.5-flash",
+            targetUpstreamModelId = "gemini-2.5-flash",
+            reasoningMapping = ReasoningMapping("native_level", JsonPrimitive("high"))
+        )
+        val body = adapter.buildRequestBody(request).getOrThrow()
+        val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals(24576, thinkingConfig["thinkingBudget"]?.jsonPrimitive?.intOrNull)
+        assertFalse(thinkingConfig.containsKey("thinkingLevel"))
+    }
+
+    @Test
+    fun directReasoningBudgetTokensWithoutMappingConvertsCorrectly() {
+        val req3 = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash",
+            reasoningBudgetTokens = 4096
+        )
+        val body3 = adapter.buildRequestBody(req3).getOrThrow()
+        val config3 = body3["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("MEDIUM", config3["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, config3["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+
+        val reqFlash = NeutralChatRequest(
+            originalModelId = "gemini-2.5-flash",
+            targetUpstreamModelId = "gemini-2.5-flash",
+            reasoningBudgetTokens = 40000
+        )
+        val bodyFlash = adapter.buildRequestBody(reqFlash).getOrThrow()
+        val configFlash = bodyFlash["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals(24576, configFlash["thinkingBudget"]?.jsonPrimitive?.intOrNull)
+    }
+
+    @Test
+    fun omitsThinkingConfigWhenNoReasoningRequested() {
+        val request = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash"
+        )
+        val body = adapter.buildRequestBody(request).getOrThrow()
+        assertFalse(body["generationConfig"]!!.jsonObject.containsKey("thinkingConfig"))
+    }
+
+    @Test
+    fun gemini3WithOnlyIncludeThoughtsSetsThinkingLevel() {
+        val reqTrue = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash",
+            includeThoughts = true
+        )
+        val bodyTrue = adapter.buildRequestBody(reqTrue).getOrThrow()
+        val configTrue = bodyTrue["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("HIGH", configTrue["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, configTrue["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+
+        val reqFalse = NeutralChatRequest(
+            originalModelId = "gemini-3.7-flash",
+            targetUpstreamModelId = "gemini-3.7-flash",
+            includeThoughts = false
+        )
+        val bodyFalse = adapter.buildRequestBody(reqFalse).getOrThrow()
+        val configFalse = bodyFalse["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("OFF", configFalse["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(false, configFalse["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun gemini3WithDirectReasoningLevel() {
+        val reqHigh = NeutralChatRequest(
+            originalModelId = "gemini-3.8-flash",
+            targetUpstreamModelId = "gemini-3.8-flash",
+            reasoningLevel = ReasoningLevel.HIGH
+        )
+        val bodyHigh = adapter.buildRequestBody(reqHigh).getOrThrow()
+        val configHigh = bodyHigh["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("HIGH", configHigh["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, configHigh["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+
+        val reqOff = NeutralChatRequest(
+            originalModelId = "gemini-3.8-flash",
+            targetUpstreamModelId = "gemini-3.8-flash",
+            reasoningLevel = ReasoningLevel.OFF
+        )
+        val bodyOff = adapter.buildRequestBody(reqOff).getOrThrow()
+        val configOff = bodyOff["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals("OFF", configOff["thinkingLevel"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(false, configOff["includeThoughts"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun gemini25FlashWithUnderscoresModelIdClampsCorrectly() {
+        val request = NeutralChatRequest(
+            originalModelId = "gemini_2.5_flash",
+            targetUpstreamModelId = "gemini_2.5_flash",
+            reasoningBudgetTokens = 40000
+        )
+        val body = adapter.buildRequestBody(request).getOrThrow()
+        val thinkingConfig = body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        assertEquals(24576, thinkingConfig["thinkingBudget"]?.jsonPrimitive?.intOrNull)
+    }
 }
+

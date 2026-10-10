@@ -54,7 +54,8 @@ data class ActivityLog(
     @SerialName("request_headers") val requestHeaders: Map<String, String>? = null,
     @SerialName("request_body") val requestBody: String? = null,
     @SerialName("response_headers") val responseHeaders: Map<String, String>? = null,
-    @SerialName("response_body") val responseBody: String? = null
+    @SerialName("response_body") val responseBody: String? = null,
+    @SerialName("diagnostics") val diagnostics: List<com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnostic> = emptyList()
 )
 
 @Serializable

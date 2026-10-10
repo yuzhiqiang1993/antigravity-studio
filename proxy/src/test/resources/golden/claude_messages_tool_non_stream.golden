@@ -1,0 +1,23 @@
+{
+    "id": "msg_<ID>",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model",
+    "content": [
+        {
+            "type": "tool_use",
+            "id": "call_<ID>",
+            "name": "calc_sum",
+            "input": {
+                "a": 1,
+                "b": 2
+            }
+        }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+        "input_tokens": 20,
+        "output_tokens": 15
+    }
+}

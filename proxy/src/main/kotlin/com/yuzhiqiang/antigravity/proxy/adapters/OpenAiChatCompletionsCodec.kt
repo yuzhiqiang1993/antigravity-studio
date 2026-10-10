@@ -30,9 +30,22 @@ internal object OpenAiChatCompletionsCodec {
     private val json = Json { ignoreUnknownKeys = true }
     private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
-    fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    fun buildRequestBody(
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): Result<JsonObject> {
+        val hasWebSearch = request.tools.any { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.HOSTED_WEB_SEARCH }
+        val functionTools = request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.FUNCTION }
+        request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.CUSTOM }.forEach { tool ->
+            diagnostics?.record(
+                code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.UNSUPPORTED_TOOL_TYPE,
+                message = "OpenAI Chat 协议不支持自定义格式工具 (工具: ${tool.name})",
+                severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.ERROR,
+                targetProtocol = com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+            )
+        }
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition, JsonObject>>()
-        for (tool in request.tools) {
+        for (tool in functionTools) {
             val cached = schemaCache[tool.parametersJson]
             val normalized = if (cached != null) {
                 cached
@@ -41,7 +54,16 @@ internal object OpenAiChatCompletionsCodec {
                 if (schema.isFailure) {
                     return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
                 }
-                val result = OpenAiAdapterUtils.normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                val rawSchema = schema.getOrThrow()
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(rawSchema) as JsonObject
+                if (result != rawSchema) {
+                    diagnostics?.record(
+                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.TOOL_SCHEMA_SANITIZED,
+                        message = "工具 '${tool.name}' 参数 Schema 被规范化清理",
+                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                        targetProtocol = com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+                    )
+                }
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }
@@ -68,7 +90,7 @@ internal object OpenAiChatCompletionsCodec {
             messages.add(parsedMessage.getOrThrow())
         }
 
-        val sanitizedMessages = sanitizeChatCompletionsMessages(messages)
+        val sanitizedMessages = sanitizeChatCompletionsMessages(messages, diagnostics)
         val baseBody = buildJsonObject {
             put("model", request.targetUpstreamModelId)
             put("messages", buildJsonArray { sanitizedMessages.forEach { add(it) } })
@@ -88,6 +110,9 @@ internal object OpenAiChatCompletionsCodec {
 
                     "disabled" -> put("reasoning_effort", "none")
                 }
+            }
+            if (hasWebSearch) {
+                put("web_search_options", buildJsonObject { })
             }
             if (tools.isNotEmpty()) {
                 put("tools", buildJsonArray {
@@ -388,9 +413,7 @@ internal object OpenAiChatCompletionsCodec {
             inputTokens = prompt?.let { total ->
                 if (validCacheBreakdown) total - (cached ?: 0L) - (cacheWrite ?: 0L) else total
             },
-            outputTokens = completion?.let { total ->
-                if (validReasoningBreakdown) total - (reasoning ?: 0L) else total
-            },
+            outputTokens = completion,
             cacheReadTokens = cached.takeIf { validCacheBreakdown },
             cacheWriteTokens = cacheWrite.takeIf { validCacheBreakdown },
             reasoningTokens = reasoning.takeIf { validReasoningBreakdown },
@@ -470,7 +493,10 @@ internal object OpenAiChatCompletionsCodec {
         }
     }
 
-    private fun sanitizeChatCompletionsMessages(messages: List<JsonObject>): List<JsonObject> {
+    private fun sanitizeChatCompletionsMessages(
+        messages: List<JsonObject>,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): List<JsonObject> {
         val validCallIds = mutableSetOf<String>()
         messages.forEach { msg ->
             if (msg.stringValue("role") == "assistant") {
@@ -487,6 +513,12 @@ internal object OpenAiChatCompletionsCodec {
                 val toolCallId = msg.stringValue("tool_call_id")
                 if (toolCallId.isNullOrBlank() || toolCallId !in validCallIds) {
                     val content = msg["content"]?.jsonPrimitive?.contentOrNull ?: "{}"
+                    diagnostics?.record(
+                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.ORPHAN_TOOL_RESULT_SYNTHESIZED,
+                        message = "OpenAI Chat 孤立工具输出 (tool_call_id: $toolCallId) 被合成为用户消息",
+                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                        targetProtocol = com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+                    )
                     buildJsonObject {
                         put("role", "user")
                         put("content", "[Tool Output]:\n$content")

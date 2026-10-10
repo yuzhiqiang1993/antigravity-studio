@@ -1,0 +1,31 @@
+{
+    "id": "chatcmpl-<ID>",
+    "object": "chat.completion",
+    "created": <TIMESTAMP>,
+    "model": "test-model",
+    "choices": [
+        {
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                    {
+                        "id": "call_<ID>",
+                        "type": "function",
+                        "function": {
+                            "name": "calc_sum",
+                            "arguments": "{\"a\": 1, \"b\": 2}"
+                        }
+                    }
+                ]
+            },
+            "finish_reason": "tool_calls"
+        }
+    ],
+    "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 15,
+        "total_tokens": 35
+    }
+}

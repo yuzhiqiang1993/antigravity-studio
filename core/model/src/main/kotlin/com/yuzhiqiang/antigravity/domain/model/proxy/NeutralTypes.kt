@@ -29,10 +29,19 @@ sealed class NeutralContent {
     ) : NeutralContent()
 }
 
+enum class NeutralToolType {
+    FUNCTION,
+    CUSTOM,
+    HOSTED_WEB_SEARCH
+}
+
 data class NeutralToolDefinition(
     val name: String,
     val description: String = "",
-    val parametersJson: JsonElement
+    val parametersJson: JsonElement = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val type: NeutralToolType = NeutralToolType.FUNCTION,
+    val namespace: String? = null,
+    val customFormat: String? = null
 )
 
 data class NeutralMessage(
@@ -70,7 +79,9 @@ data class NeutralChatRequest(
     /** 宿主声明的输出模态，用于 Gemini/图像生成请求。 */
     val outputModalities: Set<ModelModality> = emptySet(),
     /** 宿主传入的 imageConfig 等生图参数。 */
-    val imageGenerationConfig: JsonElement? = null
+    val imageGenerationConfig: JsonElement? = null,
+    /** 显式声明是否在响应中包含思考过程（例如 Gemini includeThoughts）。 */
+    val includeThoughts: Boolean? = null
 )
 
 enum class StreamErrorSource {

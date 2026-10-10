@@ -1,0 +1,5 @@
+{
+    "tool_name": "github__search_code",
+    "namespace": "github",
+    "diagnostic_code": "RESPONSES_NAMESPACE_FLATTENED"
+}

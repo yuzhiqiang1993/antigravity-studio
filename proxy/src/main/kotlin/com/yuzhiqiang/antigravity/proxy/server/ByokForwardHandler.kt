@@ -32,6 +32,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.toList
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnostic
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector
+import com.yuzhiqiang.antigravity.domain.model.proxy.ConversionLossException
+import com.yuzhiqiang.antigravity.domain.model.proxy.ToolLossPolicy
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 class ByokForwardHandler(
     private val configRepository: ConfigRepository,
@@ -43,8 +49,11 @@ class ByokForwardHandler(
         path: String,
         timing: RequestTiming,
         route: ResolvedRoute,
-        rawBody: String? = null
+        rawBody: String? = null,
+        diagnostics: ConversionDiagnosticCollector? = null,
+        policy: ToolLossPolicy = ToolLossPolicy.SAFE
     ) {
+        val downstreamProtocol = resolveDownstreamProtocol(path)
         val cloudCode = path.contains("/v1internal")
         val stream = route.request.stream
         val isDebug = configRepository.currentConfig.isDebugMode
@@ -94,9 +103,39 @@ class ByokForwardHandler(
             proxyPort = localPort ?: configRepository.currentConfig.proxyPort
         )
 
+        val adapter = adapterProvider(route.provider.protocol)
+        adapter.preconvertOrValidate(route.provider, route.request, diagnostics)
+
+        try {
+            diagnostics?.checkLossPolicy(policy)
+        } catch (error: ConversionLossException) {
+            val failure = NeutralStreamChunk.Error(
+                error.message ?: "Tool loss policy violation",
+                422,
+                source = StreamErrorSource.STUDIO_PROXY
+            )
+            logFailure(logId, error, failure)
+            val allDiagnostics = diagnostics?.getAll().orEmpty()
+            ActivityRecorder.finishActivity(
+                id = logId,
+                statusCode = 422,
+                durationMs = timing.elapsedMs(),
+                providerName = route.provider.name,
+                errorMessage = failure.message,
+                errorSource = failure.source.name,
+                diagnostics = allDiagnostics
+            )
+            if (allDiagnostics.isNotEmpty()) {
+                call.response.headers.append("X-Antigravity-Diagnostics", serializeDiagnosticsHeader(allDiagnostics))
+            }
+            val errBody = ResponseEncoder.encodeErrorToJson(downstreamProtocol, failure.message, 422, cloudCode)
+            call.respondText(errBody, ContentType.Application.Json, HttpStatusCode.UnprocessableEntity)
+            return
+        }
+
         if (!stream) {
             try {
-                forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug)
+                forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug, downstreamProtocol, diagnostics, policy)
             } catch (error: Throwable) {
                 val failure = requestFailure(
                     if (error is DownstreamWriteException) error.cause!! else error,
@@ -109,14 +148,15 @@ class ByokForwardHandler(
                     durationMs = timing.elapsedMs(),
                     providerName = route.provider.name,
                     errorMessage = failure.message,
-                    errorSource = failure.source.name
+                    errorSource = failure.source.name,
+                    diagnostics = diagnostics?.getAll() ?: emptyList()
                 )
                 throw error
             }
             return
         }
 
-        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug)
+        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug, downstreamProtocol, diagnostics, policy)
     }
 
     private suspend fun forwardNonStreaming(
@@ -125,7 +165,10 @@ class ByokForwardHandler(
         cloudCode: Boolean,
         timing: RequestTiming,
         logId: String,
-        isDebug: Boolean = false
+        isDebug: Boolean = false,
+        downstreamProtocol: ProviderProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT,
+        diagnostics: ConversionDiagnosticCollector? = null,
+        policy: ToolLossPolicy = ToolLossPolicy.SAFE
     ) {
 
         val maxRetries = maxOf(0, route.provider.maxRetries)
@@ -143,7 +186,7 @@ class ByokForwardHandler(
             }
             ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.WAITING_UPSTREAM)
             collected = try {
-                collectProviderChunks(route, timing)
+                collectProviderChunks(route, timing, diagnostics)
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 listOf(
@@ -154,8 +197,18 @@ class ByokForwardHandler(
                     )
                 )
             }
-            encoded = ResponseEncoder.encodeChunksToGeminiJsonResult(
-                collected, route.request.targetUpstreamModelId, cloudCode
+            try {
+                diagnostics?.checkLossPolicy(policy)
+            } catch (error: ConversionLossException) {
+                errorChunk = NeutralStreamChunk.Error(
+                    error.message ?: "Tool loss policy violation",
+                    422,
+                    source = StreamErrorSource.STUDIO_PROXY
+                )
+                break
+            }
+            encoded = ResponseEncoder.encodeChunksToJsonResult(
+                downstreamProtocol, collected, route.request.targetUpstreamModelId, cloudCode
             )
             errorChunk = collected.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
                 ?: encoded.exceptionOrNull()?.let { error ->
@@ -181,8 +234,14 @@ class ByokForwardHandler(
         val responseModelId = collected.filterIsInstance<NeutralStreamChunk.ResponseMetadata>()
             .lastOrNull()
             ?.responseModelId
-        val body = errorChunk?.let { ResponseEncoder.encodeErrorToGeminiJson(it.message, it.statusCode, cloudCode) }
+        val body = errorChunk?.let { ResponseEncoder.encodeErrorToJson(downstreamProtocol, it.message, it.statusCode, cloudCode) }
             ?: encoded.getOrThrow()
+
+        val allDiagnostics = diagnostics?.getAll().orEmpty()
+        if (allDiagnostics.isNotEmpty()) {
+            call.response.headers.append("X-Antigravity-Diagnostics", serializeDiagnosticsHeader(allDiagnostics))
+        }
+
         try {
             call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
             if (errorChunk == null && body.isNotEmpty()) {
@@ -202,7 +261,8 @@ class ByokForwardHandler(
             usage = usage,
             responseModelId = responseModelId,
             retryCount = retryCount,
-            responseBody = if (isDebug) body else null
+            responseBody = if (isDebug) body else null,
+            diagnostics = allDiagnostics
         )
     }
 
@@ -212,7 +272,10 @@ class ByokForwardHandler(
         cloudCode: Boolean,
         timing: RequestTiming,
         logId: String,
-        isDebug: Boolean = false
+        isDebug: Boolean = false,
+        downstreamProtocol: ProviderProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT,
+        diagnostics: ConversionDiagnosticCollector? = null,
+        policy: ToolLossPolicy = ToolLossPolicy.SAFE
     ) {
         var status = 200
         var errorMessage: String? = null
@@ -235,6 +298,10 @@ class ByokForwardHandler(
         try {
             call.response.headers.append("Cache-Control", "no-cache")
             call.response.headers.append("X-Accel-Buffering", "no")
+            val preDiag = diagnostics?.getAll().orEmpty()
+            if (preDiag.isNotEmpty()) {
+                call.response.headers.append("X-Antigravity-Diagnostics", serializeDiagnosticsHeader(preDiag))
+            }
             call.respondTextWriter(ContentType.Text.EventStream) {
                 suspend fun writeFrames(frames: List<String>) {
                     if (frames.isEmpty()) return
@@ -282,13 +349,14 @@ class ByokForwardHandler(
                     latestUsage = null
                     latestResponseModelId = null
                     val streamEncoder = ResponseEncoder.newStreamEncoder(
-                        cloudCode,
-                        route.request.targetUpstreamModelId
+                        protocol = downstreamProtocol,
+                        cloudCodeEnvelope = cloudCode,
+                        modelVersion = route.request.targetUpstreamModelId
                     )
                     var attemptCommitted = false
 
                     val attemptResult = try {
-                        val channel = openProviderStream(route, timing)
+                        val channel = openProviderStream(route, timing, diagnostics)
                         try {
                             streamProviderAttempt(
                                 channel = channel,
@@ -347,7 +415,9 @@ class ByokForwardHandler(
                         )
                         if (attemptCommitted) {
                             val errorEncoder = ResponseEncoder.newStreamEncoder(
-                                cloudCode, route.request.targetUpstreamModelId
+                                protocol = downstreamProtocol,
+                                cloudCodeEnvelope = cloudCode,
+                                modelVersion = route.request.targetUpstreamModelId
                             )
                             writeFrames(errorEncoder.encode(failure))
                         }
@@ -392,8 +462,9 @@ class ByokForwardHandler(
                     errorSource = finalError.source
                     if (outcome?.committed != true) {
                         val encoder = ResponseEncoder.newStreamEncoder(
-                            cloudCode,
-                            route.request.targetUpstreamModelId
+                            protocol = downstreamProtocol,
+                            cloudCodeEnvelope = cloudCode,
+                            modelVersion = route.request.targetUpstreamModelId
                         )
                         writeFrames(outcome?.errorFrames?.takeIf { it.isNotEmpty() }
                             ?: encoder.encode(finalError))
@@ -435,7 +506,8 @@ class ByokForwardHandler(
                 isStreaming = true,
                 retryCount = (attempt - 1).coerceAtLeast(0),
                 toolCallName = finalResult?.toolCallName,
-                responseBody = if (isDebug) sseBuffer?.toString() else null
+                responseBody = if (isDebug) sseBuffer?.toString() else null,
+                diagnostics = diagnostics?.getAll().orEmpty()
             )
             finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
                 ActivityRecorder.completePerformanceAsync(
@@ -463,20 +535,56 @@ class ByokForwardHandler(
 
     private class DownstreamWriteException(cause: Throwable) : RuntimeException(cause)
 
-    private suspend fun collectProviderChunks(route: ResolvedRoute, timing: RequestTiming): List<NeutralStreamChunk> {
+    private suspend fun collectProviderChunks(
+        route: ResolvedRoute,
+        timing: RequestTiming,
+        diagnostics: ConversionDiagnosticCollector? = null
+    ): List<NeutralStreamChunk> {
         val adapter = adapterProvider(route.provider.protocol)
         val chunks = mutableListOf<NeutralStreamChunk>()
-        adapter.sendStream(route.provider, route.request, timing::nowMs).map { it.chunk }.toList(chunks)
+        adapter.sendStream(route.provider, route.request, timing::nowMs, diagnostics).map { it.chunk }.toList(chunks)
         return chunks
     }
 
-    private suspend fun openProviderStream(route: ResolvedRoute, timing: RequestTiming): ReceiveChannel<ObservedChunk> {
+    private suspend fun openProviderStream(
+        route: ResolvedRoute,
+        timing: RequestTiming,
+        diagnostics: ConversionDiagnosticCollector? = null
+    ): ReceiveChannel<ObservedChunk> {
         val adapter = adapterProvider(route.provider.protocol)
-        val streamFlow = adapter.sendStream(route.provider, route.request, timing::nowMs)
+        val streamFlow = adapter.sendStream(route.provider, route.request, timing::nowMs, diagnostics)
         return streamFlow.produceIn(CoroutineScope(currentCoroutineContext()))
     }
 
     companion object {
+        private val jsonSerializer = Json { ignoreUnknownKeys = true }
+
+        fun resolveDownstreamProtocol(path: String): ProviderProtocol {
+            val lower = path.lowercase()
+            return when {
+                lower.contains("/chat/completions") -> ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+                lower.contains("/messages") -> ProviderProtocol.ANTHROPIC_MESSAGES
+                lower.contains("/responses") -> ProviderProtocol.OPENAI_RESPONSES
+                else -> ProviderProtocol.GEMINI_GENERATE_CONTENT
+            }
+        }
+
+        internal fun serializeDiagnosticsHeader(diagnostics: List<ConversionDiagnostic>): String {
+            val jsonString = jsonSerializer.encodeToString(
+                ListSerializer(ConversionDiagnostic.serializer()),
+                diagnostics
+            )
+            val sb = StringBuilder()
+            for (ch in jsonString) {
+                if (ch.code in 32..126) {
+                    sb.append(ch)
+                } else {
+                    sb.append(String.format("\\u%04x", ch.code))
+                }
+            }
+            return sb.toString()
+        }
+
         internal fun toUserFacingError(
             error: NeutralStreamChunk.Error,
             includeSystemProxyGuidance: Boolean = false

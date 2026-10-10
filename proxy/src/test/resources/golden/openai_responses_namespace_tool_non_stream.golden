@@ -1,0 +1,20 @@
+{
+    "id": "resp_<ID>",
+    "status": "completed",
+    "model": "test-model",
+    "output": [
+        {
+            "id": "call_<ID>",
+            "type": "function_call",
+            "name": "search_code",
+            "namespace": "github",
+            "arguments": "{\"q\": \"antigravity\"}",
+            "status": "completed"
+        }
+    ],
+    "usage": {
+        "input_tokens": 30,
+        "output_tokens": 10,
+        "total_tokens": 40
+    }
+}

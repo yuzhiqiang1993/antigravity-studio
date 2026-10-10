@@ -485,6 +485,7 @@ object ActivityRecorder : LiveActivityBuffer {
             toolCallName = params.toolCallName ?: log.toolCallName,
             responseHeaders = params.responseHeaders ?: log.responseHeaders,
             responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,
+            diagnostics = if (params.diagnostics.isNotEmpty()) params.diagnostics else log.diagnostics,
             isPending = false
         )
     }
@@ -577,7 +578,8 @@ object ActivityRecorder : LiveActivityBuffer {
         responseBody: String? = null,
         persistToDatabase: Boolean = true,
         observationComplete: Boolean = true,
-        observationLost: Boolean = false
+        observationLost: Boolean = false,
+        diagnostics: List<com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnostic> = emptyList()
     ) {
         finishActivity(
             ActivityFinishParams(
@@ -612,7 +614,8 @@ object ActivityRecorder : LiveActivityBuffer {
                 responseBody = responseBody,
                 persistToDatabase = persistToDatabase,
                 observationComplete = observationComplete,
-                observationLost = observationLost
+                observationLost = observationLost,
+                diagnostics = diagnostics
             )
         )
     }

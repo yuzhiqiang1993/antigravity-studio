@@ -111,9 +111,15 @@ object OpenAiResponsesCodec {
 
     private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
-    fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    fun buildRequestBody(
+        request: NeutralChatRequest,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): Result<JsonObject> {
+        val hasWebSearch = request.tools.any { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.HOSTED_WEB_SEARCH }
+        val functionTools = request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.FUNCTION }
+        val customTools = request.tools.filter { it.type == com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolType.CUSTOM }
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition, JsonObject>>()
-        for (tool in request.tools) {
+        for (tool in functionTools) {
             val cached = schemaCache[tool.parametersJson]
             val normalized = if (cached != null) {
                 cached
@@ -124,7 +130,16 @@ object OpenAiResponsesCodec {
                         schema.exceptionOrNull() ?: IllegalArgumentException("工具参数不是有效 JSON 对象")
                     )
                 }
-                val result = OpenAiAdapterUtils.normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                val rawSchema = schema.getOrThrow()
+                val result = OpenAiAdapterUtils.normalizeJsonSchema(rawSchema) as JsonObject
+                if (result != rawSchema) {
+                    diagnostics?.record(
+                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.TOOL_SCHEMA_SANITIZED,
+                        message = "工具 '${tool.name}' 参数 Schema 被规范化清理",
+                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                        targetProtocol = com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_RESPONSES
+                    )
+                }
                 if (schemaCache.size < 512) {
                     schemaCache[tool.parametersJson] = result
                 }
@@ -133,7 +148,7 @@ object OpenAiResponsesCodec {
             tools.add(tool to normalized)
         }
         val rawInput = request.messages.flatMap(::messageItems)
-        val input = sanitizeResponsesInput(rawInput)
+        val input = sanitizeResponsesInput(rawInput, diagnostics)
         val body = buildJsonObject {
             put("model", request.targetUpstreamModelId)
             put("input", buildJsonArray { input.forEach(::add) })
@@ -142,14 +157,25 @@ object OpenAiResponsesCodec {
             request.temperature?.let { put("temperature", it) }
             request.maxTokens?.let { put("max_output_tokens", it) }
             request.topP?.let { put("top_p", it) }
-            if (tools.isNotEmpty()) {
+            if (tools.isNotEmpty() || hasWebSearch || customTools.isNotEmpty()) {
                 put("tools", buildJsonArray {
+                    if (hasWebSearch) {
+                        add(buildJsonObject { put("type", "web_search") })
+                    }
                     tools.forEach { (tool, schema) ->
                         add(buildJsonObject {
                             put("type", "function")
                             put("name", tool.name)
                             put("description", tool.description)
                             put("parameters", schema)
+                        })
+                    }
+                    customTools.forEach { tool ->
+                        add(buildJsonObject {
+                            put("type", "custom")
+                            put("name", tool.name)
+                            if (tool.description.isNotBlank()) put("description", tool.description)
+                            tool.customFormat?.let { put("format", it) }
                         })
                     }
                 })
@@ -362,7 +388,10 @@ object OpenAiResponsesCodec {
         return items
     }
 
-    private fun sanitizeResponsesInput(input: List<JsonElement>): List<JsonElement> {
+    private fun sanitizeResponsesInput(
+        input: List<JsonElement>,
+        diagnostics: com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnosticCollector? = null
+    ): List<JsonElement> {
         val validCallIds = mutableSetOf<String>()
         input.forEach { element ->
             val obj = element as? JsonObject ?: return@forEach
@@ -377,6 +406,12 @@ object OpenAiResponsesCodec {
                 val callId = obj.stringValue("call_id")
                 if (callId.isNullOrBlank() || callId !in validCallIds) {
                     val outputText = obj.stringValue("output") ?: "{}"
+                    diagnostics?.record(
+                        code = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticCodes.ORPHAN_TOOL_RESULT_SYNTHESIZED,
+                        message = "OpenAI Responses 孤立工具输出 (call_id: $callId) 被合成为用户消息",
+                        severity = com.yuzhiqiang.antigravity.domain.model.proxy.DiagnosticSeverity.WARNING,
+                        targetProtocol = com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_RESPONSES
+                    )
                     buildJsonObject {
                         put("role", "user")
                         put("content", buildJsonArray {

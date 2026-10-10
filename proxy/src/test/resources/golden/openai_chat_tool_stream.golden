@@ -1,0 +1,9 @@
+data: {"id":"chatcmpl-<ID>","object":"chat.completion.chunk","created": <TIMESTAMP>,"model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_<ID>","type":"function","function":{"name":"calc_sum","arguments":"{\"a\": 1, "}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-<ID>","object":"chat.completion.chunk","created": <TIMESTAMP>,"model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_<ID>","type":"function","function":{"name":"calc_sum","arguments":"\"b\": 2}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-<ID>","object":"chat.completion.chunk","created": <TIMESTAMP>,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":15,"total_tokens":35}}
+
+data: {"id":"chatcmpl-<ID>","object":"chat.completion.chunk","created": <TIMESTAMP>,"model":"test-model","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":15,"total_tokens":35}}
+
+data: [DONE]
