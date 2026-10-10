@@ -205,6 +205,14 @@ class GoogleAuthService(
                 }
             }.start(wait = false)
 
+            synchronized(oauthLifecycleLock) {
+                if (currentOAuthDeferred !== codeDeferred) {
+                    stopOAuthServer(server)
+                    throw CancellationException("OAuth 流程已被取消")
+                }
+                currentOAuthServer = server
+            }
+
             onAuthUrlReady?.invoke(authUrl)
             if (openBrowserDirectly) {
                 openBrowser(authUrl)
@@ -239,7 +247,15 @@ class GoogleAuthService(
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            server?.stop(500, 1000)
+            synchronized(oauthLifecycleLock) {
+                if (currentOAuthServer === server) {
+                    currentOAuthServer = null
+                }
+                if (currentOAuthDeferred === codeDeferred) {
+                    currentOAuthDeferred = null
+                }
+            }
+            stopOAuthServer(server)
         }
     }
 

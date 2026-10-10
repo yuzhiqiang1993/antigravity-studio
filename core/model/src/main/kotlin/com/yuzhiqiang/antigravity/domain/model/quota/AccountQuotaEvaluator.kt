@@ -198,13 +198,18 @@ class AccountQuotaEvaluator {
         family: String?,
         thresholdPercent: Int,
         nowEpochSeconds: Long,
-        modelId: String? = null
+        modelId: String? = null,
+        allowMissingSnapshot: Boolean = true
     ): Boolean {
-        if (snapshot == null) return true
+        if (snapshot == null) return allowMissingSnapshot
         if (snapshot.isForbidden || snapshot.isError) return false
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId) ?: "gemini").lowercase()
 
         val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
+        val fiveHourQuotas = snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
+
+        if (weekly == null && fiveHourQuotas.isEmpty()) return false
+
         if (weekly != null) {
             val weeklyFraction = weekly.remainingFraction
             if (weekly.isExhausted || weekly.percentage <= 0 || !weeklyFraction.isFinite() || weeklyFraction !in 0.0..1.0 || weeklyFraction <= 0.0) return false
@@ -213,7 +218,6 @@ class AccountQuotaEvaluator {
         }
 
         val thresholdFraction = thresholdPercent.coerceAtLeast(0) / 100.0
-        val fiveHourQuotas = snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
         if (fiveHourQuotas.isNotEmpty()) {
             return fiveHourQuotas.all { quota ->
                 val fraction = quota.remainingFraction

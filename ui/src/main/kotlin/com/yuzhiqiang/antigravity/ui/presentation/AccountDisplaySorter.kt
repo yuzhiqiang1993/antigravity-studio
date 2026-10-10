@@ -85,12 +85,11 @@ object AccountDisplaySorter {
             else -> null
         }
         val priorityComparator = utilityFamily?.let { family ->
-            WeeklyResetPriorityComparator(quotas, family)
+            WeeklyResetPriorityComparator(quotas, family, nowEpochSeconds)
         }
         val usableForPriority = if (utilityFamily != null) {
-            val evaluator = AccountQuotaEvaluator()
             list.associate { account ->
-                account.id to evaluator.isEligibleForWeeklyResetSelection(
+                account.id to isEligibleForDisplayPriority(
                     snapshot = quotas[account.id],
                     family = utilityFamily,
                     thresholdPercent = candidateMinPercent,
@@ -197,5 +196,48 @@ object AccountDisplaySorter {
                         (!it.isExhausted && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 && it.remainingFraction <= 1.0))
             }.minWithOrNull(compareBy<ModelQuotaInfo> { it.resetTimeEpochSeconds }.thenBy { it.id })
         }
+    }
+
+    private fun isEligibleForDisplayPriority(
+        snapshot: AccountQuotaSnapshot?,
+        family: String,
+        thresholdPercent: Int,
+        nowEpochSeconds: Long
+    ): Boolean {
+        if (snapshot == null || snapshot.isForbidden || snapshot.isError) return false
+        val targetFamily = family.lowercase()
+        val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
+        val fiveHourQuotas = snapshot.fiveHourQuotasForFamily(targetFamily)
+        val allSlots = listOfNotNull(weekly) + fiveHourQuotas
+        if (allSlots.isEmpty()) return false
+
+        val hasExpiredReset = allSlots.any {
+            val r = it.resetTimeEpochSeconds
+            r != null && r <= nowEpochSeconds
+        }
+        if (hasExpiredReset) return false
+
+        val hasFutureReset = allSlots.any {
+            val r = it.resetTimeEpochSeconds
+            r != null && r > nowEpochSeconds
+        }
+        if (!hasFutureReset) return false
+
+        val hasPositiveRemaining = allSlots.any {
+            it.remainingFraction.isFinite() && it.remainingFraction > 0.0 && it.remainingFraction <= 1.0 && it.percentage > 0
+        }
+        if (!hasPositiveRemaining) return false
+
+        if (weekly == null) {
+            val thresholdFraction = thresholdPercent.coerceAtLeast(0) / 100.0
+            return fiveHourQuotas.all { quota ->
+                val fraction = quota.remainingFraction
+                !quota.isExhausted && quota.percentage > thresholdPercent &&
+                        fraction.isFinite() && fraction in 0.0..1.0 &&
+                        fraction > thresholdFraction
+            }
+        }
+
+        return true
     }
 }

@@ -6,9 +6,11 @@ import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +36,7 @@ import com.yuzhiqiang.antigravity.logging.AppLog
  */
 class QuotaPoller(
     private val quotaFetchService: com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource,
-    private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+    private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     private val snapshotStore: QuotaSnapshotStore,
     private val onAccountSnapshotUpdated: ((snapshot: AccountQuotaSnapshot) -> Unit)? = null
 ) : com.yuzhiqiang.antigravity.contracts.app.account.QuotaService {
@@ -53,14 +55,46 @@ class QuotaPoller(
 
     private val persistMutex = Mutex()
     private var lastPersistedSnapshots: Map<String, AccountQuotaSnapshot>? = null
-    private val persistChannel = Channel<Unit>(Channel.CONFLATED)
+    private val persistLock = Any()
+    private var nextPersistDeferred = CompletableDeferred<Unit>()
+    private var persistChannel = Channel<Unit>(Channel.CONFLATED)
+    private var isPersistChannelClosed = false
+    private var persistConsumerJob: Job? = null
 
     init {
         loadCachedSnapshots()
-        coroutineScope.launch(Dispatchers.IO) {
-            for (req in persistChannel) {
-                delay(100.milliseconds) // 汇聚 100ms 内突发并发刷新，批量单次落盘
-                doPersist()
+        startPersistenceConsumer()
+    }
+
+    private fun startPersistenceConsumer() {
+        if (persistConsumerJob?.isActive != true) {
+            synchronized(persistLock) {
+                if (isPersistChannelClosed) {
+                    persistChannel = Channel(Channel.CONFLATED)
+                    isPersistChannelClosed = false
+                }
+                if (nextPersistDeferred.isCompleted) {
+                    nextPersistDeferred = CompletableDeferred()
+                }
+            }
+            persistConsumerJob = coroutineScope.launch(Dispatchers.IO) {
+                for (req in persistChannel) {
+                    delay(100.milliseconds) // 汇聚 100ms 内突发并发刷新，批量单次落盘
+                    val currentBatchDeferred = synchronized(persistLock) {
+                        val current = nextPersistDeferred
+                        nextPersistDeferred = CompletableDeferred()
+                        current
+                    }
+                    try {
+                        doPersist()
+                        currentBatchDeferred.complete(Unit)
+                    } catch (cancelled: CancellationException) {
+                        currentBatchDeferred.complete(Unit)
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        currentBatchDeferred.complete(Unit)
+                    }
+                }
             }
         }
     }
@@ -83,12 +117,31 @@ class QuotaPoller(
     }
 
     suspend fun flush() {
-        doPersist()
+        val currentBatchDeferred = synchronized(persistLock) {
+            val current = nextPersistDeferred
+            nextPersistDeferred = CompletableDeferred()
+            current
+        }
+        try {
+            doPersist()
+            currentBatchDeferred.complete(Unit)
+        } catch (cancelled: CancellationException) {
+            currentBatchDeferred.complete(Unit)
+            throw cancelled
+        } catch (error: Throwable) {
+            currentBatchDeferred.complete(Unit)
+        }
     }
 
     internal fun persistSnapshots(): Job = coroutineScope.launch(Dispatchers.IO) {
-        persistChannel.trySend(Unit)
-        doPersist()
+        val deferred = synchronized(persistLock) {
+            if (isPersistChannelClosed) {
+                return@launch
+            }
+            persistChannel.trySend(Unit)
+            nextPersistDeferred
+        }
+        deferred.await()
     }
 
     private suspend fun doPersist() {
@@ -134,6 +187,8 @@ class QuotaPoller(
         currentAccountsProvider = accountsProvider
         currentActiveAccountsProvider = activeAccountsProvider
         currentConfigProvider = configProvider
+
+        startPersistenceConsumer()
 
         if (isRunning) return
         isRunning = true
@@ -236,6 +291,22 @@ class QuotaPoller(
         isRunning = false
         pollerJob?.cancel()
         pollerJob = null
+        isPersistChannelClosed = true
+        persistChannel.close()
+        persistConsumerJob?.cancel()
+        persistConsumerJob = null
+        synchronized(persistLock) {
+            try {
+                val latestSnapshots = _quotaSnapshots.value
+                if (latestSnapshots != lastPersistedSnapshots) {
+                    snapshotStore.save(latestSnapshots).getOrThrow()
+                    lastPersistedSnapshots = latestSnapshots
+                }
+            } catch (error: Exception) {
+                AppLog.w("Quota/Poller", error) { "stop() 刷盘失败：${error.message ?: "未知错误"}" }
+            }
+            nextPersistDeferred.complete(Unit)
+        }
     }
 
     /**
