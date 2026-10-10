@@ -30,23 +30,39 @@ class FailoverRelayAccountSelector(
         private const val LOG_TAG = "Proxy/FailoverRelay"
     }
 
+    /**
+     * 宿主主号代跑映射表（Key 格式为 "hostId:family"，Value 为当前代跑的备用账号 ID）。
+     * 全并发访问由 [servingLock] 严格保护，确保状态变更与 StateFlow 派发原子同步。
+     */
     private val hostServingAccountsByFamily = ConcurrentHashMap<String, String>()
     private val servingLock = Any()
 
     private val _hostServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** 宿主主号 ID 到当前代跑服务账号 ID 的只读映射流。 */
     val hostServingAccounts: StateFlow<Map<String, String>> = _hostServingAccounts.asStateFlow()
 
     private val _allServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+    /** 当前正在承担代跑职责的所有服务账号 ID 集合。 */
     val allServingAccountIds: StateFlow<Set<String>> = _allServingAccountIds.asStateFlow()
 
     private val _activeRelayAssignments = MutableStateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>>(emptyList())
+    /** 结构化的活跃代跑绑定清单，供 UI 实时展示接力指示器。 */
     val activeRelayAssignments: StateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>> = _activeRelayAssignments.asStateFlow()
 
+    /**
+     * 获取指定宿主与模型族当前锁定的代跑服务账号 ID。
+     */
     fun getHostServingAccount(hostId: String, family: String? = null): String? = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         return hostServingAccountsByFamily["$hostId:$targetFamily"]
     }
 
+    /**
+     * 更新指定宿主主号的代跑服务账号。
+     *
+     * 线程安全：在 [servingLock] 同步块内执行，若 `servingId == null` 或与宿主主号自身相同，
+     * 表示恢复主号自主服务，从代跑映射表中移除；随后自动触发响应式 StateFlow 状态同步与外部回调通知。
+     */
     fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         val key = "$hostId:$targetFamily"
@@ -58,6 +74,9 @@ class FailoverRelayAccountSelector(
         syncHostServingAccountsState()
     }
 
+    /**
+     * 在持有锁的情况下，将内存 Map 同步至对外暴露的不可变只读 StateFlow。
+     */
     private fun syncHostServingAccountsState() = synchronized(servingLock) {
         val map = mutableMapOf<String, String>()
         val servingSet = mutableSetOf<String>()
@@ -81,6 +100,9 @@ class FailoverRelayAccountSelector(
         onStateChanged?.invoke()
     }
 
+    /**
+     * 清空所有代跑映射与状态，重置为无接力初始态。
+     */
     fun clear() = synchronized(servingLock) {
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
@@ -89,6 +111,17 @@ class FailoverRelayAccountSelector(
         onStateChanged?.invoke()
     }
 
+    /**
+     * 后台健康轮询与自动切回仲裁器。
+     *
+     * ## 切回与接力仲裁逻辑
+     * 1. **主号资格探测与切回**：
+     *    - 遍历当前处于代跑接力中的主号；
+     *    - 检查宿主主号是否已退出 429 冷却、周额度恢复且 5 小时余量回到健康门槛；
+     *    - 若资格恢复，立刻切断代跑，自动无缝切回宿主主号服务。
+     * 2. **代跑备用号失效二次接力**：
+     *    - 若主号尚未恢复，但当前代跑号遭遇 429 限流或额度耗尽，立即从候选池中选举下一个最优合格备用号顶上。
+     */
     fun checkAndRestoreHostRelay(
         quotas: Map<String, AccountQuotaSnapshot>,
         allAccounts: List<AccountInfo>,

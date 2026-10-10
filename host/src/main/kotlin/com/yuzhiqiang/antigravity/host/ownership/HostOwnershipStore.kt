@@ -17,10 +17,20 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.serializer
 
 /**
- * 统一维护宿主接入的 ownership receipt。
+ * 统一维护宿主接入所有权收据（Ownership Receipt）的核心存储器。
  *
- * App 与 CLI 各自保存启动端点，IDE 使用独立 settings receipt。旧版共享
- * `CLOUD_CODE_URL` 的 API 保留兼容；迁移仅恢复仍属于 Studio 的环境值。
+ * ## 架构与并发安全模型
+ * 1. **多宿主隔离与解耦**：
+ *    - **独立启动端点 (`LaunchReceipt`)**：App 与 CLI 各自持有专属的本地启动端点，彼此配置互不覆盖，使用 `@Synchronized` 保证状态机竞选的线程安全。
+ *    - **多 Owner 共享环境变量 (`EnvironmentReceipt`)**：系统环境变量 (`CLOUD_CODE_URL`) 供多个客户端复用，采用软引用计数模型（`appOwner`, `cliOwner`, `extensionOwner`），仅在所有 Owner 全部注销时才还原系统原始环境。
+ *    - **IDE 独立配置快照 (`IdeReceipt` / `ExtensionReceipt`)**：针对编辑器 `settings.json` 进行精确注入，写入前全量捕获原始内容快照，确保卸载或退出时能够无损回滚用户手写配置。
+ *
+ * 2. **原子持久化与防损保障**：
+ *    - 所有收据及配置更新均经由 [AtomicFileWriter] 走「同目录写入临时文件 -> fsync 落地 -> 原子重命名 (Atomic Rename)」三步提交，杜绝进程崩溃引发的文件损坏。
+ *    - 严格遵循最小权限原则：配置与收据文件强制限制为当前用户私有读取权限（0600, `OWNER_ONLY`），且全程禁用符号链接 (`disallowSymlinks = true`)，防止符号链接越权劫持。
+ *
+ * 3. **事务性快照备份与失败回滚 (Snapshot & Rollback)**：
+ *    - 在向操作系统底层注册环境变量或覆写 IDE 配置文件前，优先将操作收据持久化。若后续系统调用失败，通过 `restoreEnvironmentReceipt` 等机制触发反向原子补偿回滚。
  */
 object HostOwnershipStore {
     private const val RECEIPT_SCHEMA_VERSION = 1
@@ -36,6 +46,9 @@ object HostOwnershipStore {
         prettyPrint = true
     }
 
+    /**
+     * 共享环境变量的所有权持有者标识。
+     */
     @Serializable
     enum class EnvironmentOwner {
         APP,
@@ -43,6 +56,11 @@ object HostOwnershipStore {
         EXTENSION
     }
 
+    /**
+     * 客户端启动端点接入收据模型。
+     *
+     * 分别记录 App 与 CLI 各自绑定的代理回环地址。
+     */
     @Serializable
     private data class LaunchReceipt(
         @SerialName("schema_version") val schemaVersion: Int,
@@ -62,6 +80,15 @@ object HostOwnershipStore {
         }
     }
 
+    /**
+     * 共享环境变量引用计数与接管收据模型。
+     *
+     * @property managedEndpoint 当前由 Studio 统一接管并向系统注册的本地代理回环端点
+     * @property originalEndpoint 首次接管前系统既有的原始环境变量值（非本地回环地址），用于完全释放时的无损还原
+     * @property appOwner 桌面端 App 是否正持有接管所有权
+     * @property cliOwner 命令行 CLI 是否正持有接管所有权
+     * @property extensionOwner VS Code 扩展是否正持有接管所有权
+     */
     @Serializable
     private data class EnvironmentReceipt(
         @SerialName("schema_version") val schemaVersion: Int,
@@ -92,6 +119,9 @@ object HostOwnershipStore {
         }
     }
 
+    /**
+     * IDE 配置接管收据，保存接管前的原始文件内容快照，支持无损回退。
+     */
     @Serializable
     private data class IdeReceipt(
         @SerialName("schema_version") val schemaVersion: Int,
@@ -100,6 +130,9 @@ object HostOwnershipStore {
         val originalContent: String
     )
 
+    /**
+     * VS Code 扩展配置接管收据。
+     */
     @Serializable
     private data class ExtensionReceipt(
         @SerialName("schema_version") val schemaVersion: Int,
@@ -108,6 +141,9 @@ object HostOwnershipStore {
         val originalContent: String
     )
 
+    /**
+     * 客户端集成状态探测结果。
+     */
     data class IntegrationInspectResult(
         val state: com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState,
         val configuredEndpoint: String?,
@@ -115,7 +151,11 @@ object HostOwnershipStore {
         val canDisable: Boolean
     )
 
-    /** 仅探测指定宿主的启动配置，不使用共享环境推断另一端状态。 */
+    /**
+     * 探测指定客户端启动配置的集成状态。
+     *
+     * 仅检查本客户端独立的收据端点，不利用共享环境变量推断状态，保证检查的局部确定性。
+     */
     fun inspectLaunchIntegration(owner: EnvironmentOwner, proxyPort: Int): IntegrationInspectResult {
         val endpoint = configuredLaunchEndpoint(owner).getOrElse {
             return IntegrationInspectResult(
@@ -134,7 +174,15 @@ object HostOwnershipStore {
         return IntegrationInspectResult(state, endpoint, matches, endpoint != null)
     }
 
-    /** 仅更新指定宿主的启动端点，保留另一端配置与共享环境。 */
+    /**
+     * 为指定客户端接管并启用启动代理端点。
+     *
+     * 线程安全并发保证：使用 `@Synchronized` 互斥保护读写流程，仅更新对应 Owner 的启动端点，
+     * 保留另一端既有端点及共享环境变量，避免多端并发接管时产生竞态覆盖。
+     *
+     * @param owner 宿主类型（APP 或 CLI）
+     * @param proxyPort 代理服务监听端口
+     */
     @Synchronized
     fun enableLaunchIntegration(owner: EnvironmentOwner, proxyPort: Int): Result<Unit> {
         if (proxyPort !in 1..65535) {
@@ -145,7 +193,12 @@ object HostOwnershipStore {
         return writeReceipt(launchReceiptFile(), receipt.withEndpoint(owner, localEndpoint(proxyPort)))
     }
 
-    /** 仅移除指定宿主的启动配置，双方均停用时删除启动收据。 */
+    /**
+     * 停用指定客户端的启动代理端点。
+     *
+     * 互斥安全保证：仅清除对应 Owner 的启动记录；当 App 与 CLI 双方均已停用时，原子删除启动收据文件，
+     * 避免留下失效的脏收据。
+     */
     @Synchronized
     fun disableLaunchIntegration(owner: EnvironmentOwner): Result<Unit> {
         val receipt = readLaunchReceipt().getOrElse { return Result.failure(it) }
@@ -158,6 +211,9 @@ object HostOwnershipStore {
         }
     }
 
+    /**
+     * 读取指定客户端当前配置的启动端点地址。
+     */
     fun configuredLaunchEndpoint(owner: EnvironmentOwner): Result<String?> =
         readLaunchReceipt().map { it?.endpoint(owner) }
 
@@ -318,7 +374,23 @@ object HostOwnershipStore {
         return enableEnvironment(owner, localEndpoint(proxyPort))
     }
 
-    /** 以指定 owner 身份接管共享环境变量。 */
+    /**
+     * 以指定 [EnvironmentOwner] 身份接管系统共享环境变量 (`CLOUD_CODE_URL`)。
+     *
+     * ## 并发竞选与引用计数机制
+     * 1. **软引用计数合并**：
+     *    - 系统环境变量是系统全局共享资源（macOS `launchctl setenv` 或 Windows 用户注册表）。
+     *    - 当多个宿主（如桌面 App、CLI、插件）同时尝试使用代理时，收据以按位/字段累加形式记录各端归属 (`appOwner`, `cliOwner`, `extensionOwner`)。
+     * 2. **原始端点快照保护**：
+     *    - 首次被接管时，若系统原有环境变量存在且不是本地回环地址（例如公司内网专线代理），将该值作为 `originalEndpoint` 备份至收据中。
+     * 3. **两阶段提交与原子回滚**：
+     *    - 第一阶段：通过 [writeReceipt] 将更新后的 [EnvironmentReceipt] 原子落盘。
+     *    - 第二阶段：调用底层操作系统命令写入全局环境变量。
+     *    - 回滚保障：若第二阶段系统调用失败，立即调用 [restoreEnvironmentReceipt] 将本地收据恢复为接管前快照，避免状态不一致。
+     *
+     * @param owner 发起接管的宿主类型
+     * @param endpoint 待注入的本地代理端点（必须为 127.0.0.1/localhost 本机回环地址）
+     */
     fun enableEnvironment(owner: EnvironmentOwner, endpoint: String): Result<Unit> {
         if (!isLocalEndpoint(endpoint)) {
             return Result.failure(IllegalArgumentException("宿主代理地址必须是本机回环地址"))
@@ -353,7 +425,21 @@ object HostOwnershipStore {
         return Result.failure(IllegalStateException("写入 $ENVIRONMENT_KEY 失败"))
     }
 
-    /** 释放指定 owner；仅最后一个 owner 停用时恢复接管前的环境值。 */
+    /**
+     * 释放指定 [EnvironmentOwner] 对系统共享环境变量的持有权。
+     *
+     * ## 协调释放与环境还原策略
+     * 1. **多端协同保留**：
+     *    - 将指定 Owner 的持有状态置为 false。若检查发现仍有其他活跃 Owner（例如桌面 App 关闭但 CLI 后台仍托管），
+     *      则仅将剔除后的收据原子落盘，继续保留当前的全局环境变量，不中断其他客户端代理。
+     * 2. **完全注销与无损还原**：
+     *    - 当所有 Owner 均已释放时（`hasNoOwner() == true`）：
+     *      - 若收据中记录有合法的外部 `originalEndpoint`（且非本地回环地址），则将系统环境变量恢复为该原始值；
+     *      - 若原本无环境变量或为本地回环残留，则直接从系统中删除 `CLOUD_CODE_URL` 变量。
+     *    - 最后原子销毁环境变量收据文件，完成彻底注销。
+     *
+     * @param owner 发起释放的宿主类型
+     */
     fun disableEnvironment(owner: EnvironmentOwner): Result<Unit> {
         val previousReceipt = readEnvironmentReceipt().getOrElse { error -> return Result.failure(error) }
         if (previousReceipt != null) {
@@ -379,7 +465,22 @@ object HostOwnershipStore {
         return removeEnvironmentReceipts()
     }
 
-    /** 接管 IDE settings，并保留接管前的完整文件内容。 */
+    /**
+     * 接管指定 IDE 的 settings.json 配置文件，注入代理地址并安全备份原始快照。
+     *
+     * ## 事务与快照回滚机制
+     * 1. **原始内容快照捕获**：
+     *    - 首次接管时，完整捕获目标 `settings.json` 的文本内容并持久化至 [IdeReceipt]；
+     *    - 若此前已处于接管状态，则继承既有快照，避免多次修改将代理配置误当作用户原始内容。
+     * 2. **无损 JSONC 语法维持**：
+     *    - 使用正则增量插入/替换目标键 `jetski.cloudCodeUrl`，保留用户原有的注释、缩进与未修改字段。
+     * 3. **原子替换与异常补偿**：
+     *    - 更新 settings.json 时采用 [writeTextAtomically]，若文件写入失败，立刻调用 [restoreIdeReceipt]
+     *      回滚收据至前序状态，确保收据与实际配置严格对应。
+     *
+     * @param settingsFile 待修改的 IDE settings.json 文件对象
+     * @param proxyPort 代理服务端口
+     */
     fun enableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
         val endpoint = localEndpoint(proxyPort)
         val currentContent = readText(settingsFile).getOrElse { error ->
@@ -425,7 +526,14 @@ object HostOwnershipStore {
         return writeSettingsResult
     }
 
-    /** 释放 IDE 接入；仅恢复接管的端点，保留用户后续修改。 */
+    /**
+     * 释放 IDE 接入并还原 settings.json。
+     *
+     * ## 智能还原策略
+     * 1. 若接管期间用户未修改 settings.json（内容与注入后完全匹配），直接全文还原为接管前快照 [IdeReceipt.originalContent]；
+     * 2. 若用户在接管期间编辑了其它 settings 配置，则仅定向剔除或还原代理键，保留用户的最新修改；
+     * 3. 最终原子移除 IDE 收据文件。
+     */
     fun disableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
         val previousReceipt = readIdeReceipt().getOrElse { error -> return Result.failure(error) }
         val file = previousReceipt?.settingsPath?.let(::File) ?: settingsFile
@@ -629,6 +737,15 @@ object HostOwnershipStore {
         return readReceipt(extensionReceiptFile())
     }
 
+    /**
+     * 安全读取并反序列化收据文件。
+     *
+     * ## 安全校验防线
+     * 1. **符号链接拒绝 (Anti-Symlink Attack)**：若文件为符号链接，视为潜在提权攻击风险，直接拒绝或原子剔除；
+     * 2. **权限加固 (Permission Enforcement)**：读取前调用 [AtomicFileWriter.setOwnerOnlyPermissions]
+     *    强行收紧至仅所有者读写（POSIX 0600 / Windows ACL），避免多租户环境权限泄露；
+     * 3. **Schema 版本严格匹配**：解析 `schema_version` 必须与 [RECEIPT_SCHEMA_VERSION] 严格一致。
+     */
     private inline fun <reified T> readReceipt(file: File, rejectInvalid: Boolean = false): Result<T?> {
         val path = file.toPath()
         if (!Files.exists(path, NOFOLLOW_LINKS)) {
@@ -669,6 +786,12 @@ object HostOwnershipStore {
         }
     }
 
+    /**
+     * 使用 [AtomicFileWriter] 原子写入收据文件。
+     *
+     * 采用同目录临时文件写入并在落盘后通过原子文件重命名（Atomic Rename）覆盖目标，
+     * 强制施加 [AtomicFileWriter.PermissionPolicy.OWNER_ONLY] 权限并禁止符号链接跟随。
+     */
     private inline fun <reified T> writeReceipt(file: File, receipt: T): Result<Unit> {
         return AtomicFileWriter.writeText(
             target = file,
@@ -683,6 +806,9 @@ object HostOwnershipStore {
         )
     }
 
+    /**
+     * 环境变量接入异常补偿：逆向原子回滚至上一版收据快照（若无前序快照则清理文件）。
+     */
     private fun restoreEnvironmentReceipt(previousReceipt: EnvironmentReceipt?): Result<Unit> {
         return if (previousReceipt == null) {
             removeReceipt(environmentReceiptFile())
@@ -691,6 +817,9 @@ object HostOwnershipStore {
         }
     }
 
+    /**
+     * IDE 配置接入异常补偿：逆向原子回滚至上一版 IDE 快照。
+     */
     private fun restoreIdeReceipt(previousReceipt: IdeReceipt?): Result<Unit> {
         return if (previousReceipt == null) {
             removeReceipt(ideReceiptFile())

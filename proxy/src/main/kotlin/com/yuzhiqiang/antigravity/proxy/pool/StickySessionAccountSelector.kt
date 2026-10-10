@@ -34,6 +34,14 @@ class StickySessionAccountSelector(
     }
 
     private val lock = Any()
+
+    /**
+     * 会话绑定映射 LRU 缓存（Key 为 "sessionId:family"，Value 为绑定的账号 ID）。
+     *
+     * ## LRU 淘汰与持久性
+     * - 设置 `accessOrder = true`，当活跃会话超过 [maxCapacity]（默认 1000）时自动逐出最旧会话；
+     * - 所有读写访问均由内部监视器锁 [lock] 互斥保护，确保复合操作的线程安全。
+     */
     private val sessionServingAccountsMap = object : LinkedHashMap<String, String>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
             return size > maxCapacity
@@ -41,6 +49,7 @@ class StickySessionAccountSelector(
     }
 
     private val _sessionServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** 当前会话与服务账号绑定的响应式只读状态流。 */
     val sessionServingAccounts: StateFlow<Map<String, String>> = _sessionServingAccounts.asStateFlow()
 
     private fun syncState() {
@@ -49,10 +58,16 @@ class StickySessionAccountSelector(
         onBindingsChanged?.invoke(map)
     }
 
+    /**
+     * 获取指定会话 Key 当前绑定的账号 ID。
+     */
     fun getBoundAccountId(sessionKey: String): String? = synchronized(lock) {
         sessionServingAccountsMap[sessionKey]
     }
 
+    /**
+     * 将会话 Key 原子绑定至指定账号 ID。
+     */
     fun bindSession(sessionKey: String, accountId: String) {
         val changed = synchronized(lock) {
             val previous = sessionServingAccountsMap.put(sessionKey, accountId)

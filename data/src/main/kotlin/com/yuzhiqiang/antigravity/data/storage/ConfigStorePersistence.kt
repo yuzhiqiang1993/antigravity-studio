@@ -21,6 +21,16 @@ internal class ConfigStorePersistence {
         encodeDefaults = true
     }
 
+    /**
+     * 安全读取并反序列化配置文件。
+     *
+     * ## 容灾反序列化策略
+     * 1. 严格检查 `schema_version` 是否等于 [AppConfig.CURRENT_SCHEMA_VERSION]，版本不匹配或缺失直接判定为无效配置；
+     * 2. 兼容并剥离历史遗留的 `smart_switch_config` 废弃字段，避免反序列化崩溃；
+     * 3. 解码完成后立即执行 [ConfigStoreNormalizer.normalize] 与 [ConfigStoreValidator.validate]；
+     * 4. 严格区分错误类型：物理 I/O 读取失败返回 [IllegalStateException]，语法/内容破坏返回 [InvalidConfigException]
+     *    以触发上层的自动安全备份与重置流程。
+     */
     fun decodeConfig(file: File, label: String): Result<AppConfig> {
         val content = try {
             file.readText(Charsets.UTF_8)
@@ -54,6 +64,12 @@ internal class ConfigStorePersistence {
         }
     }
 
+    /**
+     * 将应用配置经由 [AtomicFileWriter] 原子写盘。
+     *
+     * 写入前规范化处理，强制 [AtomicFileWriter.PermissionPolicy.OWNER_ONLY] 私有权限并禁止符号链接，
+     * 写入完成后通过二次校验检查目标文件存在性。
+     */
     fun writeConfigFile(file: File, config: AppConfig): Result<Unit> {
         return try {
             val content = json.encodeToString(
