@@ -149,7 +149,7 @@ class OfficialPassthroughRequestSanitizerTest {
         }
         """.trimIndent()
 
-        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedBytes = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(rawJson.encodeToByteArray())
         val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
         val contents = sanitizedJson["contents"]!!.jsonArray
 
@@ -264,7 +264,7 @@ class OfficialPassthroughRequestSanitizerTest {
         }
         """.trimIndent()
 
-        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedBytes = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(rawJson.encodeToByteArray())
         val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
 
         // 验证：外层属性完好保留
@@ -326,5 +326,186 @@ class OfficialPassthroughRequestSanitizerTest {
         assertTrue(text.contains("list_resources"))
         assertFalse(text.isEmpty(), "User prompt must not be reduced to an empty string")
     }
+
+    @Test
+    fun preservesUnsignedFunctionCallsAndResponsesInNormalRequestsForClaudeAndOtherVendors() {
+        val rawJson = """
+        {
+          "model": "models/claude-3-7-sonnet",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [{"text": "查一下文章"}]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "read_url_content",
+                    "args": {"url": "https://example.com"}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "function",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "read_url_content",
+                    "response": {"content": "网页正文内容"}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [{"text": "继续分析"}]
+            }
+          ]
+        }
+        """.trimIndent()
+
+        // 首发正常请求 (forceSanitize = false)：无论是 Claude、GPT、DeepSeek 还是 Gemini，
+        // 结构化工具调用和响应必须 100% 原始保留，绝不能被降级为纯文本！
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(
+            rawJson.encodeToByteArray(),
+            forceSanitize = false,
+            modelId = "claude-3-7-sonnet"
+        )
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+        val contents = sanitizedJson["contents"]!!.jsonArray
+
+        // 保持 4 条独立轮次：user -> model -> function -> user
+        assertEquals(4, contents.size)
+        assertEquals("user", contents[0].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("model", contents[1].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("function", contents[2].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("user", contents[3].jsonObject["role"]?.jsonPrimitive?.content)
+
+        // 验证 model 中的 functionCall 结构完好无损
+        val modelParts = contents[1].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, modelParts.size)
+        assertTrue(modelParts[0].jsonObject.containsKey("functionCall"))
+        assertEquals("read_url_content", modelParts[0].jsonObject["functionCall"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
+
+        // 验证 function 中的 functionResponse 结构完好无损
+        val funcParts = contents[2].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, funcParts.size)
+        assertTrue(funcParts[0].jsonObject.containsKey("functionResponse"))
+        assertEquals("read_url_content", funcParts[0].jsonObject["functionResponse"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun preservesUnsignedFunctionCallsForClaudeEvenDuringForceSanitize() {
+        val rawJson = """
+        {
+          "model": "models/claude-3-7-sonnet",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [{"text": "查一下文章"}]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "read_url_content",
+                    "args": {"url": "https://example.com"}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "function",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "read_url_content",
+                    "response": {"content": "网页正文内容"}
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+
+        // 目标模型是 Claude（或 GPT、DeepSeek 等第三方非 Gemini 思考模型）：
+        // 即使传入 forceSanitize = true，也绝对不应降级工具调用，避免毒化上下文！
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(
+            rawJson.encodeToByteArray(),
+            forceSanitize = true,
+            modelId = "claude-3-7-sonnet"
+        )
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+        val contents = sanitizedJson["contents"]!!.jsonArray
+
+        assertEquals(3, contents.size)
+        val modelParts = contents[1].jsonObject["parts"]!!.jsonArray
+        assertTrue(modelParts[0].jsonObject.containsKey("functionCall"))
+        assertFalse(modelParts[0].jsonObject.containsKey("text"))
+
+        val funcParts = contents[2].jsonObject["parts"]!!.jsonArray
+        assertTrue(funcParts[0].jsonObject.containsKey("functionResponse"))
+    }
+
+    @Test
+    fun preservesUnsignedFunctionCallsForOpenAiAndDeepSeekEvenDuringForceSanitize() {
+        listOf("gpt-4o", "deepseek-chat", "qwen-2.5-72b", "custom-vendor-model").forEach { testModelId ->
+            val rawJson = """
+            {
+              "model": "models/$testModelId",
+              "contents": [
+                {
+                  "role": "user",
+                  "parts": [{"text": "查一下"}]
+                },
+                {
+                  "role": "model",
+                  "parts": [
+                    {
+                      "functionCall": {
+                        "name": "run_command",
+                        "args": {"command": "ls"}
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "parts": [
+                    {
+                      "functionResponse": {
+                        "name": "run_command",
+                        "response": {"output": "file.txt"}
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent()
+
+            val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(
+                rawJson.encodeToByteArray(),
+                forceSanitize = true,
+                modelId = testModelId
+            )
+            val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+            val contents = sanitizedJson["contents"]!!.jsonArray
+
+            assertEquals(3, contents.size, "Failed for model: $testModelId")
+            val modelParts = contents[1].jsonObject["parts"]!!.jsonArray
+            assertTrue(modelParts[0].jsonObject.containsKey("functionCall"), "functionCall should be preserved for $testModelId")
+
+            val funcParts = contents[2].jsonObject["parts"]!!.jsonArray
+            assertTrue(funcParts[0].jsonObject.containsKey("functionResponse"), "functionResponse should be preserved for $testModelId")
+            assertEquals("tool", contents[2].jsonObject["role"]?.jsonPrimitive?.content, "Role should be preserved for $testModelId")
+        }
+    }
 }
+
 

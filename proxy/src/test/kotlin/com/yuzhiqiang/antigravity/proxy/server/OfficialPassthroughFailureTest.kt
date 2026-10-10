@@ -155,7 +155,7 @@ class OfficialPassthroughFailureTest {
                 source = source(PREFIX) { awaitCancellation() },
                 closedDownstream = true
             )
-            outcome.result.getOrThrow()
+            withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
             outcome.logId?.let { id ->
                 val snapshot = ActivityRecorder.requestLogs.value.first { it.id == id }
                 kotlin.test.assertFalse(snapshot.isPending)
