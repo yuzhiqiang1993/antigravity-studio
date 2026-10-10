@@ -319,7 +319,7 @@ internal class OfficialPassthroughForwarder(
                             val isBreakerOpen = breakerState?.state == com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker.State.OPEN
 
                             val hasHealthyBackup = if (accountPoolManager?.isRelayEnabled == true && failedId != null) {
-                                accountPoolManager.getRankedBackupCandidates(hostAccount?.id, resolvedModelId)
+                                accountPoolManager.getRankedBackupCandidates(hostAccountId = null, modelId = resolvedModelId)
                                     .any { it.id != failedId && accountPoolManager.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) }
                             } else {
                                 false
@@ -396,17 +396,31 @@ internal class OfficialPassthroughForwarder(
                                         errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                     )
                                 } else {
-                                    val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
-                                    val exhaustedMsg = messageFormatter.accountsAllExhaustedError(familyName)
-                                    AppLog.w("Proxy/Forwarder") {
-                                        "⚠️ 账号 $respondingAccountEmail 持续遭遇 429，且账号池针对 [$familyName] 无可用备用账号，停止重试并报错给下游"
+                                    if (attempt < maxRetries) {
+                                        val fallbackBackoff = minOf(2000L, 800L * attempt) + (0L..150L).random()
+                                        lastInPlaceBackoffMs = fallbackBackoff
+                                        AppLog.w("Proxy/Forwarder") {
+                                            "⚠️ 账号池暂无其他可用账号，当前账号 $respondingAccountEmail 退避 ${fallbackBackoff}ms 后进行第 ${attempt + 1} 次重试保底..."
+                                        }
+                                        return@execute OfficialResponseHandlingResult(
+                                            status = 429,
+                                            retryNeeded = true,
+                                            errorMessage = "账号 $respondingAccountEmail 遇到 429 限流，正在退避重试...",
+                                            errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                        )
+                                    } else {
+                                        val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
+                                        val exhaustedMsg = messageFormatter.accountsAllExhaustedError(familyName)
+                                        AppLog.w("Proxy/Forwarder") {
+                                            "⚠️ 账号 $respondingAccountEmail 持续遭遇 429 且重试耗尽，账号池针对 [$familyName] 无可用备用账号，停止重试并报错给下游"
+                                        }
+                                        return@execute OfficialResponseHandlingResult(
+                                            status = 429,
+                                            retryNeeded = false,
+                                            errorMessage = exhaustedMsg,
+                                            errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                        )
                                     }
-                                    return@execute OfficialResponseHandlingResult(
-                                        status = 429,
-                                        retryNeeded = false,
-                                        errorMessage = exhaustedMsg,
-                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
-                                    )
                                 }
                             }
                         }
@@ -418,9 +432,29 @@ internal class OfficialPassthroughForwarder(
                                 circuitBreaker.recordFailure(failedId, family, lastStatus)
                                 telemetryTracker.recordObservation(failedId, timing.elapsedMs(), false)
                             }
+                            val breakerState = if (failedId != null) circuitBreaker.getBreakerState(failedId, family) else null
+                            val consecutiveFailures = breakerState?.consecutiveFailures ?: 1
+                            val isBreakerOpen = breakerState?.state == com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker.State.OPEN
+
+                            // 1.3.1 偶发上游抖动（503 等）：当前账号首先允许 1 次原地退避重试
+                            if (!isBreakerOpen && consecutiveFailures <= 1 && attempt < maxRetries) {
+                                val inPlaceBackoff = 400L + (attempt * 200L).coerceAtMost(800L) + (0L..150L).random()
+                                lastInPlaceBackoffMs = inPlaceBackoff
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇上游服务错误 HTTP $lastStatus（同账号初次遇到），原地退避 ${inPlaceBackoff}ms 重试当前账号..."
+                                }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = lastStatus,
+                                    retryNeeded = true,
+                                    errorMessage = "账号 $respondingAccountEmail 遇到上游服务异常 HTTP $lastStatus，正在退避重试...",
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
+                            }
+
+                            // 1.3.2 当前账号重试依旧失败，或断路器已熔断：触发换到其他账号尝试
                             if (accountPoolManager?.isRelayEnabled == true && failedId != null) {
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇上游服务错误 HTTP $lastStatus，触发智能切号故障转移..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇上游服务错误 HTTP $lastStatus（同账号重试仍失败，连续失败 $consecutiveFailures 次），触发智能换号..."
                                 }
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
@@ -452,10 +486,25 @@ internal class OfficialPassthroughForwarder(
                                     return@execute OfficialResponseHandlingResult(
                                         status = lastStatus,
                                         retryNeeded = true,
-                                        errorMessage = messageFormatter.accountsRelayNotice(respondingAccountEmail, nextAccount.email, "上游服务异常(HTTP $lastStatus)"),
+                                        errorMessage = messageFormatter.accountsRelayNotice(respondingAccountEmail, nextAccount.email, "上游服务异常(HTTP $lastStatus)重试失败已换号"),
                                         errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                     )
                                 }
+                            }
+
+                            // 1.3.3 若无其他账号可换或未开启接力，只要总重试未超限，继续退避重试保底
+                            if (attempt < maxRetries) {
+                                val backoff = minOf(2000L, 500L * attempt) + (0L..150L).random()
+                                lastInPlaceBackoffMs = backoff
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇上游错误 HTTP $lastStatus，无可用候选账号，退避 ${backoff}ms 继续重试..."
+                                }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = lastStatus,
+                                    retryNeeded = true,
+                                    errorMessage = "上游服务持续异常(HTTP $lastStatus)，正在重试...",
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
                             }
                         }
 

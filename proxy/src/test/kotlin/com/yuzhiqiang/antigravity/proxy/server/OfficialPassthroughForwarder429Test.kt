@@ -88,4 +88,27 @@ class OfficialPassthroughForwarder429Test {
         assertEquals(350L, firstSingleDelay)
         assertEquals(750L, secondSingleDelay)
     }
+
+    @Test
+    fun resolveMaxInPlace429RetriesPreservesRetryBudgetWhenNoHealthyBackup() {
+        // 当无健康备号可用时，即使当前账号处于低配额或 ROUND_ROBIN，也坚决保留 DEFAULT_MAX_IN_PLACE_429_RETRIES (2次) 重试
+        assertEquals(
+            OfficialPassthroughForwarder.DEFAULT_MAX_IN_PLACE_429_RETRIES,
+            OfficialPassthroughForwarder.resolveMaxInPlace429Retries(
+                isRelayEnabled = true,
+                hasHealthyBackup = false,
+                isCurrentAccountLowOrDepleted = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
+            )
+        )
+        assertEquals(
+            OfficialPassthroughForwarder.DEFAULT_MAX_IN_PLACE_429_RETRIES,
+            OfficialPassthroughForwarder.resolveMaxInPlace429Retries(
+                isRelayEnabled = true,
+                hasHealthyBackup = false,
+                isCurrentAccountLowOrDepleted = false,
+                strategy = AccountPoolRelayStrategy.ROUND_ROBIN
+            )
+        )
+    }
 }

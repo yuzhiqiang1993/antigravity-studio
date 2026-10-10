@@ -131,4 +131,37 @@ class AccountQuotaClaudeEvaluationTest {
         )
         assertTrue(capacity > 0.0, "有效容量应基于周配额正常计算")
     }
+
+    @Test
+    fun accountWithOnlyFiveHourQuotaEligibleForWeeklyResetSelection() {
+        val fiveHourBucket = ModelQuotaInfo(
+            id = "claude-5h",
+            displayName = "Claude 5小时配额",
+            family = "claude",
+            window = QuotaWindow.FIVE_HOUR,
+            remainingFraction = 0.85
+        )
+
+        val snapshot = AccountQuotaSnapshot(
+            accountId = "acc-5h-only",
+            email = "fivehour@example.com",
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(fiveHourBucket)
+                )
+            )
+        )
+
+        val eligible = evaluator.isEligibleForWeeklyResetSelection(
+            snapshot = snapshot,
+            family = "claude",
+            thresholdPercent = 5,
+            nowEpochSeconds = System.currentTimeMillis() / 1000L,
+            modelId = "claude-3-7-sonnet"
+        )
+        assertTrue(eligible, "仅有健康 5 小时配额（无周配额）的 Claude 账号必须能通过选号准入判定，严禁被误杀")
+    }
 }

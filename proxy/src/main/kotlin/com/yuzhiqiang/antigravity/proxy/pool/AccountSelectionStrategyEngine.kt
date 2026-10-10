@@ -83,7 +83,9 @@ class AccountSelectionStrategyEngine(
             val threshold = context.config.effectiveCandidateMinPercent
             val eligible = context.allAccounts.filter { account ->
                 val hasCredential = account.tokens.refreshToken.isNotBlank() || account.tokens.accessToken.isNotBlank()
-                account.id !in context.config.excludedAccountIds &&
+                val isClaudeRestricted = family == "claude" && account.claudeStatus == com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus.RESTRICTED
+                !isClaudeRestricted &&
+                        account.id !in context.config.excludedAccountIds &&
                         account.id !in excludedAccountIds &&
                         hasCredential &&
                         !tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs) &&

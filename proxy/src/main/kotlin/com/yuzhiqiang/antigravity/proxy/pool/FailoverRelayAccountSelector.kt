@@ -176,11 +176,15 @@ class FailoverRelayAccountSelector(
                     tracker = tracker,
                     evaluator = evaluator
                 ).firstOrNull { it.id != servingId }
-                setHostServingAccount(hostId, nextCandidate?.id, familyArg)
-                if (nextCandidate != null && servingAccount != null) {
-                    AppLog.i(LOG_TAG) {
-                        "故障转移代跑号 ${servingAccount.email} 已不满足准入条件，自动切换至合格备用号 ${nextCandidate.email}"
+                if (nextCandidate != null) {
+                    setHostServingAccount(hostId, nextCandidate.id, familyArg)
+                    if (servingAccount != null) {
+                        AppLog.i(LOG_TAG) {
+                            "故障转移代跑号 ${servingAccount.email} 已不满足准入条件，自动切换至合格备用号 ${nextCandidate.email}"
+                        }
                     }
+                } else if (!isHostExcluded) {
+                    setHostServingAccount(hostId, null, familyArg)
                 }
             }
         }

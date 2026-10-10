@@ -20,12 +20,25 @@ class WeeklyResetPriorityComparator(
     override fun compare(a: AccountInfo, b: AccountInfo): Int {
         val weeklyA = quotas[a.id]?.weeklyQuotaForFamily(family)
         val weeklyB = quotas[b.id]?.weeklyQuotaForFamily(family)
-        val resetDiff = (weeklyA?.resetTimeEpochSeconds ?: Long.MAX_VALUE)
-            .compareTo(weeklyB?.resetTimeEpochSeconds ?: Long.MAX_VALUE)
+
+        val resetA = weeklyA?.resetTimeEpochSeconds
+            ?: quotas[a.id]?.fiveHourQuotasForFamily(family)?.firstOrNull()?.resetTimeEpochSeconds
+            ?: Long.MAX_VALUE
+        val resetB = weeklyB?.resetTimeEpochSeconds
+            ?: quotas[b.id]?.fiveHourQuotasForFamily(family)?.firstOrNull()?.resetTimeEpochSeconds
+            ?: Long.MAX_VALUE
+
+        val resetDiff = resetA.compareTo(resetB)
         if (resetDiff != 0) return resetDiff
 
-        val remainingDiff = (weeklyB?.remainingFraction ?: 0.0)
-            .compareTo(weeklyA?.remainingFraction ?: 0.0)
+        val remA = weeklyA?.remainingFraction
+            ?: quotas[a.id]?.fiveHourQuotasForFamily(family)?.map { it.remainingFraction }?.minOrNull()
+            ?: 0.0
+        val remB = weeklyB?.remainingFraction
+            ?: quotas[b.id]?.fiveHourQuotasForFamily(family)?.map { it.remainingFraction }?.minOrNull()
+            ?: 0.0
+
+        val remainingDiff = remB.compareTo(remA)
         if (remainingDiff != 0) return remainingDiff
 
         return a.id.compareTo(b.id)
