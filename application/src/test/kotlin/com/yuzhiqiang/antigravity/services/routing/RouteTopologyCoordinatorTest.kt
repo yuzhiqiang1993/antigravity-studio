@@ -90,6 +90,31 @@ class RouteTopologyCoordinatorTest {
     }
 
     @Test
+    fun testHostsObserveHostObservationServiceDirectly() = runTest {
+        val repo = TestActivityRepository()
+        val fakeObs = com.yuzhiqiang.antigravity.contracts.fixtures.FakeHostObservationService()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = FakeHostService(),
+            hostObservationService = fakeObs,
+            externalScope = backgroundScope
+        )
+        runCurrent()
+        assertTrue(coordinator.topologyState.value.hosts.isEmpty())
+
+        fakeObs.updateHostStatus(
+            FakeHostService.status("ide", active = true, running = true)
+        )
+        runCurrent()
+
+        val state = coordinator.topologyState.value
+        assertEquals(1, state.hosts.size)
+        assertEquals(HostType.IDE, state.hosts.first().hostType)
+
+        coordinator.close()
+    }
+
+    @Test
     fun testRealPendingLogMapsToActiveSessionAndTraces() = runTest {
         val repo = TestActivityRepository()
         val coordinator = coordinator(repo)

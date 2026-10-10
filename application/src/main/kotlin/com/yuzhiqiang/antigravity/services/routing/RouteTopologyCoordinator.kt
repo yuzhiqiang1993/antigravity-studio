@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.services.routing
 
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.routing.RouteTopologyService
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
@@ -16,12 +17,30 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** 以请求 ID 跟踪网络生命周期，对外按会话聚合为一条展示链路。 */
+/**
+ * 路由拓扑与活跃请求链路协调器。
+ *
+ * 跟踪实时请求生命周期，动态聚合宿主环境（IDE/CLI/APP）、代理路由决策链、
+ * 账号调度命中轨迹与退场淡出动效，对外暴露高内聚的拓扑状态流。
+ *
+ * 架构规范：
+ * - 宿主状态统一订阅自 [HostObservationService]，彻底斩断 UI 层反向倒灌状态。
+ * - 内部状态受 [stateMutex] 保护，避免高频网络请求流导致并发竞态。
+ * - 支持外部注入 [externalScope] 并建立层次化 [SupervisorJob]，保证退场协程优雅可控。
+ *
+ * @param activityRepository 请求活动日志仓储
+ * @param hostService 宿主服务
+ * @param configRepository 全局配置仓储
+ * @param quotaService 配额服务
+ * @param hostObservationService 宿主观测服务（单向真理源）
+ * @param externalScope 外部协程作用域（可选）
+ */
 class RouteTopologyCoordinator(
     private val activityRepository: ActivityRepository,
     private val hostService: HostService,
     private val configRepository: ConfigRepository? = null,
     private val quotaService: com.yuzhiqiang.antigravity.contracts.app.account.QuotaService? = null,
+    private val hostObservationService: HostObservationService? = null,
     externalScope: CoroutineScope? = null
 ) : RouteTopologyService {
     /** 退场淡出步数（每步间隔 RETIREMENT_STEP_DELAY_MS，总时长 = 步数 × 间隔） */
@@ -69,6 +88,25 @@ class RouteTopologyCoordinator(
             }
         }
         quotaService?.let { qs -> scope.launch { qs.quotaSnapshots.collect { refresh() } } }
+        hostObservationService?.let { obs ->
+            scope.launch {
+                combine(
+                    obs.ideStatus,
+                    obs.appStatus,
+                    obs.cliStatus,
+                    obs.extensionStatus
+                ) { ide, app, cli, ext ->
+                    mapOf(
+                        HostType.IDE to ide.isProxyActive,
+                        HostType.APP to app.isProxyActive,
+                        HostType.CLI to cli.isProxyActive,
+                        HostType.EXTENSION to ext.isProxyActive
+                    )
+                }.collect { activeMap ->
+                    hostProxyActiveMap.value = activeMap
+                }
+            }
+        }
     }
 
     override val topologyState: StateFlow<RouteTopologyState> = combine(

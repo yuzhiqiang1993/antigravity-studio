@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
 import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.host.HostProcessAction
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.logging.AppLog
@@ -31,9 +32,10 @@ import kotlinx.coroutines.launch
 class HostLifecycleDelegate(
     private val scope: CoroutineScope,
     val service: HostService,
-    private val platform: DesktopPlatform
+    private val platform: DesktopPlatform,
+    private val observationService: HostObservationService? = null
 ) {
-    private val _ideDetailedStatus = MutableStateFlow(
+    private val _fallbackIdeDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.IDE,
             isInstalled = false,
@@ -42,12 +44,13 @@ class HostLifecycleDelegate(
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
     )
-    val ideDetailedStatus: StateFlow<HostDetailedStatus> = _ideDetailedStatus.asStateFlow()
+    val ideDetailedStatus: StateFlow<HostDetailedStatus> =
+        observationService?.ideStatus ?: _fallbackIdeDetailedStatus.asStateFlow()
 
     private val _isInitialDetecting = MutableStateFlow(true)
     val isInitialDetecting: StateFlow<Boolean> = _isInitialDetecting.asStateFlow()
 
-    private val _appDetailedStatus = MutableStateFlow(
+    private val _fallbackAppDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.APP,
             isInstalled = false,
@@ -56,9 +59,10 @@ class HostLifecycleDelegate(
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
     )
-    val appDetailedStatus: StateFlow<HostDetailedStatus> = _appDetailedStatus.asStateFlow()
+    val appDetailedStatus: StateFlow<HostDetailedStatus> =
+        observationService?.appStatus ?: _fallbackAppDetailedStatus.asStateFlow()
 
-    private val _cliDetailedStatus = MutableStateFlow(
+    private val _fallbackCliDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.CLI,
             isInstalled = false,
@@ -67,9 +71,10 @@ class HostLifecycleDelegate(
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
     )
-    val cliDetailedStatus: StateFlow<HostDetailedStatus> = _cliDetailedStatus.asStateFlow()
+    val cliDetailedStatus: StateFlow<HostDetailedStatus> =
+        observationService?.cliStatus ?: _fallbackCliDetailedStatus.asStateFlow()
 
-    private val _extensionDetailedStatus = MutableStateFlow(
+    private val _fallbackExtensionDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.EXTENSION,
             isInstalled = false,
@@ -78,7 +83,21 @@ class HostLifecycleDelegate(
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
     )
-    val extensionDetailedStatus: StateFlow<HostDetailedStatus> = _extensionDetailedStatus.asStateFlow()
+    val extensionDetailedStatus: StateFlow<HostDetailedStatus> =
+        observationService?.extensionStatus ?: _fallbackExtensionDetailedStatus.asStateFlow()
+
+    private fun updateDetailedStatus(status: HostDetailedStatus) {
+        if (observationService != null) {
+            observationService.updateHostStatus(status)
+        } else {
+            when (status.type) {
+                HostType.IDE -> _fallbackIdeDetailedStatus.value = status
+                HostType.APP -> _fallbackAppDetailedStatus.value = status
+                HostType.CLI -> _fallbackCliDetailedStatus.value = status
+                HostType.EXTENSION -> _fallbackExtensionDetailedStatus.value = status
+            }
+        }
+    }
 
     private val _ideHostError = MutableStateFlow<String?>(null)
     val ideHostError: StateFlow<String?> = _ideHostError.asStateFlow()
@@ -159,10 +178,7 @@ class HostLifecycleDelegate(
             val status = service.inspectHost(hostKey, actualPort)
             currentCoroutineContext().ensureActive()
             when (hostKey) {
-                "ide" -> _ideDetailedStatus.value = status
-                "app" -> _appDetailedStatus.value = status
-                "cli" -> _cliDetailedStatus.value = status
-                "extension" -> _extensionDetailedStatus.value = status
+                "ide", "app", "cli", "extension" -> updateDetailedStatus(status)
             }
             if (forceVersionCheck) service.checkVersions(mapOf(hostKey to status.version), force = true)
             minDelayJob.join()
@@ -177,19 +193,23 @@ class HostLifecycleDelegate(
 
     fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) = scope.launch(Dispatchers.IO) {
         try {
-            val result = service.inspectAll(actualPort)
-            currentCoroutineContext().ensureActive()
-            _ideDetailedStatus.value = result.ideStatus
-            _appDetailedStatus.value = result.appStatus
-            _cliDetailedStatus.value = result.cliStatus
-            _extensionDetailedStatus.value = result.extensionStatus
-            val versions = mapOf(
-                "ide" to result.ideStatus.version,
-                "app" to result.appStatus.version,
-                "cli" to result.cliStatus.version,
-                "extension" to result.extensionStatus.version
-            )
-            scope.launch { service.checkVersions(versions, forceVersionCheck) }
+            if (observationService != null) {
+                observationService.refreshHostStatus(actualPort, forceVersionCheck)
+            } else {
+                val result = service.inspectAll(actualPort)
+                currentCoroutineContext().ensureActive()
+                _fallbackIdeDetailedStatus.value = result.ideStatus
+                _fallbackAppDetailedStatus.value = result.appStatus
+                _fallbackCliDetailedStatus.value = result.cliStatus
+                _fallbackExtensionDetailedStatus.value = result.extensionStatus
+                val versions = mapOf(
+                    "ide" to result.ideStatus.version,
+                    "app" to result.appStatus.version,
+                    "cli" to result.cliStatus.version,
+                    "extension" to result.extensionStatus.version
+                )
+                scope.launch { service.checkVersions(versions, forceVersionCheck) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -202,7 +222,7 @@ class HostLifecycleDelegate(
     // --- IDE 宿主 ---
 
     fun requestToggleIdeHost(actualPort: Int) {
-        val currentStatus = _ideDetailedStatus.value
+        val currentStatus = ideDetailedStatus.value
         lifecycleManager.requestToggleHost(
             hostKey = "ide",
             hostTitle = s.hostIdeTitle,
@@ -228,7 +248,7 @@ class HostLifecycleDelegate(
         lifecycleManager.launchHostAction("ide", actualPort) {
             val result = service.setIntegration("ide", true, wasRunning, actualPort)
             currentCoroutineContext().ensureActive()
-            result.status?.let { _ideDetailedStatus.value = it }
+            result.status?.let { updateDetailedStatus(it) }
             val isCurrentlyRunning = result.wasRunning
             val succeeded = result.succeeded
             _ideHostError.value = if (succeeded) null else "host_update_failed"
@@ -248,7 +268,7 @@ class HostLifecycleDelegate(
         lifecycleManager.launchHostAction("ide", actualPort) {
             val result = service.setIntegration("ide", false, wasRunning, actualPort)
             currentCoroutineContext().ensureActive()
-            result.status?.let { _ideDetailedStatus.value = it }
+            result.status?.let { updateDetailedStatus(it) }
             val isCurrentlyRunning = result.wasRunning
             val succeeded = result.succeeded
             _ideHostError.value = if (succeeded) null else "host_update_failed"
@@ -266,7 +286,7 @@ class HostLifecycleDelegate(
     // --- App 宿主 ---
 
     fun requestToggleAppHost(actualPort: Int) {
-        val currentStatus = _appDetailedStatus.value
+        val currentStatus = appDetailedStatus.value
         lifecycleManager.requestToggleHost(
             hostKey = "app",
             hostTitle = s.hostAppTitle,
@@ -320,7 +340,7 @@ class HostLifecycleDelegate(
     // --- CLI 宿主 ---
 
     fun requestToggleCliHost(actualPort: Int) {
-        val currentStatus = _cliDetailedStatus.value
+        val currentStatus = cliDetailedStatus.value
         lifecycleManager.requestToggleHost(
             hostKey = "cli",
             hostTitle = s.hostCliTitle,
@@ -407,7 +427,7 @@ class HostLifecycleDelegate(
     // --- Extension 宿主 ---
 
     fun requestToggleExtensionHost(actualPort: Int) {
-        val currentStatus = _extensionDetailedStatus.value
+        val currentStatus = extensionDetailedStatus.value
         lifecycleManager.requestToggleHost(
             hostKey = "extension",
             hostTitle = s.hostExtensionTitle,
@@ -433,7 +453,7 @@ class HostLifecycleDelegate(
         lifecycleManager.launchHostAction("extension", actualPort) {
             val result = service.setIntegration("extension", true, wasRunning, actualPort)
             currentCoroutineContext().ensureActive()
-            result.status?.let { _extensionDetailedStatus.value = it }
+            result.status?.let { updateDetailedStatus(it) }
             val isCurrentlyRunning = result.wasRunning
             val succeeded = result.succeeded
             showNotice(
@@ -452,7 +472,7 @@ class HostLifecycleDelegate(
         lifecycleManager.launchHostAction("extension", actualPort) {
             val result = service.setIntegration("extension", false, wasRunning, actualPort)
             currentCoroutineContext().ensureActive()
-            result.status?.let { _extensionDetailedStatus.value = it }
+            result.status?.let { updateDetailedStatus(it) }
             val isCurrentlyRunning = result.wasRunning
             val operationSucceeded = result.succeeded
             val noticeMessage = if (operationSucceeded) {
@@ -476,9 +496,9 @@ class HostLifecycleDelegate(
         }
         lifecycleManager.requestForceReset(hostKey, hostTitle, actualPort) {
             when (hostKey) {
-                "app" -> disableAppHostInternal(_appDetailedStatus.value.isRunning, actualPort)
+                "app" -> disableAppHostInternal(appDetailedStatus.value.isRunning, actualPort)
                 "cli" -> disableCliHostInternal(actualPort)
-                "extension" -> disableExtensionHostInternal(_extensionDetailedStatus.value.isRunning, actualPort)
+                "extension" -> disableExtensionHostInternal(extensionDetailedStatus.value.isRunning, actualPort)
                 "ide" -> lifecycleManager.launchHostAction("ide", actualPort) {
                     val result = service.executeProcess("ide", HostProcessAction.RESET, actualPort)
                     currentCoroutineContext().ensureActive()

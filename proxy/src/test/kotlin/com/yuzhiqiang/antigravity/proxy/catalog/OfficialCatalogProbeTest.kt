@@ -3,6 +3,10 @@ package com.yuzhiqiang.antigravity.proxy.catalog
 import com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,16 +15,21 @@ import kotlin.test.assertTrue
 
 class OfficialCatalogProbeTest {
     private val registry = FakeModelRegistry()
+    private var job: Job? = null
 
     @kotlin.test.BeforeTest
     fun connectRegistry() {
-        OfficialCatalogProbe.onModelsChanged = registry::updateOfficialModels
+        job = CoroutineScope(Dispatchers.Unconfined).launch {
+            OfficialCatalogProbe.officialModelsFlow.collect {
+                registry.updateOfficialModels(it)
+            }
+        }
     }
 
     @AfterTest
     fun clearCatalog() {
         OfficialCatalogProbe.clearRawOfficialCatalog()
-        OfficialCatalogProbe.onModelsChanged = {}
+        job?.cancel()
     }
 
     @Test

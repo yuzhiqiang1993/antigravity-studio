@@ -41,5 +41,6 @@ data class ActivityFinishParams(
     val observationComplete: Boolean = true,
     val observationLost: Boolean = false,
     val selectionDecision: com.yuzhiqiang.antigravity.domain.model.routing.AccountSelectionDecision? = null,
+    val modelRegistry: com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry? = null,
     val diagnostics: List<com.yuzhiqiang.antigravity.domain.model.proxy.ConversionDiagnostic> = emptyList()
 )

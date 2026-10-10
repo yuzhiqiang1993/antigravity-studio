@@ -46,6 +46,7 @@ internal class OfficialPassthroughResponseHandler(
     private val nonStreamingReadTimeoutMs: Long = 120_000L,
     private val streamFirstByteTimeoutMs: Long = 60_000L,
     private val streamIdleTimeoutMs: Long = 120_000L,
+    private val modelRegistryPort: com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort? = null,
     private val actualPortProvider: () -> Int
 ) {
     suspend fun handle(
@@ -165,6 +166,7 @@ internal class OfficialPassthroughResponseHandler(
                         errorSource = failure?.source?.name,
                         usage = json?.let(OfficialPassthroughUsage::parseGeminiUsage),
                         responseModelId = json?.let(OfficialPassthroughUsage::parseResponseModelId),
+                        modelRegistry = modelRegistryPort?.snapshot(),
                         toolCallName = json?.let(OfficialPassthroughUsage::extractToolCallName),
                         isStreaming = false,
                         retryCount = attempt - 1,
@@ -449,7 +451,8 @@ internal class OfficialPassthroughResponseHandler(
                                 isRelayed = isRelayed, responseHeaders = responseHeaders,
                                 responseBody = debugStreamBody?.toString(),
                                 persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING),
-                                observationLost = observationLost.get()
+                                observationLost = observationLost.get(),
+                                modelRegistry = modelRegistryPort?.snapshot()
                             )
                             if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
                                 ActivityRecorder.completePerformanceAsync(
