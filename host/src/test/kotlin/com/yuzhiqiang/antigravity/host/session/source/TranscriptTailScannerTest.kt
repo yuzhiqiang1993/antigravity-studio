@@ -214,4 +214,19 @@ class TranscriptTailScannerTest {
         assertEquals(2000L, observation.createdAtMillis)
         assertEquals(SessionTurnStatus.WORKING, observation.status)
     }
+
+    @Test
+    fun testCancelledAndAbortedSessionTurns() {
+        val file = File(tempDir, "cancelled.jsonl")
+        for (statusValue in listOf("CANCELLED", "CANCELED", "ABORTED", "INTERRUPTED", "STOPPED")) {
+            file.writeText(
+                """
+                {"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"任务"}
+                {"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"$statusValue","content":"已取消"}
+                """.trimIndent() + "\n"
+            )
+            val status = TranscriptTailScanner.scanStatus(file)
+            assertEquals(SessionTurnStatus.ERROR_OR_ABORT, status, "状态 $statusValue 必须被识别为 ERROR_OR_ABORT")
+        }
+    }
 }

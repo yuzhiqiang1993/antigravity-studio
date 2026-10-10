@@ -127,7 +127,7 @@ fun AccountsScreen(
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val executionStates by activityViewModel.executionStates.collectAsState()
     val activeSessionExecutionStates = remember(executionStates) {
-        executionStates.filterValues { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() }
+        executionStates.filterValues { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
     }
     val activeServingAccounts = remember(activeSessionExecutionStates, sessionServingAccounts) {
         resolveActiveServingAccounts(activeSessionExecutionStates, sessionServingAccounts)

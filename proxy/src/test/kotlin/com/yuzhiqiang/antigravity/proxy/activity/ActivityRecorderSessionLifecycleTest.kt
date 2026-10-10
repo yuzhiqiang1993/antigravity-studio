@@ -240,4 +240,23 @@ class ActivityRecorderSessionLifecycleTest {
         callback(SessionTurnStatus.COMPLETED)
         assertTrue(ActivityRecorder.activeServingAccountIds.value.isEmpty())
     }
+
+    @Test
+    fun cancelledSessionImmediatelyClearsActiveServing() {
+        val id = start()
+        assertEquals(setOf("a"), ActivityRecorder.activeServingAccountIds.value)
+        // 用户手动取消，抛出 499 状态码
+        ActivityRecorder.finishActivity(
+            ActivityFinishParams(
+                id = id,
+                statusCode = 499,
+                durationMs = 100,
+                errorMessage = "请求已取消或连接已关闭",
+                errorSource = "REQUEST_CANCELLED",
+                sessionId = "s",
+                routedAccountId = "a"
+            )
+        )
+        assertTrue(ActivityRecorder.activeServingAccountIds.value.isEmpty(), "手动取消后活跃账号必须立即清空，严禁残留为使用中")
+    }
 }

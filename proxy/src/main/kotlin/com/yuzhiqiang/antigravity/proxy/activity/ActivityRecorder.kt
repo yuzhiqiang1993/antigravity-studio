@@ -503,9 +503,16 @@ object ActivityRecorder : LiveActivityBuffer {
         if (!params.observationComplete && finishedLog != null) inFlightLogs[id] = finishedLog
         params.routedAccountId?.takeIf { it.isNotBlank() }?.let { sessionTracker.route(id, it) }
         val hasTool = !params.toolCallName.isNullOrBlank() || !finishedLog?.toolCallName.isNullOrBlank()
+        val isCancelled = params.statusCode == 499 ||
+                params.errorSource == com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource.REQUEST_CANCELLED.name ||
+                params.errorMessage?.contains("取消", ignoreCase = true) == true
+        if (isCancelled) {
+            sessionTracker.cancelSession(params.sessionId ?: finishedLog?.sessionId)
+        }
+        val isFailed = params.statusCode >= 400 || params.observationLost || isCancelled
         val result = sessionTracker.finish(
             id, hasTool,
-            params.observationComplete, (hasTool && params.statusCode >= 400) || params.observationLost
+            params.observationComplete, isFailed
         )
         val observationAlreadyEnded = !params.observationComplete && result?.observationPending == false
         if (observationAlreadyEnded) inFlightLogs.remove(id)
