@@ -13,7 +13,17 @@ import java.nio.file.Files
 
 /**
  * 桌面窗口几何状态（尺寸、坐标、最大化）的独立持久化存储器。
- * 与全局 ConfigStore 完全剥离，窗口拖拽与尺寸调整不再触发业务配置刷新与模型表重算。
+ *
+ * ## 架构与并发安全模型
+ * 1. **状态流与业务隔离**：
+ *    - 与全局 [ConfigStore] 完全剥离，窗口拖拽移动、缩放与最大化切换等高频桌面事件仅驱动轻量 [windowState] 流，
+ *      不再触发庞大的业务全局重配置与下游响应链刷新。
+ * 2. **线程安全与同步边界**：
+ *    - 读写方法均使用 `@Synchronized` 修饰，在多线程并发访问与窗口事件驱动时提供强一致性保障；
+ *    - 写入前执行前置状态比对（`previousState == newState`），对无状态变化的重复保存进行短路过滤，规避无谓的磁盘 I/O。
+ * 3. **原子安全写入**：
+ *    - 经由 [AtomicFileWriter] 实现跨文件系统原子替换，严格禁止符号链接穿透（`disallowSymlinks = true`），
+ *      确保即使桌面意外强杀，配置文件亦绝无空文件或半写入损坏风险。
  */
 class WindowStateStore(
     private val customRootDir: File? = null,

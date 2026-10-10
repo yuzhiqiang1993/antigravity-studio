@@ -122,7 +122,7 @@ internal fun extractVerificationUrl(rawError: String): String? {
 
     // 4. 正则兜底：提取 accounts.google.com/signin 链接
     accountsUrlRegex.find(rawError)?.value?.let { matched ->
-        return matched.replace("\\u0026", "&").replace("\\/", "/").trimEnd(',', '}', ']', '"')
+        return matched.replace("\\u0026", "&").replace("\\/", "/").trimEnd(',', '}', ']', '"', '.', ')', ';', '>')
     }
 
     return null

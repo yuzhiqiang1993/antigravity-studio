@@ -14,7 +14,20 @@ import java.util.UUID
 
 /**
  * 标准 OpenAI Chat Completions SSE 协议下发编码器。
- * 遵循 choices[0].delta、tool_calls 增量和最终 [DONE] 规范。
+ *
+ * ## 严格遵循 OpenAI Chat Completions SSE 规范
+ * 1. **增量帧格式与字段对齐**：
+ *    - 每一帧封装为 `chat.completion.chunk` 对象，携带固定的 `responseId`（`chatcmpl-...` 24 位唯一标识）与秒级时间戳；
+ *    - 文本内容增量经由 `choices[0].delta.content` 下发，思考内容增量经由 `choices[0].delta.reasoning_content` 下发；
+ *    - 工具调用增量经由 `choices[0].delta.tool_calls` 下发，支持首帧发射 `id` 与 `function.name`，后续帧按工具索引下发 `function.arguments` JSON 增量片段。
+ *
+ * 2. **协议生命周期与结束规范**：
+ *    - 首帧（`messageStarted` 之前）可选初始化元数据；
+ *    - 结束帧下发 `finish_reason`（`stop`、`tool_calls`、`length` 等），并附带累计的 `usage` 统计；
+ *    - 协议流末下发标准终止指示符 `data: [DONE]\n\n`，标志全流安全闭合。
+ *
+ * 3. **线程安全性与单次调用生命周期**：
+ *    - 实例设计为非线程安全单请求专用，由调用方协程在单一写出管道中顺序调用 [encode]，并在结束时调用 [finishStream]。
  */
 class OpenAiChatStreamEncoder(
     private var modelVersion: String? = null

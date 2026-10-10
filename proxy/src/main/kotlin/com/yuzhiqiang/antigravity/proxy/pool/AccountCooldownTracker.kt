@@ -6,7 +6,17 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 账号 429 冷却与耗尽状态追踪器。
- * 负责维护各账号按模型族划分的 429 冷却截止时间戳与耗尽版本，并在配额恢复且冷却期已满时执行状态清除。
+ *
+ * ## 核心职责与并发安全模型
+ * 1. **模型族粒度状态分片**：
+ *    - 维护各账号按模型族划分的 429 冷却截止时间戳（[rateLimitExpirations]）与配额耗尽版本锁（[exhaustedQuotaVersions]）。
+ *    - 容器采用 [ConcurrentHashMap]，支持多代理请求协程并发无锁读取与原子 CAS 更新。
+ * 2. **双重阻断校验（时间窗口 + 配额版本锁）**：
+ *    - **时间锁**：在指定冷却窗口（如 60s）内坚决阻断该账号对应模型族的路由分发；
+ *    - **版本锁**：即便时间冷却结束，若未拉取到更新的配额快照（即配额版本未前进），仍保持耗尽锁定，防范“冷却一过立即被再次打崩”的颠簸震荡。
+ * 3. **智能自适应冷却与健康恢复**：
+ *    - 联动 [AccountCircuitBreaker] 断路器管理半开探针租约；
+ *    - 在配额定时同步后，通过 [cleanRecoveredExpirations] 验证实际剩余配额健康度，精准原子解除耗尽标记。
  */
 class AccountCooldownTracker(
     val circuitBreaker: AccountCircuitBreaker = AccountCircuitBreaker()
@@ -22,10 +32,28 @@ class AccountCooldownTracker(
     // 单元测试中可临时覆盖冷却时间 (为 0L 时即时响应配额版本恢复)
     var testCooldownMsOverride: Long? = null
 
+    /**
+     * 计算生效的基础冷却时长（毫秒）。
+     *
+     * @param configuredSeconds 配置中的冷却秒数
+     * @return 实际应用的冷却毫秒数（优先响应单测覆盖 override）
+     */
     fun calculateEffectiveCooldownMs(configuredSeconds: Long): Long {
         return testCooldownMsOverride ?: (configuredSeconds * 1000L)
     }
 
+    /**
+     * 根据实时配额重置倒计时与剩余状态，计算智能自适应冷却时长。
+     *
+     * 策略：
+     * 1. 若对应模型族配额桶已耗尽且包含明确的重置时间（`secondsUntilReset`），自适应扩展冷却至“重置时间 + 5 秒”，最小保底 10 秒；
+     * 2. 若当前快照显示配额健康度良好（剩余 > 5%），则缩短冷却至最多 15 秒以便尽早恢复利用；
+     * 3. 兜底返回静态配置的冷却时长。
+     *
+     * @param snapshot 账号当前配额快照
+     * @param family 目标模型族
+     * @param configuredCooldownMs 静态配置的基础冷却时长（毫秒）
+     */
     fun calculateSmartCooldownMs(
         snapshot: AccountQuotaSnapshot?,
         family: String,
@@ -62,6 +90,19 @@ class AccountCooldownTracker(
         return configuredCooldownMs
     }
 
+    /**
+     * 判断指定账号针对某模型族是否处于限流冷却或配额耗尽阻断状态。
+     *
+     * 判定流水线：
+     * 1. **断路器检查**：若断路器处于 OPEN 状态且无法获取半开探针租约，立即裁定为限流；
+     * 2. **时间窗检查**：若存在未过期的 429 截止时间戳（家族级、default 级或全局级），判定为限流；
+     * 3. **版本锁检查**：若耗尽版本表中仍存在对应的 key，表明尚未拉取到刷新后的健康配额快照，坚决阻断。
+     *
+     * @param accountId 账号唯一标识
+     * @param family 目标模型族（若为 null 则检查账号级或任意族状态）
+     * @param effectiveCooldownMs 生效的冷却窗口时长（毫秒）
+     * @param dryRun 为 true 时仅探测状态，不消费断路器 HALF_OPEN 探针租约；为 false 时会尝试占用租约
+     */
     fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long, dryRun: Boolean = true): Boolean {
         if (!circuitBreaker.canAcquireLease(accountId, family, dryRun = dryRun)) {
             return true
@@ -90,10 +131,21 @@ class AccountCooldownTracker(
         }
     }
 
+    /**
+     * 尝试竞选断路器 HALF_OPEN 半开探针租约（消费式获取，非 dryRun）。
+     */
     fun tryAcquireCircuitLease(accountId: String, family: String? = null): Boolean {
         return circuitBreaker.canAcquireLease(accountId, family, dryRun = false)
     }
 
+    /**
+     * 记录账号遭遇 429 ResourceExhausted 限流。
+     *
+     * 同步写入：
+     * 1. 冷却截止绝对时间戳（当前时间 + effectiveCooldownMs）；
+     * 2. 配额耗尽版本锁（记录发生 429 时的快照抓取时间 [fetchedAt]）；
+     * 3. 驱动内部断路器记录一次 429 失败。
+     */
     fun record429(
         failedAccountId: String,
         targetFamily: String,
@@ -135,6 +187,16 @@ class AccountCooldownTracker(
         circuitBreaker.recordFailure(failedAccountId, targetFamily, statusCode)
     }
 
+    /**
+     * 在配额全量刷新或定时同步后，扫描并清除已恢复健康的账号冷却状态与耗尽版本锁。
+     *
+     * 清除防御前提（全部满足方可解锁）：
+     * 1. **时间窗口已过**：当前系统时间必须已越过 [rateLimitExpirations] 截止时间戳；
+     * 2. **配额快照有效且无错误**：快照不可呈现 isError 或 isForbidden；
+     * 3. **配额版本已刷新**：快照抓取时间必须严格大于遭遇 429 时的历史版本（fetchedAt > failedVersion）；
+     * 4. **健康度达标**：对应模型族的所有配额桶均未耗尽，且剩余百分比与分数值高于健康阈值；
+     * 5. **原子 CAS 移除**：使用 [ConcurrentHashMap.remove(key, value)] 原子撤销耗尽标记并驱动断路器恢复。
+     */
     fun cleanRecoveredExpirations(
         quotas: Map<String, AccountQuotaSnapshot>,
         effectiveCooldownMs: Long,
@@ -181,6 +243,9 @@ class AccountCooldownTracker(
         }
     }
 
+    /**
+     * 重置并清空所有账号的耗尽版本锁、冷却倒计时以及断路器状态。
+     */
     fun clear() {
         exhaustedQuotaVersions.clear()
         rateLimitExpirations.clear()

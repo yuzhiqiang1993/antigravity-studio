@@ -146,6 +146,7 @@ class UsageAggregatorTest {
         assertEquals(10_000L, stats.totalReasoning)
         assertEquals(2L, stats.totalCalls)
         assertEquals(2L, stats.totalConversations)
+        @Suppress("DEPRECATION")
         assertEquals(150_000.0 / 450_000.0, stats.cacheHitRatio, 0.000001)
         assertEquals(150_000.0 / 450_000.0, stats.promptCacheHitRatio ?: -1.0, 0.000001)
         assertTrue(stats.estimatedCostUsd > 0.0)
@@ -302,6 +303,7 @@ class UsageAggregatorTest {
         )
 
         assertEquals(0.6, stats.promptCacheHitRatio ?: -1.0, 0.000001)
+        @Suppress("DEPRECATION")
         assertEquals(0.6, stats.cacheHitRatio, 0.000001)
         assertTrue(!stats.cacheHitRateIncomplete)
     }
