@@ -39,4 +39,26 @@ class ProviderEditorUtilsTest {
         assertEquals("https://api.example.com", normalizeBaseUrl("https://api.example.com"))
         assertEquals("", normalizeBaseUrl("   "))
     }
+
+    @Test
+    fun detectPresetIdRecognizesMagpie() {
+        assertEquals("magpie", detectPresetId("http://127.0.0.1:3425/v1"))
+        assertEquals("cpa", detectPresetId("http://127.0.0.1:8317/v1"))
+    }
+
+    @Test
+    fun magpiePresetIsPlacedBeforeCpa() {
+        val allPresets = com.yuzhiqiang.antigravity.ui.presets.ProviderPresets.allPresets
+        val magpieIndex = allPresets.indexOfFirst { it.id == "magpie" }
+        val cpaIndex = allPresets.indexOfFirst { it.id == "cpa" }
+
+        kotlin.test.assertTrue(magpieIndex >= 0, "Magpie preset should exist")
+        kotlin.test.assertTrue(cpaIndex >= 0, "CPA preset should exist")
+        kotlin.test.assertTrue(magpieIndex < cpaIndex, "Magpie preset should be placed before CPA")
+
+        val magpie = allPresets[magpieIndex]
+        assertEquals("Magpie", magpie.name)
+        assertEquals("http://127.0.0.1:3425/v1", magpie.defaultBaseUrl)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.ProviderProtocol.OPENAI_CHAT_COMPLETIONS, magpie.protocol)
+    }
 }
