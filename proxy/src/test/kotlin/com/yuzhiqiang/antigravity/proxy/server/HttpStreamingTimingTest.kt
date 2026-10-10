@@ -23,7 +23,7 @@ import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -375,7 +375,7 @@ class HttpStreamingTimingTest {
                             releases[index].complete(Unit)
                         }
                         while (true) {
-                            val line = source.readUTF8Line() ?: break
+                            val line = source.readLine() ?: break
                             received.append(line).append('\n')
                         }
                         assertTrue(received.contains("usageMetadata"))

@@ -18,7 +18,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -182,7 +182,7 @@ interface ProviderAdapter {
             var firstLine = true
 
             while (!channel.isClosedForRead) {
-                val rawLine = channel.readUTF8Line() ?: break
+                val rawLine = channel.readLine() ?: break
                 val line = if (firstLine) rawLine.removePrefix("\uFEFF") else rawLine
                 firstLine = false
 

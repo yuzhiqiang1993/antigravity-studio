@@ -11,7 +11,6 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.cio.CIO as ClientCIO
-import io.ktor.client.plugins.SaveBodyPlugin
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.HttpResponseData
 import io.ktor.client.request.prepareGet
@@ -394,7 +393,6 @@ class OfficialPassthroughFailureTest {
         val responseClient = HttpClient(ClientCIO) {
             // fake 流必须由 handler 按次读取，默认渠道转换的复制协程会提前读尽 prefix 并触发异常。
             useDefaultTransformers = !streaming
-            install(SaveBodyPlugin) { disabled = true }
         }
         val responseJob = Job()
         val response = fakeResponse(responseClient, source, streaming, responseJob)
