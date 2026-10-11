@@ -373,16 +373,20 @@ fun ModelsScreen(
                 editingSingleModel = null
             },
             onSave = { provider, models ->
-                val saved = if (dialogModel != null) {
+                val error = if (dialogModel != null) {
                     val updated = models.firstOrNull { model ->
                         model.providerModelId == dialogModel.providerModelId
                     }
-                    updated != null && modelViewModel.updateSingleModel(updated)
+                    if (updated != null) {
+                        modelViewModel.updateSingleModelDetailed(updated)
+                    } else {
+                        s.commonUnknown
+                    }
                 } else {
-                    modelViewModel.saveProvider(provider, models)
+                    modelViewModel.saveProviderDetailed(provider, models)
                 }
-                if (saved) selectedTabId = provider.id
-                saved
+                if (error == null) selectedTabId = provider.id
+                error
             }
         )
     }

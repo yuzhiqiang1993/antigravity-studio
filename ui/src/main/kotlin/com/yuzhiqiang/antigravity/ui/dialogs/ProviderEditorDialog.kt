@@ -32,13 +32,14 @@ fun ProviderEditorDialog(
     initialModels: List<ProviderModelBinding> = emptyList(),
     editingSingleModel: ProviderModelBinding? = null,
     onDismiss: () -> Unit,
-    onSave: suspend (Provider, List<ProviderModelBinding>) -> Boolean,
+    onSave: suspend (Provider, List<ProviderModelBinding>) -> String?,
     isDebugMode: Boolean = false,
     onViewModelCatalog: (String) -> Unit = {}
 ) {
     val s = strings()
     val scope = rememberCoroutineScope()
     var isSaving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     val isSingleModelMode = editingSingleModel != null
     var currentStep by remember {
@@ -88,6 +89,7 @@ fun ProviderEditorDialog(
 
     fun markDirty() {
         if (!isDirty) isDirty = true
+        if (saveError != null) saveError = null
     }
 
     fun updateSuggestedEndpoints() {
@@ -260,9 +262,15 @@ fun ProviderEditorDialog(
             protocol = protocol
         )
         isSaving = true
+        saveError = null
         scope.launch {
             try {
-                if (onSave(finalProvider, finalModels)) onDismiss()
+                val error = onSave(finalProvider, finalModels)
+                if (error == null) {
+                    onDismiss()
+                } else {
+                    saveError = error
+                }
             } finally {
                 isSaving = false
             }
@@ -450,7 +458,10 @@ fun ProviderEditorDialog(
                     baseUrl = baseUrl,
                     selectedModelCount = selectedModelIds.size,
                     incompleteSelectedCount = incompleteSelectedCount,
+                    saveError = saveError,
+                    onDismissSaveError = { saveError = null },
                     onPrevStep = {
+                        saveError = null
                         currentStep = when (currentStep) {
                             ProviderEditStep.SELECT_MODELS -> ProviderEditStep.CONFIG_CONNECTION
                             ProviderEditStep.CONFIG_CONNECTION -> ProviderEditStep.SELECT_PRESET

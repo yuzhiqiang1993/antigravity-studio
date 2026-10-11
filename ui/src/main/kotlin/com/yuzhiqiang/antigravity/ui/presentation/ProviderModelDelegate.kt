@@ -158,11 +158,26 @@ class ProviderModelDelegate(
         return message
     }
 
-    suspend fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean =
-        command({ s.modelsProviderSaveFailed(humanizeSaveErrorMessage(it.message, bindings)) }) {
+    suspend fun saveProviderDetailed(
+        provider: Provider,
+        bindings: List<ProviderModelBinding>
+    ): String? {
+        return try {
             service.saveProvider(provider, bindings)
             showNotice(s.modelsProviderSaved(provider.name), NoticeKind.SUCCESS)
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val humanizedError = humanizeSaveErrorMessage(error.message, bindings)
+            val fullErrorText = s.modelsProviderSaveFailed(humanizedError)
+            showNotice(fullErrorText, NoticeKind.ERROR)
+            fullErrorText
         }
+    }
+
+    suspend fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean =
+        saveProviderDetailed(provider, bindings) == null
 
     fun deleteProvider(providerId: String): Job = scope.launch {
         command({ s.modelsProviderDeleteFailed(it.message ?: s.commonUnknown) }) {
@@ -176,11 +191,23 @@ class ProviderModelDelegate(
         }
     }
 
-    suspend fun updateSingleModel(binding: ProviderModelBinding): Boolean =
-        command({ s.modelsModelUpdateFailed(humanizeSaveErrorMessage(it.message, listOf(binding))) }) {
+    suspend fun updateSingleModelDetailed(binding: ProviderModelBinding): String? {
+        return try {
             service.updateSingleModel(binding)
             showNotice(s.modelsModelUpdated(binding.effectiveName), NoticeKind.SUCCESS)
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val humanizedError = humanizeSaveErrorMessage(error.message, listOf(binding))
+            val fullErrorText = s.modelsModelUpdateFailed(humanizedError)
+            showNotice(fullErrorText, NoticeKind.ERROR)
+            fullErrorText
         }
+    }
+
+    suspend fun updateSingleModel(binding: ProviderModelBinding): Boolean =
+        updateSingleModelDetailed(binding) == null
 
     suspend fun saveCompressionPolicy(
         targetType: CompressionPolicyTargetType,

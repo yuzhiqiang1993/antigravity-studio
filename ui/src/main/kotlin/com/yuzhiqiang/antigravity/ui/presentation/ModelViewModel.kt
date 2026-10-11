@@ -38,12 +38,18 @@ class ModelViewModel(
     suspend fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean =
         providerModelDelegate.saveProvider(provider, bindings)
 
+    suspend fun saveProviderDetailed(provider: Provider, bindings: List<ProviderModelBinding>): String? =
+        providerModelDelegate.saveProviderDetailed(provider, bindings)
+
     fun deleteProvider(providerId: String) = providerModelDelegate.deleteProvider(providerId)
 
     fun deleteSingleModel(modelId: String) = providerModelDelegate.deleteSingleModel(modelId)
 
     suspend fun updateSingleModel(updatedBinding: ProviderModelBinding): Boolean =
         providerModelDelegate.updateSingleModel(updatedBinding)
+
+    suspend fun updateSingleModelDetailed(updatedBinding: ProviderModelBinding): String? =
+        providerModelDelegate.updateSingleModelDetailed(updatedBinding)
 
     suspend fun saveCompressionPolicy(
         targetType: CompressionPolicyTargetType,
