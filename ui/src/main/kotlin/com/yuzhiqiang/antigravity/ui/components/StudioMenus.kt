@@ -125,6 +125,7 @@ fun StudioDropdownMenuItem(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingText: String? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
     subtitle: String? = null,
     isSelected: Boolean = false,
     showCheckSlot: Boolean = false,
@@ -166,7 +167,7 @@ fun StudioDropdownMenuItem(
         isHovered && isDestructive -> if (isDark) MaterialTheme.colorScheme.error.copy(alpha = 0.16f) else MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
         isHovered && isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
         isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.06f)
-        isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+        isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
         else -> Color.Transparent
     }
     val animatedItemBg by animateColorAsState(
@@ -178,8 +179,8 @@ fun StudioDropdownMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (subtitle.isNullOrBlank()) 36.dp else 46.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(if (subtitle.isNullOrBlank()) 32.dp else 44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(animatedItemBg)
             .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
@@ -190,11 +191,11 @@ fun StudioDropdownMenuItem(
                 indication = null
             )
             .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // 左侧主要区域（图标/勾选槽 + 文本）
         Row(
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -207,7 +208,7 @@ fun StudioDropdownMenuItem(
                         Icon(
                             imageVector = Icons.Outlined.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -243,29 +244,38 @@ fun StudioDropdownMenuItem(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (!trailingText.isNullOrBlank()) {
-                Text(
-                    text = trailingText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = StudioDesignTokens.TextSize.caption,
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (trailingIcon != null) {
-                trailingIcon.invoke()
-            } else if (isSelected && !showCheckSlot) {
-                Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
+        // 仅在存在后置内容时渲染间隔与右侧区域
+        val hasTrailing = trailingContent != null || !trailingText.isNullOrBlank() || trailingIcon != null || (isSelected && !showCheckSlot)
+        if (hasTrailing) {
+            Spacer(modifier = Modifier.width(10.dp))
+            if (trailingContent != null) {
+                trailingContent()
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (!trailingText.isNullOrBlank()) {
+                        Text(
+                            text = trailingText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = StudioDesignTokens.TextSize.caption,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (trailingIcon != null) {
+                        trailingIcon.invoke()
+                    } else if (isSelected && !showCheckSlot) {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
     }
@@ -484,8 +494,8 @@ fun StudioDropdownTrigger(
 fun StudioMenuDivider(modifier: Modifier = Modifier) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     HorizontalDivider(
-        modifier = modifier.padding(vertical = 4.dp, horizontal = 4.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.6f),
+        modifier = modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f),
         thickness = 1.dp
     )
 }
@@ -502,13 +512,14 @@ fun StudioMenuSectionHeader(
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = StudioDesignTokens.TextSize.micro,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp
         ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         maxLines = 1
     )
 }

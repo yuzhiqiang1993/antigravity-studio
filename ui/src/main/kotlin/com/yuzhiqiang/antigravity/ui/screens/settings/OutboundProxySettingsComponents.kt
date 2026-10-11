@@ -28,6 +28,8 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.ui.components.StudioPillGroup
+import com.yuzhiqiang.antigravity.ui.components.StudioPillOption
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -39,67 +41,19 @@ internal fun OutboundProxyModePillGroup(
     s: Strings,
     modifier: Modifier = Modifier
 ) {
-    val modes = listOf(
-        OutboundProxyMode.AUTO to (s.settingsOutboundAuto to s.settingsOutboundRecommended),
-        OutboundProxyMode.DIRECT to (s.settingsOutboundDirect to null),
-        OutboundProxyMode.SYSTEM to (s.settingsOutboundSystem to null),
-        OutboundProxyMode.MANUAL to (s.settingsOutboundManual to null)
+    val options = listOf(
+        StudioPillOption(OutboundProxyMode.AUTO, s.settingsOutboundAuto, s.settingsOutboundRecommended),
+        StudioPillOption(OutboundProxyMode.DIRECT, s.settingsOutboundDirect),
+        StudioPillOption(OutboundProxyMode.SYSTEM, s.settingsOutboundSystem),
+        StudioPillOption(OutboundProxyMode.MANUAL, s.settingsOutboundManual)
     )
 
-    Row(
+    StudioPillGroup(
+        options = options,
+        selectedValue = selectedMode,
+        onSelect = onSelectMode,
         modifier = modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(AppTokens.Radius.pill))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(AppTokens.Radius.pill)
-            )
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        modes.forEach { (mode, pair) ->
-            val (label, badge) = pair
-            val selected = selectedMode == mode
-            val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-            val text = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-
-            Row(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                    .background(bg)
-                    .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = text
-                )
-                if (badge != null && !selected) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -130,45 +84,16 @@ internal fun CompactManualProxyForm(
         horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
     ) {
         // 协议切换胶囊 (HTTP / SOCKS5)
-        Row(
-            modifier = Modifier
-                .height(28.dp)
-                .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                    RoundedCornerShape(AppTokens.Radius.pill)
-                )
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            listOf(
-                OutboundProxyProtocol.HTTP to "HTTP",
-                OutboundProxyProtocol.SOCKS5 to "SOCKS5"
-            ).forEach { (proto, label) ->
-                val selected = config.protocol == proto
-                val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                val textColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                        .background(bg)
-                        .clickable { onProtocolChange(proto) }
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = StudioDesignTokens.TextSize.micro),
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = textColor
-                    )
-                }
-            }
-        }
+        StudioPillGroup(
+            options = listOf(
+                StudioPillOption(OutboundProxyProtocol.HTTP, "HTTP"),
+                StudioPillOption(OutboundProxyProtocol.SOCKS5, "SOCKS5")
+            ),
+            selectedValue = config.protocol,
+            onSelect = onProtocolChange,
+            itemHorizontalPadding = 8.dp,
+            fontSize = StudioDesignTokens.TextSize.micro
+        )
 
         // 主机输入框
         val hostBorderColor = if (hostError) {
