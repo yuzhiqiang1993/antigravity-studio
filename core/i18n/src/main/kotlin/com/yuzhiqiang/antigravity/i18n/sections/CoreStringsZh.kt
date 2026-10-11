@@ -371,6 +371,8 @@ object CoreStringsZh : CoreStrings {
         else -> "$provider 调用失败（$statusCode）"
     }
     override fun topologyTickerSessionContext(client: String, model: String) = "来自 $client 的会话 · 使用 $model 模型"
+    override fun topologyTickerSubagentContext(client: String, model: String) = "来自 $client 的子代理 · 使用 $model 模型"
+    override val topologySubagentBadge = "子代理"
     override fun topologyTickerUpstreamModel(model: String) = "上游 $model"
     override val topologyTickerUpstreamModelTooltip = "上游厂商实际响应的模型版本"
     override fun topologyTickerConcurrentRequests(count: Int) = "$count 个请求处理中"

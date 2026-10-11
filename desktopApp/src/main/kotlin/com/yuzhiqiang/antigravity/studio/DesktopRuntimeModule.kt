@@ -45,7 +45,8 @@ val desktopRuntimeModule = module {
             activityService = get(),
             updateService = get(),
             modelService = get(),
-            hostService = get()
+            hostService = get(),
+            parentSessionQuery = getOrNull()
         ).also { runtime ->
             AppLifecycle.register(
                 AppCloseable.of("AppRuntime", priority = 100) {

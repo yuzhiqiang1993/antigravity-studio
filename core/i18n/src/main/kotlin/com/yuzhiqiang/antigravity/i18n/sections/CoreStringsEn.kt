@@ -372,6 +372,8 @@ object CoreStringsEn : CoreStrings {
         else -> "$provider call failed ($statusCode)"
     }
     override fun topologyTickerSessionContext(client: String, model: String) = "Session from $client · using $model"
+    override fun topologyTickerSubagentContext(client: String, model: String) = "Subagent from $client · using $model"
+    override val topologySubagentBadge = "Subagent"
     override fun topologyTickerUpstreamModel(model: String) = "upstream $model"
     override val topologyTickerUpstreamModelTooltip = "Actual model version returned by upstream vendor"
     override fun topologyTickerConcurrentRequests(count: Int) = "$count in progress"

@@ -192,6 +192,13 @@ object ActivityRecorder : LiveActivityBuffer {
             return IGNORED_LOG_ID
         }
         val id = UUID.randomUUID().toString()
+        val cleanAccountId = routedAccountId?.takeIf { it.isNotBlank() }
+        val cleanSessionId = sessionId?.takeIf { it.isNotBlank() }
+        val parentSessionId = if (cleanSessionId != null) {
+            parentSessionQuery.resolveParentSessionId(cleanSessionId)
+        } else null
+        val isSubagent = !parentSessionId.isNullOrBlank()
+
         val newLog = ActivityLog(
             id = id,
             timestamp = timestamp,
@@ -215,7 +222,8 @@ object ActivityRecorder : LiveActivityBuffer {
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
             requestHeaders = requestHeaders,
-            requestBody = sanitizePayload(requestBody)
+            requestBody = sanitizePayload(requestBody),
+            isSubagent = isSubagent
         )
         inFlightLogs[id] = newLog
         publishRequest(newLog)
@@ -231,11 +239,6 @@ object ActivityRecorder : LiveActivityBuffer {
             }
             next
         }
-        val cleanAccountId = routedAccountId?.takeIf { it.isNotBlank() }
-        val cleanSessionId = sessionId?.takeIf { it.isNotBlank() }
-        val parentSessionId = if (cleanSessionId != null) {
-            parentSessionQuery.resolveParentSessionId(cleanSessionId)
-        } else null
 
         val now = if (timestamp > 0L) timestamp else System.currentTimeMillis()
         sessionTracker.start(

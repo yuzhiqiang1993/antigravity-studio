@@ -137,7 +137,8 @@ object RouteAttributionFormatter {
             sessionId = log.sessionId,
             isNotableDispatch = headlineResult.isNotable,
             isOfficialRequest = log.isOfficialPassthrough || log.providerName.isNullOrBlank(),
-            providerName = log.providerName?.takeIf { it.isNotBlank() }
+            providerName = log.providerName?.takeIf { it.isNotBlank() },
+            isSubagent = log.isSubagent
         )
     }
 
