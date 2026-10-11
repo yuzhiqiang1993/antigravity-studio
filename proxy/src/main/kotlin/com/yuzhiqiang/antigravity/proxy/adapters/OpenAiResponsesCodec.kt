@@ -228,7 +228,7 @@ object OpenAiResponsesCodec {
             }
             Result.success(chunks)
         } catch (error: Exception) {
-            Result.failure(if (error is UpstreamFormatException) error
+            Result.failure(if (error is UpstreamProtocolException) error
                 else IllegalArgumentException("解析 OpenAI Responses 响应失败：${error.message}", error))
         }
     }
@@ -295,13 +295,24 @@ object OpenAiResponsesCodec {
                 else listOf(NeutralStreamChunk.ResponseMetadata(responseModelId)) + chunks)
         } catch (error: Exception) {
             AppLog.w("Proxy/Responses") { "流解析失败 events=${state.eventCounts} snapshot=${state.hasSnapshot}" }
-            Result.failure(if (error is UpstreamFormatException) error
+            Result.failure(if (error is UpstreamProtocolException) error
                 else IllegalArgumentException("解析 OpenAI Responses 流事件失败：${error.message}", error))
         }
     }
 
-    private class UpstreamFormatException : IllegalArgumentException(
+    internal open class UpstreamProtocolException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
+
+    internal class UpstreamFormatException : UpstreamProtocolException(
         "上游返回的 OpenAI Responses 数据不完整或不符合 JSON 协议，Studio 已停止处理本次响应。请检查当前配置的上游服务或网关。"
+    )
+
+    internal class UpstreamToolArgumentsFormatException(
+        val toolName: String?,
+        val rawArguments: String?,
+        cause: Throwable? = null
+    ) : UpstreamProtocolException(
+        "上游模型输出的工具${toolName?.takeIf(String::isNotBlank)?.let { " '$it'" } ?: ""}参数不是完整 JSON 对象（可能是上游输出被截断或生成中途中断）",
+        cause
     )
 
     /** 仅在原始数据边界确认格式错误，不能把适配器内部异常都归给上游。 */
@@ -313,10 +324,14 @@ object OpenAiResponsesCodec {
     }
 
     internal fun parsingError(error: Throwable, responseStarted: Boolean = false) = NeutralStreamChunk.Error(
-        error.message ?: "Studio 无法处理 OpenAI Responses 响应",
-        502,
+        message = error.message ?: "Studio 无法处理 OpenAI Responses 响应",
+        statusCode = 502,
         responseStarted = responseStarted,
-        source = if (error is UpstreamFormatException) StreamErrorSource.UPSTREAM_PROTOCOL else StreamErrorSource.STUDIO_ADAPTER
+        source = if (error is UpstreamProtocolException || error.cause is UpstreamProtocolException) {
+            StreamErrorSource.UPSTREAM_PROTOCOL
+        } else {
+            StreamErrorSource.STUDIO_ADAPTER
+        }
     )
 
     private fun messageItems(message: NeutralMessage): List<JsonElement> {
@@ -487,7 +502,9 @@ object OpenAiResponsesCodec {
         }
         if (allowTools) {
             state.pendingTools().forEach { output ->
-                require(!output.tool.incomplete) { "Responses 正常完成时仍有显式未完成的工具" }
+                if (output.tool.incomplete) {
+                    throw UpstreamProtocolException("上游响应声明正常完成，但包含未完成的工具调用（可能是流被异常提前收尾）")
+                }
                 val item = buildJsonObject {
                     put("type", "function_call")
                     output.index?.let { put("output_index", it) }
@@ -541,10 +558,12 @@ object OpenAiResponsesCodec {
             require(!id.isNullOrBlank() && !name.isNullOrBlank()) { "Responses 工具缺少 call_id 或名称" }
             val parsed = try {
                 json.parseToJsonElement(arguments)
-            } catch (_: Exception) {
-                throw IllegalArgumentException("Responses 工具参数不是完整 JSON 对象")
+            } catch (cause: Exception) {
+                throw UpstreamToolArgumentsFormatException(name, arguments, cause)
             }
-            require(parsed is JsonObject) { "Responses 工具参数必须是完整 JSON 对象" }
+            if (parsed !is JsonObject) {
+                throw UpstreamToolArgumentsFormatException(name, arguments)
+            }
             if (tool.closed) return emptyList()
             tool.id = id
             tool.name = name

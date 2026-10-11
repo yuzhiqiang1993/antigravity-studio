@@ -303,6 +303,51 @@ class OpenAiResponsesSnapshotTest {
         }
     }
 
+    @Test
+    fun truncatedOrMalformedToolArgumentsAreClassifiedAsUpstreamProtocolError() {
+        val truncatedEvent = """{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_1","name":"write_to_file","arguments":"{\"path\":\"/test.md\","}}"""
+        val failure = OpenAiResponsesCodec.parseStreamEvent(truncatedEvent, OpenAiResponsesCodec.StreamState()).exceptionOrNull()
+        assertTrue(failure is OpenAiResponsesCodec.UpstreamToolArgumentsFormatException)
+        assertTrue(failure.message!!.contains("write_to_file"))
+        assertTrue(failure.message!!.contains("截断") || failure.message!!.contains("中断"))
+
+        val errorChunk = OpenAiResponsesCodec.parsingError(failure)
+        assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, errorChunk.source)
+        assertEquals(502, errorChunk.statusCode)
+
+        val classified = com.yuzhiqiang.antigravity.proxy.server.ByokForwardHandler.classifyErrorSource(errorChunk)
+        assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, classified.source)
+
+        val encoded = com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder.newStreamEncoder().encode(classified).joinToString("")
+        assertTrue(encoded.contains("上游响应格式异常"))
+        assertFalse(encoded.contains("Studio 协议适配异常"))
+        assertTrue(encoded.contains("write_to_file"))
+    }
+
+    @Test
+    fun streamInterruptedPendingToolOnResponseCompletedIsUpstreamProtocolError() {
+        val state = OpenAiResponsesCodec.StreamState()
+        // 收到工具元数据，但后续由于断流无参数 delta
+        OpenAiResponsesCodec.parseStreamEvent(
+            """{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_2","name":"run_command"}}""",
+            state
+        ).getOrThrow()
+        // 上游断流收尾直接发送 completed
+        val failure = OpenAiResponsesCodec.parseStreamEvent(
+            """{"type":"response.completed","response":{"status":"completed","output":[]}}""",
+            state
+        ).exceptionOrNull()
+        assertTrue(failure is OpenAiResponsesCodec.UpstreamProtocolException)
+
+        val errorChunk = OpenAiResponsesCodec.parsingError(failure)
+        assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, errorChunk.source)
+        val classified = com.yuzhiqiang.antigravity.proxy.server.ByokForwardHandler.classifyErrorSource(errorChunk)
+        assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, classified.source)
+        val encoded = com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder.newStreamEncoder().encode(classified).joinToString("")
+        assertTrue(encoded.contains("上游响应格式异常"))
+        assertFalse(encoded.contains("Studio 协议适配异常"))
+    }
+
     private fun parse(data: String, state: OpenAiResponsesCodec.StreamState = OpenAiResponsesCodec.StreamState()) =
         OpenAiResponsesCodec.parseStreamEvent(data, state).getOrThrow()
 

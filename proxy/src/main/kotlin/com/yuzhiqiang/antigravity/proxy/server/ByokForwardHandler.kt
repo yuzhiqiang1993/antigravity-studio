@@ -675,7 +675,11 @@ class ByokForwardHandler(
 
                 message.contains("invalid") ||
                     message.contains("parse") ||
-                    message.contains("解析") -> StreamErrorSource.STUDIO_ADAPTER
+                    message.contains("解析") -> if (message.contains("上游") || message.contains("upstream")) {
+                        StreamErrorSource.UPSTREAM_PROTOCOL
+                    } else {
+                        StreamErrorSource.STUDIO_ADAPTER
+                    }
 
                 else -> StreamErrorSource.STUDIO_PROXY
             }
