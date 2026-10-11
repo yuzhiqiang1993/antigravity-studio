@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.NoticeState
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -65,6 +66,14 @@ object UiEventBus {
 
     fun dismissConfirmDialog() {
         activeCenter.dismissConfirmDialog()
+    }
+    // endregion
+
+    // region GlobalRefresh
+    val globalRefreshEvents: SharedFlow<Unit> get() = activeCenter.globalRefreshEvents
+
+    fun triggerGlobalRefresh() {
+        activeCenter.triggerGlobalRefresh()
     }
     // endregion
 

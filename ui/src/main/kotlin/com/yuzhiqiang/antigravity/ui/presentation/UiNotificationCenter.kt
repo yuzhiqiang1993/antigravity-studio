@@ -2,8 +2,11 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.NoticeState
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
@@ -29,6 +32,9 @@ class UiNotificationCenter(
 
     private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
     val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
+
+    private val _globalRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val globalRefreshEvents: SharedFlow<Unit> = _globalRefreshEvents.asSharedFlow()
 
     @Volatile
     private var lastNoticeMessage: String? = null
@@ -60,6 +66,11 @@ class UiNotificationCenter(
     @Synchronized
     fun dismissConfirmDialog() {
         _confirmDialog.value = null
+    }
+
+    @Synchronized
+    fun triggerGlobalRefresh() {
+        _globalRefreshEvents.tryEmit(Unit)
     }
 
     @Synchronized

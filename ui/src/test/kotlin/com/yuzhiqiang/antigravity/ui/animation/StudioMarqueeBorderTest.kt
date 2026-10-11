@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import com.yuzhiqiang.antigravity.ui.components.toUiModel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -402,7 +403,7 @@ class StudioMarqueeBorderTest {
                 ) {
                     com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme(themeMode = theme) {
                         com.yuzhiqiang.antigravity.ui.components.StudioAccountCard(
-                            account = account,
+                            account = account.toUiModel(),
                             quotaSnapshot = null,
                             state = com.yuzhiqiang.antigravity.ui.components.AccountCardState(isActivelyServing = activeState.value),
                             actions = com.yuzhiqiang.antigravity.ui.components.AccountCardActions({}, {}, {}, {}),

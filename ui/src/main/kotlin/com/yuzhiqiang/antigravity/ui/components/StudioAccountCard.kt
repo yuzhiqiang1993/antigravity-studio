@@ -39,7 +39,6 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.animation.*
@@ -62,7 +61,7 @@ import com.yuzhiqiang.antigravity.ui.utils.formatAccountCardDate
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioAccountCard(
-    account: AccountInfo,
+    account: AccountCardUiModel,
     quotaSnapshot: AccountQuotaSnapshot?,
     state: AccountCardState,
     actions: AccountCardActions,
@@ -131,16 +130,16 @@ fun StudioAccountCard(
         when {
             quotaSnapshot?.tier == AccountTier.ULTRA ||
                     quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
-                    account.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
+                    account.tier == AccountTier.ULTRA -> AccountTier.ULTRA
 
             quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
                     quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
-                    account.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
+                    account.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
 
             quotaSnapshot?.tier == AccountTier.PRO ||
                     quotaSnapshot?.isPro == true ||
                     quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
-                    account.profile.tier == AccountTier.PRO -> AccountTier.PRO
+                    account.tier == AccountTier.PRO -> AccountTier.PRO
 
             else -> AccountTier.FREE
         }
@@ -508,7 +507,7 @@ fun StudioAccountCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val lastUpdated = quotaSnapshot?.fetchedAt ?: account.lastRefreshedAt
+                val lastUpdated = quotaSnapshot?.fetchedAt ?: account.lastUpdated
                 val timeStr = remember(lastUpdated) {
                     formatAccountCardDate(lastUpdated)
                 }
@@ -709,7 +708,7 @@ fun StudioAccountCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioAccountCard(
-    account: AccountInfo,
+    account: AccountCardUiModel,
     quotaSnapshot: AccountQuotaSnapshot?,
     isRefreshing: Boolean = false,
     isPrivacyMode: Boolean,

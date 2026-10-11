@@ -139,7 +139,7 @@ internal fun extractVerificationUrl(rawError: String): String? {
  * 3. **通用网络与服务异常**：兜底处理网络超时、DNS 失败或服务端 5xx 故障。
  */
 internal fun resolveAccountAnomaly(
-    account: AccountInfo,
+    account: AccountCardUiModel,
     snapshot: AccountQuotaSnapshot?,
     s: Strings
 ): AccountAnomaly? {
@@ -195,3 +195,10 @@ internal fun resolveAccountAnomaly(
 
     return null
 }
+
+internal fun resolveAccountAnomaly(
+    account: AccountInfo,
+    snapshot: AccountQuotaSnapshot?,
+    s: Strings
+): AccountAnomaly? = resolveAccountAnomaly(account.toUiModel(), snapshot, s)
+

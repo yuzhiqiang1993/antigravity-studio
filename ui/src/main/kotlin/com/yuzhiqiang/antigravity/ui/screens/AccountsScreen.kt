@@ -36,6 +36,7 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.AccountPoolDashboard
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioAccountCard
+import com.yuzhiqiang.antigravity.ui.components.toUiModel
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
@@ -637,7 +638,7 @@ fun AccountsScreen(
                                 }
 
                                 StudioAccountCard(
-                                    account = acc,
+                                    account = acc.toUiModel(),
                                     quotaSnapshot = quotas[acc.id],
                                     state = AccountCardState(
                                         isRefreshing = refreshingAccountIds.contains(acc.id),

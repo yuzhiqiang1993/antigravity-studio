@@ -147,4 +147,22 @@ class AppShellViewModelTest {
             assertFalse(viewModel.showOnboardingDialog.value)
         }
     }
+
+    @Test
+    fun globalRefresh_broadcastsAndDelegates() = runBlocking {
+        withViewModel { viewModel, _ ->
+            var eventReceived = false
+            val job = launch(Dispatchers.Unconfined) {
+                UiEventBus.globalRefreshEvents.collect {
+                    eventReceived = true
+                }
+            }
+            try {
+                viewModel.triggerGlobalRefresh()
+                assertTrue(eventReceived)
+            } finally {
+                job.cancel()
+            }
+        }
+    }
 }
