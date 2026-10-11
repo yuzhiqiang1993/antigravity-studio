@@ -267,7 +267,14 @@ internal class OfficialPassthroughResponseHandler(
         fun recordObservation(observation: OfficialSseObservation, atMs: Long, deliveryId: Long) {
             hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
             observation.usage?.let { latestUsage = latestUsage.mergeNonZero(it) }
-            observation.responseModelId?.let { latestResponseModelId = it }
+            observation.responseModelId?.let { respModel ->
+                if (latestResponseModelId != respModel) {
+                    latestResponseModelId = respModel
+                    if (logId != null) {
+                        ActivityRecorder.updateResponseModelId(logId, respModel)
+                    }
+                }
+            }
             observation.toolCallName?.let {
                 if (capturedToolCallName == null) {
                     capturedToolCallName = it

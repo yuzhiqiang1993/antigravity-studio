@@ -71,4 +71,17 @@ class PinnedUpstreamModelTest {
 
         assertEquals("deepseek-v4", replaced.name)
     }
+
+    @Test
+    fun inFlightRequestWithReportedUpstreamImmediatelyUpdatesPinnedModel() {
+        val inFlightWithUpstream = PinnedUpstreamModel().observe(
+            modelDisplayName = model,
+            isPending = true,
+            isUpstreamModelReported = true,
+            upstreamModelName = "deepseek-reasoner"
+        )
+
+        assertEquals(model, inFlightWithUpstream.modelKey)
+        assertEquals("deepseek-reasoner", inFlightWithUpstream.name)
+    }
 }
