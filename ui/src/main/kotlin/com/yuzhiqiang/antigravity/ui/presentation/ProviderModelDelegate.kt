@@ -19,9 +19,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+
 
 enum class ModelTestStatusKind {
     PENDING, SUCCESS, ERROR
@@ -44,7 +44,8 @@ class ProviderModelDelegate(
     val service: ModelService
 ) {
     private val fetchMutex = Mutex()
-    private val probeSequence = AtomicLong()
+    private val probeSequenceLock = Any()
+    private var probeSequenceCounter = 0L
     val config get() = service.config
     val accounts get() = service.accounts
 
@@ -128,8 +129,37 @@ class ProviderModelDelegate(
         command({ it.message ?: s.commonError }) { service.toggleCustomModel(bindingId) }
     }
 
+    private fun humanizeSaveErrorMessage(
+        rawMessage: String?,
+        bindings: List<ProviderModelBinding> = emptyList()
+    ): String {
+        if (rawMessage.isNullOrBlank()) return s.commonUnknown
+        var message = rawMessage
+
+        // 识别形如 Binding <uuid> 并替换为用户看得懂的模型名称
+        val bindingRegex = Regex("""Binding\s+([a-zA-Z0-9_\-]+)""")
+        message = bindingRegex.replace(message) { matchResult ->
+            val id = matchResult.groupValues[1]
+            val matchedModel = bindings.firstOrNull { it.bindingId == id }
+            if (matchedModel != null) {
+                "模型「${matchedModel.effectiveName}」"
+            } else {
+                "模型"
+            }
+        }
+
+        // 去除生硬残留的机器术语
+        message = message
+            .replace("必须支持 text 输入", "必须支持文本输入")
+            .replace("text 输入", "文本输入")
+            .replace("text 输出", "文本输出")
+            .replace("image 输出", "图像输出")
+
+        return message
+    }
+
     suspend fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean =
-        command({ s.modelsProviderSaveFailed(it.message ?: s.commonUnknown) }) {
+        command({ s.modelsProviderSaveFailed(humanizeSaveErrorMessage(it.message, bindings)) }) {
             service.saveProvider(provider, bindings)
             showNotice(s.modelsProviderSaved(provider.name), NoticeKind.SUCCESS)
         }
@@ -147,7 +177,7 @@ class ProviderModelDelegate(
     }
 
     suspend fun updateSingleModel(binding: ProviderModelBinding): Boolean =
-        command({ s.modelsModelUpdateFailed(it.message ?: s.commonUnknown) }) {
+        command({ s.modelsModelUpdateFailed(humanizeSaveErrorMessage(it.message, listOf(binding))) }) {
             service.updateSingleModel(binding)
             showNotice(s.modelsModelUpdated(binding.effectiveName), NoticeKind.SUCCESS)
         }
@@ -180,7 +210,10 @@ class ProviderModelDelegate(
     }
 
     // Distinct revisions prevent StateFlow equality from retaining an older pending object.
-    private fun pendingStatus() = ModelTestStatus(ModelTestStatusKind.PENDING, requestId = probeSequence.incrementAndGet())
+    private fun pendingStatus() = ModelTestStatus(
+        ModelTestStatusKind.PENDING,
+        requestId = synchronized(probeSequenceLock) { ++probeSequenceCounter }
+    )
 
     // Each pending object belongs to one request, including overlapping single/batch tests.
     private fun publishResult(id: String, pending: ModelTestStatus, result: ModelConnectionResult): Boolean {

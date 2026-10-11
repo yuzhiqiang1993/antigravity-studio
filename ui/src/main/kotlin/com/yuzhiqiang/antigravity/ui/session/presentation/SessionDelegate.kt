@@ -7,7 +7,6 @@ import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 会话管理模块 MVI 状态机与协调 Delegate。
@@ -23,7 +22,7 @@ class SessionDelegate(
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
 
     private var refreshJob: Job? = null
-    private val refreshSequence = AtomicInteger(0)
+    private var refreshSequence = 0
     private val refreshLock = Any()
     private val searchQueryFlow = MutableStateFlow("")
 
@@ -43,14 +42,15 @@ class SessionDelegate(
             sessionService.backgroundRefresh.collectLatest { completion ->
                 if (completion.revision == 0L) return@collectLatest
                 val currentSeq = synchronized(refreshLock) {
-                    if (_uiState.value.isScanning) null else refreshSequence.incrementAndGet()
+                    if (_uiState.value.isScanning) null else ++refreshSequence
                 } ?: return@collectLatest
                 try {
                     completeRefresh(completion.errorMessage, isSilent = true, currentSeq)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(errorMessage = error.message) else it }
+                    val latestSeq = synchronized(refreshLock) { refreshSequence }
+                    _uiState.update { if (currentSeq == latestSeq) it.copy(errorMessage = error.message) else it }
                 }
             }
         }
@@ -92,9 +92,11 @@ class SessionDelegate(
         }
     }
 
+    private fun currentRefreshSequence(): Int = synchronized(refreshLock) { refreshSequence }
+
     private fun refresh(force: Boolean) {
         val currentSeq = synchronized(refreshLock) {
-            refreshSequence.incrementAndGet().also {
+            (++refreshSequence).also {
                 _uiState.update { it.copy(isScanning = true, errorMessage = null) }
             }
         }
@@ -108,21 +110,21 @@ class SessionDelegate(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(errorMessage = error.message) else it }
+                _uiState.update { if (currentSeq == currentRefreshSequence()) it.copy(errorMessage = error.message) else it }
             } finally {
-                _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(isScanning = false) else it }
+                _uiState.update { if (currentSeq == currentRefreshSequence()) it.copy(isScanning = false) else it }
             }
         }
     }
 
     private suspend fun completeRefresh(errorMessage: String?, isSilent: Boolean, currentSeq: Int) {
-        if (currentSeq != refreshSequence.get()) return
+        if (currentSeq != currentRefreshSequence()) return
         currentCoroutineContext().ensureActive()
         val workspaces = sessionService.getAvailableWorkspaces()
-        if (currentSeq != refreshSequence.get()) return
+        if (currentSeq != currentRefreshSequence()) return
         currentCoroutineContext().ensureActive()
         _uiState.update { state ->
-            if (currentSeq != refreshSequence.get()) state else state.copy(
+            if (currentSeq != currentRefreshSequence()) state else state.copy(
                 currentTimeEpochMillis = if (isSilent) state.currentTimeEpochMillis else System.currentTimeMillis(),
                 availableWorkspaces = workspaces,
                 errorMessage = errorMessage

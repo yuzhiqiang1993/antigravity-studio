@@ -1,9 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.usage
 
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
-import java.util.Locale
 import kotlin.math.round
 
 /**
@@ -13,11 +10,6 @@ import kotlin.math.round
  * 1 万以上使用“万”，1 亿以上使用“亿”，最多保留两位小数并去掉尾零。
  */
 object UsageNumberFormatter {
-    private val decimalSymbols = DecimalFormatSymbols(Locale.US)
-
-    private val COUNT_FORMAT = ThreadLocal.withInitial { DecimalFormat("#,##0", decimalSymbols) }
-    private val FIXED_1_FORMAT = ThreadLocal.withInitial { DecimalFormat("0.0", decimalSymbols) }
-    private val FIXED_2_FORMAT = ThreadLocal.withInitial { DecimalFormat("0.00", decimalSymbols) }
     private val MONTH_NAMES_EN = arrayOf(
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
@@ -53,8 +45,24 @@ object UsageNumberFormatter {
     }
 
     /** 调用次数等整数使用本地化千位分组，但不使用 Token 缩写。 */
-    fun formatCount(value: Long): String =
-        COUNT_FORMAT.get().format(value.coerceAtLeast(0L))
+    fun formatCount(value: Long): String {
+        val safe = value.coerceAtLeast(0L).toString()
+        val length = safe.length
+        if (length <= 3) return safe
+        val sb = StringBuilder()
+        val firstGroup = length % 3
+        if (firstGroup > 0) {
+            sb.append(safe.substring(0, firstGroup))
+            if (firstGroup < length) sb.append(',')
+        }
+        var i = firstGroup
+        while (i < length) {
+            sb.append(safe.substring(i, i + 3))
+            i += 3
+            if (i < length) sb.append(',')
+        }
+        return sb.toString()
+    }
 
     /** 百分比默认保留一位小数，与插件的 cache-rate 展示精度一致。 */
     fun formatPercent(value: Double, decimals: Int = 1): String {
@@ -86,15 +94,13 @@ object UsageNumberFormatter {
     }
 
     private fun fixed(value: Double, decimals: Int): String {
-        return when (decimals) {
-            0 -> DecimalFormat("0", decimalSymbols).format(value)
-            1 -> FIXED_1_FORMAT.get().format(value)
-            2 -> FIXED_2_FORMAT.get().format(value)
-            else -> {
-                val pattern = "0.${"0".repeat(decimals)}"
-                DecimalFormat(pattern, decimalSymbols).format(value)
-            }
-        }
+        if (decimals <= 0) return round(value).toLong().toString()
+        var factor = 1.0
+        repeat(decimals) { factor *= 10.0 }
+        val rounded = round(value * factor) / factor
+        val whole = rounded.toLong()
+        val frac = round((rounded - whole) * factor).toLong().coerceIn(0L, (factor - 1).toLong())
+        return "$whole.${frac.toString().padStart(decimals, '0')}"
     }
 
     private fun trimFixed(value: Double, decimals: Int): String =

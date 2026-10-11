@@ -4,19 +4,29 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.displayTotalTokens
 import com.yuzhiqiang.antigravity.i18n.Strings
-import java.math.BigDecimal
-import java.math.RoundingMode
+import kotlin.math.floor
+import kotlin.math.round
 
 internal fun formatActivityTokens(total: Long): String = if (total >= 1_000L) {
-    "${BigDecimal.valueOf(total).movePointLeft(3).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()}k"
+    val div = total / 1000.0
+    val rounded = round(div * 10.0) / 10.0
+    if (rounded % 1.0 == 0.0) "${rounded.toLong()}k" else "${rounded}k"
 } else {
     total.toString()
 }
 
 internal fun formatActivityCost(cost: ActivityCostEstimate, s: Strings): String {
     val value = cost.costUsd ?: return s.activityCostUnpriced
-    val amount = BigDecimal.valueOf(value).setScale(3, if (cost.lowerBound) RoundingMode.DOWN else RoundingMode.HALF_UP)
-    if (value > 0.0 && amount.signum() == 0) return "<$0.001"
+    val factor = 1000.0
+    val rounded = if (cost.lowerBound) {
+        floor(value * factor) / factor
+    } else {
+        round(value * factor) / factor
+    }
+    if (value > 0.0 && rounded == 0.0) return "<$0.001"
+    val whole = rounded.toLong()
+    val frac = round((rounded - whole) * factor).toLong().coerceIn(0L, 999L)
+    val amount = "$whole.${frac.toString().padStart(3, '0')}"
     return "${if (cost.lowerBound) "≥" else "≈"}$$amount"
 }
 
