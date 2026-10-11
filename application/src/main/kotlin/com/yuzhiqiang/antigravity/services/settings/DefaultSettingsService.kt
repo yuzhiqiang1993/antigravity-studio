@@ -57,6 +57,9 @@ class DefaultSettingsService(
     override suspend fun updateAutoCheckUpdate(autoCheck: Boolean) = update { it.copy(autoCheckUpdate = autoCheck) }
     override suspend fun updateDefaultSwitchTarget(target: String) = update { it.copy(defaultSwitchTarget = target) }
     override suspend fun updateAiTitleModel(model: String) = update { it.copy(aiTitleModel = model) }
+    override suspend fun updateSubagentModelPolicy(
+        policy: com.yuzhiqiang.antigravity.domain.model.SubagentModelPolicy
+    ) = update { it.copy(subagentModelPolicy = policy) }
     override suspend fun updateDeveloperMode(enabled: Boolean) = update { it.copy(developerMode = enabled) }
     override suspend fun toggleDeveloperMode() = update { it.copy(developerMode = !it.developerMode) }
 

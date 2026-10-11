@@ -25,14 +25,19 @@ object CatalogInjector {
             checkpointWorkers,
             defaultCheckpointWorker
         )
-        if (entries.isEmpty()) return root
+        val needsSubagentOverride = config.subagentModelPolicy.overridesCatalog
+        if (entries.isEmpty() && !needsSubagentOverride) return root
         val response = root["response"] as? JsonObject
         return if (response?.get("models") != null) {
             val updatedResponse = appendCatalogEntries(response, entries)
             val withRoles = injectRoleReferences(updatedResponse, entries)
-            JsonObject(root + ("response" to injectTieredReferences(withRoles, entries)))
+            JsonObject(root + ("response" to injectTieredReferences(withRoles, entries, config)))
         } else {
-            injectTieredReferences(injectRoleReferences(appendCatalogEntries(root, entries), entries), entries)
+            injectTieredReferences(
+                injectRoleReferences(appendCatalogEntries(root, entries), entries),
+                entries,
+                config
+            )
         }
     }
 
@@ -66,21 +71,42 @@ object CatalogInjector {
 
     private fun injectTieredReferences(
         container: JsonObject,
-        entries: List<JsonObject>
+        entries: List<JsonObject>,
+        config: AppConfig
     ): JsonObject {
         if (container["models"] !is JsonObject) return container
         val tieredIds = entries.mapNotNull { entry ->
             entry["catalogKey"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf { it.endsWith("-tiered") }
         }.distinct()
-        if (tieredIds.isEmpty()) return container
+        val policy = config.subagentModelPolicy
+        val needsOverride = policy.overridesCatalog
+        if (tieredIds.isEmpty() && !needsOverride) return container
         val current = container["tieredModelIds"] as? JsonObject ?: JsonObject(emptyMap())
-        val existing = (current["custom"] as? JsonArray)?.toMutableList() ?: mutableListOf()
-        tieredIds.forEach { id ->
-            if (existing.none { it.jsonPrimitive.contentOrNull == id }) existing += JsonPrimitive(id)
+        val withCustom = if (tieredIds.isNotEmpty()) {
+            val existing = (current["custom"] as? JsonArray)?.toMutableList() ?: mutableListOf()
+            tieredIds.forEach { id ->
+                if (existing.none { it.jsonPrimitive.contentOrNull == id }) existing += JsonPrimitive(id)
+            }
+            current + ("custom" to JsonArray(existing))
+        } else {
+            current
         }
-        return JsonObject(container + ("tieredModelIds" to JsonObject(current + ("custom" to JsonArray(existing)))))
+        // 子代理模型覆写：仅当指定模型确实存在于 models 字典时才改写，
+        // 否则客户端会报 "model not found" 导致子代理完全无法启动。
+        val models = container["models"] as JsonObject
+        val overrideId = policy.modelId?.takeIf { policy.overridesCatalog && models.containsKey(it) }
+        val tiered = if (overrideId != null) {
+            val single = JsonArray(listOf(JsonPrimitive(overrideId)))
+            withCustom + SUBAGENT_TIER_KEYS.associateWith { single }
+        } else {
+            withCustom
+        }
+        return JsonObject(container + ("tieredModelIds" to JsonObject(tiered)))
     }
+
+    /** Antigravity 客户端解析子代理模型的三个档位键，与 invoke_subagent 的 Model 参数一一对应 */
+    private val SUBAGENT_TIER_KEYS = listOf("flash", "pro", "flashLite")
 
     private fun injectRoleReferences(
         container: JsonObject,

@@ -92,7 +92,9 @@ data class AppConfig(
     @SerialName("window_state")
     val windowState: WindowStateConfig = WindowStateConfig(),
     @SerialName("desktop_notifications_enabled")
-    val desktopNotificationsEnabled: Boolean = true
+    val desktopNotificationsEnabled: Boolean = true,
+    @SerialName("subagent_model_policy")
+    val subagentModelPolicy: SubagentModelPolicy = SubagentModelPolicy()
 ) {
 
     val isDebugMode: Boolean

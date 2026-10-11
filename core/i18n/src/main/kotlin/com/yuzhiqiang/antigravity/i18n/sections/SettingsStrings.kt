@@ -18,6 +18,20 @@ interface SettingsStrings {
     val settingsThemePaletteDescription: String
     val settingsAiTitleModel: String
     val settingsAiTitleModelDescription: String
+    // 子代理模型策略
+    val settingsSubagentModel: String
+    val settingsSubagentModelDescription: String
+    val settingsSubagentModeTitle: String
+    val settingsSubagentModeDesc: String
+    val settingsSubagentModeOfficial: String
+    val settingsSubagentModeInherit: String
+    val settingsSubagentModeCustom: String
+    val settingsSubagentModeOfficialDesc: String
+    val settingsSubagentModeInheritDesc: String
+    val settingsSubagentModeCustomDesc: String
+    val settingsSubagentTargetModel: String
+    val settingsSubagentTargetModelDesc: String
+    val settingsSubagentModelNotFound: String
     // Theme Palette (赤橙黄绿青蓝紫 + 白)
     val paletteWhite: String
     val paletteRed: String
@@ -167,6 +181,19 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsThemePaletteDescription = "选择应用核心主题色系 (Material Design 3)"
     override val settingsAiTitleModel = "会话标题提炼模型"
     override val settingsAiTitleModelDescription = "指定由 AI 智能概括会话标题时优先使用的官方 Gemini 模型"
+    override val settingsSubagentModel = "子代理模型"
+    override val settingsSubagentModelDescription = "决定 Antigravity 拉起子代理时使用哪个模型"
+    override val settingsSubagentModeTitle = "执行策略"
+    override val settingsSubagentModeDesc = "选择子代理模型解析模式（官方默认作为兜底）"
+    override val settingsSubagentModeOfficial = "官方默认 (兜底)"
+    override val settingsSubagentModeInherit = "跟随主模型"
+    override val settingsSubagentModeCustom = "全局指定模型"
+    override val settingsSubagentModeOfficialDesc = "保持 Antigravity 官方原生策略，Studio 不干预档位解析，作为兜底保底模式。"
+    override val settingsSubagentModeInheritDesc = "子代理启动时自动继承当前主会话所使用的模型（如主模型为 DeepSeek，子代理即使用 DeepSeek）。"
+    override val settingsSubagentModeCustomDesc = "无论主会话使用何种模型，所有子代理均强制使用下方配置的目标模型。"
+    override val settingsSubagentTargetModel = "目标子代理模型"
+    override val settingsSubagentTargetModelDesc = "仅展示宿主客户端当前已启用的可用模型"
+    override val settingsSubagentModelNotFound = "该模型已被禁用或不存在，已自动回退到官方默认兜底"
     override val paletteWhite = "白曜极简"
     override val paletteRed = "赤霞绯红"
     override val paletteOrange = "橙光落日"
@@ -328,6 +355,19 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsThemePaletteDescription = "Choose core theme color scheme (Material Design 3)"
     override val settingsAiTitleModel = "Session Title Model"
     override val settingsAiTitleModelDescription = "Official Gemini model used for summarizing session titles"
+    override val settingsSubagentModel = "Subagent Model"
+    override val settingsSubagentModelDescription = "Determines which model Antigravity uses when launching subagents"
+    override val settingsSubagentModeTitle = "Execution Policy"
+    override val settingsSubagentModeDesc = "Select subagent model resolution mode (Official Default as fallback)"
+    override val settingsSubagentModeOfficial = "Official Default (Fallback)"
+    override val settingsSubagentModeInherit = "Follow Main Model"
+    override val settingsSubagentModeCustom = "Global Fixed Model"
+    override val settingsSubagentModeOfficialDesc = "Preserves Antigravity official native policy without Studio intervention, serving as the default fallback."
+    override val settingsSubagentModeInheritDesc = "Subagents automatically inherit the model used by the active main session."
+    override val settingsSubagentModeCustomDesc = "All subagents consistently use the target model configured below, regardless of the main session model."
+    override val settingsSubagentTargetModel = "Target Subagent Model"
+    override val settingsSubagentTargetModelDesc = "Only shows models currently enabled in the host client"
+    override val settingsSubagentModelNotFound = "This model is disabled or unavailable; falling back to official default."
     override val paletteWhite = "Pure White"
     override val paletteRed = "Crimson Red"
     override val paletteOrange = "Sunset Orange"
