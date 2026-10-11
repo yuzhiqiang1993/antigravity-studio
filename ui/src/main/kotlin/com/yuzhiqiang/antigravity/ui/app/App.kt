@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun App(
+    modifier: Modifier = Modifier,
     viewModel: AppShellViewModel = koinViewModel(),
     notificationCenter: UiNotificationCenter = koinInject(),
     platform: DesktopPlatform = koinInject(),
@@ -100,7 +102,11 @@ fun App(
                 onBackgroundColorChanged(backgroundColor.toArgb())
             }
             Surface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { event ->
+                        AppKeyboardShortcuts.handleKeyEvent(event, viewModel)
+                    },
                 color = backgroundColor
             ) {
                 StudioAmbientBackground(modifier = Modifier.fillMaxSize()) {

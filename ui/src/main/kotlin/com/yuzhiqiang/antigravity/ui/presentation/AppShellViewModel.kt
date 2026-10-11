@@ -115,6 +115,13 @@ class AppShellViewModel(
         accountDelegate?.onWindowFocusGained()
     }
 
+    fun triggerGlobalRefresh() {
+        accountDelegate?.refreshAllQuotas(isManual = true)
+        hostLifecycleDelegate.refreshHostStatus(proxyPortProvider())
+        sessionDelegate?.onIntent(SessionIntent.Refresh())
+        UiEventBus.triggerGlobalRefresh()
+    }
+
     fun startDownloadUpdate(release: ReleaseInfo) = updateDelegate.startDownloadUpdate(release)
     fun cancelDownloadUpdate() = updateDelegate.cancelDownloadUpdate()
     fun installUpdate(artifact: DownloadedUpdateArtifact) = updateDelegate.installUpdate(artifact)

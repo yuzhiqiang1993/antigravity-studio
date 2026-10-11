@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.studio
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -477,6 +479,7 @@ fun main() {
                 onDispose { window.removeWindowFocusListener(focusListener) }
             }
             App(
+                modifier = Modifier.fillMaxSize(),
                 viewModel = shellViewModel,
                 windowVisible = isVisible && !windowState.isMinimized,
                 onBackgroundColorChanged = { argb ->
