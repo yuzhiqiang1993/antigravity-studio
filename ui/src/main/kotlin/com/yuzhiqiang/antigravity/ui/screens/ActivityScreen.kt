@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -46,15 +47,15 @@ fun ActivityScreen(
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val config by activityViewModel.config.collectAsState()
-    val logs by activityViewModel.activityLogs.collectAsState()
-    val costs by activityViewModel.activityCosts.collectAsState()
-    val executionStates by activityViewModel.executionStates.collectAsState()
-    val officialModels by activityViewModel.officialModels.collectAsState()
-    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
-    val currentPage by activityViewModel.currentPage.collectAsState()
-    val pageSize by activityViewModel.pageSize.collectAsState()
-    val dbTotalCount by activityViewModel.totalCount.collectAsState()
+    val config by activityViewModel.config.collectAsStateWithLifecycle()
+    val logs by activityViewModel.activityLogs.collectAsStateWithLifecycle()
+    val costs by activityViewModel.activityCosts.collectAsStateWithLifecycle()
+    val executionStates by activityViewModel.executionStates.collectAsStateWithLifecycle()
+    val officialModels by activityViewModel.officialModels.collectAsStateWithLifecycle()
+    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsStateWithLifecycle()
+    val currentPage by activityViewModel.currentPage.collectAsStateWithLifecycle()
+    val pageSize by activityViewModel.pageSize.collectAsStateWithLifecycle()
+    val dbTotalCount by activityViewModel.totalCount.collectAsStateWithLifecycle()
     val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()

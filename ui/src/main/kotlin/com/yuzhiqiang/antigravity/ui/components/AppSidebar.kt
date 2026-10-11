@@ -28,6 +28,7 @@ import androidx.compose.material3.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.textColors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,8 +72,8 @@ fun AppSidebar(
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
-    val currentTab by viewModel.currentTab.collectAsState()
-    val isCollapsed by viewModel.isSidebarCollapsed.collectAsState()
+    val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val isCollapsed by viewModel.isSidebarCollapsed.collectAsStateWithLifecycle()
 
     val mainItems = listOf(
         SidebarItem(NavTab.OVERVIEW, s.navOverview, Icons.Outlined.Dashboard),
@@ -264,7 +265,7 @@ fun AppSidebar(
                 )
                 Spacer(Modifier.height(8.dp))
 
-                val hasUpdateBadge by viewModel.hasNewVersionBadge.collectAsState()
+                val hasUpdateBadge by viewModel.hasNewVersionBadge.collectAsStateWithLifecycle()
 
                 AppSidebarDrawerItem(
                     item = SidebarItem(NavTab.SETTINGS, s.navSettings, Icons.Outlined.Settings),

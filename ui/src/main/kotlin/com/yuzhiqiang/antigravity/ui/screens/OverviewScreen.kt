@@ -35,7 +35,7 @@ import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -93,34 +93,34 @@ fun OverviewScreen(
     val platform = LocalDesktopPlatform.current
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val actualPort by hostViewModel.actualProxyPort.collectAsState()
-    val isInitialDetecting by hostViewModel.isInitialHostDetecting.collectAsState()
-    val isIdeActive by hostViewModel.isIdeHostActive.collectAsState()
-    val isIdeRunning by hostViewModel.isIdeRunning.collectAsState()
-    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
-    val isCliActive by hostViewModel.isCliHostActive.collectAsState()
-    val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
-    val isAppActive by hostViewModel.isAppHostActive.collectAsState()
-    val isAppRunning by hostViewModel.isAppRunning.collectAsState()
-    val isAppInstalled by hostViewModel.isAppInstalled.collectAsState()
-    val isExtensionActive by hostViewModel.isExtensionHostActive.collectAsState()
-    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsState()
-    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsState()
-    val ideDetailedStatus by hostViewModel.ideDetailedStatus.collectAsState()
-    val appDetailedStatus by hostViewModel.appDetailedStatus.collectAsState()
-    val cliDetailedStatus by hostViewModel.cliDetailedStatus.collectAsState()
-    val extensionDetailedStatus by hostViewModel.extensionDetailedStatus.collectAsState()
-    val config by hostViewModel.config.collectAsState()
-    val hostVersions by hostViewModel.hostVersionUpdates.collectAsState()
-    val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
-    val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
+    val actualPort by hostViewModel.actualProxyPort.collectAsStateWithLifecycle()
+    val isInitialDetecting by hostViewModel.isInitialHostDetecting.collectAsStateWithLifecycle()
+    val isIdeActive by hostViewModel.isIdeHostActive.collectAsStateWithLifecycle()
+    val isIdeRunning by hostViewModel.isIdeRunning.collectAsStateWithLifecycle()
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsStateWithLifecycle()
+    val isCliActive by hostViewModel.isCliHostActive.collectAsStateWithLifecycle()
+    val isCliInstalled by hostViewModel.isCliInstalled.collectAsStateWithLifecycle()
+    val isAppActive by hostViewModel.isAppHostActive.collectAsStateWithLifecycle()
+    val isAppRunning by hostViewModel.isAppRunning.collectAsStateWithLifecycle()
+    val isAppInstalled by hostViewModel.isAppInstalled.collectAsStateWithLifecycle()
+    val isExtensionActive by hostViewModel.isExtensionHostActive.collectAsStateWithLifecycle()
+    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsStateWithLifecycle()
+    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsStateWithLifecycle()
+    val ideDetailedStatus by hostViewModel.ideDetailedStatus.collectAsStateWithLifecycle()
+    val appDetailedStatus by hostViewModel.appDetailedStatus.collectAsStateWithLifecycle()
+    val cliDetailedStatus by hostViewModel.cliDetailedStatus.collectAsStateWithLifecycle()
+    val extensionDetailedStatus by hostViewModel.extensionDetailedStatus.collectAsStateWithLifecycle()
+    val config by hostViewModel.config.collectAsStateWithLifecycle()
+    val hostVersions by hostViewModel.hostVersionUpdates.collectAsStateWithLifecycle()
+    val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsStateWithLifecycle()
+    val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
     var showDiscoveryDialog by remember { mutableStateOf(false) }
 
     val isDark = MaterialTheme.isDark
-    val topologyState by routeTopologyViewModel.topologyState.collectAsState()
-    val isPrivacy by routeTopologyViewModel.isPrivacyMode.collectAsState()
+    val topologyState by routeTopologyViewModel.topologyState.collectAsStateWithLifecycle()
+    val isPrivacy by routeTopologyViewModel.isPrivacyMode.collectAsStateWithLifecycle()
 
     LaunchedEffect(isIdeActive, isAppActive, isCliActive, isExtensionActive) {
         routeTopologyViewModel.updateHostProxyActiveStates(
@@ -625,7 +625,7 @@ private fun EcosystemCockpitBanner(
     val platform = LocalDesktopPlatform.current
     val s = strings()
     val isDark = MaterialTheme.isDark
-    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsStateWithLifecycle()
     val isInstalled by produceState<Boolean?>(null, hostViewModel.service) {
         value = hostViewModel.service.isCockpitPluginInstalled()
     }

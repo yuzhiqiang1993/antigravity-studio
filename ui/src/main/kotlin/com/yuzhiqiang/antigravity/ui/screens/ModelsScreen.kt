@@ -33,6 +33,7 @@ import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.screens.models.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 @Composable
@@ -44,13 +45,13 @@ fun ModelsScreen(
 ) {
     val platform = LocalDesktopPlatform.current
     val tourManager = LocalSpotlightTourManager.current
-    val accounts by modelViewModel.accounts.collectAsState()
-    val config by modelViewModel.config.collectAsState()
-    val officialModels by modelViewModel.officialModels.collectAsState()
-    val officialModelsError by modelViewModel.officialModelsError.collectAsState()
-    val isFetchingOfficial by modelViewModel.isFetchingOfficialModels.collectAsState()
-    val modelTestStatuses by modelViewModel.modelTestStatuses.collectAsState()
-    val providerTestingIds by modelViewModel.providerTestingIds.collectAsState()
+    val accounts by modelViewModel.accounts.collectAsStateWithLifecycle()
+    val config by modelViewModel.config.collectAsStateWithLifecycle()
+    val officialModels by modelViewModel.officialModels.collectAsStateWithLifecycle()
+    val officialModelsError by modelViewModel.officialModelsError.collectAsStateWithLifecycle()
+    val isFetchingOfficial by modelViewModel.isFetchingOfficialModels.collectAsStateWithLifecycle()
+    val modelTestStatuses by modelViewModel.modelTestStatuses.collectAsStateWithLifecycle()
+    val providerTestingIds by modelViewModel.providerTestingIds.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var selectedTabId by remember { mutableStateOf("official") }
@@ -103,7 +104,7 @@ fun ModelsScreen(
         list
     }
 
-    val totalModelsCount = tabItems.sumOf { it.count }
+    val totalModelsCount = remember(tabItems) { tabItems.sumOf { it.count } }
 
     Column(
         modifier = modifier

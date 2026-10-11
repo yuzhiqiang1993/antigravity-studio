@@ -50,12 +50,7 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.textColors
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val ACCOUNT_CARD_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
-    .withZone(ZoneId.systemDefault())
+import com.yuzhiqiang.antigravity.ui.utils.formatAccountCardDate
 
 /**
  * Antigravity Studio 现代化账号卡片组件（1:1 对齐插件经典环形进度仪表盘）：
@@ -132,21 +127,23 @@ fun StudioAccountCard(
         else -> null
     }
 
-    val tier: AccountTier = when {
-        quotaSnapshot?.tier == AccountTier.ULTRA ||
-                quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
-                account.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
+    val tier: AccountTier = remember(account, quotaSnapshot) {
+        when {
+            quotaSnapshot?.tier == AccountTier.ULTRA ||
+                    quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
+                    account.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
 
-        quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
-                quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
-                account.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
+            quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
+                    quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
+                    account.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
 
-        quotaSnapshot?.tier == AccountTier.PRO ||
-                quotaSnapshot?.isPro == true ||
-                quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
-                account.profile.tier == AccountTier.PRO -> AccountTier.PRO
+            quotaSnapshot?.tier == AccountTier.PRO ||
+                    quotaSnapshot?.isPro == true ||
+                    quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
+                    account.profile.tier == AccountTier.PRO -> AccountTier.PRO
 
-        else -> AccountTier.FREE
+            else -> AccountTier.FREE
+        }
     }
 
     // 1. 卡片整体背景 (与全局所有页面卡片严格保持一致)
@@ -514,11 +511,8 @@ fun StudioAccountCard(
                 val lastUpdated = quotaSnapshot?.fetchedAt ?: account.lastRefreshedAt
                 val timeStr = remember(lastUpdated) {
                     if (lastUpdated > 0L) {
-                        try {
-                            ACCOUNT_CARD_DATE_FORMATTER.format(Instant.ofEpochMilli(lastUpdated))
-                        } catch (_: Exception) {
-                            "--"
-                        }
+                        val formatted = formatAccountCardDate(lastUpdated)
+                        if (formatted == "-") "--" else formatted
                     } else {
                         "--"
                     }

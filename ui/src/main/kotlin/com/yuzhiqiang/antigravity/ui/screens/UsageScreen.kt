@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -38,14 +39,14 @@ fun UsageScreen(
 ) {
     val s = strings()
     val language = LocalAppLanguage.current
-    val stats by viewModel.usageStats.collectAsState()
-    val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val isInitialLoading by viewModel.isInitialLoading.collectAsState()
-    val currentTimeRange by viewModel.selectedTimeRange.collectAsState()
-    val customDateRange by viewModel.customDateRange.collectAsState()
-    val selectedSources by viewModel.selectedSources.collectAsState()
-    val selectedModel by viewModel.selectedModel.collectAsState()
-    val autoRefreshInterval by viewModel.autoRefreshInterval.collectAsState()
+    val stats by viewModel.usageStats.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val isInitialLoading by viewModel.isInitialLoading.collectAsStateWithLifecycle()
+    val currentTimeRange by viewModel.selectedTimeRange.collectAsStateWithLifecycle()
+    val customDateRange by viewModel.customDateRange.collectAsStateWithLifecycle()
+    val selectedSources by viewModel.selectedSources.collectAsStateWithLifecycle()
+    val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
+    val autoRefreshInterval by viewModel.autoRefreshInterval.collectAsStateWithLifecycle()
 
     val isCustomRange = currentTimeRange == UsageTimeRange.CUSTOM
     val activeCustomRange = customDateRange?.takeIf { isCustomRange && it.startDate.isNotBlank() }

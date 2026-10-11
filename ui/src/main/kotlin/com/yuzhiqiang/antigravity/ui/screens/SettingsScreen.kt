@@ -25,6 +25,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun SettingsScreen(
@@ -37,12 +38,12 @@ fun SettingsScreen(
     val s = strings()
     val scope = rememberCoroutineScope()
     val tourManager = LocalSpotlightTourManager.current
-    val config by settingsViewModel.config.collectAsState()
-    val loadError by settingsViewModel.configLoadError.collectAsState()
-    val updateState by settingsViewModel.updateState.collectAsState()
-    val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsState()
-    val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsState()
-    val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsState()
+    val config by settingsViewModel.config.collectAsStateWithLifecycle()
+    val loadError by settingsViewModel.configLoadError.collectAsStateWithLifecycle()
+    val updateState by settingsViewModel.updateState.collectAsStateWithLifecycle()
+    val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsStateWithLifecycle()
+    val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsStateWithLifecycle()
+    val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsStateWithLifecycle()
 
     var selectedSection by remember { mutableStateOf(SettingsSection.GENERAL) }
     var portInput by remember(config.proxyPort) { mutableStateOf(config.proxyPort.toString()) }
@@ -61,7 +62,7 @@ fun SettingsScreen(
         }
     }
 
-    val hasUpdateBadge by settingsViewModel.hasNewVersionBadge.collectAsState()
+    val hasUpdateBadge by settingsViewModel.hasNewVersionBadge.collectAsStateWithLifecycle()
     val sections = remember { SettingsSection.entries }
     val tabItems = remember(s, hasUpdateBadge) {
         sections.map { section ->
