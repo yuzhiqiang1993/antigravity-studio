@@ -510,12 +510,7 @@ fun StudioAccountCard(
             ) {
                 val lastUpdated = quotaSnapshot?.fetchedAt ?: account.lastRefreshedAt
                 val timeStr = remember(lastUpdated) {
-                    if (lastUpdated > 0L) {
-                        val formatted = formatAccountCardDate(lastUpdated)
-                        if (formatted == "-") "--" else formatted
-                    } else {
-                        "--"
-                    }
+                    formatAccountCardDate(lastUpdated)
                 }
 
                 Box(Modifier.weight(1f)) {

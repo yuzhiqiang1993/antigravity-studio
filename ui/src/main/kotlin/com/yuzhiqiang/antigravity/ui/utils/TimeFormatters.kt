@@ -20,13 +20,14 @@ private fun Int.pad3(): String = when {
  * 格式化账号卡片上次更新时间 (yyyy/MM/dd HH:mm)
  */
 fun formatAccountCardDate(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "--"
     return try {
         val dt = Instant.fromEpochMilliseconds(timestampMs).toLocalDateTime(TimeZone.currentSystemDefault())
         val m = dt.month.ordinal + 1
         val d = dt.day
         "${dt.year}/${m.pad2()}/${d.pad2()} ${dt.hour.pad2()}:${dt.minute.pad2()}"
     } catch (_: Throwable) {
-        "-"
+        "--"
     }
 }
 
@@ -34,6 +35,7 @@ fun formatAccountCardDate(timestampMs: Long): String {
  * 格式化配额重置时间 (MM/dd HH:mm)
  */
 fun formatQuotaResetTime(resetEpochSeconds: Long): String? {
+    if (resetEpochSeconds <= 0L) return null
     return try {
         val dt = Instant.fromEpochSeconds(resetEpochSeconds).toLocalDateTime(TimeZone.currentSystemDefault())
         val m = dt.month.ordinal + 1
@@ -48,6 +50,7 @@ fun formatQuotaResetTime(resetEpochSeconds: Long): String? {
  * 格式化活动日志时间戳 (HH:mm:ss.SSS)
  */
 fun formatLogTimestamp(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "-"
     return try {
         val dt = Instant.fromEpochMilliseconds(timestampMs).toLocalDateTime(TimeZone.currentSystemDefault())
         "${dt.hour.pad2()}:${dt.minute.pad2()}:${dt.second.pad2()}.${(dt.nanosecond / 1_000_000).pad3()}"
@@ -60,6 +63,7 @@ fun formatLogTimestamp(timestampMs: Long): String {
  * 格式化完整时间戳 (yyyy-MM-dd HH:mm:ss.SSS)
  */
 fun formatFullTimestamp(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "--"
     return try {
         val dt = Instant.fromEpochMilliseconds(timestampMs).toLocalDateTime(TimeZone.currentSystemDefault())
         val m = dt.month.ordinal + 1
@@ -74,6 +78,7 @@ fun formatFullTimestamp(timestampMs: Long): String {
  * 格式化仅时间 (HH:mm:ss)
  */
 fun formatTimeOnly(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "--:--:--"
     return try {
         val dt = Instant.fromEpochMilliseconds(timestampMs).toLocalDateTime(TimeZone.currentSystemDefault())
         "${dt.hour.pad2()}:${dt.minute.pad2()}:${dt.second.pad2()}"
