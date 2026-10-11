@@ -15,8 +15,10 @@ import java.net.URI
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.Base64
-import java.util.UUID
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -29,6 +31,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 
 /** 仅从受信任的 GitHub HTTPS 资产链下载并校验更新。 */
+@OptIn(ExperimentalUuidApi::class, ExperimentalEncodingApi::class)
 object AppUpdateDownloader : UpdateDownloaderPort {
     override suspend fun checkUpdate(currentVersion: String): Result<ReleaseInfo?> =
         UpdateChecker.checkUpdate(currentVersion)
@@ -110,7 +113,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
 
         val signed = loadSignedManifest(asset, version, readSidecar, publicKeyPem)
         val manifest = signed?.manifest
-        val partFile = File(targetFile.parentFile, ".${targetFile.name}.${UUID.randomUUID()}.part")
+        val partFile = File(targetFile.parentFile, ".${targetFile.name}.${Uuid.random()}.part")
         try {
             var remoteLength = -1L
             transfer(asset.downloadUrl, partFile) { downloaded, remoteContentLength, speed ->
@@ -281,7 +284,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
     private fun decodeSignature(bytes: ByteArray): ByteArray {
         val text = bytes.toString(Charsets.US_ASCII).trim()
         return if (text.matches(Regex("[A-Za-z0-9+/=\\r\\n]+"))) {
-            runCatching { Base64.getMimeDecoder().decode(text) }.getOrDefault(bytes)
+            runCatching { Base64.Mime.decode(text) }.getOrDefault(bytes)
         } else bytes
     }
 
