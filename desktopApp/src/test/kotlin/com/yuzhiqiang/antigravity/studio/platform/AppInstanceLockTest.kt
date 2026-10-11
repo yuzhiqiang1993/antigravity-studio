@@ -29,4 +29,17 @@ class AppInstanceLockTest {
         assertTrue(AppInstanceLock.tryAcquire(tempFile), "释放锁后再次获取必须成功")
         AppInstanceLock.release()
     }
+
+    @Test
+    fun testWaitWindowReturnsImmediatelyWhenUncontended() {
+        val tempFile = java.io.File.createTempFile("app-instance-wait-", ".lock")
+        tempFile.deleteOnExit()
+
+        val startedAt = System.currentTimeMillis()
+        assertTrue(AppInstanceLock.tryAcquire(tempFile, waitMs = 3_000L), "无竞争时应立即拿到锁")
+        val elapsed = System.currentTimeMillis() - startedAt
+
+        assertTrue(elapsed < 1_000L, "无竞争时不应消耗完整等待窗口，实际耗时 ${elapsed}ms")
+        AppInstanceLock.release()
+    }
 }

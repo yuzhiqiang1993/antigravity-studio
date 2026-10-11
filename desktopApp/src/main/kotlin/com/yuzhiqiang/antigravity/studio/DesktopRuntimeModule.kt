@@ -49,7 +49,8 @@ val desktopRuntimeModule = module {
             parentSessionQuery = getOrNull()
         ).also { runtime ->
             AppLifecycle.register(
-                AppCloseable.of("AppRuntime", priority = 100) {
+                // 内部会 join 全部子协程，其中代理重启等路径含不可取消段，必须设上限避免退出被永久阻塞。
+                AppCloseable.of("AppRuntime", priority = 100, timeoutMs = 6000L) {
                     runtime.closeAndJoin()
                 }
             )

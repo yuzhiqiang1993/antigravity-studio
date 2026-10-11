@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.system.exitProcess
 
 private object AppIconCache {
     private val isMac: Boolean
@@ -118,8 +119,12 @@ private fun setupPlatformAppIcon() {
 }
 
 private fun cleanupAppResources() {
-    AppInstanceLock.release()
-    com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
+    try {
+        com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
+    } finally {
+        // 锁最后释放：清理期间仍持有排他锁，避免用户此刻点击图标拉起第二实例造成双实例并存。
+        AppInstanceLock.release()
+    }
 }
 
 internal fun configureDesktopSystemProperties() {
@@ -155,17 +160,27 @@ private object DesktopAppController : KoinComponent {
 private const val MIN_WINDOW_WIDTH = 1280
 private const val MIN_WINDOW_HEIGHT = 720
 
+/** 退出清理的最大等待时长；超过后由看门狗强制终止进程，避免"点了退出却退不掉"。 */
+private const val QUIT_WATCHDOG_TIMEOUT_MS = 8_000L
+
+/** 单实例锁竞争窗口：等待正在退出的前实例让出锁，避免快速点击图标拉起双实例。 */
+private const val LOCK_WAIT_MS = 3_000L
+
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 fun main() {
-    val lockAcquired = AppInstanceLock.tryAcquire()
+    // 前实例退出清理期间仍持有锁；短暂等待可避免用户快速点击图标被误判为重复启动。
+    val lockAcquired = AppInstanceLock.tryAcquire(waitMs = LOCK_WAIT_MS)
     if (!BuildInfo.DEBUG && !lockAcquired) {
-        // Release 生产环境下禁止多实例并行踩踏配置与端口，直接请求前台并退出
+        // Release 生产环境下禁止多实例并行踩踏配置与端口：请求前台后强制退出。
+        // 必须显式 exitProcess：requestForeground 会初始化 AWT/AppKit，仅从 main 返回无法保证进程及时终止。
         try {
             if (Desktop.isDesktopSupported()) {
                 Desktop.getDesktop().requestForeground(true)
             }
-        } catch (_: Exception) {}
-        return
+        } catch (_: Exception) {
+        } finally {
+            exitProcess(0)
+        }
     }
 
     configureDesktopSystemProperties()
@@ -376,9 +391,24 @@ fun main() {
                 tooltip = trayTooltip,
                 onAction = showAndFocusWindow,
                 onQuit = {
-                    if (!isExiting) {
+                    if (isExiting) {
+                        // 二次点击视为强制退出：首次清理已被判定不可用，直接终止进程保证用户可退出。
+                        Runtime.getRuntime().halt(0)
+                    } else {
                         isExiting = true
                         persistWindowState()
+                        // 清理链路上的代理/网络等组件可能长时间不返回；看门狗兜底保证进程必然退出。
+                        Thread({
+                            try {
+                                Thread.sleep(QUIT_WATCHDOG_TIMEOUT_MS)
+                            } catch (_: InterruptedException) {
+                                return@Thread
+                            }
+                            Runtime.getRuntime().halt(0)
+                        }, "quit-watchdog").apply {
+                            isDaemon = true
+                            start()
+                        }
                         exitScope.launch {
                             withContext(Dispatchers.IO) { cleanupAppResources() }
                             exitApplication()

@@ -94,6 +94,13 @@ compose.desktop {
             macOS {
                 bundleID = "com.yuzhiqiang.antigravity.studio"
                 iconFile.set(project.file("src/main/resources/icon.icns"))
+                infoPlist {
+                    // 由 LaunchServices 在系统层拒绝同一 Bundle 的二次启动，兜底文件锁的时序窗口。
+                    extraKeysRawXml = """
+                        <key>LSMultipleInstancesProhibited</key>
+                        <true/>
+                    """.trimIndent()
+                }
             }
             windows {
                 menuGroup = "Antigravity Studio"
