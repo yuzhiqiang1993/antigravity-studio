@@ -135,7 +135,9 @@ object RouteAttributionFormatter {
             compactReasonText = headlineResult.compactReason,
             isPending = log.isPending,
             sessionId = log.sessionId,
-            isNotableDispatch = headlineResult.isNotable
+            isNotableDispatch = headlineResult.isNotable,
+            isOfficialRequest = log.isOfficialPassthrough || log.providerName.isNullOrBlank(),
+            providerName = log.providerName?.takeIf { it.isNotBlank() }
         )
     }
 

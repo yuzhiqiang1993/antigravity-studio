@@ -360,6 +360,17 @@ object CoreStringsEn : CoreStrings {
 
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "Dispatch Info:"
+    override val topologyTickerLatestCall = "Call Info:"
+    override val topologyTickerThirdPartyService = "Third-party service"
+    override fun topologyTickerProviderInProgress(provider: String) = "Calling via $provider"
+    override fun topologyTickerProviderSucceeded(provider: String) = "Call via $provider succeeded"
+    override fun topologyTickerProviderFailed(provider: String, statusCode: Int) = when (statusCode) {
+        401, 403 -> "$provider returned $statusCode; check the API key or model access"
+        404 -> "$provider returned 404; check the model name or endpoint"
+        429 -> "$provider is rate limited; retry later or check your quota"
+        in 500..599 -> "$provider is temporarily unavailable; try again later"
+        else -> "$provider call failed ($statusCode)"
+    }
     override fun topologyTickerSessionContext(client: String, model: String) = "Session from $client · using $model"
     override fun topologyTickerUpstreamModel(model: String) = "upstream $model"
     override val topologyTickerUpstreamModelTooltip = "Actual model version returned by upstream vendor"

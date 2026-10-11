@@ -717,4 +717,17 @@ class RouteAttributionFormatterTest {
         assertFalse(pendingModel.isUpstreamModelReported)
         assertNull(pendingModel.upstreamModelName)
     }
+
+    @Test
+    fun testAttributionDistinguishesOfficialFromThirdPartyProvider() {
+        val thirdParty = RouteAttributionFormatter.format(createLog().copy(providerName = "Magpie"))
+        assertFalse(thirdParty.isOfficialRequest)
+        assertEquals("Magpie", thirdParty.providerName)
+
+        val official = RouteAttributionFormatter.format(
+            createLog().copy(providerName = "Official Cloud Code", isOfficialPassthrough = true)
+        )
+        assertTrue(official.isOfficialRequest)
+        assertEquals("Official Cloud Code", official.providerName)
+    }
 }

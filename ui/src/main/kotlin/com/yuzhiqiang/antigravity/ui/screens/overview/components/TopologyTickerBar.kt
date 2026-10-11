@@ -218,26 +218,58 @@ fun TopologyTickerBar(
                         current.statusCode >= 400 -> s.topologyTickerStatusFailed(current.statusCode)
                         else -> s.topologyTickerStatusCompleted
                     }
+                    val providerCallText = remember(
+                        current.providerName,
+                        current.statusCode,
+                        current.isPending,
+                        s
+                    ) {
+                        val provider = current.providerName?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: s.topologyTickerThirdPartyService
+                        when {
+                            current.isPending -> s.topologyTickerProviderInProgress(provider)
+                            current.statusCode >= 400 -> s.topologyTickerProviderFailed(provider, current.statusCode)
+                            else -> s.topologyTickerProviderSucceeded(provider)
+                        }
+                    }
                     val fullReasonTooltip = remember(
                         current.actionDetailText,
                         current.selectionReasonText,
                         current.accountEmailOrProvider,
-                        displayAccount
+                        current.providerName,
+                        current.isOfficialRequest,
+                        current.statusCode,
+                        current.isPending,
+                        displayAccount,
+                        providerCallText
                     ) {
-                        val raw = current.actionDetailText.ifBlank { current.selectionReasonText }
-                        replaceRawEmailWithMasked(raw, current.accountEmailOrProvider, displayAccount)
+                        if (!current.isOfficialRequest) {
+                            providerCallText
+                        } else {
+                            val raw = current.actionDetailText.ifBlank { current.selectionReasonText }
+                            replaceRawEmailWithMasked(raw, current.accountEmailOrProvider, displayAccount)
+                        }
                     }
                     val compactReasonText = remember(
                         current.compactReasonText,
                         current.actionDetailText,
                         current.selectionReasonText,
                         current.accountEmailOrProvider,
-                        displayAccount
+                        current.providerName,
+                        current.isOfficialRequest,
+                        current.statusCode,
+                        current.isPending,
+                        displayAccount,
+                        providerCallText
                     ) {
-                        val base = current.compactReasonText
-                            .ifBlank { current.actionDetailText }
-                            .ifBlank { current.selectionReasonText }
-                        replaceRawEmailWithMasked(base, current.accountEmailOrProvider, displayAccount)
+                        if (!current.isOfficialRequest) {
+                            providerCallText
+                        } else {
+                            val base = current.compactReasonText
+                                .ifBlank { current.actionDetailText }
+                                .ifBlank { current.selectionReasonText }
+                            replaceRawEmailWithMasked(base, current.accountEmailOrProvider, displayAccount)
+                        }
                     }
                     val dispatchTimeText = remember(current.timestamp) {
                         formatDispatchTime(current.timestamp)
@@ -276,7 +308,7 @@ fun TopologyTickerBar(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = s.topologyTickerLatestDispatch,
+                                        text = if (current.isOfficialRequest) s.topologyTickerLatestDispatch else s.topologyTickerLatestCall,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -379,10 +411,20 @@ fun TopologyTickerBar(
                         } else {
                             primaryColor
                         }
-                        val annotatedActionText = remember(compactReasonText, displayAccount, reasonHighlightColor) {
+                        val annotatedActionText = remember(
+                            compactReasonText,
+                            displayAccount,
+                            current.providerName,
+                            current.isOfficialRequest,
+                            reasonHighlightColor
+                        ) {
                             buildHighlightedText(
                                 fullText = compactReasonText,
-                                targets = listOf(displayAccount),
+                                targets = if (current.isOfficialRequest) {
+                                    listOf(displayAccount)
+                                } else {
+                                    listOfNotNull(current.providerName?.takeIf { it.isNotBlank() })
+                                },
                                 highlightColor = reasonHighlightColor
                             )
                         }
@@ -397,20 +439,38 @@ fun TopologyTickerBar(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
-                                StudioTooltip(
-                                    text = fullReasonTooltip.takeIf { it != compactReasonText },
-                                    positioning = TooltipAnchorPosition.Above
-                                ) {
+                                if (current.isOfficialRequest) {
+                                    StudioTooltip(
+                                        text = fullReasonTooltip.takeIf { it != compactReasonText },
+                                        positioning = TooltipAnchorPosition.Above
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                            color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                            border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                        ) {
+                                            Text(
+                                                text = current.strategyDisplayName,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = primaryColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                maxLines = 1,
+                                                lineHeight = 16.sp
+                                            )
+                                        }
+                                    }
+                                } else {
                                     Surface(
                                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
-                                        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     ) {
                                         Text(
-                                            text = current.strategyDisplayName,
+                                            text = s.topologyTickerThirdPartyService,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = primaryColor,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             maxLines = 1,
                                             lineHeight = 16.sp

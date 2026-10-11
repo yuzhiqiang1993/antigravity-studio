@@ -359,6 +359,17 @@ object CoreStringsZh : CoreStrings {
 
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "调度信息："
+    override val topologyTickerLatestCall = "调用信息："
+    override val topologyTickerThirdPartyService = "第三方服务"
+    override fun topologyTickerProviderInProgress(provider: String) = "正在通过 $provider 调用"
+    override fun topologyTickerProviderSucceeded(provider: String) = "通过 $provider 调用成功"
+    override fun topologyTickerProviderFailed(provider: String, statusCode: Int) = when (statusCode) {
+        401, 403 -> "$provider 返回 $statusCode，请检查密钥或模型权限"
+        404 -> "$provider 返回 404，请检查模型名称或接口地址"
+        429 -> "$provider 请求过于频繁，请稍后重试或检查额度"
+        in 500..599 -> "$provider 服务暂时不可用，请稍后重试"
+        else -> "$provider 调用失败（$statusCode）"
+    }
     override fun topologyTickerSessionContext(client: String, model: String) = "来自 $client 的会话 · 使用 $model 模型"
     override fun topologyTickerUpstreamModel(model: String) = "上游 $model"
     override val topologyTickerUpstreamModelTooltip = "上游厂商实际响应的模型版本"
