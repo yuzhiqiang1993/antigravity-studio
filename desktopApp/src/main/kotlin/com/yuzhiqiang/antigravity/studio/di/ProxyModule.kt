@@ -66,7 +66,8 @@ val proxyModule = module {
             gatewayClientProvider = AccountHttpClientRegistry::getGatewayClient
         ).also { server ->
             AppLifecycle.register(
-                AppCloseable.of("LocalProxyServer", priority = 80, timeoutMs = 2000L) {
+                // drain(2s) + cleanupEngine(3s) 最坏需 5s；预算不足会被判定超时并跳过，导致引擎残留。
+                AppCloseable.of("LocalProxyServer", priority = 80, timeoutMs = 6000L) {
                     server.stop()
                 }
             )

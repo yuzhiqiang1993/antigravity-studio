@@ -72,7 +72,7 @@ val hostModule = module {
     single<com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe>(createdAtStart = true) {
         val probe = com.yuzhiqiang.antigravity.host.session.source.DefaultSessionActivityProbe()
         ActivityRecorder.sessionActivityProbe = probe
-        AppLifecycle.register(AppCloseable.of("SessionActivityProbe", priority = 74) {
+        AppLifecycle.register(AppCloseable.of("SessionActivityProbe", priority = 74, timeoutMs = 2000L) {
             ActivityRecorder.resetActiveTracking()
             probe.close()
         })

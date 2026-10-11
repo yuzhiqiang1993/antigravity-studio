@@ -107,7 +107,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { runtime ->
             AppLifecycle.register(
-                AppCloseable.of("UsageRuntime", priority = 78) {
+                AppCloseable.of("UsageRuntime", priority = 78, timeoutMs = 2000L) {
                     runtime.closeAndJoin()
                 }
             )
@@ -146,7 +146,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(
-                AppCloseable.of("AccountAuthentication", priority = 82) {
+                AppCloseable.of("AccountAuthentication", priority = 82, timeoutMs = 2000L) {
                     service.closeAndJoin()
                 }
             )
@@ -163,7 +163,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(
-                AppCloseable.of("TokenRenewal", priority = 83) {
+                AppCloseable.of("TokenRenewal", priority = 83, timeoutMs = 2000L) {
                     service.closeAndJoin()
                 }
             )
@@ -192,7 +192,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(
-                AppCloseable.of("ClaudeScreening", priority = 84) {
+                AppCloseable.of("ClaudeScreening", priority = 84, timeoutMs = 2000L) {
                     service.closeAndJoin()
                 }
             )
@@ -208,7 +208,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(
-                AppCloseable.of("AccountWakeService", priority = 83) {
+                AppCloseable.of("AccountWakeService", priority = 83, timeoutMs = 2000L) {
                     service.closeAndJoin()
                 }
             )
@@ -230,7 +230,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { runtime ->
             AppLifecycle.register(
-                AppCloseable.of("HostObservationRuntime", priority = 90) {
+                AppCloseable.of("HostObservationRuntime", priority = 90, timeoutMs = 2000L) {
                     runtime.closeAndJoin()
                 }
             )
@@ -251,7 +251,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(
-                AppCloseable.of("HostAccountService", priority = 85) {
+                AppCloseable.of("HostAccountService", priority = 85, timeoutMs = 2000L) {
                     service.closeAndJoin()
                 }
             )
@@ -368,7 +368,7 @@ val applicationServiceModule = module {
             dispatcher = get<AppDispatchers>().io
         ).also { runtime ->
             AppLifecycle.register(
-                AppCloseable.of("SessionRefreshRuntime", priority = 79) {
+                AppCloseable.of("SessionRefreshRuntime", priority = 79, timeoutMs = 2000L) {
                     runtime.closeAndJoin()
                 }
             )
