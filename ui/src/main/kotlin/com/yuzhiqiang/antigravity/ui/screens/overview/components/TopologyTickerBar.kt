@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
@@ -71,45 +72,17 @@ fun TopologyTickerBar(
     val isHovered by interactionSource.collectIsHoveredAsState()
 
     val inFlightItems = state.activeAttributions
-    val fallbackItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
 
-    // 1. 无会话判定：只有存在活跃会话或在途请求时，才展示活跃调度信息；否则同步进入无最新调度就绪状态
-    val hasActiveSession = state.activeSessions.isNotEmpty() || inFlightItems.isNotEmpty()
+    // ── 调度信息排队轮播管理器（FIFO 排队 + 保底 1 秒 + 排空驻留最后活跃项） ──
+    val queue = remember { TickerRotationQueue() }
+    val currentTopologyState by rememberUpdatedState(state)
+    var displayItem by remember { mutableStateOf(queue.update(state, System.currentTimeMillis())) }
 
-    // 2. 多会话并发判定：当多个会话同时在时，直接展示最新的那条，不提供宿主切换胶囊
-    val rawActiveItem = if (hasActiveSession) {
-        if (inFlightItems.isNotEmpty()) {
-            inFlightItems.maxByOrNull { it.timestamp } ?: inFlightItems.first()
-        } else {
-            fallbackItem
-        }
-    } else {
-        null
-    }
-
-    val rawSessionKey = rawActiveItem?.resolveSessionKey()
-
-    // ── 去抖缓冲：防止请求从 pending→completed 瞬间的文案突变闪烁 ──
-    // 当同一会话从 pending 变为 completed 时，保持展示最后的 pending 版本约 600ms，
-    // 等新会话到来后直接平滑过渡，跳过中间态的文案突变；超时后再平稳更新为已完成版本。
-    var displayItem by remember { mutableStateOf(rawActiveItem) }
-    LaunchedEffect(rawSessionKey, rawActiveItem?.isPending, rawActiveItem?.id) {
-        when {
-            rawActiveItem == null -> {
-                displayItem = null
-            }
-            rawSessionKey != displayItem?.resolveSessionKey() -> {
-                // 新会话到达，立即切换
-                displayItem = rawActiveItem
-            }
-            displayItem?.isPending == true && rawActiveItem.isPending == false -> {
-                // 同一会话 pending→completed：保持旧的 pending 版本一小段时间
-                delay(600)
-                displayItem = rawActiveItem
-            }
-            else -> {
-                displayItem = rawActiveItem
-            }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            displayItem = queue.update(currentTopologyState, now)
+            delay(if (queue.isIdle) 100L else 40L)
         }
     }
 
@@ -704,5 +677,142 @@ internal data class PinnedUpstreamModel(
         val pinned = if (modelKey != key) PinnedUpstreamModel(key, null) else this
         if (!isUpstreamModelReported) return pinned
         return pinned.copy(name = upstreamModelName?.trim()?.takeIf { it.isNotEmpty() })
+    }
+}
+
+/**
+ * 拓扑底部调度快报排队轮播管理器（纯逻辑类，支持完全独立单测）。
+ *
+ * 核心规则：
+ * 1. 按照 FIFO 顺序依次轮播展示每个调度信息（每个会话/请求）。
+ * 2. 保底展示时间（默认 1000ms）：当前条目展示未满 1 秒前，新到调度必须在队列中等待，绝不插队或闪烁顶替。
+ * 3. 驻留策略：队列排空且无新会话到来时，持续停留在最后一条活跃调度信息上，原位响应实时流式更新。
+ * 4. 终态退场：全部活跃会话退场且队列排空后（满足保底展示时间前提下），平滑回退至“服务已就绪”待机占位。
+ * 5. 去抖缓冲：流式请求在展示期间从 pending -> completed 且展示未满 600ms 时，短暂保持 pending 避免文字跳闪。
+ */
+internal class TickerRotationQueue(
+    val minDisplayDurationMs: Long = 1000L,
+    val pendingDebounceDurationMs: Long = 600L,
+    private val maxQueueSize: Int = 30,
+    private val maxSeenHistory: Int = 100
+) {
+    var currentItem: RouteAttributionSummary? = null
+        private set
+
+    var currentItemStartTimeMs: Long = 0L
+        private set
+
+    private var currentItemPendingSnapshot: RouteAttributionSummary? = null
+
+    internal val pendingQueue = ArrayDeque<RouteAttributionSummary>()
+    private val seenIds = LinkedHashSet<String>()
+
+    val isIdle: Boolean
+        get() = currentItem == null && pendingQueue.isEmpty()
+
+    fun update(state: RouteTopologyState, now: Long): RouteAttributionSummary? {
+        val inFlightItems = state.activeAttributions
+        val fallbackItem = state.latestAttribution ?: state.recentAttributions.firstOrNull()
+        val hasActiveSession = state.activeSessions.isNotEmpty() || inFlightItems.isNotEmpty()
+
+        val allCandidates = (inFlightItems + listOfNotNull(fallbackItem) + state.recentAttributions)
+            .distinctBy { it.id }
+
+        // 1. 发现新到达的候选条目
+        if (!hasActiveSession && currentItem == null && pendingQueue.isEmpty()) {
+            // 系统处于完全空闲状态（如刚启动或长期待机），历史归因仅标记为已见过，不作回放
+            for (candidate in allCandidates) {
+                recordSeenId(candidate.id)
+            }
+        } else {
+            // 提取尚未入队过的新调度项，按产生时间正序排列（FIFO 先来先到）
+            val newItems = allCandidates
+                .filter { it.id !in seenIds }
+                .sortedBy { it.timestamp }
+
+            for (newItem in newItems) {
+                recordSeenId(newItem.id)
+                if (pendingQueue.size < maxQueueSize) {
+                    pendingQueue.addLast(newItem)
+                }
+            }
+        }
+
+        // 2. 如果当前没有展示项
+        if (currentItem == null) {
+            if (pendingQueue.isNotEmpty()) {
+                val next = pendingQueue.removeFirst()
+                val latest = allCandidates.firstOrNull { it.id == next.id } ?: next
+                setCurrent(latest, now)
+            } else if (hasActiveSession && fallbackItem != null) {
+                recordSeenId(fallbackItem.id)
+                setCurrent(fallbackItem, now)
+            }
+            return currentItem
+        }
+
+        // 3. 当前已有展示项：检查保底展示时间与轮转
+        val current = currentItem ?: return null
+        val elapsed = (now - currentItemStartTimeMs).coerceAtLeast(0L)
+
+        val latestCurrent = allCandidates.firstOrNull { it.id == current.id }
+
+        if (elapsed < minDisplayDurationMs) {
+            // 尚未达到保底 1 秒展示时间：保持展示，仅更新内容
+            updateCurrentContent(latestCurrent, elapsed)
+            return currentItem
+        }
+
+        // 已满足保底 1 秒展示时间：
+        if (pendingQueue.isNotEmpty()) {
+            // 队列中有等待项：轮转切入下一项
+            val next = pendingQueue.removeFirst()
+            val latestNext = allCandidates.firstOrNull { it.id == next.id } ?: next
+            setCurrent(latestNext, now)
+        } else if (hasActiveSession) {
+            // 队列排空，但仍有活跃会话：“除非没有新的会话来的时候,才会一直展示最后一个活跃的调度信息”
+            updateCurrentContent(latestCurrent, elapsed)
+        } else {
+            // 队列排空且无活跃会话：“回到服务已就绪占位”
+            clearCurrent()
+        }
+
+        return currentItem
+    }
+
+    private fun setCurrent(item: RouteAttributionSummary, now: Long) {
+        currentItem = item
+        currentItemStartTimeMs = now
+        currentItemPendingSnapshot = if (item.isPending) item else null
+    }
+
+    private fun clearCurrent() {
+        currentItem = null
+        currentItemStartTimeMs = 0L
+        currentItemPendingSnapshot = null
+    }
+
+    private fun updateCurrentContent(latest: RouteAttributionSummary?, elapsed: Long) {
+        if (latest == null) return
+        val pendingSnapshot = currentItemPendingSnapshot
+        if (pendingSnapshot != null && !latest.isPending && elapsed < pendingDebounceDurationMs) {
+            currentItem = pendingSnapshot.copy(
+                upstreamModelName = latest.upstreamModelName ?: pendingSnapshot.upstreamModelName,
+                isUpstreamModelReported = latest.isUpstreamModelReported || pendingSnapshot.isUpstreamModelReported
+            )
+        } else {
+            currentItem = latest
+            if (!latest.isPending) {
+                currentItemPendingSnapshot = null
+            }
+        }
+    }
+
+    private fun recordSeenId(id: String) {
+        seenIds.add(id)
+        if (seenIds.size > maxSeenHistory) {
+            val oldest = seenIds.first()
+            seenIds.remove(oldest)
+        }
     }
 }
