@@ -2,6 +2,34 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.10.0] - 2026-10-11
+
+### 🇨🇳 中文
+
+- **子代理独立模型配置**：设置中支持为子代理单独指定模型，概览大盘同步新增专属标识，方便区分主会话与后台子任务。
+- **调度信息更直观**：调度栏不再显示内部代号，直接展示当前调用的真实服务商与模型名称；发生故障转移时，会直接提示切换前后的具体账号。
+- **拓扑信息栏支持折叠**：调度信息栏支持随手折叠并收进贴边手柄，给概览大盘留出更多视野，修复了鼠标滑过时的闪烁与布局跳跃。
+- **原生右键菜单与快捷键**：账号卡片、模型列表和活动日志均支持右键菜单，常用操作一键直达；支持全局快捷键，敏感凭据在界面上自动打码脱敏。
+- **AI 会话起名**：修改会话标题时，可以直接让 AI 根据聊天内容推荐新名字。
+- **会话状态及时恢复**：修复了任务手动停止或网络中断后，会话一直卡在“请求中/执行中”的问题。
+- **新增 Magpie 预设**：服务商列表新增 Magpie 本地网关支持，保存配置失败时会明确提示具体出错原因。
+- **界面降噪与流畅度优化**：清理了大盘中不常用的重复开关与弹窗；大幅减少了长时间高频请求下的界面卡顿，账号卡片倒计时更精准、长邮箱不再被截断。
+
+---
+
+### 🌐 English
+
+- **Subagent Customization**: Dedicated model selection for subagents in Settings, complete with badges in the overview dashboard to distinguish sub-tasks from the main conversation.
+- **Clearer Routing Details**: The scheduler bar now shows human-readable provider and model names instead of internal identifiers, and clearly displays source and target accounts during failovers.
+- **Collapsible Topology Panel**: Added a sleek edge handle to collapse the routing bar for more canvas space; eliminated flickering and abrupt layout shifts on hover.
+- **Native Context Menus & Shortcuts**: Right-click actions for account cards, model lists, and activity logs; unified global shortcut handling and masked sensitive tokens in the UI.
+- **AI-Suggested Session Titles**: Instantly generate title suggestions based on conversation context when renaming sessions.
+- **Reliable Session States**: Fixed an issue where cancelled or interrupted sessions would remain permanently stuck in "in progress".
+- **Magpie Gateway Preset**: Added built-in preset support for Magpie local gateways, with clearer inline error guidance when saving configurations.
+- **UI Polish & Better Fluidity**: Removed redundant dashboard controls; eliminated micro-stutters during heavy streaming, refined quota countdown accuracy, and prevented long email truncation.
+
+---
+
 ## [1.9.0] - 2026-10-05
 
 ### 🇨🇳 中文
