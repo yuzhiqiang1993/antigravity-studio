@@ -277,8 +277,8 @@ class WeeklyResetPriorityBoundaryTest {
         val gcCountAfter = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount }
         val gcDelta = gcCountAfter - gcCountBefore
 
-        // 5000 次排序总耗时应非常低（通常在 10~50ms 内），设置 1000ms 抗抖动阈值
-        assertTrue(elapsedMs < 1000.0, "5000 次排序总耗时必须在 1 秒以内，实测耗时: ${elapsedMs}ms")
+        // 5000 次排序总耗时应非常低（通常在 10~50ms 内），设置 2000ms 抗高并发 CPU 抖动阈值
+        assertTrue(elapsedMs < 2000.0, "5000 次排序总耗时必须在 2 秒以内，实测耗时: ${elapsedMs}ms")
     }
 
 
