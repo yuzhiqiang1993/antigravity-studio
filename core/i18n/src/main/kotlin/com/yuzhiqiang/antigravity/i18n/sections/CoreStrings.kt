@@ -333,24 +333,6 @@ interface CoreStrings {
     fun topologyPortLabel(port: Int): String
 
 
-    // Decision Trace Panel
-    val decisionTraceTitle: String
-    fun decisionTraceRecordCount(count: Int): String
-    val decisionTraceFilterAllHosts: String
-    val decisionTraceFilterAllStatuses: String
-    val decisionTraceFilterSuccess: String
-    val decisionTraceFilterError: String
-    val decisionTraceHeaderTime: String
-    val decisionTraceHeaderClient: String
-    val decisionTraceHeaderStrategy: String
-    val decisionTraceHeaderTargetAccount: String
-    val decisionTraceHeaderModelTier: String
-    val decisionTraceHeaderStatusCode: String
-    val decisionTraceHeaderDuration: String
-    val decisionTraceStreaming: String
-    val decisionTraceEmpty: String
-
-
     // Host Titles & Descriptions
     val hostIdeTitle: String
     val hostAppTitle: String

@@ -403,24 +403,6 @@ object CoreStringsEn : CoreStrings {
     override fun topologyPortLabel(port: Int) = "Port: $port"
 
 
-    // Decision Trace Panel
-    override val decisionTraceTitle = "Live Dispatch Trace"
-    override fun decisionTraceRecordCount(count: Int) = "$count records"
-    override val decisionTraceFilterAllHosts = "All Hosts"
-    override val decisionTraceFilterAllStatuses = "All Status"
-    override val decisionTraceFilterSuccess = "Success"
-    override val decisionTraceFilterError = "Error"
-    override val decisionTraceHeaderTime = "Time"
-    override val decisionTraceHeaderClient = "Client"
-    override val decisionTraceHeaderStrategy = "Strategy"
-    override val decisionTraceHeaderTargetAccount = "Target Account / Provider"
-    override val decisionTraceHeaderModelTier = "Model & Tier"
-    override val decisionTraceHeaderStatusCode = "Status"
-    override val decisionTraceHeaderDuration = "Latency"
-    override val decisionTraceStreaming = "Streaming"
-    override val decisionTraceEmpty = "No matching dispatch trace records"
-
-
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"

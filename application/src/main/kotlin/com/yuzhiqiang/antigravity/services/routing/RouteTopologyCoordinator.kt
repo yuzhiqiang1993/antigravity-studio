@@ -57,8 +57,6 @@ class RouteTopologyCoordinator(
     private val handledCompletedLogIds = linkedSetOf<String>()
     private val _activeSessions = MutableStateFlow<List<ActiveSessionNodeState>>(emptyList())
     override val activeSessions = _activeSessions.asStateFlow()
-    private val _traceLogs = MutableStateFlow<List<DecisionTraceItem>>(emptyList())
-    override val traceLogs = _traceLogs.asStateFlow()
     private val hostProxyActiveMap = MutableStateFlow<Map<HostType, Boolean>>(emptyMap())
     private val activeAttributions = combine(
         activityRepository.requestLogs,
@@ -155,7 +153,6 @@ class RouteTopologyCoordinator(
     private suspend fun refresh() = stateMutex.withLock {
         val now = System.currentTimeMillis()
         val privacy = activityRepository.isPrivacyMode.value
-        _traceLogs.value = activityRepository.liveLogs.value.take(50).map { logToTraceItem(it, privacy) }
         // 展示缓冲只生成决策流水，网络生命周期只消费共享请求快照。
         // 但 Hold 中仍为 WORKING 的会话不应被移除，保持与账号卡片活跃态同步。
         val heldSessionIds = activityRepository.executionStates.value.values
@@ -305,19 +302,6 @@ class RouteTopologyCoordinator(
                 }
             }
         }
-    }
-
-    private fun logToTraceItem(log: ActivityLog, privacy: Boolean): DecisionTraceItem {
-        val official = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
-        val rawAccount = if (official) log.routedAccountEmail ?: log.hostAccountEmail ?: "google-account" else log.providerName ?: "BYOK"
-        val source = log.resolvedClientSource()
-        return DecisionTraceItem(id = log.id, timestamp = log.timestamp, sourceHost = source.hostType,
-            strategy = log.effectiveRoutingStrategy?.name ?: "SWRR 轮询",
-            accountOrProvider = if (privacy && (official || rawAccount.contains("@"))) maskEmail(rawAccount) else rawAccount,
-            modelName = resolveLogModelDisplayName(log), inferenceTier = resolveLogInferenceTier(log),
-            statusCode = log.statusCode, firstTokenMs = log.firstTokenMs, durationMs = log.durationMs,
-            isOfficial = official, isPending = log.isPending, clientSourceName = source.displayName,
-            selectionDecision = log.selectionDecision)
     }
 
     /**

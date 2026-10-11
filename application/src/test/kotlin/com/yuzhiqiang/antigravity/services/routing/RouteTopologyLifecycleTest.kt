@@ -58,7 +58,6 @@ class RouteTopologyLifecycleTest {
             assertEquals(HostType.EXTENSION, state.activeSessions.single().sourceHost)
             assertEquals("relay@example.com", state.activeSessions.single().accountEmailOrProvider)
             assertEquals("new-model", state.activeSessions.single().modelName)
-            assertEquals(state.activeSessions.single().clientSourceName, coordinator.traceLogs.value.single().clientSourceName)
             assertNull(state.hosts.first { it.hostType == HostType.APP }.phase)
             assertTrue(state.hosts.first { it.hostType == HostType.EXTENSION }.isStreaming)
         } finally { coordinator.close() }

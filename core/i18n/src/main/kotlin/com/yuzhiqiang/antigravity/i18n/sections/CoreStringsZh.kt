@@ -402,24 +402,6 @@ object CoreStringsZh : CoreStrings {
     override fun topologyPortLabel(port: Int) = "端口: $port"
 
 
-    // Decision Trace Panel
-    override val decisionTraceTitle = "实时调度决策流水"
-    override fun decisionTraceRecordCount(count: Int) = "$count 条记录"
-    override val decisionTraceFilterAllHosts = "全部端"
-    override val decisionTraceFilterAllStatuses = "全状态"
-    override val decisionTraceFilterSuccess = "成功"
-    override val decisionTraceFilterError = "异常"
-    override val decisionTraceHeaderTime = "时间"
-    override val decisionTraceHeaderClient = "发起端"
-    override val decisionTraceHeaderStrategy = "路由策略"
-    override val decisionTraceHeaderTargetAccount = "目标账号 / 供应商"
-    override val decisionTraceHeaderModelTier = "承接模型与等级"
-    override val decisionTraceHeaderStatusCode = "状态码"
-    override val decisionTraceHeaderDuration = "总耗时"
-    override val decisionTraceStreaming = "发流中"
-    override val decisionTraceEmpty = "暂无匹配的路由决策流水记录"
-
-
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"

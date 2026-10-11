@@ -208,23 +208,3 @@ enum class PacketPhase {
     MODEL_TO_HUB,     // 模型生成完成/吐字 -> 回传中枢
     HUB_TO_HOST       // 中枢 -> 宿主完成交付
 }
-
-/**
- * 底部决策日志条目
- */
-data class DecisionTraceItem(
-    val id: String,
-    val timestamp: Long,
-    val sourceHost: HostType?,
-    val strategy: String,
-    val accountOrProvider: String,
-    val modelName: String,
-    val inferenceTier: String,
-    val statusCode: Int,
-    val firstTokenMs: Long? = null,
-    val durationMs: Long = 0L,
-    val isOfficial: Boolean = true,
-    val isPending: Boolean = false,
-    val clientSourceName: String = "Unknown Client",
-    val selectionDecision: AccountSelectionDecision? = null
-)
