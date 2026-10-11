@@ -47,10 +47,10 @@ fun TopologyCanvas(
     sessions: List<ActiveSessionNodeState>,
     idleSessionAnchor: Offset?,
     isDark: Boolean,
+    modifier: Modifier = Modifier,
     activeHostIndices: Set<Int> = emptySet(),
     hostTypes: List<HostType> = emptyList(),
-    themePrimary: Color = MaterialTheme.colorScheme.primary,
-    modifier: Modifier = Modifier
+    themePrimary: Color = MaterialTheme.colorScheme.primary
 ) {
     val motion = LocalStudioMotion.current
 

@@ -277,9 +277,9 @@ fun ModelLatencyStatsDialog(
 private fun LatencySummaryCard(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
     valueColor: Color? = null,
-    isDark: Boolean,
-    modifier: Modifier = Modifier
+    isDark: Boolean
 ) {
     Surface(
         modifier = modifier,
@@ -327,11 +327,11 @@ private fun MultiMetricModelCard(
     maxAvgTtft: Long,
     maxAvgTps: Double,
     maxAvgDuration: Long,
+    modifier: Modifier = Modifier,
     config: AppConfig? = null,
     officialModels: List<OfficialCatalogModel>? = null,
     s: Strings,
-    isDark: Boolean,
-    modifier: Modifier = Modifier
+    isDark: Boolean
 ) {
     val cleanModelId = androidx.compose.runtime.remember(stat.modelId) {
         ModelDisplayNameResolver.cleanModelId(stat.modelId)

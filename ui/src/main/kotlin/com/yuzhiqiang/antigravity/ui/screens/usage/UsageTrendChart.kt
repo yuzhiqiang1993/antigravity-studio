@@ -71,9 +71,9 @@ import kotlin.math.roundToInt
 @Composable
 fun UsageTrendChart(
     dailyBuckets: List<DailyUsageBucket>,
+    modifier: Modifier = Modifier,
     hourlyBuckets: List<HourlyUsageBucket> = emptyList(),
-    timeRange: UsageTimeRange = UsageTimeRange.CALENDAR_TODAY,
-    modifier: Modifier = Modifier
+    timeRange: UsageTimeRange = UsageTimeRange.CALENDAR_TODAY
 ) {
     val s = strings()
     val language = LocalAppLanguage.current

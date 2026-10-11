@@ -250,11 +250,11 @@ fun rememberAnimatedNumberLong(
 @Composable
 fun StudioAnimatedCounterText(
     value: Long,
+    modifier: Modifier = Modifier,
     formatter: (Long) -> String = { it.toString() },
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = MaterialTheme.colorScheme.onSurface,
-    textAlign: TextAlign = TextAlign.Start,
-    modifier: Modifier = Modifier
+    textAlign: TextAlign = TextAlign.Start
 ) {
     val animatedValue by rememberAnimatedNumberLong(value)
     Text(
