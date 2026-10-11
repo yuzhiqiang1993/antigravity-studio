@@ -236,4 +236,44 @@ class ModelPresentationContractTest {
             assertEquals(42L, statuses["b"]?.latencyMs)
         }
     }
+
+    @Test
+    fun saveProviderDetailedReturnsHumanizedErrorOnFailure() = runBlocking {
+        withPage { service, page, _ ->
+            service.save = {
+                error("Binding ${binding.bindingId} 必须支持 text 输入")
+            }
+            val error = page.saveProviderDetailed(provider, listOf(binding))
+            assertNotNull(error)
+            assertTrue(error.contains("模型「${binding.effectiveName}」"))
+            assertTrue(error.contains("必须支持文本输入"))
+            assertFalse(error.contains(binding.bindingId))
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+
+            service.save = {}
+            val success = page.saveProviderDetailed(provider, listOf(binding))
+            assertNull(success)
+            assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun updateSingleModelDetailedReturnsHumanizedErrorOnFailure() = runBlocking {
+        withPage { service, page, _ ->
+            service.save = {
+                error("Binding ${binding.bindingId} 必须支持 text 输入")
+            }
+            val error = page.updateSingleModelDetailed(binding)
+            assertNotNull(error)
+            assertTrue(error.contains("模型「${binding.effectiveName}」"))
+            assertTrue(error.contains("必须支持文本输入"))
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+
+            service.save = {}
+            val success = page.updateSingleModelDetailed(binding)
+            assertNull(success)
+            assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
+        }
+    }
 }
+
