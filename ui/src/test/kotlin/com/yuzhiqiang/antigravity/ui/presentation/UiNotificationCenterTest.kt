@@ -1,6 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.components.NoticeState
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -34,6 +37,29 @@ class UiNotificationCenterTest {
 
         notificationCenter.dismissNotice()
         assertNull(notificationCenter.notice.value)
+    }
+
+    @Test
+    fun testNoticeEventsChannelEmits() = runTest {
+        val received = mutableListOf<NoticeState>()
+        val job = backgroundScope.launch {
+            notificationCenter.noticeEvents.collect {
+                received.add(it)
+            }
+        }
+        testScheduler.runCurrent()
+
+        notificationCenter.showNotice("Event 1", NoticeKind.INFO)
+        notificationCenter.showNotice("Event 2", NoticeKind.SUCCESS)
+        testScheduler.runCurrent()
+
+        assertEquals(2, received.size)
+        assertEquals("Event 1", received[0].message)
+        assertEquals(NoticeKind.INFO, received[0].kind)
+        assertEquals("Event 2", received[1].message)
+        assertEquals(NoticeKind.SUCCESS, received[1].kind)
+
+        job.cancel()
     }
 
     @Test

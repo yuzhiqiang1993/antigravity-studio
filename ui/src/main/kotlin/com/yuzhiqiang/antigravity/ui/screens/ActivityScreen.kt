@@ -316,16 +316,23 @@ fun ActivityScreen(
                                         key = { it.id },
                                         contentType = { "activity_log_row" }
                                     ) { log ->
+                                        val rowCost = costs[log.id]
+                                        val rowExecution = executionStates[log.id]
+                                        val uiModel = remember(log, isPrivacyMode, rowExecution, rowCost, s) {
+                                            log.toUiModel(
+                                                s = s,
+                                                isPrivacyMode = isPrivacyMode,
+                                                execution = rowExecution,
+                                                cost = rowCost
+                                            )
+                                        }
                                         ActivityLogRow(
-                                            log = log,
-                                            cost = costs[log.id],
-                                            execution = executionStates[log.id],
-                                            s = s,
+                                            uiModel = uiModel,
                                             searchQuery = searchQuery,
                                             onClick = { selectedLog = log },
                                             isDebugMode = config.isDebugMode,
-                                            isPrivacyMode = isPrivacyMode,
                                             isSelected = selectedLog?.id == log.id,
+                                            s = s,
                                             onCopyNotice = { UiEventBus.showNotice(it) }
                                         )
                                     }
