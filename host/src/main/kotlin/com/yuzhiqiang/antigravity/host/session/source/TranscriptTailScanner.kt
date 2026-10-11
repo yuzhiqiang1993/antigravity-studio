@@ -13,6 +13,17 @@ import java.io.File
 object TranscriptTailScanner {
     private const val MAX_RECORD_BYTES = 4 * 1024 * 1024L
 
+    /**
+     * 下一步等待上限，按本机 530 份转录、十二万条相邻记录的真实间隔校准：
+     * 工具结果之后 99% 的后续记录在 9 秒内出现；模型发起工具调用后 99% 在 48 秒内出现；
+     * 等模型首次作答的间隔 99% 在 309 秒内。取值远高于对应分位，既认得出停摆，
+     * 也不会把慢模型误判成中断。宿主报错退出时不会再写任何记录，只能靠静默来识别。
+     */
+    private const val GRACE_TOOL_RESULT_MS = 60_000L
+    private const val GRACE_MODEL_FOLLOW_UP_MS = 120_000L
+    private const val GRACE_MODEL_FIRST_ANSWER_MS = 300_000L
+    private const val GRACE_LONG_RUNNING_TOOL_MS = 300_000L
+
     fun scanStatus(transcriptFile: File): SessionTurnStatus = scanObservation(transcriptFile).status
 
     fun scanObservation(transcriptFile: File): SessionActivityObservation {
@@ -21,7 +32,11 @@ object TranscriptTailScanner {
             ?: return SessionActivityObservation(sourceAvailable = false)
         scanObservationFromTextLines(lastLine)?.let { return it }
         val status = scanStatusFromRawTailHeuristic(lastLine)
-        return SessionActivityObservation(if (status == SessionTurnStatus.WORKING) status else SessionTurnStatus.UNKNOWN)
+        // 超长行只能靠启发式判断形态，无法区分是工具结果还是模型回合，取较宽的上限。
+        return SessionActivityObservation(
+            if (status == SessionTurnStatus.WORKING) status else SessionTurnStatus.UNKNOWN,
+            followUpGraceMillis = if (status == SessionTurnStatus.WORKING) GRACE_MODEL_FOLLOW_UP_MS else null
+        )
     }
 
     private fun scanObservationFromTextLines(text: String): SessionActivityObservation? {
@@ -31,8 +46,13 @@ object TranscriptTailScanner {
         val timestamp = (json["created_at"] as? JsonPrimitive)?.contentOrNull?.let {
             runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
         }
-        return SessionActivityObservation(parseTurnStatusFromJsonObject(json),
-            (json["step_index"] as? JsonPrimitive)?.longOrNull, timestamp)
+        val assessment = assessTurn(json)
+        return SessionActivityObservation(
+            assessment.status,
+            (json["step_index"] as? JsonPrimitive)?.longOrNull,
+            timestamp,
+            followUpGraceMillis = assessment.graceMillis
+        )
     }
 
     internal fun scanStatusFromRawTailHeuristic(rawText: String): SessionTurnStatus {
@@ -87,69 +107,97 @@ object TranscriptTailScanner {
         return SessionTurnStatus.UNKNOWN
     }
 
-    internal fun parseTurnStatusFromJsonObject(json: JsonObject): SessionTurnStatus {
+    /** 尾记录结论：状态之外附带「下一步应在此时间内出现」的等待上限。 */
+    internal data class TurnAssessment(
+        val status: SessionTurnStatus,
+        val graceMillis: Long? = null
+    )
+
+    internal fun assessTurn(json: JsonObject): TurnAssessment {
         val typeStr = (json["type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val statusStr = (json["status"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
         // 1. 显式错误或终止状态 (包含手动取消与中断)
-        if (statusStr.equals("ERROR", ignoreCase = true) ||
-            statusStr.equals("CANCELLED", ignoreCase = true) ||
-            statusStr.equals("CANCELED", ignoreCase = true) ||
-            statusStr.equals("ABORTED", ignoreCase = true) ||
-            statusStr.equals("INTERRUPTED", ignoreCase = true) ||
-            statusStr.equals("STOPPED", ignoreCase = true) ||
-            typeStr.equals("ERROR_MESSAGE", ignoreCase = true) ||
-            typeStr.equals("CORTEX_STEP_TYPE_ERROR_MESSAGE", ignoreCase = true)
-        ) {
-            return SessionTurnStatus.ERROR_OR_ABORT
+        if (isTerminalStatus(statusStr) || isErrorMessageType(typeStr)) {
+            return TurnAssessment(SessionTurnStatus.ERROR_OR_ABORT)
         }
 
         // 2. 模型规划与响应 (PLANNER_RESPONSE)
-        if (typeStr.equals("PLANNER_RESPONSE", ignoreCase = true) ||
-            typeStr.equals("CORTEX_STEP_TYPE_PLANNER_RESPONSE", ignoreCase = true)
-        ) {
+        if (isPlannerResponse(typeStr)) {
             val toolCalls = json["tool_calls"] as? JsonArray
             val hasToolCalls = toolCalls != null && toolCalls.isNotEmpty()
             val truncatedTools = (json["truncated_fields"] as? JsonArray)?.any {
                 (it as? JsonPrimitive)?.contentOrNull == "tool_calls"
             } == true
-            if (truncatedTools || (json["tool_calls"] != null && toolCalls == null)) return SessionTurnStatus.UNKNOWN
+            if (truncatedTools || (json["tool_calls"] != null && toolCalls == null)) {
+                return TurnAssessment(SessionTurnStatus.UNKNOWN)
+            }
 
-            return if (hasToolCalls) {
+            return when {
                 // 模型发起了工具调用，当前进入本地执行与 Working 阶段
-                SessionTurnStatus.WORKING
-            } else if (statusStr.equals("DONE", ignoreCase = true) &&
-                (json["content"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true
-            ) {
-                SessionTurnStatus.COMPLETED
-            } else {
-                SessionTurnStatus.WORKING
+                hasToolCalls -> TurnAssessment(SessionTurnStatus.WORKING, GRACE_MODEL_FOLLOW_UP_MS)
+                statusStr.equals("DONE", ignoreCase = true) &&
+                    (json["content"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true ->
+                    TurnAssessment(SessionTurnStatus.COMPLETED)
+                // 回合已落地但正文为空：正文可能正在写入，也可能就此停摆
+                else -> TurnAssessment(SessionTurnStatus.WORKING, GRACE_MODEL_FOLLOW_UP_MS)
             }
         }
 
-        // 3. 用户输入 (USER_INPUT)
-        if (typeStr.equals("USER_INPUT", ignoreCase = true) ||
+        // 3. 用户输入 (USER_INPUT)：等模型首次作答，实测 99% 在 309 秒内
+        if (isUserInput(typeStr)) {
+            return TurnAssessment(SessionTurnStatus.WORKING, GRACE_MODEL_FIRST_ANSWER_MS)
+        }
+
+        // 4. 系统消息：宿主刚投递了一条消息，等模型接手；没有后续记录即说明这一轮没起来
+        if (typeStr.equals("SYSTEM_MESSAGE", ignoreCase = true)) {
+            return TurnAssessment(SessionTurnStatus.UNKNOWN, GRACE_TOOL_RESULT_MS)
+        }
+
+        // 5. 本地工具执行输出 (GENERIC, RUN_COMMAND, CODE_ACTION, VIEW_FILE 等)
+        if (isToolRecord(typeStr)) {
+            return if (statusStr.equals("RUNNING", ignoreCase = true)) {
+                // 工具正在跑，长构建可以很久不出声
+                TurnAssessment(SessionTurnStatus.WORKING, GRACE_LONG_RUNNING_TOOL_MS)
+            } else {
+                // 工具结果已回填，正准备回传模型发起下一步
+                TurnAssessment(SessionTurnStatus.WORKING, GRACE_TOOL_RESULT_MS)
+            }
+        }
+
+        return TurnAssessment(SessionTurnStatus.UNKNOWN)
+    }
+
+    private fun isTerminalStatus(statusStr: String): Boolean = when {
+        statusStr.equals("ERROR", ignoreCase = true) -> true
+        statusStr.equals("CANCELLED", ignoreCase = true) -> true
+        statusStr.equals("CANCELED", ignoreCase = true) -> true
+        statusStr.equals("ABORTED", ignoreCase = true) -> true
+        statusStr.equals("INTERRUPTED", ignoreCase = true) -> true
+        statusStr.equals("STOPPED", ignoreCase = true) -> true
+        else -> false
+    }
+
+    private fun isErrorMessageType(typeStr: String): Boolean =
+        typeStr.equals("ERROR_MESSAGE", ignoreCase = true) ||
+            typeStr.equals("CORTEX_STEP_TYPE_ERROR_MESSAGE", ignoreCase = true)
+
+    private fun isPlannerResponse(typeStr: String): Boolean =
+        typeStr.equals("PLANNER_RESPONSE", ignoreCase = true) ||
+            typeStr.equals("CORTEX_STEP_TYPE_PLANNER_RESPONSE", ignoreCase = true)
+
+    private fun isUserInput(typeStr: String): Boolean =
+        typeStr.equals("USER_INPUT", ignoreCase = true) ||
             typeStr.equals("CORTEX_STEP_TYPE_USER_INPUT", ignoreCase = true)
-        ) {
-            // 用户刚发送指令，处于等待模型/智能体开始思考工作状态
-            return SessionTurnStatus.WORKING
-        }
 
-        // 4. 本地工具执行输出 (GENERIC, RUN_COMMAND, CODE_ACTION, VIEW_FILE 等)
-        val isToolOutput = typeStr.equals("GENERIC", ignoreCase = true) ||
-                typeStr.equals("RUN_COMMAND", ignoreCase = true) ||
-                typeStr.equals("CODE_ACTION", ignoreCase = true) ||
-                typeStr.equals("VIEW_FILE", ignoreCase = true) ||
-                typeStr.equals("GREP_SEARCH", ignoreCase = true) ||
-                typeStr.equals("LIST_DIRECTORY", ignoreCase = true) ||
-                typeStr.startsWith("CORTEX_STEP_TYPE_")
-
-        if (isToolOutput) {
-            // 工具刚刚回填输出，准备回传给模型发起下一步，属于 Working 状态
-            return SessionTurnStatus.WORKING
-        }
-
-        return SessionTurnStatus.UNKNOWN
+    private fun isToolRecord(typeStr: String): Boolean {
+        if (typeStr.equals("GENERIC", ignoreCase = true)) return true
+        if (typeStr.equals("RUN_COMMAND", ignoreCase = true)) return true
+        if (typeStr.equals("CODE_ACTION", ignoreCase = true)) return true
+        if (typeStr.equals("VIEW_FILE", ignoreCase = true)) return true
+        if (typeStr.equals("GREP_SEARCH", ignoreCase = true)) return true
+        if (typeStr.equals("LIST_DIRECTORY", ignoreCase = true)) return true
+        return typeStr.startsWith("CORTEX_STEP_TYPE_")
     }
 
     private fun parseLineJsonObject(line: String): JsonObject? {

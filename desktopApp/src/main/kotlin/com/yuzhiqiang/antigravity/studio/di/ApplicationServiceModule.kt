@@ -226,6 +226,7 @@ val applicationServiceModule = module {
             syncAccounts = { accounts.syncHostAccounts().join() },
             refreshActiveAccounts = poller::refreshActiveAccountsNow,
             hostService = host,
+            onHostProcessExited = { ActivityRecorder.resetActiveSessions() },
             dispatcher = get<AppDispatchers>().io
         ).also { runtime ->
             AppLifecycle.register(

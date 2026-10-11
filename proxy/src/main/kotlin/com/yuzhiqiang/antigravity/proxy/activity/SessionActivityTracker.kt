@@ -3,13 +3,17 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** 请求、待解析响应与工具间隙分别贡献活跃度；没有业务倒计时。 */
 internal class SessionActivityTracker(
     private val probe: () -> SessionActivityProbe,
-    private val maxUncertainSessions: Int = 1000
+    private val maxUncertainSessions: Int = 1000,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    private val timeProvider: () -> Long = System::currentTimeMillis
 ) {
     private data class Request(
         val generation: Long,
@@ -31,7 +35,7 @@ internal class SessionActivityTracker(
     private data class Hold(
         val request: Request,
         var status: SessionTurnStatus,
-        val heldAt: Long = System.currentTimeMillis()
+        val heldAt: Long
     )
     private class Watch(val token: Long, val since: Long) {
         var handle: AutoCloseable? = null
@@ -41,6 +45,7 @@ internal class SessionActivityTracker(
     private val lock = Any()
     private val requests = linkedMapOf<String, Request>()
     private val holds = linkedMapOf<String, Hold>()
+    private var cleanupJob: Job? = null
     private val watches = mutableMapOf<String, Watch>()
     private var nextToken = 0L
     private var generation = 0L
@@ -162,7 +167,7 @@ internal class SessionActivityTracker(
             (observed == SessionTurnStatus.WORKING || (!request.observationLost && request.hasTool))) {
             SessionTurnStatus.WORKING
         } else SessionTurnStatus.UNKNOWN
-        holds[id] = Hold(request, status)
+        holds[id] = Hold(request, status, timeProvider())
     }
 
     private fun observe(sessionId: String, token: Long, status: SessionTurnStatus) {
@@ -183,7 +188,7 @@ internal class SessionActivityTracker(
     }
 
     private fun publishLocked() {
-        val now = System.currentTimeMillis()
+        val now = timeProvider()
         holds.entries.removeIf { now - it.value.heldAt > MAX_HOLD_DURATION_MS }
 
         val uncertainIds = holds.values.filter { it.status == SessionTurnStatus.UNKNOWN }
@@ -222,6 +227,33 @@ internal class SessionActivityTracker(
         _uncertainSessions.value = holds.values.filter { it.status == SessionTurnStatus.UNKNOWN }
             .groupBy { requireNotNull(it.request.sessionId) }
             .mapValues { (_, entries) -> entries.mapNotNullTo(mutableSetOf()) { it.request.accountId } }
+        ensureCleanupLoopLocked()
+    }
+
+    private fun ensureCleanupLoopLocked() {
+        if (holds.isEmpty()) {
+            cleanupJob?.cancel()
+            cleanupJob = null
+            return
+        }
+        if (cleanupJob?.isActive == true) return
+        cleanupJob = scope.launch {
+            while (isActive) {
+                delay(1_000.milliseconds)
+                val shouldContinue = synchronized(lock) {
+                    val now = timeProvider()
+                    val anyExpired = holds.values.any { now - it.heldAt > MAX_HOLD_DURATION_MS }
+                    if (anyExpired) {
+                        publishLocked()
+                    }
+                    if (holds.isEmpty()) {
+                        cleanupJob = null
+                        false
+                    } else true
+                }
+                if (!shouldContinue) break
+            }
+        }
     }
 
     private fun cleanupWatches() {
@@ -236,6 +268,8 @@ internal class SessionActivityTracker(
 
     fun reset() {
         val handles = synchronized(lock) {
+            cleanupJob?.cancel()
+            cleanupJob = null
             val all = watches.values.mapNotNull { it.handle }
             watches.clear()
             // 已停止的请求不贡献活跃，仍允许网络/旁路 finally 收尾并释放关联。

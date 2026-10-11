@@ -23,6 +23,7 @@ class HostObservationRuntime(
     private val syncAccounts: suspend () -> Unit,
     private val refreshActiveAccounts: () -> Unit,
     private val hostService: HostService? = null,
+    private val onHostProcessExited: (() -> Unit)? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val waitForNext: suspend (Long) -> Unit = { delay(it.milliseconds) }
 ) : HostObservationService {
@@ -64,7 +65,10 @@ class HostObservationRuntime(
             events.collect { event ->
                 when (event) {
                     is HostEvent.FileModified -> scope.launch { synchronizeAccounts(refreshStatus = false) }
-                    is HostEvent.ProcessExited -> requestStatusRefresh()
+                    is HostEvent.ProcessExited -> {
+                        requestStatusRefresh()
+                        onHostProcessExited?.invoke()
+                    }
                 }
             }
         }

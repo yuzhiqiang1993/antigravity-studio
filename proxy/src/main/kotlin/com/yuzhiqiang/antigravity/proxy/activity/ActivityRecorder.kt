@@ -124,6 +124,14 @@ object ActivityRecorder : LiveActivityBuffer {
         _requestLogs.value = emptyList()
     }
 
+    /** 宿主进程退出时仅重置活跃会话与挂起请求，保留界面历史日志快照。 */
+    @Synchronized
+    fun resetActiveSessions() {
+        sessionTracker.reset()
+        inFlightLogs.clear()
+        pendingPerformanceLogs.clear()
+    }
+
     private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
     private const val IGNORED_LOG_ID = "__ignored_probe__"
 
