@@ -241,10 +241,16 @@ fun StudioAccountCard(
     val cardShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
 
     CompositionLocalProvider(LocalContentColor provides contentColorFor(animatedCardBg)) {
-        Column(
+        StudioAccountContextMenuArea(
+            account = account,
+            actions = actions,
+            isPrimary = isAnyActive,
             modifier = modifier
-                .fillMaxWidth()
-                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, hoverLift.value.roundToPx()) }
                 .hoverable(cardInteractionSource)
                 .studioMarqueeBorder(
                     enabled = isActivelyServing,
@@ -691,6 +697,7 @@ fun StudioAccountCard(
             }
         }
     }
+}
 
     StudioDialogHost(value = anomaly?.takeIf { showAnomalyDialog }) { displayedAnomaly ->
         AccountAnomalyDialog(

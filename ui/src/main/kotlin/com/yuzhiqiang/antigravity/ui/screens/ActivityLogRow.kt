@@ -85,18 +85,25 @@ internal fun ActivityLogRow(
         label = "LogRowHoverLift"
     )
 
-    OutlinedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 72.dp)
-            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
-            .hoverable(interactionSource = interactionSource)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                onClick = onClick
-            ),
+    ActivityLogRowContextMenuArea(
+        uiModel = uiModel,
+        onSelect = onClick,
+        modifier = modifier,
+        s = strings,
+        onCopyNotice = onCopyNotice
+    ) {
+        OutlinedCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 72.dp)
+                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
+                .hoverable(interactionSource = interactionSource)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    onClick = onClick
+                ),
         shape = RoundedCornerShape(10.dp),
         elevation = CardDefaults.outlinedCardElevation(
             defaultElevation = 0.dp,
@@ -254,6 +261,7 @@ internal fun ActivityLogRow(
             }
         }
     }
+}
 }
 
 /**
