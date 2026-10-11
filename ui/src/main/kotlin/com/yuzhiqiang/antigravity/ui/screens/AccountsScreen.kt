@@ -53,43 +53,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
-private enum class AccountsViewMode {
-    GRID,
-    LIST
-}
-
-enum class AccountsSortMode {
-    DEFAULT,
-    CLAUDE_PRIORITY,
-    GEMINI_FIVE_HOUR_QUOTA_DESC,
-    GEMINI_WEEKLY_QUOTA_DESC,
-    GEMINI_FIVE_HOUR_RESET_ASC,
-    GEMINI_WEEKLY_RESET_ASC,
-    CLAUDE_AVAILABILITY,
-    EMAIL_ASC;
-
-    val defaultDirection: AccountsSortDirection
-        get() = when (this) {
-            DEFAULT, CLAUDE_PRIORITY,
-            GEMINI_FIVE_HOUR_QUOTA_DESC, GEMINI_WEEKLY_QUOTA_DESC -> AccountsSortDirection.DESC
-            else -> AccountsSortDirection.ASC
-        }
-}
-
-enum class AccountsSortDirection {
-    ASC,
-    DESC;
-
-    val opposite: AccountsSortDirection
-        get() = if (this == ASC) DESC else ASC
-}
-
-internal fun calculateAccountsBadge(
-    totalCount: Int,
-    displayCount: Int,
-    searchQuery: String,
-    selectedTag: String? = null
-): String = if (searchQuery.isNotBlank() || selectedTag != null) "$displayCount/$totalCount" else "$totalCount"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
