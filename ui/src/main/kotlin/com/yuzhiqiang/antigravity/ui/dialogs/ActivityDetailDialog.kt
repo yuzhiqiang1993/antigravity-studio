@@ -411,6 +411,9 @@ fun ActivityDetailDialog(
                         log.modelIdentity?.requestedModelId
                             ?.takeIf { it != activityModelId }
                             ?.let { DetailItemRow(s.activityDetailRequestedModel, it, isMonospace = true) }
+                        log.modelIdentity?.responseModelId
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { DetailItemRow(s.activityDetailResponseModel, it, isMonospace = true) }
                         if (!log.isOfficialPassthrough) {
                             log.providerName?.let { DetailItemRow(s.activityDetailProvider, it) }
                         }

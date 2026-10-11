@@ -131,6 +131,21 @@ class DesktopContextMenuTest {
         assertNull(normalUiModel.sessionId, "无会话日志的 sessionId 应为空")
         assertNull(normalUiModel.errorMessage, "成功请求的 errorMessage 应为空")
         assertNull(normalUiModel.accountBadge, "未关联账号日志的 accountBadge 应为空")
+
+        // 验证上游响应模型提取支持右键菜单复制
+        val upstreamLog = ActivityLog(
+            id = "req-1001",
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            statusCode = 200,
+            modelIdentity = com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-high",
+                responseModelId = "gemini-3.8-flash-n"
+            )
+        )
+        val upstreamUiModel = upstreamLog.toUiModel(s = StringsZh)
+        assertEquals("gemini-3.8-flash-n", upstreamUiModel.upstreamModel)
+        assertTrue(upstreamUiModel.isUpstreamModelReported)
     }
 
     @Test

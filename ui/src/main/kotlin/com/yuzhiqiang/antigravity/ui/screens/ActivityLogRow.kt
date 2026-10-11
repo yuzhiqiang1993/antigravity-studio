@@ -43,9 +43,16 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.HighlightedText
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
+import androidx.compose.material3.Surface
+import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 
 /**
  * 经过不可变 UI 模型解耦的活动日志列表项。
@@ -68,6 +75,8 @@ internal fun ActivityLogRow(
     onCopyNotice: ((String) -> Unit)? = null
 ) {
     val strings = s ?: LocalStrings.current
+    val platform = LocalDesktopPlatform.current
+    val isDark = MaterialTheme.isDark
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
@@ -182,6 +191,45 @@ internal fun ActivityLogRow(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1
                         )
+                    }
+
+                    if (isDebugMode && uiModel.upstreamModel != null) {
+                        val upstreamTooltipText = if (uiModel.isUpstreamModelReported) {
+                            strings.topologyTickerUpstreamModelTooltip
+                        } else {
+                            strings.topologyTickerUpstreamModel(uiModel.upstreamModel)
+                        }
+                        StudioTooltip(text = upstreamTooltipText) {
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
+                                modifier = Modifier
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable {
+                                        if (platform.copyToClipboard(uiModel.upstreamModel)) {
+                                            if (onCopyNotice != null) {
+                                                onCopyNotice(strings.commonCopied)
+                                            } else {
+                                                UiEventBus.showNotice(strings.commonCopied, NoticeKind.SUCCESS)
+                                            }
+                                        }
+                                    }
+                            ) {
+                                HighlightedText(
+                                    text = strings.topologyTickerUpstreamModel(uiModel.upstreamModel),
+                                    query = searchQuery,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Link
@@ -188,6 +189,27 @@ internal fun ActivityLogRowContextMenuArea(
                         showMenu = false
                         if (platform.copyToClipboard(accBadge.displayEmail)) {
                             notifyCopied(strings.accountsCopiedEmail)
+                        }
+                    }
+                )
+            }
+
+            // 6. 🤖 复制上游模型（若有）
+            uiModel.upstreamModel?.let { upstreamModel ->
+                StudioDropdownMenuItem(
+                    text = strings.activityDetailCopyUpstreamModel,
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Dns,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        if (platform.copyToClipboard(upstreamModel)) {
+                            notifyCopied(strings.commonCopied)
                         }
                     }
                 )

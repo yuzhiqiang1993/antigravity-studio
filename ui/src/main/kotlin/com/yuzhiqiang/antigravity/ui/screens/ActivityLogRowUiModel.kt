@@ -47,6 +47,8 @@ data class ActivityLogRowUiModel(
     val isExecutionWorking: Boolean,
     val path: String,
     val subtitleText: String,
+    val upstreamModel: String? = null,
+    val isUpstreamModelReported: Boolean = false,
     val mainTime: String,
     val millisPart: String,
     val endpointBadge: ActivityEndpointUiModel,
@@ -162,6 +164,10 @@ fun ActivityLog.toUiModel(
         else -> this.providerName.orEmpty()
     }
 
+    // 上游实际模型型号与确认状态提取 (严格仅在上游厂商真实回执时提取，未收到回执时不展示，避免在请求中展示占位符 ID)
+    val upstreamModel = this.modelIdentity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
+    val isUpstreamModelReported = upstreamModel != null
+
     // 端点徽章计算
     val endpointInfo = ActivityEndpointRegistry.resolve(this.path)
     val isAiChat = endpointInfo.category == ActivityEndpointCategory.AI_CHAT || endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
@@ -263,6 +269,8 @@ fun ActivityLog.toUiModel(
         isExecutionWorking = isExecutionWorking,
         path = this.path,
         subtitleText = subtitleText,
+        upstreamModel = upstreamModel,
+        isUpstreamModelReported = isUpstreamModelReported,
         mainTime = mainTime,
         millisPart = millisPart,
         endpointBadge = endpointBadge,
