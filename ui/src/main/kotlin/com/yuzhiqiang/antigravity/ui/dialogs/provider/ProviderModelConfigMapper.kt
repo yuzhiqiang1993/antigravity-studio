@@ -92,11 +92,11 @@ internal object ProviderModelConfigMapper {
                 ?: (!isImageGeneration)
             val baseInputModalities = existing?.capabilities?.inputModalities?.toSet()?.takeIf { it.isNotEmpty() }
                 ?: disc?.inputModalities.orEmpty()
-            val inputModalities = if (isVision && !isImageGeneration && ModelModality.IMAGE !in baseInputModalities) {
+            val inputModalities = (if (isVision && !isImageGeneration && ModelModality.IMAGE !in baseInputModalities) {
                 baseInputModalities + ModelModality.IMAGE
             } else {
                 baseInputModalities
-            }
+            }) + ModelModality.TEXT
             val baseInputMimeTypes =
                 existing?.capabilities?.inputMimeTypes?.takeIf { it.isNotEmpty() } ?: disc?.inputMimeTypes.orEmpty()
             val inputMimeTypes = if (isVision && !isImageGeneration && baseInputMimeTypes.none { it.startsWith("image/", ignoreCase = true) }) {
@@ -191,9 +191,9 @@ internal object ProviderModelConfigMapper {
                     setOf(ModelModality.TEXT)
                 } else {
                     config.inputModalities
-                        .ifEmpty { setOf(ModelModality.TEXT) }
                         .toMutableSet()
                         .apply {
+                            add(ModelModality.TEXT)
                             if (config.isVision) add(ModelModality.IMAGE) else remove(ModelModality.IMAGE)
                         }
                 }

@@ -331,4 +331,46 @@ class ProviderModelConfigMapperTest {
         ).single()
         assertEquals(false, mergedWithExisting.isVision, "若已有配置明确关闭多模态，合并时应尊重已有配置")
     }
+
+    @Test
+    fun newlyDiscoveredModelGuaranteesTextModalityWhenSaved() {
+        val discovered = DiscoveredModelInfo(
+            id = "deepseek/deepseek-flash",
+            displayName = "DeepSeek V4.1 Flash",
+            supportsVision = true,
+            inputModalities = setOf(ModelModality.IMAGE) // 模拟远端只带有 IMAGE 的边界情况
+        )
+
+        val merged = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
+            discoveredList = listOf(discovered),
+            initialModels = emptyList()
+        ).single()
+
+        assertTrue(ModelModality.TEXT in merged.inputModalities, "合并目录时必须确保包含 TEXT 输入模态")
+        assertTrue(ModelModality.IMAGE in merged.inputModalities, "多模态模型包含 IMAGE 输入模态")
+
+        // 最终保存为 ProviderModelBinding
+        val saved = ProviderModelConfigMapper.buildFinalProviderModelBindings(
+            fetchedModelConfigs = listOf(merged),
+            selectedModelIds = setOf(merged.id),
+            initialModels = emptyList(),
+            providerId = "provider-1",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+        ).single()
+
+        assertTrue(ModelModality.TEXT in saved.capabilities.inputModalities, "最终绑定必须包含 TEXT 输入模态")
+        assertTrue(ModelModality.IMAGE in saved.capabilities.inputModalities, "最终绑定包含 IMAGE 输入模态")
+
+        // 验证用户手动关闭多模态后，TEXT 模态依然保留
+        val savedWithoutVision = ProviderModelConfigMapper.buildFinalProviderModelBindings(
+            fetchedModelConfigs = listOf(merged.copy(isVision = false)),
+            selectedModelIds = setOf(merged.id),
+            initialModels = emptyList(),
+            providerId = "provider-1",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+        ).single()
+
+        assertTrue(ModelModality.TEXT in savedWithoutVision.capabilities.inputModalities, "关闭多模态后必须依然保留 TEXT 输入模态")
+        assertFalse(ModelModality.IMAGE in savedWithoutVision.capabilities.inputModalities, "关闭多模态后移除 IMAGE 输入模态")
+    }
 }

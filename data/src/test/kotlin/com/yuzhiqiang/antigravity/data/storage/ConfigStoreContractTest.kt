@@ -347,6 +347,38 @@ class ConfigStoreContractTest {
         assertEquals(1000L, saved.retryDelayMs)
     }
 
+    @Test
+    fun modelValidationFailureProvidesHumanReadableErrorMessage() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val provider = Provider(
+            id = "test-provider",
+            name = "Test Provider",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
+            baseUrl = "https://api.example.com"
+        )
+        val invalidBinding = ProviderModelBinding(
+            bindingId = "uuid-1234-5678",
+            providerConfigId = "test-provider",
+            providerModelId = "deepseek/deepseek-flash",
+            displayName = "DeepSeek V4.1 Flash",
+            capabilities = ModelCapabilities(
+                inputModalities = emptyList() // 缺少 TEXT 输入模态
+            )
+        )
+        val exception = assertFailsWith<IllegalArgumentException> {
+            store.saveConfig(
+                AppConfig(
+                    providers = listOf(provider),
+                    providerModelBindings = listOf(invalidBinding)
+                )
+            )
+        }
+        assertTrue(
+            exception.message?.contains("模型「DeepSeek V4.1 Flash」必须支持文本输入") == true,
+            "错误信息必须包含模型显示名称且自然易懂，实际为: ${exception.message}"
+        )
+    }
+
     private fun readSchemaVersion(path: Path): Int {
         return Json.parseToJsonElement(path.toFile().readText())
             .jsonObject

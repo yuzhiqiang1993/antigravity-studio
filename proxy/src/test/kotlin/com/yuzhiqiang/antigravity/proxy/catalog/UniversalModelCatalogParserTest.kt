@@ -314,13 +314,16 @@ class UniversalModelCatalogParserTest {
         val models = UniversalModelCatalogParser.parse(json)
         val gemini = models.first { it.id == "antigravity/gemini-3.8-flash" }
         assertTrue(gemini.supportsVision, "常规模型未指定 vision 时应默认开启多模态")
+        assertTrue(ModelModality.TEXT in gemini.inputModalities, "常规模型必须支持 TEXT 基础输入模态")
         assertTrue(ModelModality.IMAGE in gemini.inputModalities, "常规模型未指定 vision 时应自动添加 IMAGE 输入模态")
         assertTrue(gemini.inputMimeTypes.any { it.startsWith("image/") }, "常规模型应自动补全图片 mimeTypes")
 
         val textOnly = models.first { it.id == "custom-text-only" }
         assertEquals(false, textOnly.supportsVision, "显式声明 supports_vision: false 时应遵循")
+        assertTrue(ModelModality.TEXT in textOnly.inputModalities, "关闭多模态的模型必须保留 TEXT 输入模态")
 
         val flux = models.first { it.id == "flux-schnell" }
         assertEquals(false, flux.supportsVision, "生图模型未声明 vision 时不应默认开启多模态输入")
+        assertTrue(ModelModality.TEXT in flux.inputModalities, "生图模型也必须支持提示词 TEXT 输入")
     }
 }
