@@ -41,9 +41,9 @@ import org.koin.compose.viewmodel.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityScreen(
+    modifier: Modifier = Modifier,
     onOpenNetworkSettings: () -> Unit = {},
-    activityViewModel: ActivityViewModel = koinViewModel(),
-    modifier: Modifier = Modifier
+    activityViewModel: ActivityViewModel = koinViewModel()
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current

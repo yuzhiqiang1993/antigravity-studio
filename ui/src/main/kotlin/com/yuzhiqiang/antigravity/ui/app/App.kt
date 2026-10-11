@@ -141,30 +141,38 @@ fun App(
                                 ) { tab ->
                                     when (tab) {
                                         NavTab.OVERVIEW -> OverviewScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onNavigateToActivity = { viewModel.selectTab(NavTab.ACTIVITY) }
                                         )
                                         NavTab.ACCOUNTS -> AccountsScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onNavigateToSession = { sessionId ->
                                                 viewModel.navigateToSession(sessionId)
                                             }
                                         )
                                         NavTab.MODELS -> ModelsScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onNavigateToAccounts = {
                                                 viewModel.selectTab(NavTab.ACCOUNTS)
                                             }
                                         )
-                                        NavTab.USAGE -> UsageScreen()
+                                        NavTab.USAGE -> UsageScreen(
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                         NavTab.ACTIVITY -> ActivityScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onOpenNetworkSettings = {
                                                 viewModel.openNetworkSettings()
                                             }
                                         )
                                         NavTab.SESSIONS -> SessionScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onNavigateToAccounts = {
                                                 viewModel.selectTab(NavTab.ACCOUNTS)
                                             }
                                         )
                                         NavTab.SETTINGS -> SettingsScreen(
+                                            modifier = Modifier.fillMaxSize(),
                                             onConfigureHostPath = { key, title ->
                                                 viewModel.openHostPathDialog(key, title)
                                             },

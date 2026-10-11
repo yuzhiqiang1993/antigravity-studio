@@ -34,8 +34,8 @@ import org.koin.compose.viewmodel.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageScreen(
-    viewModel: UsageViewModel = koinViewModel(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: UsageViewModel = koinViewModel()
 ) {
     val s = strings()
     val language = LocalAppLanguage.current

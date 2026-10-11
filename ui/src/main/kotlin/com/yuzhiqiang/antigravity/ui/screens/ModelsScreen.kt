@@ -38,10 +38,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ModelsScreen(
+    modifier: Modifier = Modifier,
     onNavigateToAccounts: () -> Unit = {},
     modelViewModel: ModelViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    modifier: Modifier = Modifier
+    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel()
 ) {
     val platform = LocalDesktopPlatform.current
     val tourManager = LocalSpotlightTourManager.current
