@@ -26,7 +26,8 @@ import kotlinx.serialization.json.buildJsonObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 @Serializable
 data class AccountStoreData(
@@ -63,6 +64,7 @@ data class ActiveAccountSnapshot(
  *    - 依托 [AtomicFileWriter] 走临时文件写盘、fsync 同步与原子重命名三步走，文件强制限制为 `OWNER_ONLY` (0600) 权限，
  *      严禁使用符号链接 (`disallowSymlinks = true`)，抵御提权与文件破坏。
  */
+@OptIn(ExperimentalUuidApi::class)
 class AccountStore(
     private val customRootDir: File? = null,
     private val readExternalAccount: () -> AccountInfo? = { null }
@@ -765,7 +767,7 @@ class AccountStore(
      * ## 关键防御机制
      * 所有账号保存均经过此处。当此前加载阶段检测到 JSON 损坏、缺失字段或非法账号时，
      * 在覆盖写入新内容前，使用 [AtomicFileWriter.writeBytes] 将既有损坏文件备份为
-     * `${accountsFile.name}.invalid.${UUID.randomUUID()}`，并限制 0600 私有权限；
+     * `${accountsFile.name}.invalid.${Uuid.random()}`，并限制 0600 私有权限；
      * 避免因程序异常启动或反序列化失败，导致用户原本保存的 OAuth RefreshToken 等宝贵资产被静默抹除。
      */
     private fun backupInvalidAccountsBeforeOverwrite() {
@@ -773,7 +775,7 @@ class AccountStore(
         try {
             check(!Files.isSymbolicLink(accountsFile.toPath())) { "账号文件不能是符号链接" }
             val original = accountsFile.readBytes()
-            val backup = File(rootDir, "${accountsFile.name}.invalid.${UUID.randomUUID()}")
+            val backup = File(rootDir, "${accountsFile.name}.invalid.${Uuid.random()}")
             AtomicFileWriter.writeBytes(
                 target = backup,
                 content = original,
