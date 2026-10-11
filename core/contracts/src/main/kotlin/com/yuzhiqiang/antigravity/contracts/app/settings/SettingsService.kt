@@ -82,6 +82,20 @@ interface SettingsService {
     suspend fun updateAiTitleModel(model: String)
 
     /**
+     * 更新子代理（Subagent）模型策略。
+     *
+     * 该策略决定 Antigravity 拉起子代理时使用哪个模型：
+     * 保持官方默认、跟随主模型，或全局指定某个模型。
+     *
+     * 注意：当策略为「指定模型」时，modelId 必须是当前目录 `models` 中存在的
+     * catalog id，否则客户端会因 `model not found` 导致子代理无法启动。
+     *
+     * @param policy 目标策略
+     * @throws kotlinx.coroutines.CancellationException 当协程被外部取消时向外抛出
+     */
+    suspend fun updateSubagentModelPolicy(policy: com.yuzhiqiang.antigravity.domain.model.SubagentModelPolicy)
+
+    /**
      * 设置开发者模式开关状态。
      *
      * @param enabled true 为开启开发者模式

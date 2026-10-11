@@ -32,7 +32,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onConfigureHostPath: (String, String) -> Unit = { _, _ -> },
     onOpenOnboarding: () -> Unit = {},
-    settingsViewModel: SettingsViewModel = koinViewModel()
+    settingsViewModel: SettingsViewModel = koinViewModel(),
+    modelViewModel: com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel = koinViewModel()
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
@@ -44,6 +45,7 @@ fun SettingsScreen(
     val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsStateWithLifecycle()
     val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsStateWithLifecycle()
     val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsStateWithLifecycle()
+    val officialModels by modelViewModel.officialModels.collectAsStateWithLifecycle()
 
     var selectedSection by remember { mutableStateOf(SettingsSection.GENERAL) }
     var portInput by remember(config.proxyPort) { mutableStateOf(config.proxyPort.toString()) }
@@ -144,6 +146,8 @@ fun SettingsScreen(
                 },
                 onUpdateCustomPricing = { settingsViewModel.updateCustomPricingPath(it) },
                 onUpdateCollectNonChatLogs = { settingsViewModel.updateCollectNonChatLogs(it) },
+                onUpdateSubagentModelPolicy = { settingsViewModel.updateSubagentModelPolicy(it) },
+                officialModels = officialModels,
                 onUpdateActivityPersistenceEnabled = settingsViewModel::updateActivityPersistenceEnabled,
                 onUpdateActivityRetentionDays = settingsViewModel::updateActivityRetentionDays,
                 onClearActivityHistoryDatabase = settingsViewModel::clearActivityHistoryDatabase,
@@ -187,6 +191,8 @@ private fun SettingsContent(
     onOpenDirectory: () -> Unit,
     onUpdateCustomPricing: (String?) -> Unit,
     onUpdateCollectNonChatLogs: (Boolean) -> Unit = {},
+    onUpdateSubagentModelPolicy: (com.yuzhiqiang.antigravity.domain.model.SubagentModelPolicy) -> Unit = {},
+    officialModels: List<com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel> = emptyList(),
     onUpdateActivityPersistenceEnabled: (Boolean) -> Unit = {},
     onUpdateActivityRetentionDays: (Int) -> Unit = {},
     onClearActivityHistoryDatabase: () -> Unit = {},
@@ -222,6 +228,13 @@ private fun SettingsContent(
                 onSaveOutboundProxy = onSaveOutboundProxy,
                 onTestOutboundProxy = onTestOutboundProxy,
                 onClearOutboundProxyTestResult = onClearOutboundProxyTestResult,
+                s = s
+            )
+
+            SettingsSection.SUBAGENT -> SubagentModelSettingsSection(
+                config = config,
+                officialModels = officialModels,
+                onUpdatePolicy = onUpdateSubagentModelPolicy,
                 s = s
             )
 

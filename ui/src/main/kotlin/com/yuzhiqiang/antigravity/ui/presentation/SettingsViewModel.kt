@@ -106,6 +106,12 @@ class SettingsViewModel(
         settingsService.updateAiTitleModel(model)
     }
 
+    fun updateSubagentModelPolicy(
+        policy: com.yuzhiqiang.antigravity.domain.model.SubagentModelPolicy
+    ): Job = settingCommands.submit {
+        settingsService.updateSubagentModelPolicy(policy)
+    }
+
     fun updateDeveloperMode(developerMode: Boolean): Job = settingCommands.submit {
         settingsService.updateDeveloperMode(developerMode)
         showNotice(

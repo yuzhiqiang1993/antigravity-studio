@@ -1,0 +1,372 @@
+package com.yuzhiqiang.antigravity.ui.screens.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.domain.model.ModelVariantKind
+import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
+import com.yuzhiqiang.antigravity.domain.model.SubagentModelMode
+import com.yuzhiqiang.antigravity.domain.model.SubagentModelPolicy
+import com.yuzhiqiang.antigravity.i18n.Strings
+import com.yuzhiqiang.antigravity.ui.components.StudioCard
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger
+import com.yuzhiqiang.antigravity.ui.components.StudioSegmentedControl
+import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
+import com.yuzhiqiang.antigravity.ui.screens.models.groupOfficialModels
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+
+/**
+ * 宿主客户端可见的可用模型候选结构。
+ *
+ * 严格与 Antigravity IDE 宿主端及 Studio 模型管理页面当前已启用的模型 100% 对齐：
+ * - 官方模型：排除所有处于禁用名单中的模型；
+ * - 三方服务商：仅包含已启用服务商中已启用绑定的生效模型。
+ */
+data class SubagentModelCandidate(
+    val id: String,
+    val displayName: String,
+    val sourceName: String,
+    val isOfficial: Boolean
+)
+
+/**
+ * 子代理模型策略设置节。
+ *
+ * 选项包含三种清晰策略：
+ * 1. 官方默认（保底/兜底配置）：保持 Antigravity 官方原生策略；
+ * 2. 子代理模型跟随主模型：子代理自动继承当前会话的主模型；
+ * 3. 全局设置子代理的模型：强制统一使用选定的模型（仅从宿主能显示出来的可用模型中挑选）。
+ */
+@Composable
+fun SubagentModelSettingsSection(
+    config: AppConfig,
+    officialModels: List<OfficialCatalogModel>,
+    onUpdatePolicy: (SubagentModelPolicy) -> Unit,
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    val policy = config.subagentModelPolicy
+    val candidates = remember(config, officialModels, s) {
+        resolveHostVisibleSubagentCandidates(config, officialModels, s)
+    }
+
+    val isCurrentModelAvailable = policy.mode != SubagentModelMode.CUSTOM ||
+            policy.modelId.isNullOrBlank() ||
+            candidates.any { it.id == policy.modelId }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md)
+    ) {
+        StudioCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = AppTokens.Spacing.card,
+                    vertical = AppTokens.Spacing.md
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md)
+            ) {
+                // 卡片标题
+                SettingsCardTitle(Icons.Outlined.SmartToy, s.settingsSubagentModel)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                // 1. 执行策略分段切换器 (SegmentedControl)
+                SettingRow(
+                    icon = Icons.Outlined.Tune,
+                    title = s.settingsSubagentModeTitle,
+                    description = s.settingsSubagentModeDesc,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    val modeItems = remember(s) {
+                        listOf(
+                            StudioTabItem(SubagentModelMode.OFFICIAL_DEFAULT.name, s.settingsSubagentModeOfficial),
+                            StudioTabItem(SubagentModelMode.INHERIT.name, s.settingsSubagentModeInherit),
+                            StudioTabItem(SubagentModelMode.CUSTOM.name, s.settingsSubagentModeCustom)
+                        )
+                    }
+
+                    StudioSegmentedControl(
+                        items = modeItems,
+                        selectedKey = policy.mode.name,
+                        onSelect = { selectedName ->
+                            val newMode = SubagentModelMode.valueOf(selectedName)
+                            val targetModelId = if (newMode == SubagentModelMode.CUSTOM) {
+                                policy.modelId ?: candidates.firstOrNull()?.id
+                            } else {
+                                policy.modelId
+                            }
+                            onUpdatePolicy(SubagentModelPolicy(mode = newMode, modelId = targetModelId))
+                        },
+                        height = 28.dp
+                    )
+                }
+
+                // 2. 模式说明横幅（明确告知用户当前模式的工作机制与兜底关系）
+                PolicyModeBanner(
+                    mode = policy.mode,
+                    isModelAvailable = isCurrentModelAvailable,
+                    s = s
+                )
+
+                // 3. 仅当选择「全局指定模型」时展开模型选择配置行
+                AnimatedVisibility(
+                    visible = policy.mode == SubagentModelMode.CUSTOM,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
+                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                        SettingRow(
+                            icon = Icons.Outlined.SmartToy,
+                            title = s.settingsSubagentTargetModel,
+                            description = s.settingsSubagentTargetModelDesc,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            var expanded by remember { mutableStateOf(false) }
+                            val activeCandidate = candidates.firstOrNull { it.id == policy.modelId }
+                            val triggerText = when {
+                                activeCandidate != null -> "[${activeCandidate.sourceName}] ${activeCandidate.displayName}"
+                                !policy.modelId.isNullOrBlank() -> policy.modelId.orEmpty()
+                                else -> s.commonNotSet
+                            }
+
+                            Box {
+                                StudioDropdownTrigger(
+                                    text = triggerText,
+                                    onClick = { expanded = !expanded },
+                                    isActive = expanded,
+                                    modifier = Modifier.widthIn(min = 260.dp)
+                                )
+
+                                StudioDropdownMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false }
+                                ) {
+                                    // 按来源分组展示（官方默认 / 各自定义服务商）
+                                    val groupedCandidates = candidates.groupBy { it.sourceName }
+                                    groupedCandidates.forEach { (sourceName, items) ->
+                                        // 分组头部标题项
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = sourceName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                            )
+                                        }
+
+                                        items.forEach { candidate ->
+                                            val isSelected = candidate.id == policy.modelId
+                                            StudioDropdownMenuItem(
+                                                text = "    ${candidate.displayName}",
+                                                isSelected = isSelected,
+                                                onClick = {
+                                                    onUpdatePolicy(
+                                                        SubagentModelPolicy(
+                                                            mode = SubagentModelMode.CUSTOM,
+                                                            modelId = candidate.id
+                                                        )
+                                                    )
+                                                    expanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 策略模式视觉提示横幅。
+ */
+@Composable
+private fun PolicyModeBanner(
+    mode: SubagentModelMode,
+    isModelAvailable: Boolean,
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    val (icon, title, desc, tintColor) = when {
+        mode == SubagentModelMode.CUSTOM && !isModelAvailable -> {
+            Quad(
+                Icons.Outlined.WarningAmber,
+                s.commonError,
+                s.settingsSubagentModelNotFound,
+                MaterialTheme.colorScheme.error
+            )
+        }
+        mode == SubagentModelMode.OFFICIAL_DEFAULT -> {
+            Quad(
+                Icons.Outlined.Shield,
+                s.settingsSubagentModeOfficial,
+                s.settingsSubagentModeOfficialDesc,
+                MaterialTheme.colorScheme.primary
+            )
+        }
+        mode == SubagentModelMode.INHERIT -> {
+            Quad(
+                Icons.Outlined.Sync,
+                s.settingsSubagentModeInherit,
+                s.settingsSubagentModeInheritDesc,
+                MaterialTheme.colorScheme.tertiary
+            )
+        }
+        else -> {
+            Quad(
+                Icons.Outlined.Info,
+                s.settingsSubagentModeCustom,
+                s.settingsSubagentModeCustomDesc,
+                MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(tintColor.copy(alpha = 0.08f))
+            .border(1.dp, tintColor.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tintColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+/**
+ * 严格提取宿主客户端可见且已启用的可用模型候选列表：
+ *
+ * 1. 官方已启用模型（对齐 groupOfficialModels，且严格排除处于 disabledOfficialCatalogModelIds 的模型）；
+ * 2. 三方服务商模型（对齐各启用服务商下已启用绑定的生效变体）。
+ */
+fun resolveHostVisibleSubagentCandidates(
+    config: AppConfig,
+    officialModels: List<OfficialCatalogModel>,
+    s: Strings
+): List<SubagentModelCandidate> {
+    val candidates = mutableListOf<SubagentModelCandidate>()
+    val disabledOfficialIds = config.disabledOfficialCatalogModelIds.toSet()
+
+    // 1. 提取官方启用模型
+    val officialGroups = groupOfficialModels(officialModels)
+    for (group in officialGroups) {
+        // 过滤出该分组中未被禁用的变体
+        val enabledVariants = group.variants.filter { it.model.catalogModelId !in disabledOfficialIds }
+        for (variant in enabledVariants) {
+            val model = variant.model
+            val name = if (model.displayName.isNotBlank()) {
+                model.displayName
+            } else if (variant.label.isNotBlank() && variant.label != "Default") {
+                "${group.baseName} (${variant.label})"
+            } else {
+                group.baseName
+            }
+            candidates.add(
+                SubagentModelCandidate(
+                    id = model.catalogModelId,
+                    displayName = name,
+                    sourceName = s.modelsOfficialDefault,
+                    isOfficial = true
+                )
+            )
+        }
+    }
+
+    // 2. 提取自定义服务商启用模型
+    val providersById = config.providers.associateBy { it.id }
+    val enabledBindings = config.providerModelBindings.filter { it.enabled }
+    val enabledVariants = config.modelRouteVariants.filter {
+        it.kind != ModelVariantKind.TIERED && it.enabled && it.catalogModelId.isNotBlank()
+    }
+
+    for (binding in enabledBindings) {
+        val provider = providersById[binding.providerConfigId] ?: continue
+        val bindingVariants = enabledVariants.filter { it.bindingId == binding.bindingId }
+        for (variant in bindingVariants) {
+            candidates.add(
+                SubagentModelCandidate(
+                    id = variant.catalogModelId,
+                    displayName = variant.displayName.ifBlank { binding.effectiveName },
+                    sourceName = provider.name.ifBlank { "Custom" },
+                    isOfficial = false
+                )
+            )
+        }
+    }
+
+    return candidates.distinctBy { it.id }
+}
