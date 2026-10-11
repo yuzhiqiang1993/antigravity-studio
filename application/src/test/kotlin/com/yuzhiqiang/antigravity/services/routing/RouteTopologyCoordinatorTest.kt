@@ -128,15 +128,11 @@ class RouteTopologyCoordinatorTest {
         repo.liveLogsFlow.value = listOf(mockLog)
         runCurrent()
 
-        val traces = coordinator.traceLogs.value
-        assertEquals(1, traces.size)
-        assertEquals("demo045@lab.test", traces.first().accountOrProvider)
-        assertEquals("gemini-3.8-flash", traces.first().modelName)
-        assertEquals(HostType.IDE, traces.first().sourceHost)
-
         val state = coordinator.topologyState.value
         assertEquals(1, state.activeSessions.size)
         assertEquals("demo045@lab.test", state.activeSessions.first().accountEmailOrProvider)
+        assertEquals("gemini-3.8-flash", state.activeSessions.first().modelName)
+        assertEquals(HostType.IDE, state.activeSessions.first().sourceHost)
         assertFalse(state.hosts.first { it.hostType == HostType.IDE }.isStreaming)
 
         coordinator.close()
@@ -159,10 +155,6 @@ class RouteTopologyCoordinatorTest {
 
         repo.liveLogsFlow.value = listOf(mockLog)
         runCurrent()
-
-        val traces = coordinator.traceLogs.value
-        assertEquals(1, traces.size)
-        assertTrue(traces.first().accountOrProvider.startsWith("ant***@"))
 
         val state = coordinator.topologyState.value
         assertTrue(state.activeSessions.first().accountEmailOrProvider.startsWith("ant***@"))
@@ -240,10 +232,6 @@ class RouteTopologyCoordinatorTest {
 
         repo.liveLogsFlow.value = listOf(vsCodeLog)
         runCurrent()
-
-        val traces = coordinator.traceLogs.value
-        assertEquals(1, traces.size)
-        assertEquals(HostType.EXTENSION, traces.first().sourceHost)
 
         val stateWithSession = coordinator.topologyState.value
         assertEquals(1, stateWithSession.activeSessions.size)
