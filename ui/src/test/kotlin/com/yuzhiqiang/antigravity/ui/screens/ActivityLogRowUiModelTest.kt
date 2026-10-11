@@ -147,4 +147,43 @@ class ActivityLogRowUiModelTest {
         assertEquals(ActivityEndpointVisualCategory.COMPRESSION_TASK, uiModel.endpointBadge.visualCategory)
         assertEquals(s.activityEndpointCompressionTask, uiModel.endpointBadge.displayName)
     }
+
+    @Test
+    fun testUpstreamModelExtractedFromResponseModelId() {
+        val log = ActivityLog(
+            id = "log-upstream-1",
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            statusCode = 200,
+            isOfficialPassthrough = true,
+            modelIdentity = com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-high",
+                catalogModelId = "gemini-3.8-flash-high",
+                responseModelId = "gemini-3.8-flash-n",
+                displayName = "Gemini 3.8 Flash"
+            )
+        )
+        val uiModel = log.toUiModel(s = s)
+        assertEquals("Gemini 3.8 Flash (High)", uiModel.subtitleText)
+        assertEquals("gemini-3.8-flash-n", uiModel.upstreamModel)
+        assertTrue(uiModel.isUpstreamModelReported)
+    }
+
+    @Test
+    fun testUpstreamModelIsNullWhenNoResponseModelReported() {
+        val log = ActivityLog(
+            id = "log-upstream-2",
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            statusCode = 0,
+            modelIdentity = com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(
+                requestedModelId = "MODEL_PLACEHOLDER_M318",
+                catalogModelId = "MODEL_PLACEHOLDER_M318",
+                displayName = "Gemini 3.8 Flash"
+            )
+        )
+        val uiModel = log.toUiModel(s = s)
+        assertNull(uiModel.upstreamModel)
+        assertFalse(uiModel.isUpstreamModelReported)
+    }
 }

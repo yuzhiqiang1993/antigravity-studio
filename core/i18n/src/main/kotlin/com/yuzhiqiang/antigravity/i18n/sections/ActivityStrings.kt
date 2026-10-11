@@ -144,6 +144,7 @@ interface ActivityStrings {
     val activityDetailForwardMode: String
     val activityDetailTargetModel: String
     val activityDetailRequestedModel: String
+    val activityDetailResponseModel: String
     val activityDetailProvider: String
     val activityDetailRoutedAccount: String
     val activityDetailRoutedAccountId: String
@@ -188,6 +189,7 @@ interface ActivityStrings {
     val activityDetailCopyCurl: String
     val activityDetailCurlCopied: String
     val activityDetailCopyError: String
+    val activityDetailCopyUpstreamModel: String
     val activityRetryCount: String
     fun activityRetryBadge(count: Int): String
     val activityDetailDebugSection: String
@@ -416,6 +418,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailForwardMode = "三方服务商转发 (BYOK)"
     override val activityDetailTargetModel = "目标匹配模型"
     override val activityDetailRequestedModel = "原始请求模型"
+    override val activityDetailResponseModel = "上游响应模型"
     override val activityDetailProvider = "接入服务商"
     override val activityDetailRoutedAccount = "出口账号"
     override val activityDetailRoutedAccountId = "账号 ID"
@@ -460,6 +463,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailCopyCurl = "复制 cURL"
     override val activityDetailCurlCopied = "已复制 cURL 调试命令"
     override val activityDetailCopyError = "复制错误信息"
+    override val activityDetailCopyUpstreamModel = "复制上游模型"
     override val activityRetryCount = "重试次数"
     override fun activityRetryBadge(count: Int) = "重试 $count 次"
     override val activityDetailDebugSection = "调试明细 (Debug)"
@@ -694,6 +698,7 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailForwardMode = "Custom Forward (BYOK Forward)"
     override val activityDetailTargetModel = "Target Model"
     override val activityDetailRequestedModel = "Requested Model"
+    override val activityDetailResponseModel = "Upstream Response Model"
     override val activityDetailProvider = "Upstream Provider"
     override val activityDetailRoutedAccount = "Routed Account"
     override val activityDetailRoutedAccountId = "Account ID"
@@ -738,6 +743,7 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailCopyCurl = "Copy cURL"
     override val activityDetailCurlCopied = "cURL debug command copied"
     override val activityDetailCopyError = "Copy Error Message"
+    override val activityDetailCopyUpstreamModel = "Copy Upstream Model"
     override val activityRetryCount = "Retry Count"
     override fun activityRetryBadge(count: Int) = "Retry ×$count"
     override val activityDetailDebugSection = "Debug Details"
