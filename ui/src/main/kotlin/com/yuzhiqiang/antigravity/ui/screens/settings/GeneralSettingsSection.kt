@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -34,6 +35,11 @@ import com.yuzhiqiang.antigravity.domain.model.DefaultSwitchTarget
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuSectionHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioSegmentedControl
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -194,27 +200,57 @@ fun GeneralSettingsSection(
                     var expanded by remember { mutableStateOf(false) }
                     val currentModel = config.aiTitleModel.ifBlank { "gemini-3.8-flash-high" }
 
+                    // 按世代与类型结构化分组展示官方 Gemini 模型
+                    val modelGroups = remember {
+                        AppConfig.OFFICIAL_GEMINI_TITLE_MODELS.groupBy { modelId ->
+                            when {
+                                modelId.startsWith("gemini-3.8") -> "Gemini 3.8 Flash"
+                                modelId.startsWith("gemini-3.7") -> "Gemini 3.7 Flash"
+                                modelId.startsWith("gemini-3.6") -> "Gemini 3.6 Flash"
+                                modelId.startsWith("gemini-3.1") -> "Gemini 3.1 Pro"
+                                else -> "Gemini"
+                            }
+                        }
+                    }
+
                     Box {
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger(
+                        StudioDropdownTrigger(
                             text = currentModel,
                             onClick = { expanded = !expanded },
                             isActive = expanded,
-                            modifier = Modifier.widthIn(min = 220.dp)
+                            leadingIcon = Icons.Outlined.AutoAwesome,
+                            fillWidth = true,
+                            height = 32.dp,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(248.dp)
                         )
 
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu(
+                        StudioDropdownMenu(
                             expanded = expanded,
-                            onDismissRequest = { expanded = false }
+                            onDismissRequest = { expanded = false },
+                            modifier = Modifier.width(248.dp)
                         ) {
-                            for (model in AppConfig.OFFICIAL_GEMINI_TITLE_MODELS) {
-                                com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
-                                    text = model,
-                                    isSelected = currentModel == model,
-                                    onClick = {
-                                        onUpdateAiTitleModel(model)
-                                        expanded = false
-                                    }
-                                )
+                            modelGroups.entries.forEachIndexed { groupIndex, (groupName, models) ->
+                                if (groupIndex > 0) {
+                                    StudioMenuDivider()
+                                }
+                                StudioMenuSectionHeader(groupName)
+                                for (model in models) {
+                                    val isSelected = currentModel == model
+
+                                    StudioDropdownMenuItem(
+                                        text = model,
+                                        isSelected = isSelected,
+                                        showCheckSlot = true,
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        onClick = {
+                                            onUpdateAiTitleModel(model)
+                                            expanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

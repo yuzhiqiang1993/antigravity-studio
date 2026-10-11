@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,8 +51,10 @@ import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger
-import com.yuzhiqiang.antigravity.ui.components.StudioSegmentedControl
-import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuSectionHeader
+import com.yuzhiqiang.antigravity.ui.components.StudioPillGroup
+import com.yuzhiqiang.antigravity.ui.components.StudioPillOption
 import com.yuzhiqiang.antigravity.ui.screens.models.groupOfficialModels
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
@@ -115,26 +118,16 @@ fun SubagentModelSettingsSection(
                 SettingsCardTitle(Icons.Outlined.SmartToy, s.settingsSubagentModel)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-                // 1. 执行策略分段切换器 (SegmentedControl)
+                // 1. 执行策略胶囊切换器 (与网络代理连接方式完全保持一致)
                 SettingRow(
                     icon = Icons.Outlined.Tune,
                     title = s.settingsSubagentModeTitle,
                     description = s.settingsSubagentModeDesc,
                     modifier = Modifier.padding(vertical = 4.dp)
                 ) {
-                    val modeItems = remember(s) {
-                        listOf(
-                            StudioTabItem(SubagentModelMode.OFFICIAL_DEFAULT.name, s.settingsSubagentModeOfficial),
-                            StudioTabItem(SubagentModelMode.INHERIT.name, s.settingsSubagentModeInherit),
-                            StudioTabItem(SubagentModelMode.CUSTOM.name, s.settingsSubagentModeCustom)
-                        )
-                    }
-
-                    StudioSegmentedControl(
-                        items = modeItems,
-                        selectedKey = policy.mode.name,
-                        onSelect = { selectedName ->
-                            val newMode = SubagentModelMode.valueOf(selectedName)
+                    SubagentModelModePillGroup(
+                        selectedMode = policy.mode,
+                        onSelectMode = { newMode ->
                             val targetModelId = if (newMode == SubagentModelMode.CUSTOM) {
                                 policy.modelId ?: candidates.firstOrNull()?.id
                             } else {
@@ -142,9 +135,7 @@ fun SubagentModelSettingsSection(
                             }
                             onUpdatePolicy(SubagentModelPolicy(mode = newMode, modelId = targetModelId))
                         },
-                        modifier = Modifier.widthIn(max = 420.dp),
-                        height = 28.dp,
-                        equalWidth = true
+                        s = s
                     )
                 }
 
@@ -200,35 +191,31 @@ fun SubagentModelSettingsSection(
                                     text = triggerText,
                                     onClick = { expanded = !expanded },
                                     isActive = expanded,
-                                    modifier = Modifier.widthIn(min = 260.dp)
+                                    leadingIcon = Icons.Outlined.SmartToy,
+                                    fillWidth = true,
+                                    height = 32.dp,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.width(280.dp)
                                 )
 
                                 StudioDropdownMenu(
                                     expanded = expanded,
-                                    onDismissRequest = { expanded = false }
+                                    onDismissRequest = { expanded = false },
+                                    modifier = Modifier.width(280.dp)
                                 ) {
-                                    // 按来源分组展示（官方默认 / 各自定义服务商）
                                     val groupedCandidates = candidates.groupBy { it.sourceName }
-                                    groupedCandidates.forEach { (sourceName, items) ->
-                                        // 分组头部标题项
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = sourceName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                                            )
+                                    groupedCandidates.entries.forEachIndexed { groupIndex, (sourceName, items) ->
+                                        if (groupIndex > 0) {
+                                            StudioMenuDivider()
                                         }
-
+                                        StudioMenuSectionHeader(sourceName)
                                         items.forEach { candidate ->
                                             val isSelected = candidate.id == policy.modelId
                                             StudioDropdownMenuItem(
-                                                text = "    ${candidate.displayName}",
+                                                text = candidate.displayName,
                                                 isSelected = isSelected,
+                                                showCheckSlot = true,
+                                                fontSize = 12.sp,
                                                 onClick = {
                                                     onUpdatePolicy(
                                                         SubagentModelPolicy(
@@ -249,6 +236,33 @@ fun SubagentModelSettingsSection(
             }
         }
     }
+}
+
+/**
+ * 子代理执行策略胶囊单选组：
+ * 样式与网络代理连接方式 (OutboundProxyModePillGroup) 100% 保持完全统一的设计语言与交互风格。
+ */
+@Composable
+internal fun SubagentModelModePillGroup(
+    selectedMode: SubagentModelMode,
+    onSelectMode: (SubagentModelMode) -> Unit,
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    val options = remember(s) {
+        listOf(
+            StudioPillOption(SubagentModelMode.OFFICIAL_DEFAULT, s.settingsSubagentModeOfficial),
+            StudioPillOption(SubagentModelMode.INHERIT, s.settingsSubagentModeInherit),
+            StudioPillOption(SubagentModelMode.CUSTOM, s.settingsSubagentModeCustom)
+        )
+    }
+
+    StudioPillGroup(
+        options = options,
+        selectedValue = selectedMode,
+        onSelect = onSelectMode,
+        modifier = modifier
+    )
 }
 
 /**
