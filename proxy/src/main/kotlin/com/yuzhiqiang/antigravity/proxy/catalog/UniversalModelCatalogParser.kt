@@ -229,7 +229,7 @@ object UniversalModelCatalogParser {
             ?: capabilities?.booleanField("supportsVideo")
             ?: capabilities?.booleanField("supports_video")
         if (supportsVideo == true) inputModalities.add(ModelModality.VIDEO)
-        if (inputModalities.isEmpty()) inputModalities.add(ModelModality.TEXT)
+        inputModalities.add(ModelModality.TEXT)
         if (outputModalities.isEmpty()) outputModalities.add(ModelModality.TEXT)
 
         // 工具支持探测 (默认 true)
