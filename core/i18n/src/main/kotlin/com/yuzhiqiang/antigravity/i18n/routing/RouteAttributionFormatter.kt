@@ -38,7 +38,12 @@ object RouteAttributionFormatter {
         val isModelConverted = !requestedModelId.isNullOrBlank() && !runtimeModelId.isNullOrBlank() &&
             !requestedModelId.equals(runtimeModelId, ignoreCase = true)
         val requestedModel = if (isModelConverted) requestedModelId ?: runtimeModel else runtimeModel
-        val responseModel = identity?.responseModelId
+        val responseModel = identity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
+        // 上游回执与运行模型（或转换前的请求模型）同源时对用户没有额外信息量，不需要单独展示
+        val upstreamModelName = responseModel?.takeIf { resp ->
+            !resp.equals(runtimeModelId?.trim(), ignoreCase = true) &&
+                !resp.equals(requestedModelId?.trim(), ignoreCase = true)
+        }
 
         val rawAccount = log.routedAccountEmail
             ?: log.hostAccountEmail
@@ -125,6 +130,8 @@ object RouteAttributionFormatter {
             telemetryMetricText = headlineResult.perfTelemetry,
             requestedModelName = requestedModel,
             responseModelName = responseModel,
+            upstreamModelName = upstreamModelName,
+            isUpstreamModelReported = responseModel != null,
             compactReasonText = headlineResult.compactReason,
             isPending = log.isPending,
             sessionId = log.sessionId,

@@ -115,6 +115,27 @@ fun TopologyTickerBar(
 
     val currentSessionKey = displayItem?.resolveSessionKey()
 
+    // ── 上游实际模型常驻记忆 ──
+    // 上游回执只在请求收尾时才有值，若跟着在途请求一起清空，标签就会反复闪烁。
+    // 这里按“运行模型”维度记住最近一次确认的上游模型，规则见 PinnedUpstreamModel。
+    var pinnedUpstream by remember { mutableStateOf(PinnedUpstreamModel()) }
+
+    LaunchedEffect(
+        displayItem?.id,
+        displayItem?.modelDisplayName,
+        displayItem?.isPending,
+        displayItem?.upstreamModelName,
+        displayItem?.isUpstreamModelReported
+    ) {
+        val item = displayItem ?: return@LaunchedEffect
+        pinnedUpstream = pinnedUpstream.observe(
+            modelDisplayName = item.modelDisplayName,
+            isPending = item.isPending,
+            isUpstreamModelReported = item.isUpstreamModelReported,
+            upstreamModelName = item.upstreamModelName
+        )
+    }
+
     val barBg = if (isHovered) {
         if (isDark) Color(0xFF1F2430).copy(alpha = 0.65f) else Color(0xFFF1F3F9).copy(alpha = 0.85f)
     } else {
@@ -183,28 +204,9 @@ fun TopologyTickerBar(
                         val run = current.modelDisplayName.trim()
                         if (req.isNotBlank() && !req.equals(run, ignoreCase = true)) "$req → $run" else run
                     }
-                    val upstreamModel = remember(
-                        current.responseModelName,
-                        current.requestedModelName,
-                        current.modelDisplayName,
-                        fallbackItem?.responseModelName,
-                        fallbackItem?.modelDisplayName,
-                        fallbackItem?.sessionId,
-                        current.sessionId
-                    ) {
-                        val rawResp = current.responseModelName
-                            ?: fallbackItem?.takeIf {
-                                (it.sessionId.isNullOrBlank() || it.sessionId == current.sessionId) &&
-                                        it.modelDisplayName == current.modelDisplayName
-                            }?.responseModelName
-                        val resp = rawResp?.trim().orEmpty()
-                        val req = current.requestedModelName.trim()
-                        val run = current.modelDisplayName.trim()
-                        if (resp.isNotBlank() && !resp.equals(run, ignoreCase = true) && !resp.equals(req, ignoreCase = true)) {
-                            resp
-                        } else {
-                            null
-                        }
+                    // 读取常驻记忆；模型切换瞬间记忆尚未刷新时先不展示，避免串到上一个模型
+                    val upstreamModel = pinnedUpstream.name?.takeIf {
+                        pinnedUpstream.modelKey == current.modelDisplayName.trim()
                     }
                     val statusColor = when {
                         current.isPending -> primaryColor
@@ -586,5 +588,31 @@ private fun RouteAttributionSummary.resolveSessionKey(): String {
         sid
     } else {
         "${clientSourceName.trim()}@@${modelDisplayName.trim()}"
+    }
+}
+
+/**
+ * 上游实际模型的常驻记忆：按运行模型归档最近一次确认的上游模型。
+ *
+ * 上游回执只在请求收尾那刻才有值，若让它跟着在途请求走，标签就会一直闪。
+ * 所以这里把它钉住：
+ * - 运行模型换了，旧结论作废，等新回执；
+ * - 请求进行中或上游根本没报告模型，保留既有结论；
+ * - 上游回执与运行模型一致时清空，用户看不出差别就不占地方。
+ */
+internal data class PinnedUpstreamModel(
+    val modelKey: String? = null,
+    val name: String? = null
+) {
+    fun observe(
+        modelDisplayName: String,
+        isPending: Boolean,
+        isUpstreamModelReported: Boolean,
+        upstreamModelName: String?
+    ): PinnedUpstreamModel {
+        val key = modelDisplayName.trim()
+        val pinned = if (modelKey != key) PinnedUpstreamModel(key, null) else this
+        if (isPending || !isUpstreamModelReported) return pinned
+        return pinned.copy(name = upstreamModelName?.trim()?.takeIf { it.isNotEmpty() })
     }
 }
