@@ -22,6 +22,7 @@ import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.ui.components.AppSidebar
 import com.yuzhiqiang.antigravity.ui.components.AppSnackbarHost
+import com.yuzhiqiang.antigravity.ui.components.NoticeState
 import com.yuzhiqiang.antigravity.ui.components.StudioAmbientBackground
 import com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.CustomHostPathDialog
@@ -210,10 +211,18 @@ private fun NoticeSnackbarHost(
     notificationCenter: UiNotificationCenter,
     modifier: Modifier = Modifier
 ) {
-    val notice by notificationCenter.notice.collectAsStateWithLifecycle()
+    var notice by remember { mutableStateOf<NoticeState?>(null) }
+    LaunchedEffect(notificationCenter) {
+        notificationCenter.noticeEvents.collect { incomingNotice ->
+            notice = incomingNotice
+        }
+    }
     AppSnackbarHost(
         notice = notice,
-        onDismiss = { notificationCenter.dismissNotice() },
+        onDismiss = {
+            notice = null
+            notificationCenter.dismissNotice()
+        },
         modifier = modifier
     )
 }

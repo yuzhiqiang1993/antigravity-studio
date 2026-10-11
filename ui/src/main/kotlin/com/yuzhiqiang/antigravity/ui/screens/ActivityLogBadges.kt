@@ -214,17 +214,12 @@ internal fun ClientSourceBadge(
 
 @Composable
 internal fun AccountBadge(
-    log: ActivityLog,
-    isPrivacyMode: Boolean,
-    attribution: RouteAttributionSummary,
+    uiModel: ActivityAccountBadgeUiModel,
     modifier: Modifier = Modifier
 ) {
-    val email = log.routedAccountEmail.orEmpty()
-    val hostEmail = log.hostAccountEmail ?: email
-    val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
-
-    val isDifferentAccount = email != hostEmail || log.isRelayed
-    val effectiveStrategy = log.effectiveRoutingStrategy
+    val email = uiModel.displayEmail
+    val isDifferentAccount = uiModel.isDifferentAccount
+    val effectiveStrategy = uiModel.strategy
 
     val isFailoverRelayed = effectiveStrategy == AccountPoolRelayStrategy.FAILOVER_RELAY && isDifferentAccount
     val isExpiringRelayed = effectiveStrategy == AccountPoolRelayStrategy.RESET_FIRST && isDifferentAccount
@@ -242,9 +237,8 @@ internal fun AccountBadge(
     val containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
 
-    // Share the exact attribution sentence and strategy name shown in the overview ticker.
-    val tooltipText = attribution.singleLineHeadline
-    val strategyPrefix = "${attribution.strategyDisplayName} · "
+    val tooltipText = uiModel.tooltipText
+    val strategyPrefix = uiModel.strategyPrefix
 
     StudioTooltip(text = tooltipText) {
         Surface(
@@ -275,7 +269,7 @@ internal fun AccountBadge(
                                 fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
                             )
                         ) {
-                            append(displayEmail)
+                            append(email)
                         }
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -288,6 +282,30 @@ internal fun AccountBadge(
             }
         }
     }
+}
+
+@Composable
+internal fun AccountBadge(
+    log: ActivityLog,
+    isPrivacyMode: Boolean,
+    attribution: RouteAttributionSummary,
+    modifier: Modifier = Modifier
+) {
+    val email = log.routedAccountEmail.orEmpty()
+    val hostEmail = log.hostAccountEmail ?: email
+    val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
+    val isDifferentAccount = email != hostEmail || log.isRelayed
+    val effectiveStrategy = log.effectiveRoutingStrategy
+    val uiModel = remember(log, isPrivacyMode, attribution) {
+        ActivityAccountBadgeUiModel(
+            displayEmail = displayEmail,
+            strategyPrefix = "${attribution.strategyDisplayName} · ",
+            tooltipText = attribution.singleLineHeadline,
+            strategy = effectiveStrategy,
+            isDifferentAccount = isDifferentAccount
+        )
+    }
+    AccountBadge(uiModel = uiModel, modifier = modifier)
 }
 
 @Composable
@@ -311,117 +329,78 @@ internal fun SessionBadge(
 
 @Composable
 internal fun ActivityEndpointBadge(
-    log: ActivityLog,
-    s: Strings,
+    uiModel: ActivityEndpointUiModel,
     modifier: Modifier = Modifier
 ) {
-    val endpointInfo = remember(log.path) { ActivityEndpointRegistry.resolve(log.path) }
-    val isAiChat = endpointInfo.category == ActivityEndpointCategory.AI_CHAT || endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
-
-    val isCompressionTask = log.compressionState == ContextCompressionState.COMPRESSION_TASK
-    val isTitleGen = log.compressionState == ContextCompressionState.TITLE_GENERATION
-    val isTerminalClassifier = log.compressionState == ContextCompressionState.TERMINAL_CLASSIFIER
-    val isWebSearch = log.compressionState == ContextCompressionState.WEB_SEARCH
-
-    val actionType = remember(log.toolCallName) { AgentActionClassifier.classify(log.toolCallName) }
-
-    val endpointDisplayName = remember(log.path, log.compressionState, log.toolCallName, log.requestPhase, actionType, isAiChat, log.isPending, s) {
-        val phase = log.requestPhase
-        if (log.isPending && phase != null) {
-            s.activityRequestPhase(phase)
-        } else when (log.compressionState) {
-            ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
-            ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
-            ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityEndpointTerminalClassifier
-            ContextCompressionState.WEB_SEARCH -> s.activityEndpointWebSearch
-            else -> when (actionType) {
-                AgentActionType.CODE_SEARCH -> s.activityEndpointCodeSearch
-                AgentActionType.FILE_READ -> s.activityEndpointFileRead
-                AgentActionType.CODE_EDIT -> s.activityEndpointCodeEdit
-                AgentActionType.COMMAND_EXEC -> s.activityEndpointCommandExec
-                AgentActionType.WEB_SEARCH -> s.activityEndpointWebSearchTool
-                AgentActionType.SUBAGENT -> s.activityEndpointSubagent
-                AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(log.toolCallName.orEmpty())
-                AgentActionType.CHAT_RESPONSE -> {
-                    if (isAiChat) {
-                        if (log.isPending) s.activityEndpointPendingResponse
-                        else s.activityEndpointChatResponse
-                    } else {
-                        s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
-                    }
-                }
-            }
+    val endpointDisplayName = uiModel.displayName
+    val endpointIcon = when (uiModel.visualCategory) {
+        ActivityEndpointVisualCategory.COMPRESSION_TASK -> Icons.Outlined.Compress
+        ActivityEndpointVisualCategory.TITLE_GEN -> Icons.Outlined.AutoFixHigh
+        ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER -> Icons.Outlined.DataObject
+        ActivityEndpointVisualCategory.WEB_SEARCH -> Icons.Outlined.Language
+        ActivityEndpointVisualCategory.COMMAND_EXEC -> Icons.Outlined.Terminal
+        ActivityEndpointVisualCategory.CODE_EDIT -> Icons.Outlined.Edit
+        ActivityEndpointVisualCategory.CODE_SEARCH -> Icons.Outlined.Search
+        ActivityEndpointVisualCategory.FILE_READ -> Icons.Outlined.Description
+        ActivityEndpointVisualCategory.SUBAGENT -> Icons.Outlined.SmartToy
+        ActivityEndpointVisualCategory.CUSTOM_TOOL -> Icons.Outlined.Extension
+        ActivityEndpointVisualCategory.AI_CHAT -> {
+            if (uiModel.isPending) Icons.Outlined.AutoAwesome
+            else Icons.Outlined.Forum
         }
+        ActivityEndpointVisualCategory.DEFAULT -> Icons.Outlined.Http
     }
 
-    val endpointIcon = remember(log.compressionState, actionType, isAiChat, log.isPending) {
-        when (log.compressionState) {
-            ContextCompressionState.COMPRESSION_TASK -> Icons.Outlined.Compress
-            ContextCompressionState.TITLE_GENERATION -> Icons.Outlined.AutoFixHigh
-            ContextCompressionState.TERMINAL_CLASSIFIER -> Icons.Outlined.DataObject
-            ContextCompressionState.WEB_SEARCH -> Icons.Outlined.Language
-            else -> when (actionType) {
-                AgentActionType.CODE_SEARCH -> Icons.Outlined.Search
-                AgentActionType.FILE_READ -> Icons.Outlined.Description
-                AgentActionType.CODE_EDIT -> Icons.Outlined.Edit
-                AgentActionType.COMMAND_EXEC -> Icons.Outlined.Terminal
-                AgentActionType.WEB_SEARCH -> Icons.Outlined.Language
-                AgentActionType.SUBAGENT -> Icons.Outlined.SmartToy
-                AgentActionType.CUSTOM_TOOL -> Icons.Outlined.Extension
-                AgentActionType.CHAT_RESPONSE -> {
-                    if (isAiChat) {
-                        if (log.isPending) Icons.Outlined.AutoAwesome
-                        else Icons.Outlined.Forum
-                    } else {
-                        Icons.Outlined.Http
-                    }
-                }
-            }
-        }
+    val endpointBadgeContainerColor = when (uiModel.visualCategory) {
+        ActivityEndpointVisualCategory.COMPRESSION_TASK -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.TITLE_GEN -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.WEB_SEARCH -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.60f)
+        ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.COMMAND_EXEC -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
+        ActivityEndpointVisualCategory.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f)
+        ActivityEndpointVisualCategory.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        ActivityEndpointVisualCategory.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.SUBAGENT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+        ActivityEndpointVisualCategory.AI_CHAT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f)
+        ActivityEndpointVisualCategory.DEFAULT -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
+    }
+    val endpointBadgeContentColor = when (uiModel.visualCategory) {
+        ActivityEndpointVisualCategory.COMPRESSION_TASK -> MaterialTheme.colorScheme.onTertiaryContainer
+        ActivityEndpointVisualCategory.TITLE_GEN -> MaterialTheme.colorScheme.onSecondaryContainer
+        ActivityEndpointVisualCategory.WEB_SEARCH -> MaterialTheme.colorScheme.onSecondaryContainer
+        ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER -> MaterialTheme.colorScheme.onSurfaceVariant
+        ActivityEndpointVisualCategory.COMMAND_EXEC -> MaterialTheme.colorScheme.onSecondaryContainer
+        ActivityEndpointVisualCategory.CODE_EDIT -> MaterialTheme.colorScheme.onTertiaryContainer
+        ActivityEndpointVisualCategory.CODE_SEARCH -> MaterialTheme.colorScheme.primary
+        ActivityEndpointVisualCategory.FILE_READ -> MaterialTheme.colorScheme.onSurfaceVariant
+        ActivityEndpointVisualCategory.SUBAGENT -> MaterialTheme.colorScheme.onPrimaryContainer
+        ActivityEndpointVisualCategory.CUSTOM_TOOL -> MaterialTheme.colorScheme.onSecondaryContainer
+        ActivityEndpointVisualCategory.AI_CHAT -> MaterialTheme.colorScheme.primary
+        ActivityEndpointVisualCategory.DEFAULT -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val endpointBadgeBorderColor = when (uiModel.visualCategory) {
+        ActivityEndpointVisualCategory.COMPRESSION_TASK -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+        ActivityEndpointVisualCategory.TITLE_GEN -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+        ActivityEndpointVisualCategory.WEB_SEARCH -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+        ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+        ActivityEndpointVisualCategory.COMMAND_EXEC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+        ActivityEndpointVisualCategory.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+        ActivityEndpointVisualCategory.CODE_SEARCH -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        ActivityEndpointVisualCategory.FILE_READ -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ActivityEndpointVisualCategory.SUBAGENT -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        ActivityEndpointVisualCategory.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+        ActivityEndpointVisualCategory.AI_CHAT -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        ActivityEndpointVisualCategory.DEFAULT -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
     }
 
-    val endpointBadgeContainerColor = when {
-        isCompressionTask -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-        isTitleGen -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-        isWebSearch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.60f)
-        isTerminalClassifier -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-        actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
-        actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f)
-        actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-        isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
-    }
-    val endpointBadgeContentColor = when {
-        isCompressionTask -> MaterialTheme.colorScheme.onTertiaryContainer
-        isTitleGen -> MaterialTheme.colorScheme.onSecondaryContainer
-        isWebSearch -> MaterialTheme.colorScheme.onSecondaryContainer
-        isTerminalClassifier -> MaterialTheme.colorScheme.onSurfaceVariant
-        actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.onSecondaryContainer
-        actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.onTertiaryContainer
-        actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary
-        actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.onSurfaceVariant
-        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.onPrimaryContainer
-        actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.onSecondaryContainer
-        isAiChat -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val endpointBadgeBorderColor = when {
-        isCompressionTask -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-        isTitleGen -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
-        isWebSearch -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
-        isTerminalClassifier -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
-        actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
-        actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-        actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        actionType == AgentActionType.SUBAGENT -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
-        isAiChat -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-    }
+    val isBold = uiModel.visualCategory in setOf(
+        ActivityEndpointVisualCategory.AI_CHAT,
+        ActivityEndpointVisualCategory.COMPRESSION_TASK,
+        ActivityEndpointVisualCategory.TITLE_GEN,
+        ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER,
+        ActivityEndpointVisualCategory.WEB_SEARCH
+    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -434,10 +413,10 @@ internal fun ActivityEndpointBadge(
             containerColor = endpointBadgeContainerColor,
             contentColor = endpointBadgeContentColor,
             borderColor = endpointBadgeBorderColor,
-            isBold = isAiChat || isCompressionTask || isTitleGen || isTerminalClassifier || isWebSearch
+            isBold = isBold
         )
 
-        if (log.retryCount > 0) {
+        uiModel.retryBadgeText?.let { retryText ->
             Surface(
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f),
@@ -455,7 +434,7 @@ internal fun ActivityEndpointBadge(
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
-                        text = s.activityRetryBadge(log.retryCount),
+                        text = retryText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -466,6 +445,72 @@ internal fun ActivityEndpointBadge(
             }
         }
     }
+}
+
+@Composable
+internal fun ActivityEndpointBadge(
+    log: ActivityLog,
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    val endpointInfo = remember(log.path) { ActivityEndpointRegistry.resolve(log.path) }
+    val isAiChat = endpointInfo.category == ActivityEndpointCategory.AI_CHAT || endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
+    val actionType = remember(log.toolCallName) { AgentActionClassifier.classify(log.toolCallName) }
+
+    val visualCategory = when (log.compressionState) {
+        ContextCompressionState.COMPRESSION_TASK -> ActivityEndpointVisualCategory.COMPRESSION_TASK
+        ContextCompressionState.TITLE_GENERATION -> ActivityEndpointVisualCategory.TITLE_GEN
+        ContextCompressionState.TERMINAL_CLASSIFIER -> ActivityEndpointVisualCategory.TERMINAL_CLASSIFIER
+        ContextCompressionState.WEB_SEARCH -> ActivityEndpointVisualCategory.WEB_SEARCH
+        else -> when (actionType) {
+            AgentActionType.CODE_SEARCH -> ActivityEndpointVisualCategory.CODE_SEARCH
+            AgentActionType.FILE_READ -> ActivityEndpointVisualCategory.FILE_READ
+            AgentActionType.CODE_EDIT -> ActivityEndpointVisualCategory.CODE_EDIT
+            AgentActionType.COMMAND_EXEC -> ActivityEndpointVisualCategory.COMMAND_EXEC
+            AgentActionType.WEB_SEARCH -> ActivityEndpointVisualCategory.WEB_SEARCH
+            AgentActionType.SUBAGENT -> ActivityEndpointVisualCategory.SUBAGENT
+            AgentActionType.CUSTOM_TOOL -> ActivityEndpointVisualCategory.CUSTOM_TOOL
+            AgentActionType.CHAT_RESPONSE -> if (isAiChat) ActivityEndpointVisualCategory.AI_CHAT else ActivityEndpointVisualCategory.DEFAULT
+        }
+    }
+
+    val phase = log.requestPhase
+    val displayName = if (log.isPending && phase != null) {
+        s.activityRequestPhase(phase)
+    } else when (log.compressionState) {
+        ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
+        ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
+        ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityEndpointTerminalClassifier
+        ContextCompressionState.WEB_SEARCH -> s.activityEndpointWebSearch
+        else -> when (actionType) {
+            AgentActionType.CODE_SEARCH -> s.activityEndpointCodeSearch
+            AgentActionType.FILE_READ -> s.activityEndpointFileRead
+            AgentActionType.CODE_EDIT -> s.activityEndpointCodeEdit
+            AgentActionType.COMMAND_EXEC -> s.activityEndpointCommandExec
+            AgentActionType.WEB_SEARCH -> s.activityEndpointWebSearchTool
+            AgentActionType.SUBAGENT -> s.activityEndpointSubagent
+            AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(log.toolCallName.orEmpty())
+            AgentActionType.CHAT_RESPONSE -> {
+                if (isAiChat) {
+                    if (log.isPending) s.activityEndpointPendingResponse
+                    else s.activityEndpointChatResponse
+                } else {
+                    s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
+                }
+            }
+        }
+    }
+
+    val uiModel = remember(displayName, visualCategory, log.isPending, log.retryCount, s) {
+        ActivityEndpointUiModel(
+            displayName = displayName,
+            visualCategory = visualCategory,
+            isPending = log.isPending,
+            retryBadgeText = if (log.retryCount > 0) s.activityRetryBadge(log.retryCount) else null
+        )
+    }
+
+    ActivityEndpointBadge(uiModel = uiModel, modifier = modifier)
 }
 
 @Composable
@@ -503,6 +548,116 @@ internal fun ActivityTokenMetricsRow(
 /**
  * 日志行右侧指标链条：首字耗时、总耗时、Token数、预估费用纯文字排布，以居中点 (·) 分割
  */
+@Composable
+internal fun ActivityRowMetricsSummary(
+    uiModel: ActivityLogRowUiModel,
+    modifier: Modifier = Modifier
+) {
+    val items = buildList<@Composable () -> Unit> {
+        val firstText = uiModel.firstTokenText
+        val firstTier = uiModel.firstTokenTier
+        val firstTooltip = uiModel.firstTokenTooltip
+        if (firstText != null) {
+            add {
+                val color = firstTier.toColor()
+                if (firstTooltip != null) {
+                    StudioTooltip(firstTooltip) {
+                        Text(
+                            text = firstText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            color = color
+                        )
+                    }
+                } else {
+                    Text(
+                        text = firstText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = color
+                    )
+                }
+            }
+        }
+        val durationText = uiModel.durationText
+        val durationTier = uiModel.durationTier
+        if (durationText != null) {
+            add {
+                val color = durationTier.toColor(defaultColor = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = durationText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    color = color
+                )
+            }
+        }
+        val totalTokensText = uiModel.totalTokensText
+        val tokensTooltip = uiModel.tokensTooltip
+        val costText = uiModel.costText
+        val costTooltip = uiModel.costTooltip
+        if (totalTokensText != null || costText != null) {
+            add {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (totalTokensText != null) {
+                        if (tokensTooltip != null) {
+                            StudioTooltip(tokensTooltip) {
+                                Text(
+                                    text = totalTokensText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = totalTokensText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (costText != null) {
+                        if (costTooltip != null) {
+                            StudioTooltip(costTooltip) {
+                                Text(
+                                    text = costText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = costText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (items.isEmpty()) return
+
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.Center
+    ) {
+        items.forEachIndexed { index, item ->
+            if (index > 0) {
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+                )
+            }
+            item()
+        }
+    }
+}
+
 @Composable
 internal fun ActivityRowMetricsSummary(
     log: ActivityLog,

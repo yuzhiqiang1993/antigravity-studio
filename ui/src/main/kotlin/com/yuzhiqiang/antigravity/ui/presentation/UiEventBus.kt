@@ -43,6 +43,7 @@ object UiEventBus {
 
     // region Notice
     val notice: StateFlow<NoticeState?> get() = activeCenter.notice
+    val noticeEvents: kotlinx.coroutines.flow.Flow<NoticeState> get() = activeCenter.noticeEvents
 
     fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
         activeCenter.showNotice(message, kind)
