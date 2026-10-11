@@ -90,6 +90,11 @@ fun SubagentModelSettingsSection(
         resolveHostVisibleSubagentCandidates(config, officialModels, s)
     }
 
+    // 官方兜底模式实际使用的模型：直接从实时目录数据的档位归属解析，不依赖本地配置
+    val officialTierModelNames = remember(officialModels) {
+        resolveOfficialTierModelNames(officialModels)
+    }
+
     val isCurrentModelAvailable = policy.mode != SubagentModelMode.CUSTOM ||
             policy.modelId.isNullOrBlank() ||
             candidates.any { it.id == policy.modelId }
@@ -137,7 +142,9 @@ fun SubagentModelSettingsSection(
                             }
                             onUpdatePolicy(SubagentModelPolicy(mode = newMode, modelId = targetModelId))
                         },
-                        height = 28.dp
+                        modifier = Modifier.widthIn(max = 420.dp),
+                        height = 28.dp,
+                        equalWidth = true
                     )
                 }
 
@@ -148,23 +155,38 @@ fun SubagentModelSettingsSection(
                     s = s
                 )
 
-                // 3. 仅当选择「全局指定模型」时展开模型选择配置行
+                // 3. 目标模型行：仅在「官方默认」与「全局指定模型」下展示。
+                //    官方默认展示实时目录档位指向的模型，全局指定提供下拉选择；
+                //    「跟随主模型」的模型由主会话决定，这里不展示以免误导。
+                val isTargetModelVisible = policy.mode != SubagentModelMode.INHERIT
+                val isOfficialMode = policy.mode == SubagentModelMode.OFFICIAL_DEFAULT
+
                 AnimatedVisibility(
-                    visible = policy.mode == SubagentModelMode.CUSTOM,
+                    visible = isTargetModelVisible,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                        val rowDescription = if (isOfficialMode && officialTierModelNames.isNotEmpty()) {
+                            s.settingsSubagentOfficialTargetDesc
+                        } else {
+                            s.settingsSubagentTargetModelDesc
+                        }
 
                         SettingRow(
                             icon = Icons.Outlined.SmartToy,
                             title = s.settingsSubagentTargetModel,
-                            description = s.settingsSubagentTargetModelDesc,
+                            description = rowDescription,
                             modifier = Modifier.padding(vertical = 4.dp)
                         ) {
+                            // 官方兜底：只读展示实时档位模型，不做下拉交互
+                            if (isOfficialMode) {
+                                OfficialTierModelChips(modelNames = officialTierModelNames, s = s)
+                                return@SettingRow
+                            }
+
                             var expanded by remember { mutableStateOf(false) }
                             val activeCandidate = candidates.firstOrNull { it.id == policy.modelId }
                             val triggerText = when {
@@ -224,6 +246,55 @@ fun SubagentModelSettingsSection(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 官方兜底模式的只读档位模型展示。
+ *
+ * 这些名称直接来自实时拉取的目录数据（各模型通过 tierGroupIds 标注所属档位），
+ * 因此目录刷新后展示会同步更新，无需用户手动干预。
+ */
+@Composable
+private fun OfficialTierModelChips(
+    modelNames: List<String>,
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xs)
+    ) {
+        if (modelNames.isEmpty()) {
+            Text(
+                text = s.commonNotSet,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return
+        }
+
+        modelNames.forEach { name ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        RoundedCornerShape(6.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -370,3 +441,25 @@ fun resolveHostVisibleSubagentCandidates(
 
     return candidates.distinctBy { it.id }
 }
+
+/**
+ * 从实时拉取的官方目录数据中解析子代理档位实际指向的模型名称。
+ *
+ * Antigravity 客户端拉起子代理时读取 `tieredModelIds` 的 flash / pro / flashLite 三档，
+ * 而每个模型在目录里通过 `tierGroupIds` 反向标注自己所属的档位组。这里按档位顺序
+ * 取出各档当前指向的模型，因此展示结果始终跟随最新拉取的目录，不依赖任何本地缓存配置。
+ *
+ * 同一档位命中多个模型时只取首个，避免展示过长。
+ */
+fun resolveOfficialTierModelNames(officialModels: List<OfficialCatalogModel>): List<String> {
+    if (officialModels.isEmpty()) return emptyList()
+    return SUBAGENT_TIER_KEYS.mapNotNull { tierKey ->
+        officialModels
+            .firstOrNull { model -> model.tierGroupIds.any { it.equals(tierKey, ignoreCase = true) } }
+            ?.let { model -> model.displayName.ifBlank { model.catalogModelId } }
+    }.distinct()
+}
+
+/** Antigravity 客户端解析子代理模型的三个档位键，与 CatalogInjector 的改写目标一致。 */
+private val SUBAGENT_TIER_KEYS = listOf("flash", "pro", "flashLite")
+
