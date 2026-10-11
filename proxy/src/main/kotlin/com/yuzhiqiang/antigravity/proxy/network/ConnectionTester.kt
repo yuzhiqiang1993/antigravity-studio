@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -272,6 +273,8 @@ object ConnectionTester {
                         val bytes = stream.readBytes()
                         bytes.toString(Charsets.UTF_8)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (error: Exception) {
                     return@withContext TestResult(
                         success = false,
@@ -295,6 +298,8 @@ object ConnectionTester {
                 statusCode = responseCode,
                 error = errorDetail
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - startTime
             TestResult(
@@ -326,6 +331,8 @@ object ConnectionTester {
                 statusCode = status,
                 error = if (status == 407) "代理服务器要求身份认证，当前配置未提供认证信息" else null
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (error: Exception) {
             TestResult(
                 success = false,
