@@ -64,6 +64,7 @@ internal suspend fun streamProviderAttempt(
     onToolPrepared: (NeutralStreamChunk.ToolCallDelta) -> Unit = {},
     onToolsDelivered: (List<com.yuzhiqiang.antigravity.proxy.encoder.EncodedToolContent>) -> Unit = {},
     onContentDelivered: () -> Unit = {},
+    onResponseModel: (String) -> Unit = {},
     onHeartbeat: suspend () -> Unit = {}
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
@@ -283,6 +284,7 @@ internal suspend fun streamProviderAttempt(
 
         if (chunk is NeutralStreamChunk.ResponseMetadata) {
             responseModelId = chunk.responseModelId
+            chunk.responseModelId?.takeIf { it.isNotBlank() }?.let(onResponseModel)
         }
         if (chunk is NeutralStreamChunk.Completed) {
             latestUsage = latestUsage.mergeNonZero(chunk.usage)

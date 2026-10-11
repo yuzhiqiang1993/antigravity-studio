@@ -116,9 +116,19 @@ fun TopologyTickerBar(
     val currentSessionKey = displayItem?.resolveSessionKey()
 
     // ── 上游实际模型常驻记忆 ──
-    // 上游回执只在请求收尾时才有值，若跟着在途请求一起清空，标签就会反复闪烁。
-    // 这里按“运行模型”维度记住最近一次确认的上游模型，规则见 PinnedUpstreamModel。
-    var pinnedUpstream by remember { mutableStateOf(PinnedUpstreamModel()) }
+    // 按“运行模型”维度记住最近一次确认的上游模型，组件初始化时优先从最近归因历史中预热。
+    val initialUpstream = remember(currentSessionKey) {
+        val modelKey = displayItem?.modelDisplayName?.trim()
+        val directUpstream = displayItem?.upstreamModelName?.trim()?.takeIf { it.isNotEmpty() }
+        val matchingRecent = state.recentAttributions.firstOrNull {
+            it.modelDisplayName.trim() == modelKey && it.upstreamModelName?.isNotBlank() == true
+        }?.upstreamModelName?.trim()
+        PinnedUpstreamModel(
+            modelKey = modelKey,
+            name = directUpstream ?: matchingRecent
+        )
+    }
+    var pinnedUpstream by remember(currentSessionKey) { mutableStateOf(initialUpstream) }
 
     LaunchedEffect(
         displayItem?.id,
@@ -204,10 +214,11 @@ fun TopologyTickerBar(
                         val run = current.modelDisplayName.trim()
                         if (req.isNotBlank() && !req.equals(run, ignoreCase = true)) "$req → $run" else run
                     }
-                    // 读取常驻记忆；模型切换瞬间记忆尚未刷新时先不展示，避免串到上一个模型
-                    val upstreamModel = pinnedUpstream.name?.takeIf {
-                        pinnedUpstream.modelKey == current.modelDisplayName.trim()
-                    }
+                    // 优先使用当前请求实时回执的上游模型，兜底使用常驻记忆（避免模型切换瞬间串号）
+                    val upstreamModel = current.upstreamModelName?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: pinnedUpstream.name?.takeIf {
+                            pinnedUpstream.modelKey == current.modelDisplayName.trim()
+                        }
                     val statusColor = when {
                         current.isPending -> primaryColor
                         current.statusCode >= 400 -> MaterialTheme.colorScheme.error
@@ -691,7 +702,7 @@ internal data class PinnedUpstreamModel(
     ): PinnedUpstreamModel {
         val key = modelDisplayName.trim()
         val pinned = if (modelKey != key) PinnedUpstreamModel(key, null) else this
-        if (isPending || !isUpstreamModelReported) return pinned
+        if (!isUpstreamModelReported) return pinned
         return pinned.copy(name = upstreamModelName?.trim()?.takeIf { it.isNotEmpty() })
     }
 }

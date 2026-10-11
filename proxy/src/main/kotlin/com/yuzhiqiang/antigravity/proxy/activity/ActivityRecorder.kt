@@ -269,6 +269,26 @@ object ActivityRecorder : LiveActivityBuffer {
     }
 
     /**
+     * 流式响应中途解析出真实上游模型时，原位更新在途日志与展示流的模型身份
+     */
+    @Synchronized
+    fun updateResponseModelId(id: String, responseModelId: String) {
+        val cleanModel = responseModelId.trim().takeIf { it.isNotEmpty() } ?: return
+        val merge: (ActivityLog) -> ActivityLog = { current ->
+            if (current.modelIdentity?.responseModelId == cleanModel) {
+                current
+            } else {
+                val updatedIdentity = current.modelIdentity?.copy(responseModelId = cleanModel)
+                    ?: com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(responseModelId = cleanModel)
+                current.copy(modelIdentity = updatedIdentity)
+            }
+        }
+        updateRequest(id, merge)
+        inFlightLogs.computeIfPresent(id) { _, log -> merge(log) }
+        updateLogById(id, merge)
+    }
+
+    /**
      * 流式传输中途检测到工具调用时，原位更新工具名称与结构化目标特征
      */
     @Synchronized

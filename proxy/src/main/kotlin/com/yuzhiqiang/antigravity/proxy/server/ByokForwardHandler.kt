@@ -399,6 +399,9 @@ class ByokForwardHandler(
                                 onContentDelivered = {
                                     ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RECEIVING_RESPONSE)
                                 },
+                                onResponseModel = { respModel ->
+                                    ActivityRecorder.updateResponseModelId(logId, respModel)
+                                },
                                 onHeartbeat = ::writeHeartbeat
                             )
                         } finally {

@@ -579,5 +579,35 @@ class ActivityRecorderTest {
             ActivityRecorder.resetActiveTracking()
         }
     }
+
+    @Test
+    fun updateResponseModelIdUpdatesInFlightAndRequestLogs() {
+        try {
+            val id = ActivityRecorder.startActivity(
+                method = "POST",
+                path = "/v1internal:streamGenerateContent",
+                providerName = "Official Cloud Code",
+                isOfficialPassthrough = true,
+                modelIdentity = ActivityModelIdentity(
+                    requestedModelId = "gemini-3.8-flash-high",
+                    catalogModelId = "gemini-3.8-flash-high",
+                    displayName = "Gemini 3.8 Flash"
+                )
+            )
+            assertNotNull(id)
+            val pendingLog = ActivityRecorder.requestLogs.value.first { it.id == id }
+            assertNull(pendingLog.modelIdentity?.responseModelId)
+
+            ActivityRecorder.updateResponseModelId(id, "gemini-3.8-flash-n")
+
+            val updatedInFlight = ActivityRecorder.requestLogs.value.first { it.id == id }
+            assertEquals("gemini-3.8-flash-n", updatedInFlight.modelIdentity?.responseModelId)
+            val updatedLog = ActivityRecorder.logs.value.first { it.id == id }
+            assertEquals("gemini-3.8-flash-n", updatedLog.modelIdentity?.responseModelId)
+        } finally {
+            ActivityRecorder.clear()
+            ActivityRecorder.resetActiveTracking()
+        }
+    }
 }
 
