@@ -665,4 +665,28 @@ class RouteAttributionFormatterTest {
         assertEquals("gemini-2.5-flash", mismatchedSummary.responseModelName)
         assertEquals(null, mismatchedSummary.modelAuditAlertText)
     }
+
+    @Test
+    fun testByokModelSurfacesFriendlyNameInsteadOfInternalId() {
+        val internalId = "byok-deepseek-deepseek-flash-385ccae4-max"
+        val byokLog = createLog().copy(
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = internalId,
+                runtimeModelId = internalId,
+                providerConfigId = "p_deepseek",
+                providerModelId = "deepseek-flash",
+                bindingId = "b_deepseek_max",
+                displayName = "DeepSeek V4.1 Flash"
+            )
+        )
+
+        val summary = RouteAttributionFormatter.format(byokLog)
+
+        // 展示层统一走用户可读名称，内部 id 不应出现在任何面向用户的文案里
+        assertEquals("DeepSeek V4.1 Flash (Max)", summary.modelDisplayName)
+        assertEquals(summary.modelDisplayName, summary.requestedModelName)
+        assertFalse(summary.singleLineHeadline.contains(internalId))
+        assertFalse(summary.requestMappingText.contains(internalId))
+        assertFalse(summary.performanceMetricsText.contains(internalId))
+    }
 }

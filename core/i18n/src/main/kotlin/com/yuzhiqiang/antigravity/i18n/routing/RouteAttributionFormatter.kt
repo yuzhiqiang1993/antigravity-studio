@@ -25,12 +25,20 @@ object RouteAttributionFormatter {
     ): RouteAttributionSummary {
         val isEnglish = strings === StringsEn
         val clientName = resolveClientDisplayName(log.clientSource, isEnglish)
-        val requestedModel = log.modelIdentity?.requestedModelId
-            ?: log.modelIdentity?.displayName
-            ?: log.modelIdentity?.primaryModelId
+        val identity = log.modelIdentity
+        val requestedModelId = identity?.requestedModelId
+        val runtimeModelId = identity?.primaryModelId
+        // 展示名对齐拓扑卡片与活动日志：优先用户配置的友好名（含推理档位后缀），兜底才用内部 id
+        val runtimeModel = identity?.detailedDisplayName
+            ?: identity?.displayName?.takeIf { it.isNotBlank() }
+            ?: runtimeModelId
+            ?: requestedModelId
             ?: if (isEnglish) "Unknown Model" else "未知模型"
-        val runtimeModel = log.modelIdentity?.primaryModelId ?: requestedModel
-        val responseModel = log.modelIdentity?.responseModelId
+        // 仅当客户端指定的模型与网关实际运行的模型确实不同时，才展示“请求 → 运行”的映射
+        val isModelConverted = !requestedModelId.isNullOrBlank() && !runtimeModelId.isNullOrBlank() &&
+            !requestedModelId.equals(runtimeModelId, ignoreCase = true)
+        val requestedModel = if (isModelConverted) requestedModelId ?: runtimeModel else runtimeModel
+        val responseModel = identity?.responseModelId
 
         val rawAccount = log.routedAccountEmail
             ?: log.hostAccountEmail
