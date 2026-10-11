@@ -86,10 +86,14 @@ fun UniversalModelCard(
 
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
-    Surface(
+    UniversalModelContextMenuArea(
+        state = state,
         modifier = modifier
-            .fillMaxWidth()
-            .alpha(cardAlpha)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(cardAlpha)
             .offset { IntOffset(0, hoverLift.roundToPx()) }
             .border(
                 width = StudioGlassTokens.borderWidth,
@@ -489,6 +493,7 @@ fun UniversalModelCard(
             }
         }
     }
+}
 }
 
 /**

@@ -23,9 +23,9 @@ import org.koin.compose.viewmodel.koinViewModel
  */
 @Composable
 fun SessionScreen(
+    modifier: Modifier = Modifier,
     onNavigateToAccounts: () -> Unit = {},
-    sessionViewModel: SessionViewModel = koinViewModel(),
-    modifier: Modifier = Modifier
+    sessionViewModel: SessionViewModel = koinViewModel()
 ) {
     val s = strings()
     val currentLang = LocalAppLanguage.current

@@ -29,10 +29,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun SettingsScreen(
+    modifier: Modifier = Modifier,
     onConfigureHostPath: (String, String) -> Unit = { _, _ -> },
     onOpenOnboarding: () -> Unit = {},
-    settingsViewModel: SettingsViewModel = koinViewModel(),
-    modifier: Modifier = Modifier
+    settingsViewModel: SettingsViewModel = koinViewModel()
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()

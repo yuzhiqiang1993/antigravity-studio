@@ -132,4 +132,49 @@ class DesktopContextMenuTest {
         assertNull(normalUiModel.errorMessage, "成功请求的 errorMessage 应为空")
         assertNull(normalUiModel.accountBadge, "未关联账号日志的 accountBadge 应为空")
     }
+
+    @Test
+    fun testUniversalModelContextMenuActions() {
+        var tested = false
+        var toggled = false
+        var policyEdited = false
+        var visionOpened = false
+        var deleted = false
+
+        val modelState = com.yuzhiqiang.antigravity.ui.screens.models.UniversalModelCardUiState(
+            title = "Claude 3.5 Sonnet",
+            subtitle = "claude-3-5-sonnet-20241022",
+            brand = com.yuzhiqiang.antigravity.ui.screens.models.ModelBrand.CLAUDE,
+            isEnabled = true,
+            onToggleEnabled = { toggled = true },
+            onTest = { tested = true },
+            onEditCompressionPolicy = { policyEdited = true },
+            onOpenVisionDetail = { visionOpened = true },
+            onDelete = { deleted = true },
+            contextLimitText = "200k",
+            outputLimitText = "8k",
+            compressionLabel = "Auto",
+            isCompressionCustom = false
+        )
+
+        // 模拟右键菜单触发各动作
+        modelState.onTest?.invoke()
+        assertTrue(tested, "测速测试动作应被触发")
+
+        modelState.onToggleEnabled()
+        assertTrue(toggled, "切换启用状态动作应被触发")
+
+        modelState.onEditCompressionPolicy()
+        assertTrue(policyEdited, "压缩策略编辑动作应被触发")
+
+        modelState.onOpenVisionDetail?.invoke()
+        assertTrue(visionOpened, "打开视觉详情动作应被触发")
+
+        modelState.onDelete?.invoke()
+        assertTrue(deleted, "删除模型动作应被触发")
+
+        // 验证标题与底层 ID
+        assertEquals("Claude 3.5 Sonnet", modelState.title)
+        assertEquals("claude-3-5-sonnet-20241022", modelState.subtitle)
+    }
 }

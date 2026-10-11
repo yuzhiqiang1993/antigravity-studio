@@ -94,11 +94,11 @@ internal fun calculateAccountsBadge(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
+    modifier: Modifier = Modifier,
     onNavigateToSession: (String) -> Unit = {},
     accountViewModel: AccountViewModel = org.koin.compose.viewmodel.koinViewModel(),
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    modifier: Modifier = Modifier
+    activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel()
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
@@ -347,6 +347,7 @@ fun AccountsScreen(
         )
     }
 
+    val quotaEvaluator = remember { com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator() }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -562,7 +563,7 @@ fun AccountsScreen(
                                     } else {
                                         val threshold = config.accountPoolRelayConfig.effectiveCandidateMinPercent
                                         val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
-                                        val isBelowThreshold = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator().isAccountBelowThreshold(
+                                        val isBelowThreshold = quotaEvaluator.isAccountBelowThreshold(
                                             quotas = quotas,
                                             accountId = acc.id,
                                             thresholdPercent = threshold,

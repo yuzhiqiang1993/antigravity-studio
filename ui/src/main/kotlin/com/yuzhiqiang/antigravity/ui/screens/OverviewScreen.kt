@@ -85,10 +85,10 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun OverviewScreen(
+    modifier: Modifier = Modifier,
     onNavigateToActivity: () -> Unit = {},
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    routeTopologyViewModel: RouteTopologyViewModel = org.koin.compose.viewmodel.koinViewModel(),
-    modifier: Modifier = Modifier
+    routeTopologyViewModel: RouteTopologyViewModel = org.koin.compose.viewmodel.koinViewModel()
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
