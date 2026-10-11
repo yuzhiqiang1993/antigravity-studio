@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model
 
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 模型思考能力样式
@@ -68,17 +67,23 @@ object ModelThinkingCapabilityRegistry {
         style = ThinkingStyle.NONE
     )
 
-    private val customOverrides = ConcurrentHashMap<String, ModelThinkingCapability>()
+    private val lock = Any()
+    @Volatile
+    private var customOverrides = mapOf<String, ModelThinkingCapability>()
 
     /**
      * 注册或重写指定模型的思考能力
      */
     fun registerOverride(modelId: String, capability: ModelThinkingCapability) {
         val normalized = normalizeKey(modelId)
-        customOverrides[normalized] = capability
         val simple = normalizeModelId(modelId)
-        if (simple != normalized) {
-            customOverrides.putIfAbsent(simple, capability)
+        synchronized(lock) {
+            val updated = customOverrides.toMutableMap()
+            updated[normalized] = capability
+            if (simple != normalized && !updated.containsKey(simple)) {
+                updated[simple] = capability
+            }
+            customOverrides = updated
         }
     }
 
@@ -86,7 +91,9 @@ object ModelThinkingCapabilityRegistry {
      * 清理所有自定义注册能力
      */
     fun clearOverrides() {
-        customOverrides.clear()
+        synchronized(lock) {
+            customOverrides = emptyMap()
+        }
     }
 
     /**
@@ -95,8 +102,9 @@ object ModelThinkingCapabilityRegistry {
     fun getCapability(modelId: String): ModelThinkingCapability {
         val normalized = normalizeKey(modelId)
         val simple = normalizeModelId(modelId)
-        customOverrides[normalized]?.let { return it }
-        customOverrides[simple]?.let { return it }
+        val current = customOverrides
+        current[normalized]?.let { return it }
+        current[simple]?.let { return it }
 
         return when {
             isGemini3(normalized) || isGemini3(simple) -> CAPABILITY_GEMINI_3

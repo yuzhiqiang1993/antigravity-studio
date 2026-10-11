@@ -82,4 +82,21 @@ class WorkspacePathUtilsTest {
         val dirtyPath = "file:///Users/john/project\u0000\u000b\u001f"
         assertEquals("/Users/john/project", WorkspacePathUtils.sanitizeWorkspacePath(dirtyPath))
     }
+
+    @Test
+    fun testPureKotlinPercentDecodeUtf8ChineseAndSpecialCharacters() {
+        // UTF-8 多字节中文路径百分号解码
+        val chineseUri = "file:///Users/dev/%E4%B8%AD%E6%96%87%E5%B7%A5%E7%A8%8B/%E6%B5%8B%E8%AF%95"
+        assertEquals("/Users/dev/中文工程/测试", WorkspacePathUtils.sanitizeWorkspacePath(chineseUri))
+
+        // 加号符号不被误替换为空格
+        val plusUri = "file:///Users/dev/C%2B%2B_project+extra"
+        assertEquals("/Users/dev/C++_project+extra", WorkspacePathUtils.sanitizeWorkspacePath(plusUri))
+
+        // 孤立百分号或非法序列容错原样保留
+        val incompleteUri = "file:///Users/dev/project%2"
+        assertEquals("/Users/dev/project%2", WorkspacePathUtils.sanitizeWorkspacePath(incompleteUri))
+        val invalidUri = "file:///Users/dev/project%ZZ"
+        assertEquals("/Users/dev/project%ZZ", WorkspacePathUtils.sanitizeWorkspacePath(invalidUri))
+    }
 }

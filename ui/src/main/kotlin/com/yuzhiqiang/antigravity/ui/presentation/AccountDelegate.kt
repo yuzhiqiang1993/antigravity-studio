@@ -16,7 +16,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,7 +57,7 @@ class AccountDelegate(
 
     val operationFeedback = AccountOperationFeedbackStore(scope)
 
-    private val accountSwitchRequestActive = AtomicBoolean(false)
+    private val accountSwitchMutex = Mutex()
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
     fun syncHostAccounts(): Job = hostAccountService.syncHostAccounts()
@@ -130,7 +130,7 @@ class AccountDelegate(
         restartIde: Boolean = true,
         restartApp: Boolean = true
     ) {
-        if (!accountSwitchRequestActive.compareAndSet(false, true)) {
+        if (!accountSwitchMutex.tryLock()) {
             showNotice(s.noticeSwitchAlreadyRunning, NoticeKind.WARNING)
             return
         }
@@ -197,7 +197,9 @@ class AccountDelegate(
                 )
             } finally {
                 operationFeedback.cancelPending(targetAccount.id, AccountOperation.SWITCH, feedbackId)
-                accountSwitchRequestActive.set(false)
+                if (accountSwitchMutex.isLocked) {
+                    accountSwitchMutex.unlock()
+                }
                 _isAccountSwitchingFlow.value = false
             }
         }

@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model.session
 
-import java.net.URLDecoder
 
 /**
  * 工作区路径解析与归一化工具类
@@ -28,12 +27,7 @@ object WorkspacePathUtils {
                 cleaned = cleaned.substring(9)
             }
         }
-        try {
-            // 保护加号不被 URLDecoder 误转为空格
-            val safe = cleaned.replace("+", "%2B")
-            cleaned = URLDecoder.decode(safe, "UTF-8")
-        } catch (_: Throwable) {}
-
+        cleaned = decodePercentEncoding(cleaned)
         cleaned = cleaned.replace('\\', '/')
 
         // 对齐 Windows 盘符如 /C:/foo -> C:/foo
@@ -99,4 +93,44 @@ object WorkspacePathUtils {
             clean
         }
     }
+}
+
+/**
+ * 遵循 RFC 3986 的纯 Kotlin URI 路径百分号解码器。
+ * 1. 连续的 `%XX` 字节被收集并一次性进行 UTF-8 解码，完整支持中文字符等多字节序列；
+ * 2. 天然保留加号 `+`（不将其误当作表单空格替换）；
+ * 3. 遇到非法或孤立 `%` 原样保留，杜绝抛出异常。
+ */
+private fun decodePercentEncoding(input: String): String {
+    if (!input.contains('%')) return input
+    val result = StringBuilder(input.length)
+    var i = 0
+    val length = input.length
+    val byteBuffer = mutableListOf<Byte>()
+
+    fun flushBytes() {
+        if (byteBuffer.isNotEmpty()) {
+            val bytes = ByteArray(byteBuffer.size) { byteBuffer[it] }
+            result.append(bytes.decodeToString())
+            byteBuffer.clear()
+        }
+    }
+
+    while (i < length) {
+        val c = input[i]
+        if (c == '%' && i + 2 < length) {
+            val d1 = input[i + 1].digitToIntOrNull(16)
+            val d2 = input[i + 2].digitToIntOrNull(16)
+            if (d1 != null && d2 != null) {
+                byteBuffer.add(((d1 shl 4) or d2).toByte())
+                i += 3
+                continue
+            }
+        }
+        flushBytes()
+        result.append(c)
+        i++
+    }
+    flushBytes()
+    return result.toString()
 }

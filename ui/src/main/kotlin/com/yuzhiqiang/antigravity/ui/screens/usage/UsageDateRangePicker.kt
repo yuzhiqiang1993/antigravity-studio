@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.yuzhiqiang.antigravity.ui.screens.usage
 
 import androidx.compose.foundation.background
@@ -31,11 +33,15 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.textColors
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
+import kotlin.time.Instant
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 
 private enum class ActiveDateField {
     START,
@@ -54,8 +60,9 @@ fun UsageDateRangePickerDialog(
     onDismiss: () -> Unit
 ) {
     val s = strings()
-    val now = remember { LocalDateTime.now() }
-    val today = remember(now) { now.toLocalDate() }
+    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val now = remember { Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(timeZone) }
+    val today = remember(now) { now.date }
 
     // 初始化选中的快捷预设（若为 CUSTOM 则为 null）
     var selectedPreset by remember {
@@ -85,8 +92,8 @@ fun UsageDateRangePickerDialog(
     var endTimeStr by remember {
         mutableStateOf(
             initialCustomRange?.endTime?.ifBlank {
-                formatTime(now.toLocalTime())
-            } ?: formatTime(now.toLocalTime())
+                formatTime(now.time)
+            } ?: formatTime(now.time)
         )
     }
 
@@ -106,9 +113,9 @@ fun UsageDateRangePickerDialog(
     // 处理预设快捷项切换
     fun applyPreset(preset: UsageTimeRange) {
         selectedPreset = preset
-        val currentNow = LocalDateTime.now()
-        val currToday = currentNow.toLocalDate()
-        val currTimeStr = formatTime(currentNow.toLocalTime())
+        val currentNow = Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(timeZone)
+        val currToday = currentNow.date
+        val currTimeStr = formatTime(currentNow.time)
 
         when (preset) {
             UsageTimeRange.CALENDAR_TODAY -> {
@@ -120,36 +127,36 @@ fun UsageDateRangePickerDialog(
                 displayYearMonth = YearMonth.from(currToday)
             }
             UsageTimeRange.ROLLING_24H -> {
-                val start = currentNow.minusDays(1)
-                startDate = start.toLocalDate()
-                startTimeStr = formatTime(start.toLocalTime())
+                val start = Instant.fromEpochMilliseconds(System.currentTimeMillis() - 86_400_000L).toLocalDateTime(timeZone)
+                startDate = start.date
+                startTimeStr = formatTime(start.time)
                 endDate = currToday
                 endTimeStr = currTimeStr
                 followNow = true
                 displayYearMonth = YearMonth.from(startDate)
             }
             UsageTimeRange.ROLLING_7D -> {
-                val start = currentNow.minusDays(7)
-                startDate = start.toLocalDate()
-                startTimeStr = formatTime(start.toLocalTime())
+                val start = Instant.fromEpochMilliseconds(System.currentTimeMillis() - 7 * 86_400_000L).toLocalDateTime(timeZone)
+                startDate = start.date
+                startTimeStr = formatTime(start.time)
                 endDate = currToday
                 endTimeStr = currTimeStr
                 followNow = true
                 displayYearMonth = YearMonth.from(startDate)
             }
             UsageTimeRange.ROLLING_14D -> {
-                val start = currentNow.minusDays(14)
-                startDate = start.toLocalDate()
-                startTimeStr = formatTime(start.toLocalTime())
+                val start = Instant.fromEpochMilliseconds(System.currentTimeMillis() - 14 * 86_400_000L).toLocalDateTime(timeZone)
+                startDate = start.date
+                startTimeStr = formatTime(start.time)
                 endDate = currToday
                 endTimeStr = currTimeStr
                 followNow = true
                 displayYearMonth = YearMonth.from(startDate)
             }
             UsageTimeRange.ROLLING_30D -> {
-                val start = currentNow.minusDays(30)
-                startDate = start.toLocalDate()
-                startTimeStr = formatTime(start.toLocalTime())
+                val start = Instant.fromEpochMilliseconds(System.currentTimeMillis() - 30 * 86_400_000L).toLocalDateTime(timeZone)
+                startDate = start.date
+                startTimeStr = formatTime(start.time)
                 endDate = currToday
                 endTimeStr = currTimeStr
                 followNow = true
@@ -246,8 +253,8 @@ fun UsageDateRangePickerDialog(
                         // 结束时间卡片
                         DateTimeInputCard(
                             label = s.usageEndTimeLabel,
-                            dateStr = if (followNow) formatDateWithSlash(LocalDate.now()) else formatDateWithSlash(endDate),
-                            timeStr = if (followNow) formatTime(LocalTime.now()) else endTimeStr,
+                            dateStr = if (followNow) formatDateWithSlash(Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(timeZone).date) else formatDateWithSlash(endDate),
+                            timeStr = if (followNow) formatTime(Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(timeZone).time) else endTimeStr,
                             isActive = activeField == ActiveDateField.END && !followNow,
                             enabled = !followNow,
                             onClick = {
@@ -429,10 +436,10 @@ fun UsageDateRangePickerDialog(
                                     horizontalArrangement = Arrangement.SpaceAround
                                 ) {
                                     week.forEach { dateItem ->
-                                        val isCurrentMonth = dateItem.month == displayYearMonth.month
+                                        val isCurrentMonth = (dateItem.month.ordinal + 1) == displayYearMonth.month
                                         val isStart = dateItem == startDate
                                         val isEnd = dateItem == endDate && !followNow
-                                        val inRange = !followNow && dateItem.isAfter(startDate) && dateItem.isBefore(endDate)
+                                        val inRange = !followNow && dateItem > startDate && dateItem < endDate
 
                                         val bgColor: Color
                                         val textColor: Color
@@ -480,14 +487,14 @@ fun UsageDateRangePickerDialog(
                                                     selectedPreset = null
                                                     if (activeField == ActiveDateField.START) {
                                                         startDate = dateItem
-                                                        if (endDate.isBefore(dateItem)) {
+                                                        if (endDate < dateItem) {
                                                             endDate = dateItem
                                                         }
                                                         if (!followNow) {
                                                             activeField = ActiveDateField.END
                                                         }
                                                     } else {
-                                                        if (dateItem.isBefore(startDate)) {
+                                                        if (dateItem < startDate) {
                                                             startDate = dateItem
                                                         } else {
                                                             endDate = dateItem
@@ -497,7 +504,7 @@ fun UsageDateRangePickerDialog(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = dateItem.dayOfMonth.toString(),
+                                                text = dateItem.day.toString(),
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     fontSize = 12.sp,
                                                     fontWeight = if (isStart || isEnd) FontWeight.Bold else FontWeight.Normal
@@ -642,35 +649,49 @@ private fun DateTimeInputCard(
     }
 }
 
+private data class YearMonth(val year: Int, val month: Int) {
+    val monthValue: Int get() = month
+    fun plusMonths(months: Int): YearMonth {
+        var y = year
+        var m = month + months
+        while (m > 12) { m -= 12; y++ }
+        while (m < 1) { m += 12; y-- }
+        return YearMonth(y, m)
+    }
+    fun minusMonths(months: Int): YearMonth = plusMonths(-months)
+    fun atDay(day: Int): LocalDate = LocalDate(year, month, day)
+
+    companion object {
+        fun from(date: LocalDate): YearMonth = YearMonth(date.year, date.month.ordinal + 1)
+    }
+}
+
 /**
  * 构建某月的 42 格（6x7）日历日期矩阵
  */
 private fun buildMonthGridDays(yearMonth: YearMonth): List<LocalDate> {
     val firstDayOfMonth = yearMonth.atDay(1)
-    val dayOfWeekVal = firstDayOfMonth.dayOfWeek.value % 7 // 周日为 0
-    val startCalendarDate = firstDayOfMonth.minusDays(dayOfWeekVal.toLong())
+    val sundayBasedIndex = (firstDayOfMonth.dayOfWeek.ordinal + 1) % 7
+    val startCalendarDate = firstDayOfMonth.minus(DatePeriod(days = sundayBasedIndex))
 
-    val days = mutableListOf<LocalDate>()
+    val days = ArrayList<LocalDate>(42)
     for (i in 0 until 42) {
-        days.add(startCalendarDate.plusDays(i.toLong()))
+        days.add(startCalendarDate.plus(DatePeriod(days = i)))
     }
     return days
 }
 
-private val DATE_SLASH_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd")
-private val TIME_HOUR_MINUTE_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
-
 private fun formatDateWithSlash(date: LocalDate): String =
-    date.format(DATE_SLASH_FORMATTER)
+    "${date.year}/${(date.month.ordinal + 1).toString().padStart(2, '0')}/${date.day.toString().padStart(2, '0')}"
 
 private fun formatTime(time: LocalTime): String =
-    time.format(TIME_HOUR_MINUTE_FORMATTER)
+    "${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"
 
 private fun parseDateOrFallback(dateStr: String?, fallback: LocalDate): LocalDate {
     if (dateStr.isNullOrBlank()) return fallback
     return try {
         val normalized = dateStr.trim().replace('/', '-')
-        LocalDate.parse(normalized, DateTimeFormatter.ISO_LOCAL_DATE)
+        LocalDate.parse(normalized)
     } catch (_: Exception) {
         fallback
     }
