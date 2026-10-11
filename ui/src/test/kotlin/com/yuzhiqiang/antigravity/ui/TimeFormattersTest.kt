@@ -187,4 +187,22 @@ class TimeFormattersTest {
         val formattedTimeOnly = com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly(ts)
         assertEquals(true, formattedTimeOnly.matches(Regex("""\d{2}:\d{2}:\d{2}""")))
     }
+
+    @Test
+    fun testDateTimeFormattersEdgeCases() {
+        assertEquals("--", com.yuzhiqiang.antigravity.ui.utils.formatAccountCardDate(0L))
+        assertEquals("--", com.yuzhiqiang.antigravity.ui.utils.formatAccountCardDate(-1L))
+
+        assertEquals(null, com.yuzhiqiang.antigravity.ui.utils.formatQuotaResetTime(0L))
+        assertEquals(null, com.yuzhiqiang.antigravity.ui.utils.formatQuotaResetTime(-1L))
+
+        assertEquals("-", com.yuzhiqiang.antigravity.ui.utils.formatLogTimestamp(0L))
+        assertEquals("-", com.yuzhiqiang.antigravity.ui.utils.formatLogTimestamp(-1L))
+
+        assertEquals("--", com.yuzhiqiang.antigravity.ui.utils.formatFullTimestamp(0L))
+        assertEquals("--", com.yuzhiqiang.antigravity.ui.utils.formatFullTimestamp(-1L))
+
+        assertEquals("--:--:--", com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly(0L))
+        assertEquals("--:--:--", com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly(-1L))
+    }
 }
