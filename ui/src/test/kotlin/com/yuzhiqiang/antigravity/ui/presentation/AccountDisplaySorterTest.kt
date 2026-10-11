@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
@@ -69,7 +70,8 @@ class AccountDisplaySorterTest {
         email: String,
         isActive: Boolean = false,
         addedAt: Long = 0L,
-        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
+        status: AccountStatus = AccountStatus.STANDBY
     ): AccountInfo {
         return AccountInfo(
             id = id,
@@ -77,6 +79,7 @@ class AccountDisplaySorterTest {
             tokens = OAuthTokens(accessToken = "token", refreshToken = "refresh", expiryTimestamp = 0L),
             isActive = isActive,
             addedAt = addedAt,
+            status = status,
             claudeStatus = claudeStatus
         )
     }
@@ -214,6 +217,55 @@ class AccountDisplaySorterTest {
         assertEquals("untested@example.com", sorted[3].email, "第 4 位应为未检测账号")
         // 5. 受限账号 (RESTRICTED) 排最后
         assertEquals("restricted@example.com", sorted[4].email, "第 5 位应为受限账号")
+    }
+
+    @Test
+    fun testCredentialExpiredAccountSortsLastEvenWhenIdeActive() {
+        val expiredHost = createDummyAccount(
+            "expired_host",
+            "expired@example.com",
+            status = AccountStatus.EXPIRED
+        )
+        val normalAccount = createDummyAccount("normal", "normal@example.com")
+
+        val sorted = displayAccounts(
+            accounts = listOf(expiredHost, normalAccount),
+            effectiveHostAccount = expiredHost,
+            ideActiveEmail = expiredHost.email
+        )
+
+        assertEquals(
+            listOf("normal", "expired_host"),
+            sorted.map { it.id },
+            "失效账号即使被 IDE 标记为活跃，也必须沉底"
+        )
+    }
+
+    @Test
+    fun testSnapshotUnauthorizedAccountSortsLast() {
+        val unauthorized = createDummyAccount("unauthorized", "unauthorized@example.com")
+        val normalAccount = createDummyAccount("normal", "normal@example.com")
+        val quotas = mapOf(
+            unauthorized.id to AccountQuotaSnapshot(
+                accountId = unauthorized.id,
+                email = unauthorized.email,
+                isError = true,
+                errorMessage = "HTTP 401 Unauthorized: Access Token 已失效"
+            )
+        )
+
+        val sorted = displayAccounts(
+            accounts = listOf(unauthorized, normalAccount),
+            quotas = quotas,
+            effectiveHostAccount = unauthorized,
+            ideActiveEmail = unauthorized.email
+        )
+
+        assertEquals(
+            listOf("normal", "unauthorized"),
+            sorted.map { it.id },
+            "快照呈现 401 的账号必须沉底"
+        )
     }
 
     @Test

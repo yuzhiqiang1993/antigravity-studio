@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -25,6 +26,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -1249,6 +1251,77 @@ class AccountPoolManagerTest {
         val topRelay = poolManager.getTopRelayBackupAccounts(accountA.id)
         assertEquals(1, topRelay.size)
         assertEquals(accountB.id, topRelay.first().id, "备用账号 B 应恢复为首选待命账号")
+    }
+
+    @Test
+    fun testExpiredAccountIsExcludedFromPoolEvenWithHealthyQuota() = runBlocking {
+        configureRelay(
+            AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
+                candidateMinPercent = 5
+            )
+        )
+        // 账号 B 凭据失效，但历史配额快照仍是满额，最容易被误选入池
+        accountStore.upsertAccount(accountB.copy(status = AccountStatus.EXPIRED))
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to quota(accountA, remaining = 0.9),
+                accountB.id to quota(accountB, remaining = 1.0),
+                accountC.id to quota(accountC, remaining = 0.9)
+            )
+        }
+
+        val healthyPool = poolManager.getHealthyRoutingPool(accountA, modelId = "gemini-2.5-pro")
+        assertFalse(
+            healthyPool.any { it.id == accountB.id },
+            "凭据失效账号即使快照满额也必须退出健康路由池"
+        )
+
+        repeat(4) {
+            val selected = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+            assertNotEquals(accountB.id, selected?.id, "调度绝不允许命中凭据失效账号")
+        }
+
+        val ranked = poolManager.getRankedBackupCandidates(accountA.id, modelId = "gemini-2.5-pro")
+        assertFalse(
+            ranked.any { it.id == accountB.id },
+            "凭据失效账号必须从候选顺位中移除"
+        )
+    }
+
+    @Test
+    fun testSnapshotUnauthorizedAccountIsExcludedFromPool() = runBlocking {
+        configureRelay(
+            AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
+                candidateMinPercent = 5
+            )
+        )
+        // 账号 C 的快照携带 401 报文，账号状态本身仍是 STANDBY
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to quota(accountA, remaining = 0.9),
+                accountB.id to quota(accountB, remaining = 0.9),
+                accountC.id to quota(accountC, remaining = 1.0).copy(
+                    isError = true,
+                    errorMessage = "HTTP 401 Unauthorized: Access Token 已失效"
+                )
+            )
+        }
+
+        val ranked = poolManager.getRankedBackupCandidates(accountA.id, modelId = "gemini-2.5-pro")
+        assertFalse(
+            ranked.any { it.id == accountC.id },
+            "快照呈现 401 的账号必须退出候选池"
+        )
+
+        val healthyPool = poolManager.getHealthyRoutingPool(accountA, modelId = "gemini-2.5-pro")
+        assertFalse(
+            healthyPool.any { it.id == accountC.id },
+            "快照呈现 401 的账号必须退出健康路由池"
+        )
     }
 
     @Test

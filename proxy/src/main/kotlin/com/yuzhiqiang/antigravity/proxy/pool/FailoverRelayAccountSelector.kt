@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -148,7 +149,9 @@ class FailoverRelayAccountSelector(
 
             val isHostExcluded = excludedAccountIds.contains(hostId)
             val isHostRateLimited = tracker.isAccountRateLimited(hostId, targetFamily, effectiveCooldownMs)
-            val canRestoreHost = if (targetFamily != "default") {
+            val canRestoreHost = if (hostAccount.isCredentialExpired(quotas[hostId])) {
+                false
+            } else if (targetFamily != "default") {
                 val isEligible = (hostAccount.tokens.refreshToken.isNotBlank() || hostAccount.tokens.accessToken.isNotBlank()) &&
                         evaluator.isEligibleForWeeklyResetSelection(
                             snapshot = quotas[hostId],
@@ -183,6 +186,7 @@ class FailoverRelayAccountSelector(
             val isServingEligible = servingAccount != null &&
                     servingId !in excludedAccountIds &&
                     hasCredential(servingAccount) &&
+                    !servingAccount.isCredentialExpired(quotas[servingId]) &&
                     !tracker.isAccountRateLimited(servingId, resolvedFamily, effectiveCooldownMs) &&
                     evaluator.isEligibleForWeeklyResetSelection(
                         snapshot = quotas[servingId],
@@ -239,7 +243,9 @@ class FailoverRelayAccountSelector(
         val isHostExcluded = context.config.excludedAccountIds.contains(effectiveHost.id)
         val isRateLimited = tracker.isAccountRateLimited(effectiveHost.id, family, context.effectiveCooldownMs)
         val nowEpochSeconds = System.currentTimeMillis() / 1000L
-        val isHostEligible = !isHostExcluded && hasCredential(effectiveHost) && !isRateLimited && evaluator.isEligibleForWeeklyResetSelection(
+        val isHostEligible = !isHostExcluded && hasCredential(effectiveHost) &&
+                !effectiveHost.isCredentialExpired(context.quotas[effectiveHost.id]) &&
+                !isRateLimited && evaluator.isEligibleForWeeklyResetSelection(
             snapshot = context.quotas[effectiveHost.id],
             family = family,
             thresholdPercent = context.config.effectiveCandidateMinPercent,
@@ -261,7 +267,9 @@ class FailoverRelayAccountSelector(
         if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
             val isExcluded = context.config.excludedAccountIds.contains(currentRelayId)
-            if (currentRelay != null && !isExcluded && hasCredential(currentRelay)) {
+            if (currentRelay != null && !isExcluded && hasCredential(currentRelay) &&
+                !currentRelay.isCredentialExpired(context.quotas[currentRelay.id])
+            ) {
                 val relayRateLimited = tracker.isAccountRateLimited(currentRelay.id, family, context.effectiveCooldownMs)
                 val relayEligible = !relayRateLimited && evaluator.isEligibleForWeeklyResetSelection(
                     snapshot = context.quotas[currentRelay.id],
@@ -358,6 +366,7 @@ class FailoverRelayAccountSelector(
         val nowEpochSeconds = System.currentTimeMillis() / 1000L
         val hostEligible = host != null && host.id != failedAccountId && hasCredential(host) &&
                 host.id !in context.config.excludedAccountIds &&
+                !host.isCredentialExpired(context.quotas[host.id]) &&
                 !tracker.isAccountRateLimited(host.id, family, context.effectiveCooldownMs) &&
                 evaluator.isEligibleForWeeklyResetSelection(
                     snapshot = context.quotas[host.id],

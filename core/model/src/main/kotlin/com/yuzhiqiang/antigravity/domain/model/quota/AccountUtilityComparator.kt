@@ -108,6 +108,7 @@ class AccountUtilityComparator(
     }
 
     fun isNearDeath(account: AccountInfo): Boolean {
+        if (account.isCredentialExpired(quotas[account.id])) return true
         val snapshot = quotas[account.id] ?: return true
         if (snapshot.isForbidden || snapshot.isError) return true
 
@@ -205,6 +206,7 @@ class AccountUtilityComparator(
         val fiveHourScore = AccountUrgencyDiagnosis.normalizeForDisplay(getFiveHourUrgencyScore(account))
         val combinedScore = AccountUrgencyDiagnosis.normalizeForDisplay(getCombinedUrgencyScore(account))
         val snapshot = quotas[account.id]
+        val isCredentialExpired = account.isCredentialExpired(snapshot)
         val weeklyQuota = snapshot?.let { getWeeklyQuota(it, family) }
         val fiveHourQuota = snapshot?.let { getFiveHourQuota(it, family, modelId) }
         val isWeeklyQuotaExhausted = weeklyQuota != null &&
@@ -224,6 +226,7 @@ class AccountUtilityComparator(
 
         val desc = when (tier) {
             AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> when {
+                isCredentialExpired -> "账号登录凭据已失效，无法继续拉取配额；请在 Antigravity 中重新登录，或在 Studio 中重新授权该账号。"
                 isWeeklyQuotaExhausted -> "周额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
                 isFiveHourQuotaExhausted -> "5 小时额度已耗尽（0%），已触发切号；故障转移与重置优先会跳过该账号。"
                 else -> "配额数据不可用或 5 小时余量低于准入阈值；故障转移与重置优先会跳过该账号。"
@@ -246,7 +249,8 @@ class AccountUtilityComparator(
             fiveHourResetSec = fiveHourSec,
             tier = tier,
             description = desc,
-            isWeeklyQuotaExhausted = isQuotaExhausted
+            isWeeklyQuotaExhausted = isQuotaExhausted,
+            isCredentialExpired = isCredentialExpired
         )
     }
 
@@ -358,7 +362,8 @@ data class AccountUrgencyDiagnosis(
     val fiveHourResetSec: Long?,
     val tier: UrgencyTier,
     val description: String,
-    val isWeeklyQuotaExhausted: Boolean = false
+    val isWeeklyQuotaExhausted: Boolean = false,
+    val isCredentialExpired: Boolean = false
 ) {
     enum class UrgencyTier(val label: String, val shortLabel: String) {
         NEAR_DEATH("低于阈值(一票否决)", "低于阈值"),
@@ -377,10 +382,10 @@ data class AccountUrgencyDiagnosis(
         weeklyResetPriorityScore?.let(::formatScore) ?: "—"
 
     fun unavailableBadgeText(isEnglish: Boolean = false): String =
-        if (isWeeklyQuotaExhausted) {
-            if (isEnglish) "Exhausted" else "额度耗尽"
-        } else {
-            if (isEnglish) "Below Threshold" else "低于阈值"
+        when {
+            isCredentialExpired -> if (isEnglish) "Account Expired" else "账号失效"
+            isWeeklyQuotaExhausted -> if (isEnglish) "Exhausted" else "额度耗尽"
+            else -> if (isEnglish) "Below Threshold" else "低于阈值"
         }
 
     /**

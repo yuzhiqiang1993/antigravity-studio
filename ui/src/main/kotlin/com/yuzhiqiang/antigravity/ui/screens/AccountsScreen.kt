@@ -17,6 +17,7 @@ import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.AccountCardState
 import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
+import com.yuzhiqiang.antigravity.ui.presentation.AccountPoolMembership
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
@@ -256,8 +257,11 @@ fun AccountsScreen(
     val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
         config.accountPoolRelayConfig.excludedAccountIds.toSet()
     }
-    val poolAccountIds = remember(accounts, excludedAccountIds) {
-        accounts.asSequence().map { it.id }.filterNot { it in excludedAccountIds }.toSet()
+    val poolAccountIds = remember(accounts, excludedAccountIds, quotas) {
+        accounts.asSequence()
+            .filter { AccountPoolMembership.isMember(it, quotas[it.id], excludedAccountIds) }
+            .map { it.id }
+            .toSet()
     }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)

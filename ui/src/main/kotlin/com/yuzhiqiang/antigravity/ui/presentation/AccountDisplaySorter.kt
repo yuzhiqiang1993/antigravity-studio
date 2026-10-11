@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.domain.model.quota.isPendingVerification
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
@@ -130,7 +131,8 @@ object AccountDisplaySorter {
             }
         }.then(if (direction == AccountsSortDirection.ASC) ascendingFieldOrder else ascendingFieldOrder.reversed())
         return list.sortedWith(
-            compareBy<AccountInfo> { quotas[it.id]?.isForbidden == true }
+            // 失效账号（凭据过期/401）与风控受限账号一律沉底，不参与活跃与候选顺位竞争
+            compareBy<AccountInfo> { quotas[it.id]?.isForbidden == true || it.isCredentialExpired(quotas[it.id]) }
                 .thenBy { activityRank(it) }
                 .then(Comparator { a, b ->
                     when (activityRank(a)) {

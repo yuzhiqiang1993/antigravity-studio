@@ -42,6 +42,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
@@ -500,6 +501,8 @@ internal fun CandidateAccountRow(
 ) {
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(account.email) else account.email
     val initialLetter = (account.displayName.ifBlank { account.email }).firstOrNull()?.toString() ?: "A"
+    // 凭据失效账号已自动退出账号池，禁止手动重新勾选
+    val isAutoExcluded = account.isCredentialExpired(quotas[account.id])
     val isPro = isProAccount(account, quotas)
     val geminiPct = getGeminiRemainingPercent(account, quotas)
     val claudePct = if (isPro) getClaudeRemainingPercent(account, quotas) else null
@@ -527,7 +530,10 @@ internal fun CandidateAccountRow(
             .clickable(
                 interactionSource = rowInteractionSource,
                 indication = null
-            ) { onToggleIncluded(!isIncluded) }
+            ) {
+                // 凭据失效账号已自动退出账号池，禁止手动重新勾选
+                if (!isAutoExcluded) onToggleIncluded(!isIncluded)
+            }
             .hoverable(rowInteractionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -542,7 +548,8 @@ internal fun CandidateAccountRow(
         ) {
             StudioCheckbox(
                 checked = isIncluded,
-                onCheckedChange = onToggleIncluded
+                onCheckedChange = if (isAutoExcluded) null else onToggleIncluded,
+                enabled = !isAutoExcluded
             )
 
             AccountAvatar(letter = initialLetter, isDark = isDark)
