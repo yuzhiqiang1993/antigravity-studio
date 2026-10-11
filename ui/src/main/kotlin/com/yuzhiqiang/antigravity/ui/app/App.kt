@@ -40,6 +40,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun App(
@@ -49,14 +50,14 @@ fun App(
     windowVisible: Boolean = true,
     onBackgroundColorChanged: (Int) -> Unit = {}
 ) {
-    val config by viewModel.config.collectAsState()
+    val config by viewModel.config.collectAsStateWithLifecycle()
     val currentLang = AppLanguage.fromCode(config.language)
     SideEffect {
         I18nManager.currentLanguage = currentLang
     }
     val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
-    val currentTab by viewModel.currentTab.collectAsState()
-    val showOnboarding by viewModel.showOnboardingDialog.collectAsState()
+    val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val showOnboarding by viewModel.showOnboardingDialog.collectAsStateWithLifecycle()
 
     val tourManager = remember {
         com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager().apply {
@@ -192,7 +193,7 @@ private fun NoticeSnackbarHost(
     notificationCenter: UiNotificationCenter,
     modifier: Modifier = Modifier
 ) {
-    val notice by notificationCenter.notice.collectAsState()
+    val notice by notificationCenter.notice.collectAsStateWithLifecycle()
     AppSnackbarHost(
         notice = notice,
         onDismiss = { notificationCenter.dismissNotice() },
@@ -202,7 +203,7 @@ private fun NoticeSnackbarHost(
 
 @Composable
 private fun ConfirmDialogHost(notificationCenter: UiNotificationCenter) {
-    val confirmState by notificationCenter.confirmDialog.collectAsState()
+    val confirmState by notificationCenter.confirmDialog.collectAsStateWithLifecycle()
     StudioDialogHost(value = confirmState) { state ->
         ConfirmDialog(
             title = state.title,
@@ -221,7 +222,7 @@ private fun ConfirmDialogHost(notificationCenter: UiNotificationCenter) {
 
 @Composable
 private fun CustomHostPathDialogHost(viewModel: AppShellViewModel) {
-    val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
+    val hostPathDialogState by viewModel.hostPathDialogState.collectAsStateWithLifecycle()
     StudioDialogHost(value = hostPathDialogState) { state ->
         CustomHostPathDialog(
             service = viewModel.hostService,
@@ -236,9 +237,9 @@ private fun CustomHostPathDialogHost(viewModel: AppShellViewModel) {
 
 @Composable
 private fun UpdateDialogHost(viewModel: AppShellViewModel) {
-    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
-    val activeRelease by viewModel.activeRelease.collectAsState()
-    val downloadState by viewModel.downloadState.collectAsState()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
+    val activeRelease by viewModel.activeRelease.collectAsStateWithLifecycle()
+    val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
 
     val releaseToUpdate = activeRelease
     StudioDialogHost(value = releaseToUpdate?.takeIf { showUpdateDialog }) { displayedRelease ->
@@ -259,8 +260,8 @@ private fun UpdateDialogHost(viewModel: AppShellViewModel) {
 
 @Composable
 private fun UpdateRestrictedDialogHost(viewModel: AppShellViewModel) {
-    val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
-    val updateRestrictedError by viewModel.updateRestrictedError.collectAsState()
+    val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsStateWithLifecycle()
+    val updateRestrictedError by viewModel.updateRestrictedError.collectAsStateWithLifecycle()
     StudioDialogHost(visible = showUpdateRestrictedDialog) {
         com.yuzhiqiang.antigravity.ui.dialogs.UpdateRestrictedDialog(
             errorMessage = updateRestrictedError,

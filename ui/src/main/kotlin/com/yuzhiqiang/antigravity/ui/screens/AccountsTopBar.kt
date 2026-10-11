@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,9 +92,9 @@ internal fun AccountsTopBar(
 ) {
     val platform = LocalDesktopPlatform.current
     val scope = rememberCoroutineScope()
-    val accountsList by viewModel.accounts.collectAsState()
-    val selectedTag by viewModel.selectedTag.collectAsState()
-    val allAvailableTags by viewModel.allAvailableTags.collectAsState()
+    val accountsList by viewModel.accounts.collectAsStateWithLifecycle()
+    val selectedTag by viewModel.selectedTag.collectAsStateWithLifecycle()
+    val allAvailableTags by viewModel.allAvailableTags.collectAsStateWithLifecycle()
     var tagToRename by remember { mutableStateOf<String?>(null) }
     var showCreateTagDialog by remember { mutableStateOf(false) }
     var showManageTagsDialog by remember { mutableStateOf(false) }
@@ -402,7 +403,7 @@ internal fun AccountsTopBar(
                             }
 
                             // 4. 更多操作下拉菜单: [一键唤醒与体检] [导出与备份]
-                            val wakeProgress by viewModel.wakeProgress.collectAsState()
+                            val wakeProgress by viewModel.wakeProgress.collectAsStateWithLifecycle()
                             val isWakeRunning = wakeProgress.isRunning
 
                             var showMoreMenu by remember { mutableStateOf(false) }

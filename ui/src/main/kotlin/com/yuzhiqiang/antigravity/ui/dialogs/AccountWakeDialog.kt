@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,13 +74,13 @@ fun AccountWakeDialog(
 ) {
     val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.isDark
-    val progress by accountViewModel.wakeProgress.collectAsState()
+    val progress by accountViewModel.wakeProgress.collectAsStateWithLifecycle()
 
     // 官方模型配置与禁用列表
-    val officialModels by modelViewModel.officialModels.collectAsState()
-    val probeModels by accountViewModel.probeCatalogModels.collectAsState()
-    val isFetchingOfficialModels by modelViewModel.isFetchingOfficialModels.collectAsState()
-    val config by modelViewModel.config.collectAsState()
+    val officialModels by modelViewModel.officialModels.collectAsStateWithLifecycle()
+    val probeModels by accountViewModel.probeCatalogModels.collectAsStateWithLifecycle()
+    val isFetchingOfficialModels by modelViewModel.isFetchingOfficialModels.collectAsStateWithLifecycle()
+    val config by modelViewModel.config.collectAsStateWithLifecycle()
 
     // 向导步骤状态（若已有运行中的任务或已有结果，直接停留在步骤 3 观察执行；否则从步骤 1 开始）
     var currentStep by remember {

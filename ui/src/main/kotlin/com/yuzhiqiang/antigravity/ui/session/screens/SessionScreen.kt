@@ -15,6 +15,7 @@ import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.screens.models.resolveOfficialGeminiTitleOptions
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -28,10 +29,10 @@ fun SessionScreen(
 ) {
     val s = strings()
     val currentLang = LocalAppLanguage.current
-    val state by sessionViewModel.uiState.collectAsState()
-    val appConfig by sessionViewModel.config.collectAsState()
-    val accounts by sessionViewModel.accounts.collectAsState()
-    val officialModels by sessionViewModel.officialModels.collectAsState()
+    val state by sessionViewModel.uiState.collectAsStateWithLifecycle()
+    val appConfig by sessionViewModel.config.collectAsStateWithLifecycle()
+    val accounts by sessionViewModel.accounts.collectAsStateWithLifecycle()
+    val officialModels by sessionViewModel.officialModels.collectAsStateWithLifecycle()
 
     val hasLoggedInAccount = accounts.isNotEmpty()
     val availableGeminiModels = remember(officialModels) {

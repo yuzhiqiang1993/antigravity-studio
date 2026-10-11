@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,31 +102,31 @@ fun AccountsScreen(
     val platform = LocalDesktopPlatform.current
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val accounts by accountViewModel.accounts.collectAsState()
-    val accountLoadError by accountViewModel.accountLoadError.collectAsState()
-    val activeAccount by accountViewModel.activeAccount.collectAsState()
-    val appCliActiveEmail by accountViewModel.appCliActiveEmail.collectAsState()
-    val ideActiveEmail by accountViewModel.ideActiveEmail.collectAsState()
-    val quotas by accountViewModel.accountQuotas.collectAsState()
-    val isRefreshingQuotas by accountViewModel.isRefreshingQuotas.collectAsState()
-    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
+    val accounts by accountViewModel.accounts.collectAsStateWithLifecycle()
+    val accountLoadError by accountViewModel.accountLoadError.collectAsStateWithLifecycle()
+    val activeAccount by accountViewModel.activeAccount.collectAsStateWithLifecycle()
+    val appCliActiveEmail by accountViewModel.appCliActiveEmail.collectAsStateWithLifecycle()
+    val ideActiveEmail by accountViewModel.ideActiveEmail.collectAsStateWithLifecycle()
+    val quotas by accountViewModel.accountQuotas.collectAsStateWithLifecycle()
+    val isRefreshingQuotas by accountViewModel.isRefreshingQuotas.collectAsStateWithLifecycle()
+    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsStateWithLifecycle()
     val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
-    val config by accountViewModel.config.collectAsState()
-    val operationFeedback by accountViewModel.operationFeedback.collectAsState()
-    val refreshingAccountIds by accountViewModel.refreshingAccountIds.collectAsState()
-    val isIdeRunning by hostViewModel.isIdeRunning.collectAsState()
-    val isAppRunning by hostViewModel.isAppRunning.collectAsState()
-    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
-    val isAppInstalled by hostViewModel.isAppInstalled.collectAsState()
-    val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
-    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsState()
-    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsState()
-    val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
-    val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
-    val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
-    val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsState()
-    val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
-    val executionStates by activityViewModel.executionStates.collectAsState()
+    val config by accountViewModel.config.collectAsStateWithLifecycle()
+    val operationFeedback by accountViewModel.operationFeedback.collectAsStateWithLifecycle()
+    val refreshingAccountIds by accountViewModel.refreshingAccountIds.collectAsStateWithLifecycle()
+    val isIdeRunning by hostViewModel.isIdeRunning.collectAsStateWithLifecycle()
+    val isAppRunning by hostViewModel.isAppRunning.collectAsStateWithLifecycle()
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsStateWithLifecycle()
+    val isAppInstalled by hostViewModel.isAppInstalled.collectAsStateWithLifecycle()
+    val isCliInstalled by hostViewModel.isCliInstalled.collectAsStateWithLifecycle()
+    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsStateWithLifecycle()
+    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsStateWithLifecycle()
+    val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsStateWithLifecycle()
+    val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsStateWithLifecycle()
+    val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsStateWithLifecycle()
+    val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsStateWithLifecycle()
+    val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsStateWithLifecycle()
+    val executionStates by activityViewModel.executionStates.collectAsStateWithLifecycle()
     val activeSessionExecutionStates = remember(executionStates) {
         executionStates.filterValues { it.status == SessionTurnStatus.WORKING && !it.accountId.isNullOrBlank() }
     }
@@ -133,8 +134,8 @@ fun AccountsScreen(
         resolveActiveServingAccounts(activeSessionExecutionStates, sessionServingAccounts)
     }
     val activeServingAccountIds = activeServingAccounts.keys
-    val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
-    val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
+    val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsStateWithLifecycle()
+    val sessions by accountViewModel.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
@@ -142,14 +143,14 @@ fun AccountsScreen(
         accountViewModel.syncHostAccounts()
     }
 
-    val searchQuery by accountViewModel.searchQuery.collectAsState()
+    val searchQuery by accountViewModel.searchQuery.collectAsStateWithLifecycle()
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
 
-    val sortMode by accountViewModel.sortMode.collectAsState()
-    val sortDirection by accountViewModel.sortDirection.collectAsState()
-    val pinActive by accountViewModel.pinActive.collectAsState()
-    val selectedTag by accountViewModel.selectedTag.collectAsState()
-    val allAvailableTags by accountViewModel.allAvailableTags.collectAsState()
+    val sortMode by accountViewModel.sortMode.collectAsStateWithLifecycle()
+    val sortDirection by accountViewModel.sortDirection.collectAsStateWithLifecycle()
+    val pinActive by accountViewModel.pinActive.collectAsStateWithLifecycle()
+    val selectedTag by accountViewModel.selectedTag.collectAsStateWithLifecycle()
+    val allAvailableTags by accountViewModel.allAvailableTags.collectAsStateWithLifecycle()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
@@ -234,7 +235,7 @@ fun AccountsScreen(
             emptySet()
         }
     }
-    val activeSessionIds by activityViewModel.activeSessionIds.collectAsState()
+    val activeSessionIds by activityViewModel.activeSessionIds.collectAsStateWithLifecycle()
     val parentLookupSessionIds = remember(activeSessionIds, sessionServingAccounts) {
         (activeSessionIds + sessionServingAccounts.keys.map { it.substringBeforeLast(':') }).toSet()
     }

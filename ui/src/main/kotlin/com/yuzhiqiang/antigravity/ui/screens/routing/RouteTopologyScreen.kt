@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -46,12 +47,12 @@ fun RouteTopologyScreen(
     val s = strings()
     val isDark = MaterialTheme.isDark
     val density = LocalDensity.current
-    val state by viewModel.topologyState.collectAsState()
-    val isPrivacy by viewModel.isPrivacyMode.collectAsState()
-    val traceLogs by viewModel.filteredTraceLogs.collectAsState()
-    val selectedHostFilter by viewModel.selectedHostFilter.collectAsState()
-    val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsState()
-    val hoveredLogId by viewModel.hoveredTraceLogId.collectAsState()
+    val state by viewModel.topologyState.collectAsStateWithLifecycle()
+    val isPrivacy by viewModel.isPrivacyMode.collectAsStateWithLifecycle()
+    val traceLogs by viewModel.filteredTraceLogs.collectAsStateWithLifecycle()
+    val selectedHostFilter by viewModel.selectedHostFilter.collectAsStateWithLifecycle()
+    val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
+    val hoveredLogId by viewModel.hoveredTraceLogId.collectAsStateWithLifecycle()
 
     // 锚点坐标状态
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
