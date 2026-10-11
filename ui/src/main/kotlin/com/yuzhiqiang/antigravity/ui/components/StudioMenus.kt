@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -27,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
@@ -127,7 +130,8 @@ fun StudioDropdownMenuItem(
     showCheckSlot: Boolean = false,
     isDestructive: Boolean = false,
     enabled: Boolean = true,
-    fontSize: TextUnit = StudioDesignTokens.TextSize.label
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label,
+    fontFamily: FontFamily? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -218,10 +222,12 @@ fun StudioDropdownMenuItem(
                     text = text,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = fontSize,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontFamily = fontFamily
                     ),
                     color = textColor,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -230,7 +236,8 @@ fun StudioDropdownMenuItem(
                             fontSize = StudioDesignTokens.TextSize.caption
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -386,12 +393,20 @@ fun StudioDropdownTrigger(
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     isActive: Boolean = false,
     enabled: Boolean = true,
+    fillWidth: Boolean = false,
     height: Dp = StudioDesignTokens.Sizes.topButtonHeight,
-    fontSize: TextUnit = StudioDesignTokens.TextSize.label
+    fontSize: TextUnit = StudioDesignTokens.TextSize.label,
+    fontFamily: FontFamily? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isActive) 180f else 0f,
+        animationSpec = tween(durationMillis = AppTokens.Motion.interaction),
+        label = "StudioDropdownTriggerArrowRotation"
+    )
 
     val containerColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
@@ -419,30 +434,43 @@ fun StudioDropdownTrigger(
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = if (fillWidth) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp)
         ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                modifier = if (fillWidth) Modifier.weight(1f, fill = false) else Modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                        tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = fontSize,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        fontFamily = fontFamily
+                    ),
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = fontSize,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
             Icon(
                 imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
-                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                modifier = Modifier
+                    .size(StudioDesignTokens.Sizes.cardActionIconSize)
+                    .rotate(arrowRotation),
                 tint = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
             )
         }

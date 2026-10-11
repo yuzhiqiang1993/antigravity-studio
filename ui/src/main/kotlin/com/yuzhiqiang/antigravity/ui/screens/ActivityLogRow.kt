@@ -94,18 +94,11 @@ internal fun ActivityLogRow(
         label = "LogRowHoverLift"
     )
 
-    ActivityLogRowContextMenuArea(
-        uiModel = uiModel,
-        onSelect = onClick,
-        modifier = modifier,
-        s = strings,
-        onCopyNotice = onCopyNotice
-    ) {
-        OutlinedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 72.dp)
-                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
+    OutlinedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 72.dp)
+            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
                 .hoverable(interactionSource = interactionSource)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(
@@ -309,7 +302,6 @@ internal fun ActivityLogRow(
             }
         }
     }
-}
 }
 
 /**

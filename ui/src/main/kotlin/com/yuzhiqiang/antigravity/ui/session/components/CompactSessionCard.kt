@@ -131,25 +131,10 @@ fun CompactSessionCard(
         label = "SessionCardHoverElevation"
     )
 
-    SessionContextMenuArea(
-        session = session,
-        onSelect = onCardClick,
-        onRename = onRename,
-        onMoveWorkspace = onMoveWorkspace,
-        onDelete = onDelete,
-        onCopySessionId = {
-            if (onCopySessionId != null) {
-                onCopySessionId(session.id)
-            } else {
-                platform.copyToClipboard(session.copyText)
-            }
-        },
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(
                     interactionSource = interactionSource,
@@ -466,7 +451,6 @@ fun CompactSessionCard(
             }
         }
     }
-}
 
 /**
  * 卡片行级常驻操作图标按钮 (CardActionIconButton):

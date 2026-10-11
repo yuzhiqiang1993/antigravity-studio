@@ -9,17 +9,17 @@ import com.yuzhiqiang.antigravity.ui.screens.toUiModel
 import kotlin.test.*
 
 /**
- * 桌面端原生上下文菜单 (ContextMenu) 逻辑与模型隔离单元测试:
+ * 桌面端卡片与行级动作隔离及 UI 表现层模型安全测试:
  *
- * 验证遵循 `/kmp-spec` 桌面端规范：
- * 1. 账号右键菜单中的动作回调与主用账号保护；
- * 2. 活动日志右键菜单中的高频属性（ID、路径、会话、错误、账号）按需展示逻辑；
- * 3. 上下文操作边界与表现层模型数据安全性。
+ * 验证遵循 `/kmp-spec` 规范：
+ * 1. 账号卡片动作回调正确执行与模型数据安全性；
+ * 2. 活动日志行高频展示属性（ID、路径、会话、错误、账号）按需提取与模型隔离；
+ * 3. 通用模型卡片交互动作契约健全性。
  */
-class DesktopContextMenuTest {
+class CardAndRowActionModelTest {
 
     @Test
-    fun testAccountCardActionsExecutionInContextMenu() {
+    fun testAccountCardActionsExecution() {
         var refreshed = false
         var activeSet = false
         var tokenCopied = false
@@ -62,7 +62,7 @@ class DesktopContextMenuTest {
     }
 
     @Test
-    fun testAccountCardModelSecurityInContextMenu() {
+    fun testAccountCardModelSecurity() {
         val account = AccountCardUiModel(
             id = "acc-menu-test",
             email = "dev@example.com",
@@ -75,7 +75,7 @@ class DesktopContextMenuTest {
             weight = 10
         )
 
-        // 验证传递给上下文菜单的账号模型只有展示属性，无敏感 token
+        // 验证传递给 UI 卡片的账号模型只有展示属性，无敏感 token
         assertEquals("acc-menu-test", account.id)
         assertEquals("dev@example.com", account.email)
         assertEquals("Dev User", account.name)
@@ -83,7 +83,7 @@ class DesktopContextMenuTest {
     }
 
     @Test
-    fun testActivityLogRowContextMenuExtractsAttributesCorrectly() {
+    fun testActivityLogRowExtractsAttributesCorrectly() {
         val logWithError = ActivityLog(
             id = "req-999",
             method = "POST",
@@ -149,7 +149,7 @@ class DesktopContextMenuTest {
     }
 
     @Test
-    fun testUniversalModelContextMenuActions() {
+    fun testUniversalModelCardActions() {
         var tested = false
         var toggled = false
         var policyEdited = false
