@@ -334,16 +334,7 @@ private fun TargetCardItem(
                         }
                     }
 
-                    val clientLabel = if (state.isSubagent) {
-                        val badge = LocalStrings.current.topologySubagentBadge
-                        if (state.clientSourceNames.isNotEmpty()) {
-                            "${state.clientSourceNames.joinToString()} ($badge)"
-                        } else {
-                            badge
-                        }
-                    } else {
-                        state.clientSourceNames.joinToString()
-                    }
+                    val clientLabel = state.clientSourceNames.joinToString()
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
