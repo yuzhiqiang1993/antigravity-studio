@@ -32,8 +32,7 @@ import com.yuzhiqiang.antigravity.domain.model.routing.DecisionTraceItem
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 
-import java.text.SimpleDateFormat
-import java.util.*
+import com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly
 
 /**
  * 底部实时路由决策流水日志面板组件
@@ -219,8 +218,7 @@ private fun DecisionTraceRow(
         onHoverChange(hoveredByPointer)
     }
 
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    val timeText = remember(item.timestamp) { timeFormat.format(Date(item.timestamp)) }
+    val timeText = remember(item.timestamp) { formatTimeOnly(item.timestamp) }
 
     val rowBg = when {
         isHovered || hoveredByPointer -> if (isDark) Color(0xFF1E293B).copy(alpha = 0.75f) else Color(0xFFE2E8F0).copy(alpha = 0.6f)

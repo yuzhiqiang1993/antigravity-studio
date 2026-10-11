@@ -2,11 +2,13 @@ package com.yuzhiqiang.antigravity.ui.dialogs.provider
 
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.ui.dialogs.ReasoningConfigDraft
-import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /**
  * Provider 模型目录与配置项的双向转换与合并映射器
  */
+@OptIn(ExperimentalUuidApi::class)
 internal object ProviderModelConfigMapper {
 
     fun toCatalogModelConfig(model: ProviderModelBinding): CatalogModelConfig {
@@ -183,7 +185,7 @@ internal object ProviderModelConfigMapper {
                 val existing = initialModels.firstOrNull { model ->
                     model.providerConfigId == providerId && model.providerModelId == config.id
                 }
-                val bindingId = existing?.bindingId ?: UUID.randomUUID().toString()
+                val bindingId = existing?.bindingId ?: Uuid.random().toString()
                 val useDefaultImageCapabilities = config.isImageGeneration && existing == null
                 val inputModalities = if (useDefaultImageCapabilities) {
                     setOf(ModelModality.TEXT)

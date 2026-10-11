@@ -166,4 +166,25 @@ class TimeFormattersTest {
         assertEquals("100" to "%", com.yuzhiqiang.antigravity.ui.utils.splitHitRate(100.0))
         assertEquals(null, com.yuzhiqiang.antigravity.ui.utils.splitHitRate(null))
     }
+
+    @Test
+    fun testDateTimeFormatters() {
+        // 1700000000000L is 2023-11-14T22:13:20Z
+        val ts = 1700000000000L
+        val formattedCard = com.yuzhiqiang.antigravity.ui.utils.formatAccountCardDate(ts)
+        assertEquals(true, formattedCard.matches(Regex("""\d{4}/\d{2}/\d{2} \d{2}:\d{2}""")))
+
+        val resetSec = 1700000000L
+        val formattedReset = com.yuzhiqiang.antigravity.ui.utils.formatQuotaResetTime(resetSec)
+        assertEquals(true, formattedReset != null && formattedReset.matches(Regex("""\d{2}/\d{2} \d{2}:\d{2}""")))
+
+        val formattedLog = com.yuzhiqiang.antigravity.ui.utils.formatLogTimestamp(ts)
+        assertEquals(true, formattedLog.matches(Regex("""\d{2}:\d{2}:\d{2}\.\d{3}""")))
+
+        val formattedFull = com.yuzhiqiang.antigravity.ui.utils.formatFullTimestamp(ts)
+        assertEquals(true, formattedFull.matches(Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}""")))
+
+        val formattedTimeOnly = com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly(ts)
+        assertEquals(true, formattedTimeOnly.matches(Regex("""\d{2}:\d{2}:\d{2}""")))
+    }
 }

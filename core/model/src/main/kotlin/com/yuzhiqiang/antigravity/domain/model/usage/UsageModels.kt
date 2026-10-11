@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.yuzhiqiang.antigravity.domain.model.usage
 
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
@@ -40,7 +42,7 @@ data class TokenEntry(
                 -1L
             } else {
                 try {
-                    java.time.Instant.parse(timestamp).toEpochMilli()
+                    kotlin.time.Instant.parse(timestamp).toEpochMilliseconds()
                 } catch (_: Exception) {
                     -1L
                 }
