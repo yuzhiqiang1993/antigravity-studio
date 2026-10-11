@@ -9,7 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.routing.formatFriendlyCountdown
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.currentStrings
-import java.util.Locale
+import kotlin.math.floor
 
 /**
  * 路由决策与执行指标人性化叙事生成引擎。
@@ -422,7 +422,7 @@ object RouteAttributionFormatter {
 
         val tps = log.tokensPerSecond
         if (tps != null && tps > 0.0) {
-            val formattedTps = String.format(Locale.US, "%.0f", tps)
+            val formattedTps = formatRounded(tps)
             if (isEnglish) {
                 append(" · $formattedTps tokens/s")
             } else {
@@ -530,17 +530,34 @@ object RouteAttributionFormatter {
             "${ms}ms"
         } else {
             val sec = ms / 1000.0
-            String.format(Locale.US, "%.1fs", sec)
+            "${formatFixed(sec, 1)}s"
         }
     }
 
     private fun formatTokens(tokens: Long): String {
         return if (tokens >= 1000L) {
-            String.format(Locale.US, "%.1fk", tokens / 1000.0)
+            "${formatFixed(tokens / 1000.0, 1)}k"
         } else {
             tokens.toString()
         }
     }
+
+    /**
+     * 固定使用点号小数分隔，替代 `String.format(Locale.US, "%.Nf", value)`。
+     * 采用 HALF_UP 舍入与 Java Formatter 对齐；调用方均为正数。
+     */
+    private fun formatFixed(value: Double, decimals: Int): String {
+        if (decimals <= 0) return formatRounded(value)
+        var factor = 1.0
+        repeat(decimals) { factor *= 10.0 }
+        val scaled = floor(value * factor + 0.5).toLong().coerceAtLeast(0L)
+        val whole = scaled / factor.toLong()
+        val frac = scaled % factor.toLong()
+        return "$whole.${frac.toString().padStart(decimals, '0')}"
+    }
+
+    private fun formatRounded(value: Double): String =
+        floor(value + 0.5).toLong().coerceAtLeast(0L).toString()
 
     private fun maskEmail(email: String): String {
         val atIndex = email.indexOf('@')

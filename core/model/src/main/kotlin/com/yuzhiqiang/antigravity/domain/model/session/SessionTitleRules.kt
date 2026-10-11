@@ -9,15 +9,33 @@ object SessionTitleRules {
     private val TITLE_WORD_REGEX = Regex("""\S+""")
 
     fun isWithinAiTitleLimit(text: String, isZh: Boolean): Boolean = if (isZh) {
-        text.codePointCount(0, text.length) <= MAX_AI_TITLE_LENGTH_ZH
+        countCodePoints(text) <= MAX_AI_TITLE_LENGTH_ZH
     } else {
         TITLE_WORD_REGEX.findAll(text).count() <= MAX_AI_TITLE_WORDS_EN
     }
 
-    /** 比较时忽略排版差异；不修改实际展示的标题或技术名称。 */
+    /** 与 JDK `String.codePointCount(0, length)` 等价，代理对计为一个字符。 */
+    private fun countCodePoints(text: String): Int {
+        var count = 0
+        var index = 0
+        while (index < text.length) {
+            val isSurrogatePair = text[index].isHighSurrogate() &&
+                index + 1 < text.length && text[index + 1].isLowSurrogate()
+            index += if (isSurrogatePair) 2 else 1
+            count++
+        }
+        return count
+    }
+
+    /**
+     * 比较时忽略排版差异；不修改实际展示的标题或技术名称。
+     *
+     * NFKC 归一化覆盖全角折叠、兼容表意文字与连字等完整 Unicode 兼容映射，
+     * 暂无等价的纯 Kotlin 标准库实现，故保留 JDK 实现。
+     */
     fun normalizeAiTitleForComparison(text: String): String =
         java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
-            .lowercase(java.util.Locale.ROOT)
+            .lowercase()
             .replace(Regex("""[\s\p{P}]+"""), "")
 
     /** 本地兜底使用字符或单词边界收尾，英文不再按字符数截断。 */
