@@ -21,8 +21,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 fun ProviderEditorDialog(
     modelService: ModelService,
@@ -49,7 +51,7 @@ fun ProviderEditorDialog(
         )
     }
 
-    val providerId by remember { mutableStateOf(initialProvider?.id ?: "p_${UUID.randomUUID().toString().take(8)}") }
+    val providerId by remember { mutableStateOf(initialProvider?.id ?: "p_${Uuid.random().toString().take(8)}") }
     var selectedPresetId by remember { mutableStateOf(initialProvider?.let { detectPresetId(it.baseUrl) }) }
     var name by remember { mutableStateOf(initialProvider?.name.orEmpty()) }
     var protocol by remember { mutableStateOf(initialProvider?.protocol ?: ProviderProtocol.OPENAI_CHAT_COMPLETIONS) }

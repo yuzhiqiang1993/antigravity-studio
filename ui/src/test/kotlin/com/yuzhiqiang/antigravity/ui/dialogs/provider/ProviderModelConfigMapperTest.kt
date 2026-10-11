@@ -13,7 +13,8 @@ import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -216,7 +217,8 @@ class ProviderModelConfigMapperTest {
         ).single()
 
         assertEquals(providerModelId, saved.providerModelId)
-        assertEquals(saved.bindingId, UUID.fromString(saved.bindingId).toString())
+        @OptIn(ExperimentalUuidApi::class)
+        assertEquals(saved.bindingId, Uuid.parse(saved.bindingId).toString())
     }
 
     private fun createModel(

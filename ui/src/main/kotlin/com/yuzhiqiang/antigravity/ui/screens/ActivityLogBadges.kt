@@ -53,20 +53,9 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.yuzhiqiang.antigravity.ui.utils.formatLogTimestamp
 
-private val LOG_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
-    .withZone(ZoneId.systemDefault())
-
-internal fun formatLogTime(timestampMs: Long): String {
-    return try {
-        LOG_TIME_FORMATTER.format(Instant.ofEpochMilli(timestampMs))
-    } catch (_: Exception) {
-        "-"
-    }
-}
+internal fun formatLogTime(timestampMs: Long): String = formatLogTimestamp(timestampMs)
 
 @Composable
 internal fun ActionTypeBadge(

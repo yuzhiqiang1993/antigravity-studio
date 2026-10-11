@@ -48,9 +48,7 @@ import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly
 
 /**
  * 拓扑大盘底沿调度信息情报栏（Card-style Ticker Bar）
@@ -501,7 +499,7 @@ private fun replaceRawEmailWithMasked(text: String, rawAccount: String, maskedAc
 
 private fun formatDispatchTime(timestamp: Long): String {
     if (timestamp <= 0L) return ""
-    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
+    return formatTimeOnly(timestamp)
 }
 
 /**
