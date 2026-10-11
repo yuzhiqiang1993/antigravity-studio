@@ -70,7 +70,9 @@ data class RouteAttributionSummary(
     @SerialName("compact_reason_text") val compactReasonText: String = "",
     @SerialName("is_pending") val isPending: Boolean = false,
     @SerialName("session_id") val sessionId: String? = null,
-    @SerialName("is_notable_dispatch") val isNotableDispatch: Boolean = false
+    @SerialName("is_notable_dispatch") val isNotableDispatch: Boolean = false,
+    @SerialName("is_official_request") val isOfficialRequest: Boolean = true,
+    @SerialName("provider_name") val providerName: String? = null
 )
 
 /**
