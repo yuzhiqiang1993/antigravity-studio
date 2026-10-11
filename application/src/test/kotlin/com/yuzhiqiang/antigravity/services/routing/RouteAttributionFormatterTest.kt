@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.routing.DecisionCategory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RouteAttributionFormatterTest {
@@ -688,5 +689,32 @@ class RouteAttributionFormatterTest {
         assertFalse(summary.singleLineHeadline.contains(internalId))
         assertFalse(summary.requestMappingText.contains(internalId))
         assertFalse(summary.performanceMetricsText.contains(internalId))
+    }
+
+    @Test
+    fun testUpstreamModelSurfacedOnlyWhenDifferentFromRuntimeModel() {
+        fun logWithResponse(responseModelId: String?) = createLog().copy(
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "DeepSeek V4.1 Flash",
+                runtimeModelId = "deepseek-chat",
+                responseModelId = responseModelId,
+                displayName = "DeepSeek V4.1 Flash"
+            )
+        )
+
+        // 上游回执与运行模型一致：用户看不出差别，无需单独展示
+        val sameModel = RouteAttributionFormatter.format(logWithResponse("deepseek-chat"))
+        assertTrue(sameModel.isUpstreamModelReported)
+        assertNull(sameModel.upstreamModelName)
+
+        // 上游实际跑的是别的版本：保留原始回执供展示层常驻
+        val differentModel = RouteAttributionFormatter.format(logWithResponse("deepseek-reasoner"))
+        assertTrue(differentModel.isUpstreamModelReported)
+        assertEquals("deepseek-reasoner", differentModel.upstreamModelName)
+
+        // 请求尚未收尾或上游没报告模型：标记为未确认，展示层据此保留历史结论
+        val pendingModel = RouteAttributionFormatter.format(logWithResponse(null))
+        assertFalse(pendingModel.isUpstreamModelReported)
+        assertNull(pendingModel.upstreamModelName)
     }
 }

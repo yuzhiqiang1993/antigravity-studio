@@ -60,6 +60,13 @@ data class RouteAttributionSummary(
     @SerialName("telemetry_metric_text") val telemetryMetricText: String = "",
     @SerialName("requested_model_name") val requestedModelName: String = "",
     @SerialName("response_model_name") val responseModelName: String? = null,
+    /**
+     * 需要单独展示给用户的上游实际模型：仅当上游回执与网关运行模型不同时才非空。
+     * 二者一致时用户看不出差别，置空即可，避免展示冗余信息。
+     */
+    @SerialName("upstream_model_name") val upstreamModelName: String? = null,
+    /** 本次请求是否已拿到上游模型回执；false 表示尚未确定，展示层不应据此清空历史结论。 */
+    @SerialName("is_upstream_model_reported") val isUpstreamModelReported: Boolean = false,
     @SerialName("compact_reason_text") val compactReasonText: String = "",
     @SerialName("is_pending") val isPending: Boolean = false,
     @SerialName("session_id") val sessionId: String? = null,
