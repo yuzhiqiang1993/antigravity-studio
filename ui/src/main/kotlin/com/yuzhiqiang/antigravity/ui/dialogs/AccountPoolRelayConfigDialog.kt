@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.ui.presentation.AccountPoolMembership
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
@@ -181,13 +182,17 @@ internal fun AccountPoolRelayPanel(
 
     val isFiltered = searchQuery.isNotBlank() || filterOnlyClaudeAvailable || selectedTag != null
     val targetCandidates = if (isFiltered) filteredCandidates else candidateAccounts
-    val selectedCandidateCount = remember(candidateAccounts, excludedIds) {
-        candidateAccounts.count { !excludedIds.contains(it.id) }
+    // 凭据失效账号自动退出账号池，全选/取消全选都跳过它们，避免写入无意义的排除配置
+    val toggleableCandidateIds = remember(targetCandidates, quotas) {
+        targetCandidates.filterNot { isTokenInvalid(it, quotas) }.map { it.id }.toSet()
+    }
+    val selectedCandidateCount = remember(candidateAccounts, excludedIds, quotas) {
+        candidateAccounts.count { AccountPoolMembership.isMember(it, quotas[it.id], excludedIds) }
     }
 
     // 计算单一待命首选：优先对齐引擎 topRelayAccounts，且优先挑选满足候选门槛的账号；全池均不足时自适应退守
-    val includedCandidates = remember(candidateAccounts, excludedIds) {
-        candidateAccounts.filter { !excludedIds.contains(it.id) }
+    val includedCandidates = remember(candidateAccounts, excludedIds, quotas) {
+        candidateAccounts.filter { AccountPoolMembership.isMember(it, quotas[it.id], excludedIds) }
     }
     val standbyOrderedIds = remember(includedCandidates, quotas, servingIds, topRelayAccounts, candidateMinPercent) {
         val eligible = includedCandidates.filter { acc ->
@@ -599,7 +604,7 @@ internal fun AccountPoolRelayPanel(
                             RelayToolbarButton(
                                 label = s.relayDialogSelectAll,
                                 onClick = {
-                                    excludedIds = excludedIds - targetCandidates.map { it.id }.toSet()
+                                    excludedIds = excludedIds - toggleableCandidateIds
                                 },
                                 isDark = isDark
                             )
@@ -607,7 +612,7 @@ internal fun AccountPoolRelayPanel(
                             RelayToolbarButton(
                                 label = s.relayDialogDeselectAll,
                                 onClick = {
-                                    excludedIds = excludedIds + targetCandidates.map { it.id }.toSet()
+                                    excludedIds = excludedIds + toggleableCandidateIds
                                 },
                                 isDark = isDark
                             )
@@ -746,7 +751,8 @@ internal fun AccountPoolRelayPanel(
                                     }
                                 }
                                 filteredCandidates.forEachIndexed { index, acc ->
-                                    val isIncluded = !excludedIds.contains(acc.id)
+                                    // 凭据失效账号自动退出账号池：勾选框强制呈现为未选中且不可操作
+                                    val isIncluded = AccountPoolMembership.isMember(acc, quotas[acc.id], excludedIds)
                                     val isCurrentServing = servingIds.contains(acc.id)
                                     val tokenInvalid = isTokenInvalid(acc, quotas)
                                     val minPct = getAccountMinPercent(acc, quotas)

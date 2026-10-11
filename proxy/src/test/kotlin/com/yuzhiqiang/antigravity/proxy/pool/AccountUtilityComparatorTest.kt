@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.pool
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -20,12 +21,14 @@ class AccountUtilityComparatorTest {
     private fun createAccount(
         id: String,
         email: String,
-        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
+        status: AccountStatus = AccountStatus.STANDBY
     ): AccountInfo {
         return AccountInfo(
             id = id,
             profile = AccountProfile(name = id, email = email),
             tokens = OAuthTokens(accessToken = "token_$id", refreshToken = "refresh_$id", expiryTimestamp = 9999999999L),
+            status = status,
             claudeStatus = claudeStatus
         )
     }
@@ -631,6 +634,77 @@ class AccountUtilityComparatorTest {
         assertEquals("9.6", bDiag.formattedFiveHourScore())
         assertEquals("52.8", bDiag.formattedCombinedScore())
         assertEquals("52.8分", bDiag.primaryScoreSummary())
+    }
+
+    @Test
+    fun testExpiredAccountShowsCredentialExpiredBadgeInsteadOfBelowThreshold() {
+        val expiredAcc = createAccount("acc_expired", "expired@test.com", status = AccountStatus.EXPIRED)
+        // 失效账号仍保留上次成功拉取的历史配额快照，避免误判为"低于阈值"
+        val snapshot = createSnapshot(
+            account = expiredAcc,
+            fiveHourPct = 100,
+            fiveHourResetSeconds = 3600,
+            weeklyPct = 99,
+            weeklyResetSeconds = 90000
+        ).copy(isError = true, errorMessage = "HTTP 401 Unauthorized: Access Token 已失效")
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(expiredAcc.id to snapshot),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diag = comparator.diagnose(expiredAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH, diag.tier)
+        assertTrue(diag.isCredentialExpired)
+        assertEquals("账号失效", diag.unavailableBadgeText())
+        assertEquals("Account Expired", diag.unavailableBadgeText(isEnglish = true))
+        assertTrue(diag.description.contains("凭据"))
+    }
+
+    @Test
+    fun testSnapshotUnauthorizedMessageAloneAlsoTriggersCredentialExpiredBadge() {
+        val standbyAcc = createAccount("acc_401", "unauthorized@test.com")
+        val snapshot = createSnapshot(
+            account = standbyAcc,
+            fiveHourPct = 100,
+            fiveHourResetSeconds = 3600,
+            weeklyPct = 99,
+            weeklyResetSeconds = 90000
+        ).copy(isError = true, errorMessage = "HTTP 401 Unauthorized: Access Token 已失效")
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(standbyAcc.id to snapshot),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diag = comparator.diagnose(standbyAcc)
+        assertTrue(diag.isCredentialExpired)
+        assertEquals("账号失效", diag.unavailableBadgeText())
+    }
+
+    @Test
+    fun testLowQuotaAccountStillShowsBelowThresholdBadge() {
+        val lowAcc = createAccount("acc_low", "low@test.com")
+        val snapshot = createSnapshot(
+            account = lowAcc,
+            fiveHourPct = 3,
+            fiveHourResetSeconds = 3600,
+            weeklyPct = 80,
+            weeklyResetSeconds = 90000
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(lowAcc.id to snapshot),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diag = comparator.diagnose(lowAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH, diag.tier)
+        assertTrue(!diag.isCredentialExpired)
+        assertEquals("低于阈值", diag.unavailableBadgeText())
     }
 
     @Test

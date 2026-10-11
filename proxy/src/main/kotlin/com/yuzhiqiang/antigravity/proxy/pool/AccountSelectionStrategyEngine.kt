@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.WeeklyResetPriority
 import com.yuzhiqiang.antigravity.domain.model.quota.WeeklyResetPriorityComparator
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -123,6 +124,7 @@ class AccountSelectionStrategyEngine(
                         account.id !in context.config.excludedAccountIds &&
                         account.id !in excludedAccountIds &&
                         hasCredential &&
+                        !account.isCredentialExpired(context.quotas[account.id]) &&
                         !tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs) &&
                         evaluator.isEligibleForWeeklyResetSelection(
                             snapshot = context.quotas[account.id],
@@ -175,6 +177,7 @@ class AccountSelectionStrategyEngine(
 
             fun isAccountUsable(account: AccountInfo, checkThreshold: Boolean): Boolean {
                 if (excludedIds.contains(account.id)) return false
+                if (account.isCredentialExpired(context.quotas[account.id])) return false
                 if (account.tokens.refreshToken.isBlank() && account.tokens.accessToken.isBlank()) return false
                 val isRateLimited = tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs)
                 if (isRateLimited) return false
@@ -248,7 +251,9 @@ class AccountSelectionStrategyEngine(
             }
 
             // 1. 优先检查主账号是否有可用额度
-            if (effectiveHost != null && !excludedIds.contains(effectiveHost.id)) {
+            if (effectiveHost != null && !excludedIds.contains(effectiveHost.id) &&
+                !effectiveHost.isCredentialExpired(context.quotas[effectiveHost.id])
+            ) {
                 if (hasQuota(effectiveHost.id)) {
                     AppLog.i("Proxy/StrategyEngine") { "⚡️ [榨干模式] 全池已无健康账号，优先使用宿主主号 ${effectiveHost.email} 剩余 5 小时额度保底服务" }
                     return effectiveHost
@@ -260,6 +265,7 @@ class AccountSelectionStrategyEngine(
                 acc.id != effectiveHost?.id &&
                         !excludedIds.contains(acc.id) &&
                         acc.tokens.refreshToken.isNotBlank() &&
+                        !acc.isCredentialExpired(context.quotas[acc.id]) &&
                         hasQuota(acc.id)
             }
             if (availableBackups.isNotEmpty()) {

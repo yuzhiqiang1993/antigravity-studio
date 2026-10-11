@@ -38,7 +38,10 @@ object PoolQuotaAggregator {
         quotas: Map<String, AccountQuotaSnapshot>,
         excludedAccountIds: Set<String> = emptySet()
     ): List<PoolFamilyQuotaSummary> {
-        val targetAccounts = accounts.filter { it.id !in excludedAccountIds }
+        // 凭据失效账号已退出调度池，其历史配额不再计入池总水位
+        val targetAccounts = accounts.filter {
+            AccountPoolMembership.isMember(it, quotas[it.id], excludedAccountIds)
+        }
         if (targetAccounts.isEmpty()) return emptyList()
 
         return listOfNotNull(

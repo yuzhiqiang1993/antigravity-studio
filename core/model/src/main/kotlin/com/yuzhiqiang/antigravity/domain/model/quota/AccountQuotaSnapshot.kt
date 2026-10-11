@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.domain.model.quota
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -376,6 +378,14 @@ val AccountQuotaSnapshot?.isCredentialExpired: Boolean
                 msg.contains("Token 已失效", ignoreCase = true) ||
                 msg.contains("token revoked", ignoreCase = true)
     }
+
+/**
+ * 账号凭据是否已失效：账号持久化状态为 [AccountStatus.EXPIRED]，或配额快照呈现 401 特征。
+ *
+ * 凭据失效的账号无法继续拉取配额，也不再具备调度资格，需从账号池中排除并后置展示。
+ */
+fun AccountInfo.isCredentialExpired(snapshot: AccountQuotaSnapshot?): Boolean =
+    status == AccountStatus.EXPIRED || snapshot.isCredentialExpired
 
 /**
  * 快照是否属于真正的 Google 账号风控挑战/待验证状态（排除网络超时降级与凭据失效）
