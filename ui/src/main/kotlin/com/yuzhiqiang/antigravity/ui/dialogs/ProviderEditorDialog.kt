@@ -271,6 +271,10 @@ fun ProviderEditorDialog(
                 } else {
                     saveError = error
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                saveError = error.message ?: s.commonUnknown
             } finally {
                 isSaving = false
             }
