@@ -27,9 +27,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
-import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.animation.StudioCircularGauge
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
@@ -39,11 +36,6 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.ui.theme.textColors
-import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
-import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * 账号页调度状态栏：控制中枢、状态微胶囊、按需查看的微型双轨仪表。
@@ -53,21 +45,10 @@ fun AccountPoolDashboard(
     accounts: List<AccountInfo>,
     quotas: Map<String, AccountQuotaSnapshot>,
     relayConfig: AccountPoolRelayConfig,
-    hostAccount: AccountInfo?,
-    servingAccount: AccountInfo? = null,
-    activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
-    standbyAccounts: List<AccountInfo> = emptyList(),
-    isRelaying: Boolean,
-    isPrivacyMode: Boolean,
     onOpenSettings: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)? = null,
     onUpdateCandidateMinPercent: ((Int) -> Unit)? = null,
-    boundAccountCounts: Map<String, Int> = emptyMap(),
-    sessionServingAccounts: Map<String, String> = emptyMap(),
-    sessions: List<SessionSummary> = emptyList(),
-    activeSessionIds: Set<String> = emptySet(),
-    resolveParentSessionId: (String?) -> String? = { null },
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true
 ) {
