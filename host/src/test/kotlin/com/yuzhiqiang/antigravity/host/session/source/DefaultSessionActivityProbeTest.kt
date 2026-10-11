@@ -200,4 +200,34 @@ class DefaultSessionActivityProbeTest {
             assertEquals(SessionTurnStatus.WORKING, probe.probeSessionStatus("s"))
         }
     }
+
+    @Test
+    fun stagnantSessionExceedingGraceDropsToUnknown() = runTest {
+        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
+        val states = mutableListOf<SessionTurnStatus>()
+        val file = transcript()
+        file.parentFile.mkdirs()
+        file.writeText("""{"step_index":1,"type":"GENERIC","status":"DONE","content":"result","created_at":"${Instant.ofEpochMilli(1500)}"}""" + "\n")
+        file.setLastModified(1000)
+
+        probe.watchSession("s", 1000, states::add)
+        runCurrent()
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+
+        // 推进 30 秒（未超 60 秒上限），依然是 WORKING
+        advanceTimeBy(30.seconds)
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+
+        // 再推进 35 秒（累计 65 秒，超 60 秒上限），降级为 UNKNOWN
+        advanceTimeBy(35.seconds)
+        assertEquals(listOf(SessionTurnStatus.WORKING, SessionTurnStatus.UNKNOWN), states)
+
+        // 随后宿主补写新记录，能重新恢复
+        file.appendText("""{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run"}],"created_at":"${Instant.ofEpochMilli(12500)}"}""" + "\n")
+        file.setLastModified(2000)
+        advanceTimeBy(601.milliseconds)
+        assertEquals(listOf(SessionTurnStatus.WORKING, SessionTurnStatus.UNKNOWN, SessionTurnStatus.WORKING), states)
+
+        probe.close()
+    }
 }

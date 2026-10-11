@@ -229,4 +229,29 @@ class TranscriptTailScannerTest {
             assertEquals(SessionTurnStatus.ERROR_OR_ABORT, status, "状态 $statusValue 必须被识别为 ERROR_OR_ABORT")
         }
     }
+
+    @Test
+    fun testFollowUpGraceMillisAssessment() {
+        val file = File(tempDir, "grace.jsonl")
+
+        // 1. 工具结果回填：60s grace
+        file.writeText("""{"step_index":1,"type":"GENERIC","status":"DONE","content":"output"}""" + "\n")
+        assertEquals(60_000L, TranscriptTailScanner.scanObservation(file).followUpGraceMillis)
+
+        // 2. 模型发起 tool_calls：120s grace
+        file.writeText("""{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"view"}]}""" + "\n")
+        assertEquals(120_000L, TranscriptTailScanner.scanObservation(file).followUpGraceMillis)
+
+        // 3. 用户输入：300s grace
+        file.writeText("""{"step_index":3,"type":"USER_INPUT","status":"DONE","content":"hello"}""" + "\n")
+        assertEquals(300_000L, TranscriptTailScanner.scanObservation(file).followUpGraceMillis)
+
+        // 4. 完成回合：null (已终态，不参与超时降级)
+        file.writeText("""{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","content":"done!"}""" + "\n")
+        assertNull(TranscriptTailScanner.scanObservation(file).followUpGraceMillis)
+
+        // 5. 错误/中止：null
+        file.writeText("""{"step_index":5,"type":"ERROR_MESSAGE","status":"DONE","content":"error"}""" + "\n")
+        assertNull(TranscriptTailScanner.scanObservation(file).followUpGraceMillis)
+    }
 }

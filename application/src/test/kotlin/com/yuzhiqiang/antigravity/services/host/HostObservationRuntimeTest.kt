@@ -15,12 +15,14 @@ class HostObservationRuntimeTest {
         var start: () -> Unit = {}
         var stop: () -> Unit = {}
         var sync: suspend () -> Unit = {}
+        var onProcessExited: () -> Unit = {}
         val runtime = HostObservationRuntime(
             events = events,
             startWatchers = { calls += "start"; start() },
             stopWatchers = { calls += "stop"; stop() },
             syncAccounts = { calls += "sync"; sync() },
             refreshActiveAccounts = { calls += "quota" },
+            onHostProcessExited = { onProcessExited() },
             dispatcher = Dispatchers.Unconfined,
             waitForNext = { calls += "wait:$it"; next.receive() }
         )
@@ -62,6 +64,15 @@ class HostObservationRuntimeTest {
         f.events.emit(HostEvent.ProcessExited("test", 42))
         assertEquals(1L, f.runtime.statusRefreshRevision.value)
         assertEquals(listOf("start", "sync"), f.calls)
+    }
+
+    @Test
+    fun processExitTriggersOnHostProcessExitedCallback() = withFixture { f ->
+        var exitedCalled = false
+        f.onProcessExited = { exitedCalled = true }
+        f.runtime.startWatching()
+        f.events.emit(HostEvent.ProcessExited("test", 42))
+        assertTrue(exitedCalled)
     }
 
     @Test

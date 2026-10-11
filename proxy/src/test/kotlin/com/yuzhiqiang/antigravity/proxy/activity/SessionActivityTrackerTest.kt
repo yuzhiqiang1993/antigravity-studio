@@ -256,4 +256,27 @@ class SessionActivityTrackerTest {
         val heldExecutions = tracker.executionStates.value
         assertEquals("gemini", heldExecutions["req-gemini"]?.modelFamily)
     }
+
+    @Test
+    fun heldSessionActivelyExpiresAfterMaxHoldDurationWithoutExternalRequests() = runTest {
+        var currentTime = 1_000L
+        val timedTracker = SessionActivityTracker(
+            probe = { probe },
+            scope = backgroundScope,
+            timeProvider = { currentTime }
+        )
+        timedTracker.start("r1", "a1", "s1", null, "claude", false, currentTime)
+        timedTracker.tool("r1")
+        timedTracker.finish("r1", hasTool = true, observationComplete = true, failed = false)
+
+        assertEquals(SessionTurnStatus.WORKING, timedTracker.executionStates.value["r1"]?.status)
+        assertEquals(setOf("a1"), timedTracker.activeAccounts.value)
+
+        // 推进 65 秒（超过 60 秒上限）
+        currentTime += 65_000L
+        advanceTimeBy(1_500.milliseconds)
+
+        assertTrue(timedTracker.executionStates.value.isEmpty())
+        assertTrue(timedTracker.activeAccounts.value.isEmpty())
+    }
 }
