@@ -186,6 +186,13 @@ abstract class CheckModuleArchitecture : DefaultTask() {
     @get:Input
     abstract val forbiddenImports: ListProperty<String>
 
+    /**
+     * 精确到完整符号名的例外清单（如 `java.text.Normalizer`）。
+     * 命中例外时不再对同名前缀的 import 报错；仅用于经论证必须保留的 JVM 专有能力。
+     */
+    @get:Input
+    val forbiddenImportExceptions: ListProperty<String> = project.objects.listProperty(String::class.java).convention(emptyList())
+
     @get:Input
     val forbiddenPatterns: ListProperty<String> = project.objects.listProperty(String::class.java).convention(emptyList())
 
@@ -206,9 +213,15 @@ abstract class CheckModuleArchitecture : DefaultTask() {
         }
         val importPattern = Regex("^\\s*import\\s+([^\\s;]+)")
         val packagePattern = Regex("^\\s*package\\s+([\\w.]+)")
+        val exemptPrefixes = forbiddenImportExceptions.get()
         val forbiddenReferencePatterns = forbiddenImports.get().map { forbidden ->
             forbidden to Regex("(?<![\\w.])${Regex.escape(forbidden)}(?=\\.|\\b)")
         }
+        // 从代码中剔除被豁免的完整符号，剩余部分仍参与违规检测，避免同行其它违规被掩盖。
+        fun stripExemptSymbols(code: String): String =
+            exemptPrefixes.fold(code) { acc, exempt ->
+                acc.replace(Regex("(?<![\\w.])${Regex.escape(exempt)}(?=\\.|\\b)"), "")
+            }
         sources.files.forEach { file ->
             file.useLines { lines ->
                 lines.forEachIndexed { index, line ->
@@ -231,12 +244,18 @@ abstract class CheckModuleArchitecture : DefaultTask() {
                     }
                     val imported = importPattern.find(line)?.groupValues?.get(1)
                     if (imported != null) {
-                        if (forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
+                        val isExempt = exemptPrefixes.any { imported == it || imported.startsWith("$it.") }
+                        if (!isExempt && forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
                             violations += "${file.name}:${index + 1}: $imported"
                         }
                     } else {
                         val code = line.substringBefore("//")
-                        forbiddenReferencePatterns.firstOrNull { (_, pattern) -> pattern.containsMatchIn(code) }
+                        // 注释文本不属于代码依赖，避免文档说明触发误报。
+                        if (line.trimStart().startsWith("//") || line.trimStart().startsWith("*") ||
+                            line.trimStart().startsWith("/*")
+                        ) return@forEachIndexed
+                        val scannable = stripExemptSymbols(code)
+                        forbiddenReferencePatterns.firstOrNull { (_, pattern) -> pattern.containsMatchIn(scannable) }
                             ?.let { (reference, _) ->
                                 violations += "${file.name}:${index + 1}: $reference"
                             }
@@ -307,6 +326,11 @@ subprojects {
             "java.io", "java.nio", "java.awt", "javax.swing", "java.lang.Runtime",
             "$applicationPackage.core.platform", "$applicationPackage.core.file"
         )
+        // 纯 Kotlin 核心层（model/contracts/i18n）禁止 JVM 专有 API，防止平台侵入静默回流。
+        // 例外仅限经论证无法用纯 Kotlin 等价替代的能力，见 forbiddenImportExceptions。
+        val noJvmCoreApis = listOf(
+            "java.util", "java.text", "java.time", "java.security", "java.lang.reflect"
+        )
         forbiddenImports.set(when (project.path) {
             ":core:contracts" -> noUi + listOf(
                 "java.io", "java.nio", "java.net", "java.awt", "javax.swing", "io.ktor", "okhttp3",
@@ -315,13 +339,13 @@ subprojects {
                 "$applicationPackage.logging", "$applicationPackage.i18n",
                 "$applicationPackage.core.platform", "$applicationPackage.core.file",
                 "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
-            )
+            ) + noJvmCoreApis
             ":core:model" -> noUi + listOf(
                 "$applicationPackage.services.models.ModelIdentityRegistryHolder",
                 "java.awt", "javax.swing", "java.io", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
-            )
+            ) + noJvmCoreApis
             ":core:network" -> noUi + listOf(
                 "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.proxy",
                 "$applicationPackage.host", "$applicationPackage.i18n",
@@ -360,7 +384,8 @@ subprojects {
                 "$applicationPackage.proxy",
                 "$applicationPackage.network"
             )
-            ":core:i18n", ":core:runtime" -> noUi
+            ":core:i18n" -> noUi + noJvmCoreApis
+            ":core:runtime" -> noUi
             ":ui" -> noPlatformImplementation + listOf(
                 "$applicationPackage.host.credentials",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",
@@ -400,6 +425,16 @@ subprojects {
             )
             else -> emptyList()
         })
+        // 经论证必须保留的 JVM 专有能力，逐项精确豁免：
+        // - java.text.Normalizer：NFKC 完整兼容映射无纯 Kotlin 等价实现，手工重写会静默改变标题去重语义
+        // - java.util.concurrent.ConcurrentHashMap：比较器实例可能被 Compose 合成期与并发选号路径共享
+        forbiddenImportExceptions.set(
+            if (project.path == ":core:model") {
+                listOf("java.text.Normalizer", "java.util.concurrent.ConcurrentHashMap")
+            } else {
+                emptyList()
+            }
+        )
     }
     afterEvaluate {
         moduleCheck.configure {

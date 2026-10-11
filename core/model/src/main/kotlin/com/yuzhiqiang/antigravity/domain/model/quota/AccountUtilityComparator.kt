@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.domain.model.quota
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import kotlin.math.floor
 
 /**
  * 会话隔离与负载均衡的配额效用比较器，也为诊断面板提供双窗口配额诊断。
@@ -413,10 +414,23 @@ data class AccountUrgencyDiagnosis(
         fun formatScore(score: Double): String {
             if (score <= 0.0) return "0.0"
             return if (score >= 1000.0) {
-                String.format(java.util.Locale.US, "%.0f", score)
+                formatRounded(score)
             } else {
-                String.format(java.util.Locale.US, "%.1f", score)
+                formatFixed(score, 1)
             }
         }
+
+        /** 固定点号小数分隔，替代 `String.format(Locale.US, ...)`；分数恒为非负。 */
+        private fun formatFixed(value: Double, decimals: Int): String {
+            var factor = 1.0
+            repeat(decimals) { factor *= 10.0 }
+            val scaled = floor(value * factor + 0.5).toLong().coerceAtLeast(0L)
+            val whole = scaled / factor.toLong()
+            val frac = scaled % factor.toLong()
+            return "$whole.${frac.toString().padStart(decimals, '0')}"
+        }
+
+        private fun formatRounded(value: Double): String =
+            floor(value + 0.5).toLong().coerceAtLeast(0L).toString()
     }
 }
