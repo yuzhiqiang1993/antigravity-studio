@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.app
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
@@ -34,6 +35,7 @@ object AppKeyboardShortcuts {
     fun resolveAction(keyEvent: KeyEvent): AppShortcutAction? {
         if (keyEvent.type != KeyEventType.KeyDown) return null
         if (!keyEvent.isCtrlPressed && !keyEvent.isMetaPressed) return null
+        if (keyEvent.isAltPressed) return null
 
         return when (keyEvent.key) {
             Key.One -> AppShortcutAction.NAVIGATE_OVERVIEW
@@ -48,6 +50,7 @@ object AppKeyboardShortcuts {
             Key.R -> AppShortcutAction.GLOBAL_REFRESH
             else -> null
         }
+
     }
 
     fun handleKeyEvent(
