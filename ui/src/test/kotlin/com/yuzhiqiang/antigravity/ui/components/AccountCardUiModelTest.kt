@@ -85,6 +85,11 @@ class AccountCardUiModelTest {
         assertFalse(fieldNames.any { it.contains("token") }, "AccountCardUiModel 严禁包含 token 字段")
         assertFalse(fieldNames.any { it.contains("secret") }, "AccountCardUiModel 严禁包含 secret 字段")
         assertFalse(modelClass.declaredFields.any { it.type == OAuthTokens::class.java }, "AccountCardUiModel 严禁持有 OAuthTokens 类型")
+
+        // 方法与返回类型防御检查：严禁对外暴露返回 OAuthTokens 的方法
+        val methodNames = modelClass.declaredMethods.map { it.name.lowercase() }
+        assertFalse(methodNames.any { it.contains("token") || it.contains("secret") }, "AccountCardUiModel 严禁包含 token/secret 方法")
+        assertFalse(modelClass.declaredMethods.any { it.returnType == OAuthTokens::class.java }, "AccountCardUiModel 严禁有返回 OAuthTokens 的方法")
     }
 
     @Test
@@ -103,13 +108,47 @@ class AccountCardUiModelTest {
         // developer length is 9, 9/2 = 4, coerced in 2..4 -> 4 characters: "deve"
         assertEquals("deve****@example.com", model.maskedEmail())
 
-        // Short email
+        // Short email (2 chars: "ab")
         val shortModel = model.copy(email = "ab@example.com")
-        // ab length is 2, 2/2 = 1, coerced in 2..4 -> 2 characters: "ab"
         assertEquals("ab****@example.com", shortModel.maskedEmail())
+
+        // Single character local part ("a")
+        val singleCharModel = model.copy(email = "a@example.com")
+        assertEquals("a****@example.com", singleCharModel.maskedEmail())
 
         // Non-email string fallback
         val invalidModel = model.copy(email = "notanemail")
         assertEquals("notanemail", invalidModel.maskedEmail())
+
+        // Empty string fallback
+        val emptyModel = model.copy(email = "")
+        assertEquals("", emptyModel.maskedEmail())
+
+        // Multiple @ symbols fallback
+        val multiAtModel = model.copy(email = "a@b@c.com")
+        assertEquals("a@b@c.com", multiAtModel.maskedEmail())
+    }
+
+    @Test
+    fun testResolveAnomalyDirectlyOnAccountCardUiModel() {
+        val strings = com.yuzhiqiang.antigravity.i18n.StringsZh
+        val expiredModel = AccountCardUiModel(
+            id = "acc-exp",
+            email = "exp@example.com",
+            name = "Exp",
+            avatarUrl = null,
+            tier = AccountTier.FREE,
+            claudeStatus = ClaudeStatus.UNTESTED,
+            tags = emptyList(),
+            lastUpdated = 0L,
+            weight = 0,
+            status = AccountStatus.EXPIRED,
+            lastErrorMessage = "Refresh token revoked"
+        )
+        val anomaly = resolveAccountAnomaly(expiredModel, snapshot = null, s = strings)
+        assertNotNull(anomaly)
+        assertEquals("失效", anomaly.badgeLabel)
+        assertEquals("Refresh token revoked", anomaly.rawError)
     }
 }
+

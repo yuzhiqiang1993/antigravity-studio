@@ -637,8 +637,10 @@ fun AccountsScreen(
                                     )
                                 }
 
+                                val accountUiModel = remember(acc) { acc.toUiModel() }
+
                                 StudioAccountCard(
-                                    account = acc.toUiModel(),
+                                    account = accountUiModel,
                                     quotaSnapshot = quotas[acc.id],
                                     state = AccountCardState(
                                         isRefreshing = refreshingAccountIds.contains(acc.id),

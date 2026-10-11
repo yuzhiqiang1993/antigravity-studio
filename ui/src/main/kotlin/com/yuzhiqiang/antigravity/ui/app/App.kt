@@ -3,12 +3,15 @@ package com.yuzhiqiang.antigravity.ui.app
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
@@ -101,9 +104,17 @@ fun App(
             SideEffect {
                 onBackgroundColorChanged(backgroundColor.toArgb())
             }
+            val rootFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(windowVisible) {
+                if (windowVisible) {
+                    rootFocusRequester.requestFocus()
+                }
+            }
             Surface(
                 modifier = modifier
                     .fillMaxSize()
+                    .focusRequester(rootFocusRequester)
+                    .focusable()
                     .onPreviewKeyEvent { event ->
                         AppKeyboardShortcuts.handleKeyEvent(event, viewModel)
                     },

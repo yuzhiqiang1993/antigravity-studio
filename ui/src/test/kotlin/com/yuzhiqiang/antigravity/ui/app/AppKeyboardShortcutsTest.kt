@@ -3,6 +3,12 @@ package com.yuzhiqiang.antigravity.ui.app
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.Modifier
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import java.awt.Canvas
 import java.awt.event.InputEvent
@@ -24,11 +30,13 @@ class AppKeyboardShortcutsTest {
         keyChar: Char = ' ',
         isCtrl: Boolean = false,
         isMeta: Boolean = false,
+        isAlt: Boolean = false,
         isKeyDown: Boolean = true
     ): KeyEvent {
         var modifiers = 0
         if (isCtrl) modifiers = modifiers or InputEvent.CTRL_DOWN_MASK
         if (isMeta) modifiers = modifiers or InputEvent.META_DOWN_MASK
+        if (isAlt) modifiers = modifiers or InputEvent.ALT_DOWN_MASK
 
         val id = if (isKeyDown) AwtKeyEvent.KEY_PRESSED else AwtKeyEvent.KEY_RELEASED
         val awtEvent = AwtKeyEvent(
@@ -172,5 +180,84 @@ class AppKeyboardShortcutsTest {
         assertNull(selectedTab)
         assertFalse(sidebarToggled)
         assertFalse(refreshTriggered)
+    }
+
+    @Test
+    fun testAltModifierBlocksShortcuts() {
+        // 关键防御：Alt 键（如 Windows 下 AltGr 组合键）被按下时，严禁误触发全局快捷键
+        val eventWithAltAndCtrl = createComposeKeyEvent(keyCode = AwtKeyEvent.VK_2, isCtrl = true, isAlt = true)
+        assertNull(AppKeyboardShortcuts.resolveAction(eventWithAltAndCtrl), "Ctrl+Alt 组合键（或 AltGr）严禁误触发快捷键")
+
+        val eventWithAltAndMeta = createComposeKeyEvent(keyCode = AwtKeyEvent.VK_R, isMeta = true, isAlt = true)
+        assertNull(AppKeyboardShortcuts.resolveAction(eventWithAltAndMeta), "Meta+Alt 组合键严禁误触发快捷键")
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test
+    fun testRootSurfaceFocusReceivesKeyEventsInComposeScene() {
+        var intercepted = false
+        val scene = androidx.compose.ui.ImageComposeScene(width = 800, height = 600)
+        try {
+            val rootFocusRequester = FocusRequester()
+            scene.setContent {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier
+                        .focusRequester(rootFocusRequester)
+                        .focusable()
+                        .onPreviewKeyEvent { event: KeyEvent ->
+                            intercepted = AppKeyboardShortcuts.handleKeyEvent(
+                                keyEvent = event,
+                                onSelectTab = {},
+                                onToggleSidebar = {},
+                                onRefreshAll = {}
+                            )
+                            intercepted
+                        }
+                ) {
+                }
+            }
+            rootFocusRequester.requestFocus()
+            val event = createComposeKeyEvent(keyCode = AwtKeyEvent.VK_1, isCtrl = true)
+            scene.sendKeyEvent(event)
+            assertTrue(intercepted, "Root Surface onPreviewKeyEvent must intercept key event when root surface is focused")
+        } finally {
+            scene.close()
+        }
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test
+    fun testOnPreviewKeyEventInComposeSceneWithChildFocus() {
+        var intercepted = false
+        val scene = androidx.compose.ui.ImageComposeScene(width = 800, height = 600)
+        try {
+            val childFocusRequester = FocusRequester()
+            scene.setContent {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier
+                        .onPreviewKeyEvent { event: KeyEvent ->
+                            intercepted = AppKeyboardShortcuts.handleKeyEvent(
+                                keyEvent = event,
+                                onSelectTab = {},
+                                onToggleSidebar = {},
+                                onRefreshAll = {}
+                            )
+                            intercepted
+                        }
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .focusRequester(childFocusRequester)
+                            .focusable()
+                    )
+                }
+            }
+            childFocusRequester.requestFocus()
+            val event = createComposeKeyEvent(keyCode = AwtKeyEvent.VK_2, isCtrl = true)
+            scene.sendKeyEvent(event)
+            assertTrue(intercepted, "Root Surface onPreviewKeyEvent must intercept key events when child is focused")
+        } finally {
+            scene.close()
+        }
     }
 }
