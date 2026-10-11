@@ -75,6 +75,7 @@ class AppRuntime(
     val updateService: com.yuzhiqiang.antigravity.contracts.app.update.UpdateService,
     val modelService: ModelService,
     val hostService: HostService,
+    val parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery? = null,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) : AutoCloseable {
 
@@ -139,6 +140,7 @@ class AppRuntime(
             configRepository = configStore,
             quotaService = quotaPoller,
             hostObservationService = hostObservationService,
+            parentSessionQuery = parentSessionQuery,
             externalScope = scope
         )
     }

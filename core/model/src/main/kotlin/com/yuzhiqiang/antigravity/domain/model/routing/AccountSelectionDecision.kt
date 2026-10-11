@@ -72,7 +72,8 @@ data class RouteAttributionSummary(
     @SerialName("session_id") val sessionId: String? = null,
     @SerialName("is_notable_dispatch") val isNotableDispatch: Boolean = false,
     @SerialName("is_official_request") val isOfficialRequest: Boolean = true,
-    @SerialName("provider_name") val providerName: String? = null
+    @SerialName("provider_name") val providerName: String? = null,
+    @SerialName("is_subagent") val isSubagent: Boolean = false
 )
 
 /**

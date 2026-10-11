@@ -41,6 +41,7 @@ class RouteTopologyCoordinator(
     private val configRepository: ConfigRepository? = null,
     private val quotaService: com.yuzhiqiang.antigravity.contracts.app.account.QuotaService? = null,
     private val hostObservationService: HostObservationService? = null,
+    private val parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery? = null,
     externalScope: CoroutineScope? = null
 ) : RouteTopologyService {
     /** 退场淡出步数（每步间隔 RETIREMENT_STEP_DELAY_MS，总时长 = 步数 × 间隔） */
@@ -67,7 +68,7 @@ class RouteTopologyCoordinator(
             .filter { it.isPending && it.isTopologyGenerationRequest() }
             .distinctBy { it.id }
             .sortedByDescending { it.timestamp }
-            .map { log -> RouteAttributionFormatter.format(log, privacy) }
+            .map { log -> formatAttribution(log, privacy) }
             .toList()
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -140,7 +141,7 @@ class RouteTopologyCoordinator(
 
         }.sortedBy { it.hostType.displayOrder }
         val relevantLogs = liveLogs.filter { it.isTopologyGenerationRequest() }.ifEmpty { liveLogs }
-        val recentAttributions = relevantLogs.take(5).map { RouteAttributionFormatter.format(it, privacy) }
+        val recentAttributions = relevantLogs.take(5).map { formatAttribution(it, privacy) }
         val latestAttribution = currentAttributions.firstOrNull() ?: recentAttributions.firstOrNull()
 
         RouteTopologyState(hosts = hosts, gatewayPort = if (port > 0) port else 8045,
@@ -241,7 +242,15 @@ class RouteTopologyCoordinator(
             elapsedSeconds = (if (log.isPending) (now - started).coerceAtLeast(0L) else log.durationMs) / 1000f,
             tokenCount = log.outputTokens, exitAlpha = previous?.exitAlpha ?: 1f, startedAtMs = started,
             completedAtMs = if (log.isPending) null else previous?.completedAtMs ?: now,
-            phase = phase, clientSourceName = source.displayName)
+            phase = phase, clientSourceName = source.displayName,
+            isSubagent = log.isSubagent || (!log.sessionId.isNullOrBlank() && parentSessionQuery?.resolveParentSessionId(log.sessionId) != null)
+        )
+    }
+
+    private fun formatAttribution(log: ActivityLog, privacy: Boolean): RouteAttributionSummary {
+        val formatted = RouteAttributionFormatter.format(log, privacy)
+        val isSub = log.isSubagent || (!log.sessionId.isNullOrBlank() && parentSessionQuery?.resolveParentSessionId(log.sessionId) != null)
+        return if (isSub != formatted.isSubagent) formatted.copy(isSubagent = isSub) else formatted
     }
 
     private fun publishSessions() {

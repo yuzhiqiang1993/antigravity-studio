@@ -316,9 +316,28 @@ fun TopologyTickerBar(
                                     )
                                 }
 
+                                if (current.isSubagent) {
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                    ) {
+                                        Text(
+                                            text = s.topologySubagentBadge,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = primaryColor,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+                                }
 
-
-                                val sessionContextText = s.topologyTickerSessionContext(current.clientSourceName, modelLabel)
+                                val sessionContextText = if (current.isSubagent) {
+                                    s.topologyTickerSubagentContext(current.clientSourceName, modelLabel)
+                                } else {
+                                    s.topologyTickerSessionContext(current.clientSourceName, modelLabel)
+                                }
                                 val annotatedSessionContext = remember(sessionContextText, current.clientSourceName, modelLabel, primaryColor) {
                                     buildHighlightedText(
                                         fullText = sessionContextText,
@@ -647,7 +666,7 @@ private fun RouteAttributionSummary.resolveSessionKey(): String {
     return if (sid.isNotEmpty()) {
         sid
     } else {
-        "${clientSourceName.trim()}@@${modelDisplayName.trim()}"
+        "${clientSourceName.trim()}@@${modelDisplayName.trim()}@@$isSubagent"
     }
 }
 

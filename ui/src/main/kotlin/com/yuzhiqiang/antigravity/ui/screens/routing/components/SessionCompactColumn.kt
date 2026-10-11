@@ -247,17 +247,41 @@ private fun TargetCardItem(
                         }
                     }
                     // 左：账号/邮箱
-                    Text(
-                        text = displayAccount,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f, fill = false)
-                    )
+                    ) {
+                        Text(
+                            text = displayAccount,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (state.isSubagent) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = if (isDark) 0.50f else 0.35f))
+                            ) {
+                                Text(
+                                    text = LocalStrings.current.topologySubagentBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(Modifier.width(8.dp))
 
@@ -310,13 +334,24 @@ private fun TargetCardItem(
                         }
                     }
 
+                    val clientLabel = if (state.isSubagent) {
+                        val badge = LocalStrings.current.topologySubagentBadge
+                        if (state.clientSourceNames.isNotEmpty()) {
+                            "${state.clientSourceNames.joinToString()} ($badge)"
+                        } else {
+                            badge
+                        }
+                    } else {
+                        state.clientSourceNames.joinToString()
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = if (state.clientSourceNames.isNotEmpty()) "${state.clientSourceNames.joinToString()} · $displayModelText" else displayModelText,
+                            text = if (clientLabel.isNotEmpty()) "$clientLabel · $displayModelText" else displayModelText,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold

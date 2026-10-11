@@ -305,6 +305,8 @@ interface CoreStrings {
     fun topologyTickerProviderSucceeded(provider: String): String
     fun topologyTickerProviderFailed(provider: String, statusCode: Int): String
     fun topologyTickerSessionContext(client: String, model: String): String
+    fun topologyTickerSubagentContext(client: String, model: String): String
+    val topologySubagentBadge: String
     fun topologyTickerUpstreamModel(model: String): String
     val topologyTickerUpstreamModelTooltip: String
     fun topologyTickerConcurrentRequests(count: Int): String
