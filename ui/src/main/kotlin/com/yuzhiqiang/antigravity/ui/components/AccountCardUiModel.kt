@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.runtime.Immutable
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
@@ -28,7 +29,8 @@ data class AccountCardUiModel(
     val proxyConfig: AccountProxyConfig? = null,
     val geminiStatus: ModelAvailabilityStatus = ModelAvailabilityStatus.UNTESTED,
     val status: AccountStatus = AccountStatus.STANDBY,
-    val lastErrorMessage: String? = null
+    val lastErrorMessage: String? = null,
+    val proChannelTier: AccountProChannelTier = AccountProChannelTier.FREE
 ) {
     fun maskedEmail(): String {
         val parts = email.split('@')
@@ -57,5 +59,15 @@ fun AccountInfo.toUiModel(): AccountCardUiModel = AccountCardUiModel(
     proxyConfig = proxyConfig,
     geminiStatus = geminiStatus,
     status = status,
-    lastErrorMessage = lastErrorMessage
+    lastErrorMessage = lastErrorMessage,
+    proChannelTier = when {
+        status == AccountStatus.EXPIRED ->
+            AccountProChannelTier.FREE
+        profile.tier == AccountTier.PRO && (claudeStatus == ModelAvailabilityStatus.RESTRICTED || tags.any { it.equals("jio", ignoreCase = true) }) ->
+            AccountProChannelTier.PROMO_GEMINI_ONLY
+        profile.tier == AccountTier.PRO ->
+            AccountProChannelTier.COMMERCIAL_PAID
+        else ->
+            AccountProChannelTier.FREE
+    }
 )

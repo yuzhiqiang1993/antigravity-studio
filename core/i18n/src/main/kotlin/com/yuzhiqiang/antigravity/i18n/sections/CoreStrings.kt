@@ -58,6 +58,15 @@ interface CoreStrings {
     val accountsBadgeRestricted: String
     val accountsBadgeExpired: String
     val accountsBadgeError: String
+    val accountsTierProPaid: String
+    val accountsTierProPaidTooltip: String
+    val accountsTierProExpiring: String
+    val accountsTierProExpiringTooltip: String
+    val accountsTierProGeminiOnly: String
+    val accountsTierProGeminiOnlyTooltip: String
+    val accountsClaudeRestrictedTitle: String
+    val accountsClaudeRestrictedDescription: String
+    val accountsClaudeRestrictedTooltip: String
     val accountsAnomalyRestrictedTitle: String
     val accountsAnomalyExpiredTitle: String
     val accountsAnomalyErrorTitle: String

@@ -8,6 +8,8 @@ import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
@@ -132,15 +135,9 @@ internal fun RingQuotaMatrixBlock(
                             servingColor = themeServingColor
                         )
                     } else {
-                        SkeletonFamilyBlock(
-                            title = s.accountsModelFamily("Claude"),
+                        ClaudeRestrictedFamilySection(
                             isDark = isDark,
-                            isRefreshing = isRefreshing,
-                            modelStatus = claudeStatus,
-                            isForbidden = isForbidden,
-                            isError = isError,
-                            isServing = isClaudeActive,
-                            servingColor = themeServingColor
+                            claudeStatus = claudeStatus
                         )
                     }
                 }
@@ -186,16 +183,106 @@ private fun QuotaDashboardSkeleton(
         HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 1.dp)
 
         // 2. Claude 模型骨架
-        SkeletonFamilyBlock(
-            title = s.accountsModelFamily("Claude"),
-            isDark = isDark,
-            isRefreshing = isRefreshing,
-            modelStatus = claudeStatus,
-            isForbidden = isForbidden,
-            isError = isError,
-            isServing = isClaudeActive,
-            servingColor = themeServingColor
-        )
+        if (claudeStatus == ModelAvailabilityStatus.RESTRICTED) {
+            ClaudeRestrictedFamilySection(
+                isDark = isDark,
+                claudeStatus = claudeStatus
+            )
+        } else {
+            SkeletonFamilyBlock(
+                title = s.accountsModelFamily("Claude"),
+                isDark = isDark,
+                isRefreshing = isRefreshing,
+                modelStatus = claudeStatus,
+                isForbidden = isForbidden,
+                isError = isError,
+                isServing = isClaudeActive,
+                servingColor = themeServingColor
+            )
+        }
+    }
+}
+
+/**
+ * 渠道受限（仅 Gemini）时的 Claude 暗调锁定卡片组件：
+ * 优雅替代长驻骨架屏假加载，展示明确的锁定状态与说明。
+ */
+@Composable
+private fun ClaudeRestrictedFamilySection(
+    isDark: Boolean,
+    claudeStatus: ClaudeStatus = ClaudeStatus.RESTRICTED
+) {
+    val s = strings()
+    val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
+    val bgColor = if (isDark) {
+        Color.White.copy(alpha = 0.035f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    }
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+
+    StudioTooltip(
+        text = s.accountsClaudeRestrictedTooltip,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(color = bgColor, shape = containerShape)
+                .border(width = 1.dp, color = borderColor, shape = containerShape)
+                .clip(containerShape)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = s.accountsClaudeRestrictedTitle,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = StudioDesignTokens.TextSize.body
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+
+                ModelStatusBadge(
+                    status = ModelAvailabilityStatus.RESTRICTED,
+                    modelFamily = "Claude",
+                    isDark = isDark
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                )
+                Text(
+                    text = s.accountsClaudeRestrictedDescription,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = StudioDesignTokens.TextSize.resetCountdown,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.domain.model.quota
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -25,6 +26,7 @@ data class AccountQuotaSnapshot(
     val tierName: String? = null,
     val tier: AccountTier = AccountTier.FREE,
     val isPro: Boolean = false,
+    val proChannelTier: AccountProChannelTier = AccountProChannelTier.FREE,
     val aiCredits: Double? = null,
     val models: List<ModelQuotaInfo> = emptyList(),
     val groups: List<QuotaGroup> = emptyList(),
@@ -32,6 +34,19 @@ data class AccountQuotaSnapshot(
     val isError: Boolean = false,
     val errorMessage: String? = null
 ) {
+
+    /**
+     * 实际生效的 Pro 渠道分级（具备旧版本快照反序列化向后兼容回退能力）
+     */
+    val effectiveProChannelTier: AccountProChannelTier
+        get() {
+            if (proChannelTier != AccountProChannelTier.FREE) return proChannelTier
+            if (!isPro && tier != AccountTier.PRO) return AccountProChannelTier.FREE
+            if (groups.isNotEmpty() && groups.none { it.family.equals("claude", ignoreCase = true) }) {
+                return AccountProChannelTier.PROMO_GEMINI_ONLY
+            }
+            return AccountProChannelTier.COMMERCIAL_PAID
+        }
 
     /**
      * 查找 Claude 3.7 / 3.5 主力配额

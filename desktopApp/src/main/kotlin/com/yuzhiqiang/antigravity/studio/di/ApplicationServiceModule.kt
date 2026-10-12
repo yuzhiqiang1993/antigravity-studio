@@ -275,6 +275,18 @@ val applicationServiceModule = module {
                         accountStore.updateAccountTier(snapshot.accountId, snapshot.tier)
                     }
                 }
+                if (snapshot.proChannelTier == com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY) {
+                    pollerScope.launch(Dispatchers.IO) {
+                        accountStore.updateClaudeStatus(snapshot.accountId, com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED)
+                    }
+                } else if (snapshot.proChannelTier.hasClaudeAccess) {
+                    pollerScope.launch(Dispatchers.IO) {
+                        val currentAccount = accountStore.accountsState.value.firstOrNull { it.id == snapshot.accountId }
+                        if (currentAccount?.claudeStatus == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED) {
+                            accountStore.updateClaudeStatus(snapshot.accountId, com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE)
+                        }
+                    }
+                }
             }
         )
 

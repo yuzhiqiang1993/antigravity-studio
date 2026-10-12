@@ -158,5 +158,230 @@ class QuotaFetchServiceTest {
         assertFalse(service.isGoogleValidationChallenge(""))
         assertFalse(service.isGoogleValidationChallenge("   "))
     }
+
+    @Test
+    fun testResolveProChannelTierMatrix() {
+        val service = QuotaFetchService()
+
+        // 1. FREE 账号始终为 FREE
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.FREE,
+            service.resolveProChannelTier(
+                isPro = false,
+                hasClaudeGroup = true,
+                hasClaudeModel = true,
+                hasExpiringNotice = false
+            )
+        )
+
+        // 2. PRO 账号 + 有 Claude + 无退场告警 -> COMMERCIAL_PAID
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = true,
+                hasClaudeModel = true,
+                hasExpiringNotice = false
+            )
+        )
+
+        // 3. PRO 账号 + 有 Claude + 有退场告警 -> PROMO_EXPIRING
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = true,
+                hasClaudeModel = true,
+                hasExpiringNotice = true
+            )
+        )
+
+        // 4. PRO 账号 + 无 Claude (Jio / 促销受限号) -> PROMO_GEMINI_ONLY
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = false,
+                hasExpiringNotice = false
+            )
+        )
+
+        // 5. 【核心边界防击穿】配额汇总中无 Claude 分组，即便目录中有 Claude 模型也权威判定为 PROMO_GEMINI_ONLY
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = true,
+                hasExpiringNotice = false,
+                hasQuotaGroups = true
+            )
+        )
+
+        // 6. 配额汇总中无 Claude 分组，即便存在退场 Notice 也权威判定为 PROMO_GEMINI_ONLY (已实际剥离)
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = true,
+                hasExpiringNotice = true,
+                hasQuotaGroups = true
+            )
+        )
+
+        // 7. 纯模型池无配额组场景（hasQuotaGroups = false）回退至模型目录判定
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = true,
+                hasExpiringNotice = false,
+                hasQuotaGroups = false
+            )
+        )
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = true,
+                hasExpiringNotice = true,
+                hasQuotaGroups = false
+            )
+        )
+        assertEquals(
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY,
+            service.resolveProChannelTier(
+                isPro = true,
+                hasClaudeGroup = false,
+                hasClaudeModel = false,
+                hasExpiringNotice = false,
+                hasQuotaGroups = false
+            )
+        )
+    }
+
+    @Test
+    fun testHasClaudeExpiringNotice() {
+        val service = QuotaFetchService()
+
+        // 官方真实抓包报文（claude-sonnet-4-6 携带 Notice 告警）
+        val noticeJson = """
+            {
+              "response": {
+                "models": {
+                  "claude-sonnet-4-6": {
+                    "displayName": "Claude Sonnet 4.6 (Thinking)",
+                    "apiProvider": "API_PROVIDER_ANTHROPIC_VERTEX",
+                    "modelProvider": "MODEL_PROVIDER_ANTHROPIC",
+                    "tagTitle": "Notice",
+                    "tagDescription": "Sonnet 5.5 is now available on paid Pro and Ultra plans. Third-party model access will no longer be available on your current plan starting on November 2, 2026."
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        assertTrue(service.hasClaudeExpiringNotice(noticeJson))
+
+        // 普通无告警报文
+        val cleanJson = """
+            {
+              "response": {
+                "models": {
+                  "claude-sonnet-4-6": {
+                    "displayName": "Claude Sonnet 4.6",
+                    "apiProvider": "API_PROVIDER_ANTHROPIC_VERTEX"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        assertFalse(service.hasClaudeExpiringNotice(cleanJson))
+
+        // 告警出现在非 Claude 模型（例如 Gemini）上不得触发
+        val geminiNoticeJson = """
+            {
+              "response": {
+                "models": {
+                  "gemini-2.5-pro": {
+                    "displayName": "Gemini 2.5 Pro",
+                    "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+                    "tagDescription": "Third-party model access will no longer be available on your current plan starting on November 2, 2026."
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        assertFalse(service.hasClaudeExpiringNotice(geminiNoticeJson))
+    }
+
+    @Test
+    fun testParseQuotaFromOfficialCatalogJsonWithChannelTiers() {
+        val service = QuotaFetchService()
+        val proAccount = AccountInfo(
+            id = "acc_pro",
+            profile = AccountProfile("pro@antigravity.ai", tier = com.yuzhiqiang.antigravity.domain.model.account.AccountTier.PRO),
+            tokens = OAuthTokens("access", "refresh", 9999999999L)
+        )
+
+        // 1. 付费 Pro 含有 Claude 且无退场告警
+        val paidJson = """
+            {
+              "response": {
+                "models": {
+                  "claude-3-7-sonnet": { "quotaInfo": { "remainingFraction": 1.0 } },
+                  "gemini-2.5-pro": { "quotaInfo": { "remainingFraction": 1.0 } }
+                }
+              }
+            }
+        """.trimIndent()
+        val paidSnapshot = service.parseQuotaFromOfficialCatalogJson(proAccount, paidJson)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID, paidSnapshot.proChannelTier)
+
+        // 2. 促销过渡期 Pro 含有 Claude 退场告警
+        val promoExpiringJson = """
+            {
+              "response": {
+                "models": {
+                  "claude-sonnet-4-6": {
+                    "apiProvider": "API_PROVIDER_ANTHROPIC_VERTEX",
+                    "tagTitle": "Notice",
+                    "tagDescription": "Third-party model access will no longer be available on your current plan starting on November 2, 2026.",
+                    "quotaInfo": { "remainingFraction": 1.0 }
+                  },
+                  "gemini-2.5-pro": { "quotaInfo": { "remainingFraction": 1.0 } }
+                }
+              }
+            }
+        """.trimIndent()
+        val expiringSnapshot = service.parseQuotaFromOfficialCatalogJson(proAccount, promoExpiringJson)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING, expiringSnapshot.proChannelTier)
+
+        // 3. 渠道受限 Pro (Jio 账号) 仅有 Gemini，无 Claude
+        val jioJson = """
+            {
+              "response": {
+                "models": {
+                  "gemini-2.5-pro": { "quotaInfo": { "remainingFraction": 1.0 } },
+                  "gemini-2.5-flash": { "quotaInfo": { "remainingFraction": 1.0 } }
+                }
+              }
+            }
+        """.trimIndent()
+        val jioSnapshot = service.parseQuotaFromOfficialCatalogJson(proAccount, jioJson)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY, jioSnapshot.proChannelTier)
+
+        // 4. 普通 FREE 账号
+        val freeAccount = AccountInfo(
+            id = "acc_free",
+            profile = AccountProfile("free@antigravity.ai", tier = com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE),
+            tokens = OAuthTokens("access", "refresh", 9999999999L)
+        )
+        val freeSnapshot = service.parseQuotaFromOfficialCatalogJson(freeAccount, jioJson)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.FREE, freeSnapshot.proChannelTier)
+    }
 }
 

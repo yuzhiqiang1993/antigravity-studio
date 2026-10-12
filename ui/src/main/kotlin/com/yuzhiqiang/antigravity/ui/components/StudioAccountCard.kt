@@ -39,8 +39,12 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.ui.animation.*
 import androidx.compose.foundation.BorderStroke
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -455,29 +459,84 @@ fun StudioAccountCard(
                     }
 
                     // 7. 账号订阅级别 (Ultra, Pro, Enterprise, Free)
-                    val tierBadgeStyle = StudioBadgeColors.tierBadge(tier, isDark)
-                    val badgeLabel = when (tier) {
-                        AccountTier.ULTRA -> "Ultra"
-                        AccountTier.PRO -> "Pro"
-                        AccountTier.ENTERPRISE -> "Enterprise"
-                        AccountTier.FREE -> "Free"
-                    }
+                    // 核心防御：当账号处于认证失败（凭据失效 401 等）或未授权时，无法准确获取真实订阅状态，直接隐藏订阅徽章，恢复正常后再显示
+                    val isAuthFailed = account.status == AccountStatus.EXPIRED ||
+                            quotaSnapshot.isCredentialExpired ||
+                            anomaly?.badgeLabel == s.accountsBadgeExpired
 
-                    Surface(
-                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                        color = tierBadgeStyle.bg,
-                        border = if (tierBadgeStyle.border != Color.Transparent) BorderStroke(
-                            1.dp,
-                            tierBadgeStyle.border
-                        ) else null
-                    ) {
-                        Text(
-                            text = badgeLabel,
-                            fontSize = StudioDesignTokens.TextSize.micro,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tierBadgeStyle.text,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
+                    if (!isAuthFailed) {
+                        val channelTier: AccountProChannelTier = remember(account, quotaSnapshot) {
+                            val snapshotTier = quotaSnapshot?.effectiveProChannelTier ?: quotaSnapshot?.proChannelTier
+                            when {
+                                snapshotTier != null && snapshotTier != AccountProChannelTier.FREE ->
+                                    snapshotTier
+                                account.proChannelTier != AccountProChannelTier.FREE ->
+                                    account.proChannelTier
+                                tier == AccountTier.PRO && (account.claudeStatus == ModelAvailabilityStatus.RESTRICTED || account.tags.any { it.equals("jio", ignoreCase = true) }) ->
+                                    AccountProChannelTier.PROMO_GEMINI_ONLY
+                                tier == AccountTier.PRO && quotaSnapshot != null ->
+                                    AccountProChannelTier.COMMERCIAL_PAID
+                                else ->
+                                    AccountProChannelTier.FREE
+                            }
+                        }
+
+                        val (badgeLabel, badgeStyle, badgeTooltip) = when (tier) {
+                            AccountTier.ULTRA -> Triple("Ultra", StudioBadgeColors.tierBadge(AccountTier.ULTRA, isDark), null)
+                            AccountTier.ENTERPRISE -> Triple("Enterprise", StudioBadgeColors.tierBadge(AccountTier.ENTERPRISE, isDark), null)
+                            AccountTier.PRO -> {
+                                val isPaid = channelTier == AccountProChannelTier.COMMERCIAL_PAID
+                                val style = if (isPaid) StudioBadgeColors.proPaidBadge(isDark) else StudioBadgeColors.proStandardBadge(isDark)
+                                val tooltip = when (channelTier) {
+                                    AccountProChannelTier.COMMERCIAL_PAID -> s.accountsTierProPaidTooltip
+                                    AccountProChannelTier.PROMO_EXPIRING -> s.accountsTierProExpiringTooltip
+                                    AccountProChannelTier.PROMO_GEMINI_ONLY -> s.accountsTierProGeminiOnlyTooltip
+                                    AccountProChannelTier.FREE -> s.accountsTierProPaidTooltip
+                                }
+                                Triple("Pro", style, tooltip)
+                            }
+                            AccountTier.FREE -> Triple("Free", StudioBadgeColors.tierBadge(AccountTier.FREE, isDark), null)
+                        }
+
+                        val badgeContent = @Composable {
+                            val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
+                            val borderModifier = if (badgeStyle.border != Color.Transparent) {
+                                Modifier.border(BorderStroke(1.dp, badgeStyle.border), shape)
+                            } else Modifier
+                            val bgModifier = if (badgeStyle.brush != null) {
+                                Modifier.background(badgeStyle.brush, shape)
+                            } else {
+                                Modifier.background(badgeStyle.bg, shape)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(shape)
+                                    .then(bgModifier)
+                                    .then(borderModifier)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    fontSize = StudioDesignTokens.TextSize.micro,
+                                    fontWeight = if (tier == AccountTier.PRO && channelTier.isPaidPro) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = badgeStyle.text,
+                                    letterSpacing = if (tier == AccountTier.PRO && channelTier.isPaidPro) 0.3.sp else 0.sp
+                                )
+                            }
+                        }
+
+                        if (badgeTooltip != null) {
+                            StudioTooltip(
+                                text = badgeTooltip,
+                                positioning = TooltipAnchorPosition.Below
+                            ) {
+                                badgeContent()
+                            }
+                        } else {
+                            badgeContent()
+                        }
                     }
                 }
             }

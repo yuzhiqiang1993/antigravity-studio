@@ -29,11 +29,14 @@ import java.time.Instant
  * 3. 支持官方模型族鲁棒分类 (Claude / Gemini / 3P / Anthropic / GPT) 与窗口顺序归一化；
  * 4. 具备 Token 401 自动检测与重试容错机制。
  */
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
+import com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 
 class QuotaFetchService(
     private val tokenRefreshCallback: (suspend (refreshToken: String) -> Result<String>)? = null,
-    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient
+    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient,
+    private val claudeStatusUpdateCallback: (suspend (accountId: String, status: ModelAvailabilityStatus) -> Unit)? = null
 ) : com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource {
 
     companion object {
@@ -310,6 +313,7 @@ class QuotaFetchService(
 
         // 3. 尝试调用 fetchAvailableModels 获取具体模型池列表
         val modelQuotas = mutableListOf<ModelQuotaInfo>()
+        var hasClaudeExpiringNotice = false
         for (host in CLOUD_CODE_HOSTS) {
             try {
                 val url = "$host/v1internal:fetchAvailableModels"
@@ -338,6 +342,7 @@ class QuotaFetchService(
                                 tierName = tierName,
                                 tier = detectedTier,
                                 isPro = isPro,
+                                proChannelTier = AccountProChannelTier.FREE,
                                 aiCredits = aiCredits,
                                 models = emptyList(),
                                 groups = emptyList(),
@@ -359,6 +364,9 @@ class QuotaFetchService(
                 }
 
                 val responseText = response.bodyAsText()
+                if (hasClaudeExpiringNotice(responseText)) {
+                    hasClaudeExpiringNotice = true
+                }
                 val models = parseModelsFromCatalogJson(responseText)
                 if (models.isNotEmpty()) {
                     modelQuotas.addAll(models)
@@ -375,6 +383,30 @@ class QuotaFetchService(
             return Result.failure(lastError ?: IllegalStateException("未能从 Google 官方端点解析到有效配额数据"))
         }
 
+        val hasClaudeGroup = quotaGroups.any { it.family.equals("claude", ignoreCase = true) }
+        val hasClaudeModel = modelQuotas.any { it.family.equals("claude", ignoreCase = true) }
+        val hasQuotaGroups = quotaGroups.isNotEmpty()
+        val hasClaudeAccess = if (hasQuotaGroups) hasClaudeGroup else (hasClaudeGroup || hasClaudeModel)
+
+        val proChannelTier = resolveProChannelTier(
+            isPro = isPro,
+            hasClaudeGroup = hasClaudeGroup,
+            hasClaudeModel = hasClaudeModel,
+            hasExpiringNotice = hasClaudeExpiringNotice,
+            hasQuotaGroups = hasQuotaGroups
+        )
+
+        if (isPro) {
+            try {
+                if (!hasClaudeAccess && account.claudeStatus != ModelAvailabilityStatus.RESTRICTED) {
+                    claudeStatusUpdateCallback?.invoke(account.id, ModelAvailabilityStatus.RESTRICTED)
+                } else if (hasClaudeAccess && account.claudeStatus == ModelAvailabilityStatus.RESTRICTED) {
+                    claudeStatusUpdateCallback?.invoke(account.id, ModelAvailabilityStatus.AVAILABLE)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         val snapshot = AccountQuotaSnapshot(
             accountId = account.id,
             email = account.email,
@@ -382,6 +414,7 @@ class QuotaFetchService(
             tierName = tierName,
             tier = detectedTier,
             isPro = isPro,
+            proChannelTier = proChannelTier,
             aiCredits = aiCredits,
             models = modelQuotas,
             groups = quotaGroups,
@@ -393,18 +426,92 @@ class QuotaFetchService(
     }
 
     /**
+     * 根据会员状态与 Claude 模型及配额情况综合判定 Pro 细分渠道
+     *
+     * 判定逻辑严格对齐规范决策树：
+     * 1. 非 Pro 账号直接判定为 FREE；
+     * 2. 当存在配额汇总分组时，retrieveUserQuotaSummary 下是否存在 Claude / 3P 分组是最高权威判定依据；
+     *    若不存在 Claude 分组，即判定为 PROMO_GEMINI_ONLY（Jio / 促销受限号）；
+     * 3. 当配额汇总分组为空时（如离线单测或仅有模型池目录场景），回退至通过模型池中是否存在 Claude 模型判定；
+     * 4. 在具备 Claude 权限的前提下，若 Claude 模型上携带退场退订告警，判定为 PROMO_EXPIRING，否则为 COMMERCIAL_PAID。
+     */
+    fun resolveProChannelTier(
+        isPro: Boolean,
+        hasClaudeGroup: Boolean,
+        hasClaudeModel: Boolean,
+        hasExpiringNotice: Boolean,
+        hasQuotaGroups: Boolean = true
+    ): AccountProChannelTier {
+        if (!isPro) return AccountProChannelTier.FREE
+
+        val hasClaude = if (hasQuotaGroups) {
+            hasClaudeGroup
+        } else {
+            hasClaudeGroup || hasClaudeModel
+        }
+
+        return when {
+            !hasClaude -> AccountProChannelTier.PROMO_GEMINI_ONLY
+            hasExpiringNotice -> AccountProChannelTier.PROMO_EXPIRING
+            else -> AccountProChannelTier.COMMERCIAL_PAID
+        }
+    }
+
+    /**
+     * 检查模型目录中 Claude 模型是否携带 2026-11-02 退场退订告警
+     */
+    fun hasClaudeExpiringNotice(rawCatalogJson: String): Boolean {
+        return try {
+            val root = json.parseToJsonElement(rawCatalogJson) as? JsonObject ?: return false
+            val responseObj = root["response"] as? JsonObject ?: root
+            val modelsObj = responseObj["models"] as? JsonObject ?: return false
+
+            modelsObj.any { (key, value) ->
+                val item = value as? JsonObject ?: return@any false
+                val is3pModel = key.contains("claude", ignoreCase = true) ||
+                        item["apiProvider"]?.jsonPrimitive?.contentOrNull?.contains("ANTHROPIC", ignoreCase = true) == true ||
+                        item["modelProvider"]?.jsonPrimitive?.contentOrNull?.contains("ANTHROPIC", ignoreCase = true) == true
+                if (!is3pModel) return@any false
+
+                val tagDesc = item["tagDescription"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val tagTitle = item["tagTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val combinedTag = "$tagTitle $tagDesc"
+                combinedTag.contains("November 2, 2026", ignoreCase = true) ||
+                        combinedTag.contains("will no longer be available", ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * 从官方 GetAvailableModels JSON 报文中解析模型配额
      */
     fun parseQuotaFromOfficialCatalogJson(account: AccountInfo, rawJson: String): AccountQuotaSnapshot {
         val models = parseModelsFromCatalogJson(rawJson)
         val groups = parseQuotaSummaryGroups(rawJson)
+        val hasExpiringNotice = hasClaudeExpiringNotice(rawJson)
+        val hasClaudeGroup = groups.any { it.family.equals("claude", ignoreCase = true) }
+        val hasClaudeModel = models.any { it.family.equals("claude", ignoreCase = true) }
+        val isPro = account.profile.tier.name == "PRO" || account.profile.tier == com.yuzhiqiang.antigravity.domain.model.account.AccountTier.PRO
+
+        val hasQuotaGroups = groups.isNotEmpty()
+        val proChannelTier = resolveProChannelTier(
+            isPro = isPro,
+            hasClaudeGroup = hasClaudeGroup,
+            hasClaudeModel = hasClaudeModel,
+            hasExpiringNotice = hasExpiringNotice,
+            hasQuotaGroups = hasQuotaGroups
+        )
 
         return AccountQuotaSnapshot(
             accountId = account.id,
             email = account.email,
             fetchedAt = System.currentTimeMillis(),
-            tierName = if (account.profile.tier.name == "PRO") "Google AI Pro" else "FREE",
-            isPro = account.profile.tier.name == "PRO",
+            tierName = if (isPro) "Google AI Pro" else "FREE",
+            tier = if (isPro) com.yuzhiqiang.antigravity.domain.model.account.AccountTier.PRO else com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE,
+            isPro = isPro,
+            proChannelTier = proChannelTier,
             models = models,
             groups = groups
         )

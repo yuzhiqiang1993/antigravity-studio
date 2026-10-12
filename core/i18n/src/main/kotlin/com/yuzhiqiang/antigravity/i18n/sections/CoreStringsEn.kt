@@ -68,6 +68,15 @@ object CoreStringsEn : CoreStrings {
     override val accountsBadgeRestricted = "Pending Verification"
     override val accountsBadgeExpired = "Expired"
     override val accountsBadgeError = "Error"
+    override val accountsTierProPaid = "Pro"
+    override val accountsTierProPaidTooltip = "Paid Tier"
+    override val accountsTierProExpiring = "Pro"
+    override val accountsTierProExpiringTooltip = "Promotional Tier"
+    override val accountsTierProGeminiOnly = "Pro"
+    override val accountsTierProGeminiOnlyTooltip = "Promotional Tier (Gemini Only)"
+    override val accountsClaudeRestrictedTitle = "Claude Models"
+    override val accountsClaudeRestrictedDescription = "Channel not authorized for Claude, Gemini models only"
+    override val accountsClaudeRestrictedTooltip = "Under Google AI policy, third-party models (Claude) are only available on paid Pro and Ultra plans. Current plan does not include Claude access."
     override val accountsAnomalyRestrictedTitle = "Account Verification Required (403 Forbidden)"
     override val accountsAnomalyExpiredTitle = "Credentials Expired (401 Unauthorized)"
     override val accountsAnomalyErrorTitle = "Quota Fetch Failed"
@@ -636,28 +645,28 @@ object CoreStringsEn : CoreStrings {
     override val onboardingCompletedToast = "Quick start guide completed. Enjoy using Studio!"
 
     override val tourStep1Title = "Main Navigation"
-    override val tourStep1Desc = "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click \"<\" at the top to collapse or expand anytime. Next, let's explore how each feature works."
+    override val tourStep1Desc = "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click the edge handle on the top right to collapse or expand anytime. Next, let's explore how each feature works."
 
     override val tourStep2Title = "Local Proxy Service"
-    override val tourStep2Desc = "Studio runs a local proxy at 127.0.0.1:8321 by default. Once started, developer tools forward requests through it."
+    override val tourStep2Desc = "Studio runs a local proxy on your machine. This topology dashboard displays live request flows, client connections, active accounts, upstream models, and collapsible telemetry."
 
     override val tourStep3Title = "Connect Developer Tools"
-    override val tourStep3Desc = "Directly detects installed Antigravity IDE, VS Code, and CLI on your machine. Click Connect on any card to configure forwarding automatically—no manual environment variables or system proxy tweaks needed."
+    override val tourStep3Desc = "Directly detects installed Antigravity IDE, 2.0 app, VS Code, and CLI on your machine. Click Connect to configure forwarding automatically, or launch and inspect clients directly."
 
     override val tourStep4Title = "Add Accounts & Monitor Quotas"
-    override val tourStep4Desc = "Click Add Account at the top to log in via browser or paste a token directly. Dual ring progress bars display 5-hour and weekly quotas. Click Set Active anytime to switch the active account."
+    override val tourStep4Desc = "Click Add Account at the top to log in via browser or paste a token. Card matrices display Gemini and Claude quota rings with tier badges. Switch accounts or refresh directly from each card."
 
     override val tourStep5Title = "Multi-Account Scheduling"
-    override val tourStep5Desc = "Enable Scheduling to automatically switch to standby accounts when your primary account runs out of quota or hits rate limits. You can also select Load Balancing to distribute requests across accounts."
+    override val tourStep5Desc = "Enable scheduling to choose from 4 smart strategies: Reset First (prioritize expiring quotas), Failover (auto-switch when primary runs low), Sticky Session (isolate per window), and Round Robin (distribute traffic)."
 
     override val tourStep6Title = "Bring Your Own Models (BYOK)"
-    override val tourStep6Desc = "Have your own OpenAI, Claude, DeepSeek keys or a local Ollama instance? Click Add Provider to set endpoints and keys for direct editor access, with optional context length compression."
+    override val tourStep6Desc = "Have your own OpenAI, Claude, DeepSeek keys or local Ollama and Magpie gateways? Click Add Provider to configure endpoints and keys for direct editor access, with optional context compression."
 
     override val tourStep7Title = "Activity Logs & Diagnostics"
-    override val tourStep7Desc = "Every code completion and chat request logs here in real time. Click any entry to expand the inspector on the right to examine stage latencies, token usage, and error stack traces."
+    override val tourStep7Desc = "Every code completion and chat request logs here in real time. Filter by status or host, and click any log to inspect stage latencies, token usage, upstream models, and error traces."
 
     override val tourStep8Title = "Settings & Reopen Guide"
-    override val tourStep8Desc = "Customize proxy port, outbound proxy, and UI language here. If you ever need a refresher, click Quick Start Guide under the About tab to view this guide again."
+    override val tourStep8Desc = "Customize general preferences, network proxies, subagent models, and data governance here. If you ever need a refresher, click Quick Start Guide under the About tab to view this guide again."
 
     override val commonSave = "Save"
     override val commonCancel = "Cancel"
