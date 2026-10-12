@@ -312,10 +312,12 @@ fun SpotlightTourOverlay(
                 targetArrowOffsetY = (targetCenterY - targetBubbleOffsetY - with(density) { 8.dp.toPx() })
                     .coerceIn(minArrowY, maxArrowY)
             } else {
-                // 页面内放置：计算下方可用空间
+                // 页面内放置：计算下方与上方可用空间
                 val spaceBelow = screenHeightPx - animatedBottom
-                if (spaceBelow < bubbleEstimatedHeightPx + with(density) { 24.dp.toPx() }) {
-                    // 下方空间不足，自动向上翻转（如宿主卡片网格）
+                val spaceAbove = animatedTop
+                val needFlipToTop = spaceBelow < bubbleEstimatedHeightPx + with(density) { 24.dp.toPx() } && spaceAbove > spaceBelow
+                if (needFlipToTop) {
+                    // 下方空间不足且上方空间更宽敞时，自动向上翻转（如宿主卡片网格）
                     isTopPlacement = true
                     val minY = screenPaddingPx
                     val desiredTopY = animatedTop - bubbleEstimatedHeightPx - with(density) { 16.dp.toPx() }
@@ -332,10 +334,16 @@ fun SpotlightTourOverlay(
                 targetBubbleOffsetX = (animatedLeft + with(density) { 20.dp.toPx() })
                     .coerceIn(minX, maxX)
 
-                val targetCenterX = animatedLeft + (animatedRight - animatedLeft) / 2f
+                val targetWidth = animatedRight - animatedLeft
+                val targetFocusX = if (targetWidth > bubbleWidthPx * 1.5f) {
+                    // 面对通栏大卡片时，将指示锚点适度聚焦于卡片左侧核心区，避免箭头被生硬拉扯至气泡极右边缘
+                    animatedLeft + with(density) { 64.dp.toPx() }
+                } else {
+                    animatedLeft + targetWidth / 2f
+                }
                 val minArrowX = with(density) { 24.dp.toPx() }
                 val maxArrowX = (bubbleWidthPx - with(density) { 36.dp.toPx() }).coerceAtLeast(minArrowX)
-                targetArrowOffsetX = (targetCenterX - targetBubbleOffsetX - with(density) { 8.dp.toPx() })
+                targetArrowOffsetX = (targetFocusX - targetBubbleOffsetX - with(density) { 8.dp.toPx() })
                     .coerceIn(minArrowX, maxArrowX)
                 targetArrowOffsetY = if (isTopPlacement) (bubbleEstimatedHeightPx - with(density) { 2.dp.toPx() }) else with(density) { (-14).dp.toPx() }
             }

@@ -107,8 +107,7 @@ internal fun AccountsTopBar(
 
         StudioGlassSurface(
             modifier = modifier
-                .fillMaxWidth()
-                .tourAnchor(TourStep.ACCOUNTS_MANAGE, tourManager),
+                .fillMaxWidth(),
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
             elevation = 0.dp
         ) {
@@ -117,6 +116,7 @@ internal fun AccountsTopBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tourAnchor(TourStep.ACCOUNTS_MANAGE, tourManager)
                         .padding(
                             horizontal = StudioDesignTokens.Padding.topBarHorizontal,
                             vertical = StudioDesignTokens.Padding.topBarVertical

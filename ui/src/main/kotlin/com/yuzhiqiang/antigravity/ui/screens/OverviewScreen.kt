@@ -134,6 +134,12 @@ fun OverviewScreen(
         )
     }
 
+    LaunchedEffect(tourManager.currentStep, tourManager.isActive) {
+        if (tourManager.isActive && (tourManager.currentStep == TourStep.OVERVIEW_PROXY || tourManager.currentStep == TourStep.OVERVIEW_HOSTS)) {
+            scrollState.scrollTo(0)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
