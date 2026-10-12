@@ -43,7 +43,8 @@ class AccountDisplaySorterTest {
         currentlyActiveAccountIds: Set<String> = emptySet(),
         accountLastActiveTime: Map<String, Long> = emptyMap(),
         activeAccountStartTimes: Map<String, Long> = emptyMap(),
-        selectedTag: String? = null
+        selectedTag: String? = null,
+        targetFamily: String? = null
     ): List<AccountInfo> = AccountDisplaySorter.calculateDisplayAccounts(
         accounts = accounts,
         searchQuery = searchQuery,
@@ -62,7 +63,8 @@ class AccountDisplaySorterTest {
         currentlyActiveAccountIds = currentlyActiveAccountIds,
         accountLastActiveTime = accountLastActiveTime,
         activeAccountStartTimes = activeAccountStartTimes,
-        selectedTag = selectedTag
+        selectedTag = selectedTag,
+        targetFamily = targetFamily
     )
 
     private fun createDummyAccount(
@@ -632,5 +634,63 @@ class AccountDisplaySorterTest {
             val result = displayAccounts(accounts = all, sortMode = AccountsSortMode.EMAIL_ASC, selectedTag = tag)
             assertEquals(expectedIds, result.map { it.id }, "selectedTag=$tag")
         }
+    }
+
+    @Test
+    fun testClaudeQuotaSortingWhenTargetFamilyIsClaude() {
+        val acc1 = createDummyAccount("acc1", "acc1@test.com")
+        val acc2 = createDummyAccount("acc2", "acc2@test.com")
+        val accounts = listOf(acc2, acc1)
+
+        val quotas = mapOf(
+            "acc1" to AccountQuotaSnapshot(
+                accountId = "acc1",
+                email = "acc1@test.com",
+                groups = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(
+                        family = "claude",
+                        label = "Claude",
+                        displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo(
+                                id = "claude-sonnet",
+                                family = "claude",
+                                displayName = "Claude Sonnet",
+                                remainingFraction = 0.9,
+                                window = QuotaWindow.FIVE_HOUR
+                            )
+                        )
+                    )
+                )
+            ),
+            "acc2" to AccountQuotaSnapshot(
+                accountId = "acc2",
+                email = "acc2@test.com",
+                groups = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(
+                        family = "claude",
+                        label = "Claude",
+                        displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo(
+                                id = "claude-sonnet",
+                                family = "claude",
+                                displayName = "Claude Sonnet",
+                                remainingFraction = 0.2,
+                                window = QuotaWindow.FIVE_HOUR
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val result = displayAccounts(
+            accounts = accounts,
+            sortMode = AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+            quotas = quotas,
+            targetFamily = "claude"
+        )
+        assertEquals(listOf("acc1", "acc2"), result.map { it.id })
     }
 }

@@ -12,6 +12,9 @@ import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.ui.screens.AccountModelTab
+import com.yuzhiqiang.antigravity.ui.screens.tabAwareFieldLabel
+import com.yuzhiqiang.antigravity.ui.screens.tabAwareChipLabel
 import com.yuzhiqiang.antigravity.ui.screens.label
 import com.yuzhiqiang.antigravity.ui.screens.fieldLabel
 import com.yuzhiqiang.antigravity.ui.screens.directionLabel
@@ -190,4 +193,21 @@ class AccountDisplayDirectionTest {
         }
     }
 
+    @Test
+    fun tabAwareLabelsAreConciseAndOmitRedundantPrefixes() {
+        // 默认顺位在默认降序时只显示 "选号顺位"（去冗余 · 降序）
+        assertEquals("选号顺位", AccountsSortMode.DEFAULT.tabAwareChipLabel(StringsZh, AccountsSortDirection.DESC, AccountModelTab.GEMINI))
+        assertEquals("Routing Order", AccountsSortMode.DEFAULT.tabAwareChipLabel(StringsEn, AccountsSortDirection.DESC, AccountModelTab.GEMINI))
+        assertEquals("选号顺位", AccountsSortMode.CLAUDE_PRIORITY.tabAwareChipLabel(StringsZh, AccountsSortDirection.DESC, AccountModelTab.CLAUDE))
+
+        // 反转升序时带上方向
+        assertEquals("选号顺位 · 升序", AccountsSortMode.DEFAULT.tabAwareChipLabel(StringsZh, AccountsSortDirection.ASC, AccountModelTab.GEMINI))
+        assertEquals("Routing Order · Ascending", AccountsSortMode.DEFAULT.tabAwareChipLabel(StringsEn, AccountsSortDirection.ASC, AccountModelTab.GEMINI))
+
+        // 配额字段去前缀
+        assertEquals("5小时余量", AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC.tabAwareFieldLabel(StringsZh, AccountModelTab.GEMINI))
+        assertEquals("5-Hour Quota", AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC.tabAwareFieldLabel(StringsEn, AccountModelTab.GEMINI))
+        assertEquals("周余量", AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC.tabAwareFieldLabel(StringsZh, AccountModelTab.CLAUDE))
+        assertEquals("周重置时间", AccountsSortMode.GEMINI_WEEKLY_RESET_ASC.tabAwareFieldLabel(StringsZh, AccountModelTab.GEMINI))
+    }
 }

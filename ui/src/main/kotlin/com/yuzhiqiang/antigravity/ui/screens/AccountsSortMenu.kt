@@ -46,23 +46,95 @@ internal fun AccountsSortMode.label(s: Strings, direction: AccountsSortDirection
     return "${fieldLabel(s)} · $order"
 }
 
+internal fun AccountsSortMode.tabAwareFieldLabel(s: Strings, modelTab: AccountModelTab): String = when (this) {
+    AccountsSortMode.DEFAULT,
+    AccountsSortMode.CLAUDE_PRIORITY -> s.accountsSortRoutingOrder
+    AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC -> s.accountsSortFiveHourQuota
+    AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> s.accountsSortWeeklyQuota
+    AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC -> s.accountsSortFiveHourReset
+    AccountsSortMode.GEMINI_WEEKLY_RESET_ASC -> s.accountsSortWeeklyReset
+    AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailability
+    AccountsSortMode.EMAIL_ASC -> s.accountsSortFieldEmail
+}
+
+internal fun AccountsSortMode.tabAwareChipLabel(
+    s: Strings,
+    direction: AccountsSortDirection = defaultDirection,
+    modelTab: AccountModelTab = AccountModelTab.GEMINI
+): String {
+    val field = tabAwareFieldLabel(s, modelTab)
+    val isDefaultOrder = (this == AccountsSortMode.DEFAULT || this == AccountsSortMode.CLAUDE_PRIORITY)
+    if (isDefaultOrder && direction == defaultDirection) {
+        return field
+    }
+    val order = directionLabel(direction, s)
+    return "$field · $order"
+}
+
 @Composable
 internal fun ColumnScope.AccountsSortMenuContent(
     sortMode: AccountsSortMode,
     onSortModeChange: (AccountsSortMode) -> Unit,
     direction: AccountsSortDirection = sortMode.defaultDirection,
     onDirectionChange: (AccountsSortDirection) -> Unit = {},
+    modelTab: AccountModelTab = AccountModelTab.GEMINI,
     s: Strings
 ) {
-    MenuSectionLabel(s.accountsSortSection)
-    AccountsSortMode.entries.forEach { mode ->
+    // 1. 智能调度分组
+    MenuSectionLabel(s.accountsSortSectionSmart)
+    val smartModes = if (modelTab == AccountModelTab.CLAUDE) {
+        listOf(AccountsSortMode.CLAUDE_PRIORITY, AccountsSortMode.CLAUDE_AVAILABILITY)
+    } else {
+        listOf(AccountsSortMode.DEFAULT)
+    }
+    smartModes.forEach { mode ->
         StudioDropdownMenuItem(
-            text = mode.fieldLabel(s),
+            text = mode.tabAwareFieldLabel(s, modelTab),
             isSelected = sortMode == mode,
             showCheckSlot = true,
             onClick = { onSortModeChange(mode) }
         )
     }
+
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 2.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    )
+
+    // 2. 配额余量与重置分组
+    MenuSectionLabel(s.accountsSortSectionQuota)
+    val quotaModes = listOf(
+        AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+        AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC,
+        AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
+        AccountsSortMode.GEMINI_WEEKLY_RESET_ASC
+    )
+    quotaModes.forEach { mode ->
+        StudioDropdownMenuItem(
+            text = mode.tabAwareFieldLabel(s, modelTab),
+            isSelected = sortMode == mode,
+            showCheckSlot = true,
+            onClick = { onSortModeChange(mode) }
+        )
+    }
+
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 2.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    )
+
+    // 3. 基础属性分组
+    MenuSectionLabel(s.accountsSortSectionBasic)
+    val basicModes = listOf(AccountsSortMode.EMAIL_ASC)
+    basicModes.forEach { mode ->
+        StudioDropdownMenuItem(
+            text = mode.tabAwareFieldLabel(s, modelTab),
+            isSelected = sortMode == mode,
+            showCheckSlot = true,
+            onClick = { onSortModeChange(mode) }
+        )
+    }
+
     HorizontalDivider(
         modifier = Modifier.padding(vertical = 2.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)

@@ -299,6 +299,7 @@ fun AccountsScreen(
         searchQuery,
         sortMode,
         sortDirection,
+        selectedModelTab,
         pinActive,
         quotas,
         effectiveHostAccount,
@@ -336,7 +337,8 @@ fun AccountsScreen(
             pinActive = pinActive,
             nowEpochSeconds = now,
             candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent,
-            selectedTag = selectedTag
+            selectedTag = selectedTag,
+            targetFamily = selectedModelTab.familyKey
         )
     }
 
@@ -370,7 +372,7 @@ fun AccountsScreen(
                                     selectedModelTab = tab
                                     if (tab == AccountModelTab.CLAUDE && sortMode == AccountsSortMode.DEFAULT) {
                                         accountViewModel.updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
-                                    } else if (tab == AccountModelTab.GEMINI && sortMode == AccountsSortMode.CLAUDE_PRIORITY) {
+                                    } else if (tab == AccountModelTab.GEMINI && (sortMode == AccountsSortMode.CLAUDE_PRIORITY || sortMode == AccountsSortMode.CLAUDE_AVAILABILITY)) {
                                         accountViewModel.updateSortMode(AccountsSortMode.DEFAULT)
                                     }
                                 }
@@ -408,6 +410,7 @@ fun AccountsScreen(
                 onSortModeChange = accountViewModel::updateSortMode,
                 direction = sortDirection,
                 onDirectionChange = accountViewModel::updateSortDirection,
+                modelTab = selectedModelTab,
                 onAddAccountClick = { showAddDialog = true },
                 isRefreshingQuotas = isRefreshingQuotas,
                 onRefreshAllQuotas = { accountViewModel.refreshAllQuotas() },

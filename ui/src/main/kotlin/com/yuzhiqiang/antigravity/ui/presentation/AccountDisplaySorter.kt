@@ -39,7 +39,8 @@ object AccountDisplaySorter {
         direction: AccountsSortDirection = sortMode.defaultDirection,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
         candidateMinPercent: Int = AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT,
-        selectedTag: String? = null
+        selectedTag: String? = null,
+        targetFamily: String? = null
     ): List<AccountInfo> {
         val query = searchQuery.trim()
         val list = accounts.filter { account ->
@@ -79,7 +80,12 @@ object AccountDisplaySorter {
             }
             return 50
         }
-        val values = list.associate { it.id to sortingQuota(quotas[it.id], sortMode, nowEpochSeconds) }
+        val effectiveFamily = targetFamily ?: when (sortMode) {
+            AccountsSortMode.DEFAULT -> "gemini"
+            AccountsSortMode.CLAUDE_PRIORITY -> "claude"
+            else -> "gemini"
+        }
+        val values = list.associate { it.id to sortingQuota(quotas[it.id], sortMode, nowEpochSeconds, targetFamily = effectiveFamily) }
         val utilityFamily = when (sortMode) {
             AccountsSortMode.DEFAULT -> "gemini"
             AccountsSortMode.CLAUDE_PRIORITY -> "claude"
@@ -164,9 +170,15 @@ object AccountDisplaySorter {
     fun sortingQuota(
         snapshot: AccountQuotaSnapshot?,
         sortMode: AccountsSortMode,
-        nowEpochSeconds: Long
+        nowEpochSeconds: Long,
+        targetFamily: String? = null
     ): ModelQuotaInfo? {
         if (snapshot == null) return null
+        val family = targetFamily ?: when (sortMode) {
+            AccountsSortMode.DEFAULT -> "gemini"
+            AccountsSortMode.CLAUDE_PRIORITY -> "claude"
+            else -> "gemini"
+        }
         val windows = when (sortMode) {
             AccountsSortMode.DEFAULT,
             AccountsSortMode.CLAUDE_PRIORITY -> listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY)
@@ -177,12 +189,12 @@ object AccountDisplaySorter {
             else -> return null
         }
         val slots = windows.flatMap { window ->
-            val groups = snapshot.groups.filter { it.family.equals("gemini", ignoreCase = true) }
+            val groups = snapshot.groups.filter { it.family.equals(family, ignoreCase = true) }
                 .flatMap { it.buckets }.filter { it.window == window }
             groups.ifEmpty {
                 snapshot.models.filter {
-                    it.window == window && (it.family.equals("gemini", ignoreCase = true) ||
-                        (it.family.isNullOrBlank() && it.id.contains("gemini", ignoreCase = true)))
+                    it.window == window && (it.family.equals(family, ignoreCase = true) ||
+                        (it.family.isNullOrBlank() && it.id.contains(family, ignoreCase = true)))
                 }
             }
         }

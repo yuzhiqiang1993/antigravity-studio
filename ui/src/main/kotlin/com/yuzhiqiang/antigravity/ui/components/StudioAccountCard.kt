@@ -92,6 +92,7 @@ fun StudioAccountCard(
     val boundSessions = state.boundSessions
     val isInPool = state.isInPool
     val isActivelyServing = state.isActivelyServing
+    val isServingInCurrentTab = state.isServingInCurrentTab
     val servingModelFamily = state.servingModelFamily
     val isGeminiActive = isActivelyServing && state.effectiveGeminiActive
     val isClaudeActive = isActivelyServing && state.effectiveClaudeActive
@@ -112,14 +113,13 @@ fun StudioAccountCard(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val isEffectiveFailover = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY || (strategy == null && isRelayServing)
-    val isRealFailoverServing = isActivelyServing && isRelayServing && isEffectiveFailover
+    val isRealFailoverServing = isServingInCurrentTab && isRelayServing && isEffectiveFailover
     val isEffectiveExpiring = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.RESET_FIRST && isInPool
     val effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring)
-    val isExpiringServing = isActivelyServing && isRelayServing && isEffectiveExpiring
+    val isExpiringServing = isServingInCurrentTab && isRelayServing && isEffectiveExpiring
 
     // 负载均衡：在池健康成员
     val isEffectiveRoundRobin = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
-    // 会话隔离：已绑定会话与空闲待分配
     val effectiveBoundCount = if (boundSessions.isNotEmpty()) boundSessions.size else boundSessionCount
     val isEffectiveSticky = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION
 
@@ -167,7 +167,7 @@ fun StudioAccountCard(
     val isRestricted = anomaly?.badgeLabel == s.accountsBadgeRestricted
     val isAnomaly = anomaly != null
 
-    val isSelected = isActivelyServing
+    val isSelected = isServingInCurrentTab
 
     val targetBorderWidth = if (isSelected) {
         1.2.dp
@@ -180,7 +180,11 @@ fun StudioAccountCard(
         animationSpec = tween(AppTokens.Motion.hover)
     )
 
-    val defaultPrimary = MaterialTheme.colorScheme.primary
+    val defaultPrimary = if (state.modelTab == com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE) {
+        AppTokens.Brand.claude.accent
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val defaultTertiary = MaterialTheme.colorScheme.tertiary
     val geminiColor = StudioThemeColors.geminiModelColor(isDark)
     val claudeColor = StudioThemeColors.claudeModelColor(isDark)
@@ -199,7 +203,7 @@ fun StudioAccountCard(
         )
     }
 
-    val targetBorderColor = if (isActivelyServing) {
+    val targetBorderColor = if (isServingInCurrentTab) {
         servingGlow.baseBorder.copy(
             alpha = if (isDark) {
                 if (isCardHovered) 0.75f else 0.60f
@@ -225,7 +229,7 @@ fun StudioAccountCard(
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
     // 活跃呼吸动效 (Breathing Glow for Active Serving) —— 仅在活跃且非受限时创建无限动画，避免空闲卡片每帧空转
-    val shouldBreathe = isActivelyServing && !isRestricted && motion.repeat
+    val shouldBreathe = isServingInCurrentTab && !isRestricted && motion.repeat
     val breathingCycle = if (shouldBreathe) {
         val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
         breathingTransition.animateFloat(
@@ -247,7 +251,11 @@ fun StudioAccountCard(
         animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationShort)),
         label = "activeBreathingAlpha"
     )
-    val breathingColor = MaterialTheme.colorScheme.primary
+    val breathingColor = if (state.modelTab == com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE) {
+        AppTokens.Brand.claude.accent
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val cardShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
 
     CompositionLocalProvider(LocalContentColor provides contentColorFor(animatedCardBg)) {
@@ -257,7 +265,7 @@ fun StudioAccountCard(
                 .offset { IntOffset(0, hoverLift.value.roundToPx()) }
                 .hoverable(cardInteractionSource)
                 .studioMarqueeBorder(
-                    enabled = isActivelyServing,
+                    enabled = isServingInCurrentTab,
                     cornerRadius = StudioDesignTokens.CornerRadius.card,
                     primaryColor = servingGlow.headBeam,
                     accentColor = servingGlow.tailBeam
@@ -421,12 +429,12 @@ fun StudioAccountCard(
                     }
 
                     // 2. 负载均衡池徽章
-                    if (isActivelyServing && isEffectiveRoundRobin && isInPool) {
+                    if (isServingInCurrentTab && isEffectiveRoundRobin && isInPool) {
                         RoundRobinPoolBadge(isDark = isDark, s = s)
                     }
 
                     // 3. 会话绑定徽章 (🔗 1 个会话)
-                    if (isActivelyServing && isEffectiveSticky && effectiveBoundCount > 0) {
+                    if (isServingInCurrentTab && isEffectiveSticky && effectiveBoundCount > 0) {
                         SessionBoundBadge(
                             boundSessions = boundSessions,
                             boundSessionCount = effectiveBoundCount,
@@ -437,9 +445,9 @@ fun StudioAccountCard(
                     }
 
                     // 4. 接力中服务态 (非宿主) 或 临期服务态 (使用中)
-                    if (isActivelyServing && isRealFailoverServing && activeHostLabel == null) {
+                    if (isServingInCurrentTab && isRealFailoverServing && activeHostLabel == null) {
                         RelayServingBadge(isDark = isDark, s = s)
-                    } else if (isActivelyServing && isEffectiveExpiring && !effectiveHostSuspended) {
+                    } else if (isServingInCurrentTab && isEffectiveExpiring && !effectiveHostSuspended) {
                         ExpiringServingBadge(isDark = isDark, s = s)
                     }
 

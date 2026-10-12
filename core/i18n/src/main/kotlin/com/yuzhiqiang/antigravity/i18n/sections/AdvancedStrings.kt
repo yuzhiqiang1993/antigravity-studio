@@ -94,11 +94,20 @@ interface AdvancedStrings {
     val accountsDirectionSection: String
     fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean): String
     val accountsSortSection: String
+    val accountsSortSectionSmart: String
+    val accountsSortSectionQuota: String
+    val accountsSortSectionBasic: String
+    val accountsSortRoutingOrder: String
+    val accountsSortFiveHourQuota: String
+    val accountsSortWeeklyQuota: String
+    val accountsSortFiveHourReset: String
+    val accountsSortWeeklyReset: String
     val accountsDirectionAsc: String
     val accountsDirectionDesc: String
     val accountsDisplayOnlyHint: String
     fun accountsDefaultSortHint(descending: Boolean): String
     fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean): String
+    fun accountsClaudeFieldSortHint(descending: Boolean, isQuota: Boolean): String
     val accountsGeminiStandbyHint: String
     val accountsSortByClaudePriority: String
     fun accountsSortByClaudePriorityTooltip(descending: Boolean): String
@@ -289,6 +298,14 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "周" else "5小时"}${if (isQuota) "余量" else "重置时间"}"
     override val accountsSortSection = "排序依据"
+    override val accountsSortSectionSmart = "智能调度"
+    override val accountsSortSectionQuota = "配额余量与重置"
+    override val accountsSortSectionBasic = "账号属性"
+    override val accountsSortRoutingOrder = "选号顺位"
+    override val accountsSortFiveHourQuota = "5小时余量"
+    override val accountsSortWeeklyQuota = "周余量"
+    override val accountsSortFiveHourReset = "5小时重置时间"
+    override val accountsSortWeeklyReset = "周重置时间"
     override val accountsDirectionAsc = "升序"
     override val accountsDirectionDesc = "降序"
     override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
@@ -300,6 +317,12 @@ object AdvancedStringsZh : AdvancedStrings {
             if (descending) "余量最多的排前面。" else "余量最少的排前面。"
         } else {
             if (descending) "重置时间最晚的排前面。" else "最快重置的排前面。"
+        }
+    override fun accountsClaudeFieldSortHint(descending: Boolean, isQuota: Boolean) =
+        if (isQuota) {
+            if (descending) "Claude 余量最多的排前面。" else "Claude 余量最少的排前面。"
+        } else {
+            if (descending) "Claude 重置时间最晚的排前面。" else "Claude 最快重置的排前面。"
         }
     override val accountsGeminiStandbyHint = "仅代表 Gemini 候补顺位，实际请求发往哪个账号由当前调度策略决定。"
     override val accountsSortByClaudePriority = "Claude 选号顺位"
@@ -518,6 +541,14 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "weekly" else "5-hour"} ${if (isQuota) "remaining" else "reset"}"
     override val accountsSortSection = "Sort by"
+    override val accountsSortSectionSmart = "Smart Routing"
+    override val accountsSortSectionQuota = "Quota & Reset"
+    override val accountsSortSectionBasic = "Account Properties"
+    override val accountsSortRoutingOrder = "Routing Order"
+    override val accountsSortFiveHourQuota = "5-Hour Quota"
+    override val accountsSortWeeklyQuota = "Weekly Quota"
+    override val accountsSortFiveHourReset = "5-Hour Reset"
+    override val accountsSortWeeklyReset = "Weekly Reset"
     override val accountsDirectionAsc = "Ascending"
     override val accountsDirectionDesc = "Descending"
     override val accountsDisplayOnlyHint = "Display only; does not affect routing."
@@ -529,6 +560,12 @@ object AdvancedStringsEn : AdvancedStrings {
             if (descending) "Most remaining quota at the top." else "Least remaining quota at the top."
         } else {
             if (descending) "Latest reset at the top." else "Earliest reset at the top."
+        }
+    override fun accountsClaudeFieldSortHint(descending: Boolean, isQuota: Boolean) =
+        if (isQuota) {
+            if (descending) "Claude accounts with highest quota first." else "Claude accounts with lowest quota first."
+        } else {
+            if (descending) "Claude accounts with latest reset first." else "Claude accounts with earliest reset first."
         }
     override val accountsGeminiStandbyHint = "Recommended Gemini backup candidates, not a promise for the next request"
     override val accountsSortByClaudePriority = "Claude Routing Order"
