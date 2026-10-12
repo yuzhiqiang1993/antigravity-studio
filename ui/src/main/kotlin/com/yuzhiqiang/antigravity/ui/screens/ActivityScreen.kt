@@ -99,6 +99,13 @@ fun ActivityScreen(
         }
     }
 
+    LaunchedEffect(tourManager.currentStep, tourManager.isActive) {
+        if (tourManager.isActive && tourManager.currentStep == TourStep.ACTIVITY_LOGS) {
+            if (currentPage != 1) activityViewModel.setPage(1)
+            if (displayedLogs.isNotEmpty()) listState.scrollToItem(0)
+        }
+    }
+
     // 实时日志到达、自动滚动开关开启、或切回第一页时，及时瞬时滚动到最顶部
     LaunchedEffect(displayedLogs.firstOrNull()?.id, autoScroll, currentPage) {
         if (autoScroll && currentPage == 1 && displayedLogs.isNotEmpty()) {
