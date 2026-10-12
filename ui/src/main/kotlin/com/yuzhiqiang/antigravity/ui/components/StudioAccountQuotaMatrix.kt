@@ -29,6 +29,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.ui.screens.AccountModelTab
 import com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
@@ -51,6 +52,7 @@ internal fun RingQuotaMatrixBlock(
     groups: List<QuotaGroup>,
     isDark: Boolean,
     modifier: Modifier = Modifier,
+    modelTab: AccountModelTab = AccountModelTab.GEMINI,
     isRefreshing: Boolean = false,
     geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
@@ -70,16 +72,17 @@ internal fun RingQuotaMatrixBlock(
         val themeServingColor = MaterialTheme.colorScheme.primary
 
         StudioCrossfade(
-            targetState = groups,
+            targetState = groups to modelTab,
             label = "quota_matrix_crossfade"
-        ) { currentGroups ->
+        ) { (currentGroups, activeTab) ->
             if (currentGroups.isEmpty()) {
-                // 骨架屏仪表盘：保持高度与正常卡片 100% 严格一致，流光呼吸加载
+                // 骨架屏仪表盘：保持高度与正常单卡 100% 严格一致，流光呼吸加载
                 QuotaDashboardSkeleton(
                     borderClr = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.15f
                     ),
                     isDark = isDark,
+                    modelTab = activeTab,
                     isRefreshing = isRefreshing,
                     geminiStatus = geminiStatus,
                     claudeStatus = claudeStatus,
@@ -90,14 +93,16 @@ internal fun RingQuotaMatrixBlock(
                 )
             } else {
                 val s = strings()
-                val geminiGroup = currentGroups.firstOrNull { it.family == "gemini" }
-                val claudeGroup = currentGroups.firstOrNull { it.family == "claude" }
+                val targetGroup = if (activeTab == AccountModelTab.GEMINI) {
+                    currentGroups.firstOrNull { it.family == "gemini" }
+                } else {
+                    currentGroups.firstOrNull { it.family == "claude" }
+                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 上部分: Gemini 模型族
-                    if (geminiGroup != null) {
+                if (activeTab == AccountModelTab.GEMINI) {
+                    if (targetGroup != null) {
                         RingFamilySection(
-                            group = geminiGroup,
+                            group = targetGroup,
                             isDark = isDark,
                             modelStatus = geminiStatus,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
@@ -116,18 +121,11 @@ internal fun RingQuotaMatrixBlock(
                             servingColor = themeServingColor
                         )
                     }
-
-                    HorizontalDivider(
-                        color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(
-                            alpha = 0.4f
-                        ),
-                        thickness = 1.dp
-                    )
-
-                    // 下部分: Claude 模型族
-                    if (claudeGroup != null) {
+                } else {
+                    // Claude 视角：单模型配额双环展示
+                    if (targetGroup != null) {
                         RingFamilySection(
-                            group = claudeGroup,
+                            group = targetGroup,
                             isDark = isDark,
                             modelStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
@@ -135,9 +133,15 @@ internal fun RingQuotaMatrixBlock(
                             servingColor = themeServingColor
                         )
                     } else {
-                        ClaudeRestrictedFamilySection(
+                        SkeletonFamilyBlock(
+                            title = s.accountsModelFamily("Claude"),
                             isDark = isDark,
-                            claudeStatus = claudeStatus
+                            isRefreshing = isRefreshing,
+                            modelStatus = claudeStatus,
+                            isForbidden = isForbidden,
+                            isError = isError,
+                            isServing = isClaudeActive,
+                            servingColor = themeServingColor
                         )
                     }
                 }
@@ -154,6 +158,7 @@ internal fun RingQuotaMatrixBlock(
 private fun QuotaDashboardSkeleton(
     borderClr: Color,
     isDark: Boolean,
+    modelTab: AccountModelTab = AccountModelTab.GEMINI,
     isRefreshing: Boolean = false,
     geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
@@ -164,11 +169,7 @@ private fun QuotaDashboardSkeleton(
 ) {
     val s = strings()
     val themeServingColor = MaterialTheme.colorScheme.primary
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // 1. Gemini 模型骨架
+    if (modelTab == AccountModelTab.GEMINI) {
         SkeletonFamilyBlock(
             title = s.accountsModelFamily("Gemini"),
             isDark = isDark,
@@ -179,27 +180,17 @@ private fun QuotaDashboardSkeleton(
             isServing = isGeminiActive,
             servingColor = themeServingColor
         )
-
-        HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 1.dp)
-
-        // 2. Claude 模型骨架
-        if (claudeStatus == ModelAvailabilityStatus.RESTRICTED) {
-            ClaudeRestrictedFamilySection(
-                isDark = isDark,
-                claudeStatus = claudeStatus
-            )
-        } else {
-            SkeletonFamilyBlock(
-                title = s.accountsModelFamily("Claude"),
-                isDark = isDark,
-                isRefreshing = isRefreshing,
-                modelStatus = claudeStatus,
-                isForbidden = isForbidden,
-                isError = isError,
-                isServing = isClaudeActive,
-                servingColor = themeServingColor
-            )
-        }
+    } else {
+        SkeletonFamilyBlock(
+            title = s.accountsModelFamily("Claude"),
+            isDark = isDark,
+            isRefreshing = isRefreshing,
+            modelStatus = claudeStatus,
+            isForbidden = isForbidden,
+            isError = isError,
+            isServing = isClaudeActive,
+            servingColor = themeServingColor
+        )
     }
 }
 

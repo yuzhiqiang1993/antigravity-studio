@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.theme.isDark
+
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
@@ -268,8 +270,43 @@ fun AccountsScreen(
     val activeKeyForSort = if (pinActive) activeServingAccountIds else emptySet()
     val activeTimesKeyForSort = if (pinActive) activeAccountStartTimes else emptyMap()
 
+    var selectedModelTab by remember { mutableStateOf(AccountModelTab.GEMINI) }
+
+    val isDark = MaterialTheme.isDark
+
+    val claudeEligibleAccounts = remember(accounts, quotas) {
+        accounts.filter { acc ->
+            val snapshot = quotas[acc.id]
+            val hasQuota = snapshot?.groups?.any { it.family.equals("claude", ignoreCase = true) } == true ||
+                    snapshot?.models?.any { it.family?.equals("claude", ignoreCase = true) == true } == true
+            val snapshotTier = snapshot?.effectiveProChannelTier ?: snapshot?.proChannelTier
+            val hasProAccess = snapshotTier?.hasClaudeAccess == true ||
+                    (acc.profile.tier == com.yuzhiqiang.antigravity.domain.model.account.AccountTier.PRO &&
+                            acc.claudeStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED &&
+                            !acc.tags.any { it.equals("jio", ignoreCase = true) })
+            val notRestricted = acc.claudeStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED
+            notRestricted && (hasQuota || hasProAccess)
+        }
+    }
+    val hasClaudeAccounts = claudeEligibleAccounts.isNotEmpty()
+    val claudeAccountsCount = claudeEligibleAccounts.size
+
+    LaunchedEffect(hasClaudeAccounts) {
+        if (!hasClaudeAccounts && selectedModelTab != AccountModelTab.GEMINI) {
+            selectedModelTab = AccountModelTab.GEMINI
+        }
+    }
+
+    val targetScopeAccounts = remember(accounts, selectedModelTab, claudeEligibleAccounts) {
+        if (selectedModelTab == AccountModelTab.CLAUDE) {
+            claudeEligibleAccounts
+        } else {
+            accounts
+        }
+    }
+
     val displayAccounts = remember(
-        accounts,
+        targetScopeAccounts,
         searchQuery,
         sortMode,
         sortDirection,
@@ -290,7 +327,7 @@ fun AccountsScreen(
     ) {
         val now = System.currentTimeMillis() / 1000L
         AccountDisplaySorter.calculateDisplayAccounts(
-            accounts = accounts,
+            accounts = targetScopeAccounts,
             searchQuery = searchQuery,
             sortMode = sortMode,
             direction = sortDirection,
@@ -324,9 +361,9 @@ fun AccountsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. 顶部主标题
-            val badge = remember(accounts.size, displayAccounts.size, searchQuery, selectedTag) {
+            val badge = remember(targetScopeAccounts.size, displayAccounts.size, searchQuery, selectedTag) {
                 calculateAccountsBadge(
-                    totalCount = accounts.size,
+                    totalCount = targetScopeAccounts.size,
                     displayCount = displayAccounts.size,
                     searchQuery = searchQuery,
                     selectedTag = selectedTag
@@ -388,6 +425,27 @@ fun AccountsScreen(
                     }
                 } else null
             )
+
+            // 2.1 模型能力 Tab（仅当账号池中有支持 Claude 的账号时条件展示）
+            if (hasClaudeAccounts) {
+                AccountModelTabBar(
+                    selectedTab = selectedModelTab,
+                    onSelectTab = { tab ->
+                        if (selectedModelTab != tab) {
+                            selectedModelTab = tab
+                            if (tab == AccountModelTab.CLAUDE && sortMode == AccountsSortMode.DEFAULT) {
+                                accountViewModel.updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
+                            } else if (tab == AccountModelTab.GEMINI && sortMode == AccountsSortMode.CLAUDE_PRIORITY) {
+                                accountViewModel.updateSortMode(AccountsSortMode.DEFAULT)
+                            }
+                        }
+                    },
+                    geminiCount = accounts.size,
+                    claudeCount = claudeAccountsCount,
+                    s = s,
+                    isDark = isDark
+                )
+            }
 
             // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
             BoxWithConstraints(
@@ -460,8 +518,13 @@ fun AccountsScreen(
                                     .padding(36.dp),
                                 contentAlignment = Alignment.Center
                             ) {
+                                val emptyMsg = if (selectedModelTab == AccountModelTab.CLAUDE && searchQuery.isBlank() && selectedTag == null) {
+                                    s.accountsClaudeSearchNoMatch
+                                } else {
+                                    s.accountsSearchNoMatch(searchQuery.trim())
+                                }
                                 Text(
-                                    text = s.accountsSearchNoMatch(searchQuery.trim()),
+                                    text = emptyMsg,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -623,7 +686,8 @@ fun AccountsScreen(
                                         isDebugMode = isDebugMode,
                                         urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
                                         geminiUrgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
-                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null
+                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null,
+                                        modelTab = selectedModelTab
                                     ),
                                     actions = cardActions
                                 )

@@ -174,11 +174,16 @@ class AccountDelegate(
                                 message = s.noticeSwitchResult(summary)
                             )
                         }
-                        if (report.appCli.isApplied ||
-                            report.appCli.status == AccountSwitchTargetStatus.PENDING_RESTART
-                        ) {
+                        val shouldRefreshModels = report.appCli.isApplied ||
+                            report.appCli.status == AccountSwitchTargetStatus.PENDING_RESTART ||
+                            report.ide.isApplied ||
+                            report.ide.status == AccountSwitchTargetStatus.PENDING_RESTART
+                        if (shouldRefreshModels) {
                             quotaPoller.refreshSingle(report.appliedAccount, true)
-                            onFetchOfficialModels()
+                            try {
+                                onFetchOfficialModels().join()
+                            } catch (_: Exception) {
+                            }
                         }
                     },
                     onFailure = { error ->

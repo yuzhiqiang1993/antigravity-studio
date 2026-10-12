@@ -390,13 +390,23 @@ val applicationServiceModule = module {
     single<ModelService> {
         val accounts = get<AccountStore>()
         val auth = get<GoogleAuthService>()
+        val hostActiveState = get<HostActiveStateHolder>()
         DefaultModelService(
             rawCatalog = OfficialCatalogProbe::getFormattedRawJson,
             modifiedCatalog = OfficialCatalogProbe::getFormattedModifiedJson,
             configStore = get(),
             accounts = accounts.accountsState,
             catalogUpdates = OfficialCatalogProbe.officialModelsFlow,
-            activeAccount = accounts::currentActiveAccount,
+            activeAccount = {
+                val hostEmail = hostActiveState.ideActiveEmail.value
+                    ?: hostActiveState.appCliActiveEmail.value
+                if (!hostEmail.isNullOrBlank()) {
+                    accounts.accountsState.value.firstOrNull { it.email.equals(hostEmail, ignoreCase = true) }
+                        ?: accounts.currentActiveAccount()
+                } else {
+                    accounts.currentActiveAccount()
+                }
+            },
             fetchCatalog = { account, excluded ->
                 OfficialCatalogProbe.fetchOfficialModels(
                     account,

@@ -31,7 +31,8 @@ data class AccountCardState(
     val isDebugMode: Boolean = false,
     val urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     val geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
-    val claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
+    val claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    val modelTab: com.yuzhiqiang.antigravity.ui.screens.AccountModelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI
 ) {
     val effectiveGeminiActive: Boolean
         get() = isGeminiActive || (isActivelyServing && !isClaudeActive && (servingModelFamily == null || servingModelFamily.contains("gemini", ignoreCase = true) || servingModelFamily == "mixed"))
