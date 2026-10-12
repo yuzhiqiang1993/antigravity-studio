@@ -42,6 +42,16 @@ data class AccountCardState(
 
     val isDualModelServing: Boolean
         get() = (effectiveGeminiActive && effectiveClaudeActive) || (isActivelyServing && servingModelFamily == "mixed")
+
+    /**
+     * 判断账号在当前选中的模型 Tab 视角下是否正在活跃服务。
+     * 若账号仅在服务 Gemini，但在 Claude Tab 视角下，该属性为 false（不显示跑马灯和使用中态）。
+     */
+    val isServingInCurrentTab: Boolean
+        get() = isActivelyServing && when (modelTab) {
+            com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI -> effectiveGeminiActive
+            com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE -> effectiveClaudeActive
+        }
 }
 
 /**

@@ -88,6 +88,7 @@ internal fun AccountsTopBar(
     onOpenWakeDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
+    modelTab: AccountModelTab = AccountModelTab.GEMINI,
     modifier: Modifier = Modifier
 ) {
     val platform = LocalDesktopPlatform.current
@@ -147,24 +148,36 @@ internal fun AccountsTopBar(
 
                         // 排序与筛选复用一个入口，避免让展示偏好混入请求调度。
                         var sortMenuExpanded by remember { mutableStateOf(false) }
-                        val sortLabel = sortMode.label(s, direction)
+                        val sortLabel = sortMode.tabAwareChipLabel(s, direction, modelTab)
                         val isDesc = direction == AccountsSortDirection.DESC
                         val sortHint = when (sortMode) {
                             AccountsSortMode.DEFAULT -> s.accountsDefaultSortHint(isDesc)
                             AccountsSortMode.CLAUDE_PRIORITY -> s.accountsSortByClaudePriorityTooltip(isDesc)
                             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
-                            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> s.accountsGeminiFieldSortHint(isDesc, isQuota = true)
+                            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> {
+                                if (modelTab == AccountModelTab.CLAUDE) s.accountsClaudeFieldSortHint(isDesc, isQuota = true)
+                                else s.accountsGeminiFieldSortHint(isDesc, isQuota = true)
+                            }
                             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
-                            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC -> s.accountsGeminiFieldSortHint(isDesc, isQuota = false)
+                            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC -> {
+                                if (modelTab == AccountModelTab.CLAUDE) s.accountsClaudeFieldSortHint(isDesc, isQuota = false)
+                                else s.accountsGeminiFieldSortHint(isDesc, isQuota = false)
+                            }
                             AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip(isDesc)
                             AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAscTooltip
                         }
                         val sortTooltip = listOfNotNull(
                             sortLabel, sortHint, s.accountsDisplayOnlyHint
                         ).joinToString("\n")
-                        val reverseDirectionTooltip =
+                        val reverseDirectionTooltip = if (sortMode == AccountsSortMode.DEFAULT || sortMode == AccountsSortMode.CLAUDE_PRIORITY) {
+                            if (direction == AccountsSortDirection.DESC) "当前: 优先推荐 (点击反转)" else "当前: 逆序 (点击恢复优先推荐)"
+                        } else {
                             "${s.accountsDirectionSection}: ${sortMode.directionLabel(direction, s)} → ${sortMode.directionLabel(direction.opposite, s)}"
-                        val hasDisplayPreference = sortMode != AccountsSortMode.DEFAULT || direction != sortMode.defaultDirection
+                        }
+                        val hasDisplayPreference = when (modelTab) {
+                            AccountModelTab.CLAUDE -> sortMode != AccountsSortMode.CLAUDE_PRIORITY || direction != sortMode.defaultDirection
+                            AccountModelTab.GEMINI -> sortMode != AccountsSortMode.DEFAULT || direction != sortMode.defaultDirection
+                        }
 
                         val chipShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
                         val chipContainerColor = if (hasDisplayPreference) {
@@ -293,6 +306,7 @@ internal fun AccountsTopBar(
                                     onSortModeChange = onSortModeChange,
                                     direction = direction,
                                     onDirectionChange = onDirectionChange,
+                                    modelTab = modelTab,
                                     s = s
                                 )
                             }
