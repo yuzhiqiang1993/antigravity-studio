@@ -184,9 +184,15 @@ fun StudioAccountCard(
     val defaultTertiary = MaterialTheme.colorScheme.tertiary
     val geminiColor = StudioThemeColors.geminiModelColor(isDark)
     val claudeColor = StudioThemeColors.claudeModelColor(isDark)
-    val servingGlow = remember(servingModelFamily, isDark, defaultPrimary, defaultTertiary) {
+    val activeTabFamily = state.modelTab.familyKey
+    val servingGlow = remember(servingModelFamily, isDark, defaultPrimary, defaultTertiary, state.modelTab) {
+        val effectiveFamily = if (isDualModelServing) {
+            activeTabFamily
+        } else {
+            servingModelFamily ?: activeTabFamily
+        }
         StudioThemeColors.servingGlowColors(
-            modelFamily = servingModelFamily,
+            modelFamily = effectiveFamily,
             isDark = isDark,
             defaultPrimary = defaultPrimary,
             defaultTertiary = defaultTertiary
@@ -548,6 +554,7 @@ fun StudioAccountCard(
             RingQuotaMatrixBlock(
                 groups = displayGroups,
                 isDark = isDark,
+                modelTab = state.modelTab,
                 isRefreshing = isRefreshing,
                 geminiStatus = account.geminiStatus,
                 claudeStatus = account.claudeStatus,

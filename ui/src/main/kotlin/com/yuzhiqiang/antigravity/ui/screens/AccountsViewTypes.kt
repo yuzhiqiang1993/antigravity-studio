@@ -3,6 +3,16 @@ package com.yuzhiqiang.antigravity.ui.screens
 /**
  * 账号列表视图模式：网格卡片 (GRID) 或紧凑列表 (LIST)。
  */
+/**
+ * 账号列表模型族视图 Tab 枚举：Gemini 算力池或 Claude 专享池。
+ */
+enum class AccountModelTab {
+    GEMINI,
+    CLAUDE;
+
+    val familyKey: String get() = if (this == GEMINI) "gemini" else "claude"
+}
+
 enum class AccountsViewMode {
     GRID,
     LIST

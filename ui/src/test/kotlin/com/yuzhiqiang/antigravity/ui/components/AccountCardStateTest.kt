@@ -118,6 +118,15 @@ class AccountCardStateTest {
     }
 
     @Test
+    fun testModelTabDefaultsToGeminiAndAllowsClaude() {
+        val defaultState = AccountCardState()
+        assertEquals(com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI, defaultState.modelTab)
+
+        val claudeState = AccountCardState(modelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE)
+        assertEquals(com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE, claudeState.modelTab)
+    }
+
+    @Test
     fun testFallbackWhenActivelyServingWithUnknownThirdPartyModel() {
         val state = AccountCardState(
             isActivelyServing = true,

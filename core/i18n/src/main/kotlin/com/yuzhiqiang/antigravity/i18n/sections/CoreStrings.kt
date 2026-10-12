@@ -67,6 +67,9 @@ interface CoreStrings {
     val accountsClaudeRestrictedTitle: String
     val accountsClaudeRestrictedDescription: String
     val accountsClaudeRestrictedTooltip: String
+    fun accountsModelTabGemini(count: Int): String
+    fun accountsModelTabClaude(count: Int): String
+    val accountsClaudeSearchNoMatch: String
     val accountsAnomalyRestrictedTitle: String
     val accountsAnomalyExpiredTitle: String
     val accountsAnomalyErrorTitle: String

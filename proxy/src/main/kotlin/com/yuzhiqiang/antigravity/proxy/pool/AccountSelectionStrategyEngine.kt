@@ -119,7 +119,13 @@ class AccountSelectionStrategyEngine(
             val threshold = context.config.effectiveCandidateMinPercent
             val eligible = context.allAccounts.filter { account ->
                 val hasCredential = account.tokens.refreshToken.isNotBlank() || account.tokens.accessToken.isNotBlank()
-                val isClaudeRestricted = family == "claude" && account.claudeStatus == com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus.RESTRICTED
+                val snapshot = context.quotas[account.id]
+                val isClaudeRestricted = family == "claude" && (
+                    account.claudeStatus == com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus.RESTRICTED ||
+                    snapshot?.proChannelTier == com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_GEMINI_ONLY ||
+                    account.tags.any { it.equals("jio", ignoreCase = true) } ||
+                    (snapshot != null && snapshot.groups.isNotEmpty() && snapshot.groups.none { it.family.equals("claude", ignoreCase = true) })
+                )
                 !isClaudeRestricted &&
                         account.id !in context.config.excludedAccountIds &&
                         account.id !in excludedAccountIds &&
