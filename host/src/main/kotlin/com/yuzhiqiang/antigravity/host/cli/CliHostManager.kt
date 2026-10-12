@@ -73,12 +73,21 @@ object CliHostManager {
                 add(File("/usr/bin/agy"))
             }
         }
-        return candidates.filterNot { file ->
-            val path = file.absolutePath.replace('\\', '/')
-            path.contains("/Antigravity IDE", ignoreCase = true) ||
-                    path.contains("/Antigravity-IDE", ignoreCase = true) ||
-                    path.contains("/Antigravity Studio", ignoreCase = true)
-        }.distinct()
+        return candidates.filter(::isLegitimateAgyBinary).distinct()
+    }
+
+    internal fun isLegitimateAgyBinary(file: File): Boolean {
+        val path = file.absolutePath.replace('\\', '/').lowercase()
+        if (path.contains("/antigravity ide") ||
+            path.contains("/antigravity-ide") ||
+            path.contains("/antigravity studio") ||
+            path.contains("/python") ||
+            path.contains("/scripts/") ||
+            path.contains("/site-packages/")
+        ) {
+            return false
+        }
+        return true
     }
 
     private fun findExecutableInPath(command: String): File? {
@@ -87,11 +96,11 @@ object CliHostManager {
             val cmd = if (os.contains("win")) "where" else "/usr/bin/which"
             val result = ProcessCommand.runCommand(cmd, command, timeoutSeconds = 1)
             if (result.isSuccess) {
-                val output = result.output.lineSequence().firstOrNull()?.trim()
-                if (!output.isNullOrBlank()) {
-                    val file = File(output)
-                    if (file.exists()) file else null
-                } else null
+                result.output.lineSequence()
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .map(::File)
+                    .firstOrNull { it.exists() && isLegitimateAgyBinary(it) }
             } else null
         } catch (_: Exception) {
             null

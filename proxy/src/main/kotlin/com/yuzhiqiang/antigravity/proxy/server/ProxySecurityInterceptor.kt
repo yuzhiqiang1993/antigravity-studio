@@ -24,7 +24,10 @@ object ProxySecurityInterceptor {
     suspend fun interceptCall(call: ApplicationCall): Boolean {
         val hostHeader = call.request.headers[HttpHeaders.Host]
         if (!isAllowedHost(hostHeader)) {
-            call.respond(HttpStatusCode.Forbidden, "Forbidden: Invalid Host header")
+            call.respond(
+                HttpStatusCode.Forbidden,
+                "Forbidden: Invalid Host header '$hostHeader'. Antigravity Studio is a model endpoint reverse proxy, not a general HTTP proxy. Do not configure it as http.proxy in your editor or system."
+            )
             return false
         }
         val originHeader = call.request.headers[HttpHeaders.Origin]

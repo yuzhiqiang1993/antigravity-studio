@@ -86,6 +86,39 @@ class PortHostTrackerTest {
     }
 
     @Test
+    fun classifiesWindowsProcessesAccuratelyWithParentCommand() {
+        // Windows 下 tasklist 只能拿到映像名 "agy.exe"，但父进程为 "Code.exe" 时精准识别为 VS Code 扩展
+        assertEquals(
+            ClientSourceDetector.CLIENT_VSCODE,
+            PortHostTracker.classifyProcess(
+                commandLine = "agy.exe",
+                commandName = "agy.exe",
+                parentCommandName = "Code.exe"
+            )
+        )
+
+        // 父进程为 "Antigravity IDE.exe" 时精准识别为 IDE
+        assertEquals(
+            ClientSourceDetector.CLIENT_IDE,
+            PortHostTracker.classifyProcess(
+                commandLine = "agy.exe",
+                commandName = "agy.exe",
+                parentCommandName = "Antigravity IDE.exe"
+            )
+        )
+
+        // 父进程为终端 powershell / cmd 时识别为 CLI
+        assertEquals(
+            ClientSourceDetector.CLIENT_CLI,
+            PortHostTracker.classifyProcess(
+                commandLine = "agy.exe",
+                commandName = "agy.exe",
+                parentCommandName = "powershell.exe"
+            )
+        )
+    }
+
+    @Test
     fun resolvesClientFromRegisteredPortWithZeroLatency() {
         PortHostTracker.registerPort(port = 63722, clientName = ClientSourceDetector.CLIENT_VSCODE, pid = "96717")
         PortHostTracker.registerPort(port = 63679, clientName = ClientSourceDetector.CLIENT_APP, pid = "96130")

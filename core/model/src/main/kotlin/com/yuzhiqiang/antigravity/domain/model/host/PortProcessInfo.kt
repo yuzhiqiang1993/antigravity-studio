@@ -10,5 +10,6 @@ data class PortProcessOwner(
 data class ProcessCommandInfo(
     val commandLine: String? = null,
     val commandName: String? = null,
-    val arguments: List<String>? = null
+    val arguments: List<String>? = null,
+    val parentCommandName: String? = null
 )

@@ -324,7 +324,8 @@ object PortHostTracker {
             for ((pid, info) in probe.commandInfo(unresolvedPids)) {
                 pidInfoCache[pid] = classifyProcess(
                     commandLine = info.commandLine.orEmpty(),
-                    commandName = info.commandName.orEmpty()
+                    commandName = info.commandName.orEmpty(),
+                    parentCommandName = info.parentCommandName.orEmpty()
                 ) to now
             }
         } catch (e: Exception) {
@@ -336,6 +337,7 @@ object PortHostTracker {
         val cmdLine = info.commandLine
         val cmd = info.commandName
         val args = info.arguments?.joinToString(" ")
+        val parentCmd = info.parentCommandName.orEmpty()
         val fullCmd = when {
             !cmdLine.isNullOrBlank() -> cmdLine
             !cmd.isNullOrBlank() && !args.isNullOrBlank() -> "$cmd $args"
@@ -344,21 +346,30 @@ object PortHostTracker {
         }
         val lowerCmd = fullCmd.lowercase()
         val isAgyBinary = lowerCmd.endsWith("/agy") || lowerCmd.endsWith("\\agy.exe") || lowerCmd == "agy" || lowerCmd == "agy.exe"
-        if (isAgyBinary && cmdLine.isNullOrBlank() && args.isNullOrBlank()) {
+        if (isAgyBinary && cmdLine.isNullOrBlank() && args.isNullOrBlank() && parentCmd.isBlank()) {
             return null
         }
-        val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd.orEmpty())
+        val clientName = classifyProcess(
+            commandLine = fullCmd,
+            commandName = cmd.orEmpty(),
+            parentCommandName = parentCmd
+        )
         return clientName.takeIf { it != ClientSourceDetector.CLIENT_UNKNOWN }
     }
 
     /**
      * 核心特征匹配器：基于进程启动命令行与进程名判定宿主身份（具备多宿主高扩展性）
      */
-    fun classifyProcess(commandLine: String, commandName: String = ""): String {
+    fun classifyProcess(
+        commandLine: String,
+        commandName: String = "",
+        parentCommandName: String = ""
+    ): String {
         // 关键防护：移除命令行中携带的工作区/文件夹路径参数（如 --add-dir=...），防止用户打开的项目目录名污染宿主判断
         val sanitizedCmd = commandLine.replace(WORKSPACE_ARG_REGEX, " ")
         val lowerCmd = sanitizedCmd.lowercase()
         val lowerName = commandName.lowercase()
+        val lowerParent = parentCommandName.lowercase()
 
         return when {
             // 1. VS Code 扩展 (通过 agy --hub 启动，带有 --hub-port 或在 Code 进程树下) - 专有特征优先短路
@@ -369,9 +380,12 @@ object PortHostTracker {
                     lowerCmd.contains("code.exe") ||
                     lowerCmd.contains("code helper") ||
                     lowerCmd.contains("/visual studio code.app/") ||
-                    ((lowerName == "agy" || lowerName == "agy.exe") && (lowerCmd.contains("--hub") || lowerCmd.contains("vscode"))) -> ClientSourceDetector.CLIENT_VSCODE
+                    lowerParent == "code.exe" ||
+                    lowerParent.contains("code helper") ||
+                    lowerParent.contains("visual studio code") ||
+                    ((lowerName == "agy" || lowerName == "agy.exe") && (lowerCmd.contains("--hub") || lowerCmd.contains("vscode") || lowerParent.contains("code"))) -> ClientSourceDetector.CLIENT_VSCODE
 
-            // 2. Antigravity IDE (基于 VS Code 魔改的独立官方 IDE，严格限定安装包路径或专有 app_data_dir 参数)
+            // 2. Antigravity IDE (基于 VS Code 魔改的独立官方 IDE，严格限定安装包路径或专有 app_data_dir 参数，或其父进程为 IDE)
             lowerCmd.contains("antigravity ide.app") ||
                     lowerCmd.contains("/antigravity ide/") ||
                     lowerCmd.contains("\\antigravity ide\\") ||
@@ -380,7 +394,9 @@ object PortHostTracker {
                     lowerCmd.contains("/antigravity-ide.app/") ||
                     lowerCmd.contains("--app_data_dir antigravity-ide") ||
                     lowerCmd.contains("--app_data_dir=antigravity-ide") ||
-                    lowerCmd.contains("--subclient_type ide") -> ClientSourceDetector.CLIENT_IDE
+                    lowerCmd.contains("--subclient_type ide") ||
+                    lowerParent.contains("antigravity ide") ||
+                    lowerParent.contains("antigravity-ide") -> ClientSourceDetector.CLIENT_IDE
 
             // 3. Antigravity 2.0 (独立桌面端应用)
             lowerCmd.contains("antigravity.app") ||

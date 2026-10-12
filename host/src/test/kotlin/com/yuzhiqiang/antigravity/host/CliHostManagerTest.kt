@@ -35,6 +35,15 @@ class CliHostManagerTest {
     }
 
     @Test
+    fun testIsLegitimateAgyBinaryRejectsPythonScripts() {
+        assertTrue(CliHostManager.isLegitimateAgyBinary(java.io.File("/usr/local/bin/agy")))
+        assertTrue(CliHostManager.isLegitimateAgyBinary(java.io.File("C:\\Users\\user\\.cargo\\bin\\agy.exe")))
+        assertFalse(CliHostManager.isLegitimateAgyBinary(java.io.File("C:\\Python311\\Scripts\\agy.exe")))
+        assertFalse(CliHostManager.isLegitimateAgyBinary(java.io.File("C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\\agy.exe")))
+        assertFalse(CliHostManager.isLegitimateAgyBinary(java.io.File("/home/user/.venv/lib/python3.10/site-packages/agy")))
+    }
+
+    @Test
     fun enableDisableAndResetPreserveAppAndSharedEnvironment() {
         environment.endpoint = "https://external.example.invalid"
         assertTrue(HostOwnershipStore.enableLaunchIntegration(EnvironmentOwner.APP, 8340).isSuccess)
