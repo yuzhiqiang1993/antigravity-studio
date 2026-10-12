@@ -354,12 +354,6 @@ private fun SkeletonFamilyBlock(
                     isDark = isDark
                 )
             }
-            if (isServing) {
-                ModelServingBadge(
-                    modelColor = servingColor,
-                    isDark = isDark
-                )
-            }
             if (isRefreshing) {
                 Box(
                     modifier = Modifier
@@ -571,13 +565,6 @@ private fun RingFamilySection(
                     ModelStatusBadge(
                         status = modelStatus,
                         modelFamily = group.label,
-                        isDark = isDark
-                    )
-                }
-
-                if (isServing) {
-                    ModelServingBadge(
-                        modelColor = servingColor,
                         isDark = isDark
                     )
                 }
