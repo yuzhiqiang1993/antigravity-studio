@@ -138,7 +138,18 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageKpiGrid.kt", "TokenCompositionBar", "未使用的废弃 Token 构成条组件"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
-            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/StudioAccountCardBadges.kt", "servingBorder", "已由 studioMarqueeBorder 替代的废弃修饰符"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/dialogs/policy/PolicyPresetTab.kt", "minCapacity", "未使用的枚举容量属性"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ActivityLogBadges.kt", "formatLogTime", "未使用的日志时间包装函数"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ActivityLogBadges.kt", "MetricPill", "已废弃的指标胶囊组件"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ActivityLogBadges.kt", "ActivityTokenMetricsRow", "已被新指标栏替代的内部组件"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/overview/OverviewTopologySection.kt", "rememberAnimatedOffset", "未接入拓扑图连线的私有动画函数"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/activity/ClientSourceDetector.kt", "NON_ALPHANUMERIC_REGEX", "未使用的客户端探测正则常量"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughRequestSupport.kt", "containsAsciiBytes", "未使用的 ASCII 字节比对工具方法"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/LocalProxyServer.kt", "PayloadTooLargeException", "已被临时文件自适应溢出替代的废弃异常类"),
+            Triple("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/session/title/LlmTitleResponseParser.kt", "parseLlmTitleStream", "未引用的单数流式标题解析函数"),
+            Triple("application/src/main/kotlin/com/yuzhiqiang/antigravity/services/routing/RouteTopologyCoordinator.kt", "parseHostType", "未使用的宿主类型解析私有函数")
         )
 
         for ((relPath, symbol, reason) in deadCodeSignatures) {

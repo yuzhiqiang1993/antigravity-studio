@@ -373,8 +373,6 @@ class RouteTopologyCoordinator(
         return quota?.percentage
     }
 
-    internal fun parseHostType(clientSource: String?): HostType? = resolveActivityClientSource(clientSource).hostType
-
     override fun close() {
         coordinatorJob.cancel()
     }

@@ -122,18 +122,6 @@ internal fun StudioCardActionButton(
         }
     }
 }
-@Deprecated(
-    message = "Use Modifier.studioMarqueeBorder directly for cross-module consistency",
-    replaceWith = ReplaceWith("this.studioMarqueeBorder(primaryColor = primaryColor, accentColor = accentColor)", "com.yuzhiqiang.antigravity.ui.animation.studioMarqueeBorder")
-)
-@Composable
-internal fun Modifier.servingBorder(
-    primaryColor: Color = MaterialTheme.colorScheme.primary,
-    accentColor: Color = primaryColor.copy(alpha = 0.60f)
-): Modifier = this.studioMarqueeBorder(
-    primaryColor = primaryColor,
-    accentColor = accentColor
-)
 
 /**
  * 账号卡片绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）

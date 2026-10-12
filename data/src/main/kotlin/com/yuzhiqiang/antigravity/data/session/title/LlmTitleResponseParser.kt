@@ -28,10 +28,6 @@ class LlmTitleResponseParser(
         )
     }
 
-    internal suspend fun parseLlmTitleStream(channel: ByteReadChannel, isZh: Boolean): String? {
-        return parseLlmTitleResponse(readStream(channel), isZh)
-    }
-
     private suspend fun readStream(channel: ByteReadChannel): String {
         val body = StringBuilder()
         while (true) {

@@ -53,9 +53,6 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
-import com.yuzhiqiang.antigravity.ui.utils.formatLogTimestamp
-
-internal fun formatLogTime(timestampMs: Long): String = formatLogTimestamp(timestampMs)
 
 @Composable
 internal fun ActionTypeBadge(
@@ -97,52 +94,6 @@ internal fun ActionTypeBadge(
     }
 }
 
-@Composable
-internal fun MetricPill(
-    icon: ImageVector,
-    text: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-    tooltip: String? = null
-) {
-    val pillContent = @Composable {
-        Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = color.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, color.copy(alpha = 0.22f)),
-            modifier = modifier
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = color
-                )
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = color
-                )
-            }
-        }
-    }
-
-    if (!tooltip.isNullOrBlank()) {
-        StudioTooltip(text = tooltip) {
-            pillContent()
-        }
-    } else {
-        pillContent()
-    }
-}
 
 @Composable
 internal fun ClientSourceBadge(
@@ -513,37 +464,6 @@ internal fun ActivityEndpointBadge(
     ActivityEndpointBadge(uiModel = uiModel, modifier = modifier)
 }
 
-@Composable
-internal fun ActivityTokenMetricsRow(
-    log: ActivityLog,
-    s: Strings,
-    modifier: Modifier = Modifier,
-    cost: ActivityCostEstimate? = null
-) {
-    val total = log.displayTotalTokens ?: return
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        StudioTooltip(activityTokenDetails(log, s)) {
-            Text(
-                text = formatActivityTokens(total),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (cost != null && (cost.costUsd ?: 0.0) > 0.0) {
-            StudioTooltip(activityCostTooltip(cost, s)) {
-                Text(
-                    text = formatActivityCost(cost, s),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-}
 
 /**
  * 日志行右侧指标链条：首字耗时、总耗时、Token数、预估费用纯文字排布，以居中点 (·) 分割
