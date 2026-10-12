@@ -360,20 +360,41 @@ fun AccountsScreen(
             }
             PageHeader(
                 title = s.navAccounts,
-                badge = badge
+                badge = badge,
+                action = if (hasClaudeAccounts) {
+                    {
+                        AccountModelTabBar(
+                            selectedTab = selectedModelTab,
+                            onSelectTab = { tab ->
+                                if (selectedModelTab != tab) {
+                                    selectedModelTab = tab
+                                    if (tab == AccountModelTab.CLAUDE && sortMode == AccountsSortMode.DEFAULT) {
+                                        accountViewModel.updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
+                                    } else if (tab == AccountModelTab.GEMINI && sortMode == AccountsSortMode.CLAUDE_PRIORITY) {
+                                        accountViewModel.updateSortMode(AccountsSortMode.DEFAULT)
+                                    }
+                                }
+                            },
+                            geminiCount = accounts.size,
+                            claudeCount = claudeAccountsCount,
+                            s = s,
+                            isDark = isDark
+                        )
+                    }
+                } else null
             )
 
             accountLoadError?.let { error ->
                 Text(text = "${s.accountsStorageWarning}\n$error", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
 
-            // 只有账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示。
+            // 只有当前视图范围内账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示。
             // 导览处于账号相关步骤时必须渲染看板，以便让 Step 5 (ACCOUNTS_SCHEDULING) 能精准聚焦锚点
-            val shouldShowRelayDashboard = accounts.size >= 2 || (tourManager.isActive && tourManager.currentStep.tab == NavTab.ACCOUNTS)
+            val shouldShowRelayDashboard = targetScopeAccounts.size >= 2 || (tourManager.isActive && tourManager.currentStep.tab == NavTab.ACCOUNTS)
 
-            val poolQuotaSummaries = remember(accounts, quotas, config.accountPoolRelayConfig.excludedAccountIds) {
+            val poolQuotaSummaries = remember(targetScopeAccounts, quotas, config.accountPoolRelayConfig.excludedAccountIds) {
                 com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator.calculate(
-                    accounts = accounts,
+                    accounts = targetScopeAccounts,
                     quotas = quotas,
                     excludedAccountIds = config.accountPoolRelayConfig.excludedAccountIds.toSet()
                 )
@@ -401,40 +422,20 @@ fun AccountsScreen(
                 poolRelayContent = if (shouldShowRelayDashboard) {
                     {
                         AccountPoolDashboard(
-                            accounts = accounts,
+                            accounts = targetScopeAccounts,
                             quotas = quotas,
                             relayConfig = config.accountPoolRelayConfig,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },
                             onUpdateCandidateMinPercent = { accountViewModel.updateCandidateMinPercent(it) },
+                            modelTab = selectedModelTab,
                             wrapInCard = false,
                             modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)
                         )
                     }
                 } else null
             )
-
-            // 2.1 模型能力 Tab（仅当账号池中有支持 Claude 的账号时条件展示）
-            if (hasClaudeAccounts) {
-                AccountModelTabBar(
-                    selectedTab = selectedModelTab,
-                    onSelectTab = { tab ->
-                        if (selectedModelTab != tab) {
-                            selectedModelTab = tab
-                            if (tab == AccountModelTab.CLAUDE && sortMode == AccountsSortMode.DEFAULT) {
-                                accountViewModel.updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
-                            } else if (tab == AccountModelTab.GEMINI && sortMode == AccountsSortMode.CLAUDE_PRIORITY) {
-                                accountViewModel.updateSortMode(AccountsSortMode.DEFAULT)
-                            }
-                        }
-                    },
-                    geminiCount = accounts.size,
-                    claudeCount = claudeAccountsCount,
-                    s = s,
-                    isDark = isDark
-                )
-            }
 
             // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
             BoxWithConstraints(

@@ -287,6 +287,8 @@ object CoreStringsZh : CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     override val accountsAggregatePoolTitle = "账号池调度"
     override val accountsAggregatePoolShortTitle = "调度"
+    override val accountsAggregatePoolClaudeTitle = "Claude 专享池调度"
+    override val accountsAggregatePoolClaudeShortTitle = "Claude 调度"
     override val accountsRelayEnabledNotice = "已开启账号池调度"
     override val accountsRelayDisabledNotice = "已停用账号池调度"
     override val accountsRelayConfigureBtn = "调度配置"
@@ -335,6 +337,8 @@ object CoreStringsZh : CoreStrings {
     // Pool Total Quota Runway
     override val accountsPoolQuotaFiveHourLabel = "5h"
     override val accountsPoolQuotaWeeklyLabel = "周"
+    override val accountsPoolQuotaFiveHourFullLabel = "5小时"
+    override val accountsPoolQuotaWeeklyFullLabel = "周额度"
     override val accountsPoolQuotaOverview = "账号池总配额"
     override val accountsPoolQuotaTooltip = "当前可调度的 5 小时有效额度。周额度用完的账号已剔除，不计入容量。"
     override val accountsPoolQuotaKnownOnly = "按已同步账号的剩余配额实时累计"
