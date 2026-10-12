@@ -275,18 +275,7 @@ fun AccountsScreen(
     val isDark = MaterialTheme.isDark
 
     val claudeEligibleAccounts = remember(accounts, quotas) {
-        accounts.filter { acc ->
-            val snapshot = quotas[acc.id]
-            val hasQuota = snapshot?.groups?.any { it.family.equals("claude", ignoreCase = true) } == true ||
-                    snapshot?.models?.any { it.family?.equals("claude", ignoreCase = true) == true } == true
-            val snapshotTier = snapshot?.effectiveProChannelTier ?: snapshot?.proChannelTier
-            val hasProAccess = snapshotTier?.hasClaudeAccess == true ||
-                    (acc.profile.tier == com.yuzhiqiang.antigravity.domain.model.account.AccountTier.PRO &&
-                            acc.claudeStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED &&
-                            !acc.tags.any { it.equals("jio", ignoreCase = true) })
-            val notRestricted = acc.claudeStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED
-            notRestricted && (hasQuota || hasProAccess)
-        }
+        accounts.filter { acc -> isClaudeEligibleAccount(acc, quotas[acc.id]) }
     }
     val hasClaudeAccounts = claudeEligibleAccounts.isNotEmpty()
     val claudeAccountsCount = claudeEligibleAccounts.size
