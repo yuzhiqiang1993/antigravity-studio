@@ -286,8 +286,8 @@ object CoreStringsEn : CoreStrings {
     override fun trayTooltipNormal(hostEmail: String) = "Antigravity Studio - Proxy Active: $hostEmail"
 
     // Aggregate Capacity Pool & Relay Runway
-    override val accountsAggregatePoolTitle = "Account Pool Dispatch"
-    override val accountsAggregatePoolShortTitle = "Dispatch"
+    override val accountsAggregatePoolTitle = "Gemini Pool Dispatch"
+    override val accountsAggregatePoolShortTitle = "Gemini Dispatch"
     override val accountsAggregatePoolClaudeTitle = "Claude Pool Dispatch"
     override val accountsAggregatePoolClaudeShortTitle = "Claude Dispatch"
     override val accountsRelayEnabledNotice = "Account pool dispatch enabled"

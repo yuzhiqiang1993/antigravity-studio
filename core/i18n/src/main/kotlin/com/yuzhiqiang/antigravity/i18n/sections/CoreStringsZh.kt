@@ -285,9 +285,9 @@ object CoreStringsZh : CoreStrings {
     override fun trayTooltipNormal(hostEmail: String) = "Antigravity Studio - 代理正常: $hostEmail"
 
     // Aggregate Capacity Pool & Relay Runway
-    override val accountsAggregatePoolTitle = "账号池调度"
-    override val accountsAggregatePoolShortTitle = "调度"
-    override val accountsAggregatePoolClaudeTitle = "Claude 专享池调度"
+    override val accountsAggregatePoolTitle = "Gemini 调度池"
+    override val accountsAggregatePoolShortTitle = "Gemini 调度"
+    override val accountsAggregatePoolClaudeTitle = "Claude 调度池"
     override val accountsAggregatePoolClaudeShortTitle = "Claude 调度"
     override val accountsRelayEnabledNotice = "已开启账号池调度"
     override val accountsRelayDisabledNotice = "已停用账号池调度"
