@@ -1,11 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -624,30 +620,3 @@ fun OverviewTopologySection(
     )
 }
 
-/**
- * 物理端点平滑位移记忆器：
- * 1. 首次测量获得有效物理坐标时瞬间 snapTo，避免从屏幕左上角 (0, 0) 产生飞线；
- * 2. 目标卡片因对齐排序或列表换序发生位移时，端点坐标以 400ms FastOutSlowInEasing 平滑滑动，连线跟随卡片丝滑变形。
- */
-@Composable
-private fun rememberAnimatedOffset(
-    target: Offset,
-    animationSpec: AnimationSpec<Offset> = tween(400, easing = FastOutSlowInEasing)
-): Offset {
-    if (target == Offset.Zero) return Offset.Zero
-
-    var previousTarget by remember { mutableStateOf<Offset?>(null) }
-    val animatable = remember { Animatable(target, Offset.VectorConverter) }
-
-    LaunchedEffect(target) {
-        val prev = previousTarget
-        previousTarget = target
-        if (prev != null && prev != Offset.Zero && prev != target) {
-            animatable.animateTo(target, animationSpec)
-        } else {
-            animatable.snapTo(target)
-        }
-    }
-
-    return if (previousTarget == null || previousTarget == Offset.Zero) target else animatable.value
-}

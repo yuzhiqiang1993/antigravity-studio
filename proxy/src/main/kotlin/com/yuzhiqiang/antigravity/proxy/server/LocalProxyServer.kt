@@ -280,5 +280,3 @@ class LocalProxyServer(
         fun applyCorsHeaders(call: ApplicationCall) = ProxySecurityInterceptor.applyCorsHeaders(call)
     }
 }
-
-class PayloadTooLargeException(message: String) : IllegalArgumentException(message)

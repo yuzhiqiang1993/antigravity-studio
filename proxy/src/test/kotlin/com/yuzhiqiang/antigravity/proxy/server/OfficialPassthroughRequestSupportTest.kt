@@ -40,7 +40,7 @@ class OfficialPassthroughRequestSupportTest {
     }
 
     @Test
-    fun containsAsciiBytesAndSinglePassSanitizeTriggerScannerWorkAccurately() {
+    fun singlePassSanitizeTriggerScannerWorkAccurately() {
         val cleanPayload = """{"model":"models/gemini-2.5-pro","contents":[{"role":"user","parts":[{"text":"hello world"}]}]}""".encodeToByteArray()
         kotlin.test.assertFalse(OfficialPassthroughRequestSupport.containsAnySanitizeTriggerBytes(cleanPayload))
         kotlin.test.assertSame(cleanPayload, OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(cleanPayload, forceSanitize = false))

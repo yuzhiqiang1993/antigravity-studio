@@ -276,7 +276,6 @@ object ClientSourceDetector {
         com.yuzhiqiang.antigravity.domain.model.resolveActivityClientSource(client).displayName
 
     private const val MAX_FALLBACK_LENGTH = 64
-    private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]+")
     private val OFFICIAL_IDE_NODE_CLIENT_REGEX = Regex("""^antigravity/\d+(\.\d+)+.*google-api-nodejs-client""", RegexOption.IGNORE_CASE)
 }
 

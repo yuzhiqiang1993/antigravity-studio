@@ -51,18 +51,6 @@ internal object OfficialPassthroughRequestSupport {
     fun applyRequest(
         builder: HttpRequestBuilder,
         call: ApplicationCall,
-        rawBody: ByteArray,
-        overrideAccessToken: String? = null,
-        forceSanitize: Boolean = false,
-        modelId: String? = null
-    ) {
-        val replayable = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(rawBody)
-        applyRequest(builder, call, replayable, overrideAccessToken, forceSanitize, modelId)
-    }
-
-    fun applyRequest(
-        builder: HttpRequestBuilder,
-        call: ApplicationCall,
         body: com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody,
         overrideAccessToken: String? = null,
         forceSanitize: Boolean = false,
@@ -127,27 +115,6 @@ internal object OfficialPassthroughRequestSupport {
     private val FUNCTION_RESPONSE_BYTES = "\"functionResponse\"".toByteArray(Charsets.US_ASCII)
     private val FUNCTION_RESPONSE_UNDERSCORE_BYTES = "\"function_response\"".toByteArray(Charsets.US_ASCII)
 
-    internal fun containsAsciiBytes(source: ByteArray, target: ByteArray): Boolean {
-        if (target.isEmpty()) return true
-        if (source.size < target.size) return false
-        val maxIndex = source.size - target.size
-        val first = target[0]
-        val lastOffset = target.size - 1
-        val last = target[lastOffset]
-        for (i in 0..maxIndex) {
-            if (source[i] == first && source[i + lastOffset] == last) {
-                var match = true
-                for (j in 1 until lastOffset) {
-                    if (source[i + j] != target[j]) {
-                        match = false
-                        break
-                    }
-                }
-                if (match) return true
-            }
-        }
-        return false
-    }
 
     private val MIN_TRIGGER_LEN = minOf(STUDIO_WAIT_BYTES.size, UPSTREAM_ERROR_BYTES.size)
 

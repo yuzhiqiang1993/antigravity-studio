@@ -15,8 +15,6 @@ internal enum class PolicyPresetTab(
     K896(896_000L, 490_000L),
     CUSTOM(null, null);
 
-    val minCapacity: Long? get() = limitTokens
-
     fun label(s: Strings): String = when (this) {
         DEFAULT -> s.policyPresetDefault
         K256 -> "256K"

@@ -77,17 +77,6 @@ internal class OfficialPassthroughForwarder(
     suspend fun forwardOfficial(
         call: ApplicationCall,
         path: String,
-        rawBody: ByteArray,
-        modelId: String?,
-        timing: RequestTiming
-    ) {
-        val replayable = HeapReplayableRequestBody(rawBody)
-        forwardOfficial(call, path, replayable, modelId, timing)
-    }
-
-    suspend fun forwardOfficial(
-        call: ApplicationCall,
-        path: String,
         rawBody: ReplayableRequestBody,
         modelId: String?,
         timing: RequestTiming
@@ -508,8 +497,3 @@ internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequenc
     return extractSessionIdFromContent(fromHeader, rawBodySnippet)
 }
 
-internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String? {
-    if (rawBody.isEmpty()) return extractSessionId(call, null as CharSequence?)
-    val snippet = rawBody.decodeToString(0, minOf(rawBody.size, MAX_SESSION_SNIPPET_CHARS))
-    return extractSessionId(call, snippet)
-}
