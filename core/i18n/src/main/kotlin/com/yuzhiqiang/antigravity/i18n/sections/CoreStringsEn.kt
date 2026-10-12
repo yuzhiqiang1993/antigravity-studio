@@ -288,6 +288,8 @@ object CoreStringsEn : CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     override val accountsAggregatePoolTitle = "Account Pool Dispatch"
     override val accountsAggregatePoolShortTitle = "Dispatch"
+    override val accountsAggregatePoolClaudeTitle = "Claude Pool Dispatch"
+    override val accountsAggregatePoolClaudeShortTitle = "Claude Dispatch"
     override val accountsRelayEnabledNotice = "Account pool dispatch enabled"
     override val accountsRelayDisabledNotice = "Account pool dispatch disabled"
     override val accountsRelayConfigureBtn = "Settings"
@@ -336,6 +338,8 @@ object CoreStringsEn : CoreStrings {
     // Pool Total Quota Runway
     override val accountsPoolQuotaFiveHourLabel = "5h"
     override val accountsPoolQuotaWeeklyLabel = "Weekly"
+    override val accountsPoolQuotaFiveHourFullLabel = "5-Hour"
+    override val accountsPoolQuotaWeeklyFullLabel = "Weekly"
     override val accountsPoolQuotaOverview = "Pool Quota Overview"
     override val accountsPoolQuotaTooltip = "Current dispatchable 5h quota. Accounts with exhausted weekly quota are excluded."
     override val accountsPoolQuotaKnownOnly = "Real-time sum of remaining quota across synced accounts"

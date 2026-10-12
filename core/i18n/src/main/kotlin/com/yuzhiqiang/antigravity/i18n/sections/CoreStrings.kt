@@ -227,6 +227,8 @@ interface CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     val accountsAggregatePoolTitle: String
     val accountsAggregatePoolShortTitle: String
+    val accountsAggregatePoolClaudeTitle: String
+    val accountsAggregatePoolClaudeShortTitle: String
     val accountsRelayEnabledNotice: String
     val accountsRelayDisabledNotice: String
     val accountsRelayConfigureBtn: String
@@ -275,6 +277,8 @@ interface CoreStrings {
     // Pool Total Quota Runway
     val accountsPoolQuotaFiveHourLabel: String
     val accountsPoolQuotaWeeklyLabel: String
+    val accountsPoolQuotaFiveHourFullLabel: String
+    val accountsPoolQuotaWeeklyFullLabel: String
     val accountsPoolQuotaOverview: String
     val accountsPoolQuotaTooltip: String
     val accountsPoolQuotaKnownOnly: String

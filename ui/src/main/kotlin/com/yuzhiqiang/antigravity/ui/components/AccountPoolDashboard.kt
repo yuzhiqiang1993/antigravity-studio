@@ -49,6 +49,7 @@ fun AccountPoolDashboard(
     onToggleEnabled: (Boolean) -> Unit,
     onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)? = null,
     onUpdateCandidateMinPercent: ((Int) -> Unit)? = null,
+    modelTab: com.yuzhiqiang.antigravity.ui.screens.AccountModelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI,
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true
 ) {
@@ -85,7 +86,8 @@ fun AccountPoolDashboard(
                         PoolControls(
                             relayConfig = relayConfig,
                             onToggleEnabled = onToggleEnabled,
-                            onSelectStrategy = onSelectStrategy
+                            onSelectStrategy = onSelectStrategy,
+                            modelTab = modelTab
                         )
                         PoolThresholdBadge(
                             relayConfig = relayConfig,
@@ -94,7 +96,10 @@ fun AccountPoolDashboard(
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
 
-                    PoolQuotaAction(summaries)
+                    PoolQuotaAction(
+                        summaries = summaries,
+                        modelTab = modelTab
+                    )
                 }
             } else {
                 // 极窄窗口场景（< 560dp）：自适应双行
@@ -108,9 +113,13 @@ fun AccountPoolDashboard(
                             relayConfig = relayConfig,
                             onToggleEnabled = onToggleEnabled,
                             onSelectStrategy = onSelectStrategy,
+                            modelTab = modelTab,
                             showTitle = availableWidth >= 420.dp
                         )
-                        PoolQuotaAction(summaries)
+                        PoolQuotaAction(
+                            summaries = summaries,
+                            modelTab = modelTab
+                        )
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -149,10 +158,12 @@ private fun PoolControls(
     relayConfig: AccountPoolRelayConfig,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)?,
+    modelTab: com.yuzhiqiang.antigravity.ui.screens.AccountModelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI,
     showTitle: Boolean = true
 ) {
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isClaudeTab = modelTab == com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE
     val strategyName = when (relayConfig.strategy) {
         AccountPoolRelayStrategy.RESET_FIRST -> s.accountsPoolStrategyResetFirst
         AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
@@ -160,6 +171,20 @@ private fun PoolControls(
         AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
     }
     var showStrategyMenu by remember { mutableStateOf(false) }
+
+    val titleText = if (isClaudeTab) {
+        if (showTitle) s.accountsAggregatePoolClaudeTitle else s.accountsAggregatePoolClaudeShortTitle
+    } else {
+        if (showTitle) s.accountsAggregatePoolTitle else s.accountsAggregatePoolShortTitle
+    }
+
+    val iconAccent = if (isClaudeTab) AppTokens.Brand.claude.accent else MaterialTheme.colorScheme.primary
+    val iconContainerColor = if (relayConfig.enabled) {
+        if (isClaudeTab) iconAccent.copy(alpha = if (isDark) 0.25f else 0.15f)
+        else MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.6f else 0.8f)
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -174,28 +199,25 @@ private fun PoolControls(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (relayConfig.enabled) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.6f else 0.8f)
-                    ),
+                    .background(iconContainerColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.AltRoute,
                     contentDescription = null,
-                    tint = if (relayConfig.enabled) MaterialTheme.colorScheme.primary
+                    tint = if (relayConfig.enabled) iconAccent
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.size(14.dp)
                 )
             }
             Text(
-                text = if (showTitle) s.accountsAggregatePoolTitle else s.accountsAggregatePoolShortTitle,
+                text = titleText,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 ),
                 maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (isClaudeTab) iconAccent else MaterialTheme.colorScheme.onSurface
             )
         }
 
@@ -416,13 +438,19 @@ private fun PoolThresholdBadge(
 @Composable
 private fun PoolQuotaAction(
     summaries: List<PoolFamilyQuotaSummary>,
+    modelTab: com.yuzhiqiang.antigravity.ui.screens.AccountModelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI,
     modifier: Modifier = Modifier
 ) {
     var showQuotaDetails by remember { mutableStateOf(false) }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val s = strings()
-    val gemini = summaries.firstOrNull { it.family == "gemini" }?.let { it.effectiveCapacity ?: it.fiveHour }
-    val claude = summaries.firstOrNull { it.family == "claude" }?.let { it.effectiveCapacity ?: it.fiveHour }
+    val isClaudeActive = modelTab == com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE
+    val activeFamily = if (isClaudeActive) "claude" else "gemini"
+    val activeLabel = if (isClaudeActive) "Claude" else "Gemini"
+    val activeAccent = if (isClaudeActive) AppTokens.Brand.claude.accent else AppTokens.Brand.gemini.accent
+    val activeSummary = summaries.firstOrNull { it.family == activeFamily }
+    val fiveHour = activeSummary?.fiveHour ?: activeSummary?.effectiveCapacity
+    val weekly = activeSummary?.weekly
 
     Box(modifier = modifier) {
         StudioTooltip(text = s.accountsPoolQuotaTooltip) {
@@ -438,15 +466,29 @@ private fun PoolQuotaAction(
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    // Gemini 紧凑微指标
-                    PoolModelCompactIndicator(
-                        label = "Gemini",
-                        quota = gemini,
-                        accent = AppTokens.Brand.gemini.accent,
-                        isDark = isDark
-                    )
+                    // 1. 品牌微标识与名称
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(activeAccent)
+                        )
+                        Text(
+                            text = activeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            ),
+                            color = MaterialTheme.textColors.primary,
+                            maxLines = 1
+                        )
+                    }
 
                     // 优雅细分割线
                     Box(
@@ -456,11 +498,17 @@ private fun PoolQuotaAction(
                             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f))
                     )
 
-                    // Claude 紧凑微指标
-                    PoolModelCompactIndicator(
-                        label = "Claude",
-                        quota = claude,
-                        accent = AppTokens.Brand.claude.accent,
+                    // 2. 5 小时配额微指标
+                    PoolWindowCompactIndicator(
+                        label = s.accountsPoolQuotaFiveHourFullLabel,
+                        quota = fiveHour,
+                        isDark = isDark
+                    )
+
+                    // 3. 周配额微指标
+                    PoolWindowCompactIndicator(
+                        label = s.accountsPoolQuotaWeeklyFullLabel,
+                        quota = weekly,
                         isDark = isDark
                     )
 
@@ -478,19 +526,21 @@ private fun PoolQuotaAction(
             expanded = showQuotaDetails,
             onDismissRequest = { showQuotaDetails = false }
         ) {
-            PoolQuotaRunway(summaries)
+            PoolQuotaRunway(
+                summaries = summaries,
+                activeTab = modelTab
+            )
         }
     }
 }
 
 /**
- * 顶栏单模型微指标：品牌彩色点 + 名称 + 百分比 + 环形进度圈
+ * 顶栏单周期微指标（5小时或周额度）：名称 + 百分比 + 环形进度圈
  */
 @Composable
-private fun PoolModelCompactIndicator(
+private fun PoolWindowCompactIndicator(
     label: String,
     quota: PoolWindowQuota?,
-    accent: Color,
     isDark: Boolean
 ) {
     val percent = quota?.overallPercentage ?: 0
@@ -500,26 +550,16 @@ private fun PoolModelCompactIndicator(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // 品牌微圆点
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(accent)
-        )
-
-        // 品牌名
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
             ),
-            color = MaterialTheme.textColors.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
 
-        // 百分比
         Text(
             text = quota?.let { "$percent%" } ?: "--",
             style = MaterialTheme.typography.labelSmall.copy(
@@ -527,26 +567,16 @@ private fun PoolModelCompactIndicator(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             ),
-            color = if (quota != null) quotaColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            color = if (quota != null) quotaColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
             maxLines = 1
         )
 
-        // 环形进度圈
-        if (quota != null) {
-            StudioCircularGauge(
-                percentage = percent,
-                barColor = quotaColor,
-                size = 16.dp,
-                strokeWidth = 2.dp
-            )
-        } else {
-            StudioCircularGauge(
-                percentage = 0,
-                barColor = Color.Transparent,
-                size = 16.dp,
-                strokeWidth = 2.dp
-            )
-        }
+        StudioCircularGauge(
+            percentage = if (quota != null) percent else 0,
+            barColor = if (quota != null) quotaColor else Color.Transparent,
+            size = 14.dp,
+            strokeWidth = 2.dp
+        )
     }
 }
 

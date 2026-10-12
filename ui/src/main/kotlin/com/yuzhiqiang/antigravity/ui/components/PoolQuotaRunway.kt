@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.ui.theme.statusColors
 @Composable
 fun PoolQuotaRunway(
     summaries: List<PoolFamilyQuotaSummary>,
+    activeTab: com.yuzhiqiang.antigravity.ui.screens.AccountModelTab = com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.GEMINI,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -62,21 +63,38 @@ fun PoolQuotaRunway(
             )
         }
 
-        // 2. Gemini 模块微卡片
-        PoolFamilyCard(
-            label = "Gemini",
-            summary = gemini,
-            accent = AppTokens.Brand.gemini.accent,
-            isDark = isDark
-        )
-
-        // 3. Claude 模块微卡片
-        PoolFamilyCard(
-            label = "Claude",
-            summary = claude,
-            accent = AppTokens.Brand.claude.accent,
-            isDark = isDark
-        )
+        // 2 & 3. 按照当前激活的模型族优先展示
+        if (activeTab == com.yuzhiqiang.antigravity.ui.screens.AccountModelTab.CLAUDE) {
+            PoolFamilyCard(
+                label = "Claude",
+                summary = claude,
+                accent = AppTokens.Brand.claude.accent,
+                isDark = isDark,
+                isActive = true
+            )
+            PoolFamilyCard(
+                label = "Gemini",
+                summary = gemini,
+                accent = AppTokens.Brand.gemini.accent,
+                isDark = isDark,
+                isActive = false
+            )
+        } else {
+            PoolFamilyCard(
+                label = "Gemini",
+                summary = gemini,
+                accent = AppTokens.Brand.gemini.accent,
+                isDark = isDark,
+                isActive = true
+            )
+            PoolFamilyCard(
+                label = "Claude",
+                summary = claude,
+                accent = AppTokens.Brand.claude.accent,
+                isDark = isDark,
+                isActive = false
+            )
+        }
     }
 }
 
@@ -85,11 +103,20 @@ private fun PoolFamilyCard(
     label: String,
     summary: PoolFamilyQuotaSummary?,
     accent: Color,
-    isDark: Boolean
+    isDark: Boolean,
+    isActive: Boolean = false
 ) {
     val s = strings()
-    val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
-    val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
+    val cardBg = if (isActive) {
+        if (isDark) accent.copy(alpha = 0.08f) else accent.copy(alpha = 0.04f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+    }
+    val cardBorder = if (isActive) {
+        accent.copy(alpha = if (isDark) 0.45f else 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
+    }
 
     val validAccountCount = summary?.effectiveCapacity?.validAccountCount
         ?: summary?.fiveHour?.validAccountCount
