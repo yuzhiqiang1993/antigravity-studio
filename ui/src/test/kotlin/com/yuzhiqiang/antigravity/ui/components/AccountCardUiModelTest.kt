@@ -150,5 +150,109 @@ class AccountCardUiModelTest {
         assertEquals("失效", anomaly.badgeLabel)
         assertEquals("Refresh token revoked", anomaly.rawError)
     }
+
+    @Test
+    fun testProChannelTierDefaultAndExplicit() {
+        val defaultModel = AccountCardUiModel(
+            id = "acc-default",
+            email = "user@example.com",
+            name = "User",
+            avatarUrl = null,
+            tier = AccountTier.PRO,
+            claudeStatus = ClaudeStatus.AVAILABLE,
+            tags = emptyList(),
+            lastUpdated = 0L,
+            weight = 0
+        )
+        assertEquals(AccountProChannelTier.FREE, defaultModel.proChannelTier)
+
+        val explicitPaidModel = defaultModel.copy(proChannelTier = AccountProChannelTier.COMMERCIAL_PAID)
+        assertEquals(AccountProChannelTier.COMMERCIAL_PAID, explicitPaidModel.proChannelTier)
+
+        val explicitGeminiOnlyModel = defaultModel.copy(proChannelTier = AccountProChannelTier.PROMO_GEMINI_ONLY)
+        assertEquals(AccountProChannelTier.PROMO_GEMINI_ONLY, explicitGeminiOnlyModel.proChannelTier)
+
+        val explicitExpiringModel = defaultModel.copy(proChannelTier = AccountProChannelTier.PROMO_EXPIRING)
+        assertEquals(AccountProChannelTier.PROMO_EXPIRING, explicitExpiringModel.proChannelTier)
+    }
+
+    @Test
+    fun testToUiModelMapsProChannelTier() {
+        val baseAccount = AccountInfo(
+            id = "acc-tier-test",
+            profile = AccountProfile(email = "tier@example.com", tier = AccountTier.PRO),
+            tokens = OAuthTokens("a", "r", 0L),
+            claudeStatus = ClaudeStatus.AVAILABLE
+        )
+
+        // 1. 常规 Pro 账号映射为 COMMERCIAL_PAID
+        assertEquals(AccountProChannelTier.COMMERCIAL_PAID, baseAccount.toUiModel().proChannelTier)
+
+        // 2. Claude 状态受限的 Pro 账号映射为 PROMO_GEMINI_ONLY
+        val restrictedAccount = baseAccount.copy(claudeStatus = ModelAvailabilityStatus.RESTRICTED)
+        assertEquals(AccountProChannelTier.PROMO_GEMINI_ONLY, restrictedAccount.toUiModel().proChannelTier)
+
+        // 3. 携带 Jio 标签的 Pro 账号自动映射为 PROMO_GEMINI_ONLY
+        val jioAccount = baseAccount.copy(tags = listOf("Jio", "prod"))
+        assertEquals(AccountProChannelTier.PROMO_GEMINI_ONLY, jioAccount.toUiModel().proChannelTier)
+
+        // 4. FREE 账号始终映射为 FREE
+        val freeAccount = baseAccount.copy(profile = AccountProfile(email = "free@example.com", tier = AccountTier.FREE))
+        assertEquals(AccountProChannelTier.FREE, freeAccount.toUiModel().proChannelTier)
+
+        // 5. 认证失败（EXPIRED）的 Pro 账号映射为 FREE（不盲目打付费标）
+        val expiredAccount = baseAccount.copy(status = AccountStatus.EXPIRED)
+        assertEquals(AccountProChannelTier.FREE, expiredAccount.toUiModel().proChannelTier)
+    }
+
+    @Test
+    fun testAccountQuotaSnapshotEffectiveProChannelTier() {
+        // 1. 显式指定的 proChannelTier 优先采用
+        val explicitSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc-1",
+            email = "user@example.com",
+            tier = AccountTier.PRO,
+            isPro = true,
+            proChannelTier = AccountProChannelTier.PROMO_EXPIRING
+        )
+        assertEquals(AccountProChannelTier.PROMO_EXPIRING, explicitSnapshot.effectiveProChannelTier)
+
+        // 2. 针对旧版本反序列化快照（proChannelTier 默认 FREE，但 groups 仅有 Gemini）：自动推导为 PROMO_GEMINI_ONLY
+        val legacyJioSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc-jio",
+            email = "jio@example.com",
+            tier = AccountTier.PRO,
+            isPro = true,
+            proChannelTier = AccountProChannelTier.FREE,
+            groups = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini Models")
+            )
+        )
+        assertEquals(AccountProChannelTier.PROMO_GEMINI_ONLY, legacyJioSnapshot.effectiveProChannelTier)
+
+        // 3. 旧版本反序列化快照（groups 包含 Claude）：自动推导为 COMMERCIAL_PAID
+        val legacyPaidSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc-paid",
+            email = "paid@example.com",
+            tier = AccountTier.PRO,
+            isPro = true,
+            proChannelTier = AccountProChannelTier.FREE,
+            groups = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini Models"),
+                com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(family = "claude", label = "Claude", displayName = "Claude and GPT models")
+            )
+        )
+        assertEquals(AccountProChannelTier.COMMERCIAL_PAID, legacyPaidSnapshot.effectiveProChannelTier)
+
+        // 4. FREE 账号快照始终为 FREE
+        val freeSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc-free",
+            email = "free@example.com",
+            tier = AccountTier.FREE,
+            isPro = false,
+            proChannelTier = AccountProChannelTier.FREE
+        )
+        assertEquals(AccountProChannelTier.FREE, freeSnapshot.effectiveProChannelTier)
+    }
 }
 

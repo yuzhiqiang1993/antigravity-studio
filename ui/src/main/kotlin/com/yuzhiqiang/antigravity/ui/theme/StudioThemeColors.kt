@@ -4,9 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 
@@ -46,7 +48,8 @@ data class BadgeStyle(
     val bg: Color,
     val text: Color,
     val border: Color = Color.Transparent,
-    val dot: Color = text
+    val dot: Color = text,
+    val brush: Brush? = null
 )
 
 /**
@@ -65,11 +68,7 @@ object StudioBadgeColors {
                 text = MaterialTheme.colorScheme.onTertiaryContainer,
                 border = MaterialTheme.colorScheme.tertiary.copy(alpha = if (isDark) 0.40f else 0.25f)
             )
-            AccountTier.PRO -> BadgeStyle(
-                bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
-                text = MaterialTheme.colorScheme.onPrimaryContainer,
-                border = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.40f else 0.25f)
-            )
+            AccountTier.PRO -> proStandardBadge(isDark)
             AccountTier.ENTERPRISE -> BadgeStyle(
                 bg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
                 text = MaterialTheme.colorScheme.primary,
@@ -80,6 +79,86 @@ object StudioBadgeColors {
                 text = MaterialTheme.colorScheme.onSurfaceVariant,
                 border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
             )
+        }
+    }
+
+    /**
+     * 商业直接付费 Pro 徽章（高贵皇家紫晶微渐变 + 晶莹细微边框，质感尊贵高级）
+     */
+    @Composable
+    fun proPaidBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return if (isDark) {
+            BadgeStyle(
+                bg = Color(0xFF2E1065).copy(alpha = 0.85f),
+                text = Color(0xFFFAF5FF),
+                border = Color(0xFFC084FC).copy(alpha = 0.45f),
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color(0xFF3B0764).copy(alpha = 0.90f),
+                        Color(0xFF581C87).copy(alpha = 0.85f)
+                    )
+                )
+            )
+        } else {
+            BadgeStyle(
+                bg = Color(0xFFF3E8FF),
+                text = Color(0xFF6B21A8),
+                border = Color(0xFFA855F7).copy(alpha = 0.45f),
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color(0xFFF5F3FF),
+                        Color(0xFFEDE9FE)
+                    )
+                )
+            )
+        }
+    }
+
+    /**
+     * 其他非直接付费 / 促销赠送 / 渠道受限 Pro 徽章（低调纯粹、克制标准的中性轻微标）
+     */
+    @Composable
+    fun proStandardBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return if (isDark) {
+            BadgeStyle(
+                bg = Color.White.copy(alpha = 0.06f),
+                text = Color(0xFFCBD5E1),
+                border = Color.White.copy(alpha = 0.12f)
+            )
+        } else {
+            BadgeStyle(
+                bg = Color(0xFFF1F5F9),
+                text = Color(0xFF475569),
+                border = Color(0xFFCBD5E1).copy(alpha = 0.60f)
+            )
+        }
+    }
+
+    /**
+     * 促销赠送过渡期 Pro 徽章（重定向至标准克制 Pro 样式）
+     */
+    @Composable
+    fun proExpiringBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle = proStandardBadge(isDark)
+
+    /**
+     * 渠道受限 Pro 徽章（重定向至标准克制 Pro 样式）
+     */
+    @Composable
+    fun proGeminiOnlyBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle = proStandardBadge(isDark)
+
+    /**
+     * 渠道细分徽章综合路由
+     */
+    @Composable
+    fun proChannelBadge(
+        channelTier: AccountProChannelTier,
+        isDark: Boolean = MaterialTheme.isDark
+    ): BadgeStyle {
+        return when (channelTier) {
+            AccountProChannelTier.COMMERCIAL_PAID -> proPaidBadge(isDark)
+            AccountProChannelTier.PROMO_EXPIRING -> proStandardBadge(isDark)
+            AccountProChannelTier.PROMO_GEMINI_ONLY -> proStandardBadge(isDark)
+            AccountProChannelTier.FREE -> tierBadge(AccountTier.FREE, isDark)
         }
     }
 

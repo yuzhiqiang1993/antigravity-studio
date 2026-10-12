@@ -67,6 +67,15 @@ object CoreStringsZh : CoreStrings {
     override val accountsBadgeRestricted = "待验证"
     override val accountsBadgeExpired = "失效"
     override val accountsBadgeError = "异常"
+    override val accountsTierProPaid = "Pro"
+    override val accountsTierProPaidTooltip = "付费层级"
+    override val accountsTierProExpiring = "Pro"
+    override val accountsTierProExpiringTooltip = "促销 / 赠送层级"
+    override val accountsTierProGeminiOnly = "Pro"
+    override val accountsTierProGeminiOnlyTooltip = "促销层级 (仅 Gemini)"
+    override val accountsClaudeRestrictedTitle = "Claude 模型族"
+    override val accountsClaudeRestrictedDescription = "渠道未授权 Claude，仅支持 Gemini 系列模型"
+    override val accountsClaudeRestrictedTooltip = "根据 Google 官方政策，第三方模型（Claude 等）仅向商业付费 Pro / Ultra 用户开放。当前计划未包含 Claude 访问权限。"
     override val accountsAnomalyRestrictedTitle = "账号待验证 (403 Forbidden)"
     override val accountsAnomalyExpiredTitle = "凭据失效 (401 Unauthorized)"
     override val accountsAnomalyErrorTitle = "配额拉取异常"
@@ -630,28 +639,28 @@ object CoreStringsZh : CoreStrings {
     override val onboardingCompletedToast = "向导已完成，祝你使用愉快！"
 
     override val tourStep1Title = "全局功能入口"
-    override val tourStep1Desc = "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点顶部的「<」可随时收起或展开。接下来我们看看各项功能怎么用。"
+    override val tourStep1Desc = "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点击右上贴边手柄可随时收起或展开。接下来我们看看各项功能怎么用。"
 
     override val tourStep2Title = "本地代理服务"
-    override val tourStep2Desc = "Studio 默认在 127.0.0.1:8321 运行本地代理。启动后，开发工具的请求会经由这里转发。"
+    override val tourStep2Desc = "Studio 默认在本地端口运行代理服务。顶部调度拓扑大盘实时呈现请求管线动效、各客户端连接状态、调度中枢与真实上游模型，下方快报栏可随时折叠。"
 
     override val tourStep3Title = "开发工具一键接入"
-    override val tourStep3Desc = "这里能直接识别电脑里装好的 Antigravity IDE、VS Code 与 CLI。点对应卡片的「接入代理」就会自动配好转发，不需要手动改环境变量或系统代理。"
+    override val tourStep3Desc = "这里能直接识别电脑里装好的 Antigravity IDE、2.0 桌面端、VS Code 与 CLI。点对应卡片的「接入代理」就会自动配好转发，也可以直接启动或重启客户端。"
 
     override val tourStep4Title = "账号添加与额度监控"
-    override val tourStep4Desc = "点顶部「添加账号」可以通过浏览器登录或直接填 Token。卡片上的双环进度条分别对应 5 小时与周配额，点「设为激活」可以随时切换正在使用的账号。"
+    override val tourStep4Desc = "点顶部「添加账号」可通过浏览器或 Token 快速接入。卡片直观展示 Gemini 与 Claude 环形配额矩阵及会员级别；右下角支持一键切号或刷新，更多操作收纳于菜单中。"
 
     override val tourStep5Title = "开启调度防额度中断"
-    override val tourStep5Desc = "打开「开启调度」后，主账号额度见底或遇到限流时，会自动换到备用账号继续跑；也可以选「负载均衡」，把请求分摊给多个可用账号。"
+    override val tourStep5Desc = "开启调度后支持 4 种智能策略：重置优先（榨干临期额度）、故障转移（主号告急自动切号）、粘性会话（固定绑定保缓存）与负载均衡（轮询分摊），还可自定义余量阈值防中断。"
 
     override val tourStep6Title = "接入自备大模型"
-    override val tourStep6Desc = "如果有 OpenAI、Claude、DeepSeek 密钥或本地跑的 Ollama，点「添加服务商」填好地址和 Key，就能在编辑器里直接调用，还能按需压缩上下文长度。"
+    override val tourStep6Desc = "如果有 OpenAI、Claude、DeepSeek 密钥，或本地运行的 Ollama 与 Magpie 网关，点「添加服务商」配置好地址和 Key，就能在编辑器中直接调用，还能按需压缩上下文。"
 
     override val tourStep7Title = "调用明细与耗时排查"
-    override val tourStep7Desc = "每次代码补全和对话请求都会在这里实时打出日志。点开某条记录，右边会展开检查器，能查每一阶段的耗时、Token 消耗和报错堆栈。"
+    override val tourStep7Desc = "代码补全与对话请求在此实时打出日志。支持按客户端和状态多维筛选，点开记录可展开检查器查验分段耗时、Token 消耗、上游实际模型与报错堆栈。"
 
     override val tourStep8Title = "偏好设置与重看指引"
-    override val tourStep8Desc = "在这里可以改代理端口、配置出站代理和界面语言。如果忘了怎么用，在「关于」选项卡里点「新手指引」，随时能再看一遍这份向导。"
+    override val tourStep8Desc = "设置涵盖常规、网络代理、子代理独立模型配置与数据管理。如果需要重温各模块功能，随时可在「关于」选项卡中点击「新手指引」再次查看。"
 
     override val commonSave = "保存配置"
     override val commonCancel = "取消"

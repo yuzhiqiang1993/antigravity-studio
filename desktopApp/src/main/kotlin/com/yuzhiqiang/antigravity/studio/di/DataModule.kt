@@ -99,6 +99,9 @@ val dataModule = module {
                 } else {
                     Result.failure(result.exceptionOrNull() ?: IllegalStateException("Token 刷新失败"))
                 }
+            },
+            claudeStatusUpdateCallback = { accountId, status ->
+                accountStore.updateClaudeStatus(accountId, status)
             }
         )
     }
