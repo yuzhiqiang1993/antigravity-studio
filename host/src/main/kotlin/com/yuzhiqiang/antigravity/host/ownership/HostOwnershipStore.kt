@@ -53,29 +53,33 @@ object HostOwnershipStore {
     enum class EnvironmentOwner {
         APP,
         CLI,
-        EXTENSION
+        EXTENSION,
+        IDE
     }
 
     /**
      * 客户端启动端点接入收据模型。
      *
-     * 分别记录 App 与 CLI 各自绑定的代理回环地址。
+     * 分别记录 App、CLI 与 IDE 各自绑定的代理回环地址。
      */
     @Serializable
     private data class LaunchReceipt(
         @SerialName("schema_version") val schemaVersion: Int,
         val appEndpoint: String? = null,
-        val cliEndpoint: String? = null
+        val cliEndpoint: String? = null,
+        val ideEndpoint: String? = null
     ) {
         fun endpoint(owner: EnvironmentOwner): String? = when (owner) {
             EnvironmentOwner.APP -> appEndpoint
             EnvironmentOwner.CLI -> cliEndpoint
+            EnvironmentOwner.IDE -> ideEndpoint
             EnvironmentOwner.EXTENSION -> null
         }
 
         fun withEndpoint(owner: EnvironmentOwner, endpoint: String?): LaunchReceipt = when (owner) {
             EnvironmentOwner.APP -> copy(appEndpoint = endpoint)
             EnvironmentOwner.CLI -> copy(cliEndpoint = endpoint)
+            EnvironmentOwner.IDE -> copy(ideEndpoint = endpoint)
             EnvironmentOwner.EXTENSION -> this
         }
     }
@@ -88,6 +92,7 @@ object HostOwnershipStore {
      * @property appOwner 桌面端 App 是否正持有接管所有权
      * @property cliOwner 命令行 CLI 是否正持有接管所有权
      * @property extensionOwner VS Code 扩展是否正持有接管所有权
+     * @property ideOwner Antigravity IDE 是否正持有接管所有权
      */
     @Serializable
     private data class EnvironmentReceipt(
@@ -96,13 +101,15 @@ object HostOwnershipStore {
         val originalEndpoint: String? = null,
         val appOwner: Boolean = false,
         val cliOwner: Boolean = false,
-        val extensionOwner: Boolean = false
+        val extensionOwner: Boolean = false,
+        val ideOwner: Boolean = false
     ) {
         fun hasOwner(owner: EnvironmentOwner): Boolean {
             return when (owner) {
                 EnvironmentOwner.APP -> appOwner
                 EnvironmentOwner.CLI -> cliOwner
                 EnvironmentOwner.EXTENSION -> extensionOwner
+                EnvironmentOwner.IDE -> ideOwner
             }
         }
 
@@ -111,11 +118,12 @@ object HostOwnershipStore {
                 EnvironmentOwner.APP -> copy(appOwner = enabled)
                 EnvironmentOwner.CLI -> copy(cliOwner = enabled)
                 EnvironmentOwner.EXTENSION -> copy(extensionOwner = enabled)
+                EnvironmentOwner.IDE -> copy(ideOwner = enabled)
             }
         }
 
         fun hasNoOwner(): Boolean {
-            return !appOwner && !cliOwner && !extensionOwner
+            return !appOwner && !cliOwner && !extensionOwner && !ideOwner
         }
     }
 
@@ -204,7 +212,7 @@ object HostOwnershipStore {
         val receipt = readLaunchReceipt().getOrElse { return Result.failure(it) }
             ?: return Result.success(Unit)
         val updated = receipt.withEndpoint(owner, null)
-        return if (updated.appEndpoint == null && updated.cliEndpoint == null) {
+        return if (updated.appEndpoint == null && updated.cliEndpoint == null && updated.ideEndpoint == null) {
             removeReceipt(launchReceiptFile())
         } else {
             writeReceipt(launchReceiptFile(), updated)
@@ -234,23 +242,17 @@ object HostOwnershipStore {
         return removeEnvironmentReceipts()
     }
 
-    /** 详细探测指定 IDE settings 的代理集成状态与端点。 */
+    /** 详细探测指定 IDE 的代理集成状态与端点。优先使用独立启动收据，无感兼容旧版 settings.json 残留。 */
     fun inspectIdeIntegration(settingsFile: File, proxyPort: Int): IntegrationInspectResult {
+        val launchInspect = inspectLaunchIntegration(EnvironmentOwner.IDE, proxyPort)
+        if (launchInspect.state != com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL) {
+            return launchInspect
+        }
         val target = localEndpoint(proxyPort)
         val content = readText(settingsFile).getOrNull()
-            ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
-            )
+            ?: return launchInspect
         val endpoint = extractIdeEndpoint(content)
-            ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
-            )
+            ?: return launchInspect
         val matches = endpoint == target
         val receipt = readIdeReceipt().getOrNull()
         val isManaged = receipt?.managedEndpoint == endpoint &&
@@ -314,8 +316,9 @@ object HostOwnershipStore {
         )
     }
 
-    /** 强制重置 IDE 代理配置至官方直连（无视 receipt 记录，直接剔除配置并清理 receipt）。 */
+    /** 强制重置 IDE 代理配置至官方直连（释放启动收据并清除 settings.json 中的残留配置）。 */
     fun forceResetIde(settingsFile: File): Result<Unit> {
+        val launchResult = disableLaunchIntegration(EnvironmentOwner.IDE)
         val candidateFiles =
             (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
         for (file in candidateFiles) {
@@ -326,7 +329,8 @@ object HostOwnershipStore {
                 writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
             }
         }
-        return removeIdeReceipts()
+        removeIdeReceipts()
+        return launchResult
     }
 
     /** 强制重置 VS Code 扩展代理配置至官方直连。 */
@@ -356,8 +360,11 @@ object HostOwnershipStore {
         return receipt.managedEndpoint == endpoint && receipt.hasOwner(owner)
     }
 
-    /** 判断指定 IDE settings 当前是否已经写入代理地址。 */
+    /** 判断指定 IDE 当前是否已经配置代理（支持独立启动收据与历史 settings 配置）。 */
     fun isIdeConfigured(settingsFile: File, proxyPort: Int): Boolean {
+        if (configuredLaunchEndpoint(EnvironmentOwner.IDE).getOrNull() == localEndpoint(proxyPort)) {
+            return true
+        }
         val content = readText(settingsFile).getOrNull() ?: return false
         val endpoint = extractIdeEndpoint(content) ?: return false
         if (endpoint != localEndpoint(proxyPort)) return false
@@ -481,80 +488,34 @@ object HostOwnershipStore {
      * @param settingsFile 待修改的 IDE settings.json 文件对象
      * @param proxyPort 代理服务端口
      */
+    /**
+     * 为 Antigravity IDE 启用 Studio 专属启动接管。
+     *
+     * 架构对齐：与 App/VS Code 统一采用环境变量与 ConnectRPC 热注入，
+     * 不再篡改本地 settings.json 文件，顺带清除历史旧版本可能遗留的 jetski.cloudCodeUrl。
+     */
     fun enableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
-        val endpoint = localEndpoint(proxyPort)
-        val currentContent = readText(settingsFile).getOrElse { error ->
-            if (error is java.io.FileNotFoundException) {
-                "{}\n"
-            } else {
-                return Result.failure(error)
+        val launchResult = enableLaunchIntegration(EnvironmentOwner.IDE, proxyPort)
+        if (launchResult.isFailure) return launchResult
+        // 顺带清理可能遗留在 settings.json 中的历史 jetski.cloudCodeUrl，保持配置文件纯净
+        val candidateFiles =
+            (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
+        for (file in candidateFiles) {
+            if (!file.exists()) continue
+            val content = readText(file).getOrNull() ?: continue
+            val updated = removeIdeEndpoint(content)
+            if (updated != null && updated != content) {
+                writeTextAtomically(file, updated)
             }
         }
-        val currentEndpoint = extractIdeEndpoint(currentContent)
-        val previousReceipt = readIdeReceipt().getOrElse { error ->
-            return Result.failure(error)
-        }
-        val settingsPath = settingsFile.absoluteFile.normalize().path
-        val originalContent = if (
-            previousReceipt?.settingsPath == settingsPath &&
-            currentEndpoint == previousReceipt.managedEndpoint
-        ) {
-            previousReceipt.originalContent
-        } else {
-            currentContent
-        }
-        val receipt = IdeReceipt(
-            schemaVersion = RECEIPT_SCHEMA_VERSION,
-            settingsPath = settingsPath,
-            managedEndpoint = endpoint,
-            originalContent = originalContent
-        )
-        val writeReceiptResult = writeReceipt(ideReceiptFile(), receipt)
-        if (writeReceiptResult.isFailure) {
-            return writeReceiptResult
-        }
-        val updatedContent = updateIdeEndpoint(currentContent, endpoint)
-            ?: run {
-                restoreIdeReceipt(previousReceipt)
-                return Result.failure(IllegalStateException("无法安全修改 IDE JSONC 配置"))
-            }
-        val writeSettingsResult = writeTextAtomically(settingsFile, updatedContent)
-        if (writeSettingsResult.isSuccess) {
-            return Result.success(Unit)
-        }
-        restoreIdeReceipt(previousReceipt)
-        return writeSettingsResult
+        removeIdeReceipts()
+        return Result.success(Unit)
     }
 
     /**
-     * 释放 IDE 接入并还原 settings.json。
-     *
-     * ## 智能还原策略
-     * 1. 若接管期间用户未修改 settings.json（内容与注入后完全匹配），直接全文还原为接管前快照 [IdeReceipt.originalContent]；
-     * 2. 若用户在接管期间编辑了其它 settings 配置，则仅定向剔除或还原代理键，保留用户的最新修改；
-     * 3. 最终原子移除 IDE 收据文件。
+     * 停用 Antigravity IDE 启动接管并恢复官方模式。
      */
-    fun disableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
-        val previousReceipt = readIdeReceipt().getOrElse { error -> return Result.failure(error) }
-        val file = previousReceipt?.settingsPath?.let(::File) ?: settingsFile
-        if (file.exists()) {
-            val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val managedEndpoint = previousReceipt?.managedEndpoint ?: localEndpoint(proxyPort)
-            if (extractIdeEndpoint(content) == managedEndpoint) {
-                val original = previousReceipt?.originalContent
-                val originalEndpoint = original?.let(::extractIdeEndpoint)
-                val updated = when {
-                    original != null && content == updateIdeEndpoint(original, managedEndpoint) -> original
-                    originalEndpoint != null -> updateIdeEndpoint(content, originalEndpoint)
-                    else -> removeIdeEndpoint(content)
-                }
-                if (updated != null && updated != content) {
-                    writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
-                }
-            }
-        }
-        return removeIdeReceipts()
-    }
+    fun disableIde(settingsFile: File, proxyPort: Int = 0): Result<Unit> = forceResetIde(settingsFile)
 
     /** 接管 VS Code 扩展端点；保存 receipt 并彻底清理 settings.json 中的遗留 http.proxy，保持纯净。 */
     fun enableExtension(settingsFile: File, proxyPort: Int): Result<Unit> {
@@ -587,9 +548,9 @@ object HostOwnershipStore {
         if (writeReceiptResult.isFailure) {
             return writeReceiptResult
         }
-        // 清理 settings.json 中遗留的本地 http.proxy 代理设置，绝不将 http.proxy 当作代理注入
-        val cleaned = removeExtensionEndpoint(currentContent)
-        if (cleaned != null && cleaned != currentContent) {
+        // 仅定向清理针对当前 Studio 端口的 http.proxy，绝对保留用户的上游科学上网代理（如 17890、7890 等）
+        val cleaned = removeExtensionEndpoint(currentContent, studioPortToClean = proxyPort)
+        if (cleaned != currentContent) {
             writeTextAtomically(settingsFile, cleaned).getOrElse { error ->
                 restoreExtensionReceipt(previousReceipt)
                 return Result.failure(error)
@@ -598,13 +559,15 @@ object HostOwnershipStore {
         return Result.success(Unit)
     }
 
-    /** 释放 VS Code 扩展接入；移除 receipt 并清理 settings.json 中的残留 http.proxy。 */
-    fun disableExtension(candidateSettingsFiles: List<File>): Result<Unit> {
+    /** 释放 VS Code 扩展接入；移除 receipt 并定向清理 settings.json 中的残留 studio 代理。 */
+    fun disableExtension(candidateSettingsFiles: List<File>, proxyPort: Int? = null): Result<Unit> {
+        val studioPort = proxyPort ?: readExtensionReceipt().getOrNull()?.managedEndpoint
+            ?.substringAfterLast(':')?.toIntOrNull()
         for (file in candidateSettingsFiles) {
             if (!file.exists()) continue
             val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val updated = removeExtensionEndpoint(content)
-            if (updated != null && updated != content) {
+            val updated = removeExtensionEndpoint(content, studioPortToClean = studioPort)
+            if (updated != content) {
                 writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
             }
         }
@@ -904,19 +867,21 @@ object HostOwnershipStore {
     private val EXTENSION_LEGACY_LINE_REGEX = Regex(
         "(?m)^[ \\t]*\\\"$EXTENSION_LEGACY_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
     )
-    private val EXTENSION_HTTP_PROXY_REGEX = Regex(
-        "\\\"http\\.proxy\\\"\\s*:\\s*\\\"([^\\\"]*)\\\""
-    )
-    private val EXTENSION_LOCAL_HTTP_PROXY_LINE_REGEX = Regex(
-        "(?m)^[ \\t]*\\\"http\\.proxy\\\"\\s*:\\s*\\\"http://(?:127\\.0\\.0\\.1|localhost):[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
-    )
     private fun extractExtensionEndpoint(content: String): String? {
-        return EXTENSION_HTTP_PROXY_REGEX.find(content)?.groupValues?.getOrNull(1)
-            ?: EXTENSION_STUDIO_REGEX.find(content)?.groupValues?.getOrNull(1)
+        return EXTENSION_STUDIO_REGEX.find(content)?.groupValues?.getOrNull(1)
     }
 
-    private fun removeExtensionEndpoint(content: String): String? {
-        var updated = EXTENSION_LOCAL_HTTP_PROXY_LINE_REGEX.replace(content, "")
+    internal fun removeExtensionEndpoint(content: String, studioPortToClean: Int? = null): String {
+        var updated = content
+        val legacyStudioPort = EXTENSION_STUDIO_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?.substringAfterLast(':')?.toIntOrNull()
+        val portsToClean = setOfNotNull(studioPortToClean, legacyStudioPort).filter { it in 1..65535 }
+        for (port in portsToClean) {
+            val studioHttpProxyRegex = Regex(
+                "(?m)^[ \\t]*\"http\\.proxy\"\\s*:\\s*\"http://(?:127\\.0\\.0\\.1|localhost):$port\"\\s*,?[ \\t]*\\r?\\n?"
+            )
+            updated = studioHttpProxyRegex.replace(updated, "")
+        }
         updated = EXTENSION_STUDIO_LINE_REGEX.replace(updated, "")
         updated = EXTENSION_PROXY_SUPPORT_LINE_REGEX.replace(updated, "")
         updated = EXTENSION_LEGACY_LINE_REGEX.replace(updated, "")

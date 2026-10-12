@@ -56,17 +56,32 @@ class DefaultPortProcessProbe internal constructor(
             } else {
                 commandRunner(listOf("tasklist", "/FO", "CSV", "/NH"))
             }
+            val processNameByPid = mutableMapOf<String, String>()
             for (line in lines) {
                 // 典型输出："Code.exe","96717","Console","1","100,000 K"
                 val parts = line.split(",")
                 if (parts.size >= 2) {
                     val imageName = parts[0].trim().trim('"')
                     val pid = parts[1].trim().trim('"')
-                    if (pid in pidSet) result[pid] = ProcessCommandInfo(imageName, imageName)
+                    processNameByPid[pid] = imageName
                 }
             }
-            // 明确返回未取得信息的 PID，使消费方可以缓存未知结果，避免重复查询。
-            for (pid in pids) result.putIfAbsent(pid, ProcessCommandInfo())
+            for (pid in pids) {
+                val imageName = processNameByPid[pid]
+                val parentName = pid.toLongOrNull()?.let { pidLong ->
+                    ProcessHandle.of(pidLong).flatMap { it.parent() }.map { it.pid().toString() }.orElse(null)
+                }?.let { parentPid ->
+                    processNameByPid[parentPid] ?: ProcessHandle.of(parentPid.toLongOrNull() ?: 0)
+                        .flatMap { it.info().command() }
+                        .map { File(it).name }
+                        .orElse(null)
+                }
+                result[pid] = ProcessCommandInfo(
+                    commandLine = imageName,
+                    commandName = imageName,
+                    parentCommandName = parentName
+                )
+            }
         }
         return result
     }
@@ -135,10 +150,14 @@ class DefaultPortProcessProbe internal constructor(
             return try {
                 val handle = ProcessHandle.of(pidLong).orElse(null) ?: return null
                 val info = handle.info()
+                val parentCommandName = handle.parent().map { p ->
+                    p.info().command().orElse(null)?.let { File(it).name }
+                }.orElse(null)
                 ProcessCommandInfo(
                     commandLine = info.commandLine().orElse(null),
                     commandName = info.command().orElse(null),
-                    arguments = info.arguments().orElse(null)?.toList()
+                    arguments = info.arguments().orElse(null)?.toList(),
+                    parentCommandName = parentCommandName
                 )
             } catch (e: Exception) {
                 AppLog.d(TAG) { "读取进程信息失败 [$pid]: ${e.message}" }

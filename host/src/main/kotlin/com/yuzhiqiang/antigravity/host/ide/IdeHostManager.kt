@@ -1,6 +1,9 @@
 package com.yuzhiqiang.antigravity.host.ide
 
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.host.app.AppHostLocator
+import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
 import com.yuzhiqiang.antigravity.host.version.readInstalledHostVersion
@@ -168,22 +171,34 @@ object IdeHostManager {
             configurationState = configState,
             configuredEndpoint = inspect.configuredEndpoint,
             targetEndpoint = target,
-            configPath = settingsFile.absolutePath,
+            configPath = "Studio · IDE launch",
             canEnable = installed,
-            canDisable = inspect.canDisable,
+            canDisable = installed && inspect.canDisable,
             canLaunch = installed && (inspect.state == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL || (inspect.state.isReady && isProxyRunning)),
             customPath = customInstallation,
             version = version
         )
     }
 
-    fun enable(proxyPort: Int): Boolean {
-        return HostOwnershipStore.enableIde(getSettingsFile(), proxyPort).isSuccess
+    suspend fun enable(proxyPort: Int): Boolean {
+        require(proxyPort in 1..65535) { "代理端口无效" }
+        val success = HostOwnershipStore.enableIde(getSettingsFile(), proxyPort).isSuccess
+        if (!success) return false
+        // 对运行中的 Antigravity IDE 实例进行 ConnectRPC 热注入（零重启即时生效）
+        val targetEndpoint = "http://127.0.0.1:$proxyPort"
+        runCatchingCancellable {
+            LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.IDE)
+        }
+        return true
     }
 
-    fun disable(proxyPort: Int = 0): Boolean = forceReset()
+    suspend fun disable(proxyPort: Int = 0): Boolean = forceReset()
 
-    fun forceReset(): Boolean {
+    suspend fun forceReset(): Boolean {
+        // 1. 对运行中的 IDE 实例热重置为空（即时恢复官方直连）
+        runCatchingCancellable {
+            LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.IDE)
+        }
         return HostOwnershipStore.forceResetIde(getSettingsFile()).isSuccess
     }
 
@@ -249,16 +264,27 @@ object IdeHostManager {
         )
     }
 
+    internal fun resolveLaunchEnvironment(configuredEndpoint: String?, proxyPort: Int?): Map<String, String>? {
+        if (configuredEndpoint == null) return null
+        val configuredPort = configuredEndpoint.substringAfterLast(':').trimEnd('/').toIntOrNull()
+        val effectivePort = proxyPort?.takeIf { it in 1..65535 } ?: configuredPort ?: return null
+        return mapOf("CLOUD_CODE_URL" to "http://127.0.0.1:$effectivePort")
+    }
+
     /**
      * 一键启动 Antigravity IDE 客户端。
+     * 若当前已开启代理接管，自动向子进程注入 CLOUD_CODE_URL 环境变量。
      */
-    fun launch(customInstallation: String? = null): Boolean {
+    fun launch(customInstallation: String? = null, proxyPort: Int? = null): Boolean {
         val installationPath = customInstallation?.trim()?.takeIf(String::isNotEmpty)
             ?: getCandidateInstallations().firstOrNull(::isInstallationComplete)?.absolutePath
+        val configured = HostOwnershipStore.configuredLaunchEndpoint(HostOwnershipStore.EnvironmentOwner.IDE).getOrNull()
+        val environment = resolveLaunchEnvironment(configured, proxyPort)
         return HostProcessManager.launch(
             installationPath = installationPath,
             defaultMacApp = "Antigravity IDE",
-            defaultWinExe = "Antigravity IDE.exe"
+            defaultWinExe = "Antigravity IDE.exe",
+            environment = environment
         )
     }
 
