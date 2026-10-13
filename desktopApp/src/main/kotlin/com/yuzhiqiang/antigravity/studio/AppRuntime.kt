@@ -143,8 +143,6 @@ class AppRuntime(
             quotaService = quotaPoller,
             hostObservationService = hostObservationService,
             parentSessionQuery = parentSessionQuery,
-            sampleIntervalMs = 100L,
-            sharingStarted = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(stopTimeoutMillis = 5000L),
             externalScope = scope
         )
     }

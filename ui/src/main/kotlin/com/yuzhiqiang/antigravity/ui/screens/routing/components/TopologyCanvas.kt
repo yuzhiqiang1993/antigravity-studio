@@ -55,36 +55,35 @@ fun TopologyCanvas(
 ) {
     val motion = LocalStudioMotion.current
 
-    // 条件驱动时钟：当且仅当存在在途请求或 1500ms 粒子退场锁存激活时推进时钟；空闲待机 0 FPS
+    // 条件驱动时钟：当且仅当存在活跃/退场会话或 1500ms 粒子退场锁存激活时推进时钟；空闲待机 0 FPS
     var currentWallClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isClockActive by remember { mutableStateOf(false) }
 
-    val hasInFlightRequests = sessions.any {
-        it.phase.isInFlight || it.phase == SessionFlowPhase.COMPLETED || it.exitAlpha < 1f
-    }
+    val hasInFlightRequests = sessions.isNotEmpty()
 
-    if (motion.repeat) {
-        LaunchedEffect(hasInFlightRequests) {
-            if (hasInFlightRequests) {
-                isClockActive = true
-                while (true) {
-                    withFrameMillis {
-                        currentWallClockMs = System.currentTimeMillis()
-                    }
-                }
-            } else if (isClockActive) {
-                // 退场锁存期：会话结束或移除后保持 1500ms 推进，确保 1200ms 回传流星完整抵达入库并淡出
-                val latchUntilMs = System.currentTimeMillis() + 1500L
-                while (System.currentTimeMillis() < latchUntilMs) {
-                    withFrameMillis {
-                        currentWallClockMs = System.currentTimeMillis()
-                    }
-                }
-                isClockActive = false
-            }
+    LaunchedEffect(motion.repeat, hasInFlightRequests) {
+        if (!motion.repeat) {
+            isClockActive = false
+            return@LaunchedEffect
         }
-    } else {
-        isClockActive = false
+        if (hasInFlightRequests) {
+            isClockActive = true
+            currentWallClockMs = System.currentTimeMillis()
+            while (true) {
+                withFrameMillis {
+                    currentWallClockMs = System.currentTimeMillis()
+                }
+            }
+        } else if (isClockActive) {
+            // 退场锁存期：会话结束或移除后保持 1500ms 推进，确保 1200ms 回传流星完整抵达入库并淡出
+            val latchUntilMs = System.currentTimeMillis() + 1500L
+            while (System.currentTimeMillis() < latchUntilMs) {
+                withFrameMillis {
+                    currentWallClockMs = System.currentTimeMillis()
+                }
+            }
+            isClockActive = false
+        }
     }
 
     val flightPackets = remember { TopologyFlightPackets() }
@@ -98,14 +97,21 @@ fun TopologyCanvas(
     val passiveDashColor = themePrimary.copy(alpha = if (isDark) 0.48f else 0.52f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        val active = motion.repeat && isClockActive
+        // 始终在 DrawScope 首行读取 currentWallClockMs 与 isClockActive，确保 SnapshotObserver 永不丢失帧订阅
+        val clockMs = currentWallClockMs
+        val active = motion.repeat && (hasInFlightRequests || isClockActive)
+        val nowMs = if (active) {
+            clockMs.coerceAtLeast(System.currentTimeMillis())
+        } else {
+            System.currentTimeMillis()
+        }
         val packets = flightPackets.update(
             sessions, sessionHostAnchors, sessionAnchors,
-            if (active) currentWallClockMs else System.currentTimeMillis(), active
+            nowMs, motion.repeat
         )
         val cableTracks = topologyCableTracks(sessions, sessionHostAnchors, sessionAnchors, packets)
         val dashCyclePx = 9.dp.toPx()
-        val dashPhase = if (active) ((currentWallClockMs * 0.016f) % dashCyclePx) else 0f
+        val dashPhase = if (active) ((nowMs * 0.016f) % dashCyclePx) else 0f
         dashIntervals[0] = 5.dp.toPx()
         dashIntervals[1] = 4.dp.toPx()
         val dashEffect = PathEffect.dashPathEffect(dashIntervals, -dashPhase)
@@ -205,12 +211,12 @@ fun TopologyCanvas(
 
             // 3. 动态光缆颜色与微柔光
             val thinkingSin = if (isThinking) {
-                val t = ((currentWallClockMs % 3600L).toFloat() / 3600L)
+                val t = ((nowMs % 3600L).toFloat() / 3600L)
                 kotlin.math.sin(t * 2f * Math.PI.toFloat())
             } else 0f
 
             val returnSin = if (isStreamingBack) {
-                val t = ((currentWallClockMs % 2600L).toFloat() / 2600L)
+                val t = ((nowMs % 2600L).toFloat() / 2600L)
                 kotlin.math.sin(t * 2f * Math.PI.toFloat())
             } else 0f
 
@@ -251,7 +257,7 @@ fun TopologyCanvas(
 
             // B. 模型思考期（去程球已入轨模型，接入端点柔和聚能呼吸）
             if (isThinking) {
-                val pulseT = ((currentWallClockMs % 2400L).toFloat() / 2400L)
+                val pulseT = ((nowMs % 2400L).toFloat() / 2400L)
                 val pulseAlpha = (0.25f + 0.60f * kotlin.math.sin(pulseT * 2f * Math.PI.toFloat())).coerceIn(0.1f, 0.85f)
                 val waveRadius = 4.dp.toPx() + 5.dp.toPx() * pulseT
                 val haloColor = hostColors.thinking
@@ -279,7 +285,7 @@ fun TopologyCanvas(
                 packet.to.x - dx, packet.to.y, packet.to.x, packet.to.y
             )
             pathMeasure.setPath(pathThrough, false)
-            val progress = packet.progress(currentWallClockMs)
+            val progress = packet.progress(nowMs)
             val edgeFade = when {
                 progress < 0.04f -> progress / 0.04f
                 progress > 0.96f -> (1f - progress) / 0.04f

@@ -14,7 +14,7 @@ data class StudioMotionPolicy(
     val windowFocused: Boolean = true
 ) {
     val animate: Boolean get() = !reduceMotion && windowVisible
-    val repeat: Boolean get() = animate && windowFocused
+    val repeat: Boolean get() = animate
 
     fun duration(millis: Int): Int = if (animate) millis else 0
 
