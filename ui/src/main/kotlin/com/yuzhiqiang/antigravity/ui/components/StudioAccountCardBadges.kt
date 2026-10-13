@@ -178,14 +178,9 @@ internal fun SessionBoundBadge(
     val isClickable = onNavigateToSession != null && boundSessions.isNotEmpty()
 
     val bg = if (isClickable && isHovered) {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.85f else 0.95f)
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.65f else 0.80f)
     } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f)
-    }
-    val border = if (isClickable && isHovered) {
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.42f else 0.60f)
     }
 
     StudioTooltip(
@@ -193,9 +188,8 @@ internal fun SessionBoundBadge(
         positioning = TooltipAnchorPosition.Below
     ) {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            shape = CircleShape,
             color = bg,
-            border = BorderStroke(1.dp, border),
             modifier = if (isClickable) {
                 Modifier
                     .hoverable(interactionSource)
@@ -213,7 +207,7 @@ internal fun SessionBoundBadge(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Link,
@@ -224,7 +218,7 @@ internal fun SessionBoundBadge(
                 Text(
                     text = s.accountsBadgeSessionBound(count),
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
@@ -233,7 +227,7 @@ internal fun SessionBoundBadge(
 }
 
 /**
- * 负载均衡池成员徽章
+ * 负载均衡池成员徽章 —— 全圆角无边框柔光胶囊
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -246,14 +240,13 @@ internal fun RoundRobinPoolBadge(
         positioning = TooltipAnchorPosition.Below
     ) {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.11f)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Autorenew,
@@ -264,7 +257,7 @@ internal fun RoundRobinPoolBadge(
                 Text(
                     text = s.accountsBadgeRoundRobinPool,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -273,66 +266,88 @@ internal fun RoundRobinPoolBadge(
 }
 
 /**
- * 主备接力服务中徽章
+ * 主备接力服务中徽章 —— 全圆角无边框柔光胶囊 + 前置圆点
  */
 @Composable
 internal fun RelayServingBadge(
     isDark: Boolean,
     s: Strings
 ) {
-    val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
+    val accentColor = MaterialTheme.colorScheme.primary
+    val bgColor = accentColor.copy(alpha = if (isDark) 0.18f else 0.12f)
     StudioTooltip(
         text = s.accountsBadgeRelayServingTooltip,
         positioning = TooltipAnchorPosition.Below
     ) {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = servingBadgeStyle.bg,
-            border = BorderStroke(1.dp, servingBadgeStyle.border)
+            shape = CircleShape,
+            color = bgColor
         ) {
-            Text(
-                text = s.accountsBadgeRelayServing,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = servingBadgeStyle.text,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Text(
+                    text = s.accountsBadgeRelayServing,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor
+                )
+            }
         }
     }
 }
 
 /**
- * 临期优先代跑服务中徽章
+ * 临期优先代跑服务中徽章 —— 全圆角无边框柔光胶囊 + 前置圆点
  */
 @Composable
 internal fun ExpiringServingBadge(
     isDark: Boolean,
     s: Strings
 ) {
-    val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
+    val accentColor = MaterialTheme.colorScheme.primary
+    val bgColor = accentColor.copy(alpha = if (isDark) 0.18f else 0.12f)
     StudioTooltip(
         text = s.accountsBadgeExpiringServingTooltip,
         positioning = TooltipAnchorPosition.Below
     ) {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = servingBadgeStyle.bg,
-            border = BorderStroke(1.dp, servingBadgeStyle.border)
+            shape = CircleShape,
+            color = bgColor
         ) {
-            Text(
-                text = s.accountsBadgeExpiringServing,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = servingBadgeStyle.text,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Text(
+                    text = s.accountsBadgeExpiringServing,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor
+                )
+            }
         }
     }
 }
 
 
 /**
- * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗)
+ * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗) —— 全圆角无边框柔光胶囊
  */
 @Composable
 internal fun ProxyConfigBadge(
@@ -347,9 +362,8 @@ internal fun ProxyConfigBadge(
 
     StudioTooltip(text = "${s.accountsProxyConfigTitle}: ${proxy.protocol.name}://${proxy.host}:${proxy.port}") {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = if (onConfigureProxy != null && isHovered) proxyBadgeStyle.bg.copy(alpha = 0.90f) else proxyBadgeStyle.bg,
-            border = BorderStroke(1.dp, proxyBadgeStyle.border),
+            shape = CircleShape,
+            color = if (onConfigureProxy != null && isHovered) proxyBadgeStyle.bg.copy(alpha = if (isDark) 0.65f else 0.80f) else proxyBadgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f),
             modifier = if (onConfigureProxy != null) {
                 Modifier
                     .hoverable(interactionSource)
@@ -365,7 +379,7 @@ internal fun ProxyConfigBadge(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Dns,
@@ -376,7 +390,7 @@ internal fun ProxyConfigBadge(
                 Text(
                     text = "${proxy.protocol.name} ${proxy.port}",
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = proxyBadgeStyle.text
                 )
             }
@@ -518,9 +532,8 @@ internal fun AccountAnomalyBadge(
         maxWidth = 360.dp
     ) {
         Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = badgeStyle.bg,
-            border = BorderStroke(1.dp, badgeStyle.border),
+            shape = CircleShape,
+            color = badgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f),
             modifier = Modifier
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(onClick = onClick)
@@ -528,7 +541,7 @@ internal fun AccountAnomalyBadge(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ErrorOutline,
@@ -539,7 +552,7 @@ internal fun AccountAnomalyBadge(
                 Text(
                     text = anomaly.badgeLabel,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = badgeStyle.text
                 )
             }
