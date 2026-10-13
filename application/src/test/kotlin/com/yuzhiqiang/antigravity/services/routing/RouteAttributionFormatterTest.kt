@@ -692,7 +692,7 @@ class RouteAttributionFormatterTest {
     }
 
     @Test
-    fun testUpstreamModelSurfacedOnlyWhenDifferentFromRuntimeModel() {
+    fun testUpstreamModelAlwaysSurfacedWhenReported() {
         fun logWithResponse(responseModelId: String?) = createLog().copy(
             modelIdentity = ActivityModelIdentity(
                 requestedModelId = "DeepSeek V4.1 Flash",
@@ -702,10 +702,10 @@ class RouteAttributionFormatterTest {
             )
         )
 
-        // 上游回执与运行模型一致：用户看不出差别，无需单独展示
+        // 上游回执与运行模型一致：无条件展示（模型名 vs 模型 ID 均有信息量）
         val sameModel = RouteAttributionFormatter.format(logWithResponse("deepseek-chat"))
         assertTrue(sameModel.isUpstreamModelReported)
-        assertNull(sameModel.upstreamModelName)
+        assertEquals("deepseek-chat", sameModel.upstreamModelName)
 
         // 上游实际跑的是别的版本：保留原始回执供展示层常驻
         val differentModel = RouteAttributionFormatter.format(logWithResponse("deepseek-reasoner"))

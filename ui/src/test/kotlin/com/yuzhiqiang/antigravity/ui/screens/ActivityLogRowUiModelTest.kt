@@ -188,7 +188,7 @@ class ActivityLogRowUiModelTest {
     }
 
     @Test
-    fun testUpstreamModelHiddenWhenSameAsRuntimeOrRequestedModel() {
+    fun testUpstreamModelShownEvenWhenSameAsRuntimeOrRequestedModel() {
         val log = ActivityLog(
             id = "log-upstream-same",
             method = "POST",
@@ -202,7 +202,7 @@ class ActivityLogRowUiModelTest {
             )
         )
         val uiModel = log.toUiModel(s = s)
-        assertNull(uiModel.upstreamModel)
+        assertEquals("deepseek-chat", uiModel.upstreamModel)
         assertTrue(uiModel.isUpstreamModelReported)
     }
 }

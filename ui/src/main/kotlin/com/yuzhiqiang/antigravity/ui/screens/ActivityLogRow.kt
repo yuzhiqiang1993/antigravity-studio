@@ -158,7 +158,7 @@ internal fun ActivityLogRow(
                     ActivityEndpointBadge(uiModel = uiModel.endpointBadge)
 
                     val shouldShowPath =
-                        isDebugMode || (searchQuery.isNotBlank() && uiModel.path.contains(searchQuery, ignoreCase = true))
+                        searchQuery.isNotBlank() && uiModel.path.contains(searchQuery, ignoreCase = true)
                     if (shouldShowPath) {
                         HighlightedText(
                             text = uiModel.path,

@@ -177,11 +177,7 @@ fun ActivityLog.toUiModel(
         ?.removePrefix("runtime:")
         ?.removePrefix("models/")
     val responseModel = identity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
-    val upstreamModel = responseModel?.takeIf { resp ->
-        !resp.equals(runtimeModelId, ignoreCase = true) &&
-            !resp.equals(requestedModelId?.trim(), ignoreCase = true) &&
-            !resp.equals(modelLabel?.trim(), ignoreCase = true)
-    }
+    val upstreamModel = responseModel
     val isUpstreamModelReported = responseModel != null
 
     // 端点徽章计算
