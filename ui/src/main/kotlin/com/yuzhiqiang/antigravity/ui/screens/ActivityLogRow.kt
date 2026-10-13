@@ -186,7 +186,7 @@ internal fun ActivityLogRow(
                         )
                     }
 
-                    if (isDebugMode && uiModel.upstreamModel != null) {
+                    if (uiModel.upstreamModel != null) {
                         val upstreamTooltipText = if (uiModel.isUpstreamModelReported) {
                             strings.topologyTickerUpstreamModelTooltip
                         } else {

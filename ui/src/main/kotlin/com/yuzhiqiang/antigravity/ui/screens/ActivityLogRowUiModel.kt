@@ -164,9 +164,25 @@ fun ActivityLog.toUiModel(
         else -> this.providerName.orEmpty()
     }
 
-    // 上游实际模型型号与确认状态提取 (严格仅在上游厂商真实回执时提取，未收到回执时不展示，避免在请求中展示占位符 ID)
-    val upstreamModel = this.modelIdentity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
-    val isUpstreamModelReported = upstreamModel != null
+    // 上游实际模型型号与确认状态提取 (严格仅在上游厂商真实回执且与运行/请求模型不同时展示，与调度栏策略保持一致)
+    val identity = this.modelIdentity
+    val requestedModelId = identity?.requestedModelId
+    val runtimeModelId = (identity?.catalogModelId ?: identity?.runtimeModelId ?: identity?.variantId ?: identity?.providerModelId)
+        ?.trim()
+        ?.removePrefix("official-variant:")
+        ?.removePrefix("official-binding:")
+        ?.removePrefix("variant:")
+        ?.removePrefix("binding:")
+        ?.removePrefix("catalog:")
+        ?.removePrefix("runtime:")
+        ?.removePrefix("models/")
+    val responseModel = identity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
+    val upstreamModel = responseModel?.takeIf { resp ->
+        !resp.equals(runtimeModelId, ignoreCase = true) &&
+            !resp.equals(requestedModelId?.trim(), ignoreCase = true) &&
+            !resp.equals(modelLabel?.trim(), ignoreCase = true)
+    }
+    val isUpstreamModelReported = responseModel != null
 
     // 端点徽章计算
     val endpointInfo = ActivityEndpointRegistry.resolve(this.path)
