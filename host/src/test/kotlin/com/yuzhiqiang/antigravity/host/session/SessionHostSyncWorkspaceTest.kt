@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.session
 
 import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
+import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.host.session.source.AgyHubSummariesDecoder
 import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
 import com.yuzhiqiang.antigravity.host.session.source.TrajectorySummariesDecoder
@@ -54,6 +55,8 @@ class SessionHostSyncWorkspaceTest {
 
         // 执行物理工作区同步迁移
         val newTargetDir = File(tempHome, "new_migrated_project").apply { mkdirs() }
+        // 工作区路径统一按正斜杠归一化（Windows 下为 C:/...），URI 为 file:///C:/...
+        val expectedPath = WorkspacePathUtils.sanitizeWorkspacePath(newTargetDir.absolutePath)
         val syncResult = SessionHostSyncService.syncAppPbWorkspace("session-app-ws-1", newTargetDir.absolutePath, tempHome)
         assertTrue(syncResult, "同步 App pb 工作区必须成功")
 
@@ -61,8 +64,8 @@ class SessionHostSyncWorkspaceTest {
         val afterDecoded = AgyHubSummariesDecoder.decodeFile(pbFile)
         val item1 = afterDecoded["session-app-ws-1"]
         assertNotNull(item1)
-        assertEquals(newTargetDir.absolutePath, item1.workspacePath, "App 会话工作区路径必须物理写入 pb")
-        assertEquals(listOf(newTargetDir.absolutePath), item1.workspacePaths, "工作区集合必须仅保留新目标工程，无残留脏数据")
+        assertEquals(expectedPath, item1.workspacePath, "App 会话工作区路径必须物理写入 pb")
+        assertEquals(listOf(expectedPath), item1.workspacePaths, "工作区集合必须仅保留新目标工程，无残留脏数据")
 
         // 验证其他条目未受损
         val item2 = afterDecoded["session-app-ws-2"]
@@ -108,6 +111,8 @@ class SessionHostSyncWorkspaceTest {
 
         // 执行物理更新
         val newTargetDir = File(tempHome, "new_ide_workspace").apply { mkdirs() }
+        // 工作区路径统一按正斜杠归一化（Windows 下为 C:/...），URI 为 file:///C:/...
+        val expectedPath = WorkspacePathUtils.sanitizeWorkspacePath(newTargetDir.absolutePath)
         val syncResult = SessionHostSyncService.syncIdeStateDbWorkspace("session-ide-ws-1", newTargetDir.absolutePath, stateDbFile)
         assertTrue(syncResult, "同步 IDE state.vscdb 工作区必须成功")
 
@@ -115,7 +120,7 @@ class SessionHostSyncWorkspaceTest {
         val updatedBase64 = readStateDbKey(stateDbFile, "antigravity.trajectorySummaries")
         assertNotNull(updatedBase64)
         val afterDecoded = TrajectorySummariesDecoder.decode(updatedBase64)
-        assertEquals(newTargetDir.absolutePath, afterDecoded["session-ide-ws-1"]?.workspacePath, "IDE 会话工作区必须物理写入 SQLite ItemTable")
+        assertEquals(expectedPath, afterDecoded["session-ide-ws-1"]?.workspacePath, "IDE 会话工作区必须物理写入 SQLite ItemTable")
     }
 
     @Test
@@ -159,10 +164,13 @@ class SessionHostSyncWorkspaceTest {
 
         // 更新数据库中的工作区
         val newTargetDir = File(tempHome, "new_db_workspace").apply { mkdirs() }
+        // 工作区路径统一按正斜杠归一化（Windows 下为 C:/...），URI 为 file:///C:/...
+        val expectedPath = WorkspacePathUtils.sanitizeWorkspacePath(newTargetDir.absolutePath)
+        val expectedUri = WorkspacePathUtils.toFileUri(newTargetDir.absolutePath)
         IdeSessionStorageHelper.updateWorkspaceInDb(dbFile, newTargetDir.absolutePath)
 
         // 验证更新后的工作区
-        assertEquals(newTargetDir.absolutePath, IdeSessionStorageHelper.readWorkspaceFromDb(dbFile))
+        assertEquals(expectedPath, IdeSessionStorageHelper.readWorkspaceFromDb(dbFile))
 
         // 深度验证底层 Blob：Field 1 和 Field 7 必须均已更新
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
@@ -175,7 +183,7 @@ class SessionHostSyncWorkspaceTest {
 
                     // Field 7 验证
                     val f7 = ProtobufLite.findField(fields, 7, 2)?.asString()
-                    assertEquals("file://${newTargetDir.absolutePath}", f7)
+                    assertEquals(expectedUri, f7)
 
                     // Field 1 结构体验证
                     val f1Bytes = ProtobufLite.findField(fields, 1, 2)?.bytes
@@ -183,8 +191,8 @@ class SessionHostSyncWorkspaceTest {
                     val f1Fields = ProtobufLite.readFields(f1Bytes)
                     val f1Sub1 = ProtobufLite.findField(f1Fields, 1, 2)?.asString()
                     val f1Sub2 = ProtobufLite.findField(f1Fields, 2, 2)?.asString()
-                    assertEquals("file://${newTargetDir.absolutePath}", f1Sub1)
-                    assertEquals("file://${newTargetDir.absolutePath}", f1Sub2)
+                    assertEquals(expectedUri, f1Sub1)
+                    assertEquals(expectedUri, f1Sub2)
                 }
             }
         }
