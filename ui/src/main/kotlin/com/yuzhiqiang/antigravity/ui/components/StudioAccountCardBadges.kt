@@ -572,9 +572,8 @@ fun ModelServingBadge(
 ) {
     val s = LocalStrings.current
     val motion = LocalStudioMotion.current
-    val breatheTransition = rememberInfiniteTransition(label = "modelServingBadgeBreathe")
     val breatheAlpha by if (motion.repeat) {
-        breatheTransition.animateFloat(
+        rememberInfiniteTransition(label = "modelServingBadgeBreathe").animateFloat(
             initialValue = 0.82f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(

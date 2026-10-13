@@ -13,6 +13,11 @@ object ProcessCommand {
 
     private const val TAG = "ProcessCommand"
 
+    // 管道排空是阻塞读，使用独立守护线程，避免 ForkJoinPool.commonPool 被占满时 stdout/stderr 无法并发排空而死锁
+    private val drainExecutor = java.util.concurrent.Executor { task ->
+        Thread(task, "process-command-drain").apply { isDaemon = true }.start()
+    }
+
     /**
      * 同步执行命令并返回标准输出文本。
      *
@@ -39,23 +44,23 @@ object ProcessCommand {
             } catch (_: Exception) {
             }
 
-            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync({
                 try {
                     p.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 } catch (_: Exception) {
                     ""
                 }
-            }
+            }, drainExecutor)
 
             // 若未合并 stderr，必须异步排空 stderr，防止进程因写满 stderr 管道缓冲区陷入死锁
             val errorFuture = if (!mergeStderr) {
-                java.util.concurrent.CompletableFuture.supplyAsync {
+                java.util.concurrent.CompletableFuture.supplyAsync({
                     try {
                         p.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     } catch (_: Exception) {
                         ""
                     }
-                }
+                }, drainExecutor)
             } else {
                 null
             }

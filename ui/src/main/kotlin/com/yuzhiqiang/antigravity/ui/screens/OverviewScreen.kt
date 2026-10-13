@@ -416,9 +416,6 @@ fun OverviewScreen(
             list
         }
 
-        // 宿主环境卡片自适应容器
-        val shimmerBrush = rememberStudioShimmerBrush()
-
         // 串行执行动画控制器：集中调度卡片按序入场，彻底消除并发时差与抖动闪烁
         val revealedCardKeys = remember { mutableStateListOf<String>() }
 
@@ -467,6 +464,8 @@ fun OverviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                         ) {
+                            // 仅在骨架屏可见时创建扫光时钟，否则无限动画会让概览页持续重绘
+                            val shimmerBrush = rememberStudioShimmerBrush()
                             val skeletonCount = 4
                             (0 until skeletonCount).chunked(columns).forEach { rowIndices ->
                                 Row(

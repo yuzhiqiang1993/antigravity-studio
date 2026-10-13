@@ -14,6 +14,10 @@
 -allowaccessmodification
 -overloadaggressively
 -optimizationpasses 2
+# ProGuard 7.10 的返回类型特化会把 kotlinx.coroutines.launch 的返回类型改写为 StandaloneCoroutine，产生 VerifyError 导致 release 启动即崩
+-optimizations !method/specialization/returntype
+# -overloadaggressively 会把同类字段重命名为同名，AtomicXxxFieldUpdater 按名反射时拿到错误类型的字段（atomicfu AtomicInt: Must be integer type），因此保留所有 volatile 字段名
+-keepclassmembernames class * { volatile <fields>; }
 
 # Room 数据库、DAO 及其生成类完整保留，防止内部 openDelegate、DAO 绑定和反射构造被重命名或裁减
 -keep class * extends androidx.room.RoomDatabase { *; }

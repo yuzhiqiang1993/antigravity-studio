@@ -177,36 +177,9 @@ fun StudioGatewayHub(
         activeResonance = 1.0f
     }
 
-    val idleBreath: Float
-    val idleRotation: Float
-
-    if (motion.repeat && idleAlpha > 0.01f) {
-        val idleTransition = rememberInfiniteTransition(label = "hubIdleAnimationClock")
-        // 空闲态慢速呼吸光晕（2100ms 柔和呼吸）
-        idleBreath = idleTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "idleBreath"
-        ).value
-
-        // 空闲态待机轨道微粒公转（6000ms 优雅巡航一圈）
-        idleRotation = idleTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "idleRotation"
-        ).value
-    } else {
-        idleBreath = 0f
-        idleRotation = 0f
-    }
+    // 空闲态保持静态画面，避免无限动画驱动持续重绘
+    val idleBreath = 0f
+    val idleRotation = 0f
 
     val cardBg = if (isDark) {
         Color(0xFF0D1527).copy(alpha = 0.94f)
