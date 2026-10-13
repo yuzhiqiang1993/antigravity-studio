@@ -373,4 +373,40 @@ class ProviderModelConfigMapperTest {
         assertTrue(ModelModality.TEXT in savedWithoutVision.capabilities.inputModalities, "关闭多模态后必须依然保留 TEXT 输入模态")
         assertFalse(ModelModality.IMAGE in savedWithoutVision.capabilities.inputModalities, "关闭多模态后移除 IMAGE 输入模态")
     }
+
+    @Test
+    fun buildFinalProviderModelBindingsNormalizesExtendedRolesOutputModalitiesAndMimesWithoutManualToggle() {
+        val discovered = DiscoveredModelInfo(
+            id = "custom/multimodal-plus",
+            displayName = "Multimodal Plus",
+            supportsVision = true,
+            inputModalities = setOf(ModelModality.TEXT, ModelModality.IMAGE, ModelModality.AUDIO),
+            outputModalities = setOf(ModelModality.TEXT, ModelModality.IMAGE, ModelModality.AUDIO),
+            inputMimeTypes = listOf("text/plain", "application/pdf"), // 包含 text/plain、缺失 image/* 和 audio/*、多余 pdf
+            roles = setOf(ModelRole.AGENT, ModelRole.COMMAND, ModelRole.WEB_SEARCH)
+        )
+
+        val merged = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
+            discoveredList = listOf(discovered),
+            initialModels = emptyList()
+        ).single()
+
+        val saved = ProviderModelConfigMapper.buildFinalProviderModelBindings(
+            fetchedModelConfigs = listOf(merged),
+            selectedModelIds = setOf(merged.id),
+            initialModels = emptyList(),
+            providerId = "provider-1",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+        ).single()
+
+        assertEquals(listOf(ModelRole.AGENT), saved.capabilities.roles, "仅保留持久化支持的对话/图像生成角色")
+        assertEquals(listOf(ModelModality.TEXT), saved.capabilities.outputModalities, "输出模态与角色严格对齐")
+        assertEquals(
+            setOf(ModelModality.TEXT, ModelModality.IMAGE, ModelModality.AUDIO),
+            saved.capabilities.inputModalities.toSet()
+        )
+        assertTrue(saved.capabilities.inputMimeTypes.any { it.startsWith("image/") })
+        assertTrue(saved.capabilities.inputMimeTypes.any { it.startsWith("audio/") })
+        assertFalse(saved.capabilities.inputMimeTypes.any { it.startsWith("text/") || it == "application/pdf" })
+    }
 }

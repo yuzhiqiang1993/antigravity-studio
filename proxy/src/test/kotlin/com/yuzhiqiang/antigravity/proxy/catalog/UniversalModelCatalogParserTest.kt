@@ -326,4 +326,36 @@ class UniversalModelCatalogParserTest {
         assertEquals(false, flux.supportsVision, "生图模型未声明 vision 时不应默认开启多模态输入")
         assertTrue(ModelModality.TEXT in flux.inputModalities, "生图模型也必须支持提示词 TEXT 输入")
     }
+
+    @Test
+    fun explicitTextOnlyModalitiesAndTextMimeDoNotForceVisionOrInvalidDocumentMime() {
+        val json = """
+            {
+              "data": [
+                {
+                  "id": "explicit-text-model",
+                  "input_modalities": ["text"],
+                  "output_modalities": ["text", "audio"],
+                  "roles": ["agent", "command", "tab"],
+                  "supported_mime_types": ["text/plain", "text/markdown"]
+                },
+                {
+                  "id": "arch-text-model",
+                  "architecture": {
+                    "modality": "text->text"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val models = UniversalModelCatalogParser.parse(json)
+        val explicitText = models.first { it.id == "explicit-text-model" }
+        assertEquals(false, explicitText.supportsVision, "显式声明 input_modalities 仅含 text 时不应强行开启视觉能力")
+        assertEquals(setOf(ModelModality.TEXT), explicitText.inputModalities)
+        assertTrue(explicitText.inputMimeTypes.isEmpty(), "text/* MIME 不应被保留为非文本附件 MIME")
+
+        val archText = models.first { it.id == "arch-text-model" }
+        assertEquals(false, archText.supportsVision, "architecture.modality 为 text->text 时不应强行开启视觉能力")
+        assertEquals(setOf(ModelModality.TEXT), archText.inputModalities)
+    }
 }

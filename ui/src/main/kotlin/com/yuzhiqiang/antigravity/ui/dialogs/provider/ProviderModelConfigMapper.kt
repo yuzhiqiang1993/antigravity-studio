@@ -199,15 +199,11 @@ internal object ProviderModelConfigMapper {
                 }
                 val inputMimeTypes = if (useDefaultImageCapabilities) {
                     emptyList()
-                } else if (config.isVision) {
-                    val configuredMimeTypes = config.inputMimeTypes
-                    if (configuredMimeTypes.any { mime -> mime.startsWith("image/", ignoreCase = true) }) {
-                        configuredMimeTypes
-                    } else {
-                        configuredMimeTypes + listOf("image/png", "image/jpeg", "image/webp")
-                    }
                 } else {
-                    config.inputMimeTypes.filterNot { mime -> mime.startsWith("image/", ignoreCase = true) }
+                    normalizeAlignedInputMimeTypes(
+                        declaredMimeTypes = config.inputMimeTypes,
+                        inputModalities = inputModalities
+                    )
                 }
                 val tokenLimits = ModelTokenLimits(
                     contextWindow = config.inputTokenLimit.takeUnless { useDefaultImageCapabilities },
@@ -229,26 +225,25 @@ internal object ProviderModelConfigMapper {
                         config.outputTokenLimitSource
                     }
                 )
-                val capabilities = ModelCapabilities(
-                    roles = if (useDefaultImageCapabilities) {
-                        listOf(ModelRole.IMAGE_GENERATION)
-                    } else {
-                        config.roles.ifEmpty {
+                val effectiveRoles = if (useDefaultImageCapabilities) {
+                    listOf(ModelRole.IMAGE_GENERATION)
+                } else {
+                    config.roles
+                        .filter { role -> role == ModelRole.AGENT || role == ModelRole.IMAGE_GENERATION }
+                        .ifEmpty {
                             setOf(
                                 if (config.isImageGeneration) ModelRole.IMAGE_GENERATION else ModelRole.AGENT
                             )
                         }.toList()
-                    },
+                }
+                val effectiveOutputModalities = buildList {
+                    if (ModelRole.AGENT in effectiveRoles) add(ModelModality.TEXT)
+                    if (ModelRole.IMAGE_GENERATION in effectiveRoles) add(ModelModality.IMAGE)
+                }
+                val capabilities = ModelCapabilities(
+                    roles = effectiveRoles,
                     inputModalities = inputModalities.toList(),
-                    outputModalities = if (useDefaultImageCapabilities) {
-                        listOf(ModelModality.IMAGE)
-                    } else {
-                        config.outputModalities.ifEmpty {
-                            setOf(
-                                if (config.isImageGeneration) ModelModality.IMAGE else ModelModality.TEXT
-                            )
-                        }.toList()
-                    },
+                    outputModalities = effectiveOutputModalities,
                     tools = if (useDefaultImageCapabilities) false else config.isTools,
                     inputMimeTypes = inputMimeTypes,
                     reasoning = if (useDefaultImageCapabilities) {
@@ -278,5 +273,38 @@ internal object ProviderModelConfigMapper {
                         ?: existing?.compressionPolicy
                 )
             }
+    }
+
+    private fun normalizeAlignedInputMimeTypes(
+        declaredMimeTypes: List<String>,
+        inputModalities: Set<ModelModality>
+    ): List<String> {
+        val sanitizedDeclared = declaredMimeTypes
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() && it.contains('/') && !it.startsWith("text/") }
+            .distinct()
+
+        val aligned = sanitizedDeclared.filter { mime ->
+            when {
+                mime.startsWith("image/") -> ModelModality.IMAGE in inputModalities
+                mime.startsWith("audio/") || mime.startsWith("video/audio/") -> ModelModality.AUDIO in inputModalities
+                mime.startsWith("video/") -> ModelModality.VIDEO in inputModalities
+                else -> ModelModality.DOCUMENT in inputModalities
+            }
+        }.toMutableSet()
+
+        if (ModelModality.IMAGE in inputModalities && aligned.none { it.startsWith("image/") }) {
+            aligned += listOf("image/png", "image/jpeg", "image/webp")
+        }
+        if (ModelModality.AUDIO in inputModalities && aligned.none { it.startsWith("audio/") || it.startsWith("video/audio/") }) {
+            aligned += "audio/wav"
+        }
+        if (ModelModality.VIDEO in inputModalities && aligned.none { it.startsWith("video/") }) {
+            aligned += listOf("video/mp4", "video/webm")
+        }
+        if (ModelModality.DOCUMENT in inputModalities && aligned.none { !it.startsWith("image/") && !it.startsWith("audio/") && !it.startsWith("video/") }) {
+            aligned += "application/pdf"
+        }
+        return aligned.toList()
     }
 }

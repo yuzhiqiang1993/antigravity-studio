@@ -205,6 +205,7 @@ object UniversalModelCatalogParser {
         val outputModalities = parseModalities(rawOutputModalities).toMutableSet()
         val archModality = archObj?.stringField("modality")
         val isArchVision = archModality?.contains("image", ignoreCase = true) == true
+        val hasExplicitInputModality = inputModalities.isNotEmpty() || !archModality.isNullOrBlank()
         val explicitVision = obj.booleanField("supportsImages")
             ?: obj.booleanField("supports_images")
             ?: obj.booleanField("supportsVision")
@@ -216,9 +217,9 @@ object UniversalModelCatalogParser {
         val isLikelyImageGen = isLikelyImageGenerationModel(id, displayName)
         val isLikelyEmbedding = id.contains("embedding", ignoreCase = true) ||
                 displayName?.contains("embedding", ignoreCase = true) == true
-        val defaultVision = !isLikelyImageGen && !isLikelyEmbedding
+        val defaultVision = !isLikelyImageGen && !isLikelyEmbedding && !hasExplicitInputModality
         val supportsVision = explicitVision ?: (isArchVision || inputModalities.contains(ModelModality.IMAGE) || defaultVision)
-        if (supportsVision) inputModalities.add(ModelModality.IMAGE)
+        if (supportsVision) inputModalities.add(ModelModality.IMAGE) else inputModalities.remove(ModelModality.IMAGE)
         val supportsAudio = obj.booleanField("supportsAudio")
             ?: obj.booleanField("supports_audio")
             ?: capabilities?.booleanField("supportsAudio")
@@ -315,6 +316,14 @@ object UniversalModelCatalogParser {
         val mimeValue = obj["supportedMimeTypes"] ?: obj["supported_mime_types"]
             ?: capabilities?.get("supportedMimeTypes") ?: capabilities?.get("supported_mime_types")
         val inputMimeTypes = parseMimeTypes(mimeValue)
+        inputMimeTypes.forEach { mime ->
+            when {
+                mime.startsWith("image/") -> if (supportsVision) inputModalities.add(ModelModality.IMAGE)
+                mime.startsWith("audio/") -> inputModalities.add(ModelModality.AUDIO)
+                mime.startsWith("video/") -> inputModalities.add(ModelModality.VIDEO)
+                else -> inputModalities.add(ModelModality.DOCUMENT)
+            }
+        }
         val roles = parseRoles(obj["roles"] ?: capabilities?.get("roles"))
         if (ModelRole.IMAGE_GENERATION in roles) outputModalities.add(ModelModality.IMAGE)
         val completeInputMimeTypes = completeMimeTypes(inputMimeTypes, inputModalities)
@@ -490,14 +499,23 @@ object UniversalModelCatalogParser {
             is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
             is JsonObject -> value.filterValues { (it as? JsonPrimitive)?.booleanOrNull == true }.keys.toList()
             else -> emptyList()
-        }.map(String::lowercase).distinct()
+        }.map { it.trim().lowercase() }
+            .filter { it.isNotBlank() && it.contains('/') && !it.startsWith("text/") }
+            .distinct()
     }
 
     private fun completeMimeTypes(
         declared: List<String>,
         modalities: Set<ModelModality>
     ): List<String> {
-        val result = declared.toMutableSet()
+        val result = declared.filter { mime ->
+            when {
+                mime.startsWith("image/") -> ModelModality.IMAGE in modalities
+                mime.startsWith("audio/") || mime.startsWith("video/audio/") -> ModelModality.AUDIO in modalities
+                mime.startsWith("video/") -> ModelModality.VIDEO in modalities
+                else -> ModelModality.DOCUMENT in modalities
+            }
+        }.toMutableSet()
         if (ModelModality.IMAGE in modalities && result.none { it.startsWith("image/") }) {
             result += listOf("image/png", "image/jpeg", "image/webp")
         }
