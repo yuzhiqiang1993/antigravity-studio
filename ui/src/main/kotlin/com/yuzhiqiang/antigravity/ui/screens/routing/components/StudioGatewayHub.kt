@@ -108,76 +108,70 @@ fun StudioGatewayHub(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "hubAnimationClock")
+    val hubAnimating = isWorking && motion.repeat
+    val activePulse1: Float
+    val activePulse2: Float
+    val activeRotation: Float
+    val activeResonance: Float
+    val idleBreath: Float
+    val idleRotation: Float
 
-    // 工作态高能雷达双层波纹（速度加倍：1800ms 舒缓扩散，间隔 900ms）
-    val activePulse1 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "activePulse1"
-    )
-
-    val activePulse2 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 1800,
-                delayMillis = 900,
-                easing = FastOutSlowInEasing
+    if (hubAnimating) {
+        val infiniteTransition = rememberInfiniteTransition(label = "hubAnimationClock")
+        activePulse1 = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
             ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "activePulse2"
-    )
+            label = "activePulse1"
+        ).value
 
-    // 工作态能量流转光弧旋转（速度加倍：2700ms 灵动流转）
-    val activeRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2700, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "activeRotation"
-    )
+        activePulse2 = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 1800,
+                    delayMillis = 900,
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "activePulse2"
+        ).value
 
-    // 工作态 Logo 核心共鸣微震（速度加倍：1200ms）
-    val activeResonance by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "activeResonance"
-    )
+        activeRotation = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2700, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "activeRotation"
+        ).value
 
-    // 空闲态慢速呼吸光晕（速度加倍：2100ms 柔和呼吸）
-    val idleBreath by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idleBreath"
-    )
+        activeResonance = infiniteTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "activeResonance"
+        ).value
 
-    // 空闲态待机轨道微粒公转（速度加倍：6000ms 优雅巡航一圈）
-    val idleRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "idleRotation"
-    )
+        idleBreath = 0f
+        idleRotation = 0f
+    } else {
+        activePulse1 = 0f
+        activePulse2 = 0f
+        activeRotation = 0f
+        activeResonance = 1.0f
+        idleBreath = 0f
+        idleRotation = 0f
+    }
 
     // 状态切换平滑交叉淡入淡出（400ms 丝滑过渡，避免突兀瞬变或 1ms 重绘 Bug）
     val workingAlpha by androidx.compose.animation.core.animateFloatAsState(
