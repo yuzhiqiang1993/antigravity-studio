@@ -58,22 +58,30 @@ object AccountDisplaySorter {
         } else {
             emptyMap()
         }
+        val isClaudeTab = targetFamily?.equals("claude", ignoreCase = true) == true
         fun boundCount(account: AccountInfo) = boundAccountCounts[account.id] ?: if (account.id in boundAccountIds) 1 else 0
         fun activityRank(account: AccountInfo): Int {
             if (!pinActive || quotas[account.id].isPendingVerification) return 50
+
             val isIde = !ideActiveEmail.isNullOrBlank() && account.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && account.email.equals(appCliActiveEmail, ignoreCase = true)
+
+            // 1. 登录宿主的账号永远排在前面 (IDE / CLI 宿主登录或默认有效宿主)
             if (isIde && isAppCli) return 0
             if (isIde) return 1
             if (isAppCli) return 2
             if (!hasExplicitHostLogin && (account.id == effectiveHostAccount?.id || account.isActive)) return 3
-            if (!isRoundRobinActive && (
-                    account.id in currentlyActiveAccountIds ||
-                        (isRelayEnabled && (strategy == AccountPoolRelayStrategy.FAILOVER_RELAY || strategy == AccountPoolRelayStrategy.RESET_FIRST) && account.id in servingAccountIds)
-                )
-            ) return 10
+
+            // 2. 然后才是当前模型页面正在被使用的账号 (当前执行请求或接力服务中)
+            val isServingInTab = !isRoundRobinActive && (
+                account.id in currentlyActiveAccountIds ||
+                    (isRelayEnabled && (strategy == AccountPoolRelayStrategy.FAILOVER_RELAY || strategy == AccountPoolRelayStrategy.RESET_FIRST) && account.id in servingAccountIds)
+            )
+            if (isServingInTab) return 10
+
+            // 3. 然后才是按照配置的排序规则排序
             if (isRelayEnabled && strategy == AccountPoolRelayStrategy.STICKY_SESSION && boundCount(account) > 0) return 18
-            if (sortMode == AccountsSortMode.DEFAULT && isRelayEnabled) {
+            if ((sortMode == AccountsSortMode.DEFAULT || (isClaudeTab && sortMode == AccountsSortMode.CLAUDE_PRIORITY)) && isRelayEnabled) {
                 val inPool = poolAccountIds.isEmpty() || account.id in poolAccountIds
                 if (inPool && account.id in topRelayRankMap) return 20
                 if (poolAccountIds.isNotEmpty() && account.id in poolAccountIds) return 30
@@ -86,10 +94,11 @@ object AccountDisplaySorter {
             else -> "gemini"
         }
         val values = list.associate { it.id to sortingQuota(quotas[it.id], sortMode, nowEpochSeconds, targetFamily = effectiveFamily) }
-        val utilityFamily = when (sortMode) {
-            AccountsSortMode.DEFAULT -> "gemini"
-            AccountsSortMode.CLAUDE_PRIORITY -> "claude"
-            else -> null
+        val utilityFamily = when {
+            isClaudeTab -> "claude"
+            sortMode == AccountsSortMode.CLAUDE_PRIORITY -> "claude"
+            sortMode == AccountsSortMode.DEFAULT -> "gemini"
+            else -> targetFamily
         }
         val priorityComparator = utilityFamily?.let { family ->
             WeeklyResetPriorityComparator(quotas, family, nowEpochSeconds)
@@ -105,19 +114,19 @@ object AccountDisplaySorter {
             }
         } else emptyMap()
 
-        val ascendingFieldOrder: Comparator<AccountInfo> = when (sortMode) {
-            AccountsSortMode.DEFAULT,
-            AccountsSortMode.CLAUDE_PRIORITY -> Comparator { a, b ->
+        val isDefaultRoutingMode = isClaudeTab || sortMode == AccountsSortMode.DEFAULT || sortMode == AccountsSortMode.CLAUDE_PRIORITY
+        val ascendingFieldOrder: Comparator<AccountInfo> = when {
+            isDefaultRoutingMode -> Comparator { a, b ->
                 if (usableForPriority[a.id] != true || usableForPriority[b.id] != true) 0
                 else priorityComparator?.compare(b, a) ?: 0 // 外层默认降序后，周重置更早的合格账号排前
             }
-            AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
-            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
+            sortMode == AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC ||
+            sortMode == AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
                 compareBy { values[it.id]?.resetTimeEpochSeconds }
-            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
-            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC ->
+            sortMode == AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC ||
+            sortMode == AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC ->
                 compareBy { values[it.id]?.remainingFraction }
-            AccountsSortMode.CLAUDE_AVAILABILITY -> compareBy {
+            sortMode == AccountsSortMode.CLAUDE_AVAILABILITY -> compareBy {
                 when (it.claudeStatus) {
                     ClaudeStatus.AVAILABLE -> 0
                     ClaudeStatus.RATE_LIMITED -> 1
@@ -125,14 +134,15 @@ object AccountDisplaySorter {
                     ClaudeStatus.RESTRICTED -> 3
                 }
             }
-            AccountsSortMode.EMAIL_ASC -> compareBy { it.email.lowercase() }
+            sortMode == AccountsSortMode.EMAIL_ASC -> compareBy { it.email.lowercase() }
+            else -> compareBy { it.email.lowercase() }
         }
         val usesQuota = sortMode != AccountsSortMode.CLAUDE_AVAILABILITY && sortMode != AccountsSortMode.EMAIL_ASC
         // 仅反转已知有效字段；未知/不可用、活动分层与稳定兜底均不受方向影响。
         val fieldOrder = compareBy<AccountInfo> {
             when {
                 !usesQuota -> false
-                sortMode == AccountsSortMode.DEFAULT || sortMode == AccountsSortMode.CLAUDE_PRIORITY -> usableForPriority[it.id] != true
+                isDefaultRoutingMode -> usableForPriority[it.id] != true
                 else -> values[it.id] == null
             }
         }.then(if (direction == AccountsSortDirection.ASC) ascendingFieldOrder else ascendingFieldOrder.reversed())

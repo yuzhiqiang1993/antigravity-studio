@@ -135,6 +135,28 @@ fun AccountsScreen(
     var showWakeDialog by remember { mutableStateOf(false) }
     var accountToWake by remember { mutableStateOf<AccountInfo?>(null) }
 
+    var selectedModelTab by remember { mutableStateOf(AccountModelTab.GEMINI) }
+
+    val claudeEligibleAccounts = remember(accounts, quotas) {
+        accounts.filter { acc -> isClaudeEligibleAccount(acc, quotas[acc.id]) }
+    }
+    val hasClaudeAccounts = claudeEligibleAccounts.isNotEmpty()
+    val claudeAccountsCount = claudeEligibleAccounts.size
+
+    LaunchedEffect(hasClaudeAccounts) {
+        if (!hasClaudeAccounts && selectedModelTab != AccountModelTab.GEMINI) {
+            selectedModelTab = AccountModelTab.GEMINI
+        }
+    }
+
+    val targetScopeAccounts = remember(accounts, selectedModelTab, claudeEligibleAccounts) {
+        if (selectedModelTab == AccountModelTab.CLAUDE) {
+            claudeEligibleAccounts
+        } else {
+            accounts
+        }
+    }
+
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
     val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
@@ -159,9 +181,9 @@ fun AccountsScreen(
     // 看板展示一组实际接力，卡片仍按各自宿主映射独立判断。
     val dashboardHostAccount = accounts.firstOrNull { it.id in hostServingAccounts } ?: effectiveHostAccount
     val servingAccountId = hostServingAccounts[dashboardHostAccount?.id]
-    val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, dashboardHostAccount, hostServingAccounts) {
+    val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, dashboardHostAccount, hostServingAccounts, selectedModelTab) {
         if (isRelayEnabled) {
-            accountViewModel.getTopRelayBackupAccounts(dashboardHostAccount?.id)
+            accountViewModel.getTopRelayBackupAccounts(dashboardHostAccount?.id, modelId = selectedModelTab.familyKey)
         } else {
             emptyList()
         }
@@ -202,11 +224,21 @@ fun AccountsScreen(
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
 
-    val servingAccountIds = remember(isRelayStrategyActive, hostServingAccounts, activeRelayAccounts, allServingAccountIds) {
-        if (isRelayStrategyActive) {
-            (hostServingAccounts.values + activeRelayAccounts.map { it.account.id } + allServingAccountIds).toSet()
-        } else {
-            emptySet()
+    val currentTabServingAccountIds = remember(isRelayStrategyActive, activeRelayAssignments, hostServingAccounts, selectedModelTab) {
+        if (!isRelayStrategyActive) emptySet()
+        else {
+            val targetFamily = selectedModelTab.familyKey.lowercase()
+            val assignedServingIds = activeRelayAssignments
+                .filter { it.family.lowercase() == targetFamily }
+                .map { it.servingAccountId }
+                .toSet()
+            if (assignedServingIds.isNotEmpty()) {
+                assignedServingIds
+            } else if (selectedModelTab == AccountModelTab.GEMINI) {
+                hostServingAccounts.values.toSet()
+            } else {
+                emptySet()
+            }
         }
     }
     val activeSessionIds by activityViewModel.activeSessionIds.collectAsStateWithLifecycle()
@@ -274,32 +306,18 @@ fun AccountsScreen(
     }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
-    val activeKeyForSort = if (pinActive) activeServingAccountIds else emptySet()
+    val currentTabActiveServingAccountIds = remember(activeServingAccounts, selectedModelTab) {
+        activeServingAccounts.filter { (_, state) ->
+            when (selectedModelTab) {
+                AccountModelTab.GEMINI -> state.isGeminiActive || (state.modelFamily.contains("gemini", ignoreCase = true) || state.modelFamily == "mixed")
+                AccountModelTab.CLAUDE -> state.isClaudeActive || (state.modelFamily.contains("claude", ignoreCase = true) || state.modelFamily == "mixed")
+            }
+        }.keys
+    }
+    val activeKeyForSort = if (pinActive) currentTabActiveServingAccountIds else emptySet()
     val activeTimesKeyForSort = if (pinActive) activeAccountStartTimes else emptyMap()
 
-    var selectedModelTab by remember { mutableStateOf(AccountModelTab.GEMINI) }
-
     val isDark = MaterialTheme.isDark
-
-    val claudeEligibleAccounts = remember(accounts, quotas) {
-        accounts.filter { acc -> isClaudeEligibleAccount(acc, quotas[acc.id]) }
-    }
-    val hasClaudeAccounts = claudeEligibleAccounts.isNotEmpty()
-    val claudeAccountsCount = claudeEligibleAccounts.size
-
-    LaunchedEffect(hasClaudeAccounts) {
-        if (!hasClaudeAccounts && selectedModelTab != AccountModelTab.GEMINI) {
-            selectedModelTab = AccountModelTab.GEMINI
-        }
-    }
-
-    val targetScopeAccounts = remember(accounts, selectedModelTab, claudeEligibleAccounts) {
-        if (selectedModelTab == AccountModelTab.CLAUDE) {
-            claudeEligibleAccounts
-        } else {
-            accounts
-        }
-    }
 
     val displayAccounts = remember(
         targetScopeAccounts,
@@ -313,7 +331,7 @@ fun AccountsScreen(
         appCliActiveEmail,
         ideActiveEmail,
         isRelayEnabled,
-        servingAccountIds,
+        currentTabServingAccountIds,
         topRelayAccounts,
         poolAccountIds,
         boundCounts,
@@ -333,13 +351,13 @@ fun AccountsScreen(
             ideActiveEmail = ideActiveEmail,
             appCliActiveEmail = appCliActiveEmail,
             isRelayEnabled = isRelayEnabled,
-            servingAccountIds = servingAccountIds,
+            servingAccountIds = currentTabServingAccountIds,
             topRelayAccounts = topRelayAccounts,
             poolAccountIds = poolAccountIds,
             strategy = config.accountPoolRelayConfig.strategy,
             boundAccountIds = boundCounts.keys,
             boundAccountCounts = boundCounts,
-            currentlyActiveAccountIds = activeServingAccountIds,
+            currentlyActiveAccountIds = activeKeyForSort,
             activeAccountStartTimes = activeAccountStartTimes,
             pinActive = pinActive,
             nowEpochSeconds = now,
