@@ -66,6 +66,8 @@ object CoreStringsZh : CoreStrings {
     override fun accountsBadgeSessionBoundTooltip(count: Int) = "当前已分配 $count 个会话"
     override val accountsBadgeRestricted = "待验证"
     override val accountsBadgeExpired = "失效"
+    override fun accountsHeaderExpiredBadge(count: Int) = "$count 失效"
+    override fun accountsHeaderExpiredTooltip(count: Int) = "$count 个账号登录凭据已失效，点击定位查看"
     override val accountsBadgeError = "异常"
     override val accountsTierProPaid = "Pro"
     override val accountsTierProPaidTooltip = "付费层级"

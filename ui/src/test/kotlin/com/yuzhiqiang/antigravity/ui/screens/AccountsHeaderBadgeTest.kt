@@ -79,6 +79,8 @@ class AccountsHeaderBadgeTest {
     fun sortLabelsAndPinActiveAreAvailableInChineseAndEnglish() {
         assertEquals("待验证", StringsZh.accountsBadgeRestricted)
         assertEquals("Pending Verification", StringsEn.accountsBadgeRestricted)
+        assertEquals("2 失效", StringsZh.accountsHeaderExpiredBadge(2))
+        assertEquals("2 Expired", StringsEn.accountsHeaderExpiredBadge(2))
 
         for (mode in AccountsSortMode.entries) {
             val zhAsc = mode.label(StringsZh, AccountsSortDirection.ASC)
@@ -91,6 +93,27 @@ class AccountsHeaderBadgeTest {
             assertEquals(true, enAsc.isNotBlank())
             assertEquals(true, enDesc.isNotBlank())
         }
+    }
+
+    @Test
+    fun calculateExpiredAccountsCountDetectsStatusAndSnapshotExpired() {
+        val healthy = account("1", "healthy@example.com")
+        val statusExpired = account("2", "expired@example.com").copy(
+            status = com.yuzhiqiang.antigravity.domain.model.account.AccountStatus.EXPIRED
+        )
+        val snapshotExpired = account("3", "401@example.com")
+        val quotas = mapOf(
+            "3" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = "3",
+                email = "401@example.com",
+                fetchedAt = 1000L,
+                isError = true,
+                errorMessage = "HTTP 401 Unauthorized: Access Token 已失效"
+            )
+        )
+
+        assertEquals(0, calculateExpiredAccountsCount(listOf(healthy), quotas))
+        assertEquals(2, calculateExpiredAccountsCount(listOf(healthy, statusExpired, snapshotExpired), quotas))
     }
 
     private fun account(id: String, email: String) = AccountInfo(

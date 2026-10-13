@@ -67,6 +67,10 @@ object CoreStringsEn : CoreStrings {
     override fun accountsBadgeSessionBoundTooltip(count: Int) = if (count <= 1) "Assigned to 1 session" else "Assigned to $count sessions"
     override val accountsBadgeRestricted = "Pending Verification"
     override val accountsBadgeExpired = "Expired"
+    override fun accountsHeaderExpiredBadge(count: Int) = "$count Expired"
+    override fun accountsHeaderExpiredTooltip(count: Int) =
+        if (count <= 1) "1 account has expired credentials, click to locate"
+        else "$count accounts have expired credentials, click to locate"
     override val accountsBadgeError = "Error"
     override val accountsTierProPaid = "Pro"
     override val accountsTierProPaidTooltip = "Paid Tier"

@@ -57,6 +57,8 @@ interface CoreStrings {
     fun accountsBadgeSessionBoundTooltip(count: Int): String
     val accountsBadgeRestricted: String
     val accountsBadgeExpired: String
+    fun accountsHeaderExpiredBadge(count: Int): String
+    fun accountsHeaderExpiredTooltip(count: Int): String
     val accountsBadgeError: String
     val accountsTierProPaid: String
     val accountsTierProPaidTooltip: String

@@ -61,8 +61,6 @@ internal fun RingQuotaMatrixBlock(
     isDebugMode: Boolean = false,
     geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
-    isGeminiActive: Boolean = false,
-    isClaudeActive: Boolean = false,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     Box(
@@ -70,8 +68,6 @@ internal fun RingQuotaMatrixBlock(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        val themeServingColor = MaterialTheme.colorScheme.primary
-
         StudioCrossfade(
             targetState = groups to modelTab,
             label = "quota_matrix_crossfade"
@@ -79,9 +75,6 @@ internal fun RingQuotaMatrixBlock(
             if (currentGroups.isEmpty()) {
                 // 骨架屏仪表盘：保持高度与正常单卡 100% 严格一致，流光呼吸加载
                 QuotaDashboardSkeleton(
-                    borderClr = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary.copy(
-                        alpha = 0.15f
-                    ),
                     isDark = isDark,
                     modelTab = activeTab,
                     isRefreshing = isRefreshing,
@@ -89,8 +82,6 @@ internal fun RingQuotaMatrixBlock(
                     claudeStatus = claudeStatus,
                     isForbidden = isForbidden,
                     isError = isError,
-                    isGeminiActive = isGeminiActive,
-                    isClaudeActive = isClaudeActive,
                     headerTrailingContent = headerTrailingContent
                 )
             } else {
@@ -108,8 +99,6 @@ internal fun RingQuotaMatrixBlock(
                             isDark = isDark,
                             modelStatus = geminiStatus,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
-                            isServing = isGeminiActive,
-                            servingColor = themeServingColor,
                             headerTrailingContent = headerTrailingContent
                         )
                     } else {
@@ -120,8 +109,6 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = geminiStatus,
                             isForbidden = isForbidden,
                             isError = isError,
-                            isServing = isGeminiActive,
-                            servingColor = themeServingColor,
                             headerTrailingContent = headerTrailingContent
                         )
                     }
@@ -133,8 +120,6 @@ internal fun RingQuotaMatrixBlock(
                             isDark = isDark,
                             modelStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
-                            isServing = isClaudeActive,
-                            servingColor = themeServingColor,
                             headerTrailingContent = headerTrailingContent
                         )
                     } else {
@@ -145,8 +130,6 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = claudeStatus,
                             isForbidden = isForbidden,
                             isError = isError,
-                            isServing = isClaudeActive,
-                            servingColor = themeServingColor,
                             headerTrailingContent = headerTrailingContent
                         )
                     }
@@ -162,7 +145,6 @@ internal fun RingQuotaMatrixBlock(
  */
 @Composable
 private fun QuotaDashboardSkeleton(
-    borderClr: Color,
     isDark: Boolean,
     modelTab: AccountModelTab = AccountModelTab.GEMINI,
     isRefreshing: Boolean = false,
@@ -170,12 +152,9 @@ private fun QuotaDashboardSkeleton(
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
     isError: Boolean = false,
-    isGeminiActive: Boolean = false,
-    isClaudeActive: Boolean = false,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
-    val themeServingColor = MaterialTheme.colorScheme.primary
     if (modelTab == AccountModelTab.GEMINI) {
         SkeletonFamilyBlock(
             title = s.accountsModelFamily("Gemini"),
@@ -184,8 +163,6 @@ private fun QuotaDashboardSkeleton(
             modelStatus = geminiStatus,
             isForbidden = isForbidden,
             isError = isError,
-            isServing = isGeminiActive,
-            servingColor = themeServingColor,
             headerTrailingContent = headerTrailingContent
         )
     } else {
@@ -196,8 +173,6 @@ private fun QuotaDashboardSkeleton(
             modelStatus = claudeStatus,
             isForbidden = isForbidden,
             isError = isError,
-            isServing = isClaudeActive,
-            servingColor = themeServingColor,
             headerTrailingContent = headerTrailingContent
         )
     }
@@ -294,54 +269,12 @@ private fun SkeletonFamilyBlock(
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     isForbidden: Boolean = false,
     isError: Boolean = false,
-    isServing: Boolean = false,
-    servingColor: Color = MaterialTheme.colorScheme.primary,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
-    val motion = LocalStudioMotion.current
-    val shouldBreathe = isServing && motion.repeat
-    val minAlpha = if (isDark) 0.05f else 0.025f
-    val maxAlpha = if (isDark) 0.10f else 0.065f
-    val staticAlpha = if (isDark) 0.075f else 0.045f
-    val spotlightAlpha by if (shouldBreathe) {
-        val spotlightTransition = rememberInfiniteTransition(label = "skeletonSpotlight")
-        spotlightTransition.animateFloat(
-            initialValue = minAlpha,
-            targetValue = maxAlpha,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "skeletonSpotlightAlpha"
-        )
-    } else {
-        rememberUpdatedState(if (isServing) staticAlpha else 0f)
-    }
-
-    val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                color = if (isServing) servingColor.copy(alpha = spotlightAlpha) else Color.Transparent,
-                shape = containerShape
-            )
-            .then(
-                if (isServing) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = servingColor.copy(
-                            alpha = (spotlightAlpha * 2.0f).coerceIn(
-                                if (isDark) 0.10f else 0.06f,
-                                if (isDark) 0.24f else 0.15f
-                            )
-                        ),
-                        shape = containerShape
-                    )
-                } else Modifier
-            )
-            .clip(containerShape)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -362,7 +295,11 @@ private fun SkeletonFamilyBlock(
                         fontWeight = FontWeight.Bold,
                         fontSize = StudioDesignTokens.TextSize.body
                     ),
-                    color = if ((modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) || isServing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    color = if (modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    }
                 )
                 if (modelStatus != null) {
                     ModelStatusBadge(
@@ -514,59 +451,17 @@ private fun RingFamilySection(
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
-    isServing: Boolean = false,
-    servingColor: Color = MaterialTheme.colorScheme.primary,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
-    val motion = LocalStudioMotion.current
-    val shouldBreathe = isServing && motion.repeat
-    val minAlpha = if (isDark) 0.05f else 0.025f
-    val maxAlpha = if (isDark) 0.10f else 0.065f
-    val staticAlpha = if (isDark) 0.075f else 0.045f
-    val spotlightAlpha by if (shouldBreathe) {
-        val spotlightTransition = rememberInfiniteTransition(label = "familySpotlight")
-        spotlightTransition.animateFloat(
-            initialValue = minAlpha,
-            targetValue = maxAlpha,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "spotlightAlpha"
-        )
-    } else {
-        rememberUpdatedState(if (isServing) staticAlpha else 0f)
-    }
-
     val fiveHour = group.buckets.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
         ?: group.buckets.firstOrNull()
     val weekly = group.buckets.firstOrNull { it.window == QuotaWindow.WEEKLY }
         ?: group.buckets.getOrNull(1)
 
-    val containerShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                color = if (isServing) servingColor.copy(alpha = spotlightAlpha) else Color.Transparent,
-                shape = containerShape
-            )
-            .then(
-                if (isServing) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = servingColor.copy(
-                            alpha = (spotlightAlpha * 2.0f).coerceIn(
-                                if (isDark) 0.10f else 0.06f,
-                                if (isDark) 0.24f else 0.15f
-                            )
-                        ),
-                        shape = containerShape
-                    )
-                } else Modifier
-            )
-            .clip(containerShape)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
