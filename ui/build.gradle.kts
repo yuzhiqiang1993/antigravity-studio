@@ -40,10 +40,14 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.datetime)
 
-    // Koin DI
+    // Dependency Injection (Koin)
     implementation(libs.koin.core)
     implementation(libs.koin.compose)
     implementation(libs.koin.compose.viewmodel)
+
+    // JNA Native platform access for zero-subprocess profiling
+    implementation(libs.jna)
+    implementation(libs.jna.platform)
 
     testImplementation(libs.bundles.jvm.test)
     testImplementation(libs.kotlinx.coroutines.test)

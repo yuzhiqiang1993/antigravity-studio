@@ -174,6 +174,8 @@ interface SettingsStrings {
 
     val settingsPerformance: String
     val settingsProcessCpuLabel: String
+    val settingsProcessCpuNormalizedLabel: String
+    val settingsProcessCpuPerCoreLabel: String
     val settingsSystemCpuLabel: String
     val settingsProcessRssLabel: String
     val settingsProcessRssDesc: String
@@ -380,6 +382,8 @@ object SettingsStringsZh : SettingsStrings {
 
     override val settingsPerformance = "性能与资源"
     override val settingsProcessCpuLabel = "Studio 进程 CPU 负载"
+    override val settingsProcessCpuNormalizedLabel = "整机占比"
+    override val settingsProcessCpuPerCoreLabel = "活动监视器单核等效"
     override val settingsSystemCpuLabel = "系统总体 CPU 负载"
     override val settingsProcessRssLabel = "系统常驻物理内存 (RSS)"
     override val settingsProcessRssDesc = "与系统活动监视器 / 任务管理器完全一致的实际物理常驻足迹，含 Native 显存与图形缓冲区"
@@ -387,14 +391,14 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsJvmHeapDesc = "当前活跃业务对象实际占用的 Java 堆空间"
     override val settingsJvmHeapCommittedLabel = "JVM 物理提交页"
     override val settingsMetaspaceLabel = "元空间 (Metaspace)"
-    override val settingsCpuStatusIdle = "极低功耗待机"
+    override val settingsCpuStatusIdle = "待机空闲 (极低功耗)"
     override val settingsCpuStatusActive = "处理任务中"
     override val settingsPerfRealtimeTitle = "实时资源监控"
     override val settingsPerfRealtimeDesc = "指标完全对齐底层操作系统与 JVM 运行时统计，真实透明"
     override val settingsPerfOptimizationCardTitle = "内核级性能管控与机制保障"
     override val settingsPerfOptimizationCardDesc = "从底层设计根绝资源泄露与无谓空转，保障小工具轻快长效运行"
     override val settingsPerfArchG1Title = "G1 动态 Uncommit 物理内存归还"
-    override val settingsPerfArchG1Desc = "空闲 3 秒触发并发轻量 GC 并直接向操作系统归还未使用的物理页，不侵占系统资源"
+    override val settingsPerfArchG1Desc = "空闲 15 秒触发并发轻量 GC 并直接向操作系统归还未使用的物理页，保障低后台负载"
     override val settingsPerfArchGpuTitle = "图形管线限额与按需 0 FPS 待机"
     override val settingsPerfArchGpuDesc = "Metal/DirectX 显存紧凑限额 16MB，窗口失焦与待机时彻底停表，GPU 0 FPS 零开销"
     override val settingsPerfArchProbeTitle = "事件驱动与进程探针防抖"
@@ -598,6 +602,8 @@ object SettingsStringsEn : SettingsStrings {
 
     override val settingsPerformance = "Performance"
     override val settingsProcessCpuLabel = "Studio Process CPU"
+    override val settingsProcessCpuNormalizedLabel = "Total CPU Ratio"
+    override val settingsProcessCpuPerCoreLabel = "Activity Monitor Single-Core"
     override val settingsSystemCpuLabel = "System Total CPU"
     override val settingsProcessRssLabel = "Physical Memory (RSS)"
     override val settingsProcessRssDesc = "Actual physical footprint strictly aligned with Task Manager / Activity Monitor, including Native graphics buffer"
@@ -605,14 +611,14 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsJvmHeapDesc = "Actual memory occupied by active business objects and data structures"
     override val settingsJvmHeapCommittedLabel = "Committed Pages"
     override val settingsMetaspaceLabel = "Metaspace"
-    override val settingsCpuStatusIdle = "Low-Power Idle"
+    override val settingsCpuStatusIdle = "Standby (Low-Power)"
     override val settingsCpuStatusActive = "Processing"
     override val settingsPerfRealtimeTitle = "Real-Time Resource Monitor"
     override val settingsPerfRealtimeDesc = "Metrics transparently aligned with OS kernel & JVM runtime statistics"
     override val settingsPerfOptimizationCardTitle = "Kernel-Level Resource Optimization"
     override val settingsPerfOptimizationCardDesc = "Engineered for minimal footprint, zero busy-loops, and rapid idle memory reclamation"
     override val settingsPerfArchG1Title = "G1 Dynamic Uncommit Physical Reclamation"
-    override val settingsPerfArchG1Desc = "Uncommits unused physical pages to kernel after 3s idle, releasing resources back to OS"
+    override val settingsPerfArchG1Desc = "Uncommits unused physical pages to kernel after 15s idle, releasing resources back to OS"
     override val settingsPerfArchGpuTitle = "GPU Memory Cap & On-Demand 0 FPS Standby"
     override val settingsPerfArchGpuDesc = "Metal/DirectX 16MB texture cache cap; rendering clock halts on idle & blur for true 0 FPS"
     override val settingsPerfArchProbeTitle = "Event-Driven & Debounced Probing"

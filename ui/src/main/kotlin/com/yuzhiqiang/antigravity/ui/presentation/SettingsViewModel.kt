@@ -105,7 +105,7 @@ class SettingsViewModel(
                 val snapshot = RuntimePerformanceTracker.currentSnapshot()
                 _performanceSnapshot.value = snapshot
                 _memorySnapshot.value = snapshot.toMemorySnapshot()
-                delay(1200L)
+                delay(2000L)
             }
         }
     }

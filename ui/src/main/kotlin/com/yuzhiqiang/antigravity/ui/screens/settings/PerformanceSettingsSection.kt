@@ -132,7 +132,7 @@ private fun CpuMonitorCard(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isIdle = snapshot.processCpuPercent < 2.0
+    val isIdle = snapshot.processNormalizedCpuPercent < 1.0
     val statusText = if (isIdle) s.settingsCpuStatusIdle else s.settingsCpuStatusActive
     val statusColor = if (isIdle) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(AppTokens.Radius.medium)
@@ -230,12 +230,20 @@ private fun CpuMonitorCard(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = snapshot.formattedProcessCpu,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = snapshot.formattedNormalizedCpu,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "(${s.settingsProcessCpuNormalizedLabel})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 3.dp)
+                        )
+                    }
                     Text(
                         text = "${s.settingsSystemCpuLabel}: ${snapshot.formattedSystemCpu}",
                         style = MaterialTheme.typography.labelMedium,
@@ -244,7 +252,7 @@ private fun CpuMonitorCard(
                 }
 
                 LinearProgressIndicator(
-                    progress = { (snapshot.processCpuPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                    progress = { (snapshot.processNormalizedCpuPercent / 100.0).toFloat().coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
@@ -252,6 +260,22 @@ private fun CpuMonitorCard(
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${s.settingsProcessCpuPerCoreLabel}: ${snapshot.formattedProcessCpu}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${snapshot.availableProcessors} ${s.settingsPerfCoreCountLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
