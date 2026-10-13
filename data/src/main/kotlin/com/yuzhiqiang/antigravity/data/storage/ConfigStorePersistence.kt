@@ -41,27 +41,64 @@ internal class ConfigStorePersistence {
             require(content.contains("\"schema_version\"")) {
                 "不支持的配置 schema_version：缺失"
             }
-            val decoded = if (content.contains("smart_switch_config")) {
-                val raw = json.parseToJsonElement(content).jsonObject
-                val schemaVersion = raw["schema_version"]?.jsonPrimitive?.intOrNull
-                require(schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
-                    "不支持的配置 schema_version：${schemaVersion ?: "缺失"}"
-                }
-                val sanitizedRaw = JsonObject(raw.filterKeys { it != "smart_switch_config" })
-                json.decodeFromJsonElement(AppConfig.serializer(), sanitizedRaw)
-            } else {
-                val config = json.decodeFromString(AppConfig.serializer(), content)
-                require(config.schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
-                    "不支持的配置 schema_version：${config.schemaVersion}"
-                }
-                config
+            val raw = json.parseToJsonElement(content)
+            val rawObject = raw as? JsonObject ?: throw IllegalArgumentException("配置根节点必须是 JSON 对象")
+            val schemaVersion = rawObject["schema_version"]?.jsonPrimitive?.intOrNull
+            require(schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
+                "不支持的配置 schema_version：${schemaVersion ?: "缺失"}"
             }
+            val sanitized = sanitizeLegacyConfig(rawObject)
+            val decoded = json.decodeFromJsonElement(AppConfig.serializer(), sanitized)
             val normalized = ConfigStoreNormalizer.normalize(decoded)
             ConfigStoreValidator.validate(normalized)
             Result.success(normalized)
         } catch (error: Exception) {
             Result.failure(InvalidConfigException("$label 内容无效：${error.message ?: "未知错误"}", error))
         }
+    }
+
+    private fun sanitizeLegacyConfig(element: JsonObject): JsonObject {
+        val sanitizedMap = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+        for ((key, value) in element) {
+            when (key) {
+                "smart_switch_config" -> continue
+                "providers" -> {
+                    if (value is kotlinx.serialization.json.JsonArray) {
+                        sanitizedMap[key] = kotlinx.serialization.json.JsonArray(value.map { providerElement ->
+                            if (providerElement is JsonObject) {
+                                JsonObject(providerElement.filterKeys { k ->
+                                    k != "default_parameters" && k != "parameter_overrides"
+                                })
+                            } else providerElement
+                        })
+                    } else sanitizedMap[key] = value
+                }
+                "provider_model_bindings" -> {
+                    if (value is kotlinx.serialization.json.JsonArray) {
+                        sanitizedMap[key] = kotlinx.serialization.json.JsonArray(value.map { bindingElement ->
+                            if (bindingElement is JsonObject) {
+                                JsonObject(bindingElement.filterKeys { k ->
+                                    k != "aliases" && k != "parameter_overrides"
+                                })
+                            } else bindingElement
+                        })
+                    } else sanitizedMap[key] = value
+                }
+                "model_route_variants" -> {
+                    if (value is kotlinx.serialization.json.JsonArray) {
+                        sanitizedMap[key] = kotlinx.serialization.json.JsonArray(value.map { variantElement ->
+                            if (variantElement is JsonObject) {
+                                JsonObject(variantElement.filterKeys { k ->
+                                    k != "parameter_overrides"
+                                })
+                            } else variantElement
+                        })
+                    } else sanitizedMap[key] = value
+                }
+                else -> sanitizedMap[key] = value
+            }
+        }
+        return JsonObject(sanitizedMap)
     }
 
     /**
