@@ -45,6 +45,7 @@ fun SettingsScreen(
     val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsStateWithLifecycle()
     val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsStateWithLifecycle()
     val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsStateWithLifecycle()
+    val performanceSnapshot by settingsViewModel.performanceSnapshot.collectAsStateWithLifecycle()
     val officialModels by modelViewModel.officialModels.collectAsStateWithLifecycle()
 
     var selectedSection by remember { mutableStateOf(SettingsSection.GENERAL) }
@@ -55,6 +56,16 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         settingsViewModel.refreshDatabaseFileSize()
+        settingsViewModel.refreshPerformanceSnapshot()
+    }
+
+    DisposableEffect(selectedSection) {
+        if (selectedSection == SettingsSection.PERFORMANCE) {
+            settingsViewModel.startPerformanceMonitoring()
+        }
+        onDispose {
+            settingsViewModel.stopPerformanceMonitoring()
+        }
     }
 
     LaunchedEffect(tourManager.currentStep, tourManager.isActive) {
@@ -151,6 +162,8 @@ fun SettingsScreen(
                 onUpdateActivityPersistenceEnabled = settingsViewModel::updateActivityPersistenceEnabled,
                 onUpdateActivityRetentionDays = settingsViewModel::updateActivityRetentionDays,
                 onClearActivityHistoryDatabase = settingsViewModel::clearActivityHistoryDatabase,
+                performanceSnapshot = performanceSnapshot,
+                onTrimMemory = { settingsViewModel.trimMemory() },
                 onConfigureHostPath = onConfigureHostPath,
                 onOpenOnboarding = onOpenOnboarding,
                 s = s
@@ -198,6 +211,8 @@ private fun SettingsContent(
     onClearActivityHistoryDatabase: () -> Unit = {},
     onConfigureHostPath: ((String, String) -> Unit)? = null,
     onOpenOnboarding: () -> Unit = {},
+    performanceSnapshot: com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceSnapshot = com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.currentSnapshot(),
+    onTrimMemory: () -> Unit = {},
     s: Strings,
     modifier: Modifier = Modifier
 ) {
@@ -255,7 +270,11 @@ private fun SettingsContent(
                 s = s
             )
 
-
+            SettingsSection.PERFORMANCE -> PerformanceSettingsSection(
+                performanceSnapshot = performanceSnapshot,
+                onTrimMemory = onTrimMemory,
+                s = s
+            )
 
             SettingsSection.ABOUT -> AboutSettingsSection(
                 updateState = updateState,

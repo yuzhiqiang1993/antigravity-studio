@@ -141,7 +141,7 @@ internal fun configureDesktopSystemProperties() {
     }
     System.setProperty("skiko.vsync", "true")
     if (System.getProperty("skiko.gpu.resourceCacheLimit").isNullOrBlank()) {
-        System.setProperty("skiko.gpu.resourceCacheLimit", "16777216")
+        System.setProperty("skiko.gpu.resourceCacheLimit", "8388608")
     }
     if (System.getProperty("skiko.buffering").isNullOrBlank()) {
         System.setProperty("skiko.buffering", "DOUBLE")
@@ -418,105 +418,117 @@ fun main() {
             )
         }
 
-        Window(
-            visible = isVisible,
-            onCloseRequest = {
-                persistWindowState()
-                isVisible = false
-            },
-            state = windowState,
-            title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
-            icon = appIcon
-        ) {
-            DisposableEffect(window) {
-                windowRef = window
-                SwingUtilities.invokeLater {
-                    if ((window.extendedState and Frame.ICONIFIED) != 0) {
-                        window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+        if (isVisible) {
+            Window(
+                onCloseRequest = {
+                    persistWindowState()
+                    isVisible = false
+                    // 关闭到托盘：彻底销毁 Skia 渲染表面并向内核归还未使用的物理页，瞬间断崖式释放显存与堆内存
+                    SwingUtilities.invokeLater {
+                        com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.trimMemory()
                     }
-                    window.toFront()
-                    window.requestFocus()
-                }
+                },
+                state = windowState,
+                title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
+                icon = appIcon
+            ) {
+                DisposableEffect(window) {
+                    windowRef = window
+                    SwingUtilities.invokeLater {
+                        if ((window.extendedState and Frame.ICONIFIED) != 0) {
+                            window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+                        }
+                        window.toFront()
+                        window.requestFocus()
+                    }
 
-                // 顶部标题栏区域双击最大化 / 还原监听器 (仅针对 macOS 无原生标题栏全窗口模式模拟原生双击 Zoom 行为)
-                val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
-                val titleBarDoubleClickListener = if (isMac) {
-                    java.awt.event.AWTEventListener { event ->
-                        if (event is java.awt.event.MouseEvent &&
-                            event.id == java.awt.event.MouseEvent.MOUSE_CLICKED &&
-                            event.clickCount == 2 &&
-                            event.button == java.awt.event.MouseEvent.BUTTON1
-                        ) {
-                            val component = event.component ?: return@AWTEventListener
-                            if (SwingUtilities.getWindowAncestor(component) == window) {
-                                val pt = SwingUtilities.convertPoint(component, event.point, window)
-                                val isControlArea = pt.x in 0..86
-                                // 位于顶部 42px 内且避让系统原生控制按钮区
-                                if (pt.y in 0..42 && !isControlArea) {
-                                    SwingUtilities.invokeLater {
-                                        if (windowState.placement == androidx.compose.ui.window.WindowPlacement.Maximized) {
-                                            windowState.placement = androidx.compose.ui.window.WindowPlacement.Floating
-                                        } else {
-                                            windowState.placement = androidx.compose.ui.window.WindowPlacement.Maximized
+                    // 顶部标题栏区域双击最大化 / 还原监听器 (仅针对 macOS 无原生标题栏全窗口模式模拟原生双击 Zoom 行为)
+                    val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
+                    val titleBarDoubleClickListener = if (isMac) {
+                        java.awt.event.AWTEventListener { event ->
+                            if (event is java.awt.event.MouseEvent &&
+                                event.id == java.awt.event.MouseEvent.MOUSE_CLICKED &&
+                                event.clickCount == 2 &&
+                                event.button == java.awt.event.MouseEvent.BUTTON1
+                            ) {
+                                val component = event.component ?: return@AWTEventListener
+                                if (SwingUtilities.getWindowAncestor(component) == window) {
+                                    val pt = SwingUtilities.convertPoint(component, event.point, window)
+                                    val isControlArea = pt.x in 0..86
+                                    // 位于顶部 42px 内且避让系统原生控制按钮区
+                                    if (pt.y in 0..42 && !isControlArea) {
+                                        SwingUtilities.invokeLater {
+                                            if (windowState.placement == androidx.compose.ui.window.WindowPlacement.Maximized) {
+                                                windowState.placement = androidx.compose.ui.window.WindowPlacement.Floating
+                                            } else {
+                                                windowState.placement = androidx.compose.ui.window.WindowPlacement.Maximized
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                } else null
+                    } else null
 
-                if (titleBarDoubleClickListener != null) {
-                    try {
-                        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
-                            titleBarDoubleClickListener,
-                            java.awt.AWTEvent.MOUSE_EVENT_MASK
-                        )
-                    } catch (_: Exception) {}
-                }
-
-                onDispose {
                     if (titleBarDoubleClickListener != null) {
                         try {
-                            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(titleBarDoubleClickListener)
+                            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                                titleBarDoubleClickListener,
+                                java.awt.AWTEvent.MOUSE_EVENT_MASK
+                            )
                         } catch (_: Exception) {}
                     }
-                    persistWindowState()
-                    windowRef = null
-                }
-            }
 
-            LaunchedEffect(window, workArea) {
-                val minW = if (workArea != null && workArea.width > 0) minOf(MIN_WINDOW_WIDTH, workArea.width) else MIN_WINDOW_WIDTH
-                val minH = if (workArea != null && workArea.height > 0) minOf(MIN_WINDOW_HEIGHT, workArea.height) else MIN_WINDOW_HEIGHT
-                window.minimumSize = java.awt.Dimension(minW, minH)
-                try {
-                    val rootPane = window.rootPane
-                    rootPane.putClientProperty("apple.awt.fullWindowContent", true)
-                    rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
-                    rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
-                } catch (_: Exception) {
+                    onDispose {
+                        if (titleBarDoubleClickListener != null) {
+                            try {
+                                java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(titleBarDoubleClickListener)
+                            } catch (_: Exception) {}
+                        }
+                        persistWindowState()
+                        windowRef = null
+                    }
                 }
-            }
 
-            val shellViewModel: AppShellViewModel = koinViewModel()
-            DisposableEffect(window, shellViewModel) {
-                val focusListener = object : java.awt.event.WindowFocusListener {
-                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = shellViewModel.onWindowFocusGained()
-                    override fun windowLostFocus(e: java.awt.event.WindowEvent?) = Unit
+                LaunchedEffect(window, workArea) {
+                    val minW = if (workArea != null && workArea.width > 0) minOf(MIN_WINDOW_WIDTH, workArea.width) else MIN_WINDOW_WIDTH
+                    val minH = if (workArea != null && workArea.height > 0) minOf(MIN_WINDOW_HEIGHT, workArea.height) else MIN_WINDOW_HEIGHT
+                    window.minimumSize = java.awt.Dimension(minW, minH)
+                    try {
+                        val rootPane = window.rootPane
+                        rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                        rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                        rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+                    } catch (_: Exception) {
+                    }
                 }
-                window.addWindowFocusListener(focusListener)
-                onDispose { window.removeWindowFocusListener(focusListener) }
+
+                var isWindowFocused by remember { mutableStateOf(true) }
+                val shellViewModel: AppShellViewModel = koinViewModel()
+                DisposableEffect(window, shellViewModel) {
+                    val focusListener = object : java.awt.event.WindowFocusListener {
+                        override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                            isWindowFocused = true
+                            shellViewModel.onWindowFocusGained()
+                        }
+                        override fun windowLostFocus(e: java.awt.event.WindowEvent?) {
+                            isWindowFocused = false
+                        }
+                    }
+                    window.addWindowFocusListener(focusListener)
+                    onDispose { window.removeWindowFocusListener(focusListener) }
+                }
+                App(
+                    modifier = Modifier.fillMaxSize(),
+                    viewModel = shellViewModel,
+                    windowVisible = isVisible && !windowState.isMinimized,
+                    windowFocused = isWindowFocused,
+                    onBackgroundColorChanged = { argb ->
+                        val color = java.awt.Color(argb)
+                        if (window.background != color) window.background = color
+                    },
+                )
             }
-            App(
-                modifier = Modifier.fillMaxSize(),
-                viewModel = shellViewModel,
-                windowVisible = isVisible && !windowState.isMinimized,
-                onBackgroundColorChanged = { argb ->
-                    val color = java.awt.Color(argb)
-                    if (window.background != color) window.background = color
-                },
-            )
         }
     }
 }

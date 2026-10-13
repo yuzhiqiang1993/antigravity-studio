@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 应用运行期间唯一的领域状态与后台任务持有者，页面只借用，不负责关闭。 */
 class AppRuntime(
@@ -141,6 +143,8 @@ class AppRuntime(
             quotaService = quotaPoller,
             hostObservationService = hostObservationService,
             parentSessionQuery = parentSessionQuery,
+            sampleIntervalMs = 100L,
+            sharingStarted = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(stopTimeoutMillis = 5000L),
             externalScope = scope
         )
     }
@@ -231,9 +235,21 @@ class AppRuntime(
     }
 
     private fun startSystemWatchers() {
+        var lastHandledRevision = 0L
+        var isRefreshing = false
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             hostObservationService.statusRefreshRevision.collect { revision ->
-                if (revision > 0) hostDelegate.refreshHostStatus(actualProxyPort.value)
+                if (revision <= 0L || revision <= lastHandledRevision) return@collect
+                if (isRefreshing) return@collect
+                isRefreshing = true
+                try {
+                    hostDelegate.refreshHostStatus(actualProxyPort.value).join()
+                    // 记录执行完成后的最新 revision，杜绝 refreshHostStatus 内部自增再次引起自激回环
+                    lastHandledRevision = hostObservationService.statusRefreshRevision.value
+                } finally {
+                    delay(2000.milliseconds) // 2秒静默防抖窗口
+                    isRefreshing = false
+                }
             }
         }
         hostObservationService.startWatching()
