@@ -47,12 +47,14 @@ val studioJvmArgs = listOf(
     "-XX:SoftMaxHeapSize=160m",
 
     // 压制 Metaspace 与类空间虚拟预留
-    "-XX:MaxMetaspaceSize=112m",
-    "-XX:CompressedClassSpaceSize=40m",
+    "-XX:MetaspaceSize=48m",
+    "-XX:MaxMetaspaceSize=96m",
+    "-XX:CompressedClassSpaceSize=32m",
 
-    // 极致归还空闲物理内存给操作系统内核（空闲 3 秒主动触发并发 GC 并立即 uncommit 归还物理内存）
+    // 均衡归还空闲物理内存给操作系统内核（空闲 15 秒触发并发 GC 并立即 uncommit 归还物理内存，避免高频扫堆空转 CPU）
     "-XX:+UseG1GC",
-    "-XX:G1PeriodicGCInterval=3000",
+    "-XX:G1PeriodicGCInterval=15000",
+    "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
     "-XX:+G1PeriodicGCInvokesConcurrent",
     "-XX:MinHeapFreeRatio=10",
     "-XX:MaxHeapFreeRatio=25",

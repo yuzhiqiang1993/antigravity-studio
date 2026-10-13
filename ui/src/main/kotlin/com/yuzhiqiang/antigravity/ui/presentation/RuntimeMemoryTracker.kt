@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import java.io.File
 import java.lang.management.ManagementFactory
-import java.util.concurrent.TimeUnit
 
 /**
  * 运行时内存兼容数据快照。
@@ -47,7 +46,14 @@ data class RuntimePerformanceSnapshot(
      */
     val displayRssMb: Long = if (physicalMemoryRssMb > 0) physicalMemoryRssMb else totalCommittedMb
 
+    /**
+     * 进程整机归一化 CPU 占用百分比（0.0% ~ 100.0%）。
+     * 真实反映本进程占整台计算机全部多核心总算力的实际比例。
+     */
+    val processNormalizedCpuPercent: Double = (processCpuPercent / availableProcessors.coerceAtLeast(1)).coerceAtLeast(0.0)
+
     val formattedProcessCpu: String = String.format(java.util.Locale.US, "%.1f%%", processCpuPercent.coerceAtLeast(0.0))
+    val formattedNormalizedCpu: String = String.format(java.util.Locale.US, "%.1f%%", processNormalizedCpuPercent)
     val formattedSystemCpu: String = String.format(java.util.Locale.US, "%.1f%%", systemCpuPercent.coerceAtLeast(0.0))
 
     fun toMemorySnapshot(): RuntimeMemorySnapshot = RuntimeMemorySnapshot(
@@ -55,6 +61,45 @@ data class RuntimePerformanceSnapshot(
         totalBytes = jvmHeapCommittedBytes,
         maxBytes = jvmHeapMaxBytes
     )
+}
+
+@com.sun.jna.Structure.FieldOrder(
+    "virtual_size",
+    "resident_size",
+    "resident_size_max",
+    "user_time",
+    "system_time",
+    "policy",
+    "suspend_count"
+)
+open class MachTaskBasicInfo : com.sun.jna.Structure() {
+    @JvmField var virtual_size: Long = 0L
+    @JvmField var resident_size: Long = 0L
+    @JvmField var resident_size_max: Long = 0L
+    @JvmField var user_time: Long = 0L
+    @JvmField var system_time: Long = 0L
+    @JvmField var policy: Int = 0
+    @JvmField var suspend_count: Int = 0
+}
+
+internal interface MacNativeLib : com.sun.jna.Library {
+    fun mach_task_self(): Int
+    fun task_info(
+        targetTask: Int,
+        flavor: Int,
+        taskInfoOut: com.sun.jna.Pointer,
+        taskInfoCount: com.sun.jna.ptr.IntByReference
+    ): Int
+
+    companion object {
+        val INSTANCE: MacNativeLib? by lazy {
+            try {
+                com.sun.jna.Native.load("c", MacNativeLib::class.java)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
 }
 
 object RuntimePerformanceTracker {
@@ -68,6 +113,10 @@ object RuntimePerformanceTracker {
 
     private val isMacOs by lazy {
         System.getProperty("os.name", "").lowercase().contains("mac")
+    }
+
+    private val isWindows by lazy {
+        System.getProperty("os.name", "").lowercase().contains("win")
     }
 
     private val isLinux by lazy {
@@ -96,7 +145,7 @@ object RuntimePerformanceTracker {
         val systemCpuPercent = if (rawSystemCpu >= 0.0) (rawSystemCpu * 100.0) else 0.0
 
         val now = System.currentTimeMillis()
-        if (now - lastRssSampleTime > 1000L || cachedRssBytes <= 0L) {
+        if (now - lastRssSampleTime > 1500L || cachedRssBytes <= 0L) {
             cachedRssBytes = readSystemRssBytes()
             lastRssSampleTime = now
         }
@@ -115,31 +164,38 @@ object RuntimePerformanceTracker {
     }
 
     private fun readSystemRssBytes(): Long {
-        return try {
-            val pid = ProcessHandle.current().pid()
-            when {
-                isMacOs -> {
-                    val process = ProcessBuilder("ps", "-o", "rss=", "-p", pid.toString()).start()
-                    val output = process.inputStream.bufferedReader().use { it.readText().trim() }
-                    process.waitFor(500, TimeUnit.MILLISECONDS)
-                    val kb = output.toLongOrNull() ?: 0L
+        return when {
+            isMacOs -> readMacRssBytes()
+            isLinux -> readLinuxRssBytes()
+            else -> 0L
+        }
+    }
+
+    private fun readMacRssBytes(): Long {
+        return runCatching {
+            val lib = MacNativeLib.INSTANCE ?: return 0L
+            val info = MachTaskBasicInfo()
+            val count = com.sun.jna.ptr.IntByReference(info.size() / 4)
+            val machTaskBasicInfoFlavor = 20
+            val ret = lib.task_info(lib.mach_task_self(), machTaskBasicInfoFlavor, info.pointer, count)
+            if (ret == 0) {
+                info.read()
+                info.resident_size
+            } else 0L
+        }.getOrDefault(0L)
+    }
+
+    private fun readLinuxRssBytes(): Long {
+        return runCatching {
+            val statusFile = File("/proc/self/status")
+            if (statusFile.exists()) {
+                statusFile.useLines { lines ->
+                    val line = lines.firstOrNull { it.startsWith("VmRSS:") }
+                    val kb = line?.substringAfter("VmRSS:")?.trim()?.substringBefore(" ")?.toLongOrNull() ?: 0L
                     kb * 1024L
                 }
-                isLinux -> {
-                    val statusFile = File("/proc/self/status")
-                    if (statusFile.exists()) {
-                        statusFile.useLines { lines ->
-                            val line = lines.firstOrNull { it.startsWith("VmRSS:") }
-                            val kb = line?.substringAfter("VmRSS:")?.trim()?.substringBefore(" ")?.toLongOrNull() ?: 0L
-                            kb * 1024L
-                        }
-                    } else 0L
-                }
-                else -> 0L
-            }
-        } catch (_: Throwable) {
-            0L
-        }
+            } else 0L
+        }.getOrDefault(0L)
     }
 
     fun trimMemory(): Pair<RuntimePerformanceSnapshot, Long> {
