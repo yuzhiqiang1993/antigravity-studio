@@ -57,9 +57,6 @@ import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlin.time.Duration.Companion.milliseconds
 
 private data class SidebarItem(
     val tab: NavTab,
@@ -260,53 +257,6 @@ fun AppSidebar(
                 }
 
                 Spacer(Modifier.weight(1f))
-
-                // 底部轻量内存指示（展开时可见，让用户清晰感知真实极简占用）
-                AnimatedVisibility(
-                    visible = !isCollapsed,
-                    enter = fadeIn(animationSpec = tween(AppTokens.Motion.navigationEnter)),
-                    exit = fadeOut(animationSpec = tween(AppTokens.Motion.navigationExit))
-                ) {
-                    var memorySnapshot by remember { mutableStateOf(com.yuzhiqiang.antigravity.ui.presentation.RuntimeMemoryTracker.currentSnapshot()) }
-                    LaunchedEffect(Unit) {
-                        while (isActive) {
-                            delay(5000.milliseconds)
-                            memorySnapshot = com.yuzhiqiang.antigravity.ui.presentation.RuntimeMemoryTracker.currentSnapshot()
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Text(
-                                text = "RAM: ${memorySnapshot.usedMb} MB",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = "${(memorySnapshot.usageRatio * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
 
                 // 底部设置条目
                 HorizontalDivider(
