@@ -520,23 +520,19 @@ fun AccountsScreen(
             ) {
                 val isDebugMode = config.isDebugMode
                 val candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent
-                val debugGeminiUrgencyComparator = remember(quotas, isDebugMode, candidateMinPercent) {
-                    if (isDebugMode) {
-                        com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
-                            quotas = quotas,
-                            family = "gemini",
-                            thresholdPercent = candidateMinPercent
-                        )
-                    } else null
+                val debugGeminiUrgencyComparator = remember(quotas, candidateMinPercent) {
+                    com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
+                        quotas = quotas,
+                        family = "gemini",
+                        thresholdPercent = candidateMinPercent
+                    )
                 }
-                val debugClaudeUrgencyComparator = remember(quotas, isDebugMode, candidateMinPercent) {
-                    if (isDebugMode) {
-                        com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
-                            quotas = quotas,
-                            family = "claude",
-                            thresholdPercent = candidateMinPercent
-                        )
-                    } else null
+                val debugClaudeUrgencyComparator = remember(quotas, candidateMinPercent) {
+                    com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
+                        quotas = quotas,
+                        family = "claude",
+                        thresholdPercent = candidateMinPercent
+                    )
                 }
                 val availableWidth = maxWidth
                 // 动态计算最佳列数 (正常桌面窗口保持 3 列，小屏或分屏时平滑降级，超宽屏扩展至 4 列)
@@ -748,9 +744,9 @@ fun AccountsScreen(
                                         isClaudeActive = activeServingAccounts[acc.id]?.isClaudeActive == true,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
-                                        urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
-                                        geminiUrgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
-                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null,
+                                        urgencyDiagnosis = debugGeminiUrgencyComparator?.diagnose(acc),
+                                        geminiUrgencyDiagnosis = debugGeminiUrgencyComparator?.diagnose(acc),
+                                        claudeUrgencyDiagnosis = debugClaudeUrgencyComparator?.diagnose(acc),
                                         modelTab = selectedModelTab
                                     ),
                                     actions = cardActions

@@ -416,7 +416,7 @@ internal fun AccountsTopBar(
                                 }
                             }
 
-                            // 4. 更多操作下拉菜单: [一键唤醒与体检] [导出与备份]
+                            // 4. 更多操作下拉菜单: [一键唤醒] [导出与备份]
                             val wakeProgress by viewModel.wakeProgress.collectAsStateWithLifecycle()
                             val isWakeRunning = wakeProgress.isRunning
 
@@ -455,7 +455,7 @@ internal fun AccountsTopBar(
                                     expanded = showMoreMenu,
                                     onDismissRequest = { showMoreMenu = false }
                                 ) {
-                                    // 一键唤醒与体检
+                                    // 一键唤醒
                                     StudioDropdownMenuItem(
                                         text = s.accountsWakeTitle,
                                         leadingIcon = {

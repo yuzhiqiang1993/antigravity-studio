@@ -98,7 +98,8 @@ internal fun RingQuotaMatrixBlock(
                             group = targetGroup,
                             isDark = isDark,
                             modelStatus = geminiStatus,
-                            urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
+                            isDebugMode = isDebugMode,
+                            urgencyDiagnosis = geminiUrgencyDiagnosis,
                             headerTrailingContent = headerTrailingContent
                         )
                     } else {
@@ -119,7 +120,8 @@ internal fun RingQuotaMatrixBlock(
                             group = targetGroup,
                             isDark = isDark,
                             modelStatus = claudeStatus,
-                            urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
+                            isDebugMode = isDebugMode,
+                            urgencyDiagnosis = claudeUrgencyDiagnosis,
                             headerTrailingContent = headerTrailingContent
                         )
                     } else {
@@ -450,6 +452,7 @@ private fun RingFamilySection(
     group: QuotaGroup,
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
+    isDebugMode: Boolean = false,
     urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
@@ -490,24 +493,20 @@ private fun RingFamilySection(
                     ModelStatusBadge(
                         status = modelStatus,
                         modelFamily = group.label,
-                        isDark = isDark
+                        isDark = isDark,
+                        isDebugMode = isDebugMode,
+                        urgencyDiagnosis = urgencyDiagnosis
                     )
                 }
             }
 
-            // 右对齐展示运行时状态标签与紧迫性得分微胶囊 (与下方右侧百分比/进度圈垂直拉齐)
-            if (headerTrailingContent != null || urgencyDiagnosis != null) {
+            // 右对齐展示运行时状态标签 (与下方右侧百分比/进度圈垂直拉齐)
+            if (headerTrailingContent != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    headerTrailingContent?.invoke(this)
-                    if (urgencyDiagnosis != null) {
-                        UrgencyScoreBadge(
-                            diagnosis = urgencyDiagnosis,
-                            isDark = isDark
-                        )
-                    }
+                    headerTrailingContent.invoke(this)
                 }
             }
         }
@@ -533,18 +532,22 @@ private fun RingFamilySection(
 }
 
 /**
- * 账号模型可用性健康状态圆点 (ModelStatusBadge)
- * - 稳定可用 (AVAILABLE): 绿色微圆点 (提示“此账号 {模型族} 模型稳定可用（体检通过）”)
- * - 偶发限流 (RATE_LIMITED): 黄色/警告色微圆点 (提示“此账号 {模型族} 模型遭遇限流 (429)”)
- * - 不可用/受限 (RESTRICTED): 红色/错误色微圆点 (提示“此账号 {模型族} 模型暂时不可用 (403/受限)”)
- * - 未检测 (UNTESTED): 不显示圆点，保持干净纯粹
+ * 账号模型可用性状态圆点 (ModelStatusBadge)
+ * - 可用 (AVAILABLE): 绿色微圆点
+ * - 限流 (RATE_LIMITED): 黄色/警告色微圆点
+ * - 不可用 (RESTRICTED): 红色/错误色微圆点
+ * - 未检测 (UNTESTED): 不显示
+ *
+ * 当 [urgencyDiagnosis] 判定 isNearDeath 时，覆盖为红色并展示不可用原因。
  */
 @Composable
 fun ModelStatusBadge(
     status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus,
     modifier: Modifier = Modifier,
     modelFamily: String = "模型",
-    isDark: Boolean = MaterialTheme.isDark
+    isDark: Boolean = MaterialTheme.isDark,
+    isDebugMode: Boolean = false,
+    urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
 ) {
     if (status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) return
 
@@ -553,23 +556,86 @@ fun ModelStatusBadge(
     val effectiveFamily = if ((modelFamily == "模型" || modelFamily == "Model") && isEnglish) "Model" else modelFamily
 
     val statusColors = MaterialTheme.statusColors
-    val (dotColor, haloColor, tooltipText) = when (status) {
+    val (dotColor, haloColor, baseTooltip) = when (status) {
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> Triple(
             statusColors.success,
             statusColors.success.copy(alpha = if (isDark) 0.25f else 0.16f),
-            if (isEnglish) "$effectiveFamily is healthy and available" else "$modelFamily 稳定可用（体检通过）"
+            if (isEnglish) "$effectiveFamily available" else "$modelFamily 可用"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> Triple(
             statusColors.warning,
             statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
-            if (isEnglish) "$effectiveFamily is rate-limited (429)" else "$modelFamily 偶发限流（429 限流）"
+            if (isEnglish) "$effectiveFamily rate-limited (429)" else "$modelFamily 限流中 (429)"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> Triple(
             statusColors.error,
             statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f),
-            if (isEnglish) "$effectiveFamily is restricted (403)" else "$modelFamily 暂时不可用（受限/403）"
+            if (isEnglish) "$effectiveFamily restricted (403)" else "$modelFamily 不可用 (403)"
         )
         com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED -> return
+    }
+
+    // 综合 API 状态 + 额度诊断，确定圆点颜色和 tooltip 文案
+    val effectiveDotColor: Color
+    val effectiveHaloColor: Color
+    val effectiveBaseTooltip: String
+    when {
+        // 1. 账号凭据失效（最高优先级）
+        urgencyDiagnosis?.isCredentialExpired == true -> {
+            effectiveDotColor = statusColors.error
+            effectiveHaloColor = statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f)
+            effectiveBaseTooltip = if (isEnglish) "$effectiveFamily unavailable: account expired" else "$modelFamily 不可用: 账号已失效"
+        }
+        // 2. API 返回 403 受限
+        status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> {
+            effectiveDotColor = statusColors.error
+            effectiveHaloColor = statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f)
+            effectiveBaseTooltip = if (isEnglish) "$effectiveFamily restricted (403)" else "$modelFamily 不可用 (403)"
+        }
+        // 3. API 返回 429 限流
+        status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> {
+            effectiveDotColor = statusColors.warning
+            effectiveHaloColor = statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f)
+            effectiveBaseTooltip = if (isEnglish) "$effectiveFamily rate-limited (429)" else "$modelFamily 限流中 (429)"
+        }
+        // 4. 额度耗尽（周或 5h 配额为 0%）
+        urgencyDiagnosis?.isNearDeath == true && urgencyDiagnosis.isWeeklyQuotaExhausted -> {
+            effectiveDotColor = statusColors.error
+            effectiveHaloColor = statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f)
+            effectiveBaseTooltip = if (isEnglish) "$effectiveFamily unavailable: quota exhausted" else "$modelFamily 不可用: 额度已耗尽"
+        }
+        // 5. 额度低于阈值（还有余量但不够用）
+        urgencyDiagnosis?.isNearDeath == true -> {
+            effectiveDotColor = statusColors.error
+            effectiveHaloColor = statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f)
+            effectiveBaseTooltip = if (isEnglish) "$effectiveFamily unavailable: below threshold" else "$modelFamily 不可用: 额度低于阈值"
+        }
+        // 6. 正常可用
+        else -> {
+            effectiveDotColor = dotColor
+            effectiveHaloColor = haloColor
+            effectiveBaseTooltip = baseTooltip
+        }
+    }
+
+    val tooltipText = remember(effectiveBaseTooltip, urgencyDiagnosis, isEnglish, isDebugMode) {
+        if (urgencyDiagnosis == null || !isDebugMode) {
+            effectiveBaseTooltip
+        } else {
+            buildString {
+                append(effectiveBaseTooltip)
+                append("\n")
+                if (isEnglish) {
+                    append("[Debug] Priority: ${urgencyDiagnosis.formattedWeeklyResetPriorityScore()} pts")
+                    append(" · 5h: ${urgencyDiagnosis.formattedFiveHourScore()}")
+                    append(" · Tier: ${urgencyDiagnosis.tier.shortLabel}")
+                } else {
+                    append("[Debug] 优先分 ${urgencyDiagnosis.formattedWeeklyResetPriorityScore()}")
+                    append(" · 5h分 ${urgencyDiagnosis.formattedFiveHourScore()}")
+                    append(" · ${urgencyDiagnosis.tier.shortLabel}")
+                }
+            }
+        }
     }
 
     StudioTooltip(text = tooltipText) {
@@ -584,14 +650,14 @@ fun ModelStatusBadge(
                 modifier = Modifier
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(haloColor)
+                    .background(effectiveHaloColor)
             )
             // 内圈实心高亮精致状态圆点
             Box(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(dotColor)
+                    .background(effectiveDotColor)
             )
         }
     }

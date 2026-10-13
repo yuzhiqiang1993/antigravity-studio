@@ -389,6 +389,18 @@ data class AccountUrgencyDiagnosis(
         }
 
     /**
+     * 面向用户的不可用原因短语（release 模式用）
+     */
+    fun unavailableReason(isEnglish: Boolean = false): String? {
+        if (!isNearDeath) return null
+        return when {
+            isCredentialExpired -> if (isEnglish) "Account expired" else "账号已失效"
+            isWeeklyQuotaExhausted -> if (isEnglish) "Weekly quota exhausted" else "周额度耗尽"
+            else -> if (isEnglish) "Below threshold" else "额度不足"
+        }
+    }
+
+    /**
      * 适用于单行徽章/状态展示的主导得分
      */
     fun primaryScoreSummary(isEnglish: Boolean = false): String = when (tier) {
