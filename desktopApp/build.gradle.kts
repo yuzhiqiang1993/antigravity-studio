@@ -8,7 +8,7 @@ plugins {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
 }
 
 val appVersion = providers.gradleProperty("app.version").get()
@@ -41,6 +41,12 @@ dependencies {
 }
 
 val studioJvmArgs = listOf(
+    // JDK 24+ 原生访问授权（允许 Skiko、JNA 与 SQLite Native 无警告加载本地库）
+    "--enable-native-access=ALL-UNNAMED",
+
+    // JDK 25 紧凑对象头（JEP 519）：将 64 位对象头压缩至 64-bit，降低 10%~20% 堆内存与 CPU 缓存开销
+    "-XX:+UseCompactObjectHeaders",
+
     // 堆内存配置：512MB 最大堆保障大缓存与长会话稳定运行，160MB 软上限配合并发周期 GC 平滑归还空闲内存
     "-Xms32m",
     "-Xmx512m",
@@ -71,6 +77,7 @@ val studioJvmArgs = listOf(
 compose.desktop {
     application {
         mainClass = "com.yuzhiqiang.antigravity.studio.MainKt"
+        javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile.absolutePath
 
         jvmArgs += studioJvmArgs
 
@@ -104,6 +111,7 @@ compose.desktop {
         }
 
         buildTypes.release.proguard {
+            version.set("7.10.0")
             isEnabled.set(true)
             obfuscate.set(true)
             // 开启 ProGuard 深度字节码优化（方法内联、常量折叠与死代码消除），打破控制流边界，对抗 AI 逆向
