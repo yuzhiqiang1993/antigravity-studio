@@ -53,7 +53,7 @@ class ProcessCommandTest {
     fun testLargeStderrOutputDoesNotDeadlock() {
         // 输出超过典型 OS 管道缓冲区大小 (16KB/64KB) 的 stderr 数据，验证异步排空不发生管道写阻塞死锁
         val result = ProcessCommand.runCommand(
-            "sh", "-c", "python3 -c \"import sys; sys.stderr.write('x' * 80000); sys.stdout.write('done')\"",
+            "sh", "-c", "head -c 80000 /dev/zero | tr '\\0' x >&2; printf done",
             timeoutSeconds = 5,
             mergeStderr = false
         )
