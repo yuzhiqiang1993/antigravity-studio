@@ -39,11 +39,8 @@ object RouteAttributionFormatter {
             !requestedModelId.equals(runtimeModelId, ignoreCase = true)
         val requestedModel = if (isModelConverted) requestedModelId ?: runtimeModel else runtimeModel
         val responseModel = identity?.responseModelId?.trim()?.takeIf { it.isNotEmpty() }
-        // 上游回执与运行模型（或转换前的请求模型）同源时对用户没有额外信息量，不需要单独展示
-        val upstreamModelName = responseModel?.takeIf { resp ->
-            !resp.equals(runtimeModelId?.trim(), ignoreCase = true) &&
-                !resp.equals(requestedModelId?.trim(), ignoreCase = true)
-        }
+        // 无条件展示上游回执的实际模型 ID，即使与运行模型一致也展示（模型名 vs 模型 ID 均有信息量）
+        val upstreamModelName = responseModel
 
         val rawAccount = log.routedAccountEmail
             ?: log.hostAccountEmail

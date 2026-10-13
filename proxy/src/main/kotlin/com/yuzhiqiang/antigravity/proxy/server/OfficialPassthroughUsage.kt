@@ -40,7 +40,11 @@ internal object OfficialPassthroughUsage {
             else -> null
         } ?: return null
         val response = root["response"] as? JsonObject
-        return ((response?.get("modelVersion") ?: root["modelVersion"]) as? JsonPrimitive)
+        // Gemini: modelVersion; OpenAI: model; Anthropic SSE: message.model
+        val message = root["message"] as? JsonObject
+        return ((response?.get("modelVersion") ?: root["modelVersion"]
+            ?: response?.get("model") ?: root["model"]
+            ?: message?.get("model")) as? JsonPrimitive)
             ?.contentOrNull
             ?.takeIf(String::isNotBlank)
     }
@@ -188,7 +192,9 @@ internal object OfficialPassthroughUsage {
         val inspection = inspectCandidatesSinglePass(jsonElement)
         return OfficialSseObservation(
             usage = if (data.contains("usageMetadata", ignoreCase = true)) parseGeminiUsage(jsonElement) else null,
-            responseModelId = if (data.contains("modelVersion", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
+            responseModelId = if (data.contains("modelVersion", ignoreCase = true) ||
+                data.contains("\"model\"", ignoreCase = true) ||
+                data.contains("message_start", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
             hasMeaningfulContent = inspection.hasMeaningfulContent,
             hasTextContent = inspection.hasTextContent,
             textParts = inspection.textParts,
