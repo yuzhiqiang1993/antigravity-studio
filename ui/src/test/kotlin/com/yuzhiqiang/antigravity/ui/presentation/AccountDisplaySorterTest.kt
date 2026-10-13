@@ -693,4 +693,83 @@ class AccountDisplaySorterTest {
         )
         assertEquals(listOf("acc1", "acc2"), result.map { it.id })
     }
+
+    @Test
+    fun testHostLoginAlwaysFirstThenCurrentlyServingAccountThenConfiguredRulesInClaudeTab() {
+        val geminiHost = createDummyAccount("host", "host@test.com")
+        val idleAccount = createDummyAccount("idle", "idle@test.com")
+        val claudeServing = createDummyAccount("claude-serving", "claude.serving@test.com")
+        val accounts = listOf(idleAccount, geminiHost, claudeServing)
+
+        val quotas = mapOf(
+            "host" to AccountQuotaSnapshot(
+                accountId = "host", email = "host@test.com",
+                groups = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(
+                        family = "claude", label = "Claude", displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo(id = "claude", displayName = "Claude", family = "claude", remainingFraction = 0.3, window = QuotaWindow.FIVE_HOUR)
+                        )
+                    )
+                )
+            ),
+            "idle" to AccountQuotaSnapshot(
+                accountId = "idle", email = "idle@test.com",
+                groups = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(
+                        family = "claude", label = "Claude", displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo(id = "claude", displayName = "Claude", family = "claude", remainingFraction = 1.0, window = QuotaWindow.FIVE_HOUR)
+                        )
+                    )
+                )
+            ),
+            "claude-serving" to AccountQuotaSnapshot(
+                accountId = "claude-serving", email = "claude.serving@test.com",
+                groups = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup(
+                        family = "claude", label = "Claude", displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo(id = "claude", displayName = "Claude", family = "claude", remainingFraction = 0.5, window = QuotaWindow.FIVE_HOUR)
+                        )
+                    )
+                )
+            )
+        )
+
+        // 规则：1. 登录宿主的账号永远排在前面；2. 然后才是正在使用的账号；3. 然后才是按照配置的排序规则排序
+        for (mode in listOf(AccountsSortMode.CLAUDE_PRIORITY, AccountsSortMode.DEFAULT)) {
+            val resultActive = displayAccounts(
+                accounts = accounts,
+                sortMode = mode,
+                quotas = quotas,
+                appCliActiveEmail = "host@test.com",
+                currentlyActiveAccountIds = setOf("claude-serving"),
+                targetFamily = "claude"
+            )
+            assertEquals(
+                listOf("host", "claude-serving", "idle"),
+                resultActive.map { it.id },
+                "登录宿主永远排在第 1 位，当前正在使用的账号排在第 2 位，随后是按规则排序的普通账号 ($mode)"
+            )
+
+            // 同样验证接力代跑中的服务态账号
+            val resultRelay = displayAccounts(
+                accounts = accounts,
+                sortMode = mode,
+                quotas = quotas,
+                appCliActiveEmail = "host@test.com",
+                isRelayEnabled = true,
+                strategy = AccountPoolRelayStrategy.RESET_FIRST,
+                servingAccountIds = setOf("claude-serving"),
+                targetFamily = "claude"
+            )
+            assertEquals(
+                listOf("host", "claude-serving", "idle"),
+                resultRelay.map { it.id },
+                "登录宿主永远排在第 1 位，当前接力服务代跑账号排在第 2 位，随后是按规则排序的普通账号 ($mode)"
+            )
+        }
+    }
 }
+
