@@ -210,6 +210,7 @@ internal class OfficialPassthroughPreflight(
                 timing = timing,
                 logId = preLogId,
                 isStreaming = isStreaming,
+                isAuxiliaryTask = isAuxiliaryTask,
                 errorMessage = errorMessage,
                 sessionId = sessionId,
                 hostAccountEmail = hostEmail,
@@ -299,6 +300,7 @@ internal class OfficialPassthroughPreflight(
         timing: RequestTiming,
         logId: String?,
         isStreaming: Boolean,
+        isAuxiliaryTask: Boolean,
         errorMessage: String,
         sessionId: String?,
         hostAccountEmail: String?,
@@ -309,7 +311,7 @@ internal class OfficialPassthroughPreflight(
         val requestId = logId ?: java.util.UUID.randomUUID().toString()
         var deliveryFailure: NeutralStreamChunk.Error? = null
         try {
-            if (isStreaming) {
+            if (isStreaming && !isAuxiliaryTask) {
                 val cloudCode = path.contains("/v1internal")
                 val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
                 val errFrames = encoder.encode(NeutralStreamChunk.Error(errorMessage, finalStatus))
