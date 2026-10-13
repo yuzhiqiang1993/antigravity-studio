@@ -207,7 +207,7 @@ class AccountCardUiModelTest {
 
     @Test
     fun testAccountQuotaSnapshotEffectiveProChannelTier() {
-        // 1. 显式指定的 proChannelTier 优先采用
+        // 1. 方案 A：显式指定的 PROMO_EXPIRING 统一归一化为全功能 Pro (COMMERCIAL_PAID)
         val explicitSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
             accountId = "acc-1",
             email = "user@example.com",
@@ -215,7 +215,7 @@ class AccountCardUiModelTest {
             isPro = true,
             proChannelTier = AccountProChannelTier.PROMO_EXPIRING
         )
-        assertEquals(AccountProChannelTier.PROMO_EXPIRING, explicitSnapshot.effectiveProChannelTier)
+        assertEquals(AccountProChannelTier.COMMERCIAL_PAID, explicitSnapshot.effectiveProChannelTier)
 
         // 2. 针对旧版本反序列化快照（proChannelTier 默认 FREE，但 groups 仅有 Gemini）：自动推导为 PROMO_GEMINI_ONLY
         val legacyJioSnapshot = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(

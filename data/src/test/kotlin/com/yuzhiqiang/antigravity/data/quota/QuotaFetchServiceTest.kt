@@ -185,9 +185,9 @@ class QuotaFetchServiceTest {
             )
         )
 
-        // 3. PRO 账号 + 有 Claude + 有退场告警 -> PROMO_EXPIRING
+        // 3. PRO 账号 + 有 Claude（无论目录中是否含临时通知）均稳定作为全功能 Pro -> COMMERCIAL_PAID
         assertEquals(
-            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING,
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID,
             service.resolveProChannelTier(
                 isPro = true,
                 hasClaudeGroup = true,
@@ -243,7 +243,7 @@ class QuotaFetchServiceTest {
             )
         )
         assertEquals(
-            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING,
+            com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID,
             service.resolveProChannelTier(
                 isPro = true,
                 hasClaudeGroup = false,
@@ -358,7 +358,7 @@ class QuotaFetchServiceTest {
             }
         """.trimIndent()
         val expiringSnapshot = service.parseQuotaFromOfficialCatalogJson(proAccount, promoExpiringJson)
-        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.PROMO_EXPIRING, expiringSnapshot.proChannelTier)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier.COMMERCIAL_PAID, expiringSnapshot.proChannelTier)
 
         // 3. 渠道受限 Pro (Jio 账号) 仅有 Gemini，无 Claude
         val jioJson = """
