@@ -392,14 +392,9 @@ fun StudioAccountCard(
                         AccountTier.ULTRA -> Triple("Ultra", StudioBadgeColors.tierBadge(AccountTier.ULTRA, isDark), null)
                         AccountTier.ENTERPRISE -> Triple("Enterprise", StudioBadgeColors.tierBadge(AccountTier.ENTERPRISE, isDark), null)
                         AccountTier.PRO -> {
-                            val isPaid = channelTier == AccountProChannelTier.COMMERCIAL_PAID
-                            val style = if (isPaid) StudioBadgeColors.proPaidBadge(isDark) else StudioBadgeColors.proStandardBadge(isDark)
-                            val tooltip = when (channelTier) {
-                                AccountProChannelTier.COMMERCIAL_PAID -> s.accountsTierProPaidTooltip
-                                AccountProChannelTier.PROMO_EXPIRING -> s.accountsTierProExpiringTooltip
-                                AccountProChannelTier.PROMO_GEMINI_ONLY -> s.accountsTierProGeminiOnlyTooltip
-                                AccountProChannelTier.FREE -> s.accountsTierProPaidTooltip
-                            }
+                            val isGeminiOnly = channelTier == AccountProChannelTier.PROMO_GEMINI_ONLY
+                            val style = if (isGeminiOnly) StudioBadgeColors.proStandardBadge(isDark) else StudioBadgeColors.proPaidBadge(isDark)
+                            val tooltip = if (isGeminiOnly) s.accountsTierProGeminiOnlyTooltip else s.accountsTierProPaidTooltip
                             Triple("Pro", style, tooltip)
                         }
                         AccountTier.FREE -> Triple("Free", StudioBadgeColors.tierBadge(AccountTier.FREE, isDark), null)

@@ -452,7 +452,6 @@ class QuotaFetchService(
 
         return when {
             !hasClaude -> AccountProChannelTier.PROMO_GEMINI_ONLY
-            hasExpiringNotice -> AccountProChannelTier.PROMO_EXPIRING
             else -> AccountProChannelTier.COMMERCIAL_PAID
         }
     }

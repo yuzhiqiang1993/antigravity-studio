@@ -40,7 +40,10 @@ data class AccountQuotaSnapshot(
      */
     val effectiveProChannelTier: AccountProChannelTier
         get() {
-            if (proChannelTier != AccountProChannelTier.FREE) return proChannelTier
+            if (proChannelTier == AccountProChannelTier.PROMO_GEMINI_ONLY) return AccountProChannelTier.PROMO_GEMINI_ONLY
+            if (proChannelTier == AccountProChannelTier.COMMERCIAL_PAID || proChannelTier == AccountProChannelTier.PROMO_EXPIRING) {
+                return AccountProChannelTier.COMMERCIAL_PAID
+            }
             if (!isPro && tier != AccountTier.PRO) return AccountProChannelTier.FREE
             if (groups.isNotEmpty() && groups.none { it.family.equals("claude", ignoreCase = true) }) {
                 return AccountProChannelTier.PROMO_GEMINI_ONLY
