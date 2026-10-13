@@ -68,14 +68,13 @@ class SettingsViewModel(
     private val _databaseFileSizeFormatted = MutableStateFlow("0 B")
     val databaseFileSizeFormatted: StateFlow<String> = _databaseFileSizeFormatted.asStateFlow()
 
-    private val _performanceSnapshot = MutableStateFlow(RuntimePerformanceTracker.currentSnapshot())
+    private val _performanceSnapshot = MutableStateFlow(RuntimePerformanceSnapshot())
     val performanceSnapshot: StateFlow<RuntimePerformanceSnapshot> = _performanceSnapshot.asStateFlow()
 
     private var perfMonitoringJob: Job? = null
 
     init {
         refreshDatabaseFileSize()
-        refreshPerformanceSnapshot()
     }
 
     fun refreshDatabaseFileSize() {
@@ -91,10 +90,11 @@ class SettingsViewModel(
 
     fun startPerformanceMonitoring() {
         if (perfMonitoringJob?.isActive == true) return
+        _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
         perfMonitoringJob = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
-                _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
                 delay(2000L)
+                _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
             }
         }
     }

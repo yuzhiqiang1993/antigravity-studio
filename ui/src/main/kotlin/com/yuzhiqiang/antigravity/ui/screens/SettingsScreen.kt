@@ -56,11 +56,16 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         settingsViewModel.refreshDatabaseFileSize()
-        settingsViewModel.refreshPerformanceSnapshot()
     }
 
-    DisposableEffect(selectedSection) {
-        if (selectedSection == SettingsSection.PERFORMANCE) {
+    LaunchedEffect(config.isDebugMode) {
+        if (!config.isDebugMode && selectedSection == SettingsSection.PERFORMANCE) {
+            selectedSection = SettingsSection.GENERAL
+        }
+    }
+
+    DisposableEffect(selectedSection, config.isDebugMode) {
+        if (selectedSection == SettingsSection.PERFORMANCE && config.isDebugMode) {
             settingsViewModel.startPerformanceMonitoring()
         }
         onDispose {
@@ -76,8 +81,10 @@ fun SettingsScreen(
     }
 
     val hasUpdateBadge by settingsViewModel.hasNewVersionBadge.collectAsStateWithLifecycle()
-    val sections = remember { SettingsSection.entries }
-    val tabItems = remember(s, hasUpdateBadge) {
+    val sections = remember(config.isDebugMode) {
+        SettingsSection.entries.filter { it != SettingsSection.PERFORMANCE || config.isDebugMode }
+    }
+    val tabItems = remember(s, hasUpdateBadge, sections) {
         sections.map { section ->
             StudioTabItem(
                 key = section,
@@ -211,7 +218,7 @@ private fun SettingsContent(
     onClearActivityHistoryDatabase: () -> Unit = {},
     onConfigureHostPath: ((String, String) -> Unit)? = null,
     onOpenOnboarding: () -> Unit = {},
-    performanceSnapshot: com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceSnapshot = com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.currentSnapshot(),
+    performanceSnapshot: com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceSnapshot = com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceSnapshot(),
     onTrimMemory: () -> Unit = {},
     s: Strings,
     modifier: Modifier = Modifier
