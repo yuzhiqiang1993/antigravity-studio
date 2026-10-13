@@ -16,7 +16,7 @@ data class DiscoveredModelInfo(
     val supportedReasoningLevels: Set<String> = emptySet(),
     val thinkingBudget: Long? = null,
     val minThinkingBudget: Long? = null,
-    val inputModalities: Set<ModelModality> = emptySet(),
+    val inputModalities: Set<ModelModality> = setOf(ModelModality.TEXT),
     val outputModalities: Set<ModelModality> = emptySet(),
     val inputMimeTypes: List<String> = emptyList(),
     val roles: Set<ModelRole> = emptySet(),
