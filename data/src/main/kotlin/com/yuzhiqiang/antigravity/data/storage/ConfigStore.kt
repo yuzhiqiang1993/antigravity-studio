@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,7 @@ class ConfigStore(
     override val configState: StateFlow<AppConfig> = _configState.asStateFlow()
 
     private val _loadError = MutableStateFlow<String?>(null)
+    private var persistentResetError: String? = null
 
     /** 配置加载、解码或校验失败时的可诊断信息；成功加载或保存后恢复为空。 */
     val loadError: StateFlow<String?> = _loadError.asStateFlow()
@@ -72,6 +74,7 @@ class ConfigStore(
     @Synchronized
     fun loadConfig(): AppConfig {
         _loadError.value = null
+        persistentResetError = null
         configuredPathError?.let { error ->
             recordLoadFailure(IllegalArgumentException(error))
             return _configState.value
@@ -121,7 +124,10 @@ class ConfigStore(
         } else {
             "配置无效且备份或重置失败，已保留原文件：${resetResult.exceptionOrNull()?.message ?: "未知错误"}"
         }
-        recordLoadFailure(IllegalStateException(message, resetResult.exceptionOrNull() ?: error))
+        val cause = resetResult.exceptionOrNull() ?: error
+        AppLog.e("Data/ConfigStore", cause) { message }
+        persistentResetError = message
+        recordLoadFailure(IllegalStateException(message, cause))
         return defaultConfig
     }
 
@@ -163,7 +169,10 @@ class ConfigStore(
         }
         _configState.value = normalized
         onConfigChanged(normalized)
-        _loadError.value = null
+        if (normalized.providers.isNotEmpty()) {
+            persistentResetError = null
+        }
+        _loadError.value = persistentResetError
     }
 
     /**

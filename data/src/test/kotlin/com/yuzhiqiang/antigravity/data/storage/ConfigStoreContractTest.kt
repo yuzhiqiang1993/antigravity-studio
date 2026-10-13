@@ -130,6 +130,81 @@ class ConfigStoreContractTest {
     }
 
     @Test
+    fun configWithLegacyObsoleteProviderFieldsIsDecodedSmoothlyWithoutReset() {
+        val configFile = tempDir.resolve("config.v2.json").toFile()
+        configFile.writeText(
+            """
+            {
+              "schema_version": 2,
+              "proxy_port": 8333,
+              "providers": [
+                {
+                  "id": "p1",
+                  "name": "Legacy Provider",
+                  "protocol": "openai_chat_completions",
+                  "base_url": "https://api.legacy.com/v1",
+                  "default_parameters": {"temperature": 0.7},
+                  "parameter_overrides": {"top_p": 0.9}
+                }
+              ],
+              "provider_model_bindings": [
+                {
+                  "binding_id": "b1",
+                  "provider_config_id": "p1",
+                  "provider_model_id": "m1",
+                  "display_name": "M1",
+                  "capabilities": {
+                    "roles": ["agent"],
+                    "input_modalities": ["text"],
+                    "output_modalities": ["text"]
+                  },
+                  "aliases": [{"alias": "legacy-alias"}],
+                  "parameter_overrides": {"max_tokens": 2048}
+                }
+              ],
+              "model_route_variants": [
+                {
+                  "variant_id": "v1",
+                  "binding_id": "b1",
+                  "catalog_model_id": "m1",
+                  "runtime_model_id": "MODEL_PLACEHOLDER_M400",
+                  "display_name": "M1",
+                  "parameter_overrides": {"temperature": 0.5}
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+
+        assertEquals(8333, store.currentConfig.proxyPort)
+        assertEquals(1, store.currentConfig.providers.size)
+        assertEquals("p1", store.currentConfig.providers.first().id)
+        assertEquals(1, store.currentConfig.providerModelBindings.size)
+        assertEquals("b1", store.currentConfig.providerModelBindings.first().bindingId)
+        assertEquals(1, store.currentConfig.modelRouteVariants.size)
+        assertEquals("v1", store.currentConfig.modelRouteVariants.first().variantId)
+        assertEquals(null, store.loadError.value)
+        assertEquals(false, tempDir.resolve("config.v2.json.invalid").toFile().exists())
+    }
+
+    @Test
+    fun resetErrorIsPreservedAcrossBackgroundStartupUpdates() {
+        val configFile = tempDir.resolve("config.v2.json").toFile()
+        configFile.writeText("""{"proxy_port": 9000}""") // 缺失 schema_version 触发重置
+
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        assertNotNull(store.loadError.value)
+        assertTrue(store.loadError.value.orEmpty().contains("已备份至"))
+
+        // 模拟 App 启动时后台检查更新写入时间戳
+        store.updateConfig { it.copy(lastCheckUpdateTimestamp = 123456789L) }
+        assertNotNull(store.loadError.value, "后台启动更新不应冲掉重置报错")
+        assertTrue(store.loadError.value.orEmpty().contains("已备份至"))
+    }
+
+    @Test
     fun invalidReasoningMappingBacksUpAndResetsWholeConfig() {
         val provider = Provider(
             id = "provider",
