@@ -71,9 +71,6 @@ class SettingsViewModel(
     private val _performanceSnapshot = MutableStateFlow(RuntimePerformanceTracker.currentSnapshot())
     val performanceSnapshot: StateFlow<RuntimePerformanceSnapshot> = _performanceSnapshot.asStateFlow()
 
-    private val _memorySnapshot = MutableStateFlow(RuntimeMemoryTracker.currentSnapshot())
-    val memorySnapshot: StateFlow<RuntimeMemorySnapshot> = _memorySnapshot.asStateFlow()
-
     private var perfMonitoringJob: Job? = null
 
     init {
@@ -88,23 +85,15 @@ class SettingsViewModel(
         }
     }
 
-    fun refreshMemorySnapshot() {
-        refreshPerformanceSnapshot()
-    }
-
     fun refreshPerformanceSnapshot() {
-        val snapshot = RuntimePerformanceTracker.currentSnapshot()
-        _performanceSnapshot.value = snapshot
-        _memorySnapshot.value = snapshot.toMemorySnapshot()
+        _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
     }
 
     fun startPerformanceMonitoring() {
         if (perfMonitoringJob?.isActive == true) return
         perfMonitoringJob = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
-                val snapshot = RuntimePerformanceTracker.currentSnapshot()
-                _performanceSnapshot.value = snapshot
-                _memorySnapshot.value = snapshot.toMemorySnapshot()
+                _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
                 delay(2000L)
             }
         }
@@ -118,9 +107,8 @@ class SettingsViewModel(
     fun trimMemory() {
         val (snapshot, freedMb) = RuntimePerformanceTracker.trimMemory()
         _performanceSnapshot.value = snapshot
-        _memorySnapshot.value = snapshot.toMemorySnapshot()
         val msg = if (freedMb > 0) {
-            "${s.settingsMemoryTrimSuccess} (已即时释放 ${freedMb} MB)"
+            s.settingsMemoryTrimSuccessWithFreed(freedMb)
         } else {
             s.settingsMemoryTrimSuccess
         }

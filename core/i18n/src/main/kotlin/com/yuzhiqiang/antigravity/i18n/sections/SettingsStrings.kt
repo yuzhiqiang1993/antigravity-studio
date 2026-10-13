@@ -162,39 +162,27 @@ interface SettingsStrings {
     fun settingsActivityRetentionDesc(databaseSize: String): String
     val settingsActivityClearDatabase: String
     val settingsCustomPricingFileDialogTitle: String
-    val settingsRuntimePerfTitle: String
-    val settingsRuntimePerfDesc: String
-    val settingsMemoryUsedLabel: String
     val settingsMemoryMaxLabel: String
     val settingsMemoryTrimBtn: String
     val settingsMemoryTrimSuccess: String
+    fun settingsMemoryTrimSuccessWithFreed(freedMb: Long): String
     val settingsMemoryStrategyLabel: String
     val settingsMemoryStrategyDesc: String
-    val settingsMemoryStatusHealthy: String
 
     val settingsPerformance: String
     val settingsProcessCpuLabel: String
+    val settingsProcessCpuDesc: String
     val settingsProcessCpuNormalizedLabel: String
     val settingsProcessCpuPerCoreLabel: String
     val settingsSystemCpuLabel: String
     val settingsProcessRssLabel: String
     val settingsProcessRssDesc: String
     val settingsJvmHeapLabel: String
-    val settingsJvmHeapDesc: String
     val settingsJvmHeapCommittedLabel: String
     val settingsMetaspaceLabel: String
     val settingsCpuStatusIdle: String
     val settingsCpuStatusActive: String
     val settingsPerfRealtimeTitle: String
-    val settingsPerfRealtimeDesc: String
-    val settingsPerfOptimizationCardTitle: String
-    val settingsPerfOptimizationCardDesc: String
-    val settingsPerfArchG1Title: String
-    val settingsPerfArchG1Desc: String
-    val settingsPerfArchGpuTitle: String
-    val settingsPerfArchGpuDesc: String
-    val settingsPerfArchProbeTitle: String
-    val settingsPerfArchProbeDesc: String
     val settingsPerfCoreCountLabel: String
 }
 
@@ -370,39 +358,27 @@ object SettingsStringsZh : SettingsStrings {
     override fun settingsActivityRetentionDesc(databaseSize: String) = "超出设定天数的历史数据将自动清理（当前数据库文件：$databaseSize）"
     override val settingsActivityClearDatabase = "清空数据库"
     override val settingsCustomPricingFileDialogTitle = "选择 LiteLLM 定价 JSON 文件"
-    override val settingsRuntimePerfTitle = "运行时性能与内存管控"
-    override val settingsRuntimePerfDesc = "应用真实内存由 JVM G1 引擎精细管控，闲置 3 秒主动向操作系统归还物理内存"
-    override val settingsMemoryUsedLabel = "当前业务堆占用"
-    override val settingsMemoryMaxLabel = "堆内存上限"
-    override val settingsMemoryTrimBtn = "深度整理内存"
-    override val settingsMemoryTrimSuccess = "已完成内存整理，物理空间已向系统归还"
-    override val settingsMemoryStrategyLabel = "动态收缩策略"
-    override val settingsMemoryStrategyDesc = "空闲 3s 自动 Uncommit 物理内存至内核"
-    override val settingsMemoryStatusHealthy = "健康运行 (平稳待机)"
+    override val settingsMemoryMaxLabel = "堆上限"
+    override val settingsMemoryTrimBtn = "整理内存"
+    override val settingsMemoryTrimSuccess = "已完成内存整理"
+    override fun settingsMemoryTrimSuccessWithFreed(freedMb: Long) = "已完成内存整理，释放 $freedMb MB"
+    override val settingsMemoryStrategyLabel = "内存自动回收"
+    override val settingsMemoryStrategyDesc = "空闲 15 秒或最小化至托盘时自动向系统归还空闲内存，也可手动立即回收"
 
     override val settingsPerformance = "性能与资源"
-    override val settingsProcessCpuLabel = "Studio 进程 CPU 负载"
+    override val settingsProcessCpuLabel = "Studio 进程 CPU"
+    override val settingsProcessCpuDesc = "按整机多核总算力折算"
     override val settingsProcessCpuNormalizedLabel = "整机占比"
-    override val settingsProcessCpuPerCoreLabel = "活动监视器单核等效"
-    override val settingsSystemCpuLabel = "系统总体 CPU 负载"
-    override val settingsProcessRssLabel = "系统常驻物理内存 (RSS)"
-    override val settingsProcessRssDesc = "与系统活动监视器 / 任务管理器完全一致的实际物理常驻足迹，含 Native 显存与图形缓冲区"
-    override val settingsJvmHeapLabel = "JVM 业务对象堆"
-    override val settingsJvmHeapDesc = "当前活跃业务对象实际占用的 Java 堆空间"
-    override val settingsJvmHeapCommittedLabel = "JVM 物理提交页"
-    override val settingsMetaspaceLabel = "元空间 (Metaspace)"
-    override val settingsCpuStatusIdle = "待机空闲 (极低功耗)"
+    override val settingsProcessCpuPerCoreLabel = "单核等效"
+    override val settingsSystemCpuLabel = "系统总负载"
+    override val settingsProcessRssLabel = "物理内存占用 (RSS)"
+    override val settingsProcessRssDesc = "含 JVM 与显存，与活动监视器一致"
+    override val settingsJvmHeapLabel = "JVM 堆"
+    override val settingsJvmHeapCommittedLabel = "JVM 已提交"
+    override val settingsMetaspaceLabel = "元空间"
+    override val settingsCpuStatusIdle = "待机空闲"
     override val settingsCpuStatusActive = "处理任务中"
     override val settingsPerfRealtimeTitle = "实时资源监控"
-    override val settingsPerfRealtimeDesc = "指标完全对齐底层操作系统与 JVM 运行时统计，真实透明"
-    override val settingsPerfOptimizationCardTitle = "内核级性能管控与机制保障"
-    override val settingsPerfOptimizationCardDesc = "从底层设计根绝资源泄露与无谓空转，保障小工具轻快长效运行"
-    override val settingsPerfArchG1Title = "G1 动态 Uncommit 物理内存归还"
-    override val settingsPerfArchG1Desc = "空闲 15 秒触发并发轻量 GC 并直接向操作系统归还未使用的物理页，保障低后台负载"
-    override val settingsPerfArchGpuTitle = "图形管线限额与按需 0 FPS 待机"
-    override val settingsPerfArchGpuDesc = "Metal/DirectX 显存紧凑限额 16MB，窗口失焦与待机时彻底停表，GPU 0 FPS 零开销"
-    override val settingsPerfArchProbeTitle = "事件驱动与进程探针防抖"
-    override val settingsPerfArchProbeDesc = "告别盲轮询与自激死循环，所有拓扑与状态刷新均受重入保护与防抖约束"
     override val settingsPerfCoreCountLabel = "逻辑处理器"
 }
 
@@ -590,38 +566,26 @@ object SettingsStringsEn : SettingsStrings {
     override fun settingsActivityRetentionDesc(databaseSize: String) = "History older than the retention period is automatically deleted (current database size: $databaseSize)"
     override val settingsActivityClearDatabase = "Clear database"
     override val settingsCustomPricingFileDialogTitle = "Select LiteLLM pricing JSON file"
-    override val settingsRuntimePerfTitle = "Runtime Performance & Memory"
-    override val settingsRuntimePerfDesc = "App heap is tightly managed by G1 engine, returning physical memory to OS after 3s idle"
-    override val settingsMemoryUsedLabel = "Heap Memory Used"
-    override val settingsMemoryMaxLabel = "Max Heap Limit"
+    override val settingsMemoryMaxLabel = "Max Heap"
     override val settingsMemoryTrimBtn = "Trim Memory"
-    override val settingsMemoryTrimSuccess = "Memory trimmed successfully, physical memory returned to OS"
-    override val settingsMemoryStrategyLabel = "Dynamic Shrink Policy"
-    override val settingsMemoryStrategyDesc = "Auto uncommits idle physical pages to kernel after 3s"
-    override val settingsMemoryStatusHealthy = "Healthy (Idle)"
+    override val settingsMemoryTrimSuccess = "Memory trimmed"
+    override fun settingsMemoryTrimSuccessWithFreed(freedMb: Long) = "Memory trimmed, freed $freedMb MB"
+    override val settingsMemoryStrategyLabel = "Auto Memory Reclamation"
+    override val settingsMemoryStrategyDesc = "Returns unused memory to the OS after 15s idle or when minimized to tray"
 
     override val settingsPerformance = "Performance"
     override val settingsProcessCpuLabel = "Studio Process CPU"
-    override val settingsProcessCpuNormalizedLabel = "Total CPU Ratio"
-    override val settingsProcessCpuPerCoreLabel = "Activity Monitor Single-Core"
-    override val settingsSystemCpuLabel = "System Total CPU"
+    override val settingsProcessCpuDesc = "Normalized across all CPU cores"
+    override val settingsProcessCpuNormalizedLabel = "Total CPU"
+    override val settingsProcessCpuPerCoreLabel = "Single-Core"
+    override val settingsSystemCpuLabel = "System Load"
     override val settingsProcessRssLabel = "Physical Memory (RSS)"
-    override val settingsProcessRssDesc = "Actual physical footprint strictly aligned with Task Manager / Activity Monitor, including Native graphics buffer"
-    override val settingsJvmHeapLabel = "JVM Heap Memory"
-    override val settingsJvmHeapDesc = "Actual memory occupied by active business objects and data structures"
-    override val settingsJvmHeapCommittedLabel = "Committed Pages"
+    override val settingsProcessRssDesc = "Matches OS monitor, including JVM and GPU memory"
+    override val settingsJvmHeapLabel = "JVM Heap"
+    override val settingsJvmHeapCommittedLabel = "Committed"
     override val settingsMetaspaceLabel = "Metaspace"
-    override val settingsCpuStatusIdle = "Standby (Low-Power)"
+    override val settingsCpuStatusIdle = "Idle"
     override val settingsCpuStatusActive = "Processing"
-    override val settingsPerfRealtimeTitle = "Real-Time Resource Monitor"
-    override val settingsPerfRealtimeDesc = "Metrics transparently aligned with OS kernel & JVM runtime statistics"
-    override val settingsPerfOptimizationCardTitle = "Kernel-Level Resource Optimization"
-    override val settingsPerfOptimizationCardDesc = "Engineered for minimal footprint, zero busy-loops, and rapid idle memory reclamation"
-    override val settingsPerfArchG1Title = "G1 Dynamic Uncommit Physical Reclamation"
-    override val settingsPerfArchG1Desc = "Uncommits unused physical pages to kernel after 15s idle, releasing resources back to OS"
-    override val settingsPerfArchGpuTitle = "GPU Memory Cap & On-Demand 0 FPS Standby"
-    override val settingsPerfArchGpuDesc = "Metal/DirectX 16MB texture cache cap; rendering clock halts on idle & blur for true 0 FPS"
-    override val settingsPerfArchProbeTitle = "Event-Driven & Debounced Probing"
-    override val settingsPerfArchProbeDesc = "Zero blind polling loops; all status probes guarded by reentrancy locks and debouncing"
+    override val settingsPerfRealtimeTitle = "Resource Monitor"
     override val settingsPerfCoreCountLabel = "Cores"
 }

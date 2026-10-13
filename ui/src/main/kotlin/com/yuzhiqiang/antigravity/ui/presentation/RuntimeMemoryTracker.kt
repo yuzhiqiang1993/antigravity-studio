@@ -3,19 +3,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import java.lang.management.ManagementFactory
 
 /**
- * 运行时内存兼容数据快照。
- */
-data class RuntimeMemorySnapshot(
-    val usedBytes: Long,
-    val totalBytes: Long,
-    val maxBytes: Long,
-    val usedMb: Long = (usedBytes / (1024L * 1024L)).coerceAtLeast(1L),
-    val totalMb: Long = (totalBytes / (1024L * 1024L)).coerceAtLeast(1L),
-    val maxMb: Long = (maxBytes / (1024L * 1024L)).coerceAtLeast(1L),
-    val usageRatio: Float = if (maxBytes > 0) (usedBytes.toFloat() / maxBytes).coerceIn(0f, 1f) else 0f
-)
-
-/**
  * 运行时全维度性能与资源快照。
  * 覆盖 CPU（进程负载/系统总体/核心数）、系统级常驻物理内存（RSS）以及 JVM 业务堆/元空间。
  */
@@ -54,12 +41,6 @@ data class RuntimePerformanceSnapshot(
     val formattedProcessCpu: String = String.format("%.1f%%", processCpuPercent.coerceAtLeast(0.0))
     val formattedNormalizedCpu: String = String.format("%.1f%%", processNormalizedCpuPercent)
     val formattedSystemCpu: String = String.format("%.1f%%", systemCpuPercent.coerceAtLeast(0.0))
-
-    fun toMemorySnapshot(): RuntimeMemorySnapshot = RuntimeMemorySnapshot(
-        usedBytes = jvmHeapUsedBytes,
-        totalBytes = jvmHeapCommittedBytes,
-        maxBytes = jvmHeapMaxBytes
-    )
 }
 
 @com.sun.jna.Structure.FieldOrder(
@@ -247,13 +228,5 @@ object RuntimePerformanceTracker {
         val freedHeapMb = (before.heapUsedMb - after.heapUsedMb).coerceAtLeast(0L)
         val freedMb = maxOf(freedRssMb, freedHeapMb)
         return after to freedMb
-    }
-}
-
-object RuntimeMemoryTracker {
-    fun currentSnapshot(): RuntimeMemorySnapshot = RuntimePerformanceTracker.currentSnapshot().toMemorySnapshot()
-    fun trimMemory(): Pair<RuntimeMemorySnapshot, Long> {
-        val (perfSnapshot, freedMb) = RuntimePerformanceTracker.trimMemory()
-        return perfSnapshot.toMemorySnapshot() to freedMb
     }
 }
