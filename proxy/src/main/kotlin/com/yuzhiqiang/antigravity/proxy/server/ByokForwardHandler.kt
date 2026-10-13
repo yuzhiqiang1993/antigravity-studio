@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
 import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
@@ -156,7 +157,10 @@ class ByokForwardHandler(
             return
         }
 
-        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug, downstreamProtocol, diagnostics, policy)
+        val isAuxiliaryTask = compressionDetection.state == ContextCompressionState.TITLE_GENERATION ||
+                compressionDetection.state == ContextCompressionState.TERMINAL_CLASSIFIER
+
+        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug, downstreamProtocol, diagnostics, policy, isAuxiliaryTask)
     }
 
     private suspend fun forwardNonStreaming(
@@ -275,7 +279,8 @@ class ByokForwardHandler(
         isDebug: Boolean = false,
         downstreamProtocol: ProviderProtocol = ProviderProtocol.GEMINI_GENERATE_CONTENT,
         diagnostics: ConversionDiagnosticCollector? = null,
-        policy: ToolLossPolicy = ToolLossPolicy.SAFE
+        policy: ToolLossPolicy = ToolLossPolicy.SAFE,
+        isAuxiliaryTask: Boolean = false
     ) {
         var status = 200
         var errorMessage: String? = null
@@ -416,7 +421,7 @@ class ByokForwardHandler(
                             502,
                             source = StreamErrorSource.STUDIO_PROXY
                         )
-                        if (attemptCommitted) {
+                        if (attemptCommitted && !isAuxiliaryTask) {
                             val errorEncoder = ResponseEncoder.newStreamEncoder(
                                 protocol = downstreamProtocol,
                                 cloudCodeEnvelope = cloudCode,
@@ -463,7 +468,7 @@ class ByokForwardHandler(
                     status = finalError.statusCode
                     errorMessage = finalError.message
                     errorSource = finalError.source
-                    if (outcome?.committed != true) {
+                    if (outcome?.committed != true && !isAuxiliaryTask) {
                         val encoder = ResponseEncoder.newStreamEncoder(
                             protocol = downstreamProtocol,
                             cloudCodeEnvelope = cloudCode,

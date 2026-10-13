@@ -337,6 +337,8 @@ internal class OfficialPassthroughForwarder(
 
         // 4. 重试耗尽但未产生有效首包时的最终错误响应管道
         if (!responseStarted) {
+            val isAuxiliaryTask = ctx.compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION ||
+                    ctx.compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TERMINAL_CLASSIFIER
             deliverFinalFailure(
                 call = call,
                 path = path,
@@ -346,6 +348,7 @@ internal class OfficialPassthroughForwarder(
                 lastErrorMessage = lastErrorMessage,
                 lastErrorSource = lastErrorSource,
                 isStreaming = isStreaming,
+                isAuxiliaryTask = isAuxiliaryTask,
                 logId = logId,
                 requestId = requestId,
                 timing = timing,
@@ -367,6 +370,7 @@ internal class OfficialPassthroughForwarder(
         lastErrorMessage: String?,
         lastErrorSource: StreamErrorSource?,
         isStreaming: Boolean,
+        isAuxiliaryTask: Boolean,
         logId: String?,
         requestId: String,
         timing: RequestTiming,
@@ -392,7 +396,7 @@ internal class OfficialPassthroughForwarder(
         )
         val finalMessage = finalError.message
         try {
-            if (isStreaming) {
+            if (isStreaming && !isAuxiliaryTask) {
                 val cloudCode = path.contains("/v1internal")
                 val encoder = ResponseEncoder.newStreamEncoder(cloudCode, resolvedModelId)
                 val errFrames = encoder.encode(finalError)
