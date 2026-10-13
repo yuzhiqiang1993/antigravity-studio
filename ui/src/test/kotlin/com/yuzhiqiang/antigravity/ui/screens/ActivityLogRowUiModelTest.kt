@@ -186,4 +186,23 @@ class ActivityLogRowUiModelTest {
         assertNull(uiModel.upstreamModel)
         assertFalse(uiModel.isUpstreamModelReported)
     }
+
+    @Test
+    fun testUpstreamModelHiddenWhenSameAsRuntimeOrRequestedModel() {
+        val log = ActivityLog(
+            id = "log-upstream-same",
+            method = "POST",
+            path = "/v1/chat/completions",
+            statusCode = 200,
+            modelIdentity = com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(
+                requestedModelId = "DeepSeek V4.1 Flash",
+                runtimeModelId = "deepseek-chat",
+                responseModelId = "deepseek-chat",
+                displayName = "DeepSeek V4.1 Flash"
+            )
+        )
+        val uiModel = log.toUiModel(s = s)
+        assertNull(uiModel.upstreamModel)
+        assertTrue(uiModel.isUpstreamModelReported)
+    }
 }
