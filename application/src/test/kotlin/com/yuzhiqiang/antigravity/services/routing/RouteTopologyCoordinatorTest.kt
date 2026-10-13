@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RouteTopologyCoordinatorTest {
@@ -753,5 +754,27 @@ class RouteTopologyCoordinatorTest {
         assertEquals(2, appCard.activeSessionCount)
         // EXTENSION 宿主有 1 个会话
         assertEquals(1, extCard.activeSessionCount)
+    }
+
+    @Test
+    fun testHighFrequencyLogsThrottledBySample() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = RouteTopologyCoordinator(
+            activityRepository = repo,
+            hostService = FakeHostService(),
+            sampleIntervalMs = 100L,
+            externalScope = backgroundScope
+        )
+
+        // 模拟 100 次极高频数据流变更（每 1ms 变更一次，共持续 100ms）
+        for (i in 1..100) {
+            val pendingLog = log("req-rapid-$i").copy(timestamp = i.toLong())
+            repo.liveLogsFlow.value = listOf(pendingLog)
+            advanceTimeBy(1.milliseconds)
+        }
+
+        // 验证在高频 100 次变更中，refresh 执行次数被 sample(100ms) 汇聚，调用次数减少 90% 以上 (<= 10 次)
+        assertTrue(coordinator.refreshCount <= 10, "100次高频变更下 refresh 调用次数应 <= 10，实际: ${coordinator.refreshCount}")
+        coordinator.close()
     }
 }

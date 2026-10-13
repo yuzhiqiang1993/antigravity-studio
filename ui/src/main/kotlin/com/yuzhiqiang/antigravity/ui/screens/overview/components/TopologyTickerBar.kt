@@ -75,14 +75,25 @@ fun TopologyTickerBar(
 
     // ── 调度信息排队轮播管理器（FIFO 排队 + 保底 1 秒 + 排空驻留最后活跃项） ──
     val queue = remember { TickerRotationQueue() }
-    val currentTopologyState by rememberUpdatedState(state)
     var displayItem by remember { mutableStateOf(queue.update(state, System.currentTimeMillis())) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(state) {
         while (isActive) {
             val now = System.currentTimeMillis()
-            displayItem = queue.update(currentTopologyState, now)
-            delay(if (queue.isIdle) 100L else 40L)
+            displayItem = queue.update(state, now)
+            val hasActiveSession = state.activeSessions.isNotEmpty() || state.activeAttributions.isNotEmpty()
+            val nextDelay = queue.nextTransitionDelayMs(now, hasActiveSession)
+            if (nextDelay == null || nextDelay < 0L) {
+                // 完全空闲待机或稳态驻留：无需轮询，挂起等待外部 state 信号触发下一次 LaunchedEffect
+                break
+            }
+            if (nextDelay == 0L) {
+                // 需要立即轮换或退场
+                kotlinx.coroutines.yield()
+                continue
+            }
+            // 精确挂起至下一次轮转时间点，杜绝 40ms/100ms 盲轮询
+            delay(nextDelay)
         }
     }
 
@@ -814,5 +825,39 @@ internal class TickerRotationQueue(
             val oldest = seenIds.first()
             seenIds.remove(oldest)
         }
+    }
+
+    /**
+     * 计算下一次调度信息轮换或退场需要延时等待的毫秒数。
+     *
+     * @return 延时毫秒数；若系统处于空闲待机或稳态驻留（无需基于时间自动轮转），返回 null 挂起协程。
+     */
+    fun nextTransitionDelayMs(now: Long, hasActiveSession: Boolean): Long? {
+        val current = currentItem
+        if (current == null) {
+            return if (pendingQueue.isNotEmpty()) 0L else null
+        }
+
+        val elapsed = (now - currentItemStartTimeMs).coerceAtLeast(0L)
+        if (pendingQueue.isNotEmpty()) {
+            return (minDisplayDurationMs - elapsed).coerceAtLeast(0L)
+        }
+
+        val pendingSnapshot = currentItemPendingSnapshot
+        if (pendingSnapshot != null && !current.isPending && elapsed < pendingDebounceDurationMs) {
+            return (pendingDebounceDurationMs - elapsed).coerceAtLeast(0L)
+        }
+
+        if (hasActiveSession) {
+            // 队列排空但仍有活跃会话：持续停留在最后一条活跃调度信息上，内容已随 state 实时更新，无需时间驱动轮换
+            return null
+        }
+
+        // 队列排空且无活跃会话：保底满 minDisplayDurationMs 后退场
+        if (elapsed < minDisplayDurationMs) {
+            return (minDisplayDurationMs - elapsed).coerceAtLeast(0L)
+        }
+
+        return 0L
     }
 }

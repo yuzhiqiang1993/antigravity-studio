@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 路由拓扑与活跃请求链路协调器。
@@ -42,6 +43,8 @@ class RouteTopologyCoordinator(
     private val quotaService: com.yuzhiqiang.antigravity.contracts.app.account.QuotaService? = null,
     private val hostObservationService: HostObservationService? = null,
     private val parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery? = null,
+    private val sampleIntervalMs: Long = 0L,
+    private val sharingStarted: SharingStarted = SharingStarted.Eagerly,
     externalScope: CoroutineScope? = null
 ) : RouteTopologyService {
     /** 退场淡出步数（每步间隔 RETIREMENT_STEP_DELAY_MS，总时长 = 步数 × 间隔） */
@@ -58,6 +61,9 @@ class RouteTopologyCoordinator(
     private val _activeSessions = MutableStateFlow<List<ActiveSessionNodeState>>(emptyList())
     override val activeSessions = _activeSessions.asStateFlow()
     private val hostProxyActiveMap = MutableStateFlow<Map<HostType, Boolean>>(emptyMap())
+    internal var refreshCount: Long = 0L
+        private set
+
     private val activeAttributions = combine(
         activityRepository.requestLogs,
         activityRepository.isPrivacyMode
@@ -68,7 +74,7 @@ class RouteTopologyCoordinator(
             .sortedByDescending { it.timestamp }
             .map { log -> formatAttribution(log, privacy) }
             .toList()
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(scope, sharingStarted, emptyList())
 
     override fun updateHostProxyActiveStates(activeStates: Map<HostType, Boolean>) {
         hostProxyActiveMap.value = activeStates
@@ -76,15 +82,21 @@ class RouteTopologyCoordinator(
 
     init {
         scope.launch {
-            combine(activityRepository.liveLogs, activityRepository.requestLogs,
-                activityRepository.executionStates, activityRepository.isPrivacyMode) { _, _, _, _ -> Unit }
-                .collect { refresh() }
-        }
-        scope.launch {
-            while (isActive) {
-                delay(120L)
-                if (_activeSessions.value.isNotEmpty()) refresh()
+            val combinedFlow = combine(
+                activityRepository.liveLogs,
+                activityRepository.requestLogs,
+                activityRepository.executionStates,
+                activityRepository.isPrivacyMode
+            ) { _, _, _, _ -> Unit }
+
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            val throttledFlow = if (sampleIntervalMs > 0L) {
+                combinedFlow.sample(sampleIntervalMs.milliseconds)
+            } else {
+                combinedFlow
             }
+
+            throttledFlow.collect { refresh() }
         }
         quotaService?.let { qs -> scope.launch { qs.quotaSnapshots.collect { refresh() } } }
         hostObservationService?.let { obs ->
@@ -148,9 +160,10 @@ class RouteTopologyCoordinator(
             routingStrategyName = strategyName, activeSessions = sessions, isPrivacyMode = privacy,
             latestAttribution = latestAttribution, recentAttributions = recentAttributions,
             activeAttributions = currentAttributions)
-    }.stateIn(scope, SharingStarted.Eagerly, RouteTopologyState(hosts = emptyList()))
+    }.stateIn(scope, sharingStarted, RouteTopologyState(hosts = emptyList()))
 
     private suspend fun refresh() = stateMutex.withLock {
+        refreshCount++
         val now = System.currentTimeMillis()
         val privacy = activityRepository.isPrivacyMode.value
         // 展示缓冲只生成决策流水，网络生命周期只消费共享请求快照。

@@ -85,8 +85,10 @@ fun OverviewTopologySection(
     // 锚点与流向坐标管理
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val hostBounds = remember { mutableStateMapOf<HostType, Rect>() }
+    var hostBoundsRevision by remember { mutableStateOf(0) }
     var hubBounds by remember { mutableStateOf<Triple<Offset, Float, Float>?>(null) }
     val targetCardBounds = remember { mutableStateMapOf<String, Rect>() }
+    var targetCardBoundsRevision by remember { mutableStateOf(0) }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
 
     // 宿主节点严格按固定顺序由上而下展示：2.0 -> VS Code -> CLI -> IDE
@@ -96,7 +98,9 @@ fun OverviewTopologySection(
 
     // 索引映射与定向链路计算（精确匹配宿主类型，严禁未匹配时 fallback 到 0 造成张冠李戴）
     val hostTypeToIndex = remember(sortedHosts) {
-        sortedHosts.mapIndexed { index, host -> host.hostType to index }.toMap()
+        buildMap(sortedHosts.size) {
+            sortedHosts.forEachIndexed { index, host -> put(host.hostType, index) }
+        }
     }
     val sessionSourceHostIndices = remember(state.activeSessions, hostTypeToIndex) {
         state.activeSessions.map { session ->
@@ -159,7 +163,7 @@ fun OverviewTopologySection(
     val sessionTargetSlotMap = remember { mutableMapOf<String, Int>() }
 
     // 计算每个会话专属的宿主引出端点（同一宿主多并发会话槽位固定错开，绝对不重合且生命周期内静止不变）
-    val sessionHostAnchors = remember(state.activeSessions, hostBounds.toMap(), density) {
+    val sessionHostAnchors = remember(state.activeSessions, hostBoundsRevision, density) {
         val currentSessionIds = state.activeSessions.map { it.topologySlotKey }.toSet()
         sessionHostSlotMap.keys.retainAll(currentSessionIds)
 
@@ -183,7 +187,7 @@ fun OverviewTopologySection(
     }
 
     // 计算每个会话在目标卡片上的专属接入端点（根据实测边界分散，超出时向顶边/底边延展，生命周期内静止不变）
-    val sessionTargetAnchors = remember(state.activeSessions, targetCardBounds.toMap(), density) {
+    val sessionTargetAnchors = remember(state.activeSessions, targetCardBoundsRevision, density) {
         val currentSessionIds = state.activeSessions.map { it.topologySlotKey }.toSet()
         sessionTargetSlotMap.keys.retainAll(currentSessionIds)
 
@@ -373,7 +377,11 @@ fun OverviewTopologySection(
                         onAnchorPositioned = { hostType, coords ->
                             boxCoordinates?.let { box ->
                                 if (box.isAttached && coords.isAttached) {
-                                    hostBounds[hostType] = box.localBoundingBoxOf(coords, clipBounds = false)
+                                    val newBounds = box.localBoundingBoxOf(coords, clipBounds = false)
+                                    if (hostBounds[hostType] != newBounds) {
+                                        hostBounds[hostType] = newBounds
+                                        hostBoundsRevision++
+                                    }
                                 }
                             }
                         },
@@ -405,7 +413,11 @@ fun OverviewTopologySection(
                         onAnchorPositioned = { key, coords ->
                             boxCoordinates?.let { box ->
                                 if (box.isAttached && coords.isAttached) {
-                                    targetCardBounds[key] = box.localBoundingBoxOf(coords, clipBounds = false)
+                                    val newBounds = box.localBoundingBoxOf(coords, clipBounds = false)
+                                    if (targetCardBounds[key] != newBounds) {
+                                        targetCardBounds[key] = newBounds
+                                        targetCardBoundsRevision++
+                                    }
                                 }
                             }
                         },

@@ -223,4 +223,50 @@ class TickerRotationQueueTest {
         assertNotNull(itemNow)
         assertEquals("req-2", itemNow.id)
     }
+
+    @Test
+    fun nextTransitionDelayCalculatesExactIntervalsAndSuspendsWhenIdle() {
+        val queue = TickerRotationQueue(minDisplayDurationMs = 1000L, pendingDebounceDurationMs = 600L)
+
+        // 1. 系统完全空闲时：无展示项且队列为空，应当返回 null（协程无限期挂起）
+        val idleState = RouteTopologyState()
+        queue.update(idleState, now = 1000L)
+        assertNull(queue.nextTransitionDelayMs(now = 1000L, hasActiveSession = false))
+
+        // 2. 单个请求到来并正在展示，无排队且会话持续：原位展示，无需定时轮换（返回 null）
+        val req1 = makeSummary("req-1", timestamp = 1000L, isPending = true)
+        val activeState = RouteTopologyState(
+            activeSessions = listOf(makeActiveSession("s1")),
+            activeAttributions = listOf(req1)
+        )
+        queue.update(activeState, now = 1000L)
+        assertNull(queue.nextTransitionDelayMs(now = 1400L, hasActiveSession = true))
+
+        // 3. 该请求完成且活跃会话退出：在 400ms 处，保底退场剩余展示时间为 1000 - 400 = 600ms
+        val req1Completed = req1.copy(isPending = false)
+        val idleStateWithCompleted = RouteTopologyState(
+            latestAttribution = req1Completed
+        )
+        queue.update(idleStateWithCompleted, now = 1400L)
+        assertEquals(600L, queue.nextTransitionDelayMs(now = 1400L, hasActiveSession = false))
+
+        // 4. 队列中有并发排队项 req-2：在 900ms 处应返回剩余 100ms
+        val req2 = makeSummary("req-2", timestamp = 1100L, isPending = true)
+        val dualState = activeState.copy(activeAttributions = listOf(req1, req2))
+        queue.update(dualState, now = 1200L)
+        assertEquals(100L, queue.nextTransitionDelayMs(now = 1900L, hasActiveSession = true))
+
+        // 5. 当满 1000ms 时，由于队列有等待项，应返回 0L 提示立即轮换
+        assertEquals(0L, queue.nextTransitionDelayMs(now = 2000L, hasActiveSession = true))
+
+        // 5. 轮换到 req-2 后，队列排空但依然有活跃会话：展示满 1000ms 后应返回 null（稳态驻留，不空耗 CPU）
+        queue.update(dualState, now = 2000L) // 轮换至 req-2 (开始时间 2000L)
+        // 消耗完排队项后，持续活跃会话在展示满 1000ms 后稳定驻留
+        val singleReq2State = RouteTopologyState(
+            activeSessions = listOf(makeActiveSession("s1")),
+            latestAttribution = req2
+        )
+        queue.update(singleReq2State, now = 3000L)
+        assertNull(queue.nextTransitionDelayMs(now = 3100L, hasActiveSession = true))
+    }
 }
