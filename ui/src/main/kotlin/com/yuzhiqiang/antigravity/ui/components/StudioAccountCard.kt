@@ -394,7 +394,7 @@ fun StudioAccountCard(
                         AccountTier.PRO -> {
                             val isGeminiOnly = channelTier == AccountProChannelTier.PROMO_GEMINI_ONLY
                             val style = if (isGeminiOnly) StudioBadgeColors.proStandardBadge(isDark) else StudioBadgeColors.proPaidBadge(isDark)
-                            val tooltip = if (isGeminiOnly) s.accountsTierProGeminiOnlyTooltip else s.accountsTierProPaidTooltip
+                            val tooltip = if (isGeminiOnly) s.accountsTierProGeminiOnlyTooltip else null
                             Triple("Pro", style, tooltip)
                         }
                         AccountTier.FREE -> Triple("Free", StudioBadgeColors.tierBadge(AccountTier.FREE, isDark), null)
