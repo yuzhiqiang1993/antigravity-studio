@@ -2,13 +2,8 @@ package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -26,8 +21,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -35,13 +28,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import androidx.compose.material3.TooltipAnchorPosition
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
-import com.yuzhiqiang.antigravity.domain.model.routing.RouteAttributionSummary
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
@@ -286,21 +275,6 @@ fun OverviewTopologySection(
     val gsapPower2Out = remember { CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f) }
     val gsapPower1In = remember { CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f) }
 
-    var tickerHeightPx by remember { mutableStateOf(0) }
-    val tickerHeightDp = remember(tickerHeightPx, density) {
-        if (tickerHeightPx > 0) with(density) { tickerHeightPx.toDp() } else 67.dp
-    }
-
-    // 仿侧边栏贴边抽屉 Tab：展开时垂挂在分割线下方，折叠时立在卡片底边上方
-    val handleBottomOffset by animateDpAsState(
-        targetValue = if (isTickerCollapsed) 0.dp else (tickerHeightDp - 14.dp).coerceAtLeast(0.dp),
-        animationSpec = tween(
-            durationMillis = motion.duration(if (isTickerCollapsed) 220 else 280),
-            easing = if (isTickerCollapsed) gsapPower1In else gsapPower2Out
-        ),
-        label = "tickerHandleBottomOffset"
-    )
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -458,48 +432,44 @@ fun OverviewTopologySection(
                     )
                 )
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            if (coords.size.height > 0) {
-                                tickerHeightPx = coords.size.height
-                            }
-                        }
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(
                         color = StudioGlassTokens.cleanBorderColor(isDark, false).copy(alpha = 0.45f)
                     )
 
                     TopologyTickerBar(
-                        state = state
+                        state = state,
+                        onCollapseClick = { isTickerCollapsed = true }
                     )
                 }
             }
         }
 
-        // 折叠/展开把手（直接置于最顶层 Box Overlay，点击事件 100% 独占响应，绝不被父级/兄弟组件拦截）
-        TickerUnifiedEdgeHandle(
-            isCollapsed = isTickerCollapsed,
-            onClick = { isTickerCollapsed = !isTickerCollapsed },
+        // 折叠态贴边展开把手（置于卡片右下底沿，与展开态首行右侧折叠按钮保持同一水平视觉动线）
+        AnimatedVisibility(
+            visible = isTickerCollapsed,
+            enter = fadeIn(animationSpec = tween(durationMillis = motion.duration(200), easing = gsapPower2Out)),
+            exit = fadeOut(animationSpec = tween(durationMillis = motion.duration(120), easing = gsapPower1In)),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset { IntOffset(0, -handleBottomOffset.roundToPx()) }
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp)
                 .zIndex(30f)
-        )
+        ) {
+            TickerCollapsedExpandHandle(
+                onClick = { isTickerCollapsed = false }
+            )
+        }
     }
 }
 }
 
 /**
- * 统一贴边折叠/展开把手（仿侧边栏 SidebarUnifiedEdgeHandle 贴边抽屉 Tab 规范）：
- * - 展开态：紧贴分割线向下垂挂（上平、下圆角），完全释放中枢卡片下方的纯白留白空间，彻底杜绝突兀肉瘤感；
- * - 折叠态：紧贴卡片底边向上探出（下平、上圆角），指示向上拉出展开；
- * - 纯白实心 Surface、微阴影与清晰 Chevron 箭头，配合 GSAP 缓动与悬浮高亮微交互。
+ * 折叠态贴边展开把手：
+ * - 仅在底栏收起时紧贴卡片右下底边向上探出（下平、上圆角），与展开态首行右侧折叠按钮保持同一水平位置；
+ * - 展开态收起入口已融入底栏首行最右侧，彻底释放中枢卡片下方与首行「上游模型」胶囊顶部的垂直空间。
  */
 @Composable
-private fun TickerUnifiedEdgeHandle(
-    isCollapsed: Boolean,
+private fun TickerCollapsedExpandHandle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -507,55 +477,34 @@ private fun TickerUnifiedEdgeHandle(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.isDark
     val s = LocalStrings.current
-    val motion = LocalStudioMotion.current
-    val gsapPower2Out = remember { CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f) }
-    val gsapPower1In = remember { CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f) }
 
-    // 图标旋转：展开态(在分割线下)朝下(180°指示向下收起)，折叠态(在底边上)朝上(0°指示向上展开)
-    val iconRotation by animateFloatAsState(
-        targetValue = if (isCollapsed) 0f else 180f,
-        animationSpec = tween(
-            durationMillis = motion.duration(if (isCollapsed) 220 else 280),
-            easing = if (isCollapsed) gsapPower1In else gsapPower2Out
-        ),
-        label = "tickerHandleRotation"
-    )
+    val shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
 
-    // 单边圆角贴边形态：展开时上平下圆(贴分割线)，折叠时下平上圆(贴底边)
-    val shape = if (isCollapsed) {
-        RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-    } else {
-        RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp, topStart = 0.dp, topEnd = 0.dp)
-    }
-
-    // 默认保持极淡半透明背景，融入底栏；悬浮时再提亮显示实体背景
     val bg by animateColorAsState(
         targetValue = if (isHovered) {
             if (isDark) Color(0xFF262C3D) else Color(0xFFFFFFFF)
         } else {
-            if (isDark) Color(0xFF1E2330).copy(alpha = 0.50f) else Color(0xFFF1F5F9).copy(alpha = 0.65f)
+            if (isDark) Color(0xFF1E2330).copy(alpha = 0.65f) else Color(0xFFF1F5F9).copy(alpha = 0.80f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleBg"
     )
 
-    // 默认极细极淡边框，不夺取视觉重心；悬浮时高亮主题色
     val borderCol by animateColorAsState(
         targetValue = if (isHovered) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
         } else {
-            if (isDark) Color(0xFF334155).copy(alpha = 0.40f) else Color(0xFFCBD5E1).copy(alpha = 0.45f)
+            if (isDark) Color(0xFF334155).copy(alpha = 0.50f) else Color(0xFFCBD5E1).copy(alpha = 0.60f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleBorder"
     )
 
-    // 默认浅淡灰柔和箭头，悬浮时响应主题色
     val iconTint by animateColorAsState(
         targetValue = if (isHovered) {
             MaterialTheme.colorScheme.primary
         } else {
-            if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8).copy(alpha = 0.85f)
+            if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8).copy(alpha = 0.90f)
         },
         animationSpec = tween(AppTokens.Motion.hover),
         label = "tickerHandleIcon"
@@ -578,9 +527,8 @@ private fun TickerUnifiedEdgeHandle(
         border = BorderStroke(1.dp, borderCol),
         interactionSource = interactionSource
     ) {
-        // 浮层统一向上弹出：展开态避免垂在下方遮挡调度信息且规避移出鼠标高频闪烁；折叠态向上探出符合抽屉预期
         StudioTooltip(
-            text = if (isCollapsed) s.topologyTickerExpand else s.topologyTickerCollapse,
+            text = s.topologyTickerExpand,
             positioning = TooltipAnchorPosition.Above
         ) {
             Box(
@@ -589,11 +537,9 @@ private fun TickerUnifiedEdgeHandle(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = if (isCollapsed) s.topologyTickerExpand else s.topologyTickerCollapse,
+                    contentDescription = s.topologyTickerExpand,
                     tint = iconTint,
-                    modifier = Modifier
-                        .size(11.dp)
-                        .graphicsLayer { rotationZ = iconRotation }
+                    modifier = Modifier.size(11.dp)
                 )
             }
         }

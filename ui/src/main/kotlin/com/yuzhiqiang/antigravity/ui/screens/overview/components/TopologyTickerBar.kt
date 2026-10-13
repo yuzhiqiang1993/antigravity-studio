@@ -62,7 +62,8 @@ import com.yuzhiqiang.antigravity.ui.utils.formatTimeOnly
 @Composable
 fun TopologyTickerBar(
     state: RouteTopologyState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCollapseClick: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val isDark = MaterialTheme.isDark
@@ -281,16 +282,16 @@ fun TopologyTickerBar(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // 第一行：标题 + 会话与模型上下文 + 上游实际版本（若有） ────── 右侧：状态胶囊 + 时间
+                        // 第一行：标题 + 会话与模型上下文 + 上游实际版本（若有） ────── 右侧：状态胶囊 + 时间 + 折叠按钮
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -347,7 +348,8 @@ fun TopologyTickerBar(
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
 
                                 if (upstreamModel != null) {
@@ -355,7 +357,7 @@ fun TopologyTickerBar(
                                         Surface(
                                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                         ) {
                                             Text(
                                                 text = s.topologyTickerUpstreamModel(upstreamModel),
@@ -363,7 +365,7 @@ fun TopologyTickerBar(
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
                                                 maxLines = 1,
                                                 lineHeight = 15.sp
                                             )
@@ -372,7 +374,7 @@ fun TopologyTickerBar(
                                 }
                             }
 
-                            // 第一行右侧：状态胶囊 + 发生时间
+                            // 第一行右侧：状态胶囊 + 发生时间 + 折叠按钮
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -413,6 +415,10 @@ fun TopologyTickerBar(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
                                         maxLines = 1
                                     )
+                                }
+
+                                if (onCollapseClick != null) {
+                                    TickerCollapseButton(onClick = onCollapseClick)
                                 }
                             }
                         }
@@ -517,45 +523,126 @@ fun TopologyTickerBar(
                         }
                     }
                 } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = s.topologyTickerLatestDispatch,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = s.topologyTickerLatestDispatch,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Text(
+                                text = if (state.isGatewayRunning) {
+                                    s.topologyTickerGatewayReady
+                                } else {
+                                    s.topologyTickerGatewayStopped
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (onCollapseClick != null) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            TickerCollapseButton(onClick = onCollapseClick)
+                        }
                     }
-                    Text(
-                        text = if (state.isGatewayRunning) {
-                            s.topologyTickerGatewayReady
-                        } else {
-                            s.topologyTickerGatewayStopped
-                        },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun TickerCollapseButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isDark = MaterialTheme.isDark
+    val s = LocalStrings.current
+
+    val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
+    val bg by animateColorAsState(
+        targetValue = if (isHovered) {
+            if (isDark) Color(0xFF262C3D) else Color(0xFFE2E8F0).copy(alpha = 0.75f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(AppTokens.Motion.hover),
+        label = "tickerCollapseBtnBg"
+    )
+    val borderCol by animateColorAsState(
+        targetValue = if (isHovered) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(AppTokens.Motion.hover),
+        label = "tickerCollapseBtnBorder"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isHovered) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+        },
+        animationSpec = tween(AppTokens.Motion.hover),
+        label = "tickerCollapseBtnIcon"
+    )
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .size(20.dp)
+            .clip(shape)
+            .pointerHoverIcon(PointerIcon.Hand),
+        shape = shape,
+        color = bg,
+        border = BorderStroke(1.dp, borderCol),
+        interactionSource = interactionSource
+    ) {
+        StudioTooltip(
+            text = s.topologyTickerCollapse,
+            positioning = TooltipAnchorPosition.Above
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = s.topologyTickerCollapse,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
 }
 
 private fun maskOverviewEmail(account: String): String {
