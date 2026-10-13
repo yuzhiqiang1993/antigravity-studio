@@ -5,8 +5,10 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,6 +23,7 @@ import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
 import com.yuzhiqiang.antigravity.ui.presentation.AccountPoolMembership
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -30,9 +33,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.ui.i18n.strings
@@ -343,6 +350,8 @@ fun AccountsScreen(
     }
 
     val quotaEvaluator = remember { com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaEvaluator() }
+    val gridState = rememberLazyGridState()
+    val coroutineScope = rememberCoroutineScope()
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -360,9 +369,72 @@ fun AccountsScreen(
                     selectedTag = selectedTag
                 )
             }
+            val expiredCount = remember(targetScopeAccounts, quotas) {
+                calculateExpiredAccountsCount(targetScopeAccounts, quotas)
+            }
             PageHeader(
                 title = s.navAccounts,
                 badge = badge,
+                badgeContent = if (expiredCount > 0) {
+                    {
+                        val errorBadgeStyle = com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors.errorBadge(isDark)
+                        com.yuzhiqiang.antigravity.ui.components.StudioTooltip(
+                            text = s.accountsHeaderExpiredTooltip(expiredCount),
+                            positioning = TooltipAnchorPosition.Below
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable {
+                                        val firstExpiredIndex = displayAccounts.indexOfFirst {
+                                            it.isCredentialExpired(quotas[it.id])
+                                        }
+                                        if (firstExpiredIndex >= 0) {
+                                            coroutineScope.launch {
+                                                gridState.animateScrollToItem(firstExpiredIndex)
+                                            }
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(10.dp)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                    )
+                                    Text(
+                                        text = s.accountsHeaderExpiredBadge(expiredCount),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        color = errorBadgeStyle.text
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else null,
                 action = if (hasClaudeAccounts) {
                     {
                         AccountModelTabBar(
@@ -479,7 +551,6 @@ fun AccountsScreen(
                     1 // 列表模式始终单列全宽
                 }
 
-                val gridState = rememberLazyGridState()
                 var previousSort by remember { mutableStateOf(sortMode to sortDirection) }
                 LaunchedEffect(sortMode, sortDirection) {
                     val current = sortMode to sortDirection

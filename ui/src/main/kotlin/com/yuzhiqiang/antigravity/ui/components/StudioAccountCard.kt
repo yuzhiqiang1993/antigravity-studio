@@ -95,8 +95,6 @@ fun StudioAccountCard(
     val isActivelyServing = state.isActivelyServing
     val isServingInCurrentTab = state.isServingInCurrentTab
     val servingModelFamily = state.servingModelFamily
-    val isGeminiActive = isActivelyServing && state.effectiveGeminiActive
-    val isClaudeActive = isActivelyServing && state.effectiveClaudeActive
     val isDualModelServing = isActivelyServing && state.isDualModelServing
 
     val onSetActive = actions.onSetActive
@@ -187,8 +185,6 @@ fun StudioAccountCard(
         MaterialTheme.colorScheme.primary
     }
     val defaultTertiary = MaterialTheme.colorScheme.tertiary
-    val geminiColor = StudioThemeColors.geminiModelColor(isDark)
-    val claudeColor = StudioThemeColors.claudeModelColor(isDark)
     val activeTabFamily = state.modelTab.familyKey
     val servingGlow = remember(servingModelFamily, isDark, defaultPrimary, defaultTertiary, state.modelTab) {
         val effectiveFamily = if (isDualModelServing) {
@@ -230,12 +226,16 @@ fun StudioAccountCard(
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
     // 活跃呼吸动效 (Breathing Glow for Active Serving) —— 仅在活跃且非受限时创建无限动画，避免空闲卡片每帧空转
-    val shouldBreathe = isServingInCurrentTab && !isRestricted && motion.repeat
+    val isActiveServing = isServingInCurrentTab && !isRestricted
+    val shouldBreathe = isActiveServing && motion.repeat
+    val minBreathAlpha = if (isDark) 0.03f else 0.02f
+    val maxBreathAlpha = if (isDark) 0.075f else 0.055f
+    val staticBreathAlpha = if (isDark) 0.05f else 0.035f
     val breathingCycle = if (shouldBreathe) {
         val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
         breathingTransition.animateFloat(
-            initialValue = 0.02f,
-            targetValue = 0.055f,
+            initialValue = minBreathAlpha,
+            targetValue = maxBreathAlpha,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = AppTokens.Motion.cardBreathing, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
@@ -243,12 +243,12 @@ fun StudioAccountCard(
             label = "cardBreathingCycle"
         )
     } else {
-        rememberUpdatedState(0.02f)
+        rememberUpdatedState(staticBreathAlpha)
     }
 
     // 活跃状态变化只控制透明度包络，循环值在绘制阶段读取。
     val activeBreathingAlpha = animateFloatAsState(
-        targetValue = if (shouldBreathe) 1f else 0f,
+        targetValue = if (isActiveServing) 1f else 0f,
         animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.durationShort)),
         label = "activeBreathingAlpha"
     )
@@ -281,11 +281,11 @@ fun StudioAccountCard(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
                                     breathingColor.copy(alpha = alpha * 1.25f),
-                                    breathingColor.copy(alpha = alpha * 0.40f),
-                                    Color.Transparent
+                                    breathingColor.copy(alpha = alpha * 0.65f),
+                                    breathingColor.copy(alpha = alpha * 0.25f)
                                 ),
                                 startY = 0f,
-                                endY = size.height * 0.85f
+                                endY = size.height
                             ),
                             cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r)
                         )
@@ -337,9 +337,9 @@ fun StudioAccountCard(
                         ) {
                             Text(
                                 text = displayEmail,
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = StudioDesignTokens.TextSize.bodyPrimary,
+                                    fontSize = StudioDesignTokens.TextSize.body,
                                 ),
                                 color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.primary,
                                 maxLines = 1,
@@ -455,7 +455,7 @@ fun StudioAccountCard(
             val hasRuntimeBadges = activeHostLabel != null ||
                     (isServingInCurrentTab && isEffectiveRoundRobin && isInPool) ||
                     (isServingInCurrentTab && isEffectiveSticky && effectiveBoundCount > 0) ||
-                    (isServingInCurrentTab && isRealFailoverServing && activeHostLabel == null) ||
+                    (isRealFailoverServing && activeHostLabel == null) ||
                     (isServingInCurrentTab && isEffectiveExpiring && !effectiveHostSuspended) ||
                     (proxy?.isValid() == true) ||
                     (anomaly != null)
@@ -472,8 +472,6 @@ fun StudioAccountCard(
                 isDebugMode = state.isDebugMode,
                 geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
                 claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis,
-                isGeminiActive = isGeminiActive,
-                isClaudeActive = isClaudeActive,
                 headerTrailingContent = if (hasRuntimeBadges) {
                     {
                         // 1. 宿主激活徽章 (IDE / App & CLI) —— 全圆角无边框柔光胶囊 + 前置呼吸圆点

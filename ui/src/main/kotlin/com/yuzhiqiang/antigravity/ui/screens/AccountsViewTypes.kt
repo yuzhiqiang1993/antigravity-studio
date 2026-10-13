@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
+
 /**
  * 账号列表视图模式：网格卡片 (GRID) 或紧凑列表 (LIST)。
  */
@@ -59,6 +61,14 @@ fun calculateAccountsBadge(
     searchQuery: String,
     selectedTag: String? = null
 ): String = if (searchQuery.isNotBlank() || selectedTag != null) "$displayCount/$totalCount" else "$totalCount"
+
+/**
+ * 统计给定账号列表中凭据已失效（EXPIRED 状态或 401 报错）的账号数量。
+ */
+fun calculateExpiredAccountsCount(
+    accounts: List<com.yuzhiqiang.antigravity.domain.model.account.AccountInfo>,
+    quotas: Map<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>
+): Int = accounts.count { it.isCredentialExpired(quotas[it.id]) }
 
 /**
  * 判定账号是否具备 Claude 模型使用资格（用于顶栏模型切换 Claude 专享池筛选）：
