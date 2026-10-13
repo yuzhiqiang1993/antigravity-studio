@@ -3,8 +3,17 @@
 -printmapping build/reports/proguard/release/mapping.txt
 -printconfiguration build/reports/proguard/release/configuration.pro
 
-# 泛型、序列化/JNA 注解、内部类关系及可还原堆栈的行号。
--keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
+# 抹除源文件名泄露（反编译工具与 AI 无法看到原始 .kt 文件名）
+-renamesourcefileattribute ""
+
+# 泛型签名、类层次关系与行号（彻底剥离 SourceFile 与 RuntimeVisibleAnnotations，杜绝 kotlin.Metadata 泄露原始符号）
+-keepattributes Signature,InnerClasses,EnclosingMethod,LineNumberTable
+
+# 激进混淆与包平坦化（彻底摧毁目录结构语义与 AST 上下文）
+-repackageclasses "com.yuzhiqiang.antigravity.internal"
+-allowaccessmodification
+-overloadaggressively
+-optimizationpasses 2
 
 # Room 数据库、DAO 及其生成类完整保留，防止内部 openDelegate、DAO 绑定和反射构造被重命名或裁减
 -keep class * extends androidx.room.RoomDatabase { *; }
@@ -66,13 +75,10 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# 领域模型与持久化配置完整保留，防止属性名混淆导致 JSON 反序列化找不到字段
--keep class com.yuzhiqiang.antigravity.domain.model.** { *; }
-
-# 宿主发现、进程管理与系统交互组件保留
--keep class com.yuzhiqiang.antigravity.host.** { *; }
--keep class com.yuzhiqiang.antigravity.contracts.** { *; }
--keep class com.yuzhiqiang.antigravity.core.platform.** { *; }
+# 领域模型收紧：仅保留 @Serializable 注解类的数据字段以确保 JSON 解析兼容，类名、辅助方法与非序列化逻辑全部混淆
+-keepclassmembers @kotlinx.serialization.Serializable class com.yuzhiqiang.antigravity.domain.model.** {
+    <fields>;
+}
 
 # 流式诊断以 simpleName 作为事件计数键，只固定名称，不保留无用成员。
 -keepnames class com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk$*
