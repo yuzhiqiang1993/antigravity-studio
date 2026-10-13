@@ -48,7 +48,7 @@ class HostProcessOperations : HostOperations {
     override suspend fun process(hostKey: String, action: HostProcessAction, port: Int, path: String?): Boolean = when (hostKey) {
         "ide" -> when (action) {
             HostProcessAction.LAUNCH -> IdeHostManager.launch(path, port)
-            HostProcessAction.RESTART -> IdeHostManager.restart(path)
+            HostProcessAction.RESTART -> IdeHostManager.restart(path, port)
             HostProcessAction.KILL -> IdeHostManager.terminate(path, force = true)
             HostProcessAction.RESET -> IdeHostManager.forceReset()
         }

@@ -391,12 +391,21 @@ object HostProcessManager {
                 }
                 add(targetApp.absolutePath)
             }
-            val ok = runLaunchCommand(openCommand, environment, waitForExit = true)
-            if (ok) return true
-            // 若 open --env 遭遇旧系统或参数异常，降级尝试无 --env 的标准 open 命令
+            if (runLaunchCommand(openCommand, environment, waitForExit = true)) return true
+            // 首次 open 可能因前序进程刚退出、LaunchServices 尚未完成注销而短暂失败，退避后重试
+            runCatching { Thread.sleep(300L) }
+            if (runLaunchCommand(openCommand, environment, waitForExit = true)) return true
+            // 若仍失败且存在需注入的环境变量，直接拉起 .app/Contents/MacOS/ 下的可执行文件以确保环境变量不丢失
             if (!environment.isNullOrEmpty()) {
-                val fallbackOpen = listOf("/usr/bin/open", "-n", targetApp.absolutePath)
-                if (runLaunchCommand(fallbackOpen, environment, waitForExit = true)) return true
+                val binary = resolveMacAppBinary(targetApp, defaultAppName)
+                if (binary != null) {
+                    return runLaunchCommand(
+                        listOf(binary.absolutePath),
+                        environment,
+                        waitForExit = false,
+                        workingDir = binary.parentFile
+                    )
+                }
             }
             return false
         } else {
@@ -410,8 +419,28 @@ object HostProcessManager {
                 add("-a")
                 add(defaultAppName)
             }
+            if (runLaunchCommand(openCommand, environment, waitForExit = true)) return true
+            runCatching { Thread.sleep(300L) }
             return runLaunchCommand(openCommand, environment, waitForExit = true)
         }
+    }
+
+    private fun resolveMacAppBinary(appBundle: File, defaultAppName: String): File? {
+        val macOsDir = File(appBundle, "Contents/MacOS")
+        if (!macOsDir.isDirectory) return null
+        val appBaseName = appBundle.name.removeSuffix(".app")
+        val candidates = listOf(
+            appBaseName,
+            defaultAppName,
+            "Antigravity IDE",
+            "Antigravity",
+            "Antigravity App",
+            "Electron"
+        ).distinct()
+        return candidates
+            .map { File(macOsDir, it) }
+            .firstOrNull { it.isFile && it.canExecute() }
+            ?: macOsDir.listFiles()?.firstOrNull { it.isFile && it.canExecute() }
     }
 
     private fun launchLinux(

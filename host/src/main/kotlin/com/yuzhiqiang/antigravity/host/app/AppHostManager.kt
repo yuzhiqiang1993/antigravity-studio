@@ -293,7 +293,13 @@ object AppHostManager {
         // 等待单例锁（SingletonLock）与本地 socket/端口释放
         delay(400.milliseconds)
         if (!launch(customInstallation, effectivePort)) return false
-        return waitUntilRunning(customInstallation)
+        val running = waitUntilRunning(customInstallation)
+        if (running && effectivePort != null && effectivePort in 1..65535) {
+            runCatchingCancellable {
+                LanguageServerRpcNotifier.broadcastCloudCodeUrl("http://127.0.0.1:$effectivePort", HostType.APP)
+            }
+        }
+        return running
     }
 
 
