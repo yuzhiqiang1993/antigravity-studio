@@ -32,6 +32,12 @@ class DefaultSessionActivityProbe(
 
         /** 尾记录承诺的下一步等待上限；null 表示已有定论，不再参与静默判定。 */
         var graceMillis: Long? = null
+
+        /** 命中转录路径记忆缓存，避免每次轮询重复探测 16 个候选路径。 */
+        var cachedFile: File? = null
+
+        /** 上次轮询时间，用于静止会话退避。 */
+        var lastPollTime = -1L
     }
     private val lock = Any()
     private val watches = linkedMapOf<String, Watch>()
@@ -57,12 +63,20 @@ class DefaultSessionActivityProbe(
         require(pollIntervalMs > 0 && maxTrackedSessions > 0)
     }
 
-    private fun resolveTranscriptFile(sessionId: String): File? {
+    private fun resolveTranscriptFile(sessionId: String, watch: Watch? = null): File? {
         if (!isValidSessionId(sessionId)) return null
+        val cached = watch?.cachedFile
+        if (cached != null && cached.isFile && cached.canRead() && cached.length() > 0L) {
+            return cached
+        }
         val home = userHomeDirProvider()
-        return candidateRoots.flatMap { root ->
+        val found = candidateRoots.flatMap { root ->
             candidateSubPaths.map { File(home, "$root/$sessionId/$it") }
         }.filter { it.isFile && it.canRead() && it.length() > 0L }.maxByOrNull { it.lastModified() }
+        if (watch != null) {
+            watch.cachedFile = found
+        }
+        return found
     }
 
     override fun probeSessionStatus(sessionId: String): SessionTurnStatus =
@@ -110,8 +124,13 @@ class DefaultSessionActivityProbe(
     }
 
     private fun poll(sessionId: String, watch: Watch, now: Long) {
-        val file = resolveTranscriptFile(sessionId)
+        if (watch.status == SessionTurnStatus.COMPLETED && watch.lastPollTime > 0L && now - watch.lastPollTime < 2400L) {
+            return
+        }
+        watch.lastPollTime = now
+        val file = resolveTranscriptFile(sessionId, watch)
         if (file == null) {
+            watch.cachedFile = null
             if (watch.source != null) publish(sessionId, watch, SessionTurnStatus.UNKNOWN)
             watch.source = null
             watch.baselineStep = null
@@ -133,6 +152,7 @@ class DefaultSessionActivityProbe(
         watch.modified = attrs.lastModifiedTime().toMillis()
         watch.silenceSince = now
         if (replaced) {
+            watch.cachedFile = null
             watch.baselineStep = null
             watch.lastStep = null
             publish(sessionId, watch, SessionTurnStatus.UNKNOWN)
@@ -140,6 +160,7 @@ class DefaultSessionActivityProbe(
         val observation = TranscriptTailScanner.scanObservation(file)
         watch.graceMillis = observation.followUpGraceMillis
         if (!observation.sourceAvailable) {
+            watch.cachedFile = null
             watch.source = null
             watch.baselineStep = null
             watch.lastStep = null

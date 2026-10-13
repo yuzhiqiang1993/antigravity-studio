@@ -27,6 +27,13 @@ object PortHostTracker {
     const val PORT_CACHE_TTL_MS = 120_000L
     const val PID_CACHE_TTL_MS = 300_000L
     const val MAX_CACHE_ENTRIES = 2048
+    const val MIN_SCAN_INTERVAL_MS = 5_000L
+
+    @Volatile
+    internal var lastScanTime = 0L
+
+    @Volatile
+    var minScanIntervalMs = MIN_SCAN_INTERVAL_MS
 
     @Volatile
     var currentProxyPort: Int = 8321
@@ -132,6 +139,11 @@ object PortHostTracker {
             scope.launch {
                 try {
                     while (scanPending.compareAndSet(true, false)) {
+                        val elapsed = System.currentTimeMillis() - lastScanTime
+                        if (elapsed < minScanIntervalMs) {
+                            kotlinx.coroutines.delay(minScanIntervalMs - elapsed)
+                        }
+                        lastScanTime = System.currentTimeMillis()
                         scanAndRefreshPorts(proxyPort)
                     }
                 } catch (e: Throwable) {
@@ -205,6 +217,7 @@ object PortHostTracker {
         portCache.clear()
         pidInfoCache.clear()
         portListeners.clear()
+        lastScanTime = 0L
     }
 
     /**

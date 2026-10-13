@@ -14,8 +14,14 @@ import java.net.URISyntaxException
  */
 object ProxySecurityInterceptor {
 
+    const val PROXY_HOP_HEADER = "X-Antigravity-Proxy-Hop"
     private val HTTP_SCHEMES = setOf("http", "https")
     private val LOCAL_ORIGIN_HOSTS = setOf("localhost", "127.0.0.1", "[::1]")
+
+    fun isHopExceeded(hopHeaderValue: String?): Boolean {
+        val hop = hopHeaderValue?.toIntOrNull() ?: 0
+        return hop > 1
+    }
 
     /**
      * 校验请求并注入 CORS 头。
@@ -27,6 +33,14 @@ object ProxySecurityInterceptor {
             call.respond(
                 HttpStatusCode.Forbidden,
                 "Forbidden: Invalid Host header '$hostHeader'. Antigravity Studio is a model endpoint reverse proxy, not a general HTTP proxy. Do not configure it as http.proxy in your editor or system."
+            )
+            return false
+        }
+        val hopHeader = call.request.headers[PROXY_HOP_HEADER]
+        if (isHopExceeded(hopHeader)) {
+            call.respond(
+                HttpStatusCode(429, "Loop Detected"),
+                "Loop Detected: Request has exceeded proxy hop limit."
             )
             return false
         }

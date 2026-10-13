@@ -90,8 +90,20 @@ object CliHostManager {
         return true
     }
 
+    private const val WHICH_CACHE_TTL_MS = 30_000L
+    @Volatile
+    private var cachedWhichCommand: String? = null
+    @Volatile
+    private var cachedWhichFile: File? = null
+    @Volatile
+    private var cachedWhichTime: Long = 0L
+
     private fun findExecutableInPath(command: String): File? {
-        return try {
+        val now = System.currentTimeMillis()
+        if (cachedWhichCommand == command && (now - cachedWhichTime) < WHICH_CACHE_TTL_MS) {
+            return cachedWhichFile
+        }
+        val file = try {
             val os = System.getProperty("os.name", "").lowercase()
             val cmd = if (os.contains("win")) "where" else "/usr/bin/which"
             val result = ProcessCommand.runCommand(cmd, command, timeoutSeconds = 1)
@@ -105,6 +117,10 @@ object CliHostManager {
         } catch (_: Exception) {
             null
         }
+        cachedWhichCommand = command
+        cachedWhichFile = file
+        cachedWhichTime = now
+        return file
     }
 
     /**
@@ -132,7 +148,20 @@ object CliHostManager {
         ).endpointMatches
     }
 
+    private const val VERSION_CACHE_TTL_MS = 30_000L
+    @Volatile
+    private var cachedVersionKey: String? = null
+    @Volatile
+    private var cachedVersionValue: String? = null
+    @Volatile
+    private var cachedVersionTime: Long = 0L
+
     fun detectVersion(customInstallation: String? = null): String? {
+        val now = System.currentTimeMillis()
+        val key = customInstallation ?: "__DEFAULT__"
+        if (cachedVersionKey == key && (now - cachedVersionTime) < VERSION_CACHE_TTL_MS) {
+            return cachedVersionValue
+        }
         val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
         val candidates = getCandidateInstallations(customInstallation)
         val commands = buildList {
@@ -155,6 +184,7 @@ object CliHostManager {
                 }
             }
         }.distinct()
+        var resolvedVersion: String? = null
         for (cmd in commands) {
             val version = runCatching {
                 val result = ProcessCommand.runCommand(*cmd.toTypedArray(), timeoutSeconds = 5, mergeStderr = true)
@@ -166,9 +196,15 @@ object CliHostManager {
                     null
                 }
             }.getOrNull()
-            if (!version.isNullOrBlank()) return version
+            if (!version.isNullOrBlank()) {
+                resolvedVersion = version
+                break
+            }
         }
-        return null
+        cachedVersionKey = key
+        cachedVersionValue = resolvedVersion
+        cachedVersionTime = now
+        return resolvedVersion
     }
 
     fun inspect(

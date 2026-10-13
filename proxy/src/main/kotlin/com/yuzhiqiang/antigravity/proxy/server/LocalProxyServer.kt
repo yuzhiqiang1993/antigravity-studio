@@ -150,6 +150,7 @@ class LocalProxyServer(
                     requestLifecycle = null
                     _actualPort.value = desiredPort
                     PortHostTracker.currentProxyPort = desiredPort
+                    com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.setLocalProxyPort(desiredPort)
                     _isRunning.value = true
                     return Result.success(desiredPort)
                 }
@@ -160,6 +161,7 @@ class LocalProxyServer(
             requestLifecycle = requests
             _actualPort.value = candidatePort
             PortHostTracker.currentProxyPort = candidatePort
+            com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.setLocalProxyPort(candidatePort)
             _isRunning.value = true
             if (candidatePort != desiredPort) {
                 com.yuzhiqiang.antigravity.logging.AppLog.w(TAG) {
@@ -227,6 +229,7 @@ class LocalProxyServer(
         serverEngine = null
         requestLifecycle = null
         _isRunning.value = false
+        com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.setLocalProxyPort(null)
         com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.resetActiveTracking()
         drainFailure?.let { throw it }
         currentCoroutineContext().ensureActive()

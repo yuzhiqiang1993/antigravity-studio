@@ -39,6 +39,15 @@ object PlatformNetworkConfig {
         return MacSystemProxyDetector.awaitInitialSnapshot(timeoutMs)
     }
 
+    private val localProxyPort = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun setLocalProxyPort(port: Int?) {
+        localProxyPort.set(port ?: 0)
+    }
+
+    fun currentLocalProxyPort(): Int? =
+        localProxyPort.get().takeIf { it > 0 }
+
     /**
      * 为长期存活的 HTTP Client 创建动态代理选择器。每次请求都会读取最新的 Studio 配置和系统代理，
      * 因此保存网络设置后无需重建 Client，也不会继续持有已经关闭的旧系统代理路由。
@@ -47,7 +56,8 @@ object PlatformNetworkConfig {
         defaultSelectorProvider: () -> ProxySelector? = { ProxySelector.getDefault() },
         environment: Map<String, String> = System.getenv(),
         outboundConfigProvider: () -> OutboundProxyConfig = { activeOutboundProxy.get() },
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        actualProxyPortProvider: () -> Int? = { currentLocalProxyPort() }
     ): ProxySelector {
         return object : ProxySelector() {
             override fun select(uri: URI?): List<Proxy> {
@@ -57,7 +67,8 @@ object PlatformNetworkConfig {
                     uri = target,
                     defaultSelector = defaultSelectorProvider()?.takeUnless { it === this },
                     environment = environment,
-                    nativeSystemProxyProvider = nativeSystemProxyProvider
+                    nativeSystemProxyProvider = nativeSystemProxyProvider,
+                    actualProxyPort = actualProxyPortProvider()
                 )
             }
 
@@ -78,16 +89,22 @@ object PlatformNetworkConfig {
         uri: URI = inspectionUri,
         defaultSelector: ProxySelector? = ProxySelector.getDefault(),
         environment: Map<String, String> = System.getenv(),
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        actualProxyPort: Int? = currentLocalProxyPort()
     ): OutboundProxyInspection {
-        val systemProxies = systemProxies(defaultSelector, uri, nativeSystemProxyProvider).mapNotNull(::toEndpoint)
-        val environmentProxy = resolveEnvProxy(environment)?.let(::toEndpoint)
+        val systemProxies = systemProxies(defaultSelector, uri, nativeSystemProxyProvider)
+            .filterNot { isSelfProxy(it, actualProxyPort) }
+            .mapNotNull(::toEndpoint)
+        val environmentProxy = resolveEnvProxy(environment)
+            ?.takeUnless { isSelfProxy(it, actualProxyPort) }
+            ?.let(::toEndpoint)
         val effectiveRoutes = selectProxies(
             config,
             uri,
             defaultSelector,
             environment,
-            nativeSystemProxyProvider
+            nativeSystemProxyProvider,
+            actualProxyPort
         )
         return OutboundProxyInspection(
             systemProxies = systemProxies,
@@ -102,7 +119,8 @@ object PlatformNetworkConfig {
         uri: URI,
         defaultSelector: ProxySelector? = ProxySelector.getDefault(),
         environment: Map<String, String> = System.getenv(),
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        actualProxyPort: Int? = currentLocalProxyPort()
     ): List<Proxy> {
         if (isLocalAddress(uri.host)) return listOf(Proxy.NO_PROXY)
 
@@ -126,7 +144,21 @@ object PlatformNetworkConfig {
                 if (config.fallbackToDirect) proxies += Proxy.NO_PROXY
             }
         }
-        return proxies.distinct()
+        val filtered = proxies
+            .filterNot { isSelfProxy(it, actualProxyPort) }
+            .distinct()
+        return if (filtered.isEmpty()) listOf(Proxy.NO_PROXY) else filtered
+    }
+
+    private fun isSelfProxy(proxy: Proxy, actualProxyPort: Int?): Boolean {
+        if (actualProxyPort == null || actualProxyPort <= 0) return false
+        if (proxy.type() == Proxy.Type.DIRECT) return false
+        val address = proxy.address() as? InetSocketAddress ?: return false
+        if (address.port != actualProxyPort) return false
+        val host = address.hostString?.trim('[', ']')?.lowercase().orEmpty()
+        if (host == "127.0.0.1" || host.startsWith("127.") || host == "localhost" || host == "::1" || host == "0.0.0.0" || host == "::") return true
+        val inetAddress = address.address
+        return inetAddress?.isLoopbackAddress == true || inetAddress?.isAnyLocalAddress == true
     }
 
     private fun manualProxy(config: OutboundProxyConfig): Proxy? {

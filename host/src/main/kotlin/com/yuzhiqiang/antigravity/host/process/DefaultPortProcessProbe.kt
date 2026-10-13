@@ -69,7 +69,7 @@ class DefaultPortProcessProbe internal constructor(
             for (pid in pids) {
                 val imageName = processNameByPid[pid]
                 val parentName = pid.toLongOrNull()?.let { pidLong ->
-                    ProcessHandle.of(pidLong).flatMap { it.parent() }.map { it.pid().toString() }.orElse(null)
+                    WindowsProcessUtils.getParentPid(pidLong)?.toString()
                 }?.let { parentPid ->
                     processNameByPid[parentPid] ?: ProcessHandle.of(parentPid.toLongOrNull() ?: 0)
                         .flatMap { it.info().command() }
@@ -150,9 +150,15 @@ class DefaultPortProcessProbe internal constructor(
             return try {
                 val handle = ProcessHandle.of(pidLong).orElse(null) ?: return null
                 val info = handle.info()
-                val parentCommandName = handle.parent().map { p ->
-                    p.info().command().orElse(null)?.let { File(it).name }
-                }.orElse(null)
+                val parentCommandName = if (System.getProperty("os.name", "").lowercase().contains("win")) {
+                    WindowsProcessUtils.getParentPid(pidLong)?.let { parentPid ->
+                        ProcessHandle.of(parentPid).flatMap { it.info().command() }.map { File(it).name }.orElse(null)
+                    }
+                } else {
+                    handle.parent().map { p ->
+                        p.info().command().orElse(null)?.let { File(it).name }
+                    }.orElse(null)
+                }
                 ProcessCommandInfo(
                     commandLine = info.commandLine().orElse(null),
                     commandName = info.command().orElse(null),

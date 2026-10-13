@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
 import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
+import com.yuzhiqiang.antigravity.proxy.server.ProxySecurityInterceptor
 import com.yuzhiqiang.antigravity.proxy.server.monotonicTimeMs
 import io.ktor.client.*
 import io.ktor.client.call.body
@@ -86,6 +87,7 @@ interface ProviderAdapter {
             authHeaders.forEach { (name, value) -> putSingleHeader(name, value) }
             provider.headers?.forEach { (name, value) -> putSingleHeader(name, value) }
             provider.headerOverrides?.forEach { (name, value) -> putSingleHeader(name, value) }
+            putSingleHeader(ProxySecurityInterceptor.PROXY_HOP_HEADER, "1")
         }
 
         /** 为每个请求应用 Provider 的连接、整体请求和流式空闲超时。 */
