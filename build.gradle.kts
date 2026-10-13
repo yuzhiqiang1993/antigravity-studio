@@ -312,6 +312,11 @@ val corePackageOwnership = mapOf(
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
+    plugins.withType<JavaBasePlugin> {
+        extensions.configure<JavaPluginExtension> {
+            toolchain.vendor.set(JvmVendorSpec.AZUL)
+        }
+    }
     val allowed = architectureDependencies[path] ?: return@subprojects
     val moduleCheck = tasks.register<CheckModuleArchitecture>("checkModuleArchitecture") {
         contractsOnly.set(project.path == ":core:contracts")
