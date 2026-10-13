@@ -289,6 +289,21 @@ object SystemCredentialInjector : SystemCredentialOperations {
 
         constructor() : super()
         constructor(pointer: Pointer) : super(pointer) { read() }
+
+        override fun getFieldOrder(): List<String> = listOf(
+            "Flags",
+            "Type",
+            "TargetName",
+            "Comment",
+            "LastWritten",
+            "CredentialBlobSize",
+            "CredentialBlob",
+            "Persist",
+            "AttributeCount",
+            "Attributes",
+            "TargetAlias",
+            "UserName"
+        )
     }
 
     private interface Advapi32 : Library {

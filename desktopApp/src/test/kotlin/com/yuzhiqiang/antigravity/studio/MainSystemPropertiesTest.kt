@@ -42,7 +42,7 @@ class MainSystemPropertiesTest {
     fun testDefaultGpuResourceCacheLimitWhenUnset() {
         System.clearProperty("skiko.gpu.resourceCacheLimit")
         configureDesktopSystemProperties()
-        assertEquals("4194304", System.getProperty("skiko.gpu.resourceCacheLimit"))
+        assertEquals("67108864", System.getProperty("skiko.gpu.resourceCacheLimit"))
     }
 
     @Test
@@ -75,7 +75,7 @@ class MainSystemPropertiesTest {
         System.setProperty("skiko.gpu.resourceCacheLimit", "   ")
         System.setProperty("skiko.buffering", "")
         configureDesktopSystemProperties()
-        assertEquals("4194304", System.getProperty("skiko.gpu.resourceCacheLimit"))
+        assertEquals("67108864", System.getProperty("skiko.gpu.resourceCacheLimit"))
         assertEquals("DOUBLE", System.getProperty("skiko.buffering"))
     }
 
