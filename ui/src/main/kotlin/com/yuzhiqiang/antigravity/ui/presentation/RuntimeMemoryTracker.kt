@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import java.io.File
 import java.lang.management.ManagementFactory
 
 /**
@@ -52,9 +51,9 @@ data class RuntimePerformanceSnapshot(
      */
     val processNormalizedCpuPercent: Double = (processCpuPercent / availableProcessors.coerceAtLeast(1)).coerceAtLeast(0.0)
 
-    val formattedProcessCpu: String = String.format(java.util.Locale.US, "%.1f%%", processCpuPercent.coerceAtLeast(0.0))
-    val formattedNormalizedCpu: String = String.format(java.util.Locale.US, "%.1f%%", processNormalizedCpuPercent)
-    val formattedSystemCpu: String = String.format(java.util.Locale.US, "%.1f%%", systemCpuPercent.coerceAtLeast(0.0))
+    val formattedProcessCpu: String = String.format("%.1f%%", processCpuPercent.coerceAtLeast(0.0))
+    val formattedNormalizedCpu: String = String.format("%.1f%%", processNormalizedCpuPercent)
+    val formattedSystemCpu: String = String.format("%.1f%%", systemCpuPercent.coerceAtLeast(0.0))
 
     fun toMemorySnapshot(): RuntimeMemorySnapshot = RuntimeMemorySnapshot(
         usedBytes = jvmHeapUsedBytes,
@@ -90,11 +89,30 @@ internal interface MacNativeLib : com.sun.jna.Library {
         taskInfoOut: com.sun.jna.Pointer,
         taskInfoCount: com.sun.jna.ptr.IntByReference
     ): Int
+    fun malloc_zone_pressure_relief(zone: com.sun.jna.Pointer?, goal: Long): Long
 
     companion object {
         val INSTANCE: MacNativeLib? by lazy {
             try {
                 com.sun.jna.Native.load("c", MacNativeLib::class.java)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+}
+
+internal interface LinuxNativeLib : com.sun.jna.Library {
+    fun malloc_trim(pad: Long): Int
+    fun open(pathname: String, flags: Int): Int
+    fun read(fd: Int, buf: ByteArray, count: Long): Long
+    fun close(fd: Int): Int
+    fun getpagesize(): Int
+
+    companion object {
+        val INSTANCE: LinuxNativeLib? by lazy {
+            try {
+                com.sun.jna.Native.load("c", LinuxNativeLib::class.java)
             } catch (_: Throwable) {
                 null
             }
@@ -111,16 +129,16 @@ object RuntimePerformanceTracker {
         }
     }
 
-    private val isMacOs by lazy {
-        System.getProperty("os.name", "").lowercase().contains("mac")
+    private val osNameLower: String by lazy {
+        (osBean?.name ?: ManagementFactory.getOperatingSystemMXBean().name ?: "").lowercase()
     }
 
-    private val isWindows by lazy {
-        System.getProperty("os.name", "").lowercase().contains("win")
+    private val isMacOs: Boolean by lazy {
+        osNameLower.contains("mac") || osNameLower.contains("darwin")
     }
 
-    private val isLinux by lazy {
-        System.getProperty("os.name", "").lowercase().contains("linux")
+    private val isLinux: Boolean by lazy {
+        osNameLower.contains("linux")
     }
 
     @Volatile
@@ -129,13 +147,12 @@ object RuntimePerformanceTracker {
     private var lastRssSampleTime: Long = 0L
 
     fun currentSnapshot(): RuntimePerformanceSnapshot {
-        val runtime = Runtime.getRuntime()
         val memBean = ManagementFactory.getMemoryMXBean()
         val heap = memBean.heapMemoryUsage
         val nonHeap = memBean.nonHeapMemoryUsage
 
         val rawProcessCpu = osBean?.processCpuLoad ?: -1.0
-        val processors = runtime.availableProcessors()
+        val processors = (osBean?.availableProcessors ?: ManagementFactory.getOperatingSystemMXBean().availableProcessors).coerceAtLeast(1)
         // 平台对齐：macOS 活动监视器采用单核累进制（Per-Core，最大 processors * 100%）；
         // Windows 任务管理器 / Linux 默认采用整机归一化（最大 100%）
         val processCpuPercent = if (rawProcessCpu >= 0.0) {
@@ -187,23 +204,48 @@ object RuntimePerformanceTracker {
 
     private fun readLinuxRssBytes(): Long {
         return runCatching {
-            val statusFile = File("/proc/self/status")
-            if (statusFile.exists()) {
-                statusFile.useLines { lines ->
-                    val line = lines.firstOrNull { it.startsWith("VmRSS:") }
-                    val kb = line?.substringAfter("VmRSS:")?.trim()?.substringBefore(" ")?.toLongOrNull() ?: 0L
-                    kb * 1024L
-                }
-            } else 0L
+            val lib = LinuxNativeLib.INSTANCE ?: return 0L
+            val fd = lib.open("/proc/self/statm", 0)
+            if (fd < 0) return 0L
+            try {
+                val buf = ByteArray(128)
+                val n = lib.read(fd, buf, buf.size.toLong()).toInt()
+                if (n <= 0) return 0L
+                val parts = buf.decodeToString(0, n).trim().split(' ')
+                val residentPages = parts.getOrNull(1)?.toLongOrNull() ?: return 0L
+                val pageSize = lib.getpagesize().toLong().coerceAtLeast(4096L)
+                residentPages * pageSize
+            } finally {
+                lib.close(fd)
+            }
         }.getOrDefault(0L)
+    }
+
+    private fun releaseNativeMemoryToOs() {
+        runCatching {
+            when {
+                isMacOs -> {
+                    MacNativeLib.INSTANCE?.malloc_zone_pressure_relief(null, 0L)
+                }
+                isLinux -> {
+                    LinuxNativeLib.INSTANCE?.malloc_trim(0L)
+                }
+            }
+        }
     }
 
     fun trimMemory(): Pair<RuntimePerformanceSnapshot, Long> {
         val before = currentSnapshot()
         System.gc()
+        @Suppress("DEPRECATION")
+        System.runFinalization()
+        System.gc()
+        releaseNativeMemoryToOs()
         cachedRssBytes = 0L
         val after = currentSnapshot()
-        val freedMb = (before.heapUsedMb - after.heapUsedMb).coerceAtLeast(0L)
+        val freedRssMb = (before.displayRssMb - after.displayRssMb).coerceAtLeast(0L)
+        val freedHeapMb = (before.heapUsedMb - after.heapUsedMb).coerceAtLeast(0L)
+        val freedMb = maxOf(freedRssMb, freedHeapMb)
         return after to freedMb
     }
 }

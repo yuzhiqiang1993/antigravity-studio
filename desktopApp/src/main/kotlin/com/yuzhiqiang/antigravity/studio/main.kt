@@ -141,7 +141,7 @@ internal fun configureDesktopSystemProperties() {
     }
     System.setProperty("skiko.vsync", "true")
     if (System.getProperty("skiko.gpu.resourceCacheLimit").isNullOrBlank()) {
-        System.setProperty("skiko.gpu.resourceCacheLimit", "8388608")
+        System.setProperty("skiko.gpu.resourceCacheLimit", "4194304")
     }
     if (System.getProperty("skiko.buffering").isNullOrBlank()) {
         System.setProperty("skiko.buffering", "DOUBLE")
@@ -418,15 +418,19 @@ fun main() {
             )
         }
 
+        // 启动初始化完成后延迟 3.5s 触发一次后台内存整理，将启动阶段的类加载与缓存反序列化临时碎片归还内核
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(3500L)
+            withContext(Dispatchers.Default) {
+                com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.trimMemory()
+            }
+        }
+
         if (isVisible) {
             Window(
                 onCloseRequest = {
                     persistWindowState()
                     isVisible = false
-                    // 关闭到托盘：彻底销毁 Skia 渲染表面并向内核归还未使用的物理页，瞬间断崖式释放显存与堆内存
-                    SwingUtilities.invokeLater {
-                        com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.trimMemory()
-                    }
                 },
                 state = windowState,
                 title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
@@ -487,6 +491,11 @@ fun main() {
                         }
                         persistWindowState()
                         windowRef = null
+                        // 窗口完全脱离组合树并置空强引用后，等待 Skia Cleaner 释放 Metal 表面，再执行 GC 与内核级 Native 页归还
+                        exitScope.launch(Dispatchers.Default) {
+                            kotlinx.coroutines.delay(180L)
+                            com.yuzhiqiang.antigravity.ui.presentation.RuntimePerformanceTracker.trimMemory()
+                        }
                     }
                 }
 
