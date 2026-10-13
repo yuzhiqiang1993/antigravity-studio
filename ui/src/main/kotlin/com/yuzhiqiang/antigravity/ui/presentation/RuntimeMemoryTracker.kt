@@ -60,6 +60,16 @@ open class MachTaskBasicInfo : com.sun.jna.Structure() {
     @JvmField var system_time: Long = 0L
     @JvmField var policy: Int = 0
     @JvmField var suspend_count: Int = 0
+
+    override fun getFieldOrder(): List<String> = listOf(
+        "virtual_size",
+        "resident_size",
+        "resident_size_max",
+        "user_time",
+        "system_time",
+        "policy",
+        "suspend_count"
+    )
 }
 
 internal interface MacNativeLib : com.sun.jna.Library {
@@ -70,7 +80,6 @@ internal interface MacNativeLib : com.sun.jna.Library {
         taskInfoOut: com.sun.jna.Pointer,
         taskInfoCount: com.sun.jna.ptr.IntByReference
     ): Int
-    fun malloc_zone_pressure_relief(zone: com.sun.jna.Pointer?, goal: Long): Long
 
     companion object {
         val INSTANCE: MacNativeLib? by lazy {
@@ -84,7 +93,6 @@ internal interface MacNativeLib : com.sun.jna.Library {
 }
 
 internal interface LinuxNativeLib : com.sun.jna.Library {
-    fun malloc_trim(pad: Long): Int
     fun open(pathname: String, flags: Int): Int
     fun read(fd: Int, buf: ByteArray, count: Long): Long
     fun close(fd: Int): Int
@@ -202,26 +210,9 @@ object RuntimePerformanceTracker {
         }.getOrDefault(0L)
     }
 
-    private fun releaseNativeMemoryToOs() {
-        runCatching {
-            when {
-                isMacOs -> {
-                    MacNativeLib.INSTANCE?.malloc_zone_pressure_relief(null, 0L)
-                }
-                isLinux -> {
-                    LinuxNativeLib.INSTANCE?.malloc_trim(0L)
-                }
-            }
-        }
-    }
-
     fun trimMemory(): Pair<RuntimePerformanceSnapshot, Long> {
         val before = currentSnapshot()
         System.gc()
-        @Suppress("DEPRECATION")
-        System.runFinalization()
-        System.gc()
-        releaseNativeMemoryToOs()
         cachedRssBytes = 0L
         val after = currentSnapshot()
         val freedRssMb = (before.displayRssMb - after.displayRssMb).coerceAtLeast(0L)

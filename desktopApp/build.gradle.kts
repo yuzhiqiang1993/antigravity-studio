@@ -41,44 +41,27 @@ dependencies {
 }
 
 val studioJvmArgs = listOf(
-    // 极限收敛日常软上限与初始堆：小工具平稳运行仅需 40~80MB，512MB 硬上限兜底历史大缓存反序列化
-    "-Xms16m",
+    // 堆内存配置：512MB 最大堆保障大缓存与长会话稳定运行，160MB 软上限配合并发周期 GC 平滑归还空闲内存
+    "-Xms32m",
     "-Xmx512m",
-    "-XX:SoftMaxHeapSize=80m",
+    "-XX:SoftMaxHeapSize=160m",
 
-    // 压制 Metaspace 与类空间预留
-    "-XX:MetaspaceSize=32m",
-    "-XX:MaxMetaspaceSize=88m",
-    "-XX:CompressedClassSpaceSize=24m",
-
-    // G1 细粒度 1MB Region + 激进空闲收缩比例，空闲 15 秒归还未用物理页给内核
+    // G1 并发周期回收：空闲 15 秒且系统负载低时并发归还未用物理页，不阻塞 UI 线程
     "-XX:+UseG1GC",
-    "-XX:G1HeapRegionSize=1m",
     "-XX:G1PeriodicGCInterval=15000",
     "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
     "-XX:+G1PeriodicGCInvokesConcurrent",
-    "-XX:MinHeapFreeRatio=5",
-    "-XX:MaxHeapFreeRatio=15",
-    "-XX:-ShrinkHeapInSteps",
+    "-XX:MinHeapFreeRatio=15",
+    "-XX:MaxHeapFreeRatio=35",
 
-    // 避免启动预先提交物理页
-    "-XX:-AlwaysPreTouch",
-
-    // 启用 C1 快速编译模式（关闭重量级 C2 编译器，直降 30~40MB CodeCache 与编译缓冲内存，冷启动翻倍）
-    "-XX:TieredStopAtLevel=1",
-    "-XX:CICompilerCount=1",
-    "-XX:ReservedCodeCacheSize=16m",
+    // 代码缓存与字符串去重：保持 JVM 默认分层编译（C1+C2）、默认线程栈与 Metaspace 动态扩展，确保生产环境与 Live Edit 绝对稳定
+    "-XX:ReservedCodeCacheSize=128m",
     "-XX:+UseCodeCacheFlushing",
-
-    // 线程栈与并发压制
-    "-Xss384k",
-    "-XX:ParallelGCThreads=2",
-    "-XX:ConcGCThreads=1",
     "-XX:+UseStringDeduplication",
 
-    // Skiko 显存与图形缓冲（显存缓存限制 4M，兼顾双缓冲顺畅与极简显存开销）
+    // Skiko 显存与图形缓冲（64MB 显存缓存，保障 Retina/4K 高分屏与 CJK 字体纹理流畅稳定，避免纹理颠簸）
     "-Dskiko.buffering=DOUBLE",
-    "-Dskiko.gpu.resourceCacheLimit=4194304",
+    "-Dskiko.gpu.resourceCacheLimit=67108864",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",
@@ -144,7 +127,7 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardT
     }
 }
 
-// 本地开发运行 (run 任务) 时注入 -Dapp.debug=true 及 JVM 优化参数
+// 本地开发运行 (run 任务) 时注入 -Dapp.debug=true 及 JVM 参数
 tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
     jvmArgs(studioJvmArgs)

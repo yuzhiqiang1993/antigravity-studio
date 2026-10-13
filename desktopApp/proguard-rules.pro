@@ -38,6 +38,7 @@
 -keepclassmembers class * extends com.sun.jna.Structure {
     public <fields>;
     public <init>(...);
+    protected java.util.List getFieldOrder();
 }
 -keepclassmembers class * implements com.sun.jna.Callback { public <methods>; }
 -keepclassmembers class * extends com.sun.jna.IntegerType { public <init>(...); }
