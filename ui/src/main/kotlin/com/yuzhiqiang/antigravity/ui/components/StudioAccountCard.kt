@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
@@ -294,180 +295,188 @@ fun StudioAccountCard(
             verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
         ) {
 
-            // 1. 顶部身份与运行态分组 (双行自然呼吸流：第一行邮箱与等级舒展，第二行状态标签从容下沉)
-            Column(
+            // 1. 顶部身份行：[邮箱 + 备注 (左)] + [订阅级别徽章 (右)]，全宽舒展且固定单行
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // 第 1 行：身份层 [邮箱 + 备注 (左)] + [订阅级别徽章 (右)]
+                // 左侧：邮箱地址与备注 (全宽舒展，最大化可视空间)
+                val emailInteractionSource = remember { MutableInteractionSource() }
+                val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 左侧：邮箱地址与备注 (全宽舒展，最大化可视空间)
-                    val emailInteractionSource = remember { MutableInteractionSource() }
-                    val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
-
-                    Row(
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    StudioTooltip(
+                        text = s.accountsEmailTooltip(account.email),
+                        positioning = TooltipAnchorPosition.Below
                     ) {
-                        StudioTooltip(
-                            text = s.accountsEmailTooltip(account.email),
-                            positioning = TooltipAnchorPosition.Below
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.xs))
-                                    .background(
-                                        if (isEmailHovered) {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f)
-                                        } else {
-                                            Color.Transparent
-                                        }
-                                    )
-                                    .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable(
-                                        interactionSource = emailInteractionSource,
-                                        indication = null
-                                    ) {
-                                        if (platform.copyToClipboard(account.email)) {
-                                            onCopyEmail?.invoke()
-                                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.xs))
+                                .background(
+                                    if (isEmailHovered) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f)
+                                    } else {
+                                        Color.Transparent
                                     }
-                                    .padding(horizontal = 2.dp, vertical = 2.dp)
-                            ) {
+                                )
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(
+                                    interactionSource = emailInteractionSource,
+                                    indication = null
+                                ) {
+                                    if (platform.copyToClipboard(account.email)) {
+                                        onCopyEmail?.invoke()
+                                    }
+                                }
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = displayEmail,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = StudioDesignTokens.TextSize.bodyPrimary,
+                                ),
+                                color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val customNote = account.customNote?.trim()
+                            if (!customNote.isNullOrEmpty()) {
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = displayEmail,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = StudioDesignTokens.TextSize.bodyPrimary,
+                                    text = "($customNote)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = StudioDesignTokens.TextSize.bodySmall,
+                                        fontWeight = FontWeight.Medium
                                     ),
-                                    color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.textColors.primary,
+                                    color = MaterialTheme.textColors.secondary,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val customNote = account.customNote?.trim()
-                                if (!customNote.isNullOrEmpty()) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "($customNote)",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = StudioDesignTokens.TextSize.bodySmall,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = MaterialTheme.textColors.secondary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
-                        }
-                    }
-
-                    // 右侧：账号订阅级别 (Ultra, Pro, Enterprise, Free)
-                    // 核心防御：当账号处于认证失败（凭据失效 401 等）或未授权时，无法准确获取真实订阅状态，直接隐藏订阅徽章，恢复正常后再显示
-                    val isAuthFailed = account.status == AccountStatus.EXPIRED ||
-                            quotaSnapshot.isCredentialExpired ||
-                            anomaly?.badgeLabel == s.accountsBadgeExpired
-
-                    if (!isAuthFailed) {
-                        val channelTier: AccountProChannelTier = remember(account, quotaSnapshot) {
-                            val snapshotTier = quotaSnapshot?.effectiveProChannelTier ?: quotaSnapshot?.proChannelTier
-                            when {
-                                snapshotTier != null && snapshotTier != AccountProChannelTier.FREE ->
-                                    snapshotTier
-                                account.proChannelTier != AccountProChannelTier.FREE ->
-                                    account.proChannelTier
-                                tier == AccountTier.PRO && (account.claudeStatus == ModelAvailabilityStatus.RESTRICTED || account.tags.any { it.equals("jio", ignoreCase = true) }) ->
-                                    AccountProChannelTier.PROMO_GEMINI_ONLY
-                                tier == AccountTier.PRO && quotaSnapshot != null ->
-                                    AccountProChannelTier.COMMERCIAL_PAID
-                                else ->
-                                    AccountProChannelTier.FREE
-                            }
-                        }
-
-                        val (badgeLabel, badgeStyle, badgeTooltip) = when (tier) {
-                            AccountTier.ULTRA -> Triple("Ultra", StudioBadgeColors.tierBadge(AccountTier.ULTRA, isDark), null)
-                            AccountTier.ENTERPRISE -> Triple("Enterprise", StudioBadgeColors.tierBadge(AccountTier.ENTERPRISE, isDark), null)
-                            AccountTier.PRO -> {
-                                val isPaid = channelTier == AccountProChannelTier.COMMERCIAL_PAID
-                                val style = if (isPaid) StudioBadgeColors.proPaidBadge(isDark) else StudioBadgeColors.proStandardBadge(isDark)
-                                val tooltip = when (channelTier) {
-                                    AccountProChannelTier.COMMERCIAL_PAID -> s.accountsTierProPaidTooltip
-                                    AccountProChannelTier.PROMO_EXPIRING -> s.accountsTierProExpiringTooltip
-                                    AccountProChannelTier.PROMO_GEMINI_ONLY -> s.accountsTierProGeminiOnlyTooltip
-                                    AccountProChannelTier.FREE -> s.accountsTierProPaidTooltip
-                                }
-                                Triple("Pro", style, tooltip)
-                            }
-                            AccountTier.FREE -> Triple("Free", StudioBadgeColors.tierBadge(AccountTier.FREE, isDark), null)
-                        }
-
-                        val badgeContent = @Composable {
-                            val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
-                            val borderModifier = if (badgeStyle.border != Color.Transparent) {
-                                Modifier.border(BorderStroke(1.dp, badgeStyle.border), shape)
-                            } else Modifier
-                            val bgModifier = if (badgeStyle.brush != null) {
-                                Modifier.background(badgeStyle.brush, shape)
-                            } else {
-                                Modifier.background(badgeStyle.bg, shape)
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .clip(shape)
-                                    .then(bgModifier)
-                                    .then(borderModifier)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = badgeLabel,
-                                    fontSize = StudioDesignTokens.TextSize.micro,
-                                    fontWeight = if (tier == AccountTier.PRO && channelTier.isPaidPro) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = badgeStyle.text,
-                                    letterSpacing = if (tier == AccountTier.PRO && channelTier.isPaidPro) 0.3.sp else 0.sp
-                                )
-                            }
-                        }
-
-                        if (badgeTooltip != null) {
-                            StudioTooltip(
-                                text = badgeTooltip,
-                                positioning = TooltipAnchorPosition.Below
-                            ) {
-                                badgeContent()
-                            }
-                        } else {
-                            badgeContent()
                         }
                     }
                 }
 
-                // 第 2 行：运行时状态与属性徽章组 (宿主、调度池、服务态、代理、异常)
-                val proxy = account.proxyConfig
-                val hasRuntimeBadges = activeHostLabel != null ||
-                        (isServingInCurrentTab && isEffectiveRoundRobin && isInPool) ||
-                        (isServingInCurrentTab && isEffectiveSticky && effectiveBoundCount > 0) ||
-                        (isServingInCurrentTab && isRealFailoverServing && activeHostLabel == null) ||
-                        (isServingInCurrentTab && isEffectiveExpiring && !effectiveHostSuspended) ||
-                        (proxy?.isValid() == true) ||
-                        (anomaly != null)
+                // 右侧：账号订阅级别 (Ultra, Pro, Enterprise, Free)
+                // 核心防御：当账号处于认证失败（凭据失效 401 等）或未授权时，无法准确获取真实订阅状态，直接隐藏订阅徽章，恢复正常后再显示
+                val isAuthFailed = account.status == AccountStatus.EXPIRED ||
+                        quotaSnapshot.isCredentialExpired ||
+                        anomaly?.badgeLabel == s.accountsBadgeExpired
 
-                if (hasRuntimeBadges) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // 1. 宿主激活徽章 (IDE / App & CLI)
+                if (!isAuthFailed) {
+                    val channelTier: AccountProChannelTier = remember(account, quotaSnapshot) {
+                        val snapshotTier = quotaSnapshot?.effectiveProChannelTier ?: quotaSnapshot?.proChannelTier
+                        when {
+                            snapshotTier != null && snapshotTier != AccountProChannelTier.FREE ->
+                                snapshotTier
+                            account.proChannelTier != AccountProChannelTier.FREE ->
+                                account.proChannelTier
+                            tier == AccountTier.PRO && (account.claudeStatus == ModelAvailabilityStatus.RESTRICTED || account.tags.any { it.equals("jio", ignoreCase = true) }) ->
+                                AccountProChannelTier.PROMO_GEMINI_ONLY
+                            tier == AccountTier.PRO && quotaSnapshot != null ->
+                                AccountProChannelTier.COMMERCIAL_PAID
+                            else ->
+                                AccountProChannelTier.FREE
+                        }
+                    }
+
+                    val (badgeLabel, badgeStyle, badgeTooltip) = when (tier) {
+                        AccountTier.ULTRA -> Triple("Ultra", StudioBadgeColors.tierBadge(AccountTier.ULTRA, isDark), null)
+                        AccountTier.ENTERPRISE -> Triple("Enterprise", StudioBadgeColors.tierBadge(AccountTier.ENTERPRISE, isDark), null)
+                        AccountTier.PRO -> {
+                            val isPaid = channelTier == AccountProChannelTier.COMMERCIAL_PAID
+                            val style = if (isPaid) StudioBadgeColors.proPaidBadge(isDark) else StudioBadgeColors.proStandardBadge(isDark)
+                            val tooltip = when (channelTier) {
+                                AccountProChannelTier.COMMERCIAL_PAID -> s.accountsTierProPaidTooltip
+                                AccountProChannelTier.PROMO_EXPIRING -> s.accountsTierProExpiringTooltip
+                                AccountProChannelTier.PROMO_GEMINI_ONLY -> s.accountsTierProGeminiOnlyTooltip
+                                AccountProChannelTier.FREE -> s.accountsTierProPaidTooltip
+                            }
+                            Triple("Pro", style, tooltip)
+                        }
+                        AccountTier.FREE -> Triple("Free", StudioBadgeColors.tierBadge(AccountTier.FREE, isDark), null)
+                    }
+
+                    val badgeContent = @Composable {
+                        val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
+                        val borderModifier = if (badgeStyle.border != Color.Transparent) {
+                            Modifier.border(BorderStroke(1.dp, badgeStyle.border), shape)
+                        } else Modifier
+                        val bgModifier = if (badgeStyle.brush != null) {
+                            Modifier.background(badgeStyle.brush, shape)
+                        } else {
+                            Modifier.background(badgeStyle.bg, shape)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(shape)
+                                .then(bgModifier)
+                                .then(borderModifier)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                fontSize = StudioDesignTokens.TextSize.micro,
+                                fontWeight = if (tier == AccountTier.PRO && channelTier.isPaidPro) FontWeight.Bold else FontWeight.SemiBold,
+                                color = badgeStyle.text,
+                                letterSpacing = if (tier == AccountTier.PRO && channelTier.isPaidPro) 0.3.sp else 0.sp
+                            )
+                        }
+                    }
+
+                    if (badgeTooltip != null) {
+                        StudioTooltip(
+                            text = badgeTooltip,
+                            positioning = TooltipAnchorPosition.Below
+                        ) {
+                            badgeContent()
+                        }
+                    } else {
+                        badgeContent()
+                    }
+                }
+            }
+
+            // 2. 核心配额面板 (对齐插件官方经典：环形进度圈仪表盘；模型标题行右侧承载运行态标签，保证全卡片高度 100% 一致)
+            val displayGroups = remember(quotaSnapshot) {
+                quotaSnapshot?.normalizedDisplayGroups().orEmpty()
+            }
+            val proxy = account.proxyConfig
+            val hasRuntimeBadges = activeHostLabel != null ||
+                    (isServingInCurrentTab && isEffectiveRoundRobin && isInPool) ||
+                    (isServingInCurrentTab && isEffectiveSticky && effectiveBoundCount > 0) ||
+                    (isServingInCurrentTab && isRealFailoverServing && activeHostLabel == null) ||
+                    (isServingInCurrentTab && isEffectiveExpiring && !effectiveHostSuspended) ||
+                    (proxy?.isValid() == true) ||
+                    (anomaly != null)
+
+            RingQuotaMatrixBlock(
+                groups = displayGroups,
+                isDark = isDark,
+                modelTab = state.modelTab,
+                isRefreshing = isRefreshing,
+                geminiStatus = account.geminiStatus,
+                claudeStatus = account.claudeStatus,
+                isForbidden = isRestricted,
+                isError = (quotaSnapshot?.isError == true) || (isAnomaly && !isRestricted),
+                isDebugMode = state.isDebugMode,
+                geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
+                claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis,
+                isGeminiActive = isGeminiActive,
+                isClaudeActive = isClaudeActive,
+                headerTrailingContent = if (hasRuntimeBadges) {
+                    {
+                        // 1. 宿主激活徽章 (IDE / App & CLI) —— 全圆角无边框柔光胶囊 + 前置呼吸圆点
                         if (activeHostLabel != null) {
                             val hostBadgeStyle = StudioBadgeColors.hostBadge(
                                 isDualActive = isDualActive,
@@ -485,24 +494,31 @@ fun StudioAccountCard(
                                 positioning = TooltipAnchorPosition.Below
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = hostBadgeStyle.bg,
-                                    border = if (hostBadgeStyle.border != Color.Transparent) BorderStroke(
-                                        1.dp,
-                                        hostBadgeStyle.border
-                                    ) else null
+                                    shape = CircleShape,
+                                    color = hostBadgeStyle.bg.copy(alpha = if (isDark) 0.42f else 0.62f)
                                 ) {
-                                    Text(
-                                        text = activeHostLabel,
-                                        fontSize = StudioDesignTokens.TextSize.micro,
-                                        fontWeight = FontWeight.Bold,
-                                        color = hostBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(hostBadgeStyle.text.copy(alpha = 0.85f))
+                                        )
+                                        Text(
+                                            text = activeHostLabel,
+                                            fontSize = StudioDesignTokens.TextSize.micro,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = hostBadgeStyle.text
+                                        )
+                                    }
                                 }
                             }
 
-                            // 挂起状态
+                            // 挂起状态 —— 全圆角无边框柔光胶囊
                             if (effectiveHostSuspended) {
                                 val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(label = state.suspendedBadgeLabel, isDark = isDark)
                                 StudioTooltip(
@@ -510,16 +526,15 @@ fun StudioAccountCard(
                                     positioning = TooltipAnchorPosition.Below
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = suspendedBadgeStyle.bg,
-                                        border = BorderStroke(1.dp, suspendedBadgeStyle.border)
+                                        shape = CircleShape,
+                                        color = suspendedBadgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f)
                                     ) {
                                         Text(
                                             text = state.suspendedBadgeLabel ?: s.accountsBadgeSuspended,
                                             fontSize = StudioDesignTokens.TextSize.micro,
-                                            fontWeight = FontWeight.Bold,
-                                            color = suspendedBadgeStyle.text,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                            fontWeight = FontWeight.Medium,
+                                            color = suspendedBadgeStyle.text.copy(alpha = 0.88f),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -569,27 +584,7 @@ fun StudioAccountCard(
                             )
                         }
                     }
-                }
-            }
-
-            // 2. 核心配额面板 (对齐插件官方经典：环形进度圈仪表盘，右侧绝对对齐)
-            val displayGroups = remember(quotaSnapshot) {
-                quotaSnapshot?.normalizedDisplayGroups().orEmpty()
-            }
-            RingQuotaMatrixBlock(
-                groups = displayGroups,
-                isDark = isDark,
-                modelTab = state.modelTab,
-                isRefreshing = isRefreshing,
-                geminiStatus = account.geminiStatus,
-                claudeStatus = account.claudeStatus,
-                isForbidden = isRestricted,
-                isError = (quotaSnapshot?.isError == true) || (isAnomaly && !isRestricted),
-                isDebugMode = state.isDebugMode,
-                geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
-                claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis,
-                isGeminiActive = isGeminiActive,
-                isClaudeActive = isClaudeActive
+                } else null
             )
 
             // 3. 底部元数据与极简操作栏

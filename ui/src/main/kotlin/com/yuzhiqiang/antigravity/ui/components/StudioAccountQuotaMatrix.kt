@@ -62,7 +62,8 @@ internal fun RingQuotaMatrixBlock(
     geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     isGeminiActive: Boolean = false,
-    isClaudeActive: Boolean = false
+    isClaudeActive: Boolean = false,
+    headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     Box(
         modifier = modifier
@@ -89,7 +90,8 @@ internal fun RingQuotaMatrixBlock(
                     isForbidden = isForbidden,
                     isError = isError,
                     isGeminiActive = isGeminiActive,
-                    isClaudeActive = isClaudeActive
+                    isClaudeActive = isClaudeActive,
+                    headerTrailingContent = headerTrailingContent
                 )
             } else {
                 val s = strings()
@@ -107,7 +109,8 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = geminiStatus,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null,
                             isServing = isGeminiActive,
-                            servingColor = themeServingColor
+                            servingColor = themeServingColor,
+                            headerTrailingContent = headerTrailingContent
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -118,7 +121,8 @@ internal fun RingQuotaMatrixBlock(
                             isForbidden = isForbidden,
                             isError = isError,
                             isServing = isGeminiActive,
-                            servingColor = themeServingColor
+                            servingColor = themeServingColor,
+                            headerTrailingContent = headerTrailingContent
                         )
                     }
                 } else {
@@ -130,7 +134,8 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null,
                             isServing = isClaudeActive,
-                            servingColor = themeServingColor
+                            servingColor = themeServingColor,
+                            headerTrailingContent = headerTrailingContent
                         )
                     } else {
                         SkeletonFamilyBlock(
@@ -141,7 +146,8 @@ internal fun RingQuotaMatrixBlock(
                             isForbidden = isForbidden,
                             isError = isError,
                             isServing = isClaudeActive,
-                            servingColor = themeServingColor
+                            servingColor = themeServingColor,
+                            headerTrailingContent = headerTrailingContent
                         )
                     }
                 }
@@ -165,7 +171,8 @@ private fun QuotaDashboardSkeleton(
     isForbidden: Boolean = false,
     isError: Boolean = false,
     isGeminiActive: Boolean = false,
-    isClaudeActive: Boolean = false
+    isClaudeActive: Boolean = false,
+    headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
     val themeServingColor = MaterialTheme.colorScheme.primary
@@ -178,7 +185,8 @@ private fun QuotaDashboardSkeleton(
             isForbidden = isForbidden,
             isError = isError,
             isServing = isGeminiActive,
-            servingColor = themeServingColor
+            servingColor = themeServingColor,
+            headerTrailingContent = headerTrailingContent
         )
     } else {
         SkeletonFamilyBlock(
@@ -189,7 +197,8 @@ private fun QuotaDashboardSkeleton(
             isForbidden = isForbidden,
             isError = isError,
             isServing = isClaudeActive,
-            servingColor = themeServingColor
+            servingColor = themeServingColor,
+            headerTrailingContent = headerTrailingContent
         )
     }
 }
@@ -286,7 +295,8 @@ private fun SkeletonFamilyBlock(
     isForbidden: Boolean = false,
     isError: Boolean = false,
     isServing: Boolean = false,
-    servingColor: Color = MaterialTheme.colorScheme.primary
+    servingColor: Color = MaterialTheme.colorScheme.primary,
+    headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
     val motion = LocalStudioMotion.current
@@ -336,31 +346,48 @@ private fun SkeletonFamilyBlock(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = StudioDesignTokens.TextSize.body
-                ),
-                color = if ((modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) || isServing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-            if (modelStatus != null) {
-                ModelStatusBadge(
-                    status = modelStatus,
-                    modelFamily = title,
-                    isDark = isDark
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = StudioDesignTokens.TextSize.body
+                    ),
+                    color = if ((modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) || isServing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
+                if (modelStatus != null) {
+                    ModelStatusBadge(
+                        status = modelStatus,
+                        modelFamily = title,
+                        isDark = isDark
+                    )
+                }
+                if (isRefreshing) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .studioShimmer(shape = CircleShape, isDark = isDark)
+                    )
+                }
             }
-            if (isRefreshing) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .studioShimmer(shape = CircleShape, isDark = isDark)
-                )
+
+            if (headerTrailingContent != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    headerTrailingContent()
+                }
             }
         }
 
@@ -488,7 +515,8 @@ private fun RingFamilySection(
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     isServing: Boolean = false,
-    servingColor: Color = MaterialTheme.colorScheme.primary
+    servingColor: Color = MaterialTheme.colorScheme.primary,
+    headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
     val motion = LocalStudioMotion.current
@@ -542,9 +570,11 @@ private fun RingFamilySection(
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 模型族标题栏 (左侧：模型族名与状态点；右侧：紧迫度微指标，两端对齐拉齐网格)
+        // 模型族标题栏 (左侧：模型族名与状态点；右侧：运行时状态标签与紧迫度微指标，两端对齐且恒定行高)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -570,12 +600,20 @@ private fun RingFamilySection(
                 }
             }
 
-            // 右对齐展示紧迫性得分微胶囊 (与下方右侧百分比/进度圈垂直拉齐)
-            if (urgencyDiagnosis != null) {
-                UrgencyScoreBadge(
-                    diagnosis = urgencyDiagnosis,
-                    isDark = isDark
-                )
+            // 右对齐展示运行时状态标签与紧迫性得分微胶囊 (与下方右侧百分比/进度圈垂直拉齐)
+            if (headerTrailingContent != null || urgencyDiagnosis != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    headerTrailingContent?.invoke(this)
+                    if (urgencyDiagnosis != null) {
+                        UrgencyScoreBadge(
+                            diagnosis = urgencyDiagnosis,
+                            isDark = isDark
+                        )
+                    }
+                }
             }
         }
 
