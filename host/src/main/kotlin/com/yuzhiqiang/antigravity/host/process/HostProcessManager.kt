@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.process
 
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
@@ -24,12 +25,17 @@ object HostProcessManager {
 
     @Volatile
     private var cachedSnapshots: Pair<Long, List<ProcessSnapshot>>? = null
+    private val snapshotLock = Any()
 
     /**
-     * 主动清除进程快照缓存，确保随后的进程状态查询获取最新结果。
+     * 主动清除进程快照缓存，并级联失效父进程关系缓存和语言服务发现缓存。
      */
     fun invalidateSnapshotCache() {
-        cachedSnapshots = null
+        synchronized(snapshotLock) {
+            cachedSnapshots = null
+        }
+        WindowsProcessUtils.invalidate()
+        LanguageServerRpcNotifier.invalidateDiscoveryCache()
     }
 
     /**
@@ -72,10 +78,13 @@ object HostProcessManager {
        force: Boolean = false
    ): Boolean {
         val snapshots = readProcessSnapshots(forceRefresh = true) ?: return false
-       val hostPids = snapshots
-           .filter { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
+        val hostPids = snapshots
+            .filter { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
             .mapTo(linkedSetOf(), ProcessSnapshot::pid)
-        val descendantPids = collectDescendantPids(hostPids, snapshots)
+        if (hostPids.isEmpty()) return true
+
+        val parentMap = resolveParentPidMap(snapshots)
+        val descendantPids = collectDescendantPids(hostPids, snapshots, parentMap)
         val scopedServerPatterns = languageServerPatterns.filter(::isPathScopedPattern)
         val pathOwnedServerPids = snapshots
             .filter { snapshot -> snapshot.matches(scopedServerPatterns, excludePatterns) }
@@ -87,7 +96,7 @@ object HostProcessManager {
         }
         if (ownedPids.isEmpty()) return true
         val rootPids = ownedPids.filterTo(linkedSetOf()) { pid ->
-            snapshots.firstOrNull { it.pid == pid }?.parentPid !in ownedPids
+            parentMap[pid] !in ownedPids
         }
 
         if (!force) {
@@ -110,7 +119,7 @@ object HostProcessManager {
         }
 
         // 强杀所有归属进程
-        forceStopOwnedProcesses(ownedPids, rootPids, snapshots)
+        forceStopOwnedProcesses(ownedPids, rootPids, parentMap)
         val stopped = waitUntilStopped(ownedPids, FORCE_EXIT_TIMEOUT_MILLIS)
         invalidateSnapshotCache()
         val allStopped = stopped && areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
@@ -153,7 +162,7 @@ object HostProcessManager {
     private fun forceStopOwnedProcesses(
         ownedPids: Set<Long>,
         rootPids: Set<Long>,
-        snapshots: List<ProcessSnapshot>
+        parentMap: Map<Long, Long?>
     ) {
         if (isWindows) {
             // Windows: 批量合并 PID 传给 taskkill，一次性查杀进程树，避免循环中启动多次 taskkill.exe 进程
@@ -171,7 +180,7 @@ object HostProcessManager {
                 runCommand(*command.toTypedArray())
             }
         } else {
-            val depthByPid = buildProcessDepths(ownedPids, snapshots)
+            val depthByPid = buildProcessDepths(ownedPids, parentMap)
             ownedPids.sortedByDescending { depthByPid[it] ?: 0 }.forEach { pid ->
                 if (!isPidAlive(pid)) return@forEach
                 // 优先使用 JVM 原生强制终止，避免多次 fork 外部 kill 子进程的高昂开销
@@ -201,13 +210,14 @@ object HostProcessManager {
 
     private fun collectDescendantPids(
         parentPids: Set<Long>,
-        snapshots: List<ProcessSnapshot>
+        snapshots: List<ProcessSnapshot>,
+        parentMap: Map<Long, Long?>
     ): Set<Long> {
         val descendants = linkedSetOf<Long>()
         var frontier = parentPids.toSet()
         while (frontier.isNotEmpty()) {
             val children = snapshots
-                .filter { snapshot -> snapshot.parentPid in frontier }
+                .filter { snapshot -> parentMap[snapshot.pid] in frontier }
                 .mapTo(linkedSetOf(), ProcessSnapshot::pid)
                 .filterNotTo(linkedSetOf()) { it in parentPids || it in descendants }
             descendants.addAll(children)
@@ -218,9 +228,8 @@ object HostProcessManager {
 
     private fun buildProcessDepths(
         ownedPids: Set<Long>,
-        snapshots: List<ProcessSnapshot>
+        parentByPid: Map<Long, Long?>
     ): Map<Long, Int> {
-        val parentByPid = snapshots.associate { it.pid to it.parentPid }
         return ownedPids.associateWith { pid ->
             var depth = 0
             var parentPid = parentByPid[pid]
@@ -233,9 +242,20 @@ object HostProcessManager {
         }
     }
 
-   private fun isPathScopedPattern(pattern: String): Boolean {
-       return pattern.contains('/') || pattern.contains('\\')
-   }
+    private fun resolveParentPidMap(snapshots: List<ProcessSnapshot>): Map<Long, Long?> {
+        return if (isWindows) {
+            WindowsProcessUtils.getAllParentPids()
+        } else {
+            // macOS / Linux: 仅对候选进程按需查询父进程，避免对全系统几百个无关进程逐一调用系统调用
+            snapshots.associate { snapshot ->
+                snapshot.pid to ProcessHandle.of(snapshot.pid).flatMap { it.parent() }.map(ProcessHandle::pid).orElse(null)
+            }
+        }
+    }
+
+    private fun isPathScopedPattern(pattern: String): Boolean {
+        return pattern.contains('/') || pattern.contains('\\')
+    }
 
     private fun readProcessSnapshots(forceRefresh: Boolean = false): List<ProcessSnapshot>? {
         val now = System.currentTimeMillis()
@@ -243,16 +263,25 @@ object HostProcessManager {
         if (!forceRefresh && current != null && (now - current.first) < SNAPSHOT_CACHE_TTL_MILLIS) {
             return current.second
         }
-        val fresh = readProcessSnapshotsInternal()
-        if (fresh != null) {
-            cachedSnapshots = now to fresh
+        return synchronized(snapshotLock) {
+            val lockedNow = System.currentTimeMillis()
+            val existing = cachedSnapshots
+            if (!forceRefresh && existing != null && (lockedNow - existing.first) < SNAPSHOT_CACHE_TTL_MILLIS) {
+                existing.second
+            } else {
+                val fresh = readProcessSnapshotsInternal()
+                val completedNow = System.currentTimeMillis()
+                if (fresh != null) {
+                    cachedSnapshots = completedNow to fresh
+                }
+                fresh ?: existing?.second
+            }
         }
-        return fresh ?: current?.second
     }
 
     private fun readProcessSnapshotsInternal(): List<ProcessSnapshot>? {
-       val studioPid = ProcessHandle.current().pid()
-       return try {
+        val studioPid = ProcessHandle.current().pid()
+        return try {
             ProcessHandle.allProcesses().use { processes ->
                 processes.map { handle ->
                     val info = handle.info()
@@ -273,7 +302,7 @@ object HostProcessManager {
                     }
                     ProcessSnapshot(
                         pid = handle.pid(),
-                        parentPid = handle.parent().map(ProcessHandle::pid).orElse(null),
+                        parentPid = null,
                         executablePath = command,
                         commandLine = commandLine
                     )

@@ -38,4 +38,15 @@ class ProxySecurityInterceptorTest {
         assertFalse(ProxySecurityInterceptor.isTrustedOrigin("http://192.168.1.5:8080"))
         assertFalse(ProxySecurityInterceptor.isTrustedOrigin("javascript:alert(1)"))
     }
+
+    @Test
+    fun isHopExceeded_detectsLoopsOverOneHop() {
+        assertFalse(ProxySecurityInterceptor.isHopExceeded(null))
+        assertFalse(ProxySecurityInterceptor.isHopExceeded(""))
+        assertFalse(ProxySecurityInterceptor.isHopExceeded("0"))
+        assertFalse(ProxySecurityInterceptor.isHopExceeded("1"))
+        assertTrue(ProxySecurityInterceptor.isHopExceeded("2"))
+        assertTrue(ProxySecurityInterceptor.isHopExceeded("3"))
+        assertFalse(ProxySecurityInterceptor.isHopExceeded("not-a-number"))
+    }
 }

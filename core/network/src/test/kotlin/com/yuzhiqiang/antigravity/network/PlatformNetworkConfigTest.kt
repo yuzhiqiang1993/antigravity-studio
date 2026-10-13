@@ -156,6 +156,53 @@ class PlatformNetworkConfigTest {
         assertEquals(listOf(Proxy.NO_PROXY), selector.select(URI("http://127.0.0.1:8317/v1/models")))
     }
 
+    @Test
+    fun selfLoopbackProxyIsExcludedAndFallsBackToDirect() {
+        val selfProxy = httpProxy("127.0.0.1", 8321)
+        val otherProxy = httpProxy("127.0.0.1", 7890)
+        val selector = PlatformNetworkConfig.createSmartProxySelector(
+            defaultSelectorProvider = { FixedProxySelector(listOf(selfProxy, otherProxy)) },
+            environment = emptyMap(),
+            nativeSystemProxyProvider = noNativeSystemProxy,
+            actualProxyPortProvider = { 8321 }
+        )
+
+        val selected = selector.select(remoteUri)
+        assertFalse(selected.contains(selfProxy), "自身代理端口必须被强制剔除以防死锁")
+        assertEquals(listOf(otherProxy, Proxy.NO_PROXY), selected)
+    }
+
+    @Test
+    fun selfEnvironmentProxyIsExcludedWhenMatchingActivePort() {
+        val selector = PlatformNetworkConfig.createSmartProxySelector(
+            defaultSelectorProvider = { null },
+            environment = mapOf("http_proxy" to "http://127.0.0.1:8321"),
+            nativeSystemProxyProvider = noNativeSystemProxy,
+            actualProxyPortProvider = { 8321 }
+        )
+
+        val selected = selector.select(remoteUri)
+        assertEquals(listOf(Proxy.NO_PROXY), selected, "环境变量指向自身端口时必须自动直连")
+    }
+
+    @Test
+    fun selfLoopbackSubnetAndAnyLocalAreExcluded() {
+        val subnetProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.2", 8321))
+        val anyLocalProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("0.0.0.0", 8321))
+        val validProxy = httpProxy("127.0.0.1", 7890)
+        val selector = PlatformNetworkConfig.createSmartProxySelector(
+            defaultSelectorProvider = { FixedProxySelector(listOf(subnetProxy, anyLocalProxy, validProxy)) },
+            environment = emptyMap(),
+            nativeSystemProxyProvider = noNativeSystemProxy,
+            actualProxyPortProvider = { 8321 }
+        )
+
+        val selected = selector.select(remoteUri)
+        assertFalse(selected.contains(subnetProxy), "127.0.0.2 自环必须被剔除")
+        assertFalse(selected.contains(anyLocalProxy), "0.0.0.0 自环必须被剔除")
+        assertEquals(listOf(validProxy, Proxy.NO_PROXY), selected)
+    }
+
     private fun httpProxy(host: String, port: Int): Proxy {
         return Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
     }

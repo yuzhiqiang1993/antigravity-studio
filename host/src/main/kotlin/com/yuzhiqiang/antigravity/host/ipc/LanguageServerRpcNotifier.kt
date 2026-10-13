@@ -99,7 +99,39 @@ object LanguageServerRpcNotifier {
         }
     }
 
-    fun discoverRunningLanguageServers(): List<LsProcessCandidate> {
+    private const val LS_DISCOVERY_CACHE_TTL_MS = 3_000L
+    @Volatile
+    private var lastDiscoveryTimestamp = 0L
+    @Volatile
+    private var cachedDiscoveryCandidates: List<LsProcessCandidate> = emptyList()
+    private val discoveryLock = Any()
+
+    internal fun invalidateDiscoveryCache() {
+        synchronized(discoveryLock) {
+            lastDiscoveryTimestamp = 0L
+            cachedDiscoveryCandidates = emptyList()
+        }
+    }
+
+    fun discoverRunningLanguageServers(forceRefresh: Boolean = false): List<LsProcessCandidate> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && (now - lastDiscoveryTimestamp < LS_DISCOVERY_CACHE_TTL_MS) && lastDiscoveryTimestamp > 0L) {
+            return cachedDiscoveryCandidates
+        }
+        return synchronized(discoveryLock) {
+            val currentNow = System.currentTimeMillis()
+            if (!forceRefresh && (currentNow - lastDiscoveryTimestamp < LS_DISCOVERY_CACHE_TTL_MS) && lastDiscoveryTimestamp > 0L) {
+                cachedDiscoveryCandidates
+            } else {
+                val results = doDiscoverRunningLanguageServers()
+                cachedDiscoveryCandidates = results
+                lastDiscoveryTimestamp = currentNow
+                results
+            }
+        }
+    }
+
+    private fun doDiscoverRunningLanguageServers(): List<LsProcessCandidate> {
         val results = mutableListOf<LsProcessCandidate>()
         val osName = System.getProperty("os.name", "").lowercase()
         if (osName.contains("mac") || osName.contains("linux")) {
@@ -165,8 +197,7 @@ object LanguageServerRpcNotifier {
             if (results.isEmpty()) {
                 try {
                     val script = "\$ProgressPreference = 'SilentlyContinue'; " +
-                            "Get-CimInstance Win32_Process | " +
-                            "Where-Object { \$_.Name -like '*language_server*' -or \$_.Name -like '*agy*' } | " +
+                            "Get-CimInstance Win32_Process -Filter \"Name LIKE '%language_server%' OR Name LIKE '%agy%'\" | " +
                             "ForEach-Object { \"\$(\$_.ProcessId)`t\$(\$_.CommandLine)\" }"
                     val encodedScript = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
                     val lines = runProcessWithTimeout(

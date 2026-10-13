@@ -312,4 +312,22 @@ class PortHostTrackerTest {
         assertNull(PortHostTracker.getClientFast(8080))
         assertEquals(PortProcessProbe.NO_OP, PortHostTracker.processProbe)
     }
+
+    @Test
+    fun concurrentRequestsThrottleProcessProbeInScanWindow() {
+        var connectionScans = 0
+        probe.connectionReader = {
+            connectionScans++
+            mapOf(60001 to PortProcessOwner("1111", "agy"))
+        }
+
+        // 模拟并发连续收到 20 个不同临时端口请求
+        for (port in 60001..60020) {
+            PortHostTracker.resolveClient(port, synchronous = false)
+        }
+
+        Thread.sleep(150)
+        // 5秒窗口内无论并发多大，命令探针执行次数收敛到至多 1 次
+        assertEquals(1, connectionScans, "5秒节流窗口内并发请求不应重复派生系统进程探针")
+    }
 }

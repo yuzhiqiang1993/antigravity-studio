@@ -90,6 +90,9 @@ internal object OfficialPassthroughRequestSupport {
             builder.setBody(ByteArray(0))
         }
         copyRequestHeaders(call, builder)
+        val incomingHop = call.request.headers[ProxySecurityInterceptor.PROXY_HOP_HEADER]?.toIntOrNull() ?: 0
+        builder.headers.remove(ProxySecurityInterceptor.PROXY_HOP_HEADER)
+        builder.header(ProxySecurityInterceptor.PROXY_HOP_HEADER, (incomingHop + 1).toString())
         if (!overrideAccessToken.isNullOrBlank()) {
             builder.headers.remove(HttpHeaders.Authorization)
             builder.header(HttpHeaders.Authorization, "Bearer $overrideAccessToken")
@@ -105,6 +108,9 @@ internal object OfficialPassthroughRequestSupport {
         builder.header(HttpHeaders.AcceptEncoding, "identity")
         builder.setBody(rawBody)
         copyRequestHeaders(call, builder)
+        val incomingHop = call.request.headers[ProxySecurityInterceptor.PROXY_HOP_HEADER]?.toIntOrNull() ?: 0
+        builder.headers.remove(ProxySecurityInterceptor.PROXY_HOP_HEADER)
+        builder.header(ProxySecurityInterceptor.PROXY_HOP_HEADER, (incomingHop + 1).toString())
     }
 
     private val THOUGHT_BYTES = "\"thought\"".toByteArray(Charsets.US_ASCII)
