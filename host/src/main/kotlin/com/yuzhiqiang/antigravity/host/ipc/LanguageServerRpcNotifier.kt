@@ -53,11 +53,19 @@ object LanguageServerRpcNotifier {
     private val AGY_PROCESS_REGEX = Regex("""(?:^|[\s/\\])agy(?:\.exe)?(?:[\s]|$)""")
     private val WIN_NETSTAT_LISTEN_REGEX = Regex("""^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$""", RegexOption.IGNORE_CASE)
 
+    private val injectedPidsForEndpoint = ConcurrentHashMap<String, String>()
+
     internal fun classifyProcessLine(processLine: String): HostType {
         val line = processLine.lowercase()
         return when {
             line.contains("antigravity ide") ||
-                    line.contains("antigravity-ide") -> HostType.IDE
+                    line.contains("antigravity-ide") ||
+                    line.contains("extensions/antigravity/bin") ||
+                    line.contains("extensions\\antigravity\\bin") ||
+                    line.contains("--app_data_dir=antigravity-ide") ||
+                    line.contains("--app_data_dir antigravity-ide") ||
+                    line.contains("--subclient_type=ide") ||
+                    line.contains("--subclient_type ide") -> HostType.IDE
             line.contains("antigravity.app") ||
                     line.contains("antigravity app") -> HostType.APP
             AGY_PROCESS_REGEX.containsMatchIn(line) ||
@@ -399,9 +407,11 @@ object LanguageServerRpcNotifier {
             val ok = trySendRpc(ep.protocol, ep.port, ep.csrfToken, "SetCloudCodeURL", payload)
             if (ok) {
                 successCount++
+                injectedPidsForEndpoint[ep.pid] = effectiveUrl
                 AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}, host=${ep.hostType}) 成功注入 CloudCodeURL: $effectiveUrl" }
             } else {
                 endpointCache.remove(ep.pid)
+                injectedPidsForEndpoint.remove(ep.pid)
             }
         }
 
@@ -423,6 +433,7 @@ object LanguageServerRpcNotifier {
                         endpointCache[cand.pid] = activeEndpoint
                         val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
                         if (ok) {
+                            injectedPidsForEndpoint[cand.pid] = effectiveUrl
                             AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}, host=${cand.hostType}) 注入 CloudCodeURL: $effectiveUrl" }
                             return@async 1
                         }
@@ -433,6 +444,36 @@ object LanguageServerRpcNotifier {
         }
 
         return successCount + slowSuccess
+    }
+
+    /**
+     * 自动向当前被接管（MANAGED）且未对齐注入 endpoint 的新增 Language Server 进程补齐注入。
+     */
+    suspend fun ensureInjectedIfManaged(targetHost: HostType, endpoint: String): Int {
+        if (endpoint.isBlank()) return 0
+        val candidates = discoverRunningLanguageServers()
+        var newlyInjected = 0
+        for (cand in candidates) {
+            if (cand.hostType == targetHost) {
+                val lastInjected = injectedPidsForEndpoint[cand.pid]
+                if (lastInjected != endpoint) {
+                    val activeEndpoint = endpointCache[cand.pid] ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
+                        ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
+                    }
+                    if (activeEndpoint != null) {
+                        endpointCache[cand.pid] = activeEndpoint
+                        val payload = """{"url":"$endpoint"}"""
+                        val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
+                        if (ok) {
+                            injectedPidsForEndpoint[cand.pid] = endpoint
+                            newlyInjected++
+                            AppLog.i(TAG) { "自动为新增 LS 进程 (pid=${cand.pid}, host=$targetHost) 热注入 CloudCodeURL: $endpoint" }
+                        }
+                    }
+                }
+            }
+        }
+        return newlyInjected
     }
 
     /**

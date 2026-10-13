@@ -569,14 +569,20 @@ object ExtensionHostManager {
             isMac -> {
                 val target = app.absolutePath
                 val cmd = if (endpoint != null) {
-                    arrayOf("/usr/bin/open", "--env", "CLOUD_CODE_URL=$endpoint", "-a", target)
+                    arrayOf("/usr/bin/open", "-n", "--env", "CLOUD_CODE_URL=$endpoint", "-a", target)
                 } else {
                     // 官方直连模式：显式将 CLOUD_CODE_URL 设为空值覆盖历史残留，确保继承干净环境
-                    arrayOf("/usr/bin/open", "--env", "CLOUD_CODE_URL=", "-a", target)
+                    arrayOf("/usr/bin/open", "-n", "--env", "CLOUD_CODE_URL=", "-a", target)
                 }
-                runCatching {
+                val success = runCatching {
                     ProcessCommand.runCommand(*cmd, timeoutSeconds = 5).isSuccess
                 }.getOrDefault(false)
+                if (success) true else {
+                    runCatching { Thread.sleep(300L) }
+                    runCatching {
+                        ProcessCommand.runCommand(*cmd, timeoutSeconds = 5).isSuccess
+                    }.getOrDefault(false)
+                }
             }
             isWindows -> {
                 val exePath = app.absolutePath
@@ -605,7 +611,13 @@ object ExtensionHostManager {
         if (!terminateVsCode(customInstallation, force = true)) return false
         com.yuzhiqiang.antigravity.host.process.HostProcessManager.invalidateSnapshotCache()
         kotlinx.coroutines.delay(500.milliseconds)
-        return launchVsCode(customInstallation, proxyPort)
+        val launched = launchVsCode(customInstallation, proxyPort)
+        if (launched && proxyPort != null && proxyPort in 1..65535) {
+            runCatchingCancellable {
+                LanguageServerRpcNotifier.broadcastCloudCodeUrl("http://127.0.0.1:$proxyPort", HostType.EXTENSION)
+            }
+        }
+        return launched
     }
 
     /**

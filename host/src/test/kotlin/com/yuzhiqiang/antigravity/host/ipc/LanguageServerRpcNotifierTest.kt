@@ -33,6 +33,30 @@ class LanguageServerRpcNotifierTest {
             )
         )
         assertEquals(
+            HostType.IDE,
+            LanguageServerRpcNotifier.classifyProcessLine(
+                "/Users/test/custom/extensions/antigravity/bin/language_server_macos_arm64 --override_ide_name antigravity"
+            )
+        )
+        assertEquals(
+            HostType.IDE,
+            LanguageServerRpcNotifier.classifyProcessLine(
+                "C:\\Users\\test\\extensions\\antigravity\\bin\\language_server_windows_x64.exe"
+            )
+        )
+        assertEquals(
+            HostType.IDE,
+            LanguageServerRpcNotifier.classifyProcessLine(
+                "/usr/bin/language_server --app_data_dir=antigravity-ide"
+            )
+        )
+        assertEquals(
+            HostType.IDE,
+            LanguageServerRpcNotifier.classifyProcessLine(
+                "/usr/bin/language_server --subclient_type=ide"
+            )
+        )
+        assertEquals(
             HostType.EXTENSION,
             LanguageServerRpcNotifier.classifyProcessLine(
                 "/Users/test/.gemini/bin/agy --hub --hub-port=58085 --app_data_dir=antigravity"

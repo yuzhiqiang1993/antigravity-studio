@@ -305,13 +305,19 @@ object IdeHostManager {
     /**
      * 重启 Antigravity IDE 客户端（仅终止与重启 IDE 自身，绝不干扰 App）。
      */
-    suspend fun restart(customInstallation: String? = null): Boolean {
+    suspend fun restart(customInstallation: String? = null, proxyPort: Int? = null): Boolean {
         if (!terminate(customInstallation, force = true)) return false
         HostProcessManager.invalidateSnapshotCache()
         // 等待单例锁（SingletonLock）与本地 socket/端口释放
         delay(400.milliseconds)
-        if (!launch(customInstallation)) return false
-        return waitUntilRunning(customInstallation)
+        if (!launch(customInstallation, proxyPort)) return false
+        val running = waitUntilRunning(customInstallation)
+        if (running && proxyPort != null && proxyPort in 1..65535) {
+            runCatchingCancellable {
+                LanguageServerRpcNotifier.broadcastCloudCodeUrl("http://127.0.0.1:$proxyPort", HostType.IDE)
+            }
+        }
+        return running
     }
 
     private fun buildProcessPatterns(customInstallation: String?): List<String> {

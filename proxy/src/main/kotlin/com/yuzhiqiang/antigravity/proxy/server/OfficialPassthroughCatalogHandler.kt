@@ -80,6 +80,23 @@ internal class OfficialPassthroughCatalogHandler(
                 val body = ProviderAdapter.readResponseBodyText(response).getOrThrow()
                 failureStage = "catalog-transform"
                 if (response.status.value !in 200..299) {
+                    val hasCustomModels = CatalogInjector.customCatalogEntries(configRepository.currentConfig).isNotEmpty()
+                    val hasCachedOfficial = !OfficialCatalogProbe.rawOfficialCatalogBody.isNullOrBlank()
+                    if (hasCustomModels || hasCachedOfficial) {
+                        responseStarted = true
+                        AppLog.w("Proxy/Catalog") {
+                            "上游官方目录返回 HTTP ${response.status.value}，转入降级模式以保留自定义与缓存模型"
+                        }
+                        respondCatalogFallback(
+                            call = call,
+                            path = path,
+                            timing = timing,
+                            reason = "上游官方目录返回 HTTP ${response.status.value}: ${body.take(200)}",
+                            rawBody = rawBody,
+                            requestId = requestId
+                        )
+                        return@execute
+                    }
                     responseStarted = true
                     var deliveryFailure: NeutralStreamChunk.Error? = null
                     try {
@@ -190,7 +207,22 @@ internal class OfficialPassthroughCatalogHandler(
         val config = configRepository.currentConfig
         val isDebug = config.isDebugMode
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
-        val baseCatalog = if (path.contains("fetchAvailableModels")) {
+        val cachedRoot = OfficialCatalogProbe.rawOfficialCatalogBody?.let { raw ->
+            runCatching {
+                (OfficialPassthroughJson.catalog.parseToJsonElement(raw) as? JsonObject)?.let { parsed ->
+                    val cleaned = JsonObject(parsed - "error")
+                    val filtered = CatalogInjector.removeDisabledOfficialModels(
+                        cleaned,
+                        config.disabledOfficialCatalogModelIds
+                    )
+                    CatalogInjector.applyOfficialCompressionPolicies(
+                        filtered,
+                        config.compressionPolicyAssignments
+                    )
+                }
+            }.getOrNull()
+        }
+        val baseCatalog = cachedRoot ?: if (path.contains("fetchAvailableModels")) {
             buildJsonObject {
                 put("response", buildJsonObject { put("models", JsonObject(emptyMap())) })
             }
@@ -199,7 +231,8 @@ internal class OfficialPassthroughCatalogHandler(
         }
         val fallback = CatalogInjector.injectCustomModels(baseCatalog, config)
         val hasCustomModels = CatalogInjector.customCatalogEntries(config).isNotEmpty()
-        val status = if (hasCustomModels) HttpStatusCode.OK else HttpStatusCode.BadGateway
+        val canDeliverCatalog = hasCustomModels || cachedRoot != null
+        val status = if (canDeliverCatalog) HttpStatusCode.OK else HttpStatusCode.BadGateway
         val errorSource = if (reason.contains("JSON", ignoreCase = true) || reason.contains("解析")) {
             StreamErrorSource.STUDIO_ADAPTER
         } else {
@@ -216,7 +249,7 @@ internal class OfficialPassthroughCatalogHandler(
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
         var deliveryFailure: NeutralStreamChunk.Error? = null
         try {
-            if (hasCustomModels) {
+            if (canDeliverCatalog) {
                 call.respondText(
                     OfficialPassthroughRouting.rewriteOfficialUrls(fallback.toString(), call, actualPortProvider),
                     ContentType.Application.Json,
