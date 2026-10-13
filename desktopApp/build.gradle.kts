@@ -41,40 +41,44 @@ dependencies {
 }
 
 val studioJvmArgs = listOf(
-    // 极限收敛最大堆与软上限：小工具平稳运行仅需 80~120MB
-    "-Xms32m",
+    // 极限收敛日常软上限与初始堆：小工具平稳运行仅需 40~80MB，512MB 硬上限兜底历史大缓存反序列化
+    "-Xms16m",
     "-Xmx512m",
-    "-XX:SoftMaxHeapSize=160m",
+    "-XX:SoftMaxHeapSize=80m",
 
-    // 压制 Metaspace 与类空间虚拟预留
-    "-XX:MetaspaceSize=48m",
-    "-XX:MaxMetaspaceSize=96m",
-    "-XX:CompressedClassSpaceSize=32m",
+    // 压制 Metaspace 与类空间预留
+    "-XX:MetaspaceSize=32m",
+    "-XX:MaxMetaspaceSize=88m",
+    "-XX:CompressedClassSpaceSize=24m",
 
-    // 均衡归还空闲物理内存给操作系统内核（空闲 15 秒触发并发 GC 并立即 uncommit 归还物理内存，避免高频扫堆空转 CPU）
+    // G1 细粒度 1MB Region + 激进空闲收缩比例，空闲 15 秒归还未用物理页给内核
     "-XX:+UseG1GC",
+    "-XX:G1HeapRegionSize=1m",
     "-XX:G1PeriodicGCInterval=15000",
     "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
     "-XX:+G1PeriodicGCInvokesConcurrent",
-    "-XX:MinHeapFreeRatio=10",
-    "-XX:MaxHeapFreeRatio=25",
+    "-XX:MinHeapFreeRatio=5",
+    "-XX:MaxHeapFreeRatio=15",
     "-XX:-ShrinkHeapInSteps",
 
     // 避免启动预先提交物理页
     "-XX:-AlwaysPreTouch",
 
-    // 线程栈、代码缓存与并发压制
+    // 启用 C1 快速编译模式（关闭重量级 C2 编译器，直降 30~40MB CodeCache 与编译缓冲内存，冷启动翻倍）
+    "-XX:TieredStopAtLevel=1",
+    "-XX:CICompilerCount=1",
+    "-XX:ReservedCodeCacheSize=16m",
+    "-XX:+UseCodeCacheFlushing",
+
+    // 线程栈与并发压制
     "-Xss384k",
-    "-XX:CICompilerCount=2",
     "-XX:ParallelGCThreads=2",
     "-XX:ConcGCThreads=1",
-    "-XX:ReservedCodeCacheSize=48m",
-    "-XX:+UseCodeCacheFlushing",
     "-XX:+UseStringDeduplication",
 
-    // Skiko 显存与图形缓冲（显存缓存限制 8M，兼顾双缓冲顺畅与极简显存开销）
+    // Skiko 显存与图形缓冲（显存缓存限制 4M，兼顾双缓冲顺畅与极简显存开销）
     "-Dskiko.buffering=DOUBLE",
-    "-Dskiko.gpu.resourceCacheLimit=8388608",
+    "-Dskiko.gpu.resourceCacheLimit=4194304",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",

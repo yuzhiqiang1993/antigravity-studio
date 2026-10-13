@@ -47,7 +47,6 @@ dependencies {
 
     // JNA Native platform access for zero-subprocess profiling
     implementation(libs.jna)
-    implementation(libs.jna.platform)
 
     testImplementation(libs.bundles.jvm.test)
     testImplementation(libs.kotlinx.coroutines.test)
