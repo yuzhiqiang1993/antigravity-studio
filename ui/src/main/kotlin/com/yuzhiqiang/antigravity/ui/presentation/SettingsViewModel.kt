@@ -15,6 +15,8 @@ import com.yuzhiqiang.antigravity.domain.model.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,8 +68,17 @@ class SettingsViewModel(
     private val _databaseFileSizeFormatted = MutableStateFlow("0 B")
     val databaseFileSizeFormatted: StateFlow<String> = _databaseFileSizeFormatted.asStateFlow()
 
+    private val _performanceSnapshot = MutableStateFlow(RuntimePerformanceTracker.currentSnapshot())
+    val performanceSnapshot: StateFlow<RuntimePerformanceSnapshot> = _performanceSnapshot.asStateFlow()
+
+    private val _memorySnapshot = MutableStateFlow(RuntimeMemoryTracker.currentSnapshot())
+    val memorySnapshot: StateFlow<RuntimeMemorySnapshot> = _memorySnapshot.asStateFlow()
+
+    private var perfMonitoringJob: Job? = null
+
     init {
         refreshDatabaseFileSize()
+        refreshPerformanceSnapshot()
     }
 
     fun refreshDatabaseFileSize() {
@@ -75,6 +86,45 @@ class SettingsViewModel(
             val formatted = settingsService.getDatabaseFileSizeFormatted()
             _databaseFileSizeFormatted.value = formatted
         }
+    }
+
+    fun refreshMemorySnapshot() {
+        refreshPerformanceSnapshot()
+    }
+
+    fun refreshPerformanceSnapshot() {
+        val snapshot = RuntimePerformanceTracker.currentSnapshot()
+        _performanceSnapshot.value = snapshot
+        _memorySnapshot.value = snapshot.toMemorySnapshot()
+    }
+
+    fun startPerformanceMonitoring() {
+        if (perfMonitoringJob?.isActive == true) return
+        perfMonitoringJob = viewModelScope.launch(Dispatchers.Default) {
+            while (isActive) {
+                val snapshot = RuntimePerformanceTracker.currentSnapshot()
+                _performanceSnapshot.value = snapshot
+                _memorySnapshot.value = snapshot.toMemorySnapshot()
+                delay(1200L)
+            }
+        }
+    }
+
+    fun stopPerformanceMonitoring() {
+        perfMonitoringJob?.cancel()
+        perfMonitoringJob = null
+    }
+
+    fun trimMemory() {
+        val (snapshot, freedMb) = RuntimePerformanceTracker.trimMemory()
+        _performanceSnapshot.value = snapshot
+        _memorySnapshot.value = snapshot.toMemorySnapshot()
+        val msg = if (freedMb > 0) {
+            "${s.settingsMemoryTrimSuccess} (已即时释放 ${freedMb} MB)"
+        } else {
+            s.settingsMemoryTrimSuccess
+        }
+        showNotice(msg, NoticeKind.SUCCESS)
     }
 
     fun updateLanguage(language: AppLanguage): Job = settingCommands.submit {

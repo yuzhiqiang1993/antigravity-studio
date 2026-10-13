@@ -54,6 +54,7 @@ fun App(
     notificationCenter: UiNotificationCenter = koinInject(),
     platform: DesktopPlatform = koinInject(),
     windowVisible: Boolean = true,
+    windowFocused: Boolean = true,
     onBackgroundColorChanged: (Int) -> Unit = {}
 ) {
     val config by viewModel.config.collectAsStateWithLifecycle()
@@ -91,7 +92,7 @@ fun App(
 
     CompositionLocalProvider(
         com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion provides
-            com.yuzhiqiang.antigravity.ui.animation.StudioMotionPolicy(config.reduceMotion, windowVisible),
+            com.yuzhiqiang.antigravity.ui.animation.StudioMotionPolicy(config.reduceMotion, windowVisible, windowFocused),
         LocalDesktopPlatform provides platform,
         LocalAppLanguage provides currentLang,
         LocalStrings provides currentStrings,

@@ -5,5 +5,6 @@ enum class SettingsSection {
     NETWORK,
     SUBAGENT,
     DATA,
+    PERFORMANCE,
     ABOUT
 }
