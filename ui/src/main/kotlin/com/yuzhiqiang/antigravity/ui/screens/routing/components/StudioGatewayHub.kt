@@ -108,17 +108,26 @@ fun StudioGatewayHub(
         }
     }
 
-    val hubAnimating = isWorking && motion.repeat
+    // 状态切换平滑交叉淡入淡出（400ms 丝滑过渡，避免突兀瞬变或 1ms 重绘 Bug）
+    val workingAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isWorking) 1f else 0f,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "hubWorkingAlpha"
+    )
+    val idleAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isWorking) 0f else 1f,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "hubIdleAlpha"
+    )
+
     val activePulse1: Float
     val activePulse2: Float
     val activeRotation: Float
     val activeResonance: Float
-    val idleBreath: Float
-    val idleRotation: Float
 
-    if (hubAnimating) {
-        val infiniteTransition = rememberInfiniteTransition(label = "hubAnimationClock")
-        activePulse1 = infiniteTransition.animateFloat(
+    if (motion.repeat && workingAlpha > 0.01f) {
+        val activeTransition = rememberInfiniteTransition(label = "hubActiveAnimationClock")
+        activePulse1 = activeTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -128,7 +137,7 @@ fun StudioGatewayHub(
             label = "activePulse1"
         ).value
 
-        activePulse2 = infiniteTransition.animateFloat(
+        activePulse2 = activeTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -142,7 +151,7 @@ fun StudioGatewayHub(
             label = "activePulse2"
         ).value
 
-        activeRotation = infiniteTransition.animateFloat(
+        activeRotation = activeTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -152,7 +161,7 @@ fun StudioGatewayHub(
             label = "activeRotation"
         ).value
 
-        activeResonance = infiniteTransition.animateFloat(
+        activeResonance = activeTransition.animateFloat(
             initialValue = 1.0f,
             targetValue = 1.03f,
             animationSpec = infiniteRepeatable(
@@ -161,29 +170,43 @@ fun StudioGatewayHub(
             ),
             label = "activeResonance"
         ).value
-
-        idleBreath = 0f
-        idleRotation = 0f
     } else {
         activePulse1 = 0f
         activePulse2 = 0f
         activeRotation = 0f
         activeResonance = 1.0f
+    }
+
+    val idleBreath: Float
+    val idleRotation: Float
+
+    if (motion.repeat && idleAlpha > 0.01f) {
+        val idleTransition = rememberInfiniteTransition(label = "hubIdleAnimationClock")
+        // 空闲态慢速呼吸光晕（2100ms 柔和呼吸）
+        idleBreath = idleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "idleBreath"
+        ).value
+
+        // 空闲态待机轨道微粒公转（6000ms 优雅巡航一圈）
+        idleRotation = idleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "idleRotation"
+        ).value
+    } else {
         idleBreath = 0f
         idleRotation = 0f
     }
-
-    // 状态切换平滑交叉淡入淡出（400ms 丝滑过渡，避免突兀瞬变或 1ms 重绘 Bug）
-    val workingAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isWorking) 1f else 0f,
-        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        label = "hubWorkingAlpha"
-    )
-    val idleAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isWorking) 0f else 1f,
-        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        label = "hubIdleAlpha"
-    )
 
     val cardBg = if (isDark) {
         Color(0xFF0D1527).copy(alpha = 0.94f)

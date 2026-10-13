@@ -773,8 +773,45 @@ class RouteTopologyCoordinatorTest {
             advanceTimeBy(1.milliseconds)
         }
 
-        // 验证在高频 100 次变更中，refresh 执行次数被 sample(100ms) 汇聚，调用次数减少 90% 以上 (<= 10 次)
+        // 验证在高频 100 次变更中，refresh 执行次数被 conflate 节流汇聚，调用次数减少 90% 以上 (<= 10 次)
         assertTrue(coordinator.refreshCount <= 10, "100次高频变更下 refresh 调用次数应 <= 10，实际: ${coordinator.refreshCount}")
+        coordinator.close()
+    }
+
+    @Test
+    fun testConditionalTickerAdvancesWhileActiveAndSuspendsWhenIdle() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+
+        // 1. 初始完全空闲：推进 1000ms，不应产生任何轮询刷新
+        runCurrent()
+        val idleRefreshCount = coordinator.refreshCount
+        advanceTimeBy(1000L)
+        runCurrent()
+        assertEquals(idleRefreshCount, coordinator.refreshCount, "空闲待机时必须 0 轮询，refreshCount 不得增长")
+
+        // 2. 发起在途请求：即使无后续新日志，条件秒表也应每 120ms 自动推进一次刷新
+        val pendingLog = log("req-ticker-1").copy(timestamp = System.currentTimeMillis() - 100L)
+        repo.liveLogsFlow.value = listOf(pendingLog)
+        runCurrent()
+        val activeStartCount = coordinator.refreshCount
+        advanceTimeBy(360L)
+        runCurrent()
+        assertTrue(coordinator.refreshCount >= activeStartCount + 2, "在途会话期间秒表应按 120ms 周期推进刷新")
+
+        // 3. 请求完成并退场：退场结束后必须自动停止秒表，回归 0 轮询
+        val completedLog = pendingLog.copy(isPending = false, statusCode = 200, firstTokenMs = 50L, durationMs = 500L)
+        repo.liveLogsFlow.value = listOf(completedLog)
+        runCurrent()
+        advanceTimeBy(500L)
+        runCurrent()
+        assertTrue(coordinator.activeSessions.value.isEmpty())
+
+        val countAfterRetire = coordinator.refreshCount
+        advanceTimeBy(1000L)
+        runCurrent()
+        assertEquals(countAfterRetire, coordinator.refreshCount, "会话退场后秒表必须挂起，恢复 0 轮询")
+
         coordinator.close()
     }
 }

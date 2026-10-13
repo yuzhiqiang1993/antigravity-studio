@@ -51,4 +51,19 @@ class StudioMotionAdaptiveTest {
 
         scene.close()
     }
+
+    @Test
+    fun testVisibleUnfocusedWindowKeepsRepeatAnimationsActive() {
+        // 用户在隔壁 Antigravity 2.0 / IDE 窗口提问时，Studio 窗口可见但未聚焦，必须保持拓扑粒子与流光动画运转
+        val visibleUnfocused = StudioMotionPolicy(reduceMotion = false, windowVisible = true, windowFocused = false)
+        assertTrue(visibleUnfocused.animate, "窗口可见时 animate 必须为 true")
+        assertTrue(visibleUnfocused.repeat, "窗口可见但未聚焦时 repeat 必须为 true，避免在隔壁提问时丢失拓扑动画")
+
+        // 仅在窗口最小化/隐藏到托盘或用户开启减弱动态时停表
+        val hiddenWindow = StudioMotionPolicy(reduceMotion = false, windowVisible = false, windowFocused = false)
+        kotlin.test.assertFalse(hiddenWindow.repeat, "窗口不可见时应停止循环动画")
+
+        val reducedMotion = StudioMotionPolicy(reduceMotion = true, windowVisible = true, windowFocused = true)
+        kotlin.test.assertFalse(reducedMotion.repeat, "开启减弱动态时应停止循环动画")
+    }
 }

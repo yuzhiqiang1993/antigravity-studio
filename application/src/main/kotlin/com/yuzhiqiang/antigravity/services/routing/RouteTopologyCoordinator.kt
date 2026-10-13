@@ -89,14 +89,28 @@ class RouteTopologyCoordinator(
                 activityRepository.isPrivacyMode
             ) { _, _, _, _ -> Unit }
 
-            @OptIn(kotlinx.coroutines.FlowPreview::class)
-            val throttledFlow = if (sampleIntervalMs > 0L) {
-                combinedFlow.sample(sampleIntervalMs.milliseconds)
+            if (sampleIntervalMs > 0L) {
+                combinedFlow.conflate().collect {
+                    refresh()
+                    delay(sampleIntervalMs.milliseconds)
+                }
             } else {
-                combinedFlow
+                combinedFlow.collect { refresh() }
             }
-
-            throttledFlow.collect { refresh() }
+        }
+        // 按需条件秒表：仅当存在活跃或退场会话时每 120ms 推进一次 elapsedSeconds 秒表，完全空闲时协程挂起零轮询
+        scope.launch {
+            _activeSessions
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { hasSessions ->
+                    if (hasSessions) {
+                        while (currentCoroutineContext().isActive) {
+                            delay(120L)
+                            refresh()
+                        }
+                    }
+                }
         }
         quotaService?.let { qs -> scope.launch { qs.quotaSnapshots.collect { refresh() } } }
         hostObservationService?.let { obs ->
