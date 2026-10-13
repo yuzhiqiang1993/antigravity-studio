@@ -41,36 +41,38 @@ dependencies {
 }
 
 val studioJvmArgs = listOf(
-    // 放开堆下限与收敛上限
+    // 极限收敛最大堆与软上限：小工具平稳运行仅需 80~120MB
     "-Xms32m",
     "-Xmx512m",
-    "-XX:SoftMaxHeapSize=320m",
+    "-XX:SoftMaxHeapSize=160m",
 
-    // 压制 Metaspace 虚拟预留，降低 macOS 活动监视器 footprint 记账
-    // 实测 Metaspace 稳定在 ~90M、class space ~9M，上限给足余量即可
-    "-XX:MaxMetaspaceSize=192m",
-    "-XX:CompressedClassSpaceSize=96m",
+    // 压制 Metaspace 与类空间虚拟预留
+    "-XX:MaxMetaspaceSize=112m",
+    "-XX:CompressedClassSpaceSize=40m",
 
-    // 积极归还空闲物理内存给 macOS（适度放宽比率，避免过低阈值造成高频 GC 丢帧）
+    // 极致归还空闲物理内存给操作系统内核（空闲 3 秒主动触发并发 GC 并立即 uncommit 归还物理内存）
     "-XX:+UseG1GC",
-    "-XX:G1PeriodicGCInterval=10000",
+    "-XX:G1PeriodicGCInterval=3000",
     "-XX:+G1PeriodicGCInvokesConcurrent",
-    "-XX:MinHeapFreeRatio=20",
-    "-XX:MaxHeapFreeRatio=40",
+    "-XX:MinHeapFreeRatio=10",
+    "-XX:MaxHeapFreeRatio=25",
     "-XX:-ShrinkHeapInSteps",
+
+    // 避免启动预先提交物理页
+    "-XX:-AlwaysPreTouch",
 
     // 线程栈、代码缓存与并发压制
     "-Xss384k",
     "-XX:CICompilerCount=2",
     "-XX:ParallelGCThreads=2",
     "-XX:ConcGCThreads=1",
-    "-XX:ReservedCodeCacheSize=64m",
+    "-XX:ReservedCodeCacheSize=48m",
     "-XX:+UseCodeCacheFlushing",
     "-XX:+UseStringDeduplication",
 
-    // Skiko 显存与图形缓冲（提升显存缓存至 64M，彻底避免高分屏/Retina 纹理颠簸丢帧）
+    // Skiko 显存与图形缓冲（显存缓存限制 8M，兼顾双缓冲顺畅与极简显存开销）
     "-Dskiko.buffering=DOUBLE",
-    "-Dskiko.gpu.resourceCacheLimit=64M",
+    "-Dskiko.gpu.resourceCacheLimit=8388608",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",
@@ -115,8 +117,8 @@ compose.desktop {
         buildTypes.release.proguard {
             isEnabled.set(true)
             obfuscate.set(true)
-            // 首次启用先保证反射、JNI 与 Compose 兼容；仍执行代码裁剪和名称混淆。
-            optimize.set(false)
+            // 开启 ProGuard 深度字节码优化（方法内联、常量折叠与死代码消除），打破控制流边界，对抗 AI 逆向
+            optimize.set(true)
             configurationFiles.from(project.file("proguard-rules.pro"))
         }
     }
