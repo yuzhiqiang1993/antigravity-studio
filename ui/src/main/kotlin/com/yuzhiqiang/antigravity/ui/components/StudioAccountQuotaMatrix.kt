@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ internal fun RingQuotaMatrixBlock(
                     claudeStatus = claudeStatus,
                     isForbidden = isForbidden,
                     isError = isError,
+                    isDebugMode = isDebugMode,
                     headerTrailingContent = headerTrailingContent
                 )
             } else {
@@ -110,6 +112,7 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = geminiStatus,
                             isForbidden = isForbidden,
                             isError = isError,
+                            isDebugMode = isDebugMode,
                             headerTrailingContent = headerTrailingContent
                         )
                     }
@@ -132,6 +135,7 @@ internal fun RingQuotaMatrixBlock(
                             modelStatus = claudeStatus,
                             isForbidden = isForbidden,
                             isError = isError,
+                            isDebugMode = isDebugMode,
                             headerTrailingContent = headerTrailingContent
                         )
                     }
@@ -154,6 +158,7 @@ private fun QuotaDashboardSkeleton(
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
     isError: Boolean = false,
+    isDebugMode: Boolean = false,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
@@ -165,6 +170,7 @@ private fun QuotaDashboardSkeleton(
             modelStatus = geminiStatus,
             isForbidden = isForbidden,
             isError = isError,
+            isDebugMode = isDebugMode,
             headerTrailingContent = headerTrailingContent
         )
     } else {
@@ -175,6 +181,7 @@ private fun QuotaDashboardSkeleton(
             modelStatus = claudeStatus,
             isForbidden = isForbidden,
             isError = isError,
+            isDebugMode = isDebugMode,
             headerTrailingContent = headerTrailingContent
         )
     }
@@ -271,19 +278,20 @@ private fun SkeletonFamilyBlock(
     modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     isForbidden: Boolean = false,
     isError: Boolean = false,
+    isDebugMode: Boolean = false,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     val s = strings()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 20.dp),
+                .height(24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -344,6 +352,10 @@ private fun SkeletonFamilyBlock(
             isForbidden = isForbidden,
             isError = isError
         )
+
+        if (isDebugMode) {
+            DebugTelemetrySkeletonSlot(isDark = isDark)
+        }
     }
 }
 
@@ -359,7 +371,7 @@ private fun SkeletonQuotaRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .height(44.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -422,24 +434,24 @@ private fun SkeletonQuotaRow(
         // 右侧骨架：占位数值 + 流光扫光空圆环
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "--%",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = StudioDesignTokens.TextSize.cardTitle
+                    fontSize = 16.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(42.dp)
+                modifier = Modifier.width(46.dp)
             )
 
             // 占位圆环（流光动画）
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(26.dp)
                     .studioShimmer(shape = CircleShape, isDark = isDark)
             )
         }
@@ -465,14 +477,14 @@ private fun RingFamilySection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 模型族标题栏 (左侧：模型族名与状态点；右侧：运行时状态标签与紧迫度微指标，两端对齐且恒定行高)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 20.dp),
+                .height(24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -527,6 +539,14 @@ private fun RingFamilySection(
 
         weekly?.let { item ->
             RingQuotaRow(groupName = group.label, title = s.accountsQuotaWeekly, item = item, isDark = isDark)
+        }
+
+        // 仅在调试模式下展示调度顺位遥测条 (普通生产模式完全折叠为 0dp)
+        if (isDebugMode && urgencyDiagnosis != null) {
+            DebugTelemetrySlot(
+                diagnosis = urgencyDiagnosis,
+                isDark = isDark
+            )
         }
     }
 }
@@ -720,7 +740,7 @@ private fun RingQuotaRow(
             buildAnnotatedString {
                 withStyle(
                     SpanStyle(
-                        color = if (isBlockedByWeekly) textTertiary else if (isFull) fullColor else textSecondary,
+                        color = if (isBlockedByWeekly) textTertiary else textSecondary,
                         fontWeight = FontWeight.SemiBold
                     )
                 ) {
@@ -729,7 +749,7 @@ private fun RingQuotaRow(
                 if (formattedDate != null) {
                     withStyle(
                         SpanStyle(
-                            color = if (isBlockedByWeekly) textTertiary else if (isFull) fullColor else textTertiary,
+                            color = textTertiary,
                             fontWeight = FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
@@ -744,14 +764,14 @@ private fun RingQuotaRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .height(44.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 左侧：名称 + 高亮完整时间文案
         Column(
             modifier = Modifier.weight(1f).padding(end = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -805,18 +825,164 @@ private fun RingQuotaRow(
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = StudioDesignTokens.TextSize.cardTitle
+                    fontSize = 16.sp
                 ),
                 color = barColor,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(42.dp)
+                modifier = Modifier.width(46.dp)
             )
 
             StudioCircularGauge(
                 percentage = targetPct,
                 barColor = barColor,
-                size = 22.dp,
-                strokeWidth = 4.dp
+                size = 26.dp,
+                strokeWidth = 4.5.dp
+            )
+        }
+    }
+}
+
+/**
+ * 仅在调试模式 (isDebugMode == true) 下展现的调度顺位与权重指标行。
+ * 去除多余外框包裹与状态文字，采用极简两端对齐与等宽字阶，普通生产模式下完全折叠隐藏 (0dp)。
+ */
+@Composable
+private fun DebugTelemetrySlot(
+    diagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis,
+    isDark: Boolean
+) {
+    val tooltipText = remember(diagnosis) {
+        buildString {
+            append("【调度算法调试情报】\n")
+            append("• 梯队定位: ${diagnosis.tier.label}\n")
+            append("• 周重置顺位分: ${diagnosis.formattedWeeklyResetPriorityScore()} (数值越低/越先重置，优先顺位越高)\n")
+            append("• 5小时衰减分: ${diagnosis.formattedFiveHourScore()}\n")
+            if (diagnosis.isNearDeath) {
+                append("• 异常诊断: ${diagnosis.unavailableReason() ?: "额度低于可用阈值"}\n")
+            }
+            append("提示: 仅在设置中开启调试模式时展示")
+        }
+    }
+
+    val hairlineColor = if (isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+
+    StudioTooltip(
+        text = tooltipText,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            HorizontalDivider(
+                color = hairlineColor,
+                thickness = 0.5.dp
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // 左侧：周顺位分
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "周顺位分",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = diagnosis.formattedWeeklyResetPriorityScore(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // 右侧：5小时权重分
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "5h 权重",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = diagnosis.formattedFiveHourScore(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugTelemetrySkeletonSlot(
+    isDark: Boolean
+) {
+    val hairlineColor = if (isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        HorizontalDivider(
+            color = hairlineColor,
+            thickness = 0.5.dp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(68.dp)
+                    .height(9.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .studioShimmer(shape = RoundedCornerShape(2.dp), isDark = isDark)
+            )
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(9.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .studioShimmer(shape = RoundedCornerShape(2.dp), isDark = isDark)
             )
         }
     }

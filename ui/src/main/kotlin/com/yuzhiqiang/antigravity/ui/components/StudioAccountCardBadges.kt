@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -190,24 +191,28 @@ internal fun SessionBoundBadge(
         Surface(
             shape = CircleShape,
             color = bg,
-            modifier = if (isClickable) {
-                Modifier
-                    .hoverable(interactionSource)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null
-                    ) {
-                        onNavigateToSession(boundSessions.first().first)
+            modifier = Modifier
+                .height(18.dp)
+                .then(
+                    if (isClickable) {
+                        Modifier
+                            .hoverable(interactionSource)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null
+                            ) {
+                                onNavigateToSession(boundSessions.first().first)
+                            }
+                    } else {
+                        Modifier.hoverable(interactionSource)
                     }
-            } else {
-                Modifier.hoverable(interactionSource)
-            }
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Link,
@@ -217,8 +222,11 @@ internal fun SessionBoundBadge(
                 )
                 Text(
                     text = s.accountsBadgeSessionBound(count),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
@@ -241,12 +249,13 @@ internal fun RoundRobinPoolBadge(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.11f)
+            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.11f),
+            modifier = Modifier.height(18.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Autorenew,
@@ -256,8 +265,11 @@ internal fun RoundRobinPoolBadge(
                 )
                 Text(
                     text = s.accountsBadgeRoundRobinPool,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -281,12 +293,13 @@ internal fun RelayServingBadge(
     ) {
         Surface(
             shape = CircleShape,
-            color = bgColor
+            color = bgColor,
+            modifier = Modifier.height(18.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -296,8 +309,11 @@ internal fun RelayServingBadge(
                 )
                 Text(
                     text = s.accountsBadgeRelayServing,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = accentColor
                 )
             }
@@ -321,12 +337,13 @@ internal fun ExpiringServingBadge(
     ) {
         Surface(
             shape = CircleShape,
-            color = bgColor
+            color = bgColor,
+            modifier = Modifier.height(18.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -336,8 +353,11 @@ internal fun ExpiringServingBadge(
                 )
                 Text(
                     text = s.accountsBadgeExpiringServing,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = accentColor
                 )
             }
@@ -364,22 +384,26 @@ internal fun ProxyConfigBadge(
         Surface(
             shape = CircleShape,
             color = if (onConfigureProxy != null && isHovered) proxyBadgeStyle.bg.copy(alpha = if (isDark) 0.65f else 0.80f) else proxyBadgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f),
-            modifier = if (onConfigureProxy != null) {
-                Modifier
-                    .hoverable(interactionSource)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null
-                    ) { onConfigureProxy() }
-            } else {
-                Modifier
-            }
+            modifier = Modifier
+                .height(18.dp)
+                .then(
+                    if (onConfigureProxy != null) {
+                        Modifier
+                            .hoverable(interactionSource)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null
+                            ) { onConfigureProxy() }
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Dns,
@@ -389,8 +413,11 @@ internal fun ProxyConfigBadge(
                 )
                 Text(
                     text = "${proxy.protocol.name} ${proxy.port}",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = proxyBadgeStyle.text
                 )
             }
@@ -445,13 +472,14 @@ internal fun AccountAnomalyBadge(
             shape = CircleShape,
             color = badgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f),
             modifier = Modifier
+                .height(18.dp)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(onClick = onClick)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ErrorOutline,
@@ -461,8 +489,11 @@ internal fun AccountAnomalyBadge(
                 )
                 Text(
                     text = anomaly.badgeLabel,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = badgeStyle.text
                 )
             }
