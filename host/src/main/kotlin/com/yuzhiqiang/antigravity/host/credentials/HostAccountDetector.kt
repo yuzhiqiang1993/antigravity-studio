@@ -66,7 +66,7 @@ object HostAccountDetector {
      *
      * 外部 OAuth 凭据只有一个共享来源；运行日志仅在共享文件不存在时作为兼容发现信息，
      * 不覆盖共享文件中的账号，也不把 App 的 jetski/运行态状态当成另一套账号凭据。
-     * 此方法不代表 macOS App 的运行态；macOS App 的运行态确认必须走 [detectAppActiveProfile]。
+     * 此方法不代表 macOS App 的运行态；macOS App 的运行态确认必须走 [detectAppCliAccountProbes]。
      */
     @Volatile
     private var cachedSharedExternalProfile: CliAppAccountProfile? = null

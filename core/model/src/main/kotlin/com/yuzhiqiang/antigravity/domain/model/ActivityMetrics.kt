@@ -114,6 +114,11 @@ val ActivityLog.throughputTokensPerSecond: Double?
         return if (tps.isFinite() && tps > 0.0) tps else null
     }
 
+/**
+ * 提取已完成有效请求的纯生成速率样本（generationTokensPerSecond）。
+ * 注意：历史保留函数名虽然包含 throughput，但其实际统计口径为 Token 生成速率而非端到端吞吐率；
+ * 端到端吞吐率样本请参见 [e2eThroughputSamples]。
+ */
 fun throughputSamples(logs: List<ActivityLog>): List<Double> {
     return logs.filter {
         !it.isPending && it.statusCode in 200..399

@@ -61,8 +61,8 @@ data class RouteAttributionSummary(
     @SerialName("requested_model_name") val requestedModelName: String = "",
     @SerialName("response_model_name") val responseModelName: String? = null,
     /**
-     * 需要单独展示给用户的上游实际模型：仅当上游回执与网关运行模型不同时才非空。
-     * 二者一致时用户看不出差别，置空即可，避免展示冗余信息。
+     * 上游网关回执中返回的实际模型标识（如存在且非空）。
+     * 用于向用户如实展示服务端回执的模型 ID（运行模型展示名与上游实际 ID 各具排查与辨识价值）。
      */
     @SerialName("upstream_model_name") val upstreamModelName: String? = null,
     /** 本次请求是否已拿到上游模型回执；false 表示尚未确定，展示层不应据此清空历史结论。 */

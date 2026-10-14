@@ -433,7 +433,7 @@ class QuotaFetchService(
      * 2. 当存在配额汇总分组时，retrieveUserQuotaSummary 下是否存在 Claude / 3P 分组是最高权威判定依据；
      *    若不存在 Claude 分组，即判定为 PROMO_GEMINI_ONLY（Jio / 促销受限号）；
      * 3. 当配额汇总分组为空时（如离线单测或仅有模型池目录场景），回退至通过模型池中是否存在 Claude 模型判定；
-     * 4. 在具备 Claude 权限的前提下，若 Claude 模型上携带退场退订告警，判定为 PROMO_EXPIRING，否则为 COMMERCIAL_PAID。
+     * 4. 在具备 Claude 权限的前提下，无论是否含有退场告警，均统一归一化判定为 COMMERCIAL_PAID（全功能 Pro），告警仅用于展示/降级提示。
      */
     fun resolveProChannelTier(
         isPro: Boolean,

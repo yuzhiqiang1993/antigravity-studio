@@ -15,8 +15,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * 官方 IDE 扩展插件（当前纳管 VS Code 扩展）宿主管理器。
  *
- * 采用无损 settings.json 注入机制管理 VS Code 官方 Antigravity 插件，
- * 配合 HostOwnershipStore 实现零二进制破坏与 100% 可逆还原。
+ * 采用 ConnectRPC 运行时热注入机制与独立收据持久化纳管 VS Code 官方 Antigravity 插件，
+ * 绝不篡改 settings.json 全局代理配置，配合 HostOwnershipStore 实现零二进制破坏与 100% 可逆还原。
  */
 object ExtensionHostManager {
 

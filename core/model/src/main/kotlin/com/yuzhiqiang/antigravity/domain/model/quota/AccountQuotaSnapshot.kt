@@ -52,7 +52,7 @@ data class AccountQuotaSnapshot(
         }
 
     /**
-     * 查找 Claude 3.7 / 3.5 主力配额
+     * 查找 Claude 模型族（如 Sonnet / Opus）主力 5 小时配额。
      */
     fun claudeQuota(): ModelQuotaInfo? {
         val claudeGroups = groups.filter { it.family.equals("claude", ignoreCase = true) }
@@ -69,7 +69,7 @@ data class AccountQuotaSnapshot(
     }
 
     /**
-     * 查找 Gemini 2.5 Pro 主力配额
+     * 查找 Gemini Pro 规格主力 5 小时配额。
      */
     fun geminiProQuota(): ModelQuotaInfo? {
         val geminiGroups = groups.filter { it.family.equals("gemini", ignoreCase = true) }
@@ -83,7 +83,7 @@ data class AccountQuotaSnapshot(
     }
 
     /**
-     * 查找 Gemini 2.5 Flash 主力配额
+     * 查找 Gemini Flash 规格主力 5 小时配额。
      */
     fun geminiFlashQuota(): ModelQuotaInfo? {
         val geminiGroups = groups.filter { it.family.equals("gemini", ignoreCase = true) }

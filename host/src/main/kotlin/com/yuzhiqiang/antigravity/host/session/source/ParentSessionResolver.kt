@@ -20,7 +20,7 @@ object ParentSessionResolver : ParentSessionQuery {
      *
      * 宿主写入 conversation_summaries.db 的时机可能晚于子代理首个请求到达代理的时机，
      * 若把当时的「查不到父会话」长期缓存，该会话会被一直误判为主会话。因此负结果只保留
-     * 极短时间（2.5 秒），使子代理时序差消除后能迅速重新查盘；正结果不受影响，长期有效。
+     * 极短时间（10 秒），使子代理时序差消除后能迅速重新查盘；正结果不受影响，长期有效。
      */
     private const val NEGATIVE_CACHE_TTL_MS = 10_000L
 

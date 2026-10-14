@@ -14,8 +14,9 @@ import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 
 /**
- * 代理连接测试器，对标 agy-byok 的 test_connection 命令。
- * 通过向代理发送一个轻量请求来验证代理是否可达。
+ * 网络与服务商连通性测试器。
+ * 负责从本地向外部官方 Cloud Code 服务、系统出站代理以及第三方 AI Provider 模型端点
+ * 发起轻量连通性嗅探与鉴权验证。
  */
 object ConnectionTester {
 

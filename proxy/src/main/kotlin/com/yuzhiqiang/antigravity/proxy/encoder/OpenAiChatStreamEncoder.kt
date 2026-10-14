@@ -27,7 +27,7 @@ import java.util.UUID
  *    - 协议流末下发标准终止指示符 `data: [DONE]\n\n`，标志全流安全闭合。
  *
  * 3. **线程安全性与单次调用生命周期**：
- *    - 实例设计为非线程安全单请求专用，由调用方协程在单一写出管道中顺序调用 [encode]，并在结束时调用 [finishStream]。
+ *    - 实例设计为非线程安全单请求专用，由调用方协程在单一写出管道中顺序调用 [encode]，并在结束时调用 [finish]。
  */
 class OpenAiChatStreamEncoder(
     private var modelVersion: String? = null

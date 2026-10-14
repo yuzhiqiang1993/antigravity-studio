@@ -24,7 +24,7 @@ object ProcessCommand {
      * @param command 要执行的命令及参数
      * @param timeoutSeconds 最大等待时长，超时后强制销毁子进程
      * @param mergeStderr 是否将标准错误合并到标准输出
-     * @return 命令输出文本，执行失败返回 null
+     * @return 包含退出码、标准输出、错误输出、超时标志与错误信息的 [CommandResult] 对象
      */
     fun runCommand(
         vararg command: String,
