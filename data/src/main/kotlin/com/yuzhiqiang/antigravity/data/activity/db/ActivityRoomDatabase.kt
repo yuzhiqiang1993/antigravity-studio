@@ -39,9 +39,15 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE activity_logs ADD COLUMN is_subagent INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [ActivityLogEntity::class, ActivityPayloadEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class ActivityRoomDatabase : RoomDatabase() {
@@ -52,7 +58,7 @@ fun createActivityRoomDatabase(dbFile: File): ActivityRoomDatabase {
     return Room.databaseBuilder<ActivityRoomDatabase>(
         name = dbFile.absolutePath
     )
-        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
         .setDriver(BundledSQLiteDriver())
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .addCallback(object : RoomDatabase.Callback() {

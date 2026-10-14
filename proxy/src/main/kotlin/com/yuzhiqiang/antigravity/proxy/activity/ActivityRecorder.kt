@@ -515,6 +515,9 @@ object ActivityRecorder : LiveActivityBuffer {
             responseHeaders = params.responseHeaders ?: log.responseHeaders,
             responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,
             diagnostics = if (params.diagnostics.isNotEmpty()) params.diagnostics else log.diagnostics,
+            isSubagent = log.isSubagent || ((params.sessionId ?: log.sessionId)?.takeIf { it.isNotBlank() }?.let {
+                parentSessionQuery.resolveParentSessionId(it) != null
+            } ?: false),
             isPending = false
         )
     }
@@ -760,6 +763,11 @@ object ActivityRecorder : LiveActivityBuffer {
             meaningfulChunkCount = meaningfulChunkCount
         )
         val finalUnmeasurableReason = speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
+        val cleanSessionId = sessionId?.takeIf { it.isNotBlank() }
+        val isSubagent = if (cleanSessionId != null) {
+            parentSessionQuery.resolveParentSessionId(cleanSessionId) != null
+        } else false
+
         val newLog = ActivityLog(
             id = UUID.randomUUID().toString(),
             timestamp = timestamp,
@@ -805,7 +813,8 @@ object ActivityRecorder : LiveActivityBuffer {
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody),
             responseHeaders = responseHeaders,
-            responseBody = sanitizePayload(responseBody)
+            responseBody = sanitizePayload(responseBody),
+            isSubagent = isSubagent
         )
         _logs.update { current ->
             val next = ArrayList<ActivityLog>(minOf(current.size + 1, MAX_LOGS))
