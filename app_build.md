@@ -31,7 +31,7 @@
 | **`debug`** | 本地 `run` 默认 | `true` | 开发调试使用：保留原始 JSON、修改后 JSON 协议审查等开发者入口，输出详尽调试日志 |
 | **`release`** | `dist` / `build` / `assemble` 默认 | `false` | 正式分发使用：隐藏内部调试入口，开启 ProGuard 代码裁剪与名称混淆 |
 
-`run` 不指定参数时使用 debug；显式传入 `--build-type release` 时会执行 `runRelease`。Release 配置为 `isEnabled=true`、`obfuscate=true`、`optimize=false`：**关闭额外字节码优化，但仍执行 shrink + obfuscate（代码裁剪与名称混淆）**，不改变现有 JVM 运行参数。
+`run` 不指定参数时使用 debug；显式传入 `--build-type release` 时会执行 `runRelease`。Release 配置为 `isEnabled=true`、`obfuscate=true`、`optimize=true`：**在代码裁剪与名称混淆之外，同时开启 ProGuard 深度字节码优化**（方法内联、常量折叠与死代码消除），并配合 `-repackageclasses` 包平坦化对抗逆向。为避免优化引入运行时缺陷，`proguard-rules.pro` 做了三处定向收敛：禁止返回类型特化（`!method/specialization/returntype`，防止 coroutine `launch` 被改写触发 VerifyError）、保留所有 `volatile` 字段名（供 atomicfu 按名反射）、`UsageAggregator` 仅保留裁剪与混淆而不做成员优化（防止聚合后 StackMap 非法导致用量页无限骨架屏）。
 
 混淆以业务稳定性为先：保留已验证的反射、JNI、服务加载和资源规则，不以重命名比例为目标，也不为了删除日志开启全局优化。Release 通过 `BuildInfo.DEBUG` 编译期移除统一日志入口的全部级别打印及消息 Lambda，环境变量、JVM 参数和运行期开关均不能重新开启；Debug 继续保留日志能力。更新下载器同样使用统一入口，业务活动记录、数据持久化和用户可见错误提示不删除。SLF4J 继续使用 no-op 实现；不重定向全局 stdout/stderr 来掩盖 JVM 或原生库的致命错误。
 
@@ -154,6 +154,7 @@ desktopApp/build/compose/binaries/main-release/
 
 - 混淆报告固定输出到 `desktopApp/build/reports/proguard/release/`，其中 `mapping.txt` 用于将混淆后的堆栈通过 ProGuard ReTrace 还原。排查崩溃时必须使用与安装包版本、平台和构建对应的 mapping，不能拿最新一次构建的报告替代。
 - Release 分发构建结束后，脚本和 Windows CI 都会校验 mapping 存在且业务类确有重命名；只有成员箭头、第三方类映射或原名保留记录不能通过校验。
+- 此外 `./gradlew :desktopApp:verifyReleaseUsage -PbuildType=release` 会在不启动图形界面的前提下加载混淆后的用量聚合字节码，验证 `UsageAggregator` 未因优化产生非法字节码；该检查已接入 CI 与发布流水线。
 - CI 按版本、平台与架构将报告单独上传到私有 core 仓库的 Actions 工件，不放入安装包或公开 Release 附件。本地发布也应另行妥善保存对应报告。
 - 混淆不是字符串加密，也不能替代凭据保护。macOS 构建成功不代表 Windows 原生接口已验证；Windows 凭据和 JNA 行为仍需在 Windows 上实际回归。
 
@@ -229,6 +230,7 @@ gh release upload "v1.8.0" desktopApp/build/compose/binaries/main-release/dmg/An
 #### 步骤 4：CI 自动校验聚合与正式发布
 - CI 阶段 3（`publish-release`）：内置 10 分钟轮询等待机制。一旦检测到本地上传的 arm64 包以及云端生成的 x64、exe 包全部齐备：
   - 自动校验全部平台的二进制大小与 `.manifest.json` 侧车完整性。
+  - 若 manifest 缺少 Ed25519 签名侧车（`.manifest.json.sig`），利用 CI 的 `UPDATE_SIGNING_PRIVATE_KEY` 自动补签并上传——客户端更新校验会强制验证该签名。
   - 自动生成客户端热更新所需的 `latest.json` 元数据文件。
   - 将 Draft Release 正式发布为公开 Published 状态！
 - （若超时未上传，可在本地上传完毕后，在 GitHub Actions 页面直接点击 **"Re-run failed jobs"** 触发发布）。
