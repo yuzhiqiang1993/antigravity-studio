@@ -288,7 +288,7 @@ object AppTokens {
             border = Color(0xFFCBD5E1)
         ),
         reasoning = FeatureStyle(
-            foreground = Color(0xFF6B21A8),     // 沉稳深琉璃紫 (Purple-700)
+            foreground = Color(0xFF6B21A8),     // 沉稳深琉璃紫 (Purple-800)
             container = Color(0xFFF7F3FA),      // 极浅微紫灰底
             border = Color(0xFFCBD5E1)
         ),

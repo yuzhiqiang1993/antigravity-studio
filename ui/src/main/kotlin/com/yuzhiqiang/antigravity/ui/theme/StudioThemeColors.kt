@@ -15,9 +15,9 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostType
 /**
  * 独立的配额进度条暗色调色彩体系 (Independent Dark-Toned Quota Palette)
  * 严格按照高质感、沉稳不刺眼的暗色调设计：
- * - 额度健康 (>= 50%) -> 沉稳森林绿 / 暗翡翠绿 (Dark Forest Green)
- * - 额度紧张 (20% ~ 49%) -> 沉稳暗琥珀 / 焦糖金 (Dark Amber / Muted Gold)
- * - 额度即将用尽 (< 20%) -> 沉稳深绯红 / 暗酒红 (Dark Crimson / Muted Red)
+ * - 额度健康 (>= 70%) -> 沉稳森林绿 / 暗翡翠绿 (Dark Forest Green)
+ * - 额度紧张 (30% ~ 69%) -> 沉稳暗琥珀 / 焦糖金 (Dark Amber / Muted Gold)
+ * - 额度即将用尽 (< 30%) -> 沉稳深绯红 / 暗酒红 (Dark Crimson / Muted Red)
  */
 @Immutable
 data class QuotaLevelStyle(

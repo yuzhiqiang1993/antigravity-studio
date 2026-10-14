@@ -313,7 +313,7 @@ object ThemePalettes {
                 onErrorContainer = LightOnErrorContainer
             )
             ThemePalette.BLUE -> lightColorScheme(
-                primary = Color(0xFF0284C7),          // 沉稳清冽海蓝 (Sky-700)
+                primary = Color(0xFF0284C7),          // 沉稳清冽海蓝 (Sky-600)
                 onPrimary = Color(0xFFFFFFFF),
                 primaryContainer = Color(0xFFE0F2FE), // 冰川湛蓝高光底
                 onPrimaryContainer = Color(0xFF0369A1),
