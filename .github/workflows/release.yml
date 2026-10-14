@@ -250,6 +250,11 @@ jobs:
           path: desktopApp/build/reports/proguard/release/
           if-no-files-found: error
 
+      - name: Verify Release Usage Bytecode
+        if: steps.check_existing.outputs.skip_build != 'true'
+        shell: bash
+        run: ./gradlew :desktopApp:verifyReleaseUsage -PbuildType=release
+
       # 整理产物并生成 Manifest 与 Ed25519 签名 (Unix)
       - name: Generate Manifest & Sign Artifacts (Unix)
         if: runner.os != 'Windows' && steps.check_existing.outputs.skip_build != 'true'

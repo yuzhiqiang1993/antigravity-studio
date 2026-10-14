@@ -140,3 +140,22 @@ tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
     jvmArgs(studioJvmArgs)
 }
+
+val releaseJars = layout.buildDirectory.dir("compose/tmp/main-release/proguard")
+val releaseMapping = layout.buildDirectory.file("reports/proguard/release/mapping.txt")
+val usageVerification = rootProject.layout.projectDirectory.file("scripts/VerifyReleaseUsage.java")
+
+tasks.register<JavaExec>("verifyReleaseUsage") {
+    group = "verification"
+    description = "Verify ProGuard-processed usage bytecode without starting the desktop app"
+    dependsOn("proguardReleaseJars")
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    classpath = files(releaseJars.map {
+        it.asFileTree.matching { include("*.jar") }
+    })
+    mainClass.set(usageVerification.asFile.absolutePath)
+    args(releaseMapping.get().asFile.absolutePath)
+    jvmArgs("-Xverify:all")
+    inputs.file(usageVerification)
+    inputs.file(releaseMapping)
+}

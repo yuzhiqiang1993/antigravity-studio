@@ -19,6 +19,9 @@
 # -overloadaggressively 会把同类字段重命名为同名，AtomicXxxFieldUpdater 按名反射时拿到错误类型的字段（atomicfu AtomicInt: Must be integer type），因此保留所有 volatile 字段名
 -keepclassmembernames class * { volatile <fields>; }
 
+# 聚合方法优化后产生不合法的 StackMap；保留裁剪与混淆，仅禁止该类及其成员优化。
+-keep,allowshrinking,allowobfuscation class com.yuzhiqiang.antigravity.data.usage.UsageAggregator { *; }
+
 # Room 数据库、DAO 及其生成类完整保留，防止内部 openDelegate、DAO 绑定和反射构造被重命名或裁减
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keepclassmembers class * extends androidx.room.RoomDatabase { *; }
