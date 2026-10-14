@@ -662,3 +662,40 @@ internal fun ActivityRowMetricsSummary(
         }
     }
 }
+
+@Composable
+internal fun SubagentBadge(
+    s: Strings,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.isDark
+    Surface(
+        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+        color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, primaryColor.copy(alpha = if (isDark) 0.35f else 0.25f)),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.SmartToy,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = primaryColor
+            )
+            Text(
+                text = s.topologySubagentBadge,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = primaryColor,
+                maxLines = 1,
+                lineHeight = 15.sp
+            )
+        }
+    }
+}
+

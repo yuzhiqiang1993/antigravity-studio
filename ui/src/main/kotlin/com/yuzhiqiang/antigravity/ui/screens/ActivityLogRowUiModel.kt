@@ -64,7 +64,8 @@ data class ActivityLogRowUiModel(
     val tokensTooltip: String?,
     val costText: String?,
     val costTooltip: String?,
-    val errorMessage: String?
+    val errorMessage: String?,
+    val isSubagent: Boolean = false
 )
 
 /**
@@ -298,7 +299,8 @@ fun ActivityLog.toUiModel(
         tokensTooltip = tokensTooltip,
         costText = costText,
         costTooltip = costTooltip,
-        errorMessage = this.errorMessage
+        errorMessage = this.errorMessage,
+        isSubagent = this.isSubagent
     )
 }
 

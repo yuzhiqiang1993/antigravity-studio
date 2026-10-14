@@ -249,6 +249,9 @@ private fun matchesLogQuery(
             AgentActionType.CHAT_RESPONSE -> {}
         }
     }
+    if (log.isSubagent) {
+        if ("子代理".contains(normalizedQuery) || "subagent".contains(normalizedQuery)) return true
+    }
     if (log.primaryToolTarget?.lowercase()?.contains(normalizedQuery) == true) return true
     if (log.primaryToolSummary?.lowercase()?.contains(normalizedQuery) == true) return true
     if (log.toolCallName == null && log.isAiChatRequest()) {
