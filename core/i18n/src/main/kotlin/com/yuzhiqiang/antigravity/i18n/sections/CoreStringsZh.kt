@@ -374,6 +374,8 @@ object CoreStringsZh : CoreStrings {
     override val overviewProxyStopped = "已停止"
     override val overviewCopyAddress = "复制地址"
     override val overviewCopiedProxyAddress = "已复制代理地址"
+    override fun overviewGatewayRunningTooltip(port: Int) = "本地代理核心运行中 (端口: $port) · 点击复制地址"
+    override val overviewGatewayStoppedTooltip = "本地代理核心未运行"
 
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "调度信息："
