@@ -693,7 +693,7 @@ object StudioDesignTokens {
         val topIconButtonSize = 36.dp
         val topIconInnerSize = 18.dp
         val chipHeight = 36.dp
-        val cardActionSize = 28.dp
+        val cardActionSize = 32.dp
         val cardActionIconSize = 16.dp   // 纯偶数 16dp
         val progressBarHeight = 4.dp     // 纯偶数 4dp
         val checkboxSize = 16.dp         // 纯偶数 16dp

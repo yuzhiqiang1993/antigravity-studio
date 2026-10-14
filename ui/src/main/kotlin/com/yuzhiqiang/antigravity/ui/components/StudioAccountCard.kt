@@ -291,13 +291,15 @@ fun StudioAccountCard(
                         )
                     }
                 }
-                .padding(StudioDesignTokens.Padding.cardInner),
-            verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
+                .padding(horizontal = StudioDesignTokens.Padding.cardInner, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
             // 1. 顶部身份行：[邮箱 + 备注 (左)] + [订阅级别徽章 (右)]，全宽舒展且固定单行
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -413,18 +415,22 @@ fun StudioAccountCard(
 
                         Box(
                             modifier = Modifier
+                                .height(20.dp)
                                 .clip(shape)
                                 .then(bgModifier)
                                 .then(borderModifier)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = badgeLabel,
-                                fontSize = StudioDesignTokens.TextSize.micro,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeStyle.text,
-                                letterSpacing = 0.2.sp
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = StudioDesignTokens.TextSize.micro,
+                                    lineHeight = StudioDesignTokens.TextSize.micro,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = badgeStyle.text
                             )
                         }
                     }
@@ -488,12 +494,13 @@ fun StudioAccountCard(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = hostBadgeStyle.bg.copy(alpha = if (isDark) 0.42f else 0.62f)
+                                    color = hostBadgeStyle.bg.copy(alpha = if (isDark) 0.42f else 0.62f),
+                                    modifier = Modifier.height(18.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -503,8 +510,11 @@ fun StudioAccountCard(
                                         )
                                         Text(
                                             text = activeHostLabel,
-                                            fontSize = StudioDesignTokens.TextSize.micro,
-                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = StudioDesignTokens.TextSize.micro,
+                                                lineHeight = StudioDesignTokens.TextSize.micro,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
                                             color = hostBadgeStyle.text
                                         )
                                     }
@@ -520,15 +530,23 @@ fun StudioAccountCard(
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = suspendedBadgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f)
+                                        color = suspendedBadgeStyle.bg.copy(alpha = if (isDark) 0.45f else 0.65f),
+                                        modifier = Modifier.height(18.dp)
                                     ) {
-                                        Text(
-                                            text = state.suspendedBadgeLabel ?: s.accountsBadgeSuspended,
-                                            fontSize = StudioDesignTokens.TextSize.micro,
-                                            fontWeight = FontWeight.Medium,
-                                            color = suspendedBadgeStyle.text.copy(alpha = 0.88f),
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = state.suspendedBadgeLabel ?: s.accountsBadgeSuspended,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = StudioDesignTokens.TextSize.micro,
+                                                    lineHeight = StudioDesignTokens.TextSize.micro,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                color = suspendedBadgeStyle.text.copy(alpha = 0.88f)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -582,7 +600,9 @@ fun StudioAccountCard(
 
             // 3. 底部元数据与极简操作栏
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
