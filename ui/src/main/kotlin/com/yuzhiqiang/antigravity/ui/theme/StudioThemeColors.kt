@@ -64,81 +64,69 @@ object StudioBadgeColors {
     fun tierBadge(tier: AccountTier, isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return when (tier) {
             AccountTier.ULTRA -> BadgeStyle(
-                bg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
-                text = MaterialTheme.colorScheme.onTertiaryContainer,
-                border = MaterialTheme.colorScheme.tertiary.copy(alpha = if (isDark) 0.40f else 0.25f)
+                bg = if (isDark) Color(0xFF78350F).copy(alpha = 0.35f) else Color(0xFFFEF3C7),
+                text = if (isDark) Color(0xFFFDE68A) else Color(0xFFB45309),
+                border = if (isDark) Color(0xFFFBBF24).copy(alpha = 0.25f) else Color(0xFFF59E0B).copy(alpha = 0.20f)
             )
-            AccountTier.PRO -> proStandardBadge(isDark)
+            AccountTier.PRO -> proPaidBadge(isDark)
             AccountTier.ENTERPRISE -> BadgeStyle(
-                bg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
-                text = MaterialTheme.colorScheme.primary,
-                border = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.45f else 0.30f)
+                bg = if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.35f) else Color(0xFFDBEAFE),
+                text = if (isDark) Color(0xFFBFDBFE) else Color(0xFF1D4ED8),
+                border = if (isDark) Color(0xFF60A5FA).copy(alpha = 0.25f) else Color(0xFF3B82F6).copy(alpha = 0.20f)
             )
             AccountTier.FREE -> BadgeStyle(
-                bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.65f),
-                text = MaterialTheme.colorScheme.onSurfaceVariant,
-                border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                bg = if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFF3F4F6),
+                text = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
+                border = Color.Transparent
             )
         }
     }
 
     /**
-     * 商业直接付费 Pro 徽章（高贵皇家紫晶微渐变 + 晶莹细微边框，质感尊贵高级）
+     * 全功能 Pro 徽章（高质感柔光紫晶胶囊，质感轻盈通透，拒绝生硬深色边框）
      */
     @Composable
     fun proPaidBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return if (isDark) {
             BadgeStyle(
-                bg = Color(0xFF2E1065).copy(alpha = 0.85f),
-                text = Color(0xFFFAF5FF),
-                border = Color(0xFFC084FC).copy(alpha = 0.45f),
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFF3B0764).copy(alpha = 0.90f),
-                        Color(0xFF581C87).copy(alpha = 0.85f)
-                    )
-                )
+                bg = Color(0xFF7C3AED).copy(alpha = 0.20f),
+                text = Color(0xFFDDD6FE),
+                border = Color(0xFFA78BFA).copy(alpha = 0.25f)
             )
         } else {
             BadgeStyle(
-                bg = Color(0xFFF3E8FF),
-                text = Color(0xFF6B21A8),
-                border = Color(0xFFA855F7).copy(alpha = 0.45f),
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFFF5F3FF),
-                        Color(0xFFEDE9FE)
-                    )
-                )
+                bg = Color(0xFFEDE9FE),
+                text = Color(0xFF6D28D9),
+                border = Color(0xFF7C3AED).copy(alpha = 0.15f)
             )
         }
     }
 
     /**
-     * 其他非直接付费 / 促销赠送 / 渠道受限 Pro 徽章（低调纯粹、克制标准的中性轻微标）
+     * 渠道受限 Pro 徽章（如仅限 Gemini 的 Jio 账号，克制中性灰胶囊）
      */
     @Composable
     fun proStandardBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return if (isDark) {
             BadgeStyle(
                 bg = Color.White.copy(alpha = 0.06f),
-                text = Color(0xFFCBD5E1),
-                border = Color.White.copy(alpha = 0.12f)
+                text = Color(0xFF94A3B8),
+                border = Color.White.copy(alpha = 0.10f)
             )
         } else {
             BadgeStyle(
                 bg = Color(0xFFF1F5F9),
-                text = Color(0xFF475569),
-                border = Color(0xFFCBD5E1).copy(alpha = 0.60f)
+                text = Color(0xFF64748B),
+                border = Color(0xFFCBD5E1).copy(alpha = 0.35f)
             )
         }
     }
 
     /**
-     * 促销赠送过渡期 Pro 徽章（重定向至标准克制 Pro 样式）
+     * 促销赠送过渡期 Pro 徽章（统一为高质感 Pro 样式）
      */
     @Composable
-    fun proExpiringBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle = proStandardBadge(isDark)
+    fun proExpiringBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle = proPaidBadge(isDark)
 
     /**
      * 渠道受限 Pro 徽章（重定向至标准克制 Pro 样式）
