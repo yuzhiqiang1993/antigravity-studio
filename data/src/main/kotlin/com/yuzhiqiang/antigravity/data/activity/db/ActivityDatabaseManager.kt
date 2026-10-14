@@ -446,6 +446,7 @@ object ActivityDatabaseManager {
             compressionState = compressionState.name,
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
+            isSubagent = isSubagent,
             modelIdentityJson = modelIdentityJson,
             extraMetadataJson = if (toolCalls.isNotEmpty() || firstTextMs != null || selectionDecision != null) {
                 json.encodeToString(ActivityExtraMetadata(toolCalls, firstTextMs, selectionDecision))
@@ -528,7 +529,8 @@ object ActivityDatabaseManager {
             toolCallName = toolCallName,
             toolCalls = metadata?.toolCalls.orEmpty(),
             firstTextMs = metadata?.firstTextMs,
-            selectionDecision = metadata?.selectionDecision
+            selectionDecision = metadata?.selectionDecision,
+            isSubagent = isSubagent
         )
     }
 }

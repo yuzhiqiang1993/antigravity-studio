@@ -155,6 +155,9 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "tool_call_name")
     val toolCallName: String? = null,
 
+    @ColumnInfo(name = "is_subagent")
+    val isSubagent: Boolean = false,
+
     // --- 弹性演进余地槽位 ---
     @ColumnInfo(name = "model_identity_json")
     val modelIdentityJson: String? = null,

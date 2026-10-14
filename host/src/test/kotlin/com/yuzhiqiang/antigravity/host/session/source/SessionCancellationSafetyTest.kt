@@ -132,6 +132,45 @@ class SessionCancellationSafetyTest {
         }
     }
 
+    /**
+     * 快速通道：宿主启动子代理时在父会话 subagents 目录下写入子代理描述文件，
+     * 此时即使子代理 messages 目录和数据库均未生成，也必须秒级解析出父会话。
+     */
+    @Test
+    fun testSubagentsMetadataFastPathResolvesParentBeforeMessages() {
+        ParentSessionResolver.clearCache()
+
+        val tempHome = kotlin.io.path.createTempDirectory("test_subagents_fastpath_").toFile()
+        try {
+            val subSessionId = "meta-sub-agent"
+            val parentSessionId = "meta-parent-agent"
+
+            // 在父会话目录下写入子代理描述文件，子代理目录本身甚至尚未创建
+            val subagentsDir = File(
+                tempHome,
+                ".gemini/antigravity/brain/$parentSessionId/.system_generated/subagents"
+            ).apply { mkdirs() }
+            File(subagentsDir, "$subSessionId.json").writeText(
+                """
+                {
+                  "conversationId": "$subSessionId",
+                  "role": "DeepCoder",
+                  "typeName": "DeepCoder"
+                }
+                """.trimIndent()
+            )
+
+            assertEquals(
+                parentSessionId,
+                ParentSessionResolver.resolveParentSessionId(subSessionId, tempHome)
+            )
+            assertEquals(parentSessionId, ParentSessionResolver.resolveCached(subSessionId))
+        } finally {
+            ParentSessionResolver.clearCache()
+            tempHome.deleteRecursively()
+        }
+    }
+
     /** 快速通道不得把普通主会话误判为子代理。 */
     @Test
     fun testMessagesFastPathIgnoresRegularSession() {

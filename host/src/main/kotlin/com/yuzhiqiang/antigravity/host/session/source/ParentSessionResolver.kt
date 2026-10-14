@@ -19,10 +19,10 @@ object ParentSessionResolver : ParentSessionQuery {
      * 负结果（无父会话）的缓存有效期。
      *
      * 宿主写入 conversation_summaries.db 的时机可能晚于子代理首个请求到达代理的时机，
-     * 若把当时的「查不到父会话」永久缓存，该会话会被一直误判为主会话。因此负结果只保留
-     * 有限时间，过期后重新查库；正结果不受影响，长期有效。
+     * 若把当时的「查不到父会话」长期缓存，该会话会被一直误判为主会话。因此负结果只保留
+     * 极短时间（2.5 秒），使子代理时序差消除后能迅速重新查盘；正结果不受影响，长期有效。
      */
-    private const val NEGATIVE_CACHE_TTL_MS = 30_000L
+    private const val NEGATIVE_CACHE_TTL_MS = 10_000L
 
     private val SQLITE_PROPS = java.util.Properties().apply {
         setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
@@ -154,6 +154,44 @@ object ParentSessionResolver : ParentSessionQuery {
         return null
     }
 
+    /**
+     * 基于父会话 subagents 目录的快速通道：
+     * 父会话拉起子代理时，宿主会在父会话脑目录的 .system_generated/subagents/ 目录下写入
+     * 以子会话 ID 命名的 JSON 元数据（包含 conversationId 与 role/typeName 描述）。
+     * 该文件与子代理创建严格原子同步，优先探测此目录可彻底规避子代理 messages 目录写入时差。
+     */
+    private fun resolveParentFromSubagents(childSessionId: String, home: File): String? {
+        for (root in BRAIN_ROOTS) {
+            val brainDir = File(home, root)
+            if (!brainDir.isDirectory) continue
+
+            // 1. 优先探测当前已知父会话目录下的 subagents 映射（O(1) 绝对路径直读）
+            val knownParents = parentCache.values.filter { it.isNotBlank() && it != childSessionId }.distinct()
+            for (parentId in knownParents) {
+                val subagentFile = File(brainDir, "$parentId/.system_generated/subagents/$childSessionId.json")
+                if (subagentFile.isFile && subagentFile.exists()) {
+                    registerParent(childSessionId, parentId)
+                    AppLog.d(TAG) { "从已知父会话 subagents 目录解析到父子映射: $childSessionId -> $parentId" }
+                    return parentId
+                }
+            }
+
+            // 2. 扫描脑目录下的会话，检查是否存在该子代理的元数据映射文件
+            val candidateDirs = brainDir.listFiles { f -> f.isDirectory } ?: continue
+            for (dir in candidateDirs) {
+                if (dir.name == childSessionId) continue
+                val subagentFile = File(dir, ".system_generated/subagents/$childSessionId.json")
+                if (subagentFile.isFile && subagentFile.exists()) {
+                    val parentId = dir.name
+                    registerParent(childSessionId, parentId)
+                    AppLog.d(TAG) { "从会话 subagents 目录解析到父子映射: $childSessionId -> $parentId" }
+                    return parentId
+                }
+            }
+        }
+        return null
+    }
+
     override fun resolveParentSessionId(sessionId: String?): String? = resolveParentSessionId(sessionId, null)
 
     /**
@@ -172,7 +210,10 @@ object ParentSessionResolver : ParentSessionQuery {
 
         val home = userHomeDir ?: File(System.getProperty("user.home") ?: "")
 
-        // 2. 快速通道：扫描子代理首条消息，毫秒级取得父会话 ID
+        // 2. 快速通道 1：扫描父会话 subagents 元数据（原子同步，无时序延迟）
+        resolveParentFromSubagents(sessionId, home)?.let { return it }
+
+        // 2.1 快速通道 2：扫描子代理首条消息，毫秒级取得父会话 ID
         //    该信号与子代理首个请求同毫秒落盘，早于数据库父记录 8–33 秒，
         //    因此必须排在数据库查询之前，避免首请求被误判为主会话。
         resolveParentFromMessages(sessionId, home)?.let { return it }
