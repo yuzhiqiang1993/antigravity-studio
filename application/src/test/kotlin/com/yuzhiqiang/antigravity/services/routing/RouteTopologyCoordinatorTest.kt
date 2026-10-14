@@ -29,7 +29,8 @@ class RouteTopologyCoordinatorTest {
         val liveLogsFlow = MutableStateFlow<List<ActivityLog>>(emptyList())
         override val liveLogs: StateFlow<List<ActivityLog>> = liveLogsFlow
         override val requestLogs: StateFlow<List<ActivityLog>> = liveLogs
-        override val executionStates: StateFlow<Map<String, ActivityExecutionState>> = MutableStateFlow(emptyMap())
+        val executionStatesFlow = MutableStateFlow<Map<String, ActivityExecutionState>>(emptyMap())
+        override val executionStates: StateFlow<Map<String, ActivityExecutionState>> = executionStatesFlow
         override val activeServingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
         override val activeSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
         override val uncertainSessionAccounts: StateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap())
@@ -814,4 +815,287 @@ class RouteTopologyCoordinatorTest {
 
         coordinator.close()
     }
+
+    @Test
+    fun testSessionActivelyWorkingDirectlyTiedToExecutionStates() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        try {
+            val pending = log("req-1").copy(sessionId = "sess-1")
+            repo.liveLogsFlow.value = listOf(pending)
+            repo.executionStatesFlow.value = mapOf(
+                "req-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+
+            // 1. 在途且 executionStates 为 WORKING 时，活跃会话与卡片必须为 WORKING
+            val activeNode = coordinator.activeSessions.value.single()
+            assertTrue(activeNode.isActivelyWorking, "在途且 executionStates 为 WORKING 时应为活跃工作态")
+            val targetCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            assertTrue(targetCards.single().isActivelyWorking, "聚合目标卡片也必须为活跃工作态")
+
+            // 2. 网络传输结束，但由于工具调用处于 Hold 保护（executionStates 仍为 WORKING），跑马灯依然点亮
+            val completedReq = pending.copy(isPending = false, statusCode = 200, firstTokenMs = 100L)
+            repo.liveLogsFlow.value = listOf(completedReq)
+            repo.executionStatesFlow.value = mapOf(
+                "hold-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = false,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+            advanceTimeBy(100L)
+            runCurrent()
+
+            val heldNode = coordinator.activeSessions.value.single()
+            assertTrue(heldNode.isActivelyWorking, "Hold 保护期间 executionStates 为 WORKING，微卡仍应点亮")
+
+            // 3. 会话停止（executionStates 移除或非 WORKING），isActivelyWorking 必须同帧（0ms）即刻为 false
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            val stoppedNode = coordinator.activeSessions.value.single()
+            assertFalse(stoppedNode.isActivelyWorking, "executionStates 消失瞬间，isActivelyWorking 必须即刻为 false")
+            val stoppedCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            assertFalse(stoppedCards.single().isActivelyWorking, "目标卡片跑马灯工作态必须同帧熄灭")
+            // 此时节点尚在 300ms 退场淡出期中，exitAlpha 仍 > 0f
+            assertTrue(stoppedNode.exitAlpha > 0f, "退场过渡期内节点平滑淡出")
+
+            // 4. 彻底退场后，活跃会话列表归零
+            advanceTimeBy(400L)
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.isEmpty(), "退场完成后活跃会话归零")
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun testRetirementDoesNotEarlyAbortWhenStreamingOrHeld() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        try {
+            val pending = log("req-1").copy(sessionId = "sess-1")
+            repo.liveLogsFlow.value = listOf(pending)
+            repo.executionStatesFlow.value = mapOf(
+                "req-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+
+            // 网络请求完成，触发 scheduleRequestRetirement
+            val done = pending.copy(isPending = false, firstTokenMs = 10L)
+            repo.liveLogsFlow.value = listOf(done)
+            // 但是保持 Hold 中（WORKING）
+            repo.executionStatesFlow.value = mapOf(
+                "hold-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = false,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+
+            // 推进 200ms：退场协程因 Hold 保护不推进 step，且绝不提前自杀
+            advanceTimeBy(200L)
+            runCurrent()
+            val heldSession = coordinator.activeSessions.value.single()
+            assertEquals(1f, heldSession.exitAlpha, "Hold 中退场步数不推进，alpha 保持 1f")
+
+            // 解除 Hold
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            // 解除后平滑推进退场
+            advanceTimeBy(180L)
+            runCurrent()
+            val fadingSession = coordinator.activeSessions.value.singleOrNull()
+            assertNotNull(fadingSession)
+            assertTrue(fadingSession.exitAlpha < 1f, "Hold 解除后顺利进入淡出阶段")
+
+            advanceTimeBy(200L)
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.isEmpty(), "退场完成后节点正常移出，无死锁孤儿")
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun testOrphanSessionSafetyCleanupRemovesInactiveZombies() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        try {
+            // 构造已完成且不在当前有效请求中的日志
+            val finished = log("req-orphan").copy(isPending = false, firstTokenMs = 50L)
+            repo.liveLogsFlow.value = listOf(finished)
+            runCurrent()
+
+            // 清空活跃日志与执行状态，让节点成为孤儿
+            repo.liveLogsFlow.value = emptyList()
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            // 超出安全期后 refresh 应安全清除孤儿节点
+            advanceTimeBy(2000L)
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.isEmpty(), "孤儿节点应在安全超时后被自动清理")
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun testRapidResurrectionDuringRetirementFadeOut() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        try {
+            // 轮次 1: 请求 req-1 启动
+            val req1 = log("req-1").copy(sessionId = "sess-1", isPending = true)
+            repo.liveLogsFlow.value = listOf(req1)
+            repo.executionStatesFlow.value = mapOf(
+                "req-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.single().isActivelyWorking)
+
+            // req-1 结束，进入退场阶段（Hold 释放）
+            val done1 = req1.copy(isPending = false, firstTokenMs = 10L)
+            repo.liveLogsFlow.value = listOf(done1)
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            // 推进 70ms，退场步数 step=1，exitAlpha 降到 0.8f
+            advanceTimeBy(70L)
+            runCurrent()
+            val fadingSession = coordinator.activeSessions.value.single()
+            assertEquals(0.8f, fadingSession.exitAlpha, 0.05f)
+            assertFalse(fadingSession.isActivelyWorking, "退场中且非 WORKING，不可点亮跑马灯")
+
+            // 突然发起轮次 2：同一个 session 快速发起 req-2（反向复苏）
+            val req2 = log("req-2").copy(sessionId = "sess-1", isPending = true, timestamp = req1.timestamp + 100L)
+            repo.liveLogsFlow.value = listOf(done1, req2)
+            repo.executionStatesFlow.value = mapOf(
+                "req-2" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-1"
+                )
+            )
+            runCurrent()
+
+            // 检查：复苏后 exitAlpha 必须恢复为 1f，isActivelyWorking 必须恢复为 true
+            val revivedSession = coordinator.activeSessions.value.single()
+            assertEquals(1f, revivedSession.exitAlpha, "新网络请求到来时，会话节点必须满血复苏为 1f")
+            assertTrue(revivedSession.isActivelyWorking, "新网络请求到来时，必须重新为 WORKING")
+            val targetCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            assertTrue(targetCards.single().isActivelyWorking, "微卡目标卡片必须即刻重新点亮跑马灯")
+
+            // req-2 再次完成并结束
+            val done2 = req2.copy(isPending = false, firstTokenMs = 15L)
+            repo.liveLogsFlow.value = listOf(done1, done2)
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            assertFalse(coordinator.activeSessions.value.single().isActivelyWorking, "会话结束瞬间即刻熄灭")
+
+            // 推进 400ms，完全退场
+            advanceTimeBy(400L)
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.isEmpty(), "完全退场后活跃会话归零")
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun testMultiSessionIsolationAndIndependentExtinction() = runTest {
+        val repo = TestActivityRepository()
+        val coordinator = coordinator(repo)
+        try {
+            // 构造两个并发会话：sess-1（gemini）与 sess-2（claude）
+            val req1 = log("req-1").copy(sessionId = "sess-1", isPending = true, routedAccountEmail = "acc1@google.com")
+            val req2 = log("req-2").copy(
+                sessionId = "sess-2",
+                isPending = true,
+                routedAccountEmail = "acc2@anthropic.com",
+                modelIdentity = ActivityModelIdentity(displayName = "claude-3-5-sonnet")
+            )
+            repo.liveLogsFlow.value = listOf(req1, req2)
+            repo.executionStatesFlow.value = mapOf(
+                "req-1" to ActivityExecutionState(
+                    accountId = "acc-1",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-1"
+                ),
+                "req-2" to ActivityExecutionState(
+                    accountId = "acc-2",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-2"
+                )
+            )
+            runCurrent()
+
+            val initialCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            assertEquals(2, initialCards.size)
+            assertTrue(initialCards.all { it.isActivelyWorking }, "两张卡片均处于 WORKING 状态")
+
+            // sess-1 率先结束，sess-2 继续保持 WORKING
+            val done1 = req1.copy(isPending = false, firstTokenMs = 20L)
+            repo.liveLogsFlow.value = listOf(done1, req2)
+            repo.executionStatesFlow.value = mapOf(
+                "req-2" to ActivityExecutionState(
+                    accountId = "acc-2",
+                    status = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING,
+                    requestPending = true,
+                    sessionId = "sess-2"
+                )
+            )
+            runCurrent()
+
+            val intermediateCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            val card1 = intermediateCards.first { it.sessionIds.contains("sess-1") }
+            val card2 = intermediateCards.first { it.sessionIds.contains("sess-2") }
+
+            assertFalse(card1.isActivelyWorking, "已完成会话 card1 必须同帧熄灭跑马灯")
+            assertTrue(card2.isActivelyWorking, "进行中会话 card2 必须保持跑马灯点亮")
+
+            // sess-2 也结束
+            val done2 = req2.copy(isPending = false, firstTokenMs = 25L)
+            repo.liveLogsFlow.value = listOf(done1, done2)
+            repo.executionStatesFlow.value = emptyMap()
+            runCurrent()
+
+            val stoppedCards = coordinator.activeSessions.value.aggregateByAccountAndModel()
+            assertTrue(stoppedCards.none { it.isActivelyWorking }, "所有会话结束后跑马灯全部熄灭")
+
+            // 经过退场时间后全部移出
+            advanceTimeBy(400L)
+            runCurrent()
+            assertTrue(coordinator.activeSessions.value.isEmpty(), "所有会话正常退场")
+        } finally {
+            coordinator.close()
+        }
+    }
 }
+

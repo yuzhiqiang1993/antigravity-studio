@@ -71,7 +71,8 @@ fun StudioGatewayHub(
     modifier: Modifier = Modifier
 ) {
     val motion = LocalStudioMotion.current
-    val isWorking = state.activeSessions.isNotEmpty() || state.activeChannelsCount > 0
+    val isWorking = state.activeChannelsCount > 0 ||
+        state.activeSessions.any { it.isActivelyWorking && it.exitAlpha >= 1f }
 
     // 建议 3: 鼠标悬停微交互
     val hoverInteractionSource = remember { MutableInteractionSource() }

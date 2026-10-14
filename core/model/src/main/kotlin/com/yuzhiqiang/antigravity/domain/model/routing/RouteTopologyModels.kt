@@ -111,7 +111,8 @@ data class ActiveSessionNodeState(
     },
     val clientSourceName: String = "Unknown Client",
     val requestId: String = sessionId,
-    val isSubagent: Boolean = false
+    val isSubagent: Boolean = false,
+    val isActivelyWorking: Boolean = false
 ) {
     val topologySlotKey: String
         get() = "$sessionId@@$accountEmailOrProvider@@$modelName"
@@ -142,7 +143,8 @@ data class TargetAccountModelNodeState(
     val phase: SessionFlowPhase = if (isCompleted) SessionFlowPhase.COMPLETED else SessionFlowPhase.STREAMING_BACK,
     val clientSourceNames: List<String> = emptyList(),
     val sourceHost: HostType? = null,
-    val isSubagent: Boolean = false
+    val isSubagent: Boolean = false,
+    val isActivelyWorking: Boolean = false
 )
 
 /**
@@ -166,6 +168,7 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
 
         val dominantPhase = sessionList.map { it.phase }.dominantFlowPhase() ?: first.phase
         val distinctSessions = sessionList.map { it.sessionId }.distinct()
+        val isAnyWorking = sessionList.any { it.isActivelyWorking }
 
         TargetAccountModelNodeState(
             key = key,
@@ -185,7 +188,8 @@ fun List<ActiveSessionNodeState>.aggregateByAccountAndModel(): List<TargetAccoun
             phase = dominantPhase,
             clientSourceNames = sessionList.map { it.clientSourceName }.distinct(),
             sourceHost = first.sourceHost,
-            isSubagent = sessionList.any { it.isSubagent }
+            isSubagent = sessionList.any { it.isSubagent },
+            isActivelyWorking = isAnyWorking
         )
     }
 }
