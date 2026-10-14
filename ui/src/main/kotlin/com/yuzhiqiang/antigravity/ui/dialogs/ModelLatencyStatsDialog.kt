@@ -78,7 +78,7 @@ fun ModelLatencyStatsDialog(
     val stats = rememberModelLatencyStats(logs)
 
     val summary = remember(stats, logs) {
-        val valid = stats.filter { it.sampleCount > 0 || it.completedCount > 0 }
+        val valid = stats.filter { it.sampleCount > 0 || it.completedCount > 0 }.distinctBy { it.modelId }
         val totalCompleted = valid.sumOf { it.completedCount }
         val activeCount = valid.size
         // 与 calculateModelLatencyStats 保持相同的模型归属口径，避免无模型日志只进入均值分子。

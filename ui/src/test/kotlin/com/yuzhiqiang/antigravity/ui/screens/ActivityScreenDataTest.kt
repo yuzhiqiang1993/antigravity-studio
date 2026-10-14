@@ -165,6 +165,61 @@ class ActivityScreenDataTest {
     }
 
     @Test
+    fun calculateModelLatencyStatsGroupsByModelIdEvenWithDifferentGroupingKeys() {
+        val initialLog = ActivityLog(
+            id = "1",
+            method = "POST",
+            path = "/v1/chat",
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-high",
+                catalogModelId = "gemini-3.8-flash-high"
+            ),
+            statusCode = 200,
+            durationMs = 4000L,
+            firstTokenMs = 1000L
+        )
+        val completedStreamLog = ActivityLog(
+            id = "2",
+            method = "POST",
+            path = "/v1/chat",
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-high",
+                catalogModelId = "gemini-3.8-flash-high",
+                responseModelId = "gemini-3.8-flash-n"
+            ),
+            statusCode = 200,
+            durationMs = 6000L,
+            firstTokenMs = 2000L
+        )
+        val differentModelLog = ActivityLog(
+            id = "3",
+            method = "POST",
+            path = "/v1/chat",
+            modelIdentity = ActivityModelIdentity(
+                requestedModelId = "gemini-3.8-flash-tiered",
+                catalogModelId = "gemini-3.8-flash-tiered"
+            ),
+            statusCode = 200,
+            durationMs = 3000L,
+            firstTokenMs = 500L
+        )
+
+        val stats = calculateModelLatencyStats(listOf(initialLog, completedStreamLog, differentModelLog))
+        assertEquals(2, stats.size)
+        val flashHighStat = stats.first { it.modelId == "gemini-3.8-flash-high" }
+        assertEquals(2, flashHighStat.sampleCount)
+        assertEquals(2, flashHighStat.completedCount)
+        assertEquals(2, flashHighStat.totalRequests)
+        assertEquals(1500L, flashHighStat.averageFirstTokenMs)
+        assertEquals(5000L, flashHighStat.averageDurationMs)
+
+        val tieredStat = stats.first { it.modelId == "gemini-3.8-flash-tiered" }
+        assertEquals(1, tieredStat.sampleCount)
+        assertEquals(1, tieredStat.completedCount)
+        assertEquals(1, tieredStat.totalRequests)
+    }
+
+    @Test
     fun testCalculateActivityStatistics() {
         val logs = listOf(
             ActivityLog(

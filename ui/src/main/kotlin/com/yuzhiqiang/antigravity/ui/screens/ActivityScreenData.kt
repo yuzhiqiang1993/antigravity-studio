@@ -194,11 +194,11 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val identity = log.modelIdentity ?: return@mapNotNull null
             val modelId = identity.primaryModelId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val displayName = identity.detailedDisplayName ?: identity.displayName?.takeIf { it.isNotBlank() }
-            Triple(identity.groupingKey, modelId to displayName, log)
+            modelId to (displayName to log)
         }
-        .groupBy({ it.first }, { it.second to it.third })
-        .map { (_, groupedLogs) ->
-            val (modelId, resolvedDisplayName) = groupedLogs.first().first
+        .groupBy({ it.first }, { it.second })
+        .map { (modelId, groupedLogs) ->
+            val resolvedDisplayName = groupedLogs.mapNotNull { it.first }.firstOrNull()
             val modelLogs = groupedLogs.map { it.second }
             val successfulLogs = modelLogs.filter { !it.isPending && it.statusCode in 200..399 }
             val firstTokenLogs = firstTokenSamples(modelLogs)
