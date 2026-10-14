@@ -278,6 +278,9 @@ internal fun ActivityLogRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (uiModel.isSubagent) {
+                        SubagentBadge(s = strings)
+                    }
                     uiModel.clientSource?.let { ClientSourceBadge(it) }
                     uiModel.accountBadge?.let { AccountBadge(uiModel = it) }
                     uiModel.sessionId?.let { sessionId ->
