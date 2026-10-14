@@ -1,40 +1,8 @@
 name: CI Quality Gate
 
+# 仅保留手动触发 (workflow_dispatch)，日常开发 push 不再自动消耗 Actions 额度。
+# 发版时的全量门禁与多平台构建由 release.yml (v* tag) 统一负责。
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'core/**'
-      - 'data/**'
-      - 'application/**'
-      - 'proxy/**'
-      - 'host/**'
-      - 'ui/**'
-      - 'desktopApp/**'
-      - 'scripts/**'
-      - 'gradle/**'
-      - 'gradlew*'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'core/**'
-      - 'data/**'
-      - 'application/**'
-      - 'proxy/**'
-      - 'host/**'
-      - 'ui/**'
-      - 'desktopApp/**'
-      - 'scripts/**'
-      - 'gradle/**'
-      - 'gradlew*'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:
