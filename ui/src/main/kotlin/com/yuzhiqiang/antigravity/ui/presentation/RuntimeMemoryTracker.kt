@@ -109,8 +109,12 @@ internal interface LinuxNativeLib : com.sun.jna.Library {
     }
 }
 
-object RuntimePerformanceTracker {
-    private val osBean: com.sun.management.OperatingSystemMXBean? by lazy {
+/**
+ * 隔离 JDK 专有的 com.sun.management.OperatingSystemMXBean。
+ * 避免 RuntimePerformanceTracker 在类加载与字节码验证期间因缺少 jdk.management 模块而触发致命 NoClassDefFoundError。
+ */
+private object SunManagementBridge {
+    private val sunOsBean: com.sun.management.OperatingSystemMXBean? by lazy {
         try {
             ManagementFactory.getPlatformMXBean(com.sun.management.OperatingSystemMXBean::class.java)
         } catch (_: Throwable) {
@@ -118,8 +122,26 @@ object RuntimePerformanceTracker {
         }
     }
 
+    fun getProcessCpuLoad(): Double {
+        return try {
+            sunOsBean?.processCpuLoad ?: -1.0
+        } catch (_: Throwable) {
+            -1.0
+        }
+    }
+
+    fun getSystemCpuLoad(): Double {
+        return try {
+            sunOsBean?.cpuLoad ?: -1.0
+        } catch (_: Throwable) {
+            -1.0
+        }
+    }
+}
+
+object RuntimePerformanceTracker {
     private val osNameLower: String by lazy {
-        (osBean?.name ?: ManagementFactory.getOperatingSystemMXBean().name ?: "").lowercase()
+        System.getProperty("os.name", "").lowercase()
     }
 
     private val isMacOs: Boolean by lazy {
@@ -136,19 +158,36 @@ object RuntimePerformanceTracker {
     private var lastRssSampleTime: Long = 0L
 
     fun currentSnapshot(): RuntimePerformanceSnapshot {
-        val memBean = ManagementFactory.getMemoryMXBean()
-        val heap = memBean.heapMemoryUsage
-        val nonHeap = memBean.nonHeapMemoryUsage
+        return try {
+            collectSnapshot()
+        } catch (_: Throwable) {
+            fallbackSnapshot()
+        }
+    }
 
-        val rawProcessCpu = osBean?.processCpuLoad ?: -1.0
-        val processors = (osBean?.availableProcessors ?: ManagementFactory.getOperatingSystemMXBean().availableProcessors).coerceAtLeast(1)
+    private fun collectSnapshot(): RuntimePerformanceSnapshot {
+        val processors = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+
+        val rawProcessCpu = try {
+            SunManagementBridge.getProcessCpuLoad()
+        } catch (_: Throwable) {
+            -1.0
+        }
+
         // 平台对齐：macOS 活动监视器采用单核累进制（Per-Core，最大 processors * 100%）；
         // Windows 任务管理器 / Linux 默认采用整机归一化（最大 100%）
         val processCpuPercent = if (rawProcessCpu >= 0.0) {
             if (isMacOs) (rawProcessCpu * processors * 100.0) else (rawProcessCpu * 100.0)
         } else 0.0
-        val rawSystemCpu = osBean?.cpuLoad ?: -1.0
+
+        val rawSystemCpu = try {
+            SunManagementBridge.getSystemCpuLoad()
+        } catch (_: Throwable) {
+            -1.0
+        }
         val systemCpuPercent = if (rawSystemCpu >= 0.0) (rawSystemCpu * 100.0) else 0.0
+
+        val memoryMetrics = readMemoryMetrics()
 
         val now = System.currentTimeMillis()
         if (now - lastRssSampleTime > 1500L || cachedRssBytes <= 0L) {
@@ -161,11 +200,62 @@ object RuntimePerformanceTracker {
             systemCpuPercent = systemCpuPercent,
             availableProcessors = processors,
             physicalMemoryRssBytes = cachedRssBytes,
-            jvmHeapUsedBytes = heap.used.coerceAtLeast(0L),
-            jvmHeapCommittedBytes = heap.committed.coerceAtLeast(0L),
-            jvmHeapMaxBytes = heap.max.coerceAtLeast(0L),
-            jvmNonHeapUsedBytes = nonHeap.used.coerceAtLeast(0L),
-            jvmNonHeapCommittedBytes = nonHeap.committed.coerceAtLeast(0L)
+            jvmHeapUsedBytes = memoryMetrics.heapUsedBytes,
+            jvmHeapCommittedBytes = memoryMetrics.heapCommittedBytes,
+            jvmHeapMaxBytes = memoryMetrics.heapMaxBytes,
+            jvmNonHeapUsedBytes = memoryMetrics.nonHeapUsedBytes,
+            jvmNonHeapCommittedBytes = memoryMetrics.nonHeapCommittedBytes
+        )
+    }
+
+    private class JvmMemoryMetrics(
+        val heapUsedBytes: Long,
+        val heapCommittedBytes: Long,
+        val heapMaxBytes: Long,
+        val nonHeapUsedBytes: Long,
+        val nonHeapCommittedBytes: Long
+    )
+
+    private fun readMemoryMetrics(): JvmMemoryMetrics {
+        return try {
+            val memBean = ManagementFactory.getMemoryMXBean()
+            val heap = memBean.heapMemoryUsage
+            val nonHeap = memBean.nonHeapMemoryUsage
+            JvmMemoryMetrics(
+                heapUsedBytes = heap.used.coerceAtLeast(0L),
+                heapCommittedBytes = heap.committed.coerceAtLeast(0L),
+                heapMaxBytes = heap.max.coerceAtLeast(0L),
+                nonHeapUsedBytes = nonHeap.used.coerceAtLeast(0L),
+                nonHeapCommittedBytes = nonHeap.committed.coerceAtLeast(0L)
+            )
+        } catch (_: Throwable) {
+            // 降级使用 Runtime 基础堆内存
+            val runtime = Runtime.getRuntime()
+            val total = runtime.totalMemory()
+            val free = runtime.freeMemory()
+            val max = runtime.maxMemory()
+            val used = (total - free).coerceAtLeast(0L)
+            JvmMemoryMetrics(
+                heapUsedBytes = used,
+                heapCommittedBytes = total,
+                heapMaxBytes = max.coerceAtLeast(total),
+                nonHeapUsedBytes = 0L,
+                nonHeapCommittedBytes = 0L
+            )
+        }
+    }
+
+    private fun fallbackSnapshot(): RuntimePerformanceSnapshot {
+        val runtime = Runtime.getRuntime()
+        val total = runtime.totalMemory()
+        val free = runtime.freeMemory()
+        val max = runtime.maxMemory()
+        val used = (total - free).coerceAtLeast(0L)
+        return RuntimePerformanceSnapshot(
+            availableProcessors = runtime.availableProcessors().coerceAtLeast(1),
+            jvmHeapUsedBytes = used,
+            jvmHeapCommittedBytes = total,
+            jvmHeapMaxBytes = max.coerceAtLeast(total)
         )
     }
 
@@ -211,13 +301,17 @@ object RuntimePerformanceTracker {
     }
 
     fun trimMemory(): Pair<RuntimePerformanceSnapshot, Long> {
-        val before = currentSnapshot()
-        System.gc()
-        cachedRssBytes = 0L
-        val after = currentSnapshot()
-        val freedRssMb = (before.displayRssMb - after.displayRssMb).coerceAtLeast(0L)
-        val freedHeapMb = (before.heapUsedMb - after.heapUsedMb).coerceAtLeast(0L)
-        val freedMb = maxOf(freedRssMb, freedHeapMb)
-        return after to freedMb
+        return try {
+            val before = currentSnapshot()
+            System.gc()
+            cachedRssBytes = 0L
+            val after = currentSnapshot()
+            val freedRssMb = (before.displayRssMb - after.displayRssMb).coerceAtLeast(0L)
+            val freedHeapMb = (before.heapUsedMb - after.heapUsedMb).coerceAtLeast(0L)
+            val freedMb = maxOf(freedRssMb, freedHeapMb)
+            after to freedMb
+        } catch (_: Throwable) {
+            currentSnapshot() to 0L
+        }
     }
 }

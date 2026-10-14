@@ -82,7 +82,7 @@ compose.desktop {
         jvmArgs += studioJvmArgs
 
         nativeDistributions {
-            modules("java.sql", "java.naming")
+            modules("java.sql", "java.naming", "java.management", "jdk.management")
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Antigravity Studio"
             packageVersion = appVersion
