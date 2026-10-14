@@ -210,6 +210,9 @@ class RouteTopologyCoordinator(
             if (!log.isPending && log.id !in handledCompletedLogIds) {
                 handledCompletedLogIds.add(log.id)
                 scheduleRequestRetirement(log.id)
+            } else if (log.isPending) {
+                handledCompletedLogIds.remove(log.id)
+                retirementJobs.remove(log.id)?.cancel()
             }
         }
         // 快照缺席只能表达未知，不能虚构失败、成功或回传。
@@ -223,6 +226,37 @@ class RouteTopologyCoordinator(
                 scheduleRequestRetirement(id)
             }
         }
+
+        // 孤儿会话安全回收：若节点既无 pending 网络请求也无 active executionState，限期安全移出
+        for ((id, node) in requests.toMap()) {
+            val isPendingNetwork = node.isStreaming ||
+                (id in currentIds && logs.any { it.id == id && it.isPending }) ||
+                (activityRepository.executionStates.value[id]?.requestPending == true)
+            val isWorkingExecution = (node.sessionId in heldSessionIds) ||
+                activityRepository.executionStates.value.values.any {
+                    it.status == SessionTurnStatus.WORKING &&
+                        !it.sessionId.isNullOrBlank() && it.sessionId == node.sessionId
+                } ||
+                (activityRepository.executionStates.value[id]?.status == SessionTurnStatus.WORKING)
+
+            if (!isPendingNetwork && !isWorkingExecution) {
+                val job = retirementJobs[id]
+                val completedAt = node.completedAtMs ?: node.startedAtMs
+                if (job == null || !job.isActive) {
+                    if (now - completedAt > 1500L) {
+                        requests.remove(id)
+                        retirementJobs.remove(id)
+                    } else if (id !in handledCompletedLogIds || job == null) {
+                        handledCompletedLogIds.add(id)
+                        scheduleRequestRetirement(id)
+                    }
+                } else if (now - completedAt > 3000L) {
+                    requests.remove(id)
+                    retirementJobs.remove(id)?.cancel()
+                }
+            }
+        }
+
         // 保留当前快照与退场请求的去重身份，旧终态不因时钟或配额刷新重新出现。
         handledCompletedLogIds.retainAll(currentIds + requests.keys)
         publishSessions()
@@ -267,7 +301,8 @@ class RouteTopologyCoordinator(
             tokenCount = log.outputTokens, exitAlpha = previous?.exitAlpha ?: 1f, startedAtMs = started,
             completedAtMs = if (log.isPending) null else previous?.completedAtMs ?: now,
             phase = phase, clientSourceName = source.displayName,
-            isSubagent = log.isSubagent || (!log.sessionId.isNullOrBlank() && parentSessionQuery?.resolveParentSessionId(log.sessionId) != null)
+            isSubagent = log.isSubagent || (!log.sessionId.isNullOrBlank() && parentSessionQuery?.resolveParentSessionId(log.sessionId) != null),
+            isActivelyWorking = previous?.isActivelyWorking ?: false
         )
     }
 
@@ -284,6 +319,11 @@ class RouteTopologyCoordinator(
             .mapNotNull { it.sessionId }
             .toSet()
 
+        val workingExecutions = activityRepository.executionStates.value.entries
+            .filter { it.value.status == SessionTurnStatus.WORKING }
+        val workingSessionIds = workingExecutions.mapNotNull { it.value.sessionId?.trim()?.takeIf { s -> s.isNotEmpty() } }.toSet()
+        val workingRequestKeys = workingExecutions.map { it.key }.toSet()
+
         _activeSessions.value = requests.values.groupBy { it.sessionId }.values.flatMap { group ->
             val inFlight = group.filter { it.isStreaming }
             val visible = inFlight.ifEmpty {
@@ -295,12 +335,19 @@ class RouteTopologyCoordinator(
                 val dominant = modelGroup.filter { it.phase == phase }.maxByOrNull { it.startedAtMs } ?: modelGroup.last()
                 // Hold 覆盖：工具间隙时 Hold 机制保持该会话为 WORKING，防止跑马灯闪断
                 val isHeld = dominant.sessionId in heldSessionIds
+                val isActivelyWorking = modelGroup.any { item ->
+                    item.sessionId in workingSessionIds ||
+                    item.requestId in workingRequestKeys ||
+                    item.sessionId in workingRequestKeys ||
+                    (item.isStreaming && workingExecutions.isEmpty() && activityRepository.executionStates.value.isEmpty())
+                }
                 dominant.copy(
                     isStreaming = modelGroup.any { it.isStreaming } || isHeld,
                     isCompleted = modelGroup.all { it.isCompleted } && !isHeld,
                     exitAlpha = modelGroup.maxOf { it.exitAlpha },
                     tokenCount = modelGroup.mapNotNull { it.tokenCount }.takeIf { it.isNotEmpty() }?.sum(),
-                    phase = if (isHeld && phase?.isInFlight != true) SessionFlowPhase.THINKING else (phase ?: dominant.phase)
+                    phase = if (isHeld && phase?.isInFlight != true) SessionFlowPhase.THINKING else (phase ?: dominant.phase),
+                    isActivelyWorking = isActivelyWorking
                 )
             }
         }
@@ -314,11 +361,20 @@ class RouteTopologyCoordinator(
                 delay(RETIREMENT_STEP_DELAY_MS)
                 stateMutex.withLock {
                     val request = requests[requestId] ?: return@launch
-                    if (request.isStreaming || requestId !in handledCompletedLogIds) return@launch
                     // Hold 保护：会话仍在工具间隙 Hold 中时，跳过本轮不推进退场步数
                     val isHeld = activityRepository.executionStates.value.values
-                        .any { it.sessionId == request.sessionId && it.status == SessionTurnStatus.WORKING }
-                    if (isHeld) return@withLock
+                        .any { it.status == SessionTurnStatus.WORKING && !it.sessionId.isNullOrBlank() && it.sessionId == request.sessionId }
+                    if (request.isStreaming || isHeld) {
+                        if (step > 0) {
+                            step = 0
+                            requests[requestId] = request.copy(exitAlpha = 1f)
+                            publishSessions()
+                        }
+                        return@withLock
+                    }
+                    if (requestId !in handledCompletedLogIds) {
+                        handledCompletedLogIds.add(requestId)
+                    }
                     step++
                     requests[requestId] = request.copy(exitAlpha = 1f - step.toFloat() / RETIREMENT_STEPS)
                     if (step == RETIREMENT_STEPS) {
