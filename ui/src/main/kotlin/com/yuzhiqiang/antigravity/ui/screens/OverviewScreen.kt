@@ -122,6 +122,7 @@ fun OverviewScreen(
     val isDark = MaterialTheme.isDark
     val topologyState by routeTopologyViewModel.topologyState.collectAsStateWithLifecycle()
     val isPrivacy by routeTopologyViewModel.isPrivacyMode.collectAsStateWithLifecycle()
+    val isTickerCollapsed by routeTopologyViewModel.isTickerCollapsed.collectAsStateWithLifecycle()
 
     LaunchedEffect(isIdeActive, isAppActive, isCliActive, isExtensionActive) {
         routeTopologyViewModel.updateHostProxyActiveStates(
@@ -167,6 +168,8 @@ fun OverviewScreen(
                     }
                 },
                 isPrivacy = isPrivacy,
+                isTickerCollapsed = isTickerCollapsed,
+                onTickerCollapseChange = routeTopologyViewModel::setTickerCollapsed,
                 onNavigateToActivity = onNavigateToActivity,
                 modifier = Modifier
                     .fillMaxWidth()
