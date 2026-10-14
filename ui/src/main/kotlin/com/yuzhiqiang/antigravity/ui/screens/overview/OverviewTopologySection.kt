@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +55,8 @@ fun OverviewTopologySection(
     onCopyAddress: () -> Unit,
     modifier: Modifier = Modifier,
     isPrivacy: Boolean = state.isPrivacyMode,
+    isTickerCollapsed: Boolean = false,
+    onTickerCollapseChange: (Boolean) -> Unit = {},
     onNavigateToActivity: () -> Unit = {}
 ) {
     val isDark = MaterialTheme.isDark
@@ -69,7 +70,6 @@ fun OverviewTopologySection(
     )
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
     val motion = LocalStudioMotion.current
-    var isTickerCollapsed by rememberSaveable { mutableStateOf(false) }
 
     // 锚点与流向坐标管理
     var boxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -439,7 +439,7 @@ fun OverviewTopologySection(
 
                     TopologyTickerBar(
                         state = state,
-                        onCollapseClick = { isTickerCollapsed = true }
+                        onCollapseClick = { onTickerCollapseChange(true) }
                     )
                 }
             }
@@ -456,7 +456,7 @@ fun OverviewTopologySection(
                 .zIndex(30f)
         ) {
             TickerCollapsedExpandHandle(
-                onClick = { isTickerCollapsed = false }
+                onClick = { onTickerCollapseChange(false) }
             )
         }
     }
