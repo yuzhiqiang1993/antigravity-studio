@@ -141,7 +141,11 @@ private object SunManagementBridge {
 
 object RuntimePerformanceTracker {
     private val osNameLower: String by lazy {
-        System.getProperty("os.name", "").lowercase()
+        try {
+            (ManagementFactory.getOperatingSystemMXBean().name ?: "").lowercase()
+        } catch (_: Throwable) {
+            ""
+        }
     }
 
     private val isMacOs: Boolean by lazy {
@@ -166,7 +170,11 @@ object RuntimePerformanceTracker {
     }
 
     private fun collectSnapshot(): RuntimePerformanceSnapshot {
-        val processors = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val processors = try {
+            ManagementFactory.getOperatingSystemMXBean().availableProcessors
+        } catch (_: Throwable) {
+            1
+        }.coerceAtLeast(1)
 
         val rawProcessCpu = try {
             SunManagementBridge.getProcessCpuLoad()
@@ -229,16 +237,10 @@ object RuntimePerformanceTracker {
                 nonHeapCommittedBytes = nonHeap.committed.coerceAtLeast(0L)
             )
         } catch (_: Throwable) {
-            // 降级使用 Runtime 基础堆内存
-            val runtime = Runtime.getRuntime()
-            val total = runtime.totalMemory()
-            val free = runtime.freeMemory()
-            val max = runtime.maxMemory()
-            val used = (total - free).coerceAtLeast(0L)
             JvmMemoryMetrics(
-                heapUsedBytes = used,
-                heapCommittedBytes = total,
-                heapMaxBytes = max.coerceAtLeast(total),
+                heapUsedBytes = 0L,
+                heapCommittedBytes = 0L,
+                heapMaxBytes = 0L,
                 nonHeapUsedBytes = 0L,
                 nonHeapCommittedBytes = 0L
             )
@@ -246,16 +248,17 @@ object RuntimePerformanceTracker {
     }
 
     private fun fallbackSnapshot(): RuntimePerformanceSnapshot {
-        val runtime = Runtime.getRuntime()
-        val total = runtime.totalMemory()
-        val free = runtime.freeMemory()
-        val max = runtime.maxMemory()
-        val used = (total - free).coerceAtLeast(0L)
+        val processors = try {
+            ManagementFactory.getOperatingSystemMXBean().availableProcessors
+        } catch (_: Throwable) {
+            1
+        }.coerceAtLeast(1)
+        val metrics = readMemoryMetrics()
         return RuntimePerformanceSnapshot(
-            availableProcessors = runtime.availableProcessors().coerceAtLeast(1),
-            jvmHeapUsedBytes = used,
-            jvmHeapCommittedBytes = total,
-            jvmHeapMaxBytes = max.coerceAtLeast(total)
+            availableProcessors = processors,
+            jvmHeapUsedBytes = metrics.heapUsedBytes,
+            jvmHeapCommittedBytes = metrics.heapCommittedBytes,
+            jvmHeapMaxBytes = metrics.heapMaxBytes
         )
     }
 
