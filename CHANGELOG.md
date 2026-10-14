@@ -2,6 +2,39 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.11.0] - 2026-10-14
+
+### 🇨🇳 中文
+
+- **模型分类大盘**：支持按 Gemini / Claude 等模型族切换大盘与列表视图，聚焦查看各模型的可用账号与独立额度。
+- **活动日志支持子代理检索**：调用日志中为子代理任务添加专属标识，并支持直接搜索“子代理”快速筛选调用记录。
+- **展示上游实际响应模型**：日志中常驻展示服务商实际响应的具体模型名称，便于核对真实调度结果。
+- **网关运行状态指示**：中枢网关新增运行状态指示灯与提示，实时反映当前调度与执行状态。
+- **待机资源占用降低**：降低空闲时的 CPU 与内存开销，窗口最小化时自动休眠，减少设备发热与耗电。
+- **账号卡片排版优化**：规整卡片间距与行高，放大核心额度展示，操作按钮点击更轻松。
+- **调度栏折叠状态记忆**：记住调度信息栏的折叠状态，在页面间切换时不再自动弹开。
+- **修复正式版启动闪退**：解决 Windows 正式版本在部分系统环境下启动闪退的问题。
+- **修复用量页面加载卡死**：修复用量统计页面一直卡在骨架屏、无法加载历史数据的问题。
+- **修复休眠唤醒后界面卡住**：修复电脑休眠唤醒或窗口切换后，界面动效与计时秒表偶尔停止刷新的问题。
+- **修复耗时统计弹窗闪退**：修复查看模型耗时统计弹窗时偶发的界面崩溃问题。
+
+---
+
+### 🌐 English
+
+- **Model Family Views**: Group and filter dashboard and accounts by model family (Gemini, Claude) with dedicated quota tracking.
+- **Subagent Activity Log Badges & Search**: Explicit badges for subagent requests in activity logs, with instant keyword filtering via "subagent".
+- **Transparent Upstream Models**: Displays actual upstream model names side-by-side with incoming requests in activity logs.
+- **Gateway Status Beacon**: Real-time status beacon and indicator tips integrated into the central gateway hub.
+- **Lower Standby Resource Usage**: Significantly reduced idle CPU and memory consumption; automatically enters sleep mode when minimized to save battery.
+- **Refined Account Cards**: Cleaner card layout with standardized spacing, enlarged quota displays, and persistent toolbar folding across view switches.
+- **Fixed Release Startup Crashes**: Resolved Windows release startup crashes caused by bytecode optimization in production builds.
+- **Fixed Usage Screen Loading Hang**: Fixed release bytecode issues in the usage aggregator to eliminate infinite skeleton screens on Windows.
+- **Fixed Wake-from-Sleep Freeze**: Fixed topology particles, tickers, and elapsed-time counters occasionally freezing after computer sleep or switching windows.
+- **Fixed Latency Dialog Crash**: Fixed an occasional UI crash when opening the model latency breakdown dialog.
+
+---
+
 ## [1.10.0] - 2026-10-12
 
 ### 🇨🇳 中文
