@@ -401,9 +401,9 @@ fun StudioAccountCard(
                     }
 
                     val badgeContent = @Composable {
-                        val shape = CircleShape
+                        val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
                         val borderModifier = if (badgeStyle.border != Color.Transparent) {
-                            Modifier.border(BorderStroke(0.5.dp, badgeStyle.border), shape)
+                            Modifier.border(BorderStroke(1.dp, badgeStyle.border), shape)
                         } else Modifier
                         val bgModifier = if (badgeStyle.brush != null) {
                             Modifier.background(badgeStyle.brush, shape)
@@ -416,13 +416,13 @@ fun StudioAccountCard(
                                 .clip(shape)
                                 .then(bgModifier)
                                 .then(borderModifier)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = badgeLabel,
                                 fontSize = StudioDesignTokens.TextSize.micro,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = badgeStyle.text,
                                 letterSpacing = 0.2.sp
                             )
