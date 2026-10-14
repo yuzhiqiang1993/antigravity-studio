@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * ActivityRepository 默认领域实现：
- * 统一桥接 ActivityRecorder 与 ActivityDatabaseManager。
+ * 统一桥接 LiveActivityBuffer 内存缓冲与 ActivityDatabaseManager 持久化存储。
  */
 class DefaultActivityRepository(
     scope: CoroutineScope? = null,

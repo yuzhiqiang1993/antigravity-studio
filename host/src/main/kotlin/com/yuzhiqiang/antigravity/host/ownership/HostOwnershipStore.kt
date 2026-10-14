@@ -21,8 +21,8 @@ import kotlinx.serialization.serializer
  *
  * ## 架构与并发安全模型
  * 1. **多宿主隔离与解耦**：
- *    - **独立启动端点 (`LaunchReceipt`)**：App 与 CLI 各自持有专属的本地启动端点，彼此配置互不覆盖，使用 `@Synchronized` 保证状态机竞选的线程安全。
- *    - **多 Owner 共享环境变量 (`EnvironmentReceipt`)**：系统环境变量 (`CLOUD_CODE_URL`) 供多个客户端复用，采用软引用计数模型（`appOwner`, `cliOwner`, `extensionOwner`），仅在所有 Owner 全部注销时才还原系统原始环境。
+ *    - **独立启动端点 (`LaunchReceipt`)**：App、CLI 与 IDE 各自持有专属的本地启动端点，彼此配置互不覆盖，使用 `@Synchronized` 保证状态机竞选的线程安全。
+ *    - **多 Owner 共享环境变量 (`EnvironmentReceipt`)**：系统环境变量 (`CLOUD_CODE_URL`) 供多个客户端复用，采用软引用计数模型（`appOwner`, `cliOwner`, `extensionOwner`, `ideOwner`），仅在所有 Owner 全部注销时才还原系统原始环境。
  *    - **IDE 独立配置快照 (`IdeReceipt` / `ExtensionReceipt`)**：针对编辑器 `settings.json` 进行精确注入，写入前全量捕获原始内容快照，确保卸载或退出时能够无损回滚用户手写配置。
  *
  * 2. **原子持久化与防损保障**：
@@ -188,7 +188,7 @@ object HostOwnershipStore {
      * 线程安全并发保证：使用 `@Synchronized` 互斥保护读写流程，仅更新对应 Owner 的启动端点，
      * 保留另一端既有端点及共享环境变量，避免多端并发接管时产生竞态覆盖。
      *
-     * @param owner 宿主类型（APP 或 CLI）
+     * @param owner 宿主类型（APP, CLI 或 IDE）
      * @param proxyPort 代理服务监听端口
      */
     @Synchronized
@@ -204,7 +204,7 @@ object HostOwnershipStore {
     /**
      * 停用指定客户端的启动代理端点。
      *
-     * 互斥安全保证：仅清除对应 Owner 的启动记录；当 App 与 CLI 双方均已停用时，原子删除启动收据文件，
+     * 互斥安全保证：仅清除对应 Owner 的启动记录；当 App、CLI 与 IDE 均已停用时，原子删除启动收据文件，
      * 避免留下失效的脏收据。
      */
     @Synchronized
@@ -472,22 +472,6 @@ object HostOwnershipStore {
         return removeEnvironmentReceipts()
     }
 
-    /**
-     * 接管指定 IDE 的 settings.json 配置文件，注入代理地址并安全备份原始快照。
-     *
-     * ## 事务与快照回滚机制
-     * 1. **原始内容快照捕获**：
-     *    - 首次接管时，完整捕获目标 `settings.json` 的文本内容并持久化至 [IdeReceipt]；
-     *    - 若此前已处于接管状态，则继承既有快照，避免多次修改将代理配置误当作用户原始内容。
-     * 2. **无损 JSONC 语法维持**：
-     *    - 使用正则增量插入/替换目标键 `jetski.cloudCodeUrl`，保留用户原有的注释、缩进与未修改字段。
-     * 3. **原子替换与异常补偿**：
-     *    - 更新 settings.json 时采用 [writeTextAtomically]，若文件写入失败，立刻调用 [restoreIdeReceipt]
-     *      回滚收据至前序状态，确保收据与实际配置严格对应。
-     *
-     * @param settingsFile 待修改的 IDE settings.json 文件对象
-     * @param proxyPort 代理服务端口
-     */
     /**
      * 为 Antigravity IDE 启用 Studio 专属启动接管。
      *

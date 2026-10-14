@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 
 /**
  * 解析并呈现 ActivityLog 的有效客户端来源。
- * 忠实尊重采集到的客户端名称；仅当原始客户端来源为空或未能识别（Unknown）时，才尝试结合 sessionId 兜底推断。
+ * 委托 [resolvedClientSource] 解析采集到的原始客户端标识，返回其归一化展示名称。
  */
 fun ActivityLog.resolveEffectiveClientSource(): String {
     return resolvedClientSource().displayName
