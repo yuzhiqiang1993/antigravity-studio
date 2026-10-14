@@ -51,6 +51,11 @@
 -keepclassmembers class * extends com.sun.jna.IntegerType { public <init>(...); }
 -keepclassmembers class * extends com.sun.jna.PointerType { public <init>(...); }
 
+# 运行时系统级性能与资源监控（Mach/Linux 原生 JNA 绑定）
+-keep class com.yuzhiqiang.antigravity.ui.presentation.MachTaskBasicInfo { *; }
+-keep interface com.yuzhiqiang.antigravity.ui.presentation.MacNativeLib { *; }
+-keep interface com.yuzhiqiang.antigravity.ui.presentation.LinuxNativeLib { *; }
+
 # Ktor 的 AtomicFU 字段、CIO 服务端引擎及实际运行时 JAR 声明的服务提供者。
 -keepclassmembers class io.ktor.** { volatile <fields>; }
 -keep class io.ktor.server.cio.** { *; }

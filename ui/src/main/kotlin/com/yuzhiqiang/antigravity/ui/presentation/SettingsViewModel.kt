@@ -85,16 +85,18 @@ class SettingsViewModel(
     }
 
     fun refreshPerformanceSnapshot() {
-        _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
+        _performanceSnapshot.value = runCatching {
+            RuntimePerformanceTracker.currentSnapshot()
+        }.getOrDefault(RuntimePerformanceSnapshot())
     }
 
     fun startPerformanceMonitoring() {
         if (perfMonitoringJob?.isActive == true) return
-        _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
+        refreshPerformanceSnapshot()
         perfMonitoringJob = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
                 delay(2000L)
-                _performanceSnapshot.value = RuntimePerformanceTracker.currentSnapshot()
+                refreshPerformanceSnapshot()
             }
         }
     }
@@ -105,7 +107,9 @@ class SettingsViewModel(
     }
 
     fun trimMemory() {
-        val (snapshot, freedMb) = RuntimePerformanceTracker.trimMemory()
+        val (snapshot, freedMb) = runCatching {
+            RuntimePerformanceTracker.trimMemory()
+        }.getOrDefault(RuntimePerformanceSnapshot() to 0L)
         _performanceSnapshot.value = snapshot
         val msg = if (freedMb > 0) {
             s.settingsMemoryTrimSuccessWithFreed(freedMb)
