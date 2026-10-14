@@ -68,7 +68,7 @@ Never guess which account handled your request or why:
 - **Visual Routing Topology**: The top dashboard renders an interactive live topology map — connecting source clients (IDE / Desktop / CLI / VS Code) ➔ local proxy gateway ➔ active accounts and models with glowing flow lines, in-flight progress bars, and dedicated subagent indicators.
 - **Clear Dispatch Insights & Upstream Model Transparency**: The scheduler bar displays human-readable routing reasons and genuine model names (e.g. *"Session from Antigravity 2.0 · Using Gemini 3.8 Flash (High) · Routed to res\*\*\dem***@lab.test · Sticky session"*), instantly reveals the active upstream model (e.g. `gemini-3.8-flash-n`), elapsed time, output tokens, and cache hit rate. It also folds smoothly into an edge handle for a cleaner canvas.
 - **Card Glow & Agent Working State Sync**: Serving nodes pulse with model-themed glow borders (Gemini blue-violet, Claude amber-red). The visual glow stays lit throughout local agent tool calls, terminal commands, and screenshots, fading out gracefully upon completion.
-- **Auto Port Shifting**: If port 8321 is busy, the tool automatically tries the next open port (like 8322/8323). A banner pops up on the dashboard so you can update your editor settings in one click.
+- **Clear Port-Conflict Handling**: If port 8321 is occupied by another program, the tool reports the conflict instead of silently switching ports (which could disrupt an existing proxy or scramble editor settings). Change the port in **Settings**, then follow the dashboard prompt to sync your editor configurations.
 
 ---
 
@@ -96,7 +96,6 @@ Never guess which account handled your request or why:
 
 ![Usage Statistics](img/zh/usage_statistics.png)
 ![Activity Logs](img/zh/activity_logs.png)
-![Health Doctor](img/zh/health_doctor.png)
 
 ---
 
@@ -167,7 +166,7 @@ Get the installer for your system from [GitHub Releases](https://github.com/yuzh
 
 ### 3. Build from Source
 
-Prerequisites: JDK 21 (Eclipse Temurin or Zulu recommended).
+Prerequisites: JDK 25 (Azul Zulu; the Gradle toolchain resolves it automatically).
 
 Architecture and development conventions are detailed in [Architecture Design & Engineering Specification](docs/架构设计与工程规范.md) and [Design Specs Directory](docs/文档总览.md).
 
@@ -199,7 +198,7 @@ Architecture and development conventions are detailed in [Architecture Design & 
 - Yes. You can set individual HTTP or SOCKS5 proxies on each account card. Token refreshes, quota lookups, and requests will all travel through that dedicated proxy, preventing multiple accounts from sharing the same exit IP.
 
 **Q: What if port 8321 is already in use?**
-- The tool automatically looks for the next open port (like 8322). A yellow banner will appear on the dashboard where you can sync the new port to your editor settings with one click.
+- The tool explicitly reports the conflict instead of silently switching ports. Pick another free port (like 8322) in **Settings**, then follow the dashboard prompt to sync the new port to your editor settings.
 
 **Q: I turned on proxy, but don't see new models in my editor?**
 - Check that the model is checked in **Models**;
