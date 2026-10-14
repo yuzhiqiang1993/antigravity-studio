@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.theme.textColors
 import org.jetbrains.compose.resources.painterResource
+import androidx.compose.animation.animateColorAsState
 
 
 import androidx.compose.foundation.Canvas
@@ -144,6 +145,12 @@ fun StudioGatewayHub(
     }
 
 
+    val cardBorderColor = if (!state.isGatewayRunning) {
+        if (isDark) Color(0xFF334155).copy(alpha = 0.5f) else Color(0xFFE2E8F0)
+    } else {
+        borderColor
+    }
+
     Surface(
         modifier = modifier
             .width(192.dp)
@@ -154,72 +161,96 @@ fun StudioGatewayHub(
             .shadow(
                 elevation = if (isDark) 16.dp else 6.dp,
                 shape = RoundedCornerShape(20.dp),
-                spotColor = if (isWorking) themePrimary.copy(alpha = 0.45f) else if (isDark) Color.Black.copy(alpha = 0.4f) else themePrimary.copy(alpha = 0.15f),
-                ambientColor = if (isWorking) themePrimary.copy(alpha = 0.35f) else Color.Transparent
+                spotColor = if (!state.isGatewayRunning) (if (isDark) Color.Black.copy(alpha = 0.2f) else Color.Transparent)
+                    else if (isWorking) themePrimary.copy(alpha = 0.45f)
+                    else if (isDark) Color.Black.copy(alpha = 0.4f)
+                    else themePrimary.copy(alpha = 0.15f),
+                ambientColor = if (state.isGatewayRunning && isWorking) themePrimary.copy(alpha = 0.35f) else Color.Transparent
             ),
         shape = RoundedCornerShape(20.dp),
         color = cardBg,
-        border = BorderStroke(width = 1.2.dp, color = borderColor)
+        border = BorderStroke(width = 1.2.dp, color = cardBorderColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            val hubThemeColor = themePrimary
-
-            // 1. 顶部：无边框放大 Logo + 灵动状态动效（附带鼠标悬停微交互与零重组空闲公转）
-            HubCenterVisual(
-                hubThemeColor = themePrimary,
-                isDark = isDark,
-                workingAlpha = workingAlpha,
-                idleAlpha = idleAlpha,
-                hoverScale = hoverScale,
-                isHovered = isHovered,
-                blastProgress = blastProgress.asState(),
-                blastAlpha = blastAlpha.asState(),
-                contentDescription = s.topologyGatewayHubContentDesc,
-                hoverInteractionSource = hoverInteractionSource,
-                onCenterIconPositioned = onCenterIconPositioned
-            )
-
-            // 2. 中部：网关地址胶囊（移除冗余标题与右侧胶囊，居中紧凑展示，支持点击复制）
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .then(if (onCopyAddress != null) Modifier.clickable { onCopyAddress() } else Modifier),
-                shape = RoundedCornerShape(6.dp),
-                color = if (isDark) {
-                    if (isWorking) themePrimary.copy(alpha = 0.12f) else Color(0xFF080D1A)
-                } else {
-                    if (isWorking) themePrimary.copy(alpha = 0.08f) else Color(0xFFF1F5F9)
-                },
-                border = BorderStroke(
-                    0.8.dp,
-                    if (isDark) {
-                        if (isWorking) themePrimary.copy(alpha = 0.35f) else Color(0xFF1E293B)
-                    } else {
-                        if (isWorking) themePrimary.copy(alpha = 0.25f) else Color(0xFFE2E8F0)
-                    }
-                )
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                val hubThemeColor = themePrimary
+
+                // 1. 顶部：无边框放大 Logo + 灵动状态动效（附带鼠标悬停微交互与零重组空闲公转）
+                HubCenterVisual(
+                    hubThemeColor = themePrimary,
+                    isDark = isDark,
+                    workingAlpha = if (state.isGatewayRunning) workingAlpha else 0f,
+                    idleAlpha = if (state.isGatewayRunning) idleAlpha else 0f,
+                    hoverScale = hoverScale,
+                    isHovered = isHovered,
+                    blastProgress = blastProgress.asState(),
+                    blastAlpha = blastAlpha.asState(),
+                    contentDescription = s.topologyGatewayHubContentDesc,
+                    hoverInteractionSource = hoverInteractionSource,
+                    onCenterIconPositioned = onCenterIconPositioned
+                )
+
+                // 2. 中部：网关地址胶囊（集成状态呼吸小圆点 + 端口号 + 悬停 Tooltip）
+                StudioTooltip(
+                    text = if (state.isGatewayRunning) s.overviewGatewayRunningTooltip(state.gatewayPort) else s.overviewGatewayStoppedTooltip
                 ) {
-                    Text(
-                        text = "127.0.0.1:${state.gatewayPort}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isWorking) themePrimary else if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
-                        softWrap = false
-                    )
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(if (onCopyAddress != null) Modifier.clickable { onCopyAddress() } else Modifier),
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isDark) {
+                            if (!state.isGatewayRunning) Color(0xFF1E293B).copy(alpha = 0.5f)
+                            else if (isWorking) themePrimary.copy(alpha = 0.12f)
+                            else Color(0xFF080D1A)
+                        } else {
+                            if (!state.isGatewayRunning) Color(0xFFF1F5F9).copy(alpha = 0.8f)
+                            else if (isWorking) themePrimary.copy(alpha = 0.08f)
+                            else Color(0xFFF1F5F9)
+                        },
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (isDark) {
+                                if (!state.isGatewayRunning) Color(0xFF334155).copy(alpha = 0.5f)
+                                else if (isWorking) themePrimary.copy(alpha = 0.35f)
+                                else Color(0xFF1E293B)
+                            } else {
+                                if (!state.isGatewayRunning) Color(0xFFCBD5E1).copy(alpha = 0.6f)
+                                else if (isWorking) themePrimary.copy(alpha = 0.25f)
+                                else Color(0xFFE2E8F0)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GatewayStatusDot(
+                                isRunning = state.isGatewayRunning,
+                                isWorking = isWorking,
+                                isDark = isDark
+                            )
+
+                            Text(
+                                text = "127.0.0.1:${state.gatewayPort}",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (!state.isGatewayRunning) MaterialTheme.textColors.tertiary
+                                    else if (isWorking) themePrimary
+                                    else if (isDark) Color(0xFFE2E8F0)
+                                    else Color(0xFF1E293B),
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
-            }
 
             // 细分割线
             Box(
@@ -659,3 +690,76 @@ private fun HubCenterVisual(
         }
     }
 }
+
+/**
+ * 网关状态微光指示灯组件 (GatewayStatusDot):
+ * - 在线状态 (isRunning == true): 呈现翠绿色，带有柔和扩散的呼吸光晕 (Glow Pulse)；
+ *   当有活跃请求穿梭中枢时 (isWorking == true)，脉冲呼吸频率与振幅自适应加快；
+ * - 离线状态 (isRunning == false): 呈现中性静止暗色点，无外晕。
+ */
+@Composable
+private fun GatewayStatusDot(
+    isRunning: Boolean,
+    isWorking: Boolean,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val motion = LocalStudioMotion.current
+    val dotGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+    val dotGray = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
+    val targetColor = if (isRunning) dotGreen else dotGray
+
+    val animatedColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(300),
+        label = "gatewayDotColor"
+    )
+
+    val pulseTransition = rememberInfiniteTransition(label = "gatewayDotPulse")
+    val pulseAlpha by if (isRunning && motion.repeat) {
+        pulseTransition.animateFloat(
+            initialValue = if (isWorking) 0.85f else 0.5f,
+            targetValue = if (isWorking) 0.15f else 0.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isWorking) 600 else 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "gatewayDotPulseAlpha"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+
+    val pulseSpread by if (isRunning && motion.repeat) {
+        pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = if (isWorking) 1.8f else 1.4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isWorking) 600 else 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "gatewayDotPulseSpread"
+        )
+    } else {
+        remember { mutableStateOf(1f) }
+    }
+
+    Canvas(modifier = modifier.size(8.dp)) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val coreRadius = 2.8.dp.toPx()
+
+        if (isRunning && pulseAlpha > 0f) {
+            drawCircle(
+                color = animatedColor.copy(alpha = pulseAlpha),
+                radius = coreRadius * pulseSpread,
+                center = center
+            )
+        }
+        drawCircle(
+            color = animatedColor,
+            radius = coreRadius,
+            center = center
+        )
+    }
+}
+

@@ -377,6 +377,8 @@ object CoreStringsEn : CoreStrings {
     override val overviewProxyStopped = "Stopped"
     override val overviewCopyAddress = "Copy address"
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"
+    override fun overviewGatewayRunningTooltip(port: Int) = "Local proxy gateway running (port: $port) · Click to copy"
+    override val overviewGatewayStoppedTooltip = "Local proxy gateway is not running"
 
     // Overview Topology, Ticker & Gateway
     override val topologyTickerLatestDispatch = "Dispatch Info:"

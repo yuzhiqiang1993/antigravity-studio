@@ -314,6 +314,8 @@ interface CoreStrings {
     val overviewProxyStopped: String
     val overviewCopyAddress: String
     val overviewCopiedProxyAddress: String
+    fun overviewGatewayRunningTooltip(port: Int): String
+    val overviewGatewayStoppedTooltip: String
 
     // Overview Topology, Ticker & Gateway
     val topologyTickerLatestDispatch: String
