@@ -158,4 +158,26 @@ class SessionMarqueeSyncTest {
         assertNotNull(image)
         scene.close()
     }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun testStudioGatewayHubIdleRendersWithoutError() {
+        // 空闲状态：无活跃通道与会话，验证待机公转微粒、虚线轨道与光晕能正常渲染
+        val idleState = RouteTopologyState(
+            activeChannelsCount = 0,
+            activeSessions = emptyList()
+        )
+        val scene = ImageComposeScene(width = 500, height = 400) {
+            StudioGatewayHub(
+                state = idleState,
+                isDark = false,
+                onHubPositioned = {},
+                onCenterIconPositioned = {},
+                onCopyAddress = {}
+            )
+        }
+        val image = scene.render()
+        assertNotNull(image)
+        scene.close()
+    }
 }

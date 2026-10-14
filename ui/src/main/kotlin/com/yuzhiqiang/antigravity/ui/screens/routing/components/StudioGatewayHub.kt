@@ -14,10 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,66 +118,6 @@ fun StudioGatewayHub(
         label = "hubIdleAlpha"
     )
 
-    val activePulse1: Float
-    val activePulse2: Float
-    val activeRotation: Float
-    val activeResonance: Float
-
-    if (motion.repeat && workingAlpha > 0.01f) {
-        val activeTransition = rememberInfiniteTransition(label = "hubActiveAnimationClock")
-        activePulse1 = activeTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "activePulse1"
-        ).value
-
-        activePulse2 = activeTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 1800,
-                    delayMillis = 900,
-                    easing = FastOutSlowInEasing
-                ),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "activePulse2"
-        ).value
-
-        activeRotation = activeTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2700, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "activeRotation"
-        ).value
-
-        activeResonance = activeTransition.animateFloat(
-            initialValue = 1.0f,
-            targetValue = 1.03f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "activeResonance"
-        ).value
-    } else {
-        activePulse1 = 0f
-        activePulse2 = 0f
-        activeRotation = 0f
-        activeResonance = 1.0f
-    }
-
-    // 空闲态保持静态画面，避免无限动画驱动持续重绘
-    val idleBreath = 0f
-    val idleRotation = 0f
 
     val cardBg = if (isDark) {
         Color(0xFF0D1527).copy(alpha = 0.94f)
@@ -233,178 +170,20 @@ fun StudioGatewayHub(
         ) {
             val hubThemeColor = themePrimary
 
-            // 1. 顶部：无边框放大 Logo + 灵动状态动效（建议 3: 附带鼠标悬停微交互）
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .padding(top = 2.dp)
-                    .hoverable(hoverInteractionSource),
-                contentAlignment = Alignment.Center
-            ) {
-                // 底层 Canvas：绘制状态光环与粒子能量场
-                if (motion.repeat) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val center = Offset(size.width / 2f, size.height / 2f)
-
-                        // 1. 【工作状态】：高能雷达声波双层扩散 + 从容流转能量光弧（柔和扩散，拒绝高频眩晕）
-                        if (workingAlpha > 0.01f) {
-                            val pulseBaseRadius = 26.dp.toPx()
-                            val pulseMaxSpread = 16.dp.toPx()
-
-                            // 雷达波 1（舒缓向外延展）
-                            val r1 = pulseBaseRadius + pulseMaxSpread * activePulse1
-                            val a1 = (1f - activePulse1) * 0.35f * workingAlpha
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = a1),
-                                radius = r1,
-                                center = center,
-                                style = Stroke(width = 1.2.dp.toPx())
-                            )
-
-                            // 雷达波 2
-                            val r2 = pulseBaseRadius + pulseMaxSpread * activePulse2
-                            val a2 = (1f - activePulse2) * 0.35f * workingAlpha
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = a2),
-                                radius = r2,
-                                center = center,
-                                style = Stroke(width = 1.2.dp.toPx())
-                            )
-
-                            // 反应堆外层能量光弧（主弧 75 度，辅弧 30 度，从容平稳旋转）
-                            rotate(activeRotation, pivot = center) {
-                                val arcRadius = 35.dp.toPx()
-                                val arcStroke = Stroke(
-                                    width = 1.8.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
-                                drawArc(
-                                    color = hubThemeColor.copy(alpha = 0.80f * workingAlpha),
-                                    startAngle = 0f,
-                                    sweepAngle = 75f,
-                                    useCenter = false,
-                                    topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
-                                    size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
-                                    style = arcStroke
-                                )
-                                drawArc(
-                                    color = hubThemeColor.copy(alpha = 0.30f * workingAlpha),
-                                    startAngle = 180f,
-                                    sweepAngle = 30f,
-                                    useCenter = false,
-                                    topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
-                                    size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
-                                    style = arcStroke
-                                )
-                            }
-                        }
-
-                        // 2. 【空闲状态】：待机柔和光学径向羽化辉光 + 虚线轨道与彗星流光尾迹微粒
-                        if (idleAlpha > 0.01f) {
-                            // 建议 1: 光学径向羽化辉光 (Soft Diffuse Radial Glow)
-                            val haloRadius = (30.dp + 5.dp * idleBreath + if (isHovered) 4.dp else 0.dp).toPx()
-                            val peakAlpha = (0.24f + 0.12f * idleBreath + if (isHovered) 0.08f else 0.0f) * idleAlpha
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        hubThemeColor.copy(alpha = peakAlpha),
-                                        hubThemeColor.copy(alpha = peakAlpha * 0.40f),
-                                        Color.Transparent
-                                    ),
-                                    center = center,
-                                    radius = haloRadius
-                                ),
-                                radius = haloRadius,
-                                center = center
-                            )
-
-                            // 极简虚线待机轨道
-                            val orbitRadius = 35.dp.toPx()
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = (if (isDark) 0.18f else 0.12f) * idleAlpha),
-                                radius = orbitRadius,
-                                center = center,
-                                style = Stroke(
-                                    width = 1.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f))
-                                )
-                            )
-
-                            // 建议 2: 彗星流光尾迹 (Comet Tail: 3 个渐隐衰减的伴生流光微粒)
-                            val tailOffsets = listOf(
-                                -8.0 to (0.45f to 1.4.dp.toPx()),
-                                -16.0 to (0.25f to 1.1.dp.toPx()),
-                                -24.0 to (0.10f to 0.8.dp.toPx())
-                            )
-                            for ((degOffset, style) in tailOffsets) {
-                                val tailRad = Math.toRadians(idleRotation.toDouble() + degOffset)
-                                val tx = center.x + orbitRadius * cos(tailRad).toFloat()
-                                val ty = center.y + orbitRadius * sin(tailRad).toFloat()
-                                drawCircle(
-                                    color = hubThemeColor.copy(alpha = style.first * idleAlpha),
-                                    radius = style.second,
-                                    center = Offset(tx, ty)
-                                )
-                            }
-
-                            // 主巡航微粒（粒子外圈柔光 + 实心能量核）
-                            val rad = Math.toRadians(idleRotation.toDouble())
-                            val px = center.x + orbitRadius * cos(rad).toFloat()
-                            val py = center.y + orbitRadius * sin(rad).toFloat()
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = (0.35f + if (isHovered) 0.15f else 0f) * idleAlpha),
-                                radius = (3.5.dp + if (isHovered) 1.dp else 0.dp).toPx(),
-                                center = Offset(px, py)
-                            )
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = 0.95f * idleAlpha),
-                                radius = 1.8.dp.toPx(),
-                                center = Offset(px, py)
-                            )
-                        }
-
-                        // 3. 【建议 4: 数据激波 (Blast Wave)】：新请求通过中枢时的瞬态扩散能量激波环
-                        if (blastAlpha.value > 0.01f) {
-                            val blastRadius = 24.dp.toPx() + 24.dp.toPx() * blastProgress.value
-                            drawCircle(
-                                color = hubThemeColor.copy(alpha = blastAlpha.value * (if (isDark) 0.85f else 0.65f)),
-                                radius = blastRadius,
-                                center = center,
-                                style = Stroke(
-                                    width = (2.2.dp - 1.2.dp * blastProgress.value).toPx()
-                                )
-                            )
-                        }
-                    }
-                }
-
-                // 上层：放大后的 Studio 品牌 Logo（支持悬停微弹动交互）
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .onGloballyPositioned { iconCoords ->
-                            onCenterIconPositioned(iconCoords)
-                        }
-                        .graphicsLayer {
-                            val targetScale = if (motion.repeat) {
-                                (1.0f + (activeResonance - 1.0f) * workingAlpha) * hoverScale
-                            } else {
-                                hoverScale
-                            }
-                            scaleX = targetScale
-                            scaleY = targetScale
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_logo_transparent),
-                        contentDescription = s.topologyGatewayHubContentDesc,
-                        tint = hubThemeColor,
-                        modifier = Modifier.size(52.dp)
-                    )
-
-                }
-            }
+            // 1. 顶部：无边框放大 Logo + 灵动状态动效（附带鼠标悬停微交互与零重组空闲公转）
+            HubCenterVisual(
+                hubThemeColor = themePrimary,
+                isDark = isDark,
+                workingAlpha = workingAlpha,
+                idleAlpha = idleAlpha,
+                hoverScale = hoverScale,
+                isHovered = isHovered,
+                blastProgress = blastProgress.asState(),
+                blastAlpha = blastAlpha.asState(),
+                contentDescription = s.topologyGatewayHubContentDesc,
+                hoverInteractionSource = hoverInteractionSource,
+                onCenterIconPositioned = onCenterIconPositioned
+            )
 
             // 2. 中部：网关地址胶囊（移除冗余标题与右侧胶囊，居中紧凑展示，支持点击复制）
             Surface(
@@ -576,5 +355,307 @@ private fun formatStrategyName(rawName: String, s: Strings): String {
         raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("分发") || raw.contains("SWRR") -> s.accountsPoolStrategyRoundRobin
         raw.contains("接力") -> s.accountsPoolStrategyRelay
         else -> if (rawName.isBlank()) s.accountsPoolStrategyRelay else rawName
+    }
+}
+
+private data class HubTailSpec(val degOffset: Double, val alphaFactor: Float, val radiusDp: Float)
+
+private val IDLE_TAIL_SPECS = arrayOf(
+    HubTailSpec(-8.0, 0.45f, 1.4f),
+    HubTailSpec(-16.0, 0.25f, 1.1f),
+    HubTailSpec(-24.0, 0.10f, 0.8f)
+)
+
+private data class HubActiveAnimStates(
+    val pulse1: State<Float>,
+    val pulse2: State<Float>,
+    val rotation: State<Float>,
+    val resonance: State<Float>
+)
+
+private data class HubIdleAnimStates(
+    val breath: State<Float>,
+    val rotation: State<Float>
+)
+
+/**
+ * 中枢顶部 Logo 与灵动科技光效核心组件
+ * 采用推迟状态读取策略（DrawScope 与 graphicsLayer 阶段读取动画值），
+ * 彻底消除动画高频推进引发的全局 Recomposition 开销。
+ */
+@Composable
+private fun HubCenterVisual(
+    hubThemeColor: Color,
+    isDark: Boolean,
+    workingAlpha: Float,
+    idleAlpha: Float,
+    hoverScale: Float,
+    isHovered: Boolean,
+    blastProgress: State<Float>,
+    blastAlpha: State<Float>,
+    contentDescription: String,
+    hoverInteractionSource: MutableInteractionSource,
+    onCenterIconPositioned: (LayoutCoordinates) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val motion = LocalStudioMotion.current
+    val orbitDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 8f)) }
+
+    // 工作态时钟：仅在 motion.repeat 且 workingAlpha > 0.01f 时创建驱动
+    val activeAnimStates = if (motion.repeat && workingAlpha > 0.01f) {
+        val activeTransition = rememberInfiniteTransition(label = "hubActiveAnimationClock")
+        val p1 = activeTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "activePulse1"
+        )
+        val p2 = activeTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 1800,
+                    delayMillis = 900,
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "activePulse2"
+        )
+        val rot = activeTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2700, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "activeRotation"
+        )
+        val res = activeTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "activeResonance"
+        )
+        HubActiveAnimStates(p1, p2, rot, res)
+    } else {
+        HubActiveAnimStates(
+            remember { mutableStateOf(0f) },
+            remember { mutableStateOf(0f) },
+            remember { mutableStateOf(0f) },
+            remember { mutableStateOf(1.0f) }
+        )
+    }
+
+    // 空闲态时钟：仅在 motion.repeat 且 idleAlpha > 0.01f 时创建驱动（恢复空闲待机公转微粒与呼吸微光）
+    val idleAnimStates = if (motion.repeat && idleAlpha > 0.01f) {
+        val idleTransition = rememberInfiniteTransition(label = "hubIdleAnimationClock")
+        val breath = idleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "idleBreath"
+        )
+        val rotation = idleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "idleRotation"
+        )
+        HubIdleAnimStates(breath, rotation)
+    } else {
+        HubIdleAnimStates(
+            remember { mutableStateOf(0f) },
+            remember { mutableStateOf(0f) }
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .size(80.dp)
+            .padding(top = 2.dp)
+            .hoverable(hoverInteractionSource),
+        contentAlignment = Alignment.Center
+    ) {
+        // 底层 Canvas：绘制状态光环与粒子能量场
+        if (motion.repeat) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+
+                // 1. 【工作状态】：高能雷达声波双层扩散 + 从容流转能量光弧（柔和扩散，拒绝高频眩晕）
+                if (workingAlpha > 0.01f) {
+                    val activePulse1 = activeAnimStates.pulse1.value
+                    val activePulse2 = activeAnimStates.pulse2.value
+                    val activeRotation = activeAnimStates.rotation.value
+
+                    val pulseBaseRadius = 26.dp.toPx()
+                    val pulseMaxSpread = 16.dp.toPx()
+
+                    // 雷达波 1（舒缓向外延展）
+                    val r1 = pulseBaseRadius + pulseMaxSpread * activePulse1
+                    val a1 = (1f - activePulse1) * 0.35f * workingAlpha
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = a1),
+                        radius = r1,
+                        center = center,
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+
+                    // 雷达波 2
+                    val r2 = pulseBaseRadius + pulseMaxSpread * activePulse2
+                    val a2 = (1f - activePulse2) * 0.35f * workingAlpha
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = a2),
+                        radius = r2,
+                        center = center,
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+
+                    // 反应堆外层能量光弧（主弧 75 度，辅弧 30 度，从容平稳旋转）
+                    rotate(activeRotation, pivot = center) {
+                        val arcRadius = 35.dp.toPx()
+                        val arcStroke = Stroke(
+                            width = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawArc(
+                            color = hubThemeColor.copy(alpha = 0.80f * workingAlpha),
+                            startAngle = 0f,
+                            sweepAngle = 75f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                            size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
+                            style = arcStroke
+                        )
+                        drawArc(
+                            color = hubThemeColor.copy(alpha = 0.30f * workingAlpha),
+                            startAngle = 180f,
+                            sweepAngle = 30f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                            size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
+                            style = arcStroke
+                        )
+                    }
+                }
+
+                // 2. 【空闲状态】：待机柔和光学径向羽化辉光 + 虚线轨道与彗星流光尾迹微粒
+                if (idleAlpha > 0.01f) {
+                    val idleBreath = idleAnimStates.breath.value
+                    val idleRotation = idleAnimStates.rotation.value
+
+                    // 光学径向羽化辉光
+                    val haloRadius = (30.dp + 5.dp * idleBreath + if (isHovered) 4.dp else 0.dp).toPx()
+                    val peakAlpha = (0.24f + 0.12f * idleBreath + if (isHovered) 0.08f else 0.0f) * idleAlpha
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                hubThemeColor.copy(alpha = peakAlpha),
+                                hubThemeColor.copy(alpha = peakAlpha * 0.40f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = haloRadius
+                        ),
+                        radius = haloRadius,
+                        center = center
+                    )
+
+                    // 极简虚线待机轨道
+                    val orbitRadius = 35.dp.toPx()
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = (if (isDark) 0.18f else 0.12f) * idleAlpha),
+                        radius = orbitRadius,
+                        center = center,
+                        style = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = orbitDashEffect
+                        )
+                    )
+
+                    // 彗星流光尾迹 (静态常量配置迭代，零临时集合开销)
+                    for (spec in IDLE_TAIL_SPECS) {
+                        val tailRad = Math.toRadians(idleRotation.toDouble() + spec.degOffset)
+                        val tx = center.x + orbitRadius * cos(tailRad).toFloat()
+                        val ty = center.y + orbitRadius * sin(tailRad).toFloat()
+                        drawCircle(
+                            color = hubThemeColor.copy(alpha = spec.alphaFactor * idleAlpha),
+                            radius = spec.radiusDp.dp.toPx(),
+                            center = Offset(tx, ty)
+                        )
+                    }
+
+                    // 主巡航微粒（粒子外圈柔光 + 实心能量核）
+                    val rad = Math.toRadians(idleRotation.toDouble())
+                    val px = center.x + orbitRadius * cos(rad).toFloat()
+                    val py = center.y + orbitRadius * sin(rad).toFloat()
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = (0.35f + if (isHovered) 0.15f else 0f) * idleAlpha),
+                        radius = (3.5.dp + if (isHovered) 1.dp else 0.dp).toPx(),
+                        center = Offset(px, py)
+                    )
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = 0.95f * idleAlpha),
+                        radius = 1.8.dp.toPx(),
+                        center = Offset(px, py)
+                    )
+                }
+
+                // 3. 【数据激波 (Blast Wave)】：新请求通过中枢时的瞬态扩散能量激波环
+                val currentBlastAlpha = blastAlpha.value
+                if (currentBlastAlpha > 0.01f) {
+                    val currentBlastProgress = blastProgress.value
+                    val blastRadius = 24.dp.toPx() + 24.dp.toPx() * currentBlastProgress
+                    drawCircle(
+                        color = hubThemeColor.copy(alpha = currentBlastAlpha * (if (isDark) 0.85f else 0.65f)),
+                        radius = blastRadius,
+                        center = center,
+                        style = Stroke(
+                            width = (2.2.dp - 1.2.dp * currentBlastProgress).toPx()
+                        )
+                    )
+                }
+            }
+        }
+
+        // 上层：放大后的 Studio 品牌 Logo（支持悬停微弹动交互）
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .onGloballyPositioned { iconCoords ->
+                    onCenterIconPositioned(iconCoords)
+                }
+                .graphicsLayer {
+                    val activeResonance = activeAnimStates.resonance.value
+                    val targetScale = if (motion.repeat) {
+                        (1.0f + (activeResonance - 1.0f) * workingAlpha) * hoverScale
+                    } else {
+                        hoverScale
+                    }
+                    scaleX = targetScale
+                    scaleY = targetScale
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_logo_transparent),
+                contentDescription = contentDescription,
+                tint = hubThemeColor,
+                modifier = Modifier.size(52.dp)
+            )
+        }
     }
 }
