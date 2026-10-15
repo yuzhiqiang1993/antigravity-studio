@@ -31,6 +31,7 @@ import java.time.Instant
  */
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProChannelTier
 import com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 
 class QuotaFetchService(
@@ -44,7 +45,6 @@ class QuotaFetchService(
             "https://daily-cloudcode-pa.googleapis.com"
         )
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
-        private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
     }
 
     private val json = Json {
@@ -140,7 +140,7 @@ class QuotaFetchService(
                 val url = "$host/v1internal:loadCodeAssist"
                 val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    header(HttpHeaders.UserAgent, USER_AGENT)
+                    header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                     contentType(ContentType.Application.Json)
                     setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
                 }
@@ -256,7 +256,7 @@ class QuotaFetchService(
                 val url = "$host/v1internal:retrieveUserQuotaSummary"
                 val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    header(HttpHeaders.UserAgent, USER_AGENT)
+                    header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                     contentType(ContentType.Application.Json)
                     setBody("""{"project":"$projectId"}""")
                 }
@@ -319,7 +319,7 @@ class QuotaFetchService(
                 val url = "$host/v1internal:fetchAvailableModels"
                 val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    header(HttpHeaders.UserAgent, USER_AGENT)
+                    header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                     contentType(ContentType.Application.Json)
                     setBody("""{"project":"$projectId"}""")
                 }

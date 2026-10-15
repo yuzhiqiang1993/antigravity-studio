@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -55,7 +56,6 @@ class CloudCodeAiTitleClient(
         // 官方候选模型梯队（限定官方 Gemini 模型）
         val CANDIDATE_MODELS = AppConfig.OFFICIAL_GEMINI_TITLE_MODELS
 
-        private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private val TAG_BLOCK_REGEX = Regex("""<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?<\/\1>""", RegexOption.IGNORE_CASE)
         private val NEWLINE_CONSECUTIVE_REGEX = Regex("""\n{3,}""")
         private const val CLIENT_HEADER = "antigravity-cockpit"
@@ -196,7 +196,7 @@ class CloudCodeAiTitleClient(
                             client.preparePost(endpoint) {
                                 contentType(ContentType.Application.Json)
                                 header(HttpHeaders.Authorization, "Bearer $token")
-                                header(HttpHeaders.UserAgent, USER_AGENT)
+                                header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                                 header("X-Goog-Api-Client", CLIENT_HEADER)
                                 setBody(requestPayload.toString())
                             }.execute { response ->
@@ -307,7 +307,7 @@ class CloudCodeAiTitleClient(
                         val project = withTimeoutOrNull(1_250.milliseconds) {
                             val response = client.post("$host/v1internal:loadCodeAssist") {
                                 header(HttpHeaders.Authorization, "Bearer $token")
-                                header(HttpHeaders.UserAgent, USER_AGENT)
+                                header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                                 contentType(ContentType.Application.Json)
                                 setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
                             }
