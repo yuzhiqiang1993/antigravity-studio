@@ -11,6 +11,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,7 +23,8 @@ import java.util.concurrent.TimeUnit
  * 核心目标与收益：
  * 1. 共享底层 OkHttp ConnectionPool（最大 64 个空闲连接，10 分钟保活），确保多模块请求在工具执行/构思间隙后仍能复用 TCP 与 TLS 握手，杜绝连接池碎片与冷启动延迟；
  * 2. 统一绑定 PlatformNetworkConfig.createSmartProxySelector()，使整个应用程序在用户切换代理或网络环境时实时感知，无需重建客户端；
- * 3. 按不同网络特征提供分级客户端（业务 API、局域网快速探测、开启 HTTP/2 Ping 心跳的长连接网关），并支持生命周期统一管理与单测替换。
+ * 3. 按不同网络特征提供分级客户端（业务 API、局域网快速探测、开启 HTTP/2 Ping 心跳的长连接网关），并支持生命周期统一管理与单测替换；
+ * 4. 统一全局共享有界线程池，限制空闲工作线程超时快速退场（15秒），杜绝上百个无界 Dispatcher 悬挂线程消耗内存。
  */
 object StudioHttpClientFactory {
 
@@ -43,10 +48,28 @@ object StudioHttpClientFactory {
         }
 
     @Volatile
+    private var _sharedExecutorService: ExecutorService? = null
+    val sharedExecutorService: ExecutorService
+        get() = _sharedExecutorService ?: synchronized(lock) {
+            _sharedExecutorService ?: ThreadPoolExecutor(
+                0,
+                SHARED_DISPATCHER_MAX_REQUESTS,
+                15L,
+                TimeUnit.SECONDS,
+                SynchronousQueue(),
+                ThreadFactory { runnable ->
+                    Thread(runnable, "studio-okhttp-worker").apply {
+                        isDaemon = true
+                    }
+                }
+            ).also { _sharedExecutorService = it }
+        }
+
+    @Volatile
     private var _sharedDispatcher: Dispatcher? = null
     private val sharedDispatcher: Dispatcher
         get() = _sharedDispatcher ?: synchronized(lock) {
-            _sharedDispatcher ?: Dispatcher().apply {
+            _sharedDispatcher ?: Dispatcher(sharedExecutorService).apply {
                 maxRequests = SHARED_DISPATCHER_MAX_REQUESTS
                 maxRequestsPerHost = SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST
             }.also { _sharedDispatcher = it }
@@ -182,6 +205,7 @@ object StudioHttpClientFactory {
         val gw = _gatewayClient
         val dispatcher = _sharedDispatcher
         val pool = _sharedConnectionPool
+        val executor = _sharedExecutorService
 
         _backgroundScope = null
         _apiClient = null
@@ -189,12 +213,14 @@ object StudioHttpClientFactory {
         _gatewayClient = null
         _sharedDispatcher = null
         _sharedConnectionPool = null
+        _sharedExecutorService = null
 
         runCatching { scope?.cancel() }
         runCatching { api?.close() }
         runCatching { fast?.close() }
         runCatching { gw?.close() }
         runCatching { dispatcher?.executorService?.shutdown() }
+        runCatching { executor?.shutdown() }
         runCatching { pool?.evictAll() }
     }
 }
