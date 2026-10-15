@@ -53,7 +53,14 @@ object LanguageServerRpcNotifier {
     private val AGY_PROCESS_REGEX = Regex("""(?:^|[\s/\\])agy(?:\.exe)?(?:[\s]|$)""")
     private val WIN_NETSTAT_LISTEN_REGEX = Regex("""^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$""", RegexOption.IGNORE_CASE)
 
-    private val injectedPidsForEndpoint = ConcurrentHashMap<String, String>()
+    /**
+     * 同一进程两次重注入之间的最小间隔。
+     *
+     * 每次重注入都会让客户端重新拉取一次模型目录（回源到官方接口），因此必须节流，
+     * 否则每轮巡检都会产生一次目录请求。
+     */
+    private const val REINJECT_INTERVAL_MILLIS = 60_000L
+    private val lastInjectedAtByPid = ConcurrentHashMap<String, Long>()
 
     internal fun classifyProcessLine(processLine: String): HostType {
         val line = processLine.lowercase()
@@ -407,11 +414,9 @@ object LanguageServerRpcNotifier {
             val ok = trySendRpc(ep.protocol, ep.port, ep.csrfToken, "SetCloudCodeURL", payload)
             if (ok) {
                 successCount++
-                injectedPidsForEndpoint[ep.pid] = effectiveUrl
                 AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}, host=${ep.hostType}) 成功注入 CloudCodeURL: $effectiveUrl" }
             } else {
                 endpointCache.remove(ep.pid)
-                injectedPidsForEndpoint.remove(ep.pid)
             }
         }
 
@@ -433,7 +438,6 @@ object LanguageServerRpcNotifier {
                         endpointCache[cand.pid] = activeEndpoint
                         val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
                         if (ok) {
-                            injectedPidsForEndpoint[cand.pid] = effectiveUrl
                             AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}, host=${cand.hostType}) 注入 CloudCodeURL: $effectiveUrl" }
                             return@async 1
                         }
@@ -447,34 +451,51 @@ object LanguageServerRpcNotifier {
     }
 
     /**
-     * 自动向当前被接管（MANAGED）且未对齐注入 endpoint 的新增 Language Server 进程补齐注入。
+     * 自动向当前被接管（MANAGED）且未对齐注入 endpoint 的 Language Server 进程补齐注入。
+     *
+     * 每轮巡检都重新下发，不做「已注入」跳过判断。原因是进程环境变量只是启动时的静态快照，
+     * 不会随运行时重定向更新：宿主可能在运行中自行切走端点（例如连不上代理后回退直连），
+     * 此时环境变量仍显示原值，任何基于它的跳过判断都会漏掉这种漂移。注入本身幂等，代价是一次本地 RPC。
      */
     suspend fun ensureInjectedIfManaged(targetHost: HostType, endpoint: String): Int {
         if (endpoint.isBlank()) return 0
-        val candidates = discoverRunningLanguageServers()
-        var newlyInjected = 0
+        val candidates = discoverRunningLanguageServers().filter { it.hostType == targetHost }
+        if (candidates.isEmpty()) return 0
+        pruneReinjectionTimestamps(candidates.map { it.pid })
+        val now = System.currentTimeMillis()
+        var injected = 0
         for (cand in candidates) {
-            if (cand.hostType == targetHost) {
-                val lastInjected = injectedPidsForEndpoint[cand.pid]
-                if (lastInjected != endpoint) {
-                    val activeEndpoint = endpointCache[cand.pid] ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
-                        ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
-                    }
-                    if (activeEndpoint != null) {
-                        endpointCache[cand.pid] = activeEndpoint
-                        val payload = """{"url":"$endpoint"}"""
-                        val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
-                        if (ok) {
-                            injectedPidsForEndpoint[cand.pid] = endpoint
-                            newlyInjected++
-                            AppLog.i(TAG) { "自动为新增 LS 进程 (pid=${cand.pid}, host=$targetHost) 热注入 CloudCodeURL: $endpoint" }
-                        }
-                    }
-                }
+            if (isWithinReinjectionThrottle(lastInjectedAtByPid[cand.pid], now)) continue
+            val activeEndpoint = endpointCache[cand.pid] ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
+                ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
+            } ?: continue
+            endpointCache[cand.pid] = activeEndpoint
+            val payload = """{"url":"$endpoint"}"""
+            val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
+            if (ok) {
+                lastInjectedAtByPid[cand.pid] = now
+                injected++
+                AppLog.d(TAG) { "已为 LS 进程 (pid=${cand.pid}, host=$targetHost) 对齐 CloudCodeURL: $endpoint" }
             }
         }
-        return newlyInjected
+        return injected
     }
+
+    /** 清理已退出进程的节流记录，避免 PID 复用后误判为「刚注入过」。 */
+    internal fun pruneReinjectionTimestamps(alivePids: Collection<String>) {
+        pruneReinjectionTimestamps(lastInjectedAtByPid, alivePids)
+    }
+
+    /** 清理逻辑对任意记录表生效，便于在不触碰全局状态的前提下验证。 */
+    internal fun pruneReinjectionTimestamps(cache: MutableMap<String, Long>, alivePids: Collection<String>) {
+        if (cache.isEmpty()) return
+        val alive = alivePids.toSet()
+        cache.keys.removeIf { it !in alive }
+    }
+
+    /** 距上次注入不足节流间隔时应跳过本轮，避免每轮巡检都触发一次目录回源。 */
+    internal fun isWithinReinjectionThrottle(lastInjectedAt: Long?, now: Long): Boolean =
+        lastInjectedAt != null && now - lastInjectedAt < REINJECT_INTERVAL_MILLIS
 
     /**
      * 从 Hub 根页面内嵌 HTML 中解析提取 window.__APP_CONFIG__.csrfToken

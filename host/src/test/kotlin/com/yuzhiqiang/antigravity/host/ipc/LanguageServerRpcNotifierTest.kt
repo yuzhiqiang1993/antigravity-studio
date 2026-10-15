@@ -3,8 +3,30 @@ package com.yuzhiqiang.antigravity.host.ipc
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class LanguageServerRpcNotifierTest {
+
+    @Test
+    fun reinjectionIsThrottledWithinInterval() {
+        // 每次重注入都会让客户端重新拉取模型目录，必须节流，否则每轮巡检都产生一次回源请求
+        val now = 1_000_000L
+        assertTrue(LanguageServerRpcNotifier.isWithinReinjectionThrottle(now - 1_000L, now))
+        assertTrue(LanguageServerRpcNotifier.isWithinReinjectionThrottle(now - 59_999L, now))
+        assertFalse(LanguageServerRpcNotifier.isWithinReinjectionThrottle(now - 60_000L, now))
+        assertFalse(LanguageServerRpcNotifier.isWithinReinjectionThrottle(null, now))
+    }
+
+    @Test
+    fun throttleRecordsForExitedProcessesArePruned() {
+        val cache = mutableMapOf("111" to 1L, "222" to 2L)
+
+        // 只有 111 还活着：残留记录会让复用同一 PID 的新进程被误判为「刚注入过」而跳过
+        LanguageServerRpcNotifier.pruneReinjectionTimestamps(cache, listOf("111"))
+
+        assertEquals(setOf("111"), cache.keys.toSet())
+    }
 
     @Test
     fun classifiesKnownLanguageServerProcessLinesByHost() {
