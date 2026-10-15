@@ -71,6 +71,8 @@ internal data class MacSystemProxySnapshot(
 
 internal object MacSystemProxyDetector {
     private const val CACHE_TTL_MS = 30_000L
+    /** 缓存过期后同步等待刷新的最大时长，超时后退化返回旧数据 */
+    private const val STALE_WAIT_MS = 200L
     private val EXCEPTION_ITEM_REGEX = Regex("""\d+\s*:.*""")
     private val KEY_VALUE_LINE_REGEX = Regex("""[A-Za-z]+\s*:.*""")
 
@@ -148,13 +150,23 @@ internal object MacSystemProxyDetector {
     private fun currentSnapshot(): MacSystemProxySnapshot {
         val cached = cache.get()
         if (System.currentTimeMillis() - cached.timestamp >= CACHE_TTL_MS) {
-            refreshAsync()
+            val latch = refreshAsync()
+            // 短暂等待刷新完成，避免返回已过期的旧数据；超时则退化为旧数据（不阻塞请求）
+            if (latch != null) {
+                latch.await(STALE_WAIT_MS, TimeUnit.MILLISECONDS)
+            }
+            return cache.get().snapshot
         }
         return cached.snapshot
     }
 
-    private fun refreshAsync() {
-        if (!refreshInFlight.compareAndSet(false, true)) return
+    /**
+     * 发起异步刷新。如果本次调用确实触发了刷新任务，返回对应的 [CountDownLatch]；
+     * 如果已有刷新在飞行中（被其他线程触发），返回 null。
+     */
+    private fun refreshAsync(): CountDownLatch? {
+        if (!refreshInFlight.compareAndSet(false, true)) return null
+        val latch = CountDownLatch(1)
         refreshExecutor.execute {
             try {
                 val detected = detectSnapshot()
@@ -162,8 +174,10 @@ internal object MacSystemProxyDetector {
             } finally {
                 refreshInFlight.set(false)
                 initialRefreshCompleted.countDown()
+                latch.countDown()
             }
         }
+        return latch
     }
 
     private fun detectSnapshot(): MacSystemProxySnapshot = runCatching {

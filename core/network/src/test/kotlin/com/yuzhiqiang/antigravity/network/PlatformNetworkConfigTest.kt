@@ -203,6 +203,37 @@ class PlatformNetworkConfigTest {
         assertEquals(listOf(validProxy, Proxy.NO_PROXY), selected)
     }
 
+    @Test
+    fun inspectAutoModeReportsNonDefaultSystemProxyPort() {
+        // MANUAL 预填依赖 inspectOutboundProxy 返回的 systemProxies：验证非 7890 端口能正确传递
+        val systemProxy = httpProxy("127.0.0.1", 7_897)
+        val inspection = PlatformNetworkConfig.inspectOutboundProxy(
+            config = OutboundProxyConfig(), // AUTO + 默认 7890
+            defaultSelector = FixedProxySelector(listOf(systemProxy)),
+            environment = emptyMap(),
+            nativeSystemProxyProvider = noNativeSystemProxy,
+            actualProxyPort = null
+        )
+
+        assertEquals(1, inspection.systemProxies.size)
+        assertEquals(7_897, inspection.systemProxies.first().port, "系统代理端口必须如实报告，供 MANUAL 预填使用")
+        assertEquals("127.0.0.1", inspection.systemProxies.first().host)
+    }
+
+    @Test
+    fun inspectAutoModeReportsEnvironmentProxyWhenNoSystemProxy() {
+        val inspection = PlatformNetworkConfig.inspectOutboundProxy(
+            config = OutboundProxyConfig(),
+            defaultSelector = null,
+            environment = mapOf("https_proxy" to "http://127.0.0.1:9999"),
+            nativeSystemProxyProvider = noNativeSystemProxy,
+            actualProxyPort = null
+        )
+
+        assertEquals(emptyList(), inspection.systemProxies, "无系统代理时 systemProxies 应为空")
+        assertEquals(9_999, inspection.environmentProxy?.port, "环境变量代理端口必须如实报告")
+    }
+
     private fun httpProxy(host: String, port: Int): Proxy {
         return Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
     }

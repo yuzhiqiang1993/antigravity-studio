@@ -13,6 +13,10 @@ import java.net.SocketAddress
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
 
+/** 合并 Mac 和 Windows 两个平台检测器的结果，各自内部有平台守卫，非本平台返回空列表。 */
+private fun nativeSystemProxies(uri: URI): List<Proxy> =
+    (MacSystemProxyDetector.select(uri) + WindowsSystemProxyDetector.select(uri)).distinct()
+
 object PlatformNetworkConfig {
     private val activeOutboundProxy = AtomicReference(OutboundProxyConfig())
     private val inspectionUri = URI("https://example.com")
@@ -20,6 +24,7 @@ object PlatformNetworkConfig {
     init {
         applySystemProperties()
         MacSystemProxyDetector.prewarm()
+        WindowsSystemProxyDetector.prewarm()
     }
 
     fun applySystemProperties() {
@@ -36,7 +41,9 @@ object PlatformNetworkConfig {
     fun currentOutboundProxy(): OutboundProxyConfig = activeOutboundProxy.get()
 
     fun awaitSystemProxyPrewarm(timeoutMs: Long = 2_000L): Boolean {
-        return MacSystemProxyDetector.awaitInitialSnapshot(timeoutMs)
+        val macReady = MacSystemProxyDetector.awaitInitialSnapshot(timeoutMs)
+        val winReady = WindowsSystemProxyDetector.awaitInitialSnapshot(timeoutMs)
+        return macReady && winReady
     }
 
     private val localProxyPort = java.util.concurrent.atomic.AtomicInteger(0)
@@ -56,7 +63,7 @@ object PlatformNetworkConfig {
         defaultSelectorProvider: () -> ProxySelector? = { ProxySelector.getDefault() },
         environment: Map<String, String> = System.getenv(),
         outboundConfigProvider: () -> OutboundProxyConfig = { activeOutboundProxy.get() },
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = ::nativeSystemProxies,
         actualProxyPortProvider: () -> Int? = { currentLocalProxyPort() }
     ): ProxySelector {
         return object : ProxySelector() {
@@ -89,7 +96,7 @@ object PlatformNetworkConfig {
         uri: URI = inspectionUri,
         defaultSelector: ProxySelector? = ProxySelector.getDefault(),
         environment: Map<String, String> = System.getenv(),
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = ::nativeSystemProxies,
         actualProxyPort: Int? = currentLocalProxyPort()
     ): OutboundProxyInspection {
         val systemProxies = systemProxies(defaultSelector, uri, nativeSystemProxyProvider)
@@ -119,7 +126,7 @@ object PlatformNetworkConfig {
         uri: URI,
         defaultSelector: ProxySelector? = ProxySelector.getDefault(),
         environment: Map<String, String> = System.getenv(),
-        nativeSystemProxyProvider: (URI) -> List<Proxy> = MacSystemProxyDetector::select,
+        nativeSystemProxyProvider: (URI) -> List<Proxy> = ::nativeSystemProxies,
         actualProxyPort: Int? = currentLocalProxyPort()
     ): List<Proxy> {
         if (isLocalAddress(uri.host)) return listOf(Proxy.NO_PROXY)

@@ -82,7 +82,26 @@ internal fun OutboundProxySettingsCard(
                     selectedMode = draft.mode,
                     onSelectMode = { newMode ->
                         if (newMode == OutboundProxyMode.MANUAL) {
-                            updateDraftOnly(draft.copy(mode = newMode))
+                            // 切换 MANUAL 前，用 AUTO 配置做一次检测，提取系统实际代理地址预填
+                            val defaults = OutboundProxyConfig()
+                            val prefilled = if (draft.host == defaults.host && draft.port == defaults.port) {
+                                val autoInspection = inspectProxy(defaults)
+                                val detected = autoInspection.systemProxies.firstOrNull()
+                                    ?: autoInspection.environmentProxy
+                                if (detected != null) {
+                                    draft.copy(
+                                        mode = newMode,
+                                        protocol = detected.protocol,
+                                        host = detected.host,
+                                        port = detected.port
+                                    )
+                                } else {
+                                    draft.copy(mode = newMode)
+                                }
+                            } else {
+                                draft.copy(mode = newMode)
+                            }
+                            updateDraftOnly(prefilled)
                         } else {
                             val updated = draft.copy(mode = newMode)
                             updateDraftAndSave(updated)
