@@ -47,27 +47,34 @@ val studioJvmArgs = listOf(
     // JDK 25 紧凑对象头（JEP 519）：将 64 位对象头压缩至 64-bit，降低 10%~20% 堆内存与 CPU 缓存开销
     "-XX:+UseCompactObjectHeaders",
 
-    // 堆内存配置：512MB 最大堆保障大缓存与长会话稳定运行，160MB 软上限配合并发周期 GC 平滑归还空闲内存
+    // 线程栈深度优化：由默认 1024k 降至 384k，大幅缩减 100+ 线程的物理栈与虚拟地址空间
+    "-Xss384k",
+
+    // 堆内存配置：512MB 最大堆兜底，96MB 紧凑软上限配合并发周期 GC 积极将未用物理页还给 OS
     "-Xms32m",
     "-Xmx512m",
-    "-XX:SoftMaxHeapSize=160m",
+    "-XX:SoftMaxHeapSize=96m",
 
-    // G1 并发周期回收：空闲 15 秒且系统负载低时并发归还未用物理页，不阻塞 UI 线程
+    // G1 并发周期回收与线程收紧：空闲 15 秒且系统负载低时并发归还未用物理页，限制后台 GC 线程数量
     "-XX:+UseG1GC",
+    "-XX:ConcGCThreads=2",
+    "-XX:ParallelGCThreads=4",
     "-XX:G1PeriodicGCInterval=15000",
     "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
     "-XX:+G1PeriodicGCInvokesConcurrent",
     "-XX:MinHeapFreeRatio=15",
     "-XX:MaxHeapFreeRatio=35",
 
-    // 代码缓存与字符串去重：保持 JVM 默认分层编译（C1+C2）、默认线程栈与 Metaspace 动态扩展，确保生产环境与 Live Edit 绝对稳定
-    "-XX:ReservedCodeCacheSize=128m",
+    // 代码缓存与元空间精简：由 128m 削减至 48m，按需分配，杜绝过量内存预留
+    "-XX:InitialCodeCacheSize=4m",
+    "-XX:ReservedCodeCacheSize=48m",
     "-XX:+UseCodeCacheFlushing",
+    "-XX:MaxMetaspaceSize=96m",
     "-XX:+UseStringDeduplication",
 
-    // Skiko 显存与图形缓冲（64MB 显存缓存，保障 Retina/4K 高分屏与 CJK 字体纹理流畅稳定，避免纹理颠簸）
+    // Skiko 显存与图形缓冲（32MB 显存缓存，足够保障 Retina/4K 与 CJK 字体流畅，削减 Metal 纹理开销）
     "-Dskiko.buffering=DOUBLE",
-    "-Dskiko.gpu.resourceCacheLimit=67108864",
+    "-Dskiko.gpu.resourceCacheLimit=33554432",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",

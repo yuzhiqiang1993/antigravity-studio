@@ -110,7 +110,7 @@ object AccountHttpClientRegistry {
             ConnectionPool(SCOPED_POOL_MAX_IDLE_CONNECTIONS, SCOPED_POOL_KEEP_ALIVE_MINUTES, TimeUnit.MINUTES)
         }
         val dispatcher = dispatchers.computeIfAbsent(key) {
-            Dispatcher().apply {
+            Dispatcher(StudioHttpClientFactory.sharedExecutorService).apply {
                 maxRequests = StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS
                 maxRequestsPerHost = StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST
             }
@@ -186,7 +186,11 @@ object AccountHttpClientRegistry {
     private fun removeKey(key: String) {
         apiClientCache.remove(key)?.let { runCatching { it.close() } }
         gatewayClientCache.remove(key)?.let { runCatching { it.close() } }
-        dispatchers.remove(key)?.let { runCatching { it.executorService.shutdown() } }
+        dispatchers.remove(key)?.let { dispatcher ->
+            if (dispatcher.executorService !== StudioHttpClientFactory.sharedExecutorService) {
+                runCatching { dispatcher.executorService.shutdown() }
+            }
+        }
         connectionPools.remove(key)?.let { runCatching { it.evictAll() } }
     }
 
@@ -195,7 +199,11 @@ object AccountHttpClientRegistry {
         gatewayClientCache.values.forEach { runCatching { it.close() } }
         apiClientCache.clear()
         gatewayClientCache.clear()
-        dispatchers.values.forEach { runCatching { it.executorService.shutdown() } }
+        dispatchers.values.forEach { dispatcher ->
+            if (dispatcher.executorService !== StudioHttpClientFactory.sharedExecutorService) {
+                runCatching { dispatcher.executorService.shutdown() }
+            }
+        }
         dispatchers.clear()
         connectionPools.values.forEach { runCatching { it.evictAll() } }
         connectionPools.clear()
