@@ -55,10 +55,10 @@ val studioJvmArgs = listOf(
     "-Xmx512m",
     "-XX:SoftMaxHeapSize=96m",
 
-    // G1 并发周期回收与线程收紧：空闲 15 秒无条件并发归还未用物理页（Threshold=0 忽略系统负载波动），限制后台 GC 线程数量
+    // G1 并发周期回收与线程收紧：空闲 15 秒无条件并发归还未用物理页，限制后台 GC 线程数量（2 并行 1 并发足够 40MB 堆秒级回收）
     "-XX:+UseG1GC",
-    "-XX:ConcGCThreads=2",
-    "-XX:ParallelGCThreads=4",
+    "-XX:ConcGCThreads=1",
+    "-XX:ParallelGCThreads=2",
     "-XX:G1PeriodicGCInterval=15000",
     "-XX:G1PeriodicGCSystemLoadThreshold=0",
     "-XX:+G1PeriodicGCInvokesConcurrent",
@@ -80,8 +80,10 @@ val studioJvmArgs = listOf(
     "-Dapple.awt.enableTemplateImages=true",
     "-Dskiko.vsync=true",
 
-    // 协程 IO 调度器并行度收紧：由默认 64 线程降至 16 线程，彻底消灭 48+ 个闲置 Worker 线程对系统线程表的膨胀
-    "-Dkotlinx.coroutines.io.parallelism=16"
+    // 协程调度器全方位收紧：核心计算线程 4 个，总并发上限 16 个，IO 并行度 8 个，杜绝高配 Mac 上默认 64+ 线程膨胀
+    "-Dkotlinx.coroutines.scheduler.core.pool.size=4",
+    "-Dkotlinx.coroutines.scheduler.max.pool.size=16",
+    "-Dkotlinx.coroutines.io.parallelism=8"
 )
 
 compose.desktop {
