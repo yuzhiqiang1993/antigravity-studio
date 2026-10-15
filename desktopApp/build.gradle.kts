@@ -78,7 +78,10 @@ val studioJvmArgs = listOf(
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
     "-Dapple.awt.enableTemplateImages=true",
-    "-Dskiko.vsync=true"
+    "-Dskiko.vsync=true",
+
+    // 协程 IO 调度器并行度收紧：由默认 64 线程降至 16 线程，彻底消灭 48+ 个闲置 Worker 线程对系统线程表的膨胀
+    "-Dkotlinx.coroutines.io.parallelism=16"
 )
 
 compose.desktop {
