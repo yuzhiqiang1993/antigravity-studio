@@ -32,12 +32,12 @@ data class TokenEntry(
         get() = input + output + cacheRead + cacheWrite + reasoning + unattributed
 
     @kotlinx.serialization.Transient
-    private var _cachedEpochMillis: Long? = null
+    private var _cachedEpochMillis: Long = Long.MIN_VALUE
 
     val epochMillis: Long
         get() {
             val cached = _cachedEpochMillis
-            if (cached != null) return cached
+            if (cached != Long.MIN_VALUE) return cached
             val parsed = if (timestamp.isBlank()) {
                 -1L
             } else {
