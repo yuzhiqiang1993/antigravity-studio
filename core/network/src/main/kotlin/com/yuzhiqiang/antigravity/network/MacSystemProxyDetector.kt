@@ -2,6 +2,10 @@ package com.yuzhiqiang.antigravity.network
 
 import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
@@ -84,11 +88,7 @@ internal object MacSystemProxyDetector {
     private val cache = AtomicReference(CachedSnapshot(0L, MacSystemProxySnapshot()))
     private val refreshInFlight = AtomicBoolean(false)
     private val initialRefreshCompleted = CountDownLatch(1)
-    private val refreshExecutor by lazy {
-        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "studio-system-proxy-refresh").apply { isDaemon = true }
-        }
-    }
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun prewarm() {
         if (isMacOs()) refreshAsync()
@@ -167,7 +167,7 @@ internal object MacSystemProxyDetector {
     private fun refreshAsync(): CountDownLatch? {
         if (!refreshInFlight.compareAndSet(false, true)) return null
         val latch = CountDownLatch(1)
-        refreshExecutor.execute {
+        refreshScope.launch {
             try {
                 val detected = detectSnapshot()
                 cache.set(CachedSnapshot(System.currentTimeMillis(), detected))

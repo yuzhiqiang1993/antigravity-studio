@@ -197,11 +197,8 @@ fun main() {
         cleanupAppResources()
     })
 
-    Thread({
+    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
         setupPlatformAppIcon()
-    }, "PlatformAppIconSetup").apply {
-        isDaemon = true
-        start()
     }
 
     application {
