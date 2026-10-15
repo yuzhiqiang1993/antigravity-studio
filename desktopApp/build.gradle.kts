@@ -55,12 +55,12 @@ val studioJvmArgs = listOf(
     "-Xmx512m",
     "-XX:SoftMaxHeapSize=96m",
 
-    // G1 并发周期回收与线程收紧：空闲 15 秒且系统负载低时并发归还未用物理页，限制后台 GC 线程数量
+    // G1 并发周期回收与线程收紧：空闲 15 秒无条件并发归还未用物理页（Threshold=0 忽略系统负载波动），限制后台 GC 线程数量
     "-XX:+UseG1GC",
     "-XX:ConcGCThreads=2",
     "-XX:ParallelGCThreads=4",
     "-XX:G1PeriodicGCInterval=15000",
-    "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
+    "-XX:G1PeriodicGCSystemLoadThreshold=0",
     "-XX:+G1PeriodicGCInvokesConcurrent",
     "-XX:MinHeapFreeRatio=15",
     "-XX:MaxHeapFreeRatio=35",

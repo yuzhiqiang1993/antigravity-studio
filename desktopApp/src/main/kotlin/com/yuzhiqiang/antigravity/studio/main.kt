@@ -41,8 +41,11 @@ import java.awt.desktop.AppReopenedListener
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
@@ -294,6 +297,15 @@ fun main() {
             }
         }
 
+        val triggerIdleMemoryRelease = remember(persistScope) {
+            {
+                persistScope.launch(Dispatchers.Default) {
+                    delay(800)
+                    System.gc()
+                }
+            }
+        }
+
         LaunchedEffect(windowState) {
             snapshotFlow {
                 val pos = windowState.position
@@ -305,6 +317,15 @@ fun main() {
                 .debounce(300.milliseconds)
                 .collect {
                     persistWindowState()
+                }
+        }
+
+        LaunchedEffect(windowState) {
+            snapshotFlow { windowState.isMinimized }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect {
+                    triggerIdleMemoryRelease()
                 }
         }
 
@@ -423,6 +444,7 @@ fun main() {
                 onCloseRequest = {
                     persistWindowState()
                     isVisible = false
+                    triggerIdleMemoryRelease()
                 },
                 state = windowState,
                 title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
