@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Tray
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import kotlinx.coroutines.launch
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Component
@@ -215,7 +216,7 @@ private object ModernTrayMenu {
     fun isWindowsSystemDark(): Boolean {
         val now = System.currentTimeMillis()
         if (now - lastCheckedMs > 10_000L && isChecking.compareAndSet(false, true)) {
-            Thread({
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 try {
                     val result = ProcessCommand.runCommand(
                         "reg", "query",
@@ -229,9 +230,6 @@ private object ModernTrayMenu {
                 } finally {
                     isChecking.set(false)
                 }
-            }, "TrayMenuThemeChecker").apply {
-                isDaemon = true
-                start()
             }
         }
         return cachedIsDark
