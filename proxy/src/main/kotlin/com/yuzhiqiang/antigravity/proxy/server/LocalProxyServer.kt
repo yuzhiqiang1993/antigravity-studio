@@ -63,6 +63,9 @@ class LocalProxyServer(
             it.stopSuspend(0, 0)
         }
 
+    /** 附着前探测端口上是否已有同产品代理；测试可替换以脱离真实网络。 */
+    internal var isStudioProxyServingProbe: (Int) -> Boolean = { port -> isStudioProxyServing(port) }
+
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
@@ -146,13 +149,22 @@ class LocalProxyServer(
                     com.yuzhiqiang.antigravity.logging.AppLog.i(TAG) {
                         "代理端口 $desiredPort 已被先前启动的实例监听，当前实例保持端口 $desiredPort 一致，不重复启动代理服务"
                     }
-                    serverEngine = null
-                    requestLifecycle = null
-                    _actualPort.value = desiredPort
-                    PortHostTracker.currentProxyPort = desiredPort
-                    com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.setLocalProxyPort(desiredPort)
-                    _isRunning.value = true
-                    return Result.success(desiredPort)
+                    // 绑定失败不等于「已有 Studio 代理在服务」：端口可能被无关程序占用。
+                    // 只有探测到同产品的健康响应才允许附着，否则必须如实报告失败。
+                    if (withContext(Dispatchers.IO) { isStudioProxyServingProbe(desiredPort) }) {
+                        serverEngine = null
+                        requestLifecycle = null
+                        _actualPort.value = desiredPort
+                        PortHostTracker.currentProxyPort = desiredPort
+                        com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.setLocalProxyPort(desiredPort)
+                        _isRunning.value = true
+                        return Result.success(desiredPort)
+                    }
+                    com.yuzhiqiang.antigravity.logging.AppLog.w(TAG) {
+                        "端口 $desiredPort 被占用，但未探测到 Studio 代理服务，判定为端口冲突"
+                    }
+                    _isRunning.value = false
+                    return Result.failure(IllegalStateException("端口 $desiredPort 已被其它程序占用"))
                 }
 
                 continue
@@ -266,8 +278,39 @@ class LocalProxyServer(
 
     private fun invalidPort() = IllegalArgumentException("代理端口必须位于 1024 - 65535 之间")
 
+    /**
+     * 探测指定端口上是否已有同产品的 Studio 代理在服务。
+     *
+     * 仅用于「绑定失败后判断能否附着」：绑定失败既可能是已有 Studio 实例在监听，
+     * 也可能是无关程序占用了端口。两者的后续行为完全不同，必须区分。
+     * 因此这里要求响应体明确声明 product 标识，仅凭端口可达不足以判定为可附着。
+     */
+    private fun isStudioProxyServing(port: Int): Boolean {
+        var connection: java.net.HttpURLConnection? = null
+        return try {
+            val url = java.net.URI("http://127.0.0.1:$port/health").toURL()
+            connection = url.openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
+            connection.useCaches = false
+            connection.requestMethod = "GET"
+            connection.connectTimeout = ATTACH_PROBE_TIMEOUT_MILLIS
+            connection.readTimeout = ATTACH_PROBE_TIMEOUT_MILLIS
+            val body = if (connection.responseCode == 200) {
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                null
+            }
+            body?.contains("\"product\":\"$STUDIO_PRODUCT_ID\"") == true
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     companion object {
         private const val TAG = "Proxy/Server"
+        private const val STUDIO_PRODUCT_ID = "antigravity-studio"
+        private const val ATTACH_PROBE_TIMEOUT_MILLIS = 1_000
         const val MAX_REQUEST_BODY_BYTES = ProxyRouteRegistry.MAX_REQUEST_BODY_BYTES
         const val MAX_PREALLOCATE_BYTES = ProxyRouteRegistry.MAX_PREALLOCATE_BYTES
         const val FAST_SNIFF_WINDOW_BYTES = ProxyRouteRegistry.FAST_SNIFF_WINDOW_BYTES

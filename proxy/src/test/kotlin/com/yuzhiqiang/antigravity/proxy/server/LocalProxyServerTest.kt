@@ -356,7 +356,7 @@ class LocalProxyServerTest {
     }
 
     @Test
-    fun defaultConflictPreservesDesiredPortAndRunsAttachedWithoutPortFallback() = runTest {
+    fun attachesOnlyWhenAnotherStudioProxyIsActuallyServing() = runTest {
         var updateConfigCalled = false
         val store = object : FakeConfigRepository(AppConfig(proxyPort = 8321)) {
             override fun updateConfig(transform: (AppConfig) -> AppConfig) {
@@ -366,21 +366,37 @@ class LocalProxyServerTest {
         }
         // 默认 allowPortFallback = false（开发调试态/热重载默认行为）
         val server = fakeServer(store)
+        server.isStudioProxyServingProbe = { true }
         var starts = 0
         server.startEngine = { starts++; throw BindException("Address already in use") }
 
-        // 当 8321 已被先前实例占用时，端口必须严格保持 8321 一致，不顺延至 8322
+        // 端口上确实有同产品代理在服务时，保持 8321 一致附着，不顺延
         val startedPort = server.start(8321).getOrThrow()
         assertEquals(8321, startedPort, "端口必须保持 8321 严格一致，不顺延")
         assertEquals(8321, server.actualPort.value, "实际对外端口必须为 8321")
         assertEquals(8321, store.currentConfig.proxyPort, "持久化配置绝不改变")
         assertFalse(updateConfigCalled, "绝不写盘更新配置")
-        assertTrue(server.isRunning.value, "服务状态正常标记为已运行")
+        assertTrue(server.isRunning.value, "附着到既有代理后状态标记为已运行")
         assertNull(server.requestLifecycle, "后启动实例不启动独立的 serverEngine，不破坏前序实例代理")
 
         // 退出时不影响外部 socket
         server.stop()
         assertFalse(server.isRunning.value)
+    }
+
+    @Test
+    fun unrelatedPortOccupantIsReportedAsFailureNotAttached() = runTest {
+        val store = FakeConfigRepository(AppConfig(proxyPort = 8321))
+        val server = fakeServer(store)
+        // 端口被无关程序占用：探测不到同产品代理，绝不能假装附着成功
+        server.isStudioProxyServingProbe = { false }
+        server.startEngine = { throw BindException("Address already in use") }
+
+        val result = server.start(8321)
+
+        assertTrue(result.isFailure, "端口被无关程序占用必须如实报失败")
+        assertFalse(server.isRunning.value, "未提供服务时不得标记为运行中")
+        assertNull(server.requestLifecycle)
     }
 
     @Test
