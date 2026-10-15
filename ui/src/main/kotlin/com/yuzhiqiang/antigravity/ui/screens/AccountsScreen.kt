@@ -135,7 +135,7 @@ fun AccountsScreen(
     var showWakeDialog by remember { mutableStateOf(false) }
     var accountToWake by remember { mutableStateOf<AccountInfo?>(null) }
 
-    var selectedModelTab by remember { mutableStateOf(AccountModelTab.GEMINI) }
+    val selectedModelTab by accountViewModel.selectedModelTab.collectAsStateWithLifecycle()
 
     val claudeEligibleAccounts = remember(accounts, quotas) {
         accounts.filter { acc -> isClaudeEligibleAccount(acc, quotas[acc.id]) }
@@ -143,9 +143,9 @@ fun AccountsScreen(
     val hasClaudeAccounts = claudeEligibleAccounts.isNotEmpty()
     val claudeAccountsCount = claudeEligibleAccounts.size
 
-    LaunchedEffect(hasClaudeAccounts) {
-        if (!hasClaudeAccounts && selectedModelTab != AccountModelTab.GEMINI) {
-            selectedModelTab = AccountModelTab.GEMINI
+    LaunchedEffect(accounts, hasClaudeAccounts) {
+        if (accounts.isNotEmpty() && !hasClaudeAccounts && selectedModelTab != AccountModelTab.GEMINI) {
+            accountViewModel.selectModelTab(AccountModelTab.GEMINI)
         }
     }
 
@@ -458,14 +458,7 @@ fun AccountsScreen(
                         AccountModelTabBar(
                             selectedTab = selectedModelTab,
                             onSelectTab = { tab ->
-                                if (selectedModelTab != tab) {
-                                    selectedModelTab = tab
-                                    if (tab == AccountModelTab.CLAUDE && sortMode == AccountsSortMode.DEFAULT) {
-                                        accountViewModel.updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
-                                    } else if (tab == AccountModelTab.GEMINI && (sortMode == AccountsSortMode.CLAUDE_PRIORITY || sortMode == AccountsSortMode.CLAUDE_AVAILABILITY)) {
-                                        accountViewModel.updateSortMode(AccountsSortMode.DEFAULT)
-                                    }
-                                }
+                                accountViewModel.selectModelTab(tab)
                             },
                             geminiCount = accounts.size,
                             claudeCount = claudeAccountsCount,

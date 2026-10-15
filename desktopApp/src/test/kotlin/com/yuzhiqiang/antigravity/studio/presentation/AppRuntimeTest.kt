@@ -21,6 +21,8 @@ import kotlinx.coroutines.*
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.studio.AppRuntime
+import com.yuzhiqiang.antigravity.ui.screens.AccountModelTab
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import java.nio.file.Files
 import kotlin.test.*
 
@@ -343,6 +345,29 @@ class AppRuntimeTest {
             AccountViewModel(runtime).saveAccountPoolRelayConfig(previous.copy(enabled = !previous.enabled)).join()
             assertEquals(previous, runtime.configStore.currentConfig.accountPoolRelayConfig)
             assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun accountModelTabMaintainsSelectionAndUpdatesSortMode() = runBlocking {
+        withRuntime { runtime ->
+            val page = AccountViewModel(runtime)
+            // 初始默认为 GEMINI，排序默认为 DEFAULT
+            assertEquals(AccountModelTab.GEMINI, page.selectedModelTab.value)
+            assertEquals(AccountsSortMode.DEFAULT, page.sortMode.value)
+
+            // 切换到 CLAUDE，模型 Tab 保持，且联动将默认排序更新为 CLAUDE_PRIORITY
+            page.selectModelTab(AccountModelTab.CLAUDE)
+            assertEquals(AccountModelTab.CLAUDE, page.selectedModelTab.value)
+            assertEquals(AccountsSortMode.CLAUDE_PRIORITY, page.sortMode.value)
+
+            // 模拟离开账号页切换到其他 Tab 再切回：读取同一 ViewModel 实例的状态依然保持在 CLAUDE
+            assertEquals(AccountModelTab.CLAUDE, page.selectedModelTab.value)
+
+            // 切换回 GEMINI，联动将排序更新回 DEFAULT
+            page.selectModelTab(AccountModelTab.GEMINI)
+            assertEquals(AccountModelTab.GEMINI, page.selectedModelTab.value)
+            assertEquals(AccountsSortMode.DEFAULT, page.sortMode.value)
         }
     }
 }

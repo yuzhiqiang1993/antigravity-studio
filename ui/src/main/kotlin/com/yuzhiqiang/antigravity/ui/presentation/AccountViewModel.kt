@@ -15,6 +15,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.screens.AccountModelTab
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,9 @@ class AccountViewModel(
     val sessions = sessionRepository.sessionsFlow
 
     // --- 列表筛选与排序 UI 状态（跨 Tab 保持） ---
+    private val _selectedModelTab = MutableStateFlow(AccountModelTab.GEMINI)
+    val selectedModelTab: StateFlow<AccountModelTab> = _selectedModelTab.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -147,6 +151,17 @@ class AccountViewModel(
 
     fun selectTag(tag: String?) {
         _selectedTag.value = tag
+    }
+
+    fun selectModelTab(tab: AccountModelTab) {
+        if (_selectedModelTab.value != tab) {
+            _selectedModelTab.value = tab
+            if (tab == AccountModelTab.CLAUDE && _sortMode.value == AccountsSortMode.DEFAULT) {
+                updateSortMode(AccountsSortMode.CLAUDE_PRIORITY)
+            } else if (tab == AccountModelTab.GEMINI && (_sortMode.value == AccountsSortMode.CLAUDE_PRIORITY || _sortMode.value == AccountsSortMode.CLAUDE_AVAILABILITY)) {
+                updateSortMode(AccountsSortMode.DEFAULT)
+            }
+        }
     }
 
     val customTags: StateFlow<List<String>> = accountDelegate.customTagsFlow
