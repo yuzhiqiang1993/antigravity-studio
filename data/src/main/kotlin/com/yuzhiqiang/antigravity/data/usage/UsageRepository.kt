@@ -28,8 +28,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -37,6 +40,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 private const val USAGE_DISK_CACHE_VERSION = 11
+
+@Serializable
+data class UsageSummaryCache(
+    val version: Int = USAGE_DISK_CACHE_VERSION,
+    val updatedAt: Long = 0L,
+    val stats: DeepUsageStats = DeepUsageStats()
+)
 
 @Serializable
 data class UsageDiskCache(
@@ -76,6 +86,7 @@ class UsageRepository(
 
     private val rootDir: File by lazy { customRootDir ?: AppDataPaths.rootDir() }
     private val cacheFile: File by lazy { File(rootDir, ".deep_stats_cache.json") }
+    private val summaryCacheFile: File by lazy { File(rootDir, ".deep_stats_summary.json") }
     private val scanMutex = Mutex()
     private val initBarrier = CompletableDeferred<Unit>()
 
@@ -396,7 +407,7 @@ class UsageRepository(
         request: AggregationRequest,
         stats: DeepUsageStats
     ): Boolean {
-        return aggregationMutex.withLock {
+        val published = aggregationMutex.withLock {
             val currentInput = captureAggregationRequest().input
             if (revision != aggregationRevision.get() || request.input != currentInput) {
                 false
@@ -406,6 +417,48 @@ class UsageRepository(
                 lastAggregationAt = stats.generatedAt
                 true
             }
+        }
+        if (published) {
+            saveSummaryCache(stats)
+        }
+        return published
+    }
+
+    private fun loadSummaryCache() {
+        try {
+            if (!summaryCacheFile.exists()) return
+            val startMs = System.currentTimeMillis()
+            @OptIn(ExperimentalSerializationApi::class)
+            val summary = java.io.FileInputStream(summaryCacheFile).buffered(8192).use { stream ->
+                json.decodeFromStream<UsageSummaryCache>(stream)
+            }
+            if (summary.version == USAGE_DISK_CACHE_VERSION && summary.stats.totalTokens > 0L) {
+                _usageStats.value = summary.stats
+                _isInitialLoading.value = false
+                AppLog.i("Usage/Repository") { "秒级恢复摘要快照成功 (Summary-First): 耗时=${System.currentTimeMillis() - startMs}ms, 初始Token=${summary.stats.totalTokens}" }
+            }
+        } catch (error: Exception) {
+            AppLog.w("Usage/Repository") { "读取摘要快照失败: ${error.message}" }
+        }
+    }
+
+    private fun saveSummaryCache(stats: DeepUsageStats) {
+        if (stats.totalTokens <= 0L) return
+        try {
+            val summary = UsageSummaryCache(
+                version = USAGE_DISK_CACHE_VERSION,
+                updatedAt = System.currentTimeMillis(),
+                stats = stats
+            )
+            @OptIn(ExperimentalSerializationApi::class)
+            AtomicFileWriter.writeStream(
+                target = summaryCacheFile,
+                permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY
+            ) { output ->
+                json.encodeToStream(UsageSummaryCache.serializer(), summary, output)
+            }
+        } catch (_: Exception) {
+            // 摘要缓存属于软加速，写入失败不阻断流程
         }
     }
 
@@ -439,13 +492,19 @@ class UsageRepository(
     }
 
     private suspend fun loadDiskCache() = withContext(Dispatchers.IO) {
+        // 1. 优先秒级恢复轻量摘要缓存（Summary-First 模式，无需反序列化 35MB 原始明细即可秒级出图）
+        loadSummaryCache()
+
         try {
             if (!cacheFile.exists()) {
                 AppLog.d("Usage/Repository") { "未发现本地磁盘用量缓存: ${cacheFile.absolutePath}" }
                 return@withContext
             }
             val startMs = System.currentTimeMillis()
-            val cache = json.decodeFromString<UsageDiskCache>(cacheFile.readText(Charsets.UTF_8))
+            @OptIn(ExperimentalSerializationApi::class)
+            val cache = java.io.FileInputStream(cacheFile).buffered(65536).use { stream ->
+                json.decodeFromStream<UsageDiskCache>(stream)
+            }
             if (cache.version != USAGE_DISK_CACHE_VERSION) {
                 // 旧归一化结果不可逆；留存副本供缺失原始文件时核对，再从原始数据重建。
                 val backup = File(cacheFile.parentFile, "${cacheFile.name}.v${cache.version}.bak")
@@ -468,16 +527,12 @@ class UsageRepository(
             sourceMtimes.clear()
             sourceMtimes.putAll(cache.sourceMtimes)
             val stats = aggregate(request)
-            aggregationMutex.withLock {
-                _usageStats.value = stats
-                lastAggregationInput = request.input
-                lastAggregationAt = stats.generatedAt
-            }
+            publishAggregation(aggregationRevision.get(), request, stats)
             diskCacheDirty = false
             if (_conversations.value.isNotEmpty()) {
                 _isInitialLoading.value = false
             }
-            AppLog.i("Usage/Repository") { "成功恢复本地用量磁盘缓存: 会话数=${_conversations.value.size}, 缓存版本=${cache.version}, 耗时=${System.currentTimeMillis() - startMs}ms, 初始Token=${_usageStats.value.totalTokens}" }
+            AppLog.i("Usage/Repository") { "成功流式恢复本地用量磁盘缓存: 会话数=${_conversations.value.size}, 缓存版本=${cache.version}, 耗时=${System.currentTimeMillis() - startMs}ms, 初始Token=${_usageStats.value.totalTokens}" }
         } catch (error: Exception) {
             diskCacheDirty = true
             AppLog.w("Usage/Repository", error) { "读取本地用量磁盘缓存失败 (将回退至冷扫描): ${error.message}" }
@@ -496,17 +551,18 @@ class UsageRepository(
                 sourceMtimes = mtimes.toMap(),
                 conversations = conversations
             )
-            val text = json.encodeToString(UsageDiskCache.serializer(), cache)
-            val writeResult = AtomicFileWriter.writeText(
+            @OptIn(ExperimentalSerializationApi::class)
+            val writeResult = AtomicFileWriter.writeStream(
                 target = cacheFile,
-                content = text,
                 permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY
-            )
+            ) { output ->
+                json.encodeToStream(UsageDiskCache.serializer(), cache, output)
+            }
             if (writeResult.isSuccess) {
-                AppLog.d("Usage/Repository") { "持久化用量磁盘缓存成功: 会话数=${conversations.size}, 耗时=${System.currentTimeMillis() - startMs}ms" }
+                AppLog.d("Usage/Repository") { "流式持久化用量磁盘缓存成功: 会话数=${conversations.size}, 耗时=${System.currentTimeMillis() - startMs}ms" }
                 return true
             } else {
-                AppLog.w("Usage/Repository", writeResult.exceptionOrNull()) { "持久化用量磁盘缓存失败: 原子写入失败" }
+                AppLog.w("Usage/Repository", writeResult.exceptionOrNull()) { "持久化用量磁盘缓存失败: ${writeResult.exceptionOrNull()?.message}" }
             }
         } catch (error: Exception) {
             AppLog.w("Usage/Repository", error) { "持久化用量磁盘缓存失败: ${error.message}" }

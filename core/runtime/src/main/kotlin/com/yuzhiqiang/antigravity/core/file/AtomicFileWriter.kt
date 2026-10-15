@@ -60,6 +60,63 @@ object AtomicFileWriter {
         )
     }
 
+    fun writeStream(
+        target: File,
+        permissionPolicy: PermissionPolicy = PermissionPolicy.DEFAULT,
+        disallowSymlinks: Boolean = false,
+        writer: (java.io.OutputStream) -> Unit
+    ): Result<Unit> {
+        return runCatching {
+            val targetPath = target.toPath().toAbsolutePath().normalize()
+            val parentPath = targetPath.parent
+                ?: error("写入目标缺少父目录：${target.absolutePath}")
+            validateTarget(targetPath, disallowSymlinks)
+            Files.createDirectories(parentPath)
+            check(Files.isDirectory(parentPath)) {
+                "目标父级路径不是目录：$parentPath"
+            }
+
+            var tempPath: Path? = null
+            var primaryFailure: Throwable? = null
+            try {
+                val createdTempPath = Files.createTempFile(
+                    parentPath,
+                    ".${targetPath.fileName.toString().take(32)}.",
+                    ".tmp"
+                )
+                tempPath = createdTempPath
+                applyPermissionsBeforeWrite(
+                    tempPath = createdTempPath,
+                    targetPath = targetPath,
+                    permissionPolicy = permissionPolicy
+                )
+                Files.newOutputStream(createdTempPath, WRITE, TRUNCATE_EXISTING).buffered(65536).use { stream ->
+                    writer(stream)
+                    stream.flush()
+                }
+                validateTarget(targetPath, disallowSymlinks)
+                try {
+                    systemAtomicMove.move(createdTempPath, targetPath)
+                    tempPath = null
+                } catch (error: AtomicMoveNotSupportedException) {
+                    throw IllegalStateException("文件系统不支持原子替换：$targetPath", error)
+                }
+            } catch (error: Throwable) {
+                primaryFailure = error
+                throw error
+            } finally {
+                val cleanupPath = tempPath
+                if (cleanupPath != null) {
+                    try {
+                        Files.deleteIfExists(cleanupPath)
+                    } catch (cleanupError: Throwable) {
+                        primaryFailure?.addSuppressed(cleanupError) ?: throw cleanupError
+                    }
+                }
+            }
+        }
+    }
+
     fun writeBytes(
         target: File,
         content: ByteArray,
