@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.host.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,8 +28,14 @@ class HostStatusInspector {
         if (status.integrationState == ClientIntegrationState.MANAGED) {
             val targetEndpoint = "http://127.0.0.1:$actualPort"
             autoInjectScope.launch {
-                runCatching {
+                try {
                     LanguageServerRpcNotifier.ensureInjectedIfManaged(status.type, targetEndpoint)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    AppLog.w("Host/StatusInspector", error) {
+                        "自动补注入失败: host=${status.type}, endpoint=$targetEndpoint"
+                    }
                 }
             }
         }
