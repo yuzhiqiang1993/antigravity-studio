@@ -1,6 +1,11 @@
 package com.yuzhiqiang.antigravity.core.platform
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.TimeUnit
 
 /**
@@ -13,10 +18,8 @@ object ProcessCommand {
 
     private const val TAG = "ProcessCommand"
 
-    // 管道排空是阻塞读，使用 JDK 21+ 原生虚拟线程（纤程），不占操作系统物理线程，彻底杜绝线程泄漏与物理栈开销
-    private val drainExecutor = java.util.concurrent.Executor { task ->
-        Thread.ofVirtual().name("process-command-drain").start(task)
-    }
+    // 管道排空使用全局统一的 Kotlin Dispatchers.IO 协程池，不创建任何独立的物理或虚拟载体线程
+    private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * 同步执行命令并返回标准输出文本。
@@ -44,23 +47,23 @@ object ProcessCommand {
             } catch (_: Exception) {
             }
 
-            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync({
+            val outputDeferred = commandScope.async {
                 try {
                     p.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 } catch (_: Exception) {
                     ""
                 }
-            }, drainExecutor)
+            }
 
             // 若未合并 stderr，必须异步排空 stderr，防止进程因写满 stderr 管道缓冲区陷入死锁
-            val errorFuture = if (!mergeStderr) {
-                java.util.concurrent.CompletableFuture.supplyAsync({
+            val errorDeferred = if (!mergeStderr) {
+                commandScope.async {
                     try {
                         p.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     } catch (_: Exception) {
                         ""
                     }
-                }, drainExecutor)
+                }
             } else {
                 null
             }
@@ -68,19 +71,23 @@ object ProcessCommand {
             val completed = p.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!completed) {
                 p.destroyForcibly()
-                outputFuture.cancel(true)
-                errorFuture?.cancel(true)
+                outputDeferred.cancel()
+                errorDeferred?.cancel()
                 CommandResult(exitCode = -1, output = "", timedOut = true)
             } else {
-                val output = try {
-                    outputFuture.get(1, TimeUnit.SECONDS)
-                } catch (_: Exception) {
-                    ""
+                val output = runBlocking {
+                    try {
+                        outputDeferred.await()
+                    } catch (_: Exception) {
+                        ""
+                    }
                 }
-                val errorOutput = try {
-                    errorFuture?.get(1, TimeUnit.SECONDS) ?: ""
-                } catch (_: Exception) {
-                    ""
+                val errorOutput = runBlocking {
+                    try {
+                        errorDeferred?.await() ?: ""
+                    } catch (_: Exception) {
+                        ""
+                    }
                 }
                 CommandResult(exitCode = p.exitValue(), output = output, errorOutput = errorOutput)
             }
