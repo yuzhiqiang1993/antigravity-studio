@@ -95,6 +95,80 @@ class OfficialCatalogProbeTest {
         assertEquals(emptyList(), OfficialCatalogProbe.officialModelsFlow.value)
     }
 
+    @Test
+    fun testIncrementalSafeMergePreservesCanaryModels() {
+        OfficialCatalogProbe.clearRawOfficialCatalog()
+
+        // 1. 首次拉取：包含常规模型和灰度内测模型 gemini-4-argon
+        val initialJson = """
+        {
+          "response": {
+            "models": {
+              "gemini-3.8-flash": {
+                "model": "MODEL_FLASH",
+                "displayName": "Gemini 3.8 Flash"
+              },
+              "gemini-4-argon": {
+                "model": "MODEL_ARGON",
+                "displayName": "Gemini 4 Argon"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+        OfficialCatalogProbe.setRawOfficialCatalog(initialJson)
+        val initialList = OfficialCatalogProbe.officialModelsFlow.value
+        assertEquals(2, initialList.size)
+        assertTrue(initialList.any { it.catalogModelId == "gemini-4-argon" })
+
+        // 2. 二次拉取（如普通基线刷新）：仅包含更新后的 gemini-3.8-flash，未下发 gemini-4-argon，但未声明废弃
+        val refreshJson = """
+        {
+          "response": {
+            "models": {
+              "gemini-3.8-flash": {
+                "model": "MODEL_FLASH_UPDATED",
+                "displayName": "Gemini 3.8 Flash Updated"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+        OfficialCatalogProbe.setRawOfficialCatalog(refreshJson)
+        val refreshedList = OfficialCatalogProbe.officialModelsFlow.value
+        // 增量合并应更新 flash 的属性，同时保留 argon，防止界面闪烁丢失
+        assertEquals(2, refreshedList.size)
+        val flash = refreshedList.first { it.catalogModelId == "gemini-3.8-flash" }
+        assertEquals("Gemini 3.8 Flash Updated", flash.displayName)
+        assertTrue(refreshedList.any { it.catalogModelId == "gemini-4-argon" })
+
+        // 3. 三次拉取：服务端显式声明 gemini-4-argon 废弃替换
+        val deprecatedJson = """
+        {
+          "response": {
+            "models": {
+              "gemini-4-prod": {
+                "model": "MODEL_PROD",
+                "displayName": "Gemini 4 Production"
+              }
+            },
+            "deprecatedModelIds": {
+              "gemini-4-argon": {
+                "replacementModelId": "gemini-4-prod"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+        OfficialCatalogProbe.setRawOfficialCatalog(deprecatedJson)
+        val deprecatedList = OfficialCatalogProbe.officialModelsFlow.value
+        // 废弃模型应当被正式下线，新模型上线
+        assertTrue(deprecatedList.none { it.catalogModelId == "gemini-4-argon" })
+        assertTrue(deprecatedList.any { it.catalogModelId == "gemini-4-prod" })
+
+        OfficialCatalogProbe.clearRawOfficialCatalog()
+    }
+
     private fun catalogJson(): String =
         """
         {

@@ -74,6 +74,13 @@ class ProviderModelDelegate(
                 if (models.isNotEmpty()) updateOfficialModels(models)
             }
         }
+        scope.launch {
+            service.accounts.collect { accs ->
+                if (accs.isEmpty()) {
+                    officialModelsFlow.value = emptyList()
+                }
+            }
+        }
     }
 
     fun updateOfficialModels(models: List<OfficialCatalogModel>) {

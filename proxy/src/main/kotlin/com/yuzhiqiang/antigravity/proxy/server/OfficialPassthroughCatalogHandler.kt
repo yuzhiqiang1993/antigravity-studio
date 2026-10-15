@@ -127,10 +127,8 @@ internal class OfficialPassthroughCatalogHandler(
                 val parsedRoot = OfficialPassthroughJson.catalog.parseToJsonElement(body) as? JsonObject
                     ?: throw IllegalStateException("官方目录响应不是 JSON 对象")
                 val root = JsonObject(parsedRoot - "error")
-                val excludedCustomIds = configRepository.currentConfig.providerModelBindings
-                    .map { it.bindingId }
-                    .toSet()
-                OfficialCatalogProbe.setRawOfficialCatalog(body, excludedCustomIds)
+                // 纯化代理职责：代理仅处理对下游客户端的目录过滤与自定义模型注入；
+                // 官方模型目录数据完全源自 Studio 账号体系，切断代理向 Studio 业务层反向渗透与状态冲刷。
                 val filtered = CatalogInjector.removeDisabledOfficialModels(
                     root,
                     configRepository.currentConfig.disabledOfficialCatalogModelIds

@@ -47,7 +47,8 @@ class HostActiveStateHolderTest {
 
         val result = holder.resolveActiveHostAccounts(accountStore)
         assertEquals(2, result.size)
-        assertEquals(listOf("id1", "id2"), result.map { it.id })
+        // 验证 Antigravity 2.0 / CLI 优先级高于旧版 IDE
+        assertEquals(listOf("id2", "id1"), result.map { it.id })
     }
 
     @Test

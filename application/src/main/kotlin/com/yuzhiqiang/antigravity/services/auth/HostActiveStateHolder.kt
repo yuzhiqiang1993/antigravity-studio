@@ -27,28 +27,27 @@ class HostActiveStateHolder {
     /**
      * 解析当前宿主活跃账号列表。
      * 严格复用现有 AccountDelegate 的业务算法：
-     * 1. ideEmail 大小写无关匹配；
-     * 2. appCliEmail 大小写无关匹配，若为空则回退至 accountStore.currentActiveAccount()；
-     * 3. 若均未命中但当前存在账号，保底回退至首个账号；
-     * 4. 按 account.id 进行 distinctBy 去重。
+     * 1. appCliEmail（Antigravity 2.0 / CLI）大小写无关优先匹配；
+     * 2. ideEmail（旧版 Antigravity IDE）降级后置匹配；
+     * 3. 若均未命中，回退至 accountStore.currentActiveAccount()；
+     * 4. 若仍未命中但当前存在账号，保底回退至首个账号；
+     * 5. 按 account.id 进行 distinctBy 去重，保持 Antigravity 2.0/CLI 账号最高优先级。
      */
     fun resolveActiveHostAccounts(accountStore: AccountPersistence): List<AccountInfo> {
         val allAccounts = accountStore.currentAccounts()
-        val ideEmail = _ideActiveEmail.value
         val appCliEmail = _appCliActiveEmail.value
+        val ideEmail = _ideActiveEmail.value
         val defaultActive = accountStore.currentActiveAccount()
 
         val list = mutableListOf<AccountInfo>()
+        if (!appCliEmail.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { list.add(it) }
+        }
         if (!ideEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { list.add(it) }
         }
-        val appCliAccount = if (!appCliEmail.isNullOrBlank()) {
-            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }
-        } else {
-            defaultActive
-        }
-        if (appCliAccount != null) {
-            list.add(appCliAccount)
+        if (list.isEmpty() && defaultActive != null) {
+            list.add(defaultActive)
         }
         if (list.isEmpty() && allAccounts.isNotEmpty()) {
             list.add(allAccounts.first())
