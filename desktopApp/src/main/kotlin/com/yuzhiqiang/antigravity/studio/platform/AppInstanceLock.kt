@@ -68,8 +68,10 @@ object AppInstanceLock {
                 false
             }
         } catch (e: Exception) {
-            AppLog.w(TAG, e) { "尝试获取单实例锁异常，安全放行" }
-            true
+            // 锁机制失效时必须拒绝启动：放行会让多实例并存，进而争抢同一代理端口与配置文件。
+            // 多实例导致的后果（代理静默失效、配置互相覆盖）比启动失败更难排查，因此这里选择保守拒绝。
+            AppLog.w(TAG, e) { "尝试获取单实例锁异常，拒绝启动以避免多实例冲突" }
+            false
         } finally {
             // 未接管的 channel 必须关闭：重试循环会反复进入此方法，泄漏会累积文件描述符。
             if (!acquired) {

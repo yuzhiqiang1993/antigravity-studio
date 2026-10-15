@@ -42,4 +42,15 @@ class AppInstanceLockTest {
         assertTrue(elapsed < 1_000L, "无竞争时不应消耗完整等待窗口，实际耗时 ${elapsed}ms")
         AppInstanceLock.release()
     }
+
+    @Test
+    fun lockFailureIsRejectedInsteadOfFallingOpen() {
+        // 锁文件所在路径不可写时，获取锁必然抛异常。
+        // 此处必须返回 false 而不是放行：放行会让多实例并存，进而争抢同一代理端口与配置。
+        val unwritable = java.io.File("/proc/definitely-not-writable/app.lock")
+        assertFalse(
+            AppInstanceLock.tryAcquire(unwritable),
+            "锁机制失效时必须拒绝启动，不能放行"
+        )
+    }
 }
