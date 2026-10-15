@@ -13,9 +13,9 @@ object ProcessCommand {
 
     private const val TAG = "ProcessCommand"
 
-    // 管道排空是阻塞读，使用独立守护线程，避免 ForkJoinPool.commonPool 被占满时 stdout/stderr 无法并发排空而死锁
+    // 管道排空是阻塞读，使用 JDK 21+ 原生虚拟线程（纤程），不占操作系统物理线程，彻底杜绝线程泄漏与物理栈开销
     private val drainExecutor = java.util.concurrent.Executor { task ->
-        Thread(task, "process-command-drain").apply { isDaemon = true }.start()
+        Thread.ofVirtual().name("process-command-drain").start(task)
     }
 
     /**

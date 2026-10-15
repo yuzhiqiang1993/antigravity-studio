@@ -31,17 +31,17 @@ class StudioHttpClientFactoryTest {
     @Test
     fun connectionPoolAndDispatcherUseOptimizedKeepAliveAndConcurrencySettings() {
         try {
-            assertEquals(64, StudioHttpClientFactory.SHARED_POOL_MAX_IDLE_CONNECTIONS)
-            assertEquals(10L, StudioHttpClientFactory.SHARED_POOL_KEEP_ALIVE_MINUTES)
+            assertEquals(32, StudioHttpClientFactory.SHARED_POOL_MAX_IDLE_CONNECTIONS)
+            assertEquals(5L, StudioHttpClientFactory.SHARED_POOL_KEEP_ALIVE_MINUTES)
             assertEquals(30L, StudioHttpClientFactory.GATEWAY_HTTP2_PING_INTERVAL_SECONDS)
-            assertEquals(128, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS)
-            assertEquals(64, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST)
+            assertEquals(16, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS)
+            assertEquals(8, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST)
 
             val pool = StudioHttpClientFactory.currentConnectionPoolForTesting
             val dispatcher = StudioHttpClientFactory.currentDispatcherForTesting
             assertNotNull(pool)
-            assertEquals(128, dispatcher.maxRequests)
-            assertEquals(64, dispatcher.maxRequestsPerHost)
+            assertEquals(16, dispatcher.maxRequests)
+            assertEquals(8, dispatcher.maxRequestsPerHost)
         } finally {
             StudioHttpClientFactory.closeAll()
         }

@@ -28,11 +28,11 @@ import java.util.concurrent.TimeUnit
  */
 object StudioHttpClientFactory {
 
-    const val SHARED_POOL_MAX_IDLE_CONNECTIONS = 64
-    const val SHARED_POOL_KEEP_ALIVE_MINUTES = 10L
+    const val SHARED_POOL_MAX_IDLE_CONNECTIONS = 32
+    const val SHARED_POOL_KEEP_ALIVE_MINUTES = 5L
     const val GATEWAY_HTTP2_PING_INTERVAL_SECONDS = 30L
-    const val SHARED_DISPATCHER_MAX_REQUESTS = 128
-    const val SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST = 64
+    const val SHARED_DISPATCHER_MAX_REQUESTS = 16
+    const val SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST = 8
 
     private val lock = Any()
 
@@ -54,7 +54,7 @@ object StudioHttpClientFactory {
             _sharedExecutorService ?: ThreadPoolExecutor(
                 0,
                 SHARED_DISPATCHER_MAX_REQUESTS,
-                15L,
+                5L,
                 TimeUnit.SECONDS,
                 SynchronousQueue(),
                 ThreadFactory { runnable ->
