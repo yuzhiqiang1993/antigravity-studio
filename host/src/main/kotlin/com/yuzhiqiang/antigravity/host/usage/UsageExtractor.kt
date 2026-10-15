@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.host.usage
 
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
+import com.yuzhiqiang.antigravity.domain.model.usage.canonicalize
 import kotlinx.serialization.json.*
 
 /**
@@ -392,6 +393,9 @@ object UsageExtractor {
             timestamp = ts,
             conversationId = conversationId,
             appSource = appSource
+        ).canonicalize(
+            sharedAppSource = appSource,
+            sharedConversationId = conversationId
         )
     }
 

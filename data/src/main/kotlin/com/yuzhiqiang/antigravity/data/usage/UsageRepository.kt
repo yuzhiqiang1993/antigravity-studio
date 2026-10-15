@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import com.yuzhiqiang.antigravity.domain.model.usage.canonicalize
 import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
 import com.yuzhiqiang.antigravity.logging.AppLog
@@ -250,7 +251,10 @@ class UsageRepository(
                 }
                 val parseStartMs = System.currentTimeMillis()
                 val parsed = scanner.parseConversationResults(changedTargets, cachedByKey)
-                val freshByKey = parsed.conversations.associateBy { sourceKey(it.appSource, it.conversationId) }
+                val freshByKey = parsed.conversations.associate {
+                    val canonical = it.canonicalize()
+                    sourceKey(canonical.appSource, canonical.conversationId) to canonical
+                }
                 val incompleteSources = snapshot.incompleteSources
                 AppLog.d("Usage/Repository") { "目标解析完成: 成功解析=${parsed.successfulKeys.size}, 失败=${parsed.failedKeys.size}, 解析耗时=${System.currentTimeMillis() - parseStartMs}ms" }
 
@@ -452,6 +456,7 @@ class UsageRepository(
             }
             val restoredConversations = cache.conversations
                 .distinctBy { sourceKey(it.appSource, it.conversationId) }
+                .map { it.canonicalize() }
             val request = aggregationMutex.withLock {
                 _conversations.value = restoredConversations
                 maxEntryTimestamp = findMaxEntryTimestamp(restoredConversations)
