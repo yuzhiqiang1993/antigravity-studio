@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.contracts.port.AccountWakePort
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountWakeTarget
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -27,7 +28,6 @@ class DefaultAccountWakePort(
     companion object {
         private const val TAG = "DefaultAccountWakePort"
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
-        private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private const val CLIENT_HEADER = "antigravity-cockpit"
         private val cachedProjectIds = ConcurrentHashMap<String, String>()
 
@@ -57,7 +57,7 @@ class DefaultAccountWakePort(
                     try {
                         val response = client.post("$host/v1internal:loadCodeAssist") {
                             header(HttpHeaders.Authorization, "Bearer $token")
-                            header(HttpHeaders.UserAgent, USER_AGENT)
+                            header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                             contentType(ContentType.Application.Json)
                             setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
                         }
@@ -154,7 +154,7 @@ class DefaultAccountWakePort(
                         client.post(endpoint) {
                             contentType(ContentType.Application.Json)
                             header(HttpHeaders.Authorization, "Bearer $token")
-                            header(HttpHeaders.UserAgent, USER_AGENT)
+                            header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                             header("X-Goog-Api-Client", CLIENT_HEADER)
                             header(HttpHeaders.Accept, "text/event-stream")
                             setBody(requestPayload.toString())

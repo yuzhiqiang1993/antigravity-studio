@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import kotlinx.serialization.json.*
 
 /**
@@ -43,7 +44,6 @@ object OfficialCatalogProbe {
     }
 
     private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
-    private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -56,7 +56,7 @@ object OfficialCatalogProbe {
     private val _officialModelsFlow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
 
     /**
-     * 响应式官方模型流，无论主动抓取还是被动透传拦截，只要目录更新均会发射最新模型列表。
+     * 响应式官方模型流，由账号主动拉取驱动，目录更新后发射最新模型列表。
      */
     val officialModelsFlow: StateFlow<List<OfficialCatalogModel>> = _officialModelsFlow.asStateFlow()
 
@@ -88,12 +88,32 @@ object OfficialCatalogProbe {
         val excludedCatalogKeys = excludedModelIds
             .map(ModelIdentity::normalizeModelId)
             .toSet()
-        val models = snapshot.models.filterNot { model ->
+        val incomingModels = snapshot.models.filterNot { model ->
             ModelIdentity.normalizeModelId(model.catalogModelId) in excludedCatalogKeys
         }
-        lastParsedSnapshot = snapshot.copy(models = models)
-        lastParsedModels = models
-        _officialModelsFlow.value = models
+
+        // 增量安全合并：以新拉取为主更新属性，同时保留已存在的非废弃灰度模型，防止 UI 闪烁丢失
+        val currentModels = _officialModelsFlow.value
+        val mergedModels = if (currentModels.isEmpty()) {
+            incomingModels
+        } else {
+            val deprecatedKeys = snapshot.replacements.map { it.catalogModelId }.toSet()
+            val modelMap = currentModels.associateBy { it.catalogModelId }.toMutableMap()
+            // 用最新拉取到的模型更新属性
+            for (model in incomingModels) {
+                modelMap[model.catalogModelId] = model
+            }
+            // 剔除已被服务端明确废弃替换的模型
+            val validModels = modelMap.values.filterNot { it.catalogModelId in deprecatedKeys }
+            validModels.sortedWith(
+                compareBy<OfficialCatalogModel> { it.agentSortOrder ?: Long.MAX_VALUE }
+                    .thenBy(OfficialCatalogModel::catalogModelId)
+            )
+        }
+
+        lastParsedSnapshot = snapshot.copy(models = mergedModels)
+        lastParsedModels = mergedModels
+        _officialModelsFlow.value = mergedModels
     }
 
     /**
@@ -175,7 +195,7 @@ object OfficialCatalogProbe {
                 val url = "$host/v1internal:loadCodeAssist"
                 val response: HttpResponse = httpClient.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    header(HttpHeaders.UserAgent, USER_AGENT)
+                    header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                     contentType(ContentType.Application.Json)
                     setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
                 }
@@ -203,7 +223,7 @@ object OfficialCatalogProbe {
                 val url = "$host/v1internal:fetchAvailableModels"
                 val response: HttpResponse = httpClient.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    header(HttpHeaders.UserAgent, USER_AGENT)
+                    header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                     contentType(ContentType.Application.Json)
                     setBody("""{"project":"$projectId"}""")
                 }

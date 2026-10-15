@@ -14,6 +14,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,7 +39,6 @@ class DefaultClaudeScreeningPort(
     companion object {
         private const val TAG = "DefaultClaudeScreeningPort"
         private const val DEFAULT_PROJECT_ID = "aicode-consumers"
-        private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private const val CLIENT_HEADER = "antigravity-cockpit"
         private val cachedProjectIds = ConcurrentHashMap<String, String>()
 
@@ -65,7 +65,7 @@ class DefaultClaudeScreeningPort(
                     try {
                         val response = client.post("$host/v1internal:loadCodeAssist") {
                             header(HttpHeaders.Authorization, "Bearer $token")
-                            header(HttpHeaders.UserAgent, USER_AGENT)
+                            header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                             contentType(ContentType.Application.Json)
                             setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
                         }
@@ -129,7 +129,7 @@ class DefaultClaudeScreeningPort(
                         val response = client.post(endpoint) {
                             contentType(ContentType.Application.Json)
                             header(HttpHeaders.Authorization, "Bearer $token")
-                            header(HttpHeaders.UserAgent, USER_AGENT)
+                            header(HttpHeaders.UserAgent, HostUserAgentProvider.getUserAgent())
                             header("X-Goog-Api-Client", CLIENT_HEADER)
                             setBody(requestPayload.toString())
                         }

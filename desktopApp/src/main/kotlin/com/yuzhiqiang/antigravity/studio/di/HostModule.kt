@@ -27,10 +27,21 @@ import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
 import com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
+import com.yuzhiqiang.antigravity.host.app.AppHostManager
+import com.yuzhiqiang.antigravity.host.cli.CliHostManager
+import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
+import com.yuzhiqiang.antigravity.network.HostUserAgentProvider
 import org.koin.dsl.module
 
 val hostModule = module {
-    single<HostOperations> { HostProcessOperations() }
+    single<HostOperations>(createdAtStart = true) {
+        HostUserAgentProvider.versionResolver = {
+            AppHostManager.detectVersion()
+                ?: CliHostManager.detectVersion()
+                ?: IdeHostManager.detectVersion()
+        }
+        HostProcessOperations()
+    }
 
     single<PortProcessProbe>(createdAtStart = true) {
         DefaultPortProcessProbe().also { PortHostTracker.processProbe = it }
