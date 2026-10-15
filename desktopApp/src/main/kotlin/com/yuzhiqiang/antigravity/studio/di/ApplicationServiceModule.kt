@@ -398,8 +398,8 @@ val applicationServiceModule = module {
             accounts = accounts.accountsState,
             catalogUpdates = OfficialCatalogProbe.officialModelsFlow,
             activeAccount = {
-                val hostEmail = hostActiveState.ideActiveEmail.value
-                    ?: hostActiveState.appCliActiveEmail.value
+                val hostEmail = hostActiveState.appCliActiveEmail.value
+                    ?: hostActiveState.ideActiveEmail.value
                 if (!hostEmail.isNullOrBlank()) {
                     accounts.accountsState.value.firstOrNull { it.email.equals(hostEmail, ignoreCase = true) }
                         ?: accounts.currentActiveAccount()

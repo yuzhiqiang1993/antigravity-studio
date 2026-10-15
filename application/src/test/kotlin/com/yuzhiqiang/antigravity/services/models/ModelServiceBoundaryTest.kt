@@ -34,8 +34,9 @@ class ModelServiceBoundaryTest {
             active = null
             service.fetchOfficialModels().getOrThrow()
             accounts.value = emptyList()
-            service.fetchOfficialModels().getOrThrow()
-            assertEquals(listOf(second, first, null), requests.map { it.first })
+            val noAccountResult = service.fetchOfficialModels()
+            assertTrue(noAccountResult.isFailure, "无账号时应当直接拒绝拉取并报错")
+            assertEquals(listOf(second, first), requests.map { it.first })
             assertTrue(requests.all { it.second == setOf("binding") })
             assertEquals(saved, store.currentConfig)
     }
@@ -47,8 +48,9 @@ class ModelServiceBoundaryTest {
         val catalog = ProviderCatalogResult(listOf(DiscoveredModelInfo("image", isImageGeneration = true)), "raw catalog")
         val result = ModelConnectionResult(false, 17, 429, "limited")
         var cancel = false
+        val dummyAccount = AccountInfo("dummy", AccountProfile("dummy@example.invalid"), OAuthTokens("", "", 0))
         val service = DefaultModelService(
-            store, MutableStateFlow(emptyList()), MutableStateFlow(emptyList()), { null },
+            store, MutableStateFlow(listOf(dummyAccount)), MutableStateFlow(emptyList()), { dummyAccount },
             rawCatalog = { "{}" }, modifiedCatalog = { _, _ -> "{}" }, fetchCatalog = { _, _ -> Result.failure(CancellationException()) },
             discoverModels = { assertSame(provider, it); catalog },
             probeModel = { p, id, imageOnly ->

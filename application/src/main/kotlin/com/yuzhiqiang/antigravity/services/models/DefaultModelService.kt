@@ -40,10 +40,14 @@ class DefaultModelService(
     private val configWriteMutex = Mutex()
     private val s get() = com.yuzhiqiang.antigravity.i18n.AppLanguage.fromCode(configStore.currentConfig.language).strings
 
-    override suspend fun fetchOfficialModels() = fetchCatalog(
-        activeAccount() ?: accounts.value.firstOrNull(),
-        config.value.providerModelBindings.mapTo(mutableSetOf(), ProviderModelBinding::bindingId)
-    )
+    override suspend fun fetchOfficialModels(): Result<List<OfficialCatalogModel>> {
+        val targetAccount = activeAccount() ?: accounts.value.firstOrNull()
+            ?: return Result.failure(IllegalStateException(s.modelsNoAccountHint))
+        return fetchCatalog(
+            targetAccount,
+            config.value.providerModelBindings.mapTo(mutableSetOf(), ProviderModelBinding::bindingId)
+        )
+    }
     override suspend fun fetchProviderCatalog(provider: Provider) = discoverModels(provider)
     override suspend fun testModel(provider: Provider, modelId: String, imageOnly: Boolean) =
         probeModel(provider, modelId, imageOnly)
