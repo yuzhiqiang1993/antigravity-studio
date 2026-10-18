@@ -30,6 +30,7 @@ class SettingsServiceBoundaryTest {
             super.updateConfig(transform)
         }
     }
+
     private val store = TestConfigRepository()
     private val effects = mutableListOf<String>()
     private var restartFailure: Exception? = null
@@ -39,7 +40,8 @@ class SettingsServiceBoundaryTest {
     private val repository = object : ActivityRepository {
         override val liveLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
         override val requestLogs = liveLogs
-        override val executionStates = MutableStateFlow<Map<String, com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState>>(emptyMap())
+        override val executionStates =
+            MutableStateFlow<Map<String, com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState>>(emptyMap())
         override val totalCount = MutableStateFlow(0)
         override val proxySummaryMetrics = MutableStateFlow(ProxySummaryMetrics())
         override val isPrivacyMode = MutableStateFlow(false)
@@ -55,6 +57,7 @@ class SettingsServiceBoundaryTest {
             clearFailure?.let { throw it }
             effects += "clear"
         }
+
         override suspend fun flush() = error("Unused")
         override suspend fun getDatabaseFileSizeFormatted() = "12 KB"
         override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
@@ -63,6 +66,7 @@ class SettingsServiceBoundaryTest {
             assertEquals(retentionDays, persisted.activityRetentionDays)
             effects += "persistence:$enabled:$retentionDays"
         }
+
         override suspend fun preloadInitialLogs(pageSize: Int) = error("Unused")
     }
     private val inspection = OutboundProxyInspection(emptyList(), null, emptyList(), true)
@@ -239,7 +243,14 @@ class SettingsServiceBoundaryTest {
         service.updateActivityRetentionDays(0)
         service.updateActivityRetentionDays(31)
         service.updateActivityPersistenceEnabled(true)
-        assertEquals(listOf("persistence:false:7", "persistence:false:1", "persistence:false:30", "persistence:true:30"), effects)
+        assertEquals(
+            listOf(
+                "persistence:false:7",
+                "persistence:false:1",
+                "persistence:false:30",
+                "persistence:true:30"
+            ), effects
+        )
     }
 
     @Test
