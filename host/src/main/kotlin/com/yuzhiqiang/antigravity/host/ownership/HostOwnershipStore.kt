@@ -128,7 +128,7 @@ object HostOwnershipStore {
     }
 
     /**
-     * IDE 配置接管收据，保存接管前的原始文件内容快照，支持无损回退。
+     * IDE 配置接管收据，保存接管前的原始内容，用于将 jetski.cloudCodeUrl 回滚到接管前的值。
      */
     @Serializable
     private data class IdeReceipt(
@@ -316,20 +316,23 @@ object HostOwnershipStore {
         )
     }
 
-    /** 强制重置 IDE 代理配置至官方直连（释放启动收据并还原/清除 settings.json 中的配置）。 */
+    /** 强制重置 IDE 代理配置至官方直连（释放启动收据并回滚 settings.json 中的托管端点）。 */
     fun forceResetIde(settingsFile: File): Result<Unit> {
         val launchResult = disableLaunchIntegration(EnvironmentOwner.IDE)
         val receipt = readIdeReceipt().getOrNull()
-        val candidateFiles =
-            (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
+        val candidateFiles = buildList {
+            addAll(com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles())
+            add(settingsFile)
+            receipt?.settingsPath?.let { add(File(it)) }
+        }.distinct()
         for (file in candidateFiles) {
             if (!file.exists()) continue
             val content = readText(file).getOrElse { error -> return Result.failure(error) }
             val normPath = file.absoluteFile.normalize().path
-            val updated = if (receipt != null && receipt.settingsPath == normPath && receipt.originalContent.isNotBlank()) {
-                receipt.originalContent
+            val updated = if (receipt != null && receipt.settingsPath == normPath) {
+                restoreManagedIdeEndpoint(content, receipt)
             } else {
-                removeIdeEndpoint(content)
+                removeManagedIdeEndpoint(content)
             }
             if (updated != null && updated != content) {
                 writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
@@ -337,6 +340,30 @@ object HostOwnershipStore {
         }
         removeIdeReceipts()
         return launchResult
+    }
+
+    /**
+     * 将收据对应文件中的托管端点回滚到接管前的值。
+     *
+     * 如果端点已被外部改掉，保持文件原样；如果除托管端点外没有其他改动，
+     * 直接恢复原始内容，避免重新序列化带来的格式漂移。
+     */
+    private fun restoreManagedIdeEndpoint(content: String, receipt: IdeReceipt): String? {
+        val managedEndpoint = receipt.managedEndpoint
+        if (extractIdeEndpoint(content) != managedEndpoint) return content
+        val original = receipt.originalContent
+        val originalEndpoint = extractIdeEndpoint(original)
+        return when {
+            content == updateIdeEndpoint(original, managedEndpoint) -> original
+            originalEndpoint != null -> updateIdeEndpoint(content, originalEndpoint) ?: removeIdeEndpoint(content)
+            else -> removeIdeEndpoint(content)
+        }
+    }
+
+    /** 非收据文件只清理 Studio 写入的本机回环端点，保留用户配置的外部地址。 */
+    private fun removeManagedIdeEndpoint(content: String): String? {
+        val endpoint = extractIdeEndpoint(content) ?: return content
+        return if (isLocalEndpoint(endpoint)) removeIdeEndpoint(content) else content
     }
 
     /** 强制重置 VS Code 扩展代理配置至官方直连。 */
