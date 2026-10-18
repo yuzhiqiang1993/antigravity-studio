@@ -316,15 +316,21 @@ object HostOwnershipStore {
         )
     }
 
-    /** 强制重置 IDE 代理配置至官方直连（释放启动收据并清除 settings.json 中的残留配置）。 */
+    /** 强制重置 IDE 代理配置至官方直连（释放启动收据并还原/清除 settings.json 中的配置）。 */
     fun forceResetIde(settingsFile: File): Result<Unit> {
         val launchResult = disableLaunchIntegration(EnvironmentOwner.IDE)
+        val receipt = readIdeReceipt().getOrNull()
         val candidateFiles =
             (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
         for (file in candidateFiles) {
             if (!file.exists()) continue
             val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val updated = removeIdeEndpoint(content)
+            val normPath = file.absoluteFile.normalize().path
+            val updated = if (receipt != null && receipt.settingsPath == normPath && receipt.originalContent.isNotBlank()) {
+                receipt.originalContent
+            } else {
+                removeIdeEndpoint(content)
+            }
             if (updated != null && updated != content) {
                 writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
             }
@@ -473,26 +479,50 @@ object HostOwnershipStore {
     }
 
     /**
-     * 为 Antigravity IDE 启用 Studio 专属启动接管。
+     * 为 Antigravity IDE 启用 Studio 专属接管。
      *
-     * 架构对齐：与 App/VS Code 统一采用环境变量与 ConnectRPC 热注入，
-     * 不再篡改本地 settings.json 文件，顺带清除历史旧版本可能遗留的 jetski.cloudCodeUrl。
+     * 精确接管 settings.json 中的 jetski.cloudCodeUrl 配置并持久化原始快照（IdeReceipt），
+     * 同时登记启动端点收据（LaunchReceipt），确保 IDE 自身请求及拉起后台 language_server 时均精确路由至本地代理。
      */
     fun enableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
+        val endpoint = localEndpoint(proxyPort)
         val launchResult = enableLaunchIntegration(EnvironmentOwner.IDE, proxyPort)
         if (launchResult.isFailure) return launchResult
-        // 顺带清理可能遗留在 settings.json 中的历史 jetski.cloudCodeUrl，保持配置文件纯净
-        val candidateFiles =
-            (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
-        for (file in candidateFiles) {
-            if (!file.exists()) continue
-            val content = readText(file).getOrNull() ?: continue
-            val updated = removeIdeEndpoint(content)
-            if (updated != null && updated != content) {
-                writeTextAtomically(file, updated)
+
+        val currentContent = readText(settingsFile).getOrElse { error ->
+            if (error is java.io.FileNotFoundException) {
+                "{}\n"
+            } else {
+                return Result.failure(error)
             }
         }
-        removeIdeReceipts()
+        val settingsPath = settingsFile.absoluteFile.normalize().path
+        val previousReceipt = readIdeReceipt().getOrElse { error ->
+            return Result.failure(error)
+        }
+        val originalContent = if (previousReceipt?.settingsPath == settingsPath) {
+            previousReceipt.originalContent
+        } else {
+            currentContent
+        }
+        val receipt = IdeReceipt(
+            schemaVersion = RECEIPT_SCHEMA_VERSION,
+            settingsPath = settingsPath,
+            managedEndpoint = endpoint,
+            originalContent = originalContent
+        )
+        val writeReceiptResult = writeReceipt(ideReceiptFile(), receipt)
+        if (writeReceiptResult.isFailure) {
+            return writeReceiptResult
+        }
+
+        val updated = updateIdeEndpoint(currentContent, endpoint)
+        if (updated != null && updated != currentContent) {
+            writeTextAtomically(settingsFile, updated).getOrElse { error ->
+                restoreIdeReceipt(previousReceipt)
+                return Result.failure(error)
+            }
+        }
         return Result.success(Unit)
     }
 

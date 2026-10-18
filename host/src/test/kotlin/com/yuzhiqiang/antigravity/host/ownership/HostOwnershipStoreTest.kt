@@ -75,18 +75,18 @@ class HostOwnershipStoreTest {
     }
 
     @Test
-    fun enableIdeCleansLegacySettingsAndRegistersLaunchReceipt() = withIdeSettings(
-        """{"editor.fontSize": 18, "jetski.cloudCodeUrl": "$endpoint", "editor.wordWrap": "on"}"""
+    fun enableIdeInjectsSettingsAndRegistersLaunchReceipt() = withIdeSettings(
+        """{"editor.fontSize": 18, "editor.wordWrap": "on"}"""
     ) { settings ->
         assumeFalse("Windows APPDATA 无法通过 user.home 隔离，避免修改真实 IDE 配置",
             System.getProperty("os.name", "").lowercase().contains("win"))
         HostOwnershipStore.enableIde(settings, 8330).getOrThrow()
 
-        // 验证不再向 settings.json 写入代理，且历史残留已被清理
+        // 验证已向 settings.json 写入代理，且保留原有其他配置
         val updated = Json.parseToJsonElement(settings.readText()).jsonObject
         assertEquals(JsonPrimitive(18), updated["editor.fontSize"])
         assertEquals(JsonPrimitive("on"), updated["editor.wordWrap"])
-        assertFalse(updated.containsKey("jetski.cloudCodeUrl"))
+        assertEquals(JsonPrimitive("http://127.0.0.1:8330"), updated["jetski.cloudCodeUrl"])
 
         // 验证已登记启动端点收据
         assertEquals("http://127.0.0.1:8330", HostOwnershipStore.configuredLaunchEndpoint(HostOwnershipStore.EnvironmentOwner.IDE).getOrThrow())
