@@ -11,7 +11,7 @@ import java.nio.channels.FileLock
  */
 object AppInstanceLock {
     private const val TAG = "AppInstanceLock"
-    private const val LOCK_FILE_NAME = "app.lock"
+    private const val LOCK_FILE_NAME = "app-cmp.lock"
     private const val RETRY_INTERVAL_MS = 120L
 
     private var lockChannel: FileChannel? = null

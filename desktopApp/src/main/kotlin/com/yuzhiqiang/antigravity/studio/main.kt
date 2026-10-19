@@ -444,7 +444,7 @@ fun main() {
                     triggerIdleMemoryRelease()
                 },
                 state = windowState,
-                title = if (BuildInfo.DEBUG) "Antigravity Studio (Dev)" else "Antigravity Studio",
+                title = if (BuildInfo.DEBUG) "Antigravity Studio CMP (Dev)" else "Antigravity Studio (CMP)",
                 icon = appIcon
             ) {
                 DisposableEffect(window) {

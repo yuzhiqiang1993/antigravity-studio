@@ -96,13 +96,13 @@ compose.desktop {
         nativeDistributions {
             modules("java.sql", "java.naming", "java.management", "jdk.management")
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "Antigravity Studio"
+            packageName = "Antigravity Studio CMP"
             packageVersion = appVersion
             description = "All-in-one desktop hub and productivity studio for Antigravity AI tools"
             vendor = "yuzhiqiang"
 
             macOS {
-                bundleID = "com.yuzhiqiang.antigravity.studio"
+                bundleID = "com.yuzhiqiang.antigravity.studio.cmp"
                 iconFile.set(project.file("src/main/resources/icon.icns"))
                 infoPlist {
                     // 由 LaunchServices 在系统层拒绝同一 Bundle 的二次启动，兜底文件锁的时序窗口。
@@ -126,7 +126,6 @@ compose.desktop {
             version.set("7.10.0")
             isEnabled.set(true)
             obfuscate.set(true)
-            // 开启 ProGuard 深度字节码优化（方法内联、常量折叠与死代码消除），打破控制流边界，对抗 AI 逆向
             optimize.set(true)
             configurationFiles.from(project.file("proguard-rules.pro"))
         }
