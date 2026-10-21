@@ -27,13 +27,11 @@ export interface ConfirmDialogState {
 interface NotificationStore {
   notice: NoticeState | null;
   confirmDialog: ConfirmDialogState | null;
-  globalRefreshTick: number;
 
   showNotice: (message: string, kind?: NoticeKind) => void;
   dismissNotice: () => void;
   showConfirm: (state: ConfirmDialogState) => void;
   dismissConfirm: () => void;
-  triggerGlobalRefresh: () => void;
   reset: () => void;
 }
 
@@ -46,13 +44,11 @@ let lastNoticeTime = 0;
  * 全局通知中心（1:1 对齐 CMP `UiNotificationCenter`）
  *
  * - `showNotice` 带 1s 相同文案防抖；
- * - `confirmDialog` 承载所有破坏性操作确认（CMP `UiEventBus.showConfirmDialog`）；
- * - `triggerGlobalRefresh` 广播全局刷新（CMP `globalRefreshEvents`）。
+ * - `confirmDialog` 承载所有破坏性操作确认（CMP `UiEventBus.showConfirmDialog`）。
  */
 export const useNotificationStore = create<NotificationStore>()((set) => ({
   notice: null,
   confirmDialog: null,
-  globalRefreshTick: 0,
 
   showNotice: (message, kind = 'SUCCESS') => {
     const now = Date.now();
@@ -76,8 +72,6 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
     set({ confirmDialog: null });
     current?.onDismiss?.();
   },
-
-  triggerGlobalRefresh: () => set((s) => ({ globalRefreshTick: s.globalRefreshTick + 1 })),
 
   reset: () => {
     lastNoticeMessage = null;
