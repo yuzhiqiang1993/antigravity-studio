@@ -29,9 +29,6 @@ export default defineConfig({
             }
             return 'vendor-libs';
           }
-          if (id.includes('/screens/Overview/')) {
-            return 'screen-overview';
-          }
           if (id.includes('/screens/Accounts/dialogs/AccountWake')) {
             return 'dialog-account-wake';
           }
@@ -40,24 +37,6 @@ export default defineConfig({
           }
           if (id.includes('/screens/Accounts/dialogs/')) {
             return 'dialogs-accounts-general';
-          }
-          if (id.includes('/screens/Accounts/')) {
-            return 'screen-accounts';
-          }
-          if (id.includes('/screens/Models/')) {
-            return 'screen-models';
-          }
-          if (id.includes('/screens/Sessions/')) {
-            return 'screen-sessions';
-          }
-          if (id.includes('/screens/Usage/')) {
-            return 'screen-usage';
-          }
-          if (id.includes('/screens/Activity/')) {
-            return 'screen-activity';
-          }
-          if (id.includes('/screens/Settings/')) {
-            return 'screen-settings';
           }
         },
       },
