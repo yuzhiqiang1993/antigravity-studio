@@ -17,6 +17,7 @@ import {
 } from '../Accounts/StudioMenu';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { useTranslation } from '../../i18n';
+import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
@@ -68,6 +69,7 @@ export const UsageScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   const statsRequest = useRef(0);
+  const isPageVisible = usePageVisibility();
 
   // 滑动药丸指示器位置跟踪（1:1 对齐 CMP StudioSlidingTabLayout）
   const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
@@ -176,15 +178,23 @@ export const UsageScreen: React.FC = () => {
     return () => { statsRequest.current++; };
   }, [fetchStats]);
 
-  // 真实运行的后台轮询定时器
-  useEffect(() => {
-    if (autoRefreshInterval <= 0) return;
-    const timer = setInterval(() => {
-      fetchStats(true);
-    }, autoRefreshInterval * 1000);
+  // 真实运行的后台轮询定时器；页面不可见时暂停，恢复可见时先补一次。
+  useVisibilityAwarePolling(isPageVisible, () => {
+    void fetchStats(true);
+  }, autoRefreshInterval * 1000);
 
-    return () => clearInterval(timer);
-  }, [autoRefreshInterval, fetchStats]);
+  // 窗口不可见时释放聚合结果；恢复可见后由轮询 Hook 立即重拉。
+  useEffect(() => {
+    if (isPageVisible) return;
+
+    statsRequest.current++;
+    setStats(null);
+    setIsLoading(false);
+    // 保证恢复可见后的第一帧直接展示骨架屏。
+    setIsInitialLoading(true);
+    // 模型下拉依赖 stats.available_models，释放后必须收起，其余弹层保持原状。
+    setShowModelDropdown(false);
+  }, [isPageVisible]);
 
   // 来源展示名映射
   const currentSourceLabel = useMemo(() => {

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Activity, Cpu, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
 import type { RuntimePerformanceSnapshot } from '../../../mygo';
 import { StudioApi } from '../../../ipc/bindings';
+import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
@@ -15,25 +16,22 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
   const { s } = useTranslation();
   const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);
   const [isTrimming, setIsTrimming] = useState(false);
+  const isPageVisible = usePageVisibility();
 
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await StudioApi.getRuntimePerformanceSnapshot();
-        if (!cancelled) setSnapshot(next);
-      } catch {
-        // 保持最后一帧真实数据，避免用伪造值填充。
-      }
-    };
-    void load();
-    const timer = setInterval(load, 2000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [enabled]);
+  const loadSnapshot = useCallback(async () => {
+    try {
+      const next = await StudioApi.getRuntimePerformanceSnapshot();
+      setSnapshot(next);
+    } catch {
+      // 保持最后一帧真实数据，避免用伪造值填充。
+    }
+  }, []);
+
+  // 页面不可见时停止 2s 轮询，恢复可见时先补一次快照。
+  useVisibilityAwarePolling(isPageVisible, loadSnapshot, enabled ? 2000 : 0, {
+    enabled,
+    pollOnMount: true,
+  });
 
   const handleTrim = async () => {
     setIsTrimming(true);
