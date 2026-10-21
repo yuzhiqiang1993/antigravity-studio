@@ -1,94 +1,228 @@
-# Antigravity Studio（Go 版）
+# Antigravity Studio
 
-Antigravity Studio 的 Go + Wails v3 重写版：多账号调度、本地模型反代网关与桌面控制台。
+简体中文 · [English](README.en.md) · [更新日志](CHANGELOG.md) · [工程设计文档](docs/文档总览.md)
 
-原版为 Kotlin / Compose Desktop（`../antigravity-studio-core`）。本项目目标是同功能、同存储、同视觉，同时把常驻内存与安装包体积降一个量级。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Platform: macOS | Windows](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](#安装与下载)
+[![Latest Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?color=green)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![QQ 群: 613214996](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5.svg?logo=tencentqq&logoColor=white)](#交流与反馈)
 
-## 技术栈
+Antigravity Studio 是为 Antigravity（包括 IDE 编辑器、桌面端、终端 CLI 和 VS Code 插件）做的一款多账号管理与大模型代理工具。
 
-| 层 | 选型 |
-|---|---|
-| 桌面壳 | Wails v3（`egoist/mygo` 封装），原生 WebView + 系统托盘 |
-| 后端 | Go 1.27，单二进制，无 CGO |
-| 反代 | `net/http` + `httputil`，SSE 流式直通 |
-| 持久化 | `modernc.org/sqlite`（纯 Go）+ JSON 原子写 |
-| 前端 | React 19 + Vite 8 + Tailwind 4 + Zustand 5 + GSAP |
+平时用 Antigravity 写代码，账号多了换号麻烦，高频调用又容易撞上 429 限流，想用 DeepSeek、Claude 或本地模型也接不进来。这个工具就是为了解决这些日常痛点写的：把多个 Google 账号放到一个池子里自动调度，快清零的额度优先消耗，主号限流了备用号自动顶上；也可以把第三方的 API Key 放进来直接调用。所有操作都在本地完成，不经过任何第三方服务器。
 
-## 目录
+QQ 交流群：`613214996`（配置交流、答疑与新版本通知）
 
+<p align="center">
+  <img src="img/zh/overview.png" alt="Antigravity Studio 运行概览" width="100%" />
+</p>
+
+---
+
+## 它能解决什么问题？
+
+日常用 Antigravity 编码，经常会碰到这些麻烦：
+
+1. **配额用不完浪费，用得急又被限流**：Google 的免费配额每 5 小时滚动、每周重置，到期没用完就清零作废。写代码正投入时，单个号动不动就 429 限流，手头闲置的小号又用不上；换号得在几个工具里来回退出重登，很打断思路。
+2. **多窗口并发抢号，响应变慢**：同时开几个项目写代码，请求全挤在一个号上容易被卡并发。如果切号切得随意，还会破坏服务端的上下文缓存（Prompt Cache），导致每次对话都要重新算一遍长上下文，首字回复特别慢。
+3. **想在 Antigravity 里用其他大模型**：官方自带的模型种类有限，手里现成的 Claude、DeepSeek（带完整思考过程）、GPT 或本地 Ollama 没法直接用。
+4. **聊几轮关键代码就被总结掉了**：官方默认的上下文压缩阈值偏低，多轮长对话聊着聊着，前面的关键实现和逻辑就被总结缩水了。
+5. **历史对话到处分散，标题看不出内容**：在 IDE、独立端和终端 CLI 之间穿插干活，会话各存各的；默认生成的标题千篇一律，根本不知道之前聊的是哪个需求。
+6. **本地端口被别的程序占用**：本地默认的 8321 端口偶尔会被其他程序占用，导致代理起不来。
+
+---
+
+## 核心功能
+
+### 1. 多个账号自动轮换与接力
+把多个 Google 账号加到池子里，工具会在本地代理层根据你选的策略自动分流：
+
+- **故障转移（默认推荐）**：平时就用你登录的主号。一旦主号额度不足（默认低于 5%）或者被官方 429 限流，自动切到周额度最早清零的备用号接力；主号额度恢复或解除限流后，再自动切回来。要是池子里所有号都没额度了，会直接停下并提醒你，不会硬着头皮拿坏号报错。
+- **重置优先**：主号和备用号一起排队。哪个号的周额度最先到期清零，就优先用哪个号，尽量在刷新前把快过期的免费额度榨干。
+- **粘性会话**：每个对话窗口固定绑定一个账号。只要这个对话还在继续，就一直用同一个号，这样能充分利用服务端的上下文缓存，大幅减少等待时间；窗口里的子任务（Subagent）也会继承同一个号。遇到限流或额度用完时，才会帮你换到新号。
+- **负载均衡**：把高频请求平均分发给各个健康账号，避免单号压力过大被限流。
+- **额度警戒线与独立出网**：支持自己设置换号阈值（比如“额度低于 5% 换号”）；每个账号还可以单独挂不同的 HTTP / SOCKS5 代理，防止多个账号用同一个出口 IP 引起关联风控。
+
+![账号配额管理](img/zh/account_quota.png)
+![账号池调度设置](img/zh/account_pool_relay.png)
+![一键切换账号](img/zh/account_switch.png)
+
+---
+
+### 2. 自带 Key 接入任意模型（BYOK）
+手里的第三方模型可以无缝接入 Antigravity：
+
+- **内置 34+ 平台预设**：OpenAI、Anthropic、Gemini、DeepSeek、Ollama、OpenRouter、Magpie、硅基流动、阿里云百炼、Kimi、智谱等，填上 API Key 就能用。
+- **支持思考链与工具调用**：完整解析 DeepSeek 的思考过程（Thinking 流式输出），支持传图和调用代码工具（Tools）。
+- **自定义上下文长度**：支持把模型的上下文窗口调大（比如 512K 或 1M），推迟官方过早总结的时机，长对话也不用担心丢代码。
+- **纯本地直连**：填完 Key 可以一键测试连接。请求直接从你的电脑发给对应的服务商，中间没有任何第三方中转。
+
+![模型管理与上下文定制](img/zh/model_management.png)
+![服务商预设矩阵](img/zh/provider_presets.png)
+
+---
+
+### 3. 一目了然的调度状态与大盘
+不用猜当前请求走的是哪个号、为什么选它：
+
+- **全景动态路由拓扑**：首页以动态连线与呼吸流光呈现“客户端 ➔ 本地网关中枢 ➔ 真实服务账号与模型”的全景拓扑图，主会话与子任务（Subagent）专属标识清晰区分，在途请求进度与耗时一目了然。
+- **直观调度情报与真实模型透出**：调度栏直接展示当前调度的具体原因与真实模型（如“来自 Antigravity 2.0 的会话 · 使用 Gemini 3.8 Flash (High) 模型 · 分配至 dem***@lab.test · 保持粘性会话”），上游实际响应模型（如 `gemini-3.8-flash-n`）、耗时、输出 Token 和缓存命中率一清二楚；支持随手折叠收起进贴边手柄，为大盘留出更多视野。
+- **服务状态边框与智能体活跃度感知**：正在回复的卡片与节点会有流光提示并按模型区分色彩，智能体在调用工具、运行命令与截屏期间持续保持活跃点亮，任务完成精准平滑淡出。
+- **端口占用有明确处置**：如果 8321 被其他软件占用，工具会提示端口冲突而不是静默换端口，避免既有代理被中断或编辑器配置被写乱；需要换端口时可在「设置」里改，改完首页会引导你把各个编辑器的配置同步过去。
+
+---
+
+### 4. 一键接管编辑器与安全切号
+- **自动识别多种客户端**：自动检测本机的 Antigravity 2.0 桌面端、Antigravity IDE、VS Code 插件和终端命令行 CLI。
+- **一键开关代理**：在界面上点一下就能给对应的客户端开启代理，命令行还提供了一键启动命令；不想用的时候随时点一下恢复官方直连，完全不改动官方安装文件。
+- **安全切号防冲突**：切换登录账号时，工具会在后台做好安全加锁与文件备份，防止编辑器配置文件被写坏。
+
+---
+
+### 5. 跨端会话整理与 AI 智能起名
+- **统一找回历史对话**：集中浏览 IDE、独立端、CLI 和 VS Code 里的所有历史对话，支持按项目、客户端筛选和搜索。
+- **AI 读完全文帮忙起名**：默认标题看不懂时，点一下就能让 AI 读完整场对话，总结出一个意思精准的短标题，还支持挑几个备选。
+- **保护隐私**：会话内容完全由对应的编辑器本地打开查看，工具本身只做索引和管理。
+
+![跨端会话统一管理](img/zh/session_management.png)
+![AI 对话深度阅读与自动起名](img/zh/session_rename_ai.png)
+
+---
+
+### 6. 本地用量统计与调用日志
+- **算清用量与花费**：按天、按周统计 Token 消耗、调用次数，还能看普通输入、模型输出、思考过程 Token 分布，以及估算的花费。
+- **真实耗时与速度**：基于本地时钟记录每一次请求的首字延迟、生成速度和等待耗时，还能一键复制 cURL 命令去终端复现。
+- **数据全在本地**：所有日志保存在本地数据库，支持自己设保留天数，也能随时一键清空。
+
+![用量统计大盘](img/zh/usage_statistics.png)
+![调用日志明细](img/zh/activity_logs.png)
+
+---
+
+## 工作方式
+
+```text
+Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
+                     │
+                     ▼ (本地请求发往代理端口)
+              本地代理服务 (默认 8321，可在设置中修改)
+                     │
+         ┌───────────┴───────────┐
+         ▼                       ▼
+   官方模型请求 (Gemini / Claude)   第三方模型请求 (BYOK)
+         │                       │
+         ▼                       ▼ (本地协议转换 / 思维链解析)
+  智能账号池调度                  DeepSeek / OpenAI / Claude / Ollama
+  (故障转移 / 重置优先 / 粘性会话)
+         │
+         ▼ (每个号可走独立代理)
+   Google 官方服务器
 ```
-main.go              应用装配：Store → 账号池 → 代理 → RPC 服务 → 窗口/托盘
-pkg/model            实体与契约（账号、配置、日志、路由变体、拓扑相位）
-pkg/store            JSON 存储、activity_logs.db、计价目录、用量仓储
-pkg/pool             调度策略、熔断、遥测、候选过滤
-pkg/proxy            本地反代：路由解析、BYOK 转发、官方透传、SSE 观测
-pkg/host             宿主探测/注入收据/切号编排/进程控制/ConnectRPC
-pkg/quota            配额抓取 + 后台轮询
-pkg/auth             Google OAuth、Claude 筛查、账号唤醒、Token 续期
-pkg/session          会话索引、标题提炼与宿主同步
-pkg/network          账号级 HTTP 客户端、连接与出站代理测试
-pkg/catalog          官方模型目录注入与改写
-pkg/service          StudioService（RPC 门面）+ EventBus
-frontend/src         7 个主屏、Zustand stores、i18n（中/英）
-test/e2e             分层端到端测试（219 用例）
-```
 
-## 运行
+---
+
+## 桌面端与 IDE 插件怎么选？
+
+| 工具 | 适合做什么 |
+| :--- | :--- |
+| **Antigravity Studio（桌面端）** | **多账号管理、自动调度、第三方模型接入、本地代理中枢**<br>适合管理多个 Google 账号配额、设置出网代理、接入 DeepSeek/Claude 等第三方模型，以及统一管理各个客户端的代理。 |
+| **[Antigravity IDE Cockpit（IDE 插件）](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit)** | **编辑器内无感切号与实时上下文查看**<br>装在 Antigravity IDE 里面，适合在写代码时随时切号和查看当前会话的 Token 消耗。 |
+
+> 建议：日常用 **Studio 桌面端** 在后台管账号池和模型代理，编辑器里装一个 **Cockpit 插件** 看用量和微调，两者配合省心顺手。
+
+👉 [在 Open VSX 查看 Cockpit 插件](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit) · [官网 agycockpit.com](https://agycockpit.com)
+
+---
+
+## 安装与下载
+
+### 1. 下载安装包
+
+到 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下载适合自己系统的安装包：
+
+| 系统平台 | 安装包 | 适合机型 |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | `Antigravity-Studio-x.x.x-macos-arm64.dmg` | M1 / M2 / M3 / M4 等芯片的 Mac |
+| **macOS (Intel)** | `Antigravity-Studio-x.x.x-macos-x64.dmg` | Intel 处理器的 Mac |
+| **Windows (x64)** | `Antigravity-Studio-x.x.x-windows-x64.exe` | 64 位 Windows 10 / 11 |
+
+> **macOS 打开提示“已损坏”或“无法打开”？**
+> 这是系统拦截了未签名的开源软件。打开系统自带的「终端」，复制执行这条命令即可：
+> ```bash
+> sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+> ```
+
+---
+
+### 2. 上手步骤
+
+1. **添加账号或模型**：
+   - 官方模型：在「账号」页登录或导入多个 Google 账号，打开调度开关，选好策略（推荐用“故障转移”）；
+   - 第三方模型：在「模型」页点「添加服务商」，选好平台填入 API Key，勾选想用的模型。
+2. **开启代理接管**：在「概览」页找到你的编辑器（比如 Antigravity IDE），把开关拨到开启；用终端 CLI 的话，复制命令启动即可。
+3. **正常写代码**：打开编辑器，在模型列表里就能看到新加的模型了。调用官方模型时，后台会自动挑最合适的账号提供服务。
+
+---
+
+### 3. 从源码构建
+
+环境要求：JDK 25（Azul Zulu，Gradle 工具链会自动解析）。
+
+详细的架构分层与工程约定可以参考 [架构设计与工程规范](docs/架构设计与工程规范.md) 和 [文档总览](docs/文档总览.md)。
 
 ```bash
-# 依赖
-go mod download
-pnpm --dir frontend install
+# 本地运行
+./app_build.sh run
 
-# 开发（前后端热重载）
-wails3 dev
+# 运行测试
+./app_build.sh test
 
-# 仅后端
-go build ./...
-go test ./pkg/... ./test/...
-
-# 仅前端
-pnpm --dir frontend build
-pnpm --dir frontend verify     # 纯逻辑回归断言
-
-# 打包
-PATH="$HOME/go/bin:$PATH" wails3 package
-open bin/antigravity-studio.app
+# 打包 macOS DMG
+./app_build.sh build --formats dmg
 ```
 
-## 数据目录（与老版本共享，零迁移）
+---
 
-| 内容 | 路径 |
-|---|---|
-| 配置 / 账号 / 配额 / 窗口状态 | `~/Library/Application Support/Antigravity Studio/` |
-| 宿主接管收据 | `~/Library/Application Support/Antigravity Studio/`（`*-ownership.json`，与 CMP 版共用同一路径） |
-| 活动日志 | `~/.gemini/antigravity/activity_logs.db` |
-| 会话摘要 | `~/.gemini/antigravity/conversation_summaries.db` |
-| 会话产物 | `~/.gemini/antigravity/brain/<sessionId>/` |
+## 常见问题
 
-Windows 对应 `%APPDATA%\Antigravity Studio\`；可用 `ANTIGRAVITY_STUDIO_CONFIG_PATH` / `ANTIGRAVITY_STUDIO_HOME` 覆盖。
+**Q: 自动换号会影响我正在写的代码吗？**
+- 不会。如果用「粘性会话」，当前对话会一直锁定同一个账号，保住上下文缓存；如果用「故障转移」，主号正常时不会切号，只有主号额度不足或被限流时才由备用号接上。要是池子里所有号都没额度了，会直接停下提醒，不会拿坏号硬跑。
 
-## 默认端口
+**Q: “重置优先”为什么能防浪费？**
+- Google 的配额到期没用完就作废了。“重置优先”会看着每个号的倒计时，哪个号最早清零就先用哪个，帮你在额度刷新前多用一点。
 
-| 版本 | 默认端口 | 配置字段 |
-|---|---|---|
-| Go 版（本项目） | `127.0.0.1:8345` | `go_proxy_port` |
-| CMP 版（Kotlin，参考实现） | `127.0.0.1:8323` | `proxy_port` |
+**Q: 换号阈值是什么意思？**
+- 就是“额度低于多少时换号”（默认 5%）。当某个号 5 小时内的剩余额度掉到 5% 以下时，系统就认为它不够用了，自动找合格的号顶上。
 
-两版共享同一数据目录但使用**不同端口与不同实例锁**（`app.lock` / `app-go.lock`），
-且 Bundle ID 不同（`...studio` / `...studio.go`），因此可以同时运行。
-端口被占用时各自向后顺延（最多 20 个）。健康检查：`GET /health`。
+**Q: 每个账号可以挂不同的代理吗？**
+- 可以。在账号卡片上可以给每个号单配 HTTP 或 SOCKS5 代理。连带着刷新 Token、查配额和发请求都走各自的代理通道，避免多个号挤在同一个出口 IP 上。
 
-> ⚠️ 宿主接管（向 IDE / CLI 写入代理配置）与系统凭据注入是**全局副作用**，
-> 建议只让一个版本执行，否则两版会互相覆盖。
+**Q: 默认的 8321 端口被其他软件占了怎么办？**
+- 工具会明确提示端口被占用，不会偷偷换端口把既有代理搅乱。你可以到「设置」里换一个空闲端口（比如 8322），首页会引导你把各个编辑器的配置同步过去。
 
-## 文档
+**Q: 开启代理后，编辑器里没看到新模型？**
+- 先看「模型」页里有没有勾选这个模型；
+- 看「概览」页里代理是不是绿色的运行中，编辑器卡片是不是显示“已接入”；
+- 把编辑器彻底退掉重启一次，让它重新读一下配置。
 
-架构设计、模块规格、迁移计划与交接文档保留在本地，不随仓库分发；使用与构建说明以本 README 为准。
+**Q: 关掉代理或还原直连，我的配置会丢吗？**
+- 不会。关掉代理只是把编辑器的网络指回官方，保存的账号、Key、模型和用量数据都在你的电脑里。
 
-## 开发约定
+**Q: 我的 Key、账号和代码安全吗？**
+- 安全。Antigravity Studio 是完全开源的本地软件，没有后门也没有云端中转服务器。所有凭据只存放在你本地，请求直接从本机发给 Google 或你配置的模型服务商。
 
-- 用户可见数据必须来自真实链路：上游响应或本地数据库字段。禁止硬编码兜底值。
-- 新增 RPC 后重新生成前端绑定（`frontend/src/mygo.ts` 为生成文件，勿手改）。
-- 测试使用沙箱路径：`store.NewAppDataPaths(t.TempDir())`。
-- 涉及并发的改动需通过 `go test -race`。
+---
+
+## 交流与反馈
+
+- **QQ 交流群**：`613214996`（日常答疑、配置交流与版本更新）
+- **问题反馈**：欢迎到 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) 提建议或报 Bug
+
+---
+
+## 开源协议与免责声明
+
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源。
+- **免责声明**：
+  - 本项目是第三方独立开源工具，与 Google 或 Antigravity 官方无任何关联，请在各服务商允许的规则内合理使用。
+  - 官方的风控和配额策略随时可能调整，因使用本工具导致的限流、标记或账号异常需自行承担。如果你担心对个人或工作账号产生影响，请谨慎使用。
