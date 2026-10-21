@@ -19,6 +19,69 @@ import (
 // 宿主活跃态防抖宽限期，对齐 Kotlin DefaultHostAccountService。
 const hostActiveGracePeriod = 60 * time.Second
 
+// legacyCredentialRepairInterval 历史凭据自愈的最小检查间隔。
+// 该修复只针对旧版本写坏的数据，修好即永久生效，无需跟随 5s 同步节奏。
+const legacyCredentialRepairInterval = 10 * time.Minute
+
+var (
+	legacyCredentialRepairMu sync.Mutex
+	legacyCredentialRepairAt time.Time
+)
+
+// shouldCheckLegacyCredentialRepair 判断本轮同步是否需要执行历史凭据自愈。
+func shouldCheckLegacyCredentialRepair() bool {
+	legacyCredentialRepairMu.Lock()
+	defer legacyCredentialRepairMu.Unlock()
+	now := time.Now()
+	if !legacyCredentialRepairAt.IsZero() && now.Sub(legacyCredentialRepairAt) < legacyCredentialRepairInterval {
+		return false
+	}
+	legacyCredentialRepairAt = now
+	return true
+}
+
+// fileStamp 文件戳（mtime + size）。
+// SQLite WAL 模式下写入可能只落到 -wal，因此 state.vscdb 的戳必须同时覆盖 db 与 -wal。
+type fileStamp struct {
+	modNano int64
+	size    int64
+}
+
+func stampOf(path string) fileStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{modNano: fi.ModTime().UnixNano(), size: fi.Size()}
+}
+
+// stateDbProfileEntry 缓存 state.vscdb 的账号解析结果。
+// 5s 账号同步会反复读同一份凭据库，文件未变时没必要重复打开 SQLite。
+type stateDbProfileEntry struct {
+	db      fileStamp
+	wal     fileStamp
+	profile *model.AccountProfile
+}
+
+var stateDbProfileCache sync.Map // dbPath -> stateDbProfileEntry
+
+// appCliCredentialEntry 缓存 App/CLI 共享凭据的解析结果。
+type appCliCredentialEntry struct {
+	stamp   fileStamp
+	profile *model.AccountProfile
+}
+
+var appCliCredentialCache sync.Map // path -> appCliCredentialEntry
+
+// cloneAccountProfile 返回只读副本，避免调用方意外改写缓存中的实例。
+func cloneAccountProfile(profile *model.AccountProfile) *model.AccountProfile {
+	if profile == nil {
+		return nil
+	}
+	copied := *profile
+	return &copied
+}
+
 // HostAccountSyncService 宿主账号同步与活跃态感知。
 //
 // 对齐 Kotlin DefaultHostAccountService：
@@ -159,9 +222,11 @@ func (s *HostAccountSyncService) Sync() {
 	defer s.syncMu.Unlock()
 
 	// 历史版本把毫秒写进 IDE OAuthTokenInfo.expiry（秒），会导致 IDE 永不刷新 Token。
-	// 这里做一次自愈修复，只在检测到异常值时写盘。
-	if repaired, err := RepairLegacyIdeCredentialExpiry(context.Background()); err == nil && repaired {
-		log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
+	// 这是历史数据的一次性自愈，不能每 5s 都去开一次 state.vscdb，故降频到 10 分钟。
+	if shouldCheckLegacyCredentialRepair() {
+		if repaired, err := RepairLegacyIdeCredentialExpiry(context.Background()); err == nil && repaired {
+			log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
+		}
 	}
 
 	s.mu.Lock()
@@ -305,13 +370,29 @@ func readStateDbProfile(hostType model.HostType) *model.AccountProfile {
 	if err != nil || !fileExists(dbPath) {
 		return nil
 	}
+
+	dbStamp := stampOf(dbPath)
+	walStamp := stampOf(dbPath + "-wal")
+	if cached, ok := stateDbProfileCache.Load(dbPath); ok {
+		entry := cached.(stateDbProfileEntry)
+		if entry.db == dbStamp && entry.wal == walStamp {
+			return cloneAccountProfile(entry.profile)
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	profile, err := NewSQLiteStateDbInjector().ReadProfile(ctx, dbPath)
 	if err != nil || profile == nil || !model.IsValidAccountEmail(profile.Email) {
+		// 读失败不写缓存，避免一次瞬时失败被固化。
 		return nil
 	}
 	profile.Email = strings.TrimSpace(profile.Email)
+	stateDbProfileCache.Store(dbPath, stateDbProfileEntry{
+		db:      dbStamp,
+		wal:     walStamp,
+		profile: cloneAccountProfile(profile),
+	})
 	return profile
 }
 
@@ -330,7 +411,27 @@ func readAppCliCredentialProfile() *model.AccountProfile {
 }
 
 // readAppCliCredentialProfileFromPath 读取指定共享凭据文件（测试与自定义数据目录使用）。
+// 文件未变化时直接返回缓存结果，避免 5s 同步反复读取与解析 JSON。
 func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
+	stamp := stampOf(path)
+	if cached, ok := appCliCredentialCache.Load(path); ok {
+		entry := cached.(appCliCredentialEntry)
+		if entry.stamp == stamp {
+			return cloneAccountProfile(entry.profile)
+		}
+	}
+
+	profile := parseAppCliCredentialProfile(path)
+	if profile != nil {
+		appCliCredentialCache.Store(path, appCliCredentialEntry{
+			stamp:   stamp,
+			profile: cloneAccountProfile(profile),
+		})
+	}
+	return profile
+}
+
+func parseAppCliCredentialProfile(path string) *model.AccountProfile {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
