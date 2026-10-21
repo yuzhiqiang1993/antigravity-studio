@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageHeader } from '../../components/PageHeader';
 import { AnimatedCount } from '../../components/motion/AnimatedCount';
 import { SessionMasterList } from './components/SessionMasterList';
@@ -6,6 +6,7 @@ import { RenameDialog } from './dialogs/RenameDialog';
 import { MoveWorkspaceDialog } from './dialogs/MoveWorkspaceDialog';
 import { SessionCleanupRuleDialog } from './dialogs/SessionCleanupRuleDialog';
 import { useTranslation } from '../../i18n';
+import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
 import type { SessionItem } from '../../types';
@@ -94,6 +95,9 @@ export const SessionScreen: React.FC = () => {
 
   // 初次挂载即在拉取数据，直接以“刷新中”开局，首屏展示骨架屏而不是空态
   const [isRefreshing, setIsRefreshing] = useState(true);
+  const isPageVisible = usePageVisibility();
+  // 请求序号：隐藏时递增，丢弃在途响应，避免释放后的列表被旧请求重新灌回。
+  const sessionsRequest = useRef(0);
 
   // 弹窗状态
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
@@ -102,9 +106,11 @@ export const SessionScreen: React.FC = () => {
 
   // 加载会话列表
   const loadSessions = useCallback(async () => {
+    const requestId = ++sessionsRequest.current;
     setIsRefreshing(true);
     try {
       const items = await StudioApi.getSessions();
+      if (requestId !== sessionsRequest.current) return;
       const summaries = (items || []).map(mapSessionItemToSummary);
       setUiState((prev) => {
         // 刷新时复用字段未变的旧对象，让 React.memo 生效，避免整表重渲染。
@@ -116,9 +122,12 @@ export const SessionScreen: React.FC = () => {
         return updateWithSessions(prev, reconciled, uncategorizedLabel);
       });
     } catch (err: any) {
+      if (requestId !== sessionsRequest.current) return;
       notify.error(err?.message || '获取会话列表失败');
     } finally {
-      setIsRefreshing(false);
+      if (requestId === sessionsRequest.current) {
+        setIsRefreshing(false);
+      }
     }
   }, [uncategorizedLabel]);
 
@@ -134,14 +143,22 @@ export const SessionScreen: React.FC = () => {
       .catch(() => {});
   }, [loadSessions]);
 
-  // 自动刷新轮询定时器（默认 60s，为 0 时关闭）
+  // 自动刷新轮询定时器（默认 60s，为 0 时关闭）；页面不可见时暂停，恢复可见时先补一次。
+  useVisibilityAwarePolling(isPageVisible, () => {
+    void loadSessions();
+  }, uiState.autoRefreshIntervalSeconds * 1000);
+
+  // 窗口不可见时释放会话列表与派生分组，避免整份目录在后台驻留。
+  // 依赖会话数据的弹窗打开时跳过释放，防止弹窗内容被清空。
   useEffect(() => {
-    if (uiState.autoRefreshIntervalSeconds <= 0) return;
-    const timer = setInterval(() => {
-      loadSessions();
-    }, uiState.autoRefreshIntervalSeconds * 1000);
-    return () => clearInterval(timer);
-  }, [uiState.autoRefreshIntervalSeconds, loadSessions]);
+    if (isPageVisible) return;
+    if (renameTargetSession || (moveTargetSessions?.length ?? 0) > 0 || showCleanupRuleDialog) return;
+
+    sessionsRequest.current++;
+    setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
+    // 恢复可见后的第一帧直接进入骨架屏，避免闪一帧空态。
+    setIsRefreshing(true);
+  }, [isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel]);
 
   // 筛选与标签变更
   const handleFilterChange = (newFilter: SessionFilter) => {
