@@ -511,3 +511,74 @@ func TestUsageRefreshConcurrentScansAndQueries(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// writeEmptyUsageRefreshConversation 创建一个结构完整但没有任何条目的会话库。
+// 真实环境里 cid-cli.db、空会话等就是这种形态：读取不报错，但没有可统计的条目。
+func writeEmptyUsageRefreshConversation(t *testing.T, root, id string, mtime time.Time) string {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, id+".db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+		CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestUsageRefreshEmptyConversationCheckpointed 断言空会话只解析一次。
+// 回归点：旧实现把「读到 0 条」当成失败、不记 mtime，导致每次用量查询
+// 都重新打开同一批空 SQLite（实测启动时 15 个文件被反复读取）。
+func TestUsageRefreshEmptyConversationCheckpointed(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "conversations")
+	repo := newUsageRefreshRepo(t, root)
+	mtime := time.Now().Add(-time.Hour).Truncate(time.Second)
+	emptyPath := writeEmptyUsageRefreshConversation(t, root, "empty", mtime)
+
+	requireUsageRefreshTokens(t, repo, 0, 0)
+
+	// 空会话也必须写入检查点，否则下一轮会重复解析。
+	if got, ok := repo.scannedMtimes[emptyPath]; !ok || got == 0 {
+		t.Fatalf("空会话未记录检查点: %v", repo.scannedMtimes)
+	}
+
+	cachePath := repo.paths.DeepStatsCacheFile()
+	before, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeInfo, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 第二次查询：文件未变化，不应重写缓存。
+	requireUsageRefreshTokens(t, repo, 0, 0)
+	after, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterInfo, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) || !beforeInfo.ModTime().Equal(afterInfo.ModTime()) {
+		t.Fatal("空会话在文件未变化时不应触发重新扫描")
+	}
+
+	// 空库后续写入数据后，签名变化必须能重新解析。
+	writeUsageRefreshConversation(t, root, "empty", 300, mtime.Add(time.Minute))
+	requireUsageRefreshTokens(t, repo, 300, 1)
+}
