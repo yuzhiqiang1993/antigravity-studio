@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -116,39 +117,75 @@ func (o *DefaultStreamObserver) FeedBytes(chunk []byte) error {
 	return nil
 }
 
+var sseBufferPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 4096)
+		return &b
+	},
+}
+
 func (o *DefaultStreamObserver) processEvent(now time.Time) {
-	rawEvent := o.eventBuffer.String()
-	o.eventBuffer.Reset()
+	raw := o.eventBuffer.Bytes()
 	o.previousByte = 0
 	o.beforePreviousByte = 0
 	o.thirdPreviousByte = 0
 
-	trimmed := strings.TrimSpace(rawEvent)
-	if trimmed == "" || trimmed == "data: [DONE]" || trimmed == "[DONE]" {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("data: [DONE]")) || bytes.Equal(raw, []byte("[DONE]")) {
+		o.eventBuffer.Reset()
 		return
 	}
 
-	var dataLines []string
-	for _, line := range strings.Split(trimmed, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "data:") {
-			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+	// 零拷贝直接提取 data: 载荷，单行直接切片复用，避免任何字符串分配与 Join 开销
+	var payload []byte
+	multiLine := false
+
+	for len(raw) > 0 {
+		var line []byte
+		idx := bytes.IndexByte(raw, '\n')
+		if idx >= 0 {
+			line = raw[:idx]
+			raw = raw[idx+1:]
+		} else {
+			line = raw
+			raw = nil
+		}
+		line = bytes.TrimSpace(line)
+		if bytes.HasPrefix(line, []byte("data:")) {
+			data := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+			if len(data) > 0 {
+				if payload == nil {
+					payload = data
+				} else {
+					if !multiLine {
+						newPayload := make([]byte, 0, len(payload)+1+len(data))
+						newPayload = append(newPayload, payload...)
+						newPayload = append(newPayload, '\n')
+						newPayload = append(newPayload, data...)
+						payload = newPayload
+						multiLine = true
+					} else {
+						payload = append(payload, '\n')
+						payload = append(payload, data...)
+					}
+				}
+			}
 		}
 	}
-	if len(dataLines) == 0 {
-		return
-	}
-	dataPayload := strings.Join(dataLines, "\n")
-	if dataPayload == "[DONE]" || dataPayload == "" {
+
+	// 提取完数据后，重置 eventBuffer 供下一个 SSE 帧复用底层切片
+	o.eventBuffer.Reset()
+
+	if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
 		return
 	}
 
-	o.parsePayload(dataPayload, now)
+	o.parsePayloadBytes(payload, now)
 }
 
-func (o *DefaultStreamObserver) parsePayload(payload string, now time.Time) {
+func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time) {
 	var anyVal any
-	if err := json.Unmarshal([]byte(payload), &anyVal); err != nil {
+	if err := json.Unmarshal(payload, &anyVal); err != nil {
 		return
 	}
 
@@ -423,7 +460,9 @@ func StreamSSEThrough(
 
 	start := time.Now()
 	observer := NewStreamObserver(onChunk, onModel...)
-	buf := make([]byte, 4096)
+	bufPtr := sseBufferPool.Get().(*[]byte)
+	defer sseBufferPool.Put(bufPtr)
+	buf := *bufPtr
 
 	for {
 		n, err := r.Read(buf)
