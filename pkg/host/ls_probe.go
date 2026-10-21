@@ -53,7 +53,13 @@ type lsCandidate struct {
 // probeLanguageServerEmail 按 App / CLI 的进程特征发现 language_server，
 // 并读取其当前登录账号邮箱。找不到进程或响应无效时返回 nil。
 func probeLanguageServerEmail(hostType string) *string {
-	candidates := discoverLanguageServerCandidates(hostType)
+	return probeLanguageServerEmailFromSnapshot(hostType, nil)
+}
+
+// probeLanguageServerEmailFromSnapshot 复用调用方已有的进程表快照，
+// 避免在同一次宿主探测里重复执行 ps（单次实测约 33ms）。
+func probeLanguageServerEmailFromSnapshot(hostType string, snapshots []ProcessSnapshot) *string {
+	candidates := discoverLanguageServerCandidates(hostType, snapshots)
 	for _, c := range candidates {
 		for _, port := range c.Ports {
 			if email := requestLanguageServerUserStatus(c, port); email != "" {
@@ -66,27 +72,19 @@ func probeLanguageServerEmail(hostType string) *string {
 }
 
 // discoverLanguageServerCandidates 扫描进程表，按宿主特征筛选 language_server。
-func discoverLanguageServerCandidates(hostType string) []lsCandidate {
-	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
-	if err != nil {
-		return nil
+// snapshots 非空时直接复用，不再单独执行 ps。
+func discoverLanguageServerCandidates(hostType string, snapshots []ProcessSnapshot) []lsCandidate {
+	if snapshots == nil {
+		snapshots = scanProcessesForLanguageServer()
 	}
 
 	var result []lsCandidate
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	for _, snapshot := range snapshots {
+		pid := snapshot.PID
+		command := snapshot.CommandLine
+		if pid <= 0 || command == "" {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		pid, err := strconv.Atoi(fields[0])
-		if err != nil || pid <= 0 {
-			continue
-		}
-		command := strings.Join(fields[1:], " ")
 		// 二进制名可能是 language_server / language_server_macos_arm / language_server_windows_x64 等
 		if !strings.Contains(command, "language_server") {
 			continue
@@ -131,6 +129,32 @@ func discoverLanguageServerCandidates(hostType string) []lsCandidate {
 		result = append(result, lsCandidate{PID: pid, CSRFToken: token, Ports: ports})
 	}
 	return result
+}
+
+// scanProcessesForLanguageServer 在无可用快照时独立扫描一次进程表。
+func scanProcessesForLanguageServer() []ProcessSnapshot {
+	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
+	if err != nil {
+		return nil
+	}
+
+	var snapshots []ProcessSnapshot
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[0])
+		if err != nil || pid <= 0 {
+			continue
+		}
+		snapshots = append(snapshots, ProcessSnapshot{PID: pid, CommandLine: strings.Join(fields[1:], " ")})
+	}
+	return snapshots
 }
 
 // matchesHostProcess 依据进程命令行判定 language_server 属于哪类宿主。
