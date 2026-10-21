@@ -426,6 +426,11 @@ func TestEnvManager(t *testing.T) {
 }
 
 func TestHostToggleCycle(t *testing.T) {
+	// 接管与回滚会写真实数据目录；测试必须用沙箱收据，否则会删掉用户已开启的接管状态。
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(t.TempDir()))
+	defer SetDefaultOwnershipStoreForTest(previous)
+
 	hm := NewHostManager()
 	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeExtension, model.HostTypeCLI, model.HostTypeIDE} {
 		_ = hm.InjectProxy(hostType, 8325)
@@ -485,6 +490,10 @@ func TestDetectHostFillsConfigurationState(t *testing.T) {
 
 // App 接管不得再写全局 launchctl 环境变量（会污染所有继承该环境的进程）。
 func TestInjectProxyAppSkipsGlobalEnvironment(t *testing.T) {
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(t.TempDir()))
+	defer SetDefaultOwnershipStoreForTest(previous)
+
 	var mockEnv string
 	SetSystemEnvHooksForTest(
 		func() string { return mockEnv },
@@ -874,4 +883,3 @@ func TestIsCockpitPluginInstalled(t *testing.T) {
 	installed := IsCockpitPluginInstalled()
 	t.Logf("Cockpit plugin installed: %v", installed)
 }
-
