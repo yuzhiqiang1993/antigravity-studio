@@ -132,7 +132,7 @@ export const L6_SETTINGS_ZH = {
   settingsPerfGcDone: '已释放堆空间',
   settingsPerfAdvantageTitle: '超轻量原生优势',
   settingsPerfAdvantageDesc:
-    'Go + Wails v3 架构下物理内存常驻仅 30~70MB（较 JVM 原版压降超过 85%），无需复杂垃圾收集配置即可保持全天候高响应。',
+    'Go + MyGo 架构下物理内存常驻仅 30~70MB（较 JVM 原版压降超过 85%），无需复杂垃圾收集配置即可保持全天候高响应。',
   settingsPerfUnitMB: 'MB',
   settingsPerfUnitCount: '个',
   settingsPerfUnitTimes: '次',
@@ -345,7 +345,7 @@ export const L6_SETTINGS_EN = {
   settingsPerfGcDone: 'Heap space released',
   settingsPerfAdvantageTitle: 'Ultra-light native advantage',
   settingsPerfAdvantageDesc:
-    'On Go + Wails v3 the resident footprint stays around 30-70MB (over 85% lower than the JVM build), staying responsive all day without any GC tuning.',
+    'On Go + MyGo the resident footprint stays around 30-70MB (over 85% lower than the JVM build), staying responsive all day without any GC tuning.',
   settingsPerfUnitMB: 'MB',
   settingsPerfUnitCount: '',
   settingsPerfUnitTimes: '',

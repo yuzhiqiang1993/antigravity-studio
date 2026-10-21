@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 const StudioProductID = "antigravity-studio"
@@ -75,7 +77,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	resp := HealthResponse{
 		Status:     "ok",
 		Product:    StudioProductID,
-		Version:    "2.0.0",
+		Version:    model.AppVersion,
 		Port:       s.actualPort,
 		Accounts:   accountsCount,
 		ActiveReqs: s.activeReqs.Load(),

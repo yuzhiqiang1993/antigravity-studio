@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Clock, Zap, FileCode, Braces, Copy, Check, Terminal, AlertTriangle, Sparkles } from 'lucide-react';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import { getModelBrandColor } from '../../utils/colors';
+import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
 import { formatDuration, formatTokens, formatDateTime } from '../../utils/format';
 import { displayActivityEmail } from './displayPrivacy';
 
@@ -71,7 +72,7 @@ function shellQuote(value: string): string {
  * 本地代理地址 + 原始方法与路径 + 脱敏后的请求头 + 请求体。
  */
 function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null): string {
-  const url = `http://127.0.0.1:8345${log.path || ''}`;
+  const url = `http://127.0.0.1:${DEFAULT_GATEWAY_PORT}${log.path || ''}`;
   const parts: string[] = [`curl -X ${log.method || 'POST'} ${shellQuote(url)}`];
   parts.push(`-H ${shellQuote('Content-Type: application/json')}`);
 

@@ -10,6 +10,50 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func TestConfigStoreMigratesLegacyDefaultGoProxyPort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		port int
+		want int
+	}{
+		{name: "previous default", port: 8345, want: model.DefaultGoProxyPort},
+		{name: "custom port", port: 9000, want: 9000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := store.NewAppDataPaths(t.TempDir())
+			cfg := store.DefaultAppConfig()
+			cfg.GoProxyPort = tc.port
+			data, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatalf("encode config: %v", err)
+			}
+			if err := os.WriteFile(paths.ConfigFile(), data, 0600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+
+			cs, err := store.NewConfigStore(paths)
+			if err != nil {
+				t.Fatalf("load config: %v", err)
+			}
+			if got := cs.Get().GoProxyPort; got != tc.want {
+				t.Fatalf("GoProxyPort = %d, want %d", got, tc.want)
+			}
+
+			data, err = os.ReadFile(paths.ConfigFile())
+			if err != nil {
+				t.Fatalf("read migrated config: %v", err)
+			}
+			var persisted model.AppConfig
+			if err := json.Unmarshal(data, &persisted); err != nil {
+				t.Fatalf("decode migrated config: %v", err)
+			}
+			if persisted.GoProxyPort != tc.want {
+				t.Errorf("persisted GoProxyPort = %d, want %d", persisted.GoProxyPort, tc.want)
+			}
+		})
+	}
+}
+
 func TestConfigStore_NewConfigUsesOfficialDefaultSubagentPolicy(t *testing.T) {
 	if got := store.DefaultAppConfig().SubagentModelPolicy.Mode; got != model.SubagentModelModeOfficialDefault {
 		t.Errorf("default subagent mode = %q, want %q", got, model.SubagentModelModeOfficialDefault)

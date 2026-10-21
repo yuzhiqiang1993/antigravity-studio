@@ -9,6 +9,7 @@ import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
+import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
 import { dragRegionStyle, handleTitleBarDoubleClick } from "../../utils/windowControls";
 import type { OutboundProxyInspection } from "../../mygo";
 
@@ -54,8 +55,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [localConfig, setLocalConfig] = useState<AppConfig | null>(propConfig);
 
   // 本地代理端口
-  // Go 版使用独立端口（默认 8345），与 CMP 版的 proxy_port 并存
-  const [proxyPort, setProxyPort] = useState(propConfig?.go_proxy_port || 8345);
+  const [proxyPort, setProxyPort] = useState(propConfig?.go_proxy_port || DEFAULT_GATEWAY_PORT);
   const [isRestartingProxy, setIsRestartingProxy] = useState(false);
 
   // 出站代理真实测试状态
@@ -73,7 +73,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   useEffect(() => {
     if (propConfig) {
       setLocalConfig(propConfig);
-      setProxyPort(propConfig.go_proxy_port || 8345);
+      setProxyPort(propConfig.go_proxy_port || DEFAULT_GATEWAY_PORT);
     }
   }, [propConfig]);
 
@@ -247,7 +247,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <div>
                 <div className="text-xs font-bold text-slate-700">网关监听端口 (HTTP 反向代理)</div>
                 <div className="text-[11px] text-slate-400 mt-0.5">
-                  Studio 本地反向代理服务器监听的端口号 (默认 8345，遇占用自动顺延)
+                  Studio 本地反向代理服务器监听的端口号 (默认 8321，遇占用自动顺延)
                 </div>
               </div>
               <div className="flex items-center gap-2">

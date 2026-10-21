@@ -105,7 +105,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           </div>
 
           <div className="text-right text-xs text-slate-400 font-mono space-y-0.5">
-            <div>{goVersion || 'Go'} · Wails v3 · React 19</div>
+            <div>{goVersion || 'Go'} · MyGo · React 19</div>
             <div className="text-[11px] text-slate-400">物理内存常驻约 35~65MB</div>
           </div>
         </div>

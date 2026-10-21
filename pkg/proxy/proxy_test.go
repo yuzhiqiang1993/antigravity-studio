@@ -69,6 +69,9 @@ func TestPortFailoverAndHealthDetection(t *testing.T) {
 	if data["status"] != "ok" {
 		t.Errorf("Expected status 'ok', got %v", data["status"])
 	}
+	if data["version"] != model.AppVersion {
+		t.Errorf("Expected version %q, got %v", model.AppVersion, data["version"])
+	}
 
 	// 探测 HEAD /health
 	headResp, err := http.Head(healthURL)

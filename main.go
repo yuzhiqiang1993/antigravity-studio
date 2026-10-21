@@ -119,7 +119,7 @@ func main() {
 
 	// 3. 初始化并启动本地反向代理服务器
 	proxyServer := proxy.NewServer(configStore, accountStore, activityStore, accountPool, onTopologyEvent)
-	// Go 版使用独立端口（默认 8345），与 CMP 版（8321/8323）并存
+	// Go 版默认端口与 CMP 版本兼容，升级时继续使用 8321
 	desiredPort := configStore.Get().EffectiveGoProxyPort()
 	actualPort, err := proxyServer.Start(desiredPort)
 	if err != nil {

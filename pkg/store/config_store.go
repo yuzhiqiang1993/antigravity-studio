@@ -10,6 +10,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+const previousDefaultGoProxyPort = 8345
+
 type ConfigStore struct {
 	mu       sync.RWMutex
 	paths    *AppDataPaths
@@ -116,9 +118,17 @@ func (s *ConfigStore) load() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
+	migratedPort := cfg.GoProxyPort == previousDefaultGoProxyPort
+	if migratedPort {
+		cfg.GoProxyPort = model.DefaultGoProxyPort
+	}
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.config = cfg
+	s.mu.Unlock()
+	if migratedPort {
+		return s.Save(cfg)
+	}
 	return nil
 }
 

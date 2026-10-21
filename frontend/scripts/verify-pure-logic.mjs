@@ -1066,12 +1066,12 @@ async function main() {
 
   // ---------- gatewayPort（端口口径唯一权威来源） ----------
   const gw = await loadModule('src/utils/gatewayPort.ts');
-  check('gateway default port', gw.DEFAULT_GATEWAY_PORT, 8345);
+  check('gateway default port', gw.DEFAULT_GATEWAY_PORT, 8321);
   check('gateway actual wins', gw.resolveGatewayPort(9000, 8888), 9000);
   check('gateway config fallback', gw.resolveGatewayPort(0, 8888), 8888);
-  check('gateway default fallback', gw.resolveGatewayPort(undefined, undefined), 8345);
-  check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8345);
-  check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8345);
+  check('gateway default fallback', gw.resolveGatewayPort(undefined, undefined), 8321);
+  check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8321);
+  check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8321);
 
   // ---------- Settings 标题模型选项（与 CMP 的 11 项及顺序一致） ----------
   const titleModels = await loadModule('src/screens/Settings/sections/titleModelOptions.ts');

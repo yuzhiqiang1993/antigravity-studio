@@ -87,7 +87,7 @@ export default function App() {
     initTheme();
     loadData();
 
-    // Bind real-time Wails v3 'topology_event' channel
+    // Bind the MyGo 'topology_event' event channel
     const cancelTopology = StudioEvents.onTopologyEvent((event) => {
       // Process incoming topology_event payload
       setLatestEvent(event);

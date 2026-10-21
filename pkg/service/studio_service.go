@@ -751,8 +751,7 @@ func (s *StudioService) TriggerGC() model.MemoryTrimStats {
 // gatewayPort 返回当前网关端口的唯一权威口径。
 //
 // 优先级：真实监听端口 > 配置端口（go_proxy_port）> 内置默认端口。
-// 严禁回退 CMP 版端口（8321/8323）：两版共享数据目录但端口不同，
-// 混用会让前端、目录改写与宿主探测拿到错误端点。
+// Go 与 CMP 共用 8321 默认端口，方便沿用现有客户端端点完成版本切换。
 func (s *StudioService) gatewayPort() int {
 	if s.proxyServer != nil {
 		if port := s.proxyServer.GetActualPort(); port > 0 {

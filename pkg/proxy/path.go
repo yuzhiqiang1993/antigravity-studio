@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 var v1InternalRegex = regexp.MustCompile(`^/v1internal/[a-zA-Z0-9_-]+/(.*)$`)
@@ -143,7 +144,7 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程（1:1 对齐 CMP PortHostTracker）
 	remotePort := extractRemotePort(r.RemoteAddr)
 	if remotePort > 0 {
-		proxyPort := 8345
+		proxyPort := model.DefaultGoProxyPort
 		if resolved := host.GetDefaultPortHostTracker().ResolveClient(remotePort, proxyPort); resolved != "" {
 			if sessionID != "" {
 				sessionSourceCache.Store(sessionID, resolved)
