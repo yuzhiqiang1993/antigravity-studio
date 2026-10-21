@@ -147,7 +147,7 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 	sem := make(chan struct{}, 8)
 	for _, target := range targets {
 		key := usageScanKey(target.appSource, target.convoID)
-		if mtime, exists := r.scannedMtimes[target.path]; exists && mtime == target.modTime && len(previous[key]) > 0 {
+		if mtime, exists := r.scannedMtimes[target.path]; exists && mtime == target.modTime {
 			continue
 		}
 		wg.Add(1)
@@ -156,8 +156,19 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			entries, title, err := ReadConversationEntries(target.path, target.convoID, target.appSource)
-			if err != nil || len(entries) == 0 {
-				log.Printf("[UsageScanner] 会话读取失败或无可用条目，保留旧值并重试: %s: %v", target.path, err)
+			if err != nil {
+				// 真正的读取失败不记检查点，下次扫描重试。
+				log.Printf("[UsageScanner] 会话读取失败，保留旧值并重试: %s: %v", target.path, err)
+				return
+			}
+			if len(entries) == 0 {
+				// 文件可读但没有可用条目（空会话、只有系统消息等）。
+				// 这也是一个有效结果，必须记下检查点：否则每次用量查询都会重新打开同一个 SQLite。
+				// 文件后续被写入时会改变签名（db/-wal/-shm/transcript），届时自然重新解析。
+				mu.Lock()
+				nextMtimes[target.path] = target.modTime
+				changed = true
+				mu.Unlock()
 				return
 			}
 			for i := range entries {
