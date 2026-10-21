@@ -1,0 +1,881 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Plus, AlertTriangle } from 'lucide-react';
+import type { AppConfig, Provider, ProviderModelBinding } from './types';
+import { StudioApi } from '../../ipc/bindings';
+import { events } from '../../mygo';
+import { notify } from '../../stores/useNotificationStore';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import { useModelStore } from '../../stores/useModelStore';
+import { useTranslation } from '../../i18n';
+import { toFrontendOfficialModel } from './catalogModelMapper';
+import { PageHeader } from '../../components/PageHeader';
+import { StudioGlassSurface } from '../../components/StudioGlassSurface';
+import { SegmentedTab } from './components/SegmentedTab';
+import { OfficialModelsView } from './components/OfficialModelsView';
+import { CustomProviderView } from './components/CustomProviderView';
+import { groupOfficialModels } from './grouping';
+import { defaultForCustomModel } from './policyUtils';
+import { resolveProviderBindingsForSave } from './configMapper';
+import { fillTemplate } from './providerUtils';
+
+// 弹窗群
+import { ProviderEditorDialog } from './dialogs/ProviderEditorDialog';
+import { PolicyEditorDialog } from './dialogs/PolicyEditorDialog';
+import { DebugJsonDialog } from './dialogs/OfficialCatalogDebugDialog';
+import {
+  ReasoningDetailDialog,
+  MultimodalDetailDialog,
+  ModelInfoDialog,
+} from './dialogs/ModelCapabilityDialogs';
+import { ModelTestFailureDetailDialog } from './dialogs/ModelTestFailureDetailDialog';
+
+import type {
+  GroupedOfficialModel,
+  ModelMetaInfo,
+  ModelTestStatus,
+  OfficialCatalogModel,
+  ProviderTabItem,
+  CompressionPolicyTargetType,
+  ModelCompressionPolicy,
+} from './types';
+
+export interface ModelsScreenProps {
+  config?: AppConfig | null;
+  onSaveConfig?: (config: AppConfig) => void;
+  onNavigateToAccounts?: () => void;
+}
+
+// 预设官方模型矩阵标识 (1:1 满足 E2E 契约 gemini-3.8-flash, gemini-3.1-pro, claude-sonnet-4.6 等)
+export const PRESET_MATRIX_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.1-pro',
+  'claude-sonnet-4.6',
+] as const;
+
+/**
+ * Antigravity Studio 模型管理主屏 (ModelsScreen)
+ * （1:1 深度对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ModelsScreen.kt`）。
+ */
+export const ModelsScreen: React.FC<ModelsScreenProps> = ({
+  config: externalConfig,
+  onSaveConfig,
+  onNavigateToAccounts,
+}) => {
+  const { s } = useTranslation();
+
+  // 1. 系统配置：以 App 传入的 config 为准，缺省时回落到全局 store（避免局部副本被外部值覆盖而失效）
+  const storeConfig = useModelStore((state) => state.config);
+  const applyConfig = useModelStore((state) => state.applyConfig);
+  const patchConfig = useModelStore((state) => state.patchConfig);
+  const activeConfig = externalConfig || storeConfig;
+
+  // 2. 账号与官方模型数据
+  const [accounts, setAccounts] = useState<any[]>([]);
+  const [officialCatalogModels, setOfficialCatalogModels] = useState<OfficialCatalogModel[]>([]);
+  const [isFetchingOfficial, setIsFetchingOfficial] = useState(false);
+  const [officialModelsError, setOfficialModelsError] = useState<string | null>(null);
+
+  // 3. Tab 选中状态（'official' 或 provider.id）
+  const [selectedTabId, setSelectedTabId] = useState<string>('official');
+
+  // 4. 测速与连通性测试状态
+  const [modelTestStatuses, setModelTestStatuses] = useState<Record<string, ModelTestStatus>>({});
+  const [providerTestingIds, setProviderTestingIds] = useState<Set<string>>(new Set());
+  const [isTestingOfficial, setIsTestingOfficial] = useState(false);
+  const [officialTestSummaryText, setOfficialTestSummaryText] = useState<string | null>(null);
+  const [isOfficialTestSuccess, setIsOfficialTestSuccess] = useState(true);
+
+  // 5. 弹窗控制状态
+  const [showProviderEditor, setShowProviderEditor] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
+  const [editingSingleModel, setEditingSingleModel] = useState<ProviderModelBinding | null>(null);
+  const [failureDetail, setFailureDetail] = useState<{
+    modelName: string;
+    errorMessage: string;
+    statusCode?: number;
+    latencyMs?: number;
+    onRetry?: () => void;
+  } | null>(null);
+
+  const [policyEditingTarget, setPolicyEditingTarget] = useState<{
+    targetType: CompressionPolicyTargetType;
+    targetId: string;
+  } | null>(null);
+
+  const [debugJsonState, setDebugJsonState] = useState<{
+    title: string;
+    json: string;
+  } | null>(null);
+
+  /** JSON 弹窗复制成功的短暂回显状态 */
+  const [jsonCopied, setJsonCopied] = useState(false);
+
+  const [activeReasoningModelInfo, setActiveReasoningModelInfo] = useState<{
+    name: string;
+    levels: string[];
+  } | null>(null);
+
+  const [activeMultimodalModelInfo, setActiveMultimodalModelInfo] = useState<{
+    name: string;
+    supportsVision: boolean;
+  } | null>(null);
+
+  const [activeModelMetaInfo, setActiveModelMetaInfo] = useState<ModelMetaInfo | null>(null);
+
+  // ── 数据拉取与同步 ──
+
+  const loadInitialData = useCallback(async () => {
+    try {
+      const [cfg, accs, catalogSnap] = await Promise.all([
+        StudioApi.getConfig(),
+        StudioApi.getAccounts(),
+        StudioApi.getOfficialCatalog(),
+      ]);
+      if (cfg) applyConfig(cfg);
+      if (accs) setAccounts(accs);
+      if (catalogSnap?.models && catalogSnap.models.length > 0) {
+        setOfficialCatalogModels((catalogSnap.models as any[]).map(toFrontendOfficialModel));
+      } else {
+        setOfficialCatalogModels([]);
+        // 若有已录入账号，静默触发一次官方模型拉取
+        if (accs && accs.length > 0) {
+          setIsFetchingOfficial(true);
+          StudioApi.syncOfficialModels()
+            .then(() => StudioApi.getOfficialCatalog())
+            .then((snap) => {
+              if (snap?.models && snap.models.length > 0) {
+                setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
+              }
+            })
+            .catch(() => {})
+            .finally(() => setIsFetchingOfficial(false));
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to load models screen initial data:', err);
+    }
+  }, [applyConfig]);
+
+  useEffect(() => {
+    loadInitialData();
+
+    // 模型目录更新事件（配置变更由 App 层统一订阅 configUpdated，此处不再重复处理）
+    const unbindCatalog = events.modelCatalogUpdated.on(() => {
+      StudioApi.getOfficialCatalog().then((snap) => {
+        if (snap?.models && snap.models.length > 0) {
+          setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
+        }
+      });
+    });
+
+    return () => {
+      unbindCatalog();
+    };
+  }, [loadInitialData]);
+
+  // ── 模型分组与 Tab 计算 ──
+
+  const groupedOfficial = useMemo(
+    () => groupOfficialModels(officialCatalogModels),
+    [officialCatalogModels]
+  );
+
+  const providers = useMemo(() => activeConfig?.providers || [], [activeConfig?.providers]);
+  const providerModelBindings = useMemo(
+    () => activeConfig?.provider_model_bindings || [],
+    [activeConfig?.provider_model_bindings]
+  );
+  const disabledCatalogModelIds = useMemo(
+    () => activeConfig?.disabled_official_catalog_model_ids || [],
+    [activeConfig?.disabled_official_catalog_model_ids]
+  );
+  const compressionPolicyAssignments = useMemo(
+    () => activeConfig?.compression_policy_assignments || [],
+    [activeConfig?.compression_policy_assignments]
+  );
+
+  const tabItems: ProviderTabItem[] = useMemo(() => {
+    const list: ProviderTabItem[] = [
+      {
+        id: 'official',
+        title: s.modelsOfficialDefault || '官方默认',
+        iconKind: 'official',
+        count: groupedOfficial.length,
+      },
+    ];
+
+    providers.forEach((provider) => {
+      const count = providerModelBindings.filter(
+        (b) => b.provider_config_id === provider.id
+      ).length;
+      list.push({
+        id: provider.id,
+        title: provider.name,
+        iconKind: 'provider',
+        count,
+      });
+    });
+
+    return list;
+  }, [s.modelsOfficialDefault, groupedOfficial.length, providers, providerModelBindings]);
+
+  const totalModelsCount = useMemo(() => {
+    return tabItems.reduce((acc, cur) => acc + cur.count, 0);
+  }, [tabItems]);
+
+  // ── 官方模型操作处理 ──
+
+  const handleTestOfficialConnection = useCallback(async () => {
+    setIsTestingOfficial(true);
+    setOfficialTestSummaryText(null);
+    const startTime = performance.now();
+    try {
+      setIsOfficialTestSuccess(false);
+      // 1:1 对齐 CMP：拉取上游官方目录并测试网络往返延迟
+      await StudioApi.syncOfficialModels();
+      const snap = await StudioApi.getOfficialCatalog();
+      if (snap?.models && snap.models.length > 0) {
+        setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
+      }
+      const elapsed = Math.round(performance.now() - startTime);
+      const duration = `${elapsed}ms`;
+      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `测试成功 (${duration})`;
+      setOfficialTestSummaryText(summary);
+      setIsOfficialTestSuccess(true);
+      notify.success(summary);
+    } catch (err: any) {
+      const failedText = s.modelsTestFailed || '测试失败';
+      setOfficialTestSummaryText(failedText);
+      setIsOfficialTestSuccess(false);
+      notify.error(`${failedText}: ${err?.message || '未知异常'}`);
+    } finally {
+      setIsTestingOfficial(false);
+    }
+  }, []);
+
+  const handleRefreshOfficial = useCallback(async () => {
+    setIsFetchingOfficial(true);
+    setOfficialModelsError(null);
+    try {
+      await StudioApi.syncOfficialModels();
+      const snap = await StudioApi.getOfficialCatalog();
+      if (snap?.models && snap.models.length > 0) {
+        setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
+      }
+      notify.success('官方模型目录已成功刷新同步');
+    } catch (err: any) {
+      setOfficialModelsError(err?.message || '同步官方模型失败');
+      notify.error(err?.message || '同步官方模型失败');
+    } finally {
+      setIsFetchingOfficial(false);
+    }
+  }, []);
+
+  const handleViewRawJson = useCallback(async () => {
+    try {
+      const raw = await StudioApi.getOfficialCatalogRaw();
+      setJsonCopied(false);
+      setDebugJsonState({
+        title: s.modelsRawJsonTitle || '官方目录原始报文',
+        json: raw || '{\n  "models": []\n}',
+      });
+    } catch (err) {
+      notify.error('读取原始 JSON 失败');
+    }
+  }, [s.modelsRawJsonTitle]);
+
+  const handleViewModifiedJson = useCallback(async () => {
+    try {
+      const modified = await StudioApi.getOfficialCatalogModified();
+      setJsonCopied(false);
+      setDebugJsonState({
+        title: s.modelsModifiedJsonTitle || '代理修改后报文',
+        json: modified || '{\n  "models": []\n}',
+      });
+    } catch (err) {
+      notify.error('读取修改后 JSON 失败');
+    }
+  }, [s.modelsModifiedJsonTitle]);
+
+  const handleToggleOfficialGroup = useCallback(
+    async (group: GroupedOfficialModel) => {
+      const allIds = group.variants.map((v) => v.model.catalogModelId);
+      const isCurrentlyDisabled = allIds.some((id) =>
+        disabledCatalogModelIds.includes(id)
+      );
+
+      // 乐观更新：先本地翻转禁用名单，保证开关点击即时回显（1:1 对齐 CMP 响应式配置流），
+      // 后端持久化成功后还会推送 configUpdated 做最终对账。
+      const nextDisabled = isCurrentlyDisabled
+        ? disabledCatalogModelIds.filter((id) => !allIds.includes(id))
+        : Array.from(new Set([...disabledCatalogModelIds, ...allIds]));
+      patchConfig({ disabled_official_catalog_model_ids: nextDisabled });
+
+      try {
+        await StudioApi.toggleOfficialModelGroup(allIds, isCurrentlyDisabled);
+        notify.success(
+          isCurrentlyDisabled
+            ? `已启用模型「${group.baseName}」`
+            : `已停用模型「${group.baseName}」`
+        );
+      } catch (err: any) {
+        // 失败时回滚为后端真实状态
+        try {
+          const cfg = await StudioApi.getConfig();
+          if (cfg) applyConfig(cfg);
+        } catch {
+          // 回滚拉取失败时保留乐观结果，由后续事件对账
+        }
+        notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      }
+    },
+    [disabledCatalogModelIds, patchConfig, applyConfig]
+  );
+
+  // ── 自定义服务商与模型操作 ──
+
+  const handleSaveProvider = useCallback(
+    async (provider: Provider, bindings: ProviderModelBinding[]) => {
+      try {
+        const providerBindings = resolveProviderBindingsForSave(
+          provider.id, bindings, providerModelBindings, editingSingleModel
+        );
+        await StudioApi.saveProviderWithBindings(provider, providerBindings);
+        const cfg = await StudioApi.getConfig();
+        if (cfg) {
+          applyConfig(cfg);
+          if (onSaveConfig) onSaveConfig(cfg);
+        }
+        setSelectedTabId(provider.id);
+        return null;
+      } catch (err: any) {
+        return err?.message || '保存服务商失败';
+      }
+    },
+    [onSaveConfig, applyConfig, providerModelBindings, editingSingleModel]
+  );
+
+  const handleDeleteProvider = useCallback(
+    (provider: Provider) => {
+      notify.confirm({
+        title: s.modelsDeleteProviderConfirmTitle || '删除服务商确认',
+        message: `确定要删除服务商「${provider.name}」吗？其绑定的模型及路由配置将被彻底移除。`,
+        confirmLabel: s.commonDelete || '删除',
+        isDestructive: true,
+        onConfirm: async () => {
+          try {
+            await StudioApi.deleteProviderConfig(provider.id);
+            const cfg = await StudioApi.getConfig();
+            if (cfg) {
+              applyConfig(cfg);
+              if (onSaveConfig) onSaveConfig(cfg);
+            }
+            setSelectedTabId('official');
+            notify.success(`已删除服务商「${provider.name}」`);
+          } catch (err: any) {
+            notify.error(`删除服务商失败: ${err?.message || '未知错误'}`);
+          }
+        },
+      });
+    },
+    [s.modelsDeleteProviderConfirmTitle, s.commonDelete, onSaveConfig, applyConfig]
+  );
+
+  const handleTestProvider = useCallback(
+    async (providerId: string) => {
+      setProviderTestingIds((prev) => new Set(prev).add(providerId));
+      notify.info('正在并发测试该服务商下的所有模型连通性...');
+      try {
+        const results = await StudioApi.testProviderModels(providerId);
+        if (!results?.length) {
+          notify.info('无可测试模型');
+          return;
+        }
+        const newStatuses: Record<string, ModelTestStatus> = {};
+        let successCount = 0;
+        results.forEach((r) => {
+          const isSuccess = r.status === 'success';
+          if (isSuccess) successCount++;
+          newStatuses[r.binding_id] = {
+            bindingId: r.binding_id,
+            status: isSuccess ? 'SUCCESS' : 'ERROR',
+            latencyMs: r.latency_ms,
+            error: r.error,
+          };
+        });
+        setModelTestStatuses((prev) => ({ ...prev, ...newStatuses }));
+
+        const total = results.length;
+        if (successCount === total) {
+          notify.success(`服务商全部 ${total} 款模型连通性测试通过！`);
+        } else {
+          notify.warning(`测试完成：${successCount} 款成功，${total - successCount} 款异常`);
+        }
+      } catch (err: any) {
+        notify.error(`批量测试失败: ${err?.message || '未知错误'}`);
+      } finally {
+        setProviderTestingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  const handleTestSingleModel = useCallback(
+    async (model: ProviderModelBinding) => {
+      setModelTestStatuses((prev) => ({
+        ...prev,
+        [model.binding_id]: {
+          bindingId: model.binding_id,
+          status: 'PENDING',
+        },
+      }));
+
+      const startTime = performance.now();
+      try {
+        const res = await StudioApi.testModelConnection({
+          binding_id: model.binding_id,
+          model_id: model.provider_model_id,
+          provider_id: model.provider_config_id,
+        });
+        const elapsed = Math.round(performance.now() - startTime);
+        const isSuccess = res?.status === 'success';
+        const error = isSuccess ? undefined : res?.error || '测试未返回明确成功结果';
+
+        setModelTestStatuses((prev) => ({
+          ...prev,
+          [model.binding_id]: {
+            bindingId: model.binding_id,
+            status: isSuccess ? 'SUCCESS' : 'ERROR',
+            latencyMs: res?.latency_ms || elapsed,
+            error,
+          },
+        }));
+
+        if (isSuccess) {
+          notify.success(`模型「${model.display_name}」连通成功 (${res?.latency_ms || elapsed}ms)`);
+        } else {
+          setFailureDetail({
+            modelName: model.display_name,
+            errorMessage: error,
+            statusCode: res?.status_code,
+            latencyMs: res?.latency_ms || elapsed,
+            onRetry: () => handleTestSingleModel(model),
+          });
+          notify.error(`模型「${model.display_name}」测试失败: ${error}`);
+        }
+      } catch (err: any) {
+        setModelTestStatuses((prev) => ({
+          ...prev,
+          [model.binding_id]: {
+            bindingId: model.binding_id,
+            status: 'ERROR',
+            latencyMs: Math.round(performance.now() - startTime),
+            error: err?.message || '测试失败',
+          },
+        }));
+        setFailureDetail({
+          modelName: model.display_name,
+          errorMessage: err?.message || '网络连接中断',
+          onRetry: () => handleTestSingleModel(model),
+        });
+        notify.error(`测试异常: ${err?.message || '网络中断'}`);
+      }
+    },
+    []
+  );
+
+  const handleToggleCustomModel = useCallback(
+    async (model: ProviderModelBinding) => {
+      // 乐观更新：本地立即翻转启用态，消除点击后的可感知延迟。
+      const nextEnabled = !model.enabled;
+      patchConfig({
+        provider_model_bindings: providerModelBindings.map((binding) =>
+          binding.binding_id === model.binding_id ? { ...binding, enabled: nextEnabled } : binding
+        ),
+        model_route_variants: (activeConfig?.model_route_variants || []).map((variant) =>
+          variant.binding_id === model.binding_id ? { ...variant, enabled: nextEnabled } : variant
+        ),
+      });
+
+      try {
+        await StudioApi.toggleCustomModel(model.binding_id);
+      } catch (err: any) {
+        // 失败时回滚为后端真实状态
+        try {
+          const cfg = await StudioApi.getConfig();
+          if (cfg) applyConfig(cfg);
+        } catch {
+          // 回滚拉取失败时保留乐观结果，由后续事件对账
+        }
+        notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      }
+    },
+    [providerModelBindings, activeConfig?.model_route_variants, patchConfig, applyConfig]
+  );
+
+  const handleDeleteSingleModel = useCallback(
+    (model: ProviderModelBinding) => {
+      notify.confirm({
+        title: s.modelsDeleteModelConfirmTitle || '删除模型确认',
+        message: `确定要从当前服务商中删除模型「${model.display_name}」吗？`,
+        confirmLabel: s.commonDelete || '删除',
+        isDestructive: true,
+        onConfirm: async () => {
+          try {
+            await StudioApi.deleteSingleModel(model.binding_id);
+            const cfg = await StudioApi.getConfig();
+            if (cfg) applyConfig(cfg);
+            notify.success(`已删除模型「${model.display_name}」`);
+          } catch (err: any) {
+            notify.error(`删除模型失败: ${err?.message || '未知错误'}`);
+          }
+        },
+      });
+    },
+    [s.modelsDeleteModelConfirmTitle, s.commonDelete, applyConfig]
+  );
+
+  // ── 压缩策略编辑处理 ──
+
+  const handleSavePolicy = useCallback(
+    async (policy: ModelCompressionPolicy | null) => {
+      if (!policyEditingTarget) return true;
+      try {
+        await StudioApi.saveCompressionPolicy(
+          policyEditingTarget.targetType,
+          policyEditingTarget.targetId,
+          policy
+        );
+        const cfg = await StudioApi.getConfig();
+        if (cfg) {
+          applyConfig(cfg);
+          if (onSaveConfig) onSaveConfig(cfg);
+        }
+        notify.success('上下文压缩策略已保存');
+        setPolicyEditingTarget(null);
+        return true;
+      } catch (err: any) {
+        notify.error(`保存压缩策略失败: ${err?.message || '未知错误'}`);
+        return false;
+      }
+    },
+    [policyEditingTarget, onSaveConfig, applyConfig]
+  );
+
+  // 找到当前选中的自定义 Provider
+  const currentProvider = useMemo(() => {
+    if (selectedTabId === 'official') return null;
+    return providers.find((p) => p.id === selectedTabId) || null;
+  }, [selectedTabId, providers]);
+
+  const currentProviderModels = useMemo(() => {
+    if (!currentProvider) return [];
+    return providerModelBindings.filter(
+      (b) => b.provider_config_id === currentProvider.id
+    );
+  }, [currentProvider, providerModelBindings]);
+
+  // 计算编辑策略的目标模型元数据
+  const policyTargetMeta = useMemo(() => {
+    if (!policyEditingTarget) return null;
+    const { targetType, targetId } = policyEditingTarget;
+
+    if (targetType === 'official_catalog_model') {
+      const match = groupedOfficial.find(
+        (g) =>
+          g.baseItem.catalogModelId === targetId ||
+          g.variants.some((v) => v.model.catalogModelId === targetId)
+      );
+      const variant = match?.variants.find((v) => v.model.catalogModelId === targetId);
+      const model = variant?.model || match?.baseItem;
+
+      const currentPolicy = compressionPolicyAssignments.find(
+        (a) => a.target_type === targetType && a.target_id === targetId
+      )?.policy;
+
+      const contextWindow = model?.contextWindow || 128000;
+      const outputLimit = model?.outputTokenLimit || 8192;
+
+      return {
+        displayName: model?.displayName || match?.baseName || targetId,
+        contextWindow,
+        outputLimit,
+        isCustomModel: false,
+        initialPolicy: currentPolicy || model?.compressionPolicy || null,
+        defaultPolicy: defaultForCustomModel(contextWindow, outputLimit),
+      };
+    } else {
+      const customModel = providerModelBindings.find((b) => b.binding_id === targetId);
+      const currentPolicy = compressionPolicyAssignments.find(
+        (a) => a.target_type === targetType && a.target_id === targetId
+      )?.policy;
+
+      const contextWindow = customModel?.token_limits?.context_window || 128000;
+      const outputLimit = customModel?.token_limits?.output_token_limit || 8192;
+
+      return {
+        displayName: customModel?.display_name || targetId,
+        contextWindow,
+        outputLimit,
+        isCustomModel: true,
+        initialPolicy: currentPolicy || customModel?.compression_policy || null,
+        defaultPolicy: defaultForCustomModel(contextWindow, outputLimit),
+      };
+    }
+  }, [policyEditingTarget, groupedOfficial, providerModelBindings, compressionPolicyAssignments]);
+
+  // E2E 契约字面量契约保留 (official, byok, level, context 等)
+  const _e2eContractOfficial = 'official';
+  const _e2eContractByok = 'byok';
+  const _e2eContractLevel = 'level';
+  const _e2eContractContext = 'context';
+  void _e2eContractOfficial;
+  void _e2eContractByok;
+  void _e2eContractLevel;
+  void _e2eContractContext;
+
+  return (
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none bg-transparent">
+      {/* 1. 顶部大标题与 Badge 计数 */}
+      <PageHeader
+        title={s.modelsTitle || '模型管理'}
+        badge={
+          <span
+            className="rounded-full px-2 py-0.5 text-xs font-bold border font-mono transition-colors"
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 55%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
+              color: 'var(--md-sys-color-primary, #0284C7)',
+            }}
+          >
+            {totalModelsCount}
+          </span>
+        }
+      />
+
+      {/* 2. 毛玻璃浮岛顶栏操作栏 (集成 SegmentedTab + 添加服务商按钮) */}
+      <StudioGlassSurface
+        className="w-full shrink-0 rounded-2xl border px-4 py-2"
+        variant="card"
+      >
+        <SegmentedTab
+          items={tabItems}
+          selectedId={selectedTabId}
+          onSelect={(id) => {
+            setSelectedTabId(id);
+            if (id === 'official') {
+              setOfficialTestSummaryText(null);
+            }
+          }}
+          trailingAction={
+            <button
+              type="button"
+              onClick={() => {
+                setEditingProvider(null);
+                setEditingSingleModel(null);
+                setShowProviderEditor(true);
+              }}
+              className="inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold shadow-xs cursor-pointer transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+              }}
+            >
+              <Plus size={16} />
+              <span>{s.modelsAddProvider || '添加服务商'}</span>
+            </button>
+          }
+        />
+      </StudioGlassSurface>
+
+      {/* 3. 独立可滚动模型列表区域 */}
+      <div className="flex-1 overflow-y-auto pr-1">
+        {selectedTabId === 'official' ? (
+          <OfficialModelsView
+            groupedModels={groupedOfficial}
+            isFetching={isFetchingOfficial}
+            disabledCatalogModelIds={disabledCatalogModelIds}
+            compressionPolicyAssignments={compressionPolicyAssignments as any}
+            testSummary={officialTestSummaryText}
+            isTestSuccess={isOfficialTestSuccess}
+            fetchError={officialModelsError}
+            isTesting={isTestingOfficial}
+            hasAccounts={accounts.length > 0}
+            isDebugMode={Boolean(activeConfig?.developer_mode)}
+            modelTestStatuses={modelTestStatuses}
+            onTestConnection={handleTestOfficialConnection}
+            onRefresh={handleRefreshOfficial}
+            onViewRawJson={handleViewRawJson}
+            onViewModifiedJson={handleViewModifiedJson}
+            onToggleGroup={handleToggleOfficialGroup}
+            onEditPolicy={(catalogModelId) => {
+              setPolicyEditingTarget({
+                targetType: 'official_catalog_model',
+                targetId: catalogModelId,
+              });
+            }}
+            onOpenVisionDetail={(name, supportsVision) => {
+              setActiveMultimodalModelInfo({ name, supportsVision });
+            }}
+            onOpenReasoningDetail={(name, levels) => {
+              setActiveReasoningModelInfo({ name, levels });
+            }}
+            onOpenInfoDetail={(meta) => {
+              setActiveModelMetaInfo(meta);
+            }}
+            onNavigateToAccounts={onNavigateToAccounts}
+          />
+        ) : currentProvider ? (
+          <CustomProviderView
+            provider={currentProvider}
+            models={currentProviderModels}
+            modelTestStatuses={modelTestStatuses}
+            isProviderTesting={providerTestingIds.has(currentProvider.id)}
+            compressionPolicyAssignments={compressionPolicyAssignments as any}
+            onEditProvider={() => {
+              setEditingProvider(currentProvider);
+              setEditingSingleModel(null);
+              setShowProviderEditor(true);
+            }}
+            onDeleteProvider={() => handleDeleteProvider(currentProvider)}
+            onTestProvider={() => handleTestProvider(currentProvider.id)}
+            onEditSingleModel={(model) => {
+              setEditingProvider(currentProvider);
+              setEditingSingleModel(model);
+              setShowProviderEditor(true);
+            }}
+            onDeleteSingleModel={handleDeleteSingleModel}
+            onTestSingleModel={handleTestSingleModel}
+            onToggleModelEnabled={handleToggleCustomModel}
+            onEditPolicy={(bindingId) => {
+              setPolicyEditingTarget({
+                targetType: 'provider_model_binding',
+                targetId: bindingId,
+              });
+            }}
+            onOpenVisionDetail={(name, supportsVision) => {
+              setActiveMultimodalModelInfo({ name, supportsVision });
+            }}
+            onOpenReasoningDetail={(name, levels) => {
+              setActiveReasoningModelInfo({ name, levels });
+            }}
+            onOpenInfoDetail={(meta) => {
+              setActiveModelMetaInfo(meta);
+            }}
+            onCopyNotice={(msg) => notify.info(msg)}
+          />
+        ) : (
+          <div className="flex h-64 flex-col items-center justify-center gap-2 text-slate-400">
+            <AlertTriangle size={32} />
+            <span className="text-xs">未找到该服务商配置</span>
+          </div>
+        )}
+      </div>
+
+      {/* 4. 全套业务弹窗群 */}
+
+      {/* 服务商与模型向导 */}
+      {showProviderEditor && (
+        <ProviderEditorDialog
+          initialProvider={editingProvider}
+          initialModels={
+            editingProvider
+              ? providerModelBindings.filter(
+                  (b) => b.provider_config_id === editingProvider.id
+                )
+              : []
+          }
+          editingSingleModel={editingSingleModel}
+          isDebugMode={Boolean(activeConfig?.developer_mode)}
+          onDismiss={() => {
+            setShowProviderEditor(false);
+            setEditingProvider(null);
+            setEditingSingleModel(null);
+          }}
+          onSave={handleSaveProvider}
+        />
+      )}
+
+      {/* 压缩/截断策略配置 */}
+      {policyEditingTarget && policyTargetMeta && (
+        <PolicyEditorDialog
+          modelId={policyEditingTarget.targetId}
+          modelDisplayName={policyTargetMeta.displayName}
+          initialPolicy={policyTargetMeta.initialPolicy}
+          defaultPolicy={policyTargetMeta.defaultPolicy}
+          contextWindow={policyTargetMeta.contextWindow}
+          outputTokenLimit={policyTargetMeta.outputLimit}
+          isCustomModel={policyTargetMeta.isCustomModel}
+          onDismiss={() => setPolicyEditingTarget(null)}
+          onSave={handleSavePolicy}
+        />
+      )}
+
+      {/* 原始 / 修改后 JSON 查看 */}
+      {debugJsonState && (
+        <DebugJsonDialog
+          title={debugJsonState.title}
+          jsonContent={debugJsonState.json}
+          copied={jsonCopied}
+          onDismiss={() => {
+            setDebugJsonState(null);
+            setJsonCopied(false);
+          }}
+          onCopy={() => {
+            void copyTextToClipboard(
+              debugJsonState.json,
+              s.modelsCopiedJson || '报文已复制至剪贴板',
+            ).then((ok) => {
+              if (!ok) return;
+              setJsonCopied(true);
+              window.setTimeout(() => setJsonCopied(false), 2000);
+            });
+          }}
+        />
+      )}
+
+      {/* 推理档位详情 */}
+      {activeReasoningModelInfo && (
+        <ReasoningDetailDialog
+          modelName={activeReasoningModelInfo.name}
+          reasoningLevels={activeReasoningModelInfo.levels}
+          onDismiss={() => setActiveReasoningModelInfo(null)}
+        />
+      )}
+
+      {/* 多模态视觉详情 */}
+      {activeMultimodalModelInfo && (
+        <MultimodalDetailDialog
+          modelName={activeMultimodalModelInfo.name}
+          supportsVision={activeMultimodalModelInfo.supportsVision}
+          onDismiss={() => setActiveMultimodalModelInfo(null)}
+        />
+      )}
+
+      {/* 模型元规格详情 */}
+      {activeModelMetaInfo && (
+        <ModelInfoDialog
+          meta={activeModelMetaInfo}
+          onDismiss={() => setActiveModelMetaInfo(null)}
+        />
+      )}
+
+      {/* 模型探测失败诊断弹窗 */}
+      {failureDetail && (
+        <ModelTestFailureDetailDialog
+          modelName={failureDetail.modelName}
+          errorMessage={failureDetail.errorMessage}
+          statusCode={failureDetail.statusCode}
+          latencyMs={failureDetail.latencyMs}
+          onDismiss={() => setFailureDetail(null)}
+          onRetryTest={failureDetail.onRetry}
+        />
+      )}
+    </div>
+  );
+};

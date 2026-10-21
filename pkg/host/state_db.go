@@ -1,0 +1,589 @@
+package host
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	_ "modernc.org/sqlite"
+)
+
+// ──────────────────────────────────────────────
+// 1. 轻量级纯 Go Protobuf 编解码器 (ProtobufCodec)
+// ──────────────────────────────────────────────
+
+type ProtoField struct {
+	FieldNumber int
+	WireType    int
+	VarintValue uint64
+	BytesValue  []byte
+}
+
+type ProtobufCodec struct{}
+
+// expiryToSeconds 将毫秒级时间戳归一化为秒；已是秒级的值原样返回。
+func expiryToSeconds(ts int64) int64 {
+	if ts > 100_000_000_000 {
+		return ts / 1000
+	}
+	return ts
+}
+
+// expiryToMillis 将秒级时间戳归一化为毫秒；已是毫秒级的值原样返回。
+func expiryToMillis(ts int64) int64 {
+	if ts > 0 && ts < 100_000_000_000 {
+		return ts * 1000
+	}
+	return ts
+}
+
+// EncodeVarint 将无符号整数编码为 Varint 字节
+func (p *ProtobufCodec) EncodeVarint(value uint64) []byte {
+	var buf []byte
+	if value == 0 {
+		return []byte{0}
+	}
+	v := value
+	for v > 0x7F {
+		buf = append(buf, byte((v&0x7F)|0x80))
+		v >>= 7
+	}
+	buf = append(buf, byte(v&0x7F))
+	return buf
+}
+
+// DecodeVarint 解码 Varint
+func (p *ProtobufCodec) DecodeVarint(buffer []byte, offset int) (uint64, int, error) {
+	var result uint64
+	var shift uint
+	pos := offset
+	for pos < len(buffer) {
+		b := buffer[pos]
+		pos++
+		result |= uint64(b&0x7F) << shift
+		if (b & 0x80) == 0 {
+			return result, pos, nil
+		}
+		shift += 7
+		if shift >= 64 {
+			return 0, pos, errors.New("varint overflow")
+		}
+	}
+	return 0, pos, errors.New("unexpected EOF decoding varint")
+}
+
+// EncodeTag 编码字段 Tag (fieldNumber << 3 | wireType)
+func (p *ProtobufCodec) EncodeTag(fieldNumber int, wireType int) []byte {
+	tag := (uint64(fieldNumber) << 3) | (uint64(wireType) & 0x7)
+	return p.EncodeVarint(tag)
+}
+
+// EncodeLengthDelimited 编码长度定界字段 (Wire Type 2)
+func (p *ProtobufCodec) EncodeLengthDelimited(fieldNumber int, data []byte) []byte {
+	tag := p.EncodeTag(fieldNumber, 2)
+	lenBytes := p.EncodeVarint(uint64(len(data)))
+	res := make([]byte, 0, len(tag)+len(lenBytes)+len(data))
+	res = append(res, tag...)
+	res = append(res, lenBytes...)
+	res = append(res, data...)
+	return res
+}
+
+// EncodeStringField 编码 UTF-8 字符串字段
+func (p *ProtobufCodec) EncodeStringField(fieldNumber int, s string) []byte {
+	return p.EncodeLengthDelimited(fieldNumber, []byte(s))
+}
+
+// EncodeVarintField 编码 Varint 字段 (Wire Type 0)
+func (p *ProtobufCodec) EncodeVarintField(fieldNumber int, value uint64) []byte {
+	tag := p.EncodeTag(fieldNumber, 0)
+	val := p.EncodeVarint(value)
+	res := make([]byte, 0, len(tag)+len(val))
+	res = append(res, tag...)
+	res = append(res, val...)
+	return res
+}
+
+// ReadFields 解析 Protobuf 二进制字段
+func (p *ProtobufCodec) ReadFields(buffer []byte) ([]ProtoField, error) {
+	var fields []ProtoField
+	offset := 0
+	for offset < len(buffer) {
+		tag, nextOffset, err := p.DecodeVarint(buffer, offset)
+		if err != nil {
+			break
+		}
+		offset = nextOffset
+		fieldNum := int(tag >> 3)
+		wireType := int(tag & 0x7)
+
+		switch wireType {
+		case 0: // Varint
+			v, next, err := p.DecodeVarint(buffer, offset)
+			if err != nil {
+				return fields, err
+			}
+			offset = next
+			fields = append(fields, ProtoField{
+				FieldNumber: fieldNum,
+				WireType:    wireType,
+				VarintValue: v,
+			})
+		case 2: // Length-delimited
+			lenVal, next, err := p.DecodeVarint(buffer, offset)
+			if err != nil {
+				return fields, err
+			}
+			if lenVal > uint64(len(buffer)-next) {
+				return fields, fmt.Errorf("unexpected EOF in length-delimited field: length %d exceeds remaining %d", lenVal, len(buffer)-next)
+			}
+			end := next + int(lenVal)
+			bytesVal := buffer[next:end]
+			offset = end
+			fields = append(fields, ProtoField{
+				FieldNumber: fieldNum,
+				WireType:    wireType,
+				BytesValue:  bytesVal,
+			})
+		case 5: // 32-bit
+			if offset+4 > len(buffer) {
+				return fields, fmt.Errorf("unexpected EOF in 32-bit field")
+			}
+			offset += 4
+		case 1: // 64-bit
+			if offset+8 > len(buffer) {
+				return fields, fmt.Errorf("unexpected EOF in 64-bit field")
+			}
+			offset += 8
+		default:
+			return fields, fmt.Errorf("unsupported wire type: %d", wireType)
+		}
+	}
+	return fields, nil
+}
+
+// CreateMinimalUserStatus 构造最小 UserStatus 载荷 (Field 3 = name, Field 7 = email)
+func (p *ProtobufCodec) CreateMinimalUserStatus(email, name string) []byte {
+	effectiveName := name
+	if effectiveName == "" {
+		effectiveName = email
+	}
+	var buf []byte
+	buf = append(buf, p.EncodeStringField(3, effectiveName)...)
+	buf = append(buf, p.EncodeStringField(7, email)...)
+	return buf
+}
+
+// CreateOAuthInfo 构造 OAuthTokenInfo 载荷
+func (p *ProtobufCodec) CreateOAuthInfo(accessToken, refreshToken string, expirySeconds int64, idToken string, isGcpTos bool) []byte {
+	var bufs []byte
+	bufs = append(bufs, p.EncodeStringField(1, accessToken)...)
+	bufs = append(bufs, p.EncodeStringField(2, "Bearer")...)
+	bufs = append(bufs, p.EncodeStringField(3, refreshToken)...)
+
+	// Field 4: Length-delimited Timestamp (Field 1 = expirySeconds, Field 2 = 0)
+	var timestampInner []byte
+	timestampInner = append(timestampInner, p.EncodeVarintField(1, uint64(expirySeconds))...)
+	timestampInner = append(timestampInner, p.EncodeVarintField(2, 0)...)
+	bufs = append(bufs, p.EncodeLengthDelimited(4, timestampInner)...)
+
+	if idToken != "" {
+		bufs = append(bufs, p.EncodeStringField(5, idToken)...)
+	}
+	if isGcpTos {
+		bufs = append(bufs, p.EncodeVarintField(6, 1)...)
+	}
+	return bufs
+}
+
+// CreateUnifiedStateEntry 构造统一状态封装体 (返回 Base64 编码的最终 Topic 字符串)
+func (p *ProtobufCodec) CreateUnifiedStateEntry(sentinelKey string, payload []byte) string {
+	base64Payload := base64.StdEncoding.EncodeToString(payload)
+	row := p.EncodeStringField(1, base64Payload)
+	var dataEntry []byte
+	dataEntry = append(dataEntry, p.EncodeStringField(1, sentinelKey)...)
+	dataEntry = append(dataEntry, p.EncodeLengthDelimited(2, row)...)
+
+	topic := p.EncodeLengthDelimited(1, dataEntry)
+	return base64.StdEncoding.EncodeToString(topic)
+}
+
+// ──────────────────────────────────────────────
+// 2. 宿主状态数据库注入器 (StateDbInjector)
+// ──────────────────────────────────────────────
+
+// StateDbInjector SQLite 状态注入器契约（对齐 Backend Spec 6.1.4 契约）
+type StateDbInjector interface {
+	InjectOAuthCredentials(ctx context.Context, dbPath string, tokens model.OAuthTokens, email string) error
+	ReadProfile(ctx context.Context, dbPath string) (*model.AccountProfile, error)
+	ReadOAuthTokens(ctx context.Context, dbPath string) (*model.OAuthTokens, error)
+}
+
+type SQLiteStateDbInjector struct {
+	codec *ProtobufCodec
+}
+
+func NewSQLiteStateDbInjector() *SQLiteStateDbInjector {
+	return &SQLiteStateDbInjector{
+		codec: &ProtobufCodec{},
+	}
+}
+
+// ResolveStateDbPath 根据宿主类型解析其 canonical state.vscdb 路径
+func ResolveStateDbPath(hostType model.HostType) (string, error) {
+	home, _ := os.UserHomeDir()
+	appData := os.Getenv("APPDATA")
+	if appData == "" {
+		appData = filepath.Join(home, "AppData/Roaming")
+	}
+	configHome := os.Getenv("XDG_CONFIG_HOME")
+	if configHome == "" {
+		configHome = filepath.Join(home, ".config")
+	}
+
+	var relPath string
+	switch hostType {
+	case model.HostTypeIDE:
+		relPath = "Antigravity IDE/User/globalStorage/state.vscdb"
+	case model.HostTypeApp:
+		relPath = "Antigravity/User/globalStorage/state.vscdb"
+	case model.HostTypeVSCode:
+		relPath = "Code/User/globalStorage/state.vscdb"
+	case model.HostTypeCursor:
+		relPath = "Cursor/User/globalStorage/state.vscdb"
+	case HostTypeWindsurf:
+		relPath = "Windsurf/User/globalStorage/state.vscdb"
+	case HostTypeTrae:
+		relPath = "Trae/User/globalStorage/state.vscdb"
+	default:
+		return "", fmt.Errorf("unsupported host type for state.vscdb: %s", hostType)
+	}
+
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library/Application Support", relPath), nil
+	} else if runtime.GOOS == "windows" {
+		return filepath.Join(appData, relPath), nil
+	} else {
+		return filepath.Join(configHome, relPath), nil
+	}
+}
+
+// InjectOAuthCredentials 实现 StateDbInjector 契约：将凭据与状态写入 state.vscdb
+func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPath string, tokens model.OAuthTokens, email string) error {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+		return fmt.Errorf("failed to create directory for state.vscdb: %w", err)
+	}
+
+	idToken := ""
+	if tokens.IDToken != nil {
+		idToken = *tokens.IDToken
+	}
+
+	// 1. 生成 OAuth 二进制并封装 Topic
+	// Antigravity IDE 的 OAuthTokenInfo.expiry 是 google.protobuf.Timestamp（秒级），
+	// 而 Studio 账号库统一使用毫秒；此处必须归一化，否则 IDE 会把毫秒当成秒，
+	// 误判 Token 数千年后才过期而永不刷新，最终在 AccessToken 到期后掉登录。
+	oauthPayload := s.codec.CreateOAuthInfo(
+		tokens.AccessToken,
+		tokens.RefreshToken,
+		expiryToSeconds(tokens.ExpiryTimestamp),
+		idToken,
+		false,
+	)
+	oauthTopic := s.codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", oauthPayload)
+
+	// 2. 生成 UserStatus 二进制并封装 Topic
+	// name 留空时由 CreateMinimalUserStatus 回退为邮箱（对齐 Kotlin createMinimalUssStatus）。
+	userStatusPayload := s.codec.CreateMinimalUserStatus(email, "")
+	userStatusTopic := s.codec.CreateUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
+
+	// 3. 构建待写入的所有键值对（全量对齐新旧版 Antigravity IDE 与 VS Code 状态键）
+	entries := map[string]string{
+		"antigravityUnifiedStateSync.oauthToken":        oauthTopic,
+		"antigravityUnifiedStateSync.oauthTokenInfo":    oauthTopic,
+		"antigravityUnifiedStateSync.userStatus":        userStatusTopic,
+		"antigravityIdeUnifiedStateSync.oauthToken":     oauthTopic,
+		"antigravityIdeUnifiedStateSync.oauthTokenInfo": oauthTopic,
+		"antigravityIdeUnifiedStateSync.userStatus":     userStatusTopic,
+		"antigravity.oauthToken":                        oauthTopic,
+		"antigravity.userStatus":                        userStatusTopic,
+		"antigravityIde.oauthToken":                     oauthTopic,
+		"antigravityIde.userStatus":                     userStatusTopic,
+		"antigravityOnboarding":                         "true",
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("failed to open state.vscdb: %w", err)
+	}
+	defer db.Close()
+
+	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;"); err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT);"); err != nil {
+		return fmt.Errorf("failed to ensure ItemTable: %w", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?);")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for k, v := range entries {
+		if _, err := stmt.ExecContext(ctx, k, v); err != nil {
+			return fmt.Errorf("failed to insert key %s: %w", k, err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+// ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息
+func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) (*model.AccountProfile, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil, err
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	var rawValue string
+	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.userStatus")
+	if err := row.Scan(&rawValue); err != nil {
+		// 备用 key
+		row = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravity.userStatus")
+		if err := row.Scan(&rawValue); err != nil {
+			return nil, err
+		}
+	}
+
+	return s.parseProfileFromUserStatusRaw(rawValue)
+}
+
+func (s *SQLiteStateDbInjector) parseProfileFromUserStatusRaw(raw string) (*model.AccountProfile, error) {
+	topBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("failed to base64 decode top level: %w", err)
+	}
+
+	l1Fields, err := s.codec.ReadFields(topBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, f1 := range l1Fields {
+		if f1.BytesValue == nil {
+			continue
+		}
+		l2Fields, _ := s.codec.ReadFields(f1.BytesValue)
+		for _, f2 := range l2Fields {
+			if f2.BytesValue == nil {
+				continue
+			}
+			l3Fields, _ := s.codec.ReadFields(f2.BytesValue)
+			for _, f3 := range l3Fields {
+				if f3.BytesValue == nil {
+					continue
+				}
+				innerBytes, err := base64.StdEncoding.DecodeString(string(f3.BytesValue))
+				if err != nil || len(innerBytes) == 0 {
+					continue
+				}
+				l4Fields, err := s.codec.ReadFields(innerBytes)
+				if err != nil {
+					continue
+				}
+
+				profile := &model.AccountProfile{Tier: model.TierPro}
+				for _, f4 := range l4Fields {
+					switch f4.FieldNumber {
+					case 7: // Email
+						profile.Email = strings.TrimSpace(string(f4.BytesValue))
+					case 3: // Name
+						profile.Name = strings.TrimSpace(string(f4.BytesValue))
+					case 38: // Avatar URL
+						profile.AvatarURL = strings.TrimSpace(string(f4.BytesValue))
+					case 36: // Tier
+						profile.Tier = normalizeAccountTier(string(f4.BytesValue), model.TierFree)
+					}
+				}
+				if profile.Email != "" {
+					return profile, nil
+				}
+			}
+		}
+	}
+	return nil, errors.New("no valid profile found in userStatus payload")
+}
+
+// normalizeAccountTier 将宿主原始档位文本归一化为 Studio 账号档位。
+// IDE 的 state.vscdb 可能保存 G1-PRO-TIER 这类展示值，不能直接透传。
+func normalizeAccountTier(raw string, fallback model.AccountTier) model.AccountTier {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(lower, "ultra"):
+		return model.TierUltra
+	case strings.Contains(lower, "enterprise"):
+		return model.TierEnterprise
+	case strings.Contains(lower, "pro"):
+		return model.TierPro
+	case strings.Contains(lower, "free"):
+		return model.TierFree
+	default:
+		return fallback
+	}
+}
+
+// ReadOAuthTokens 读取并反序列化 state.vscdb 中的 OAuth Tokens。
+// 返回值统一为毫秒级 ExpiryTimestamp，与 Studio 账号库保持一致。
+func (s *SQLiteStateDbInjector) ReadOAuthTokens(ctx context.Context, dbPath string) (*model.OAuthTokens, error) {
+	tokens, _, err := s.readOAuthTokensRaw(ctx, dbPath)
+	if err != nil {
+		return nil, err
+	}
+	tokens.ExpiryTimestamp = expiryToMillis(tokens.ExpiryTimestamp)
+	return tokens, nil
+}
+
+// readOAuthTokensRaw 读取原始凭据，并额外返回 protobuf Timestamp 中未经归一化的秒字段值。
+// 历史版本曾把毫秒写入该字段，可通过 rawExpiry > 1e11 识别并修复。
+func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath string) (*model.OAuthTokens, int64, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil, 0, err
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer db.Close()
+
+	var rawValue string
+	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.oauthToken")
+	if err := row.Scan(&rawValue); err != nil {
+		row = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravity.oauthToken")
+		if err := row.Scan(&rawValue); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	topBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawValue))
+	if err != nil {
+		return nil, 0, err
+	}
+
+	l1Fields, err := s.codec.ReadFields(topBytes)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	for _, f1 := range l1Fields {
+		if f1.BytesValue == nil {
+			continue
+		}
+		l2Fields, _ := s.codec.ReadFields(f1.BytesValue)
+		for _, f2 := range l2Fields {
+			if f2.BytesValue == nil {
+				continue
+			}
+			l3Fields, _ := s.codec.ReadFields(f2.BytesValue)
+			for _, f3 := range l3Fields {
+				if f3.BytesValue == nil {
+					continue
+				}
+				innerBytes, err := base64.StdEncoding.DecodeString(string(f3.BytesValue))
+				if err != nil || len(innerBytes) == 0 {
+					continue
+				}
+				l4Fields, err := s.codec.ReadFields(innerBytes)
+				if err != nil {
+					continue
+				}
+
+				tokens := &model.OAuthTokens{TokenType: "Bearer"}
+				for _, f4 := range l4Fields {
+					switch f4.FieldNumber {
+					case 1:
+						tokens.AccessToken = string(f4.BytesValue)
+					case 2:
+						tokens.TokenType = string(f4.BytesValue)
+					case 3:
+						tokens.RefreshToken = string(f4.BytesValue)
+					case 4:
+						// Timestamp message（秒级）。
+						tFields, _ := s.codec.ReadFields(f4.BytesValue)
+						for _, tf := range tFields {
+							if tf.FieldNumber == 1 {
+								tokens.ExpiryTimestamp = int64(tf.VarintValue)
+							}
+						}
+					case 5:
+						idToken := string(f4.BytesValue)
+						tokens.IDToken = &idToken
+					}
+				}
+				if tokens.AccessToken != "" || tokens.RefreshToken != "" {
+					return tokens, tokens.ExpiryTimestamp, nil
+				}
+			}
+		}
+	}
+	return nil, 0, errors.New("no valid oauth tokens found in payload")
+}
+
+// RepairLegacyIdeCredentialExpiry 修复历史版本把毫秒写入 OAuthTokenInfo.expiry（秒）的问题。
+//
+// 旧版本会令 IDE 误判 Token 数千年后才过期，从而永不刷新，AccessToken 到期后直接掉登录。
+// 返回是否实际执行了重写。
+func RepairLegacyIdeCredentialExpiry(ctx context.Context) (bool, error) {
+	dbPath, err := ResolveStateDbPath(model.HostTypeIDE)
+	if err != nil {
+		return false, err
+	}
+	return repairLegacyCredentialExpiry(ctx, dbPath)
+}
+
+// repairLegacyCredentialExpiry 针对指定 state.vscdb 执行修复，便于测试与多路径复用。
+func repairLegacyCredentialExpiry(ctx context.Context, dbPath string) (bool, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return false, nil
+	}
+	injector := NewSQLiteStateDbInjector()
+	tokens, rawExpiry, err := injector.readOAuthTokensRaw(ctx, dbPath)
+	if err != nil {
+		return false, err
+	}
+	if rawExpiry <= 100_000_000_000 {
+		return false, nil
+	}
+	profile, _ := injector.ReadProfile(ctx, dbPath)
+	if profile == nil || strings.TrimSpace(profile.Email) == "" {
+		// 读不到账号时宁可不写，避免用空邮箱覆盖 userStatus。
+		return false, nil
+	}
+	if err := injector.InjectOAuthCredentials(ctx, dbPath, *tokens, profile.Email); err != nil {
+		return false, err
+	}
+	return true, nil
+}

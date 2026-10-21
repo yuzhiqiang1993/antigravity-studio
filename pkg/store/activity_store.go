@@ -1,0 +1,912 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	_ "modernc.org/sqlite"
+)
+
+type logItem struct {
+	log     *model.ActivityLog
+	payload *model.ActivityPayload
+}
+
+type ActivityStore struct {
+	db            *sql.DB
+	queue         chan logItem
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	closeOnce     sync.Once
+	mu            sync.RWMutex
+	closed        bool
+	recordHandler func(*model.ActivityLog)
+}
+
+// SetRecordListener 注入落库回调：每条日志写入成功后同步触发，
+// 供 service 层向桌面前端广播实时日志事件（对齐 CMP ActivityRecorder 的发布流）。
+func (s *ActivityStore) SetRecordListener(handler func(*model.ActivityLog)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recordHandler = handler
+}
+
+// NewActivityStore 初始化 SQLite 日志存储引擎
+func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
+	p := NewAppDataPaths()
+	if len(paths) > 0 && paths[0] != nil {
+		p = paths[0]
+	}
+
+	dbPath := p.ActivityDBPath()
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
+		return nil, fmt.Errorf("failed to create db directory: %w", err)
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
+	}
+
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(time.Hour)
+
+	store := &ActivityStore{
+		db:    db,
+		queue: make(chan logItem, 2000),
+	}
+	store.ctx, store.cancel = context.WithCancel(context.Background())
+
+	if err := store.initTables(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to init tables: %w", err)
+	}
+
+	store.wg.Add(1)
+	go store.batchWriter()
+
+	return store, nil
+}
+
+func (s *ActivityStore) initTables() error {
+	// 显式确保连接外键使能
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = ON;`); err != nil {
+		return fmt.Errorf("failed to enable foreign_keys: %w", err)
+	}
+
+	createLogsSQL := `
+	CREATE TABLE IF NOT EXISTS activity_logs (
+		id TEXT NOT NULL PRIMARY KEY,
+		timestamp INTEGER NOT NULL,
+		method TEXT NOT NULL,
+		path TEXT NOT NULL,
+		status_code INTEGER NOT NULL,
+		duration_ms INTEGER NOT NULL,
+		first_token_ms INTEGER,
+		last_token_ms INTEGER,
+		generation_duration_ms INTEGER,
+		tokens_per_second REAL,
+		time_per_output_token_ms REAL,
+		performance_output_tokens INTEGER,
+		first_chunk_performance_tokens INTEGER,
+		speed_metrics_version INTEGER,
+		speed_unmeasurable_reason TEXT,
+		max_chunk_gap_ms INTEGER,
+		stall_count INTEGER NOT NULL DEFAULT 0,
+		stall_duration_ms INTEGER,
+		input_tokens INTEGER,
+		output_tokens INTEGER,
+		cache_read_tokens INTEGER,
+		cache_write_tokens INTEGER,
+		reasoning_tokens INTEGER,
+		unattributed_tokens INTEGER,
+		total_tokens INTEGER,
+		model_id TEXT,
+		provider_name TEXT,
+		client_source TEXT,
+		is_official_passthrough INTEGER NOT NULL DEFAULT 0,
+		retry_count INTEGER NOT NULL DEFAULT 0,
+		session_id TEXT,
+		host_account_email TEXT,
+		routed_account_id TEXT,
+		routed_account_email TEXT,
+		is_relayed INTEGER NOT NULL DEFAULT 0,
+		error_message TEXT,
+		error_source TEXT,
+		has_payload INTEGER NOT NULL DEFAULT 0,
+		compression_state TEXT,
+		checkpoint_index INTEGER,
+		tool_call_name TEXT,
+		model_identity_json TEXT,
+		extra_metadata_json TEXT,
+		routing_strategy TEXT,
+		is_subagent INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_timestamp ON activity_logs (timestamp);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_status_code ON activity_logs (status_code);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_duration_ms ON activity_logs (duration_ms);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_first_token_ms ON activity_logs (first_token_ms);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_model_id ON activity_logs (model_id);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
+
+	CREATE TABLE IF NOT EXISTS activity_payloads (
+		log_id TEXT NOT NULL PRIMARY KEY,
+		request_headers_json TEXT,
+		request_body TEXT,
+		response_headers_json TEXT,
+		response_body TEXT,
+		FOREIGN KEY(log_id) REFERENCES activity_logs(id) ON DELETE CASCADE
+	);`
+
+	if _, err := s.db.Exec(createLogsSQL); err != nil {
+		return err
+	}
+
+	// 保持与 Kotlin Room v8 版本号对齐
+	var userVer int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 8 {
+		_, _ = s.db.Exec(`PRAGMA user_version = 8;`)
+	}
+
+	return nil
+}
+
+// Enqueue 异步投递日志项到写入队列
+func (s *ActivityStore) Enqueue(log *model.ActivityLog, payload *model.ActivityPayload) {
+	if log == nil {
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return
+	}
+	select {
+	case s.queue <- logItem{log: log, payload: payload}:
+	default:
+		// 队列满丢弃日志，确保主请求转发永不被数据库 I/O 阻塞
+	}
+}
+
+func (s *ActivityStore) batchWriter() {
+	defer s.wg.Done()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	var batch []logItem
+
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := s.insertBatch(batch); err != nil {
+			log.Printf("[ActivityStore] 批量写入日志失败: %v", err)
+		}
+		clear(batch)
+		batch = batch[:0]
+	}
+
+	for {
+		select {
+		case item, ok := <-s.queue:
+			if !ok {
+				// 通道已关闭，将剩余积压全量落盘后退出
+				flush()
+				return
+			}
+			batch = append(batch, item)
+			if len(batch) >= 50 {
+				flush()
+			}
+		case <-ticker.C:
+			flush()
+		}
+	}
+}
+
+func (s *ActivityStore) insertBatch(items []logItem) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var recorded []*model.ActivityLog
+
+	logStmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			first_token_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
+			performance_output_tokens, first_chunk_performance_tokens, speed_metrics_version, speed_unmeasurable_reason,
+			max_chunk_gap_ms, stall_count, stall_duration_ms,
+			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, unattributed_tokens, total_tokens,
+			model_id, provider_name, client_source, is_official_passthrough, retry_count,
+			session_id, host_account_email, routed_account_id, routed_account_email, is_relayed,
+			error_message, error_source, has_payload, compression_state, checkpoint_index,
+			tool_call_name, model_identity_json, extra_metadata_json, routing_strategy, is_subagent
+		) VALUES (
+			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?,
+			?, ?, ?, ?,
+			?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?
+		)`)
+	if err != nil {
+		return err
+	}
+	defer logStmt.Close()
+
+	payloadStmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO activity_payloads (
+			log_id, request_headers_json, request_body, response_headers_json, response_body
+		) VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer payloadStmt.Close()
+
+	for _, item := range items {
+		if item.log == nil {
+			continue
+		}
+		l := item.log
+		isOfficial := 0
+		if l.IsOfficialPassthrough {
+			isOfficial = 1
+		}
+		isRelayed := 0
+		if l.IsRelayed {
+			isRelayed = 1
+		}
+		hasPayload := 0
+		if item.payload != nil || l.HasPayload {
+			hasPayload = 1
+		}
+		isSubagent := 0
+		if l.IsSubagent {
+			isSubagent = 1
+		}
+
+		if _, err := logStmt.Exec(
+			l.ID, l.Timestamp, l.Method, l.Path, l.StatusCode, l.DurationMs,
+			l.FirstTokenMs, l.LastTokenMs, l.GenerationDurationMs, l.TokensPerSecond, l.TimePerOutputTokenMs,
+			l.PerformanceOutputTokens, l.FirstChunkPerformanceTokens, l.SpeedMetricsVersion, l.SpeedUnmeasurableReason,
+			l.MaxChunkGapMs, l.StallCount, l.StallDurationMs,
+			l.InputTokens, l.OutputTokens, l.CacheReadTokens, l.CacheWriteTokens, l.ReasoningTokens, l.UnattributedTokens, l.TotalTokens,
+			l.ModelID, l.ProviderName, l.ClientSource, isOfficial, l.RetryCount,
+			l.SessionID, l.HostAccountEmail, l.RoutedAccountID, l.RoutedAccountEmail, isRelayed,
+			l.ErrorMessage, l.ErrorSource, hasPayload, l.CompressionState, l.CheckpointIndex,
+			l.ToolCallName, l.ModelIdentityJSON, l.ExtraMetadataJSON, l.RoutingStrategy, isSubagent,
+		); err != nil {
+			return err
+		}
+
+		if item.payload != nil {
+			p := item.payload
+			if _, err = payloadStmt.Exec(l.ID, p.RequestHeadersJSON, p.RequestBody, p.ResponseHeadersJSON, p.ResponseBody); err != nil {
+				return err
+			}
+		}
+
+		recorded = append(recorded, l)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	// 事务提交成功后逐条广播（pending 与终态都走这条链，前端按 id upsert）
+	s.mu.RLock()
+	handler := s.recordHandler
+	s.mu.RUnlock()
+	if handler != nil {
+		for _, l := range recorded {
+			record := *l
+			handler(&record)
+		}
+	}
+	return nil
+}
+
+const fullActivityLogColumns = `
+	id, timestamp, method, path, status_code, duration_ms,
+	first_token_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
+	performance_output_tokens, first_chunk_performance_tokens, speed_metrics_version, speed_unmeasurable_reason,
+	max_chunk_gap_ms, stall_count, stall_duration_ms,
+	input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, unattributed_tokens, total_tokens,
+	model_id, provider_name, client_source, is_official_passthrough, retry_count,
+	session_id, host_account_email, routed_account_id, routed_account_email, is_relayed,
+	error_message, error_source, has_payload, compression_state, checkpoint_index,
+	tool_call_name, model_identity_json, extra_metadata_json, routing_strategy, is_subagent
+`
+
+func scanFullActivityLog(scanner interface{ Scan(dest ...any) error }) (model.ActivityLog, error) {
+	var l model.ActivityLog
+	var isOfficial, isRelayed, hasPayload, isSubagent int
+
+	err := scanner.Scan(
+		&l.ID, &l.Timestamp, &l.Method, &l.Path, &l.StatusCode, &l.DurationMs,
+		&l.FirstTokenMs, &l.LastTokenMs, &l.GenerationDurationMs, &l.TokensPerSecond, &l.TimePerOutputTokenMs,
+		&l.PerformanceOutputTokens, &l.FirstChunkPerformanceTokens, &l.SpeedMetricsVersion, &l.SpeedUnmeasurableReason,
+		&l.MaxChunkGapMs, &l.StallCount, &l.StallDurationMs,
+		&l.InputTokens, &l.OutputTokens, &l.CacheReadTokens, &l.CacheWriteTokens, &l.ReasoningTokens, &l.UnattributedTokens, &l.TotalTokens,
+		&l.ModelID, &l.ProviderName, &l.ClientSource, &isOfficial, &l.RetryCount,
+		&l.SessionID, &l.HostAccountEmail, &l.RoutedAccountID, &l.RoutedAccountEmail, &isRelayed,
+		&l.ErrorMessage, &l.ErrorSource, &hasPayload, &l.CompressionState, &l.CheckpointIndex,
+		&l.ToolCallName, &l.ModelIdentityJSON, &l.ExtraMetadataJSON, &l.RoutingStrategy, &isSubagent,
+	)
+	if err != nil {
+		return l, err
+	}
+	l.IsOfficialPassthrough = isOfficial != 0
+	l.IsRelayed = isRelayed != 0
+	l.HasPayload = hasPayload != 0
+	l.IsSubagent = isSubagent != 0
+	return l, nil
+}
+
+// ListRecent 获取最近日志（完整 45 列）
+func (s *ActivityStore) ListRecent(limit int) ([]model.ActivityLog, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM activity_logs
+		ORDER BY timestamp DESC
+		LIMIT ?`, fullActivityLogColumns)
+
+	rows, err := s.db.Query(query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []model.ActivityLog
+	for rows.Next() {
+		l, err := scanFullActivityLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, l)
+	}
+	return results, nil
+}
+
+// GetSummary 获取汇总统计指标
+func (s *ActivityStore) GetSummary() (totalRequests int64, totalTokens int64, err error) {
+	row := s.db.QueryRow(`SELECT count(*), coalesce(sum(total_tokens), 0) FROM activity_logs`)
+	err = row.Scan(&totalRequests, &totalTokens)
+	return
+}
+
+// SumTokensBySession 按 session_id 聚合真实 Token 消耗。
+//
+// 供会话列表展示真实用量，替代「按步数推算」的伪数据；无记录的会话不出现在结果中。
+func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
+	rows, err := s.db.Query(`
+		SELECT session_id, coalesce(sum(total_tokens), 0)
+		FROM activity_logs
+		WHERE session_id IS NOT NULL AND session_id <> ''
+		GROUP BY session_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := make(map[string]int64)
+	for rows.Next() {
+		var sessionID string
+		var tokens int64
+		if err := rows.Scan(&sessionID, &tokens); err != nil {
+			return nil, err
+		}
+		result[sessionID] = tokens
+	}
+	return result, rows.Err()
+}
+
+// QueryLogs 条件分页查询日志（完整 45 列）
+func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, statusCode int) (model.ActivityLogPage, error) {
+	return s.QueryLogsMulti(page, pageSize, search, modelID, statusCode, nil)
+}
+
+// inClause 组装 IN (?, ?, ...) 子句。
+func inClause(column string, values []string) (string, []any) {
+	if len(values) == 0 {
+		return "1=1", nil
+	}
+	placeholders := make([]string, 0, len(values))
+	args := make([]any, 0, len(values))
+	for _, v := range values {
+		placeholders = append(placeholders, "?")
+		args = append(args, v)
+	}
+	return column + " IN (" + strings.Join(placeholders, ",") + ")", args
+}
+
+// clientKindAliases 定义 client_source 原始值到归并 kind 的映射表。
+//
+// 1:1 对齐 CMP `ActivityClientKind`（IDE / CLI / APP / VSCODE / PLUGIN / OTHER）的归并语义，
+// 按任务约定简化为 app / ide / cli / vscode / cursor / windsurf 六类（cursor、windsurf 单列，
+// IDE 插件（cockpit/plugin）并入 ide，其余如 JetBrains/Zed/Xcode 保留 lower(trim()) 原值）。
+// value 为匹配用的 `lower(trim(client_source))` 别名集合，同时收录常见多词展示名
+// （"Antigravity 2.0"/"Antigravity IDE"/"VS Code" 等，来自 proxy.DetectClientSource）
+// 以覆盖大小写与分隔符差异；未命中则保留其 lower(trim()) 结果（任务“其它保留原值小写”）。
+var clientKindAliases = []struct {
+	kind    string
+	aliases []string
+}{
+	{"app", []string{
+		"antigravity", "app", "standalone", "standalone_app", "antigravity_app",
+		"antigravity 2.0", "antigravity_2.0", "antigravity2.0", "hub", "desktop", "electron", "agyhub",
+	}},
+	{"ide", []string{
+		"ide", "antigravity ide", "antigravity_ide", "antigravityide",
+		"cockpit", "plugin", "cockpit plugin", "cockpit_plugin",
+	}},
+	{"cli", []string{
+		"cli", "antigravity cli", "antigravity_cli", "antigravitycli", "agy", "terminal",
+	}},
+	{"vscode", []string{
+		"vscode", "vs code", "vs_code", "visual studio code", "visual_studio_code",
+		"vscodium", "extension", "antigravity for vs code",
+	}},
+	{"cursor", []string{"cursor"}},
+	{"windsurf", []string{"windsurf"}},
+}
+
+// clientKindCaseSQL 生成统一的 client_source → kind 派生表达式。
+//
+// facets 聚合（GROUP BY）与 clients 过滤（WHERE 的 IN 左值）复用同一表达式，
+// 保证「facets 展示归并」与「查询命中」两端口径一致。
+// 别名均为代码内常量（非用户输入），内联为 SQL 字符串字面量；仅对用户输入的筛选值走参数化。
+func clientKindCaseSQL() string {
+	var b strings.Builder
+	b.WriteString("CASE")
+	for _, k := range clientKindAliases {
+		b.WriteString(" WHEN lower(trim(client_source)) IN (")
+		for i, a := range k.aliases {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString("'")
+			b.WriteString(strings.ReplaceAll(a, "'", "''"))
+			b.WriteString("'")
+		}
+		b.WriteString(") THEN '")
+		b.WriteString(k.kind)
+		b.WriteString("'")
+	}
+	b.WriteString(" ELSE lower(trim(client_source)) END")
+	return b.String()
+}
+
+// QueryLogsMulti 按多维过滤条件分页查询调用日志。
+func (s *ActivityStore) QueryLogsMulti(
+	page, pageSize int,
+	search, modelID string,
+	statusCode int,
+	filter *model.ActivityLogFilter,
+) (model.ActivityLogPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+
+	whereClauses := []string{"1=1"}
+	var args []any
+
+	if search != "" {
+		// 富匹配字段（1:1 对齐 CMP matchesLogQuery 的可结构化字段子集）：
+		// 命中任一列即可（OR 连接），全部参数化；NULL 列 LIKE 结果为空、自然不命中。
+		searchColumns := []string{
+			"id", "path", "model_id", "routed_account_email",
+			"host_account_email", "session_id", "error_message",
+			"tool_call_name", "provider_name", "compression_state",
+		}
+		parts := make([]string, 0, len(searchColumns))
+		pattern := "%" + search + "%"
+		for _, col := range searchColumns {
+			parts = append(parts, col+" LIKE ?")
+			args = append(args, pattern)
+		}
+		whereClauses = append(whereClauses, "("+strings.Join(parts, " OR ")+")")
+	}
+	if modelID != "" {
+		whereClauses = append(whereClauses, "model_id = ?")
+		args = append(args, modelID)
+	}
+	if statusCode > 0 {
+		whereClauses = append(whereClauses, "status_code = ?")
+		args = append(args, statusCode)
+	}
+
+	// 多维过滤（1:1 对齐 Kotlin filterActivityLogs 的六个维度）
+	if filter != nil {
+		if len(filter.Clients) > 0 {
+			// 归并 key（如 "app"）经派生列命中其全部原始值；并保留原始 client_source 精确匹配，
+			// 向后兼容直接传原始值的调用（1:1 对齐 CMP filterActivityLogs 的 clients 维度）。
+			kindClause, kindArgs := inClause(clientKindCaseSQL(), filter.Clients)
+			rawClause, rawArgs := inClause("client_source", filter.Clients)
+			whereClauses = append(whereClauses, "("+kindClause+" OR "+rawClause+")")
+			args = append(args, kindArgs...)
+			args = append(args, rawArgs...)
+		}
+		if len(filter.Endpoints) > 0 {
+			clause, clauseArgs := inClause("path", filter.Endpoints)
+			whereClauses = append(whereClauses, clause)
+			args = append(args, clauseArgs...)
+		}
+		if len(filter.Routes) > 0 {
+			clause, clauseArgs := inClause("coalesce(model_id, '')", filter.Routes)
+			whereClauses = append(whereClauses, clause)
+			args = append(args, clauseArgs...)
+		}
+		if len(filter.Statuses) > 0 {
+			var bands []string
+			for _, st := range filter.Statuses {
+				switch st {
+				case "2xx":
+					bands = append(bands, "(status_code >= 200 AND status_code < 300)")
+				case "4xx":
+					bands = append(bands, "(status_code >= 400 AND status_code < 500)")
+				case "5xx":
+					bands = append(bands, "(status_code >= 500 AND status_code < 600)")
+				case "pending":
+					// 在途：尚未回填状态码（1:1 对齐 CMP ActivityStatusKind.PENDING）
+					bands = append(bands, "(status_code = 0 OR status_code IS NULL)")
+				case "retried":
+					// 重试：发生过重试（1:1 对齐 CMP ActivityStatusKind.RETRIED，与状态码正交）
+					bands = append(bands, "(retry_count > 0)")
+				}
+			}
+			if len(bands) > 0 {
+				whereClauses = append(whereClauses, "("+strings.Join(bands, " OR ")+")")
+			}
+		}
+		if len(filter.CompressionStates) > 0 {
+			clause, clauseArgs := inClause("coalesce(compression_state, '')", filter.CompressionStates)
+			whereClauses = append(whereClauses, clause)
+			args = append(args, clauseArgs...)
+		}
+		if filter.OnlyAiChat {
+			// 大模型会话/生成：路径命中生成类关键词
+			whereClauses = append(whereClauses, "(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%')")
+		}
+	}
+
+	whereSQL := " WHERE " + strings.Join(whereClauses, " AND ")
+
+	// 1. 统计符合条件的 6 大真实 KPI 指标
+	statsQuery := `SELECT count(*),
+	                      coalesce(count(case when status_code >= 400 then 1 end), 0),
+	                      coalesce(avg(case when first_token_ms > 0 then first_token_ms end), 0),
+	                      coalesce(avg(case when tokens_per_second > 0 then tokens_per_second end), 0),
+	                      coalesce(avg(case when duration_ms > 0 then duration_ms end), 0),
+	                      coalesce(sum(cache_read_tokens) * 100.0 / nullif(sum(coalesce(input_tokens, 0)) + sum(coalesce(cache_read_tokens, 0)), 0), 0)
+	               FROM activity_logs` + whereSQL
+	var total, failed int
+	var avgFirstToken, avgTps, avgDuration, cacheHitRate float64
+	if err := s.db.QueryRow(statsQuery, args...).Scan(&total, &failed, &avgFirstToken, &avgTps, &avgDuration, &cacheHitRate); err != nil {
+		return model.ActivityLogPage{}, err
+	}
+
+	stats := model.ActivityStatistics{
+		TotalCount:          total,
+		FailedCount:         failed,
+		AverageFirstTokenMs: avgFirstToken,
+		AverageTps:          avgTps,
+		AverageDuration:     avgDuration,
+		CacheHitRate:        cacheHitRate,
+	}
+
+	// 2. 查询分页数据 (45 列完整查询)
+	querySQL := fmt.Sprintf(`
+		SELECT %s
+		FROM activity_logs
+		%s
+		ORDER BY timestamp DESC
+		LIMIT ? OFFSET ?`, fullActivityLogColumns, whereSQL)
+
+	queryArgs := append(args, pageSize, offset)
+	rows, err := s.db.Query(querySQL, queryArgs...)
+	if err != nil {
+		return model.ActivityLogPage{}, err
+	}
+	defer rows.Close()
+
+	var items []model.ActivityLog
+	for rows.Next() {
+		l, err := scanFullActivityLog(rows)
+		if err != nil {
+			return model.ActivityLogPage{}, err
+		}
+		items = append(items, l)
+	}
+
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	return model.ActivityLogPage{
+		Items:      items,
+		Total:      total,
+		Page:       page,
+		PageSize:   pageSize,
+		TotalPages: totalPages,
+		Statistics: stats,
+	}, nil
+}
+
+// GetTodayStats 获取今日请求量与近 50 条平均耗时
+func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
+	_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&todayRequests)
+	var avgMs float64
+	_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM (SELECT duration_ms FROM activity_logs WHERE duration_ms > 0 ORDER BY timestamp DESC LIMIT 50)`).Scan(&avgMs)
+	avgLatencySec = avgMs / 1000.0
+	return
+}
+
+// QueryLogsFilter 基于结构化过滤器分页查询日志
+func (s *ActivityStore) QueryLogsFilter(filter model.ActivityLogFilter) (model.ActivityLogPage, error) {
+	return s.QueryLogsMulti(filter.Page, filter.PageSize, filter.Search, filter.ModelID, filter.StatusCode, &filter)
+}
+
+// ActivityFilterFacets 返回筛选面板各维度的候选值及真实命中计数。
+//
+// 1:1 对齐 Kotlin `ActivityFilterDialog` 的
+// clientCounts / endpointCounts / routeCounts / statusCounts 入参来源。
+func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFacets, error) {
+	facets := model.ActivityFilterFacets{
+		Clients:           []model.ActivityFilterFacet{},
+		Endpoints:         []model.ActivityFilterFacet{},
+		Routes:            []model.ActivityFilterFacet{},
+		Statuses:          []model.ActivityFilterFacet{},
+		CompressionStates: []model.ActivityFilterFacet{},
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if s.db == nil {
+		return facets, nil
+	}
+
+	groupQueries := []struct {
+		column string
+		out    *[]model.ActivityFilterFacet
+	}{
+		{"path", &facets.Endpoints},
+		{"coalesce(model_id, '')", &facets.Routes},
+		{"coalesce(compression_state, '')", &facets.CompressionStates},
+	}
+	for _, q := range groupQueries {
+		rows, err := s.db.Query(
+			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs WHERE "+q.column+" IS NOT NULL AND "+q.column+" != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
+			limit,
+		)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var f model.ActivityFilterFacet
+			if err := rows.Scan(&f.Key, &f.Count); err == nil {
+				*q.out = append(*q.out, f)
+			}
+		}
+		rows.Close()
+	}
+
+	// 来源客户端：按归并 kind 聚合（1:1 对齐 CMP ActivityClientKind 六类归并）。
+	// 复用查询层同一 CASE 派生表达式，保证 facets 计数与 clients 过滤口径一致。
+	clientRows, err := s.db.Query(
+		"SELECT "+clientKindCaseSQL()+" AS k, count(*) AS c FROM activity_logs WHERE client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
+		limit,
+	)
+	if err == nil {
+		for clientRows.Next() {
+			var f model.ActivityFilterFacet
+			if err := clientRows.Scan(&f.Key, &f.Count); err == nil {
+				facets.Clients = append(facets.Clients, f)
+			}
+		}
+		clientRows.Close()
+	}
+
+	// 状态码分档：2xx / 4xx / 5xx + pending(在途) + retried(重试)
+	// 1:1 对齐 CMP ActivityStatusKind 四类的可 SQL 化子集，counts 均按真实行数统计。
+	statusRows, err := s.db.Query(`SELECT
+		coalesce(sum(case when status_code >= 200 and status_code < 300 then 1 else 0 end), 0),
+		coalesce(sum(case when status_code >= 400 and status_code < 500 then 1 else 0 end), 0),
+		coalesce(sum(case when status_code >= 500 and status_code < 600 then 1 else 0 end), 0),
+		coalesce(sum(case when status_code = 0 or status_code is null then 1 else 0 end), 0),
+		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
+		FROM activity_logs`)
+	if err == nil {
+		if statusRows.Next() {
+			var ok2xx, ok4xx, ok5xx, pending, retried int64
+			if err := statusRows.Scan(&ok2xx, &ok4xx, &ok5xx, &pending, &retried); err == nil {
+				facets.Statuses = append(facets.Statuses,
+					model.ActivityFilterFacet{Key: "2xx", Count: ok2xx},
+					model.ActivityFilterFacet{Key: "4xx", Count: ok4xx},
+					model.ActivityFilterFacet{Key: "5xx", Count: ok5xx},
+					model.ActivityFilterFacet{Key: "pending", Count: pending},
+					model.ActivityFilterFacet{Key: "retried", Count: retried},
+				)
+			}
+		}
+		statusRows.Close()
+	}
+
+	return facets, nil
+}
+
+// GetPayload 获取请求/响应 Payload 明细
+func (s *ActivityStore) GetPayload(logID string) (*model.ActivityPayload, error) {
+	row := s.db.QueryRow(`
+		SELECT log_id, request_headers_json, request_body, response_headers_json, response_body
+		FROM activity_payloads
+		WHERE log_id = ?`, logID)
+
+	var p model.ActivityPayload
+	err := row.Scan(&p.LogID, &p.RequestHeadersJSON, &p.RequestBody, &p.ResponseHeadersJSON, &p.ResponseBody)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// GetUsageMetrics 聚合用量指标
+func (s *ActivityStore) GetUsageMetrics() (map[string]any, error) {
+	totalReqs, totalTokens, err := s.GetSummary()
+	if err != nil {
+		return nil, err
+	}
+
+	// 统计模型分布
+	rows, err := s.db.Query(`
+		SELECT coalesce(model_id, 'unknown'), count(*), coalesce(sum(total_tokens), 0)
+		FROM activity_logs
+		GROUP BY model_id
+		ORDER BY count(*) DESC
+		LIMIT 10`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var modelStats []map[string]any
+	for rows.Next() {
+		var modelID string
+		var count int64
+		var tokens int64
+		if err := rows.Scan(&modelID, &count, &tokens); err == nil {
+			modelStats = append(modelStats, map[string]any{
+				"model_id":     modelID,
+				"requests":     count,
+				"total_tokens": tokens,
+			})
+		}
+	}
+
+	// 统计按客户端分布
+	cRows, err := s.db.Query(`
+		SELECT coalesce(client_source, 'unknown'), count(*), coalesce(sum(total_tokens), 0)
+		FROM activity_logs
+		GROUP BY client_source
+		ORDER BY count(*) DESC`)
+	if err == nil {
+		defer cRows.Close()
+	}
+	var clientStats []map[string]any
+	if err == nil {
+		for cRows.Next() {
+			var client string
+			var count int64
+			var tokens int64
+			if err := cRows.Scan(&client, &count, &tokens); err == nil {
+				clientStats = append(clientStats, map[string]any{
+					"client":       client,
+					"requests":     count,
+					"total_tokens": tokens,
+				})
+			}
+		}
+	}
+
+	return map[string]any{
+		"total_requests": totalReqs,
+		"total_tokens":   totalTokens,
+		"by_models":      modelStats,
+		"by_clients":     clientStats,
+	}, nil
+}
+
+// PruneLogs 按保留天数清理过期记录并触发 WAL Checkpoint
+func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays < 1 {
+		retentionDays = 7
+	} else if retentionDays > 30 {
+		retentionDays = 30
+	}
+
+	cutoffTimestamp := time.Now().UnixMilli() - int64(retentionDays)*24*60*60*1000
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	// 1. 删除主表过期日志 (由于外键启用了 CASCADE，对应的 payload 会自动级联删除)
+	res, err := tx.ExecContext(ctx, `DELETE FROM activity_logs WHERE timestamp < ?`, cutoffTimestamp)
+	if err != nil {
+		return 0, fmt.Errorf("failed to prune activity_logs: %w", err)
+	}
+	deletedCount, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+
+	// 2. 兜底清除遗留孤儿报文
+	_, _ = tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs)`)
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit pruning: %w", err)
+	}
+
+	// 3. 截断 WAL 文件以释放物理磁盘占用
+	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+
+	return deletedCount, nil
+}
+
+// CheckpointWAL 主动执行 WAL 检查点
+func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
+// ClearLogs 清理全部日志
+func (s *ActivityStore) ClearLogs() error {
+	_, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
+	return err
+}
+
+// Close 优雅退出：先关闭队列通知 Worker Drain 所有积压日志，等待落盘完成后关闭数据库
+func (s *ActivityStore) Close() error {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		close(s.queue) // 关闭队列，通知 batchWriter 处理完剩余日志
+		s.mu.Unlock()
+
+		s.wg.Wait() // 等待 Worker 刷盘完毕
+		_ = s.db.Close()
+	})
+	return nil
+}

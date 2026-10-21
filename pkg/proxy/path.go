@@ -1,0 +1,454 @@
+package proxy
+
+import (
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+)
+
+var v1InternalRegex = regexp.MustCompile(`^/v1internal/[a-zA-Z0-9_-]+/(.*)$`)
+
+// NormalizeProxyPath 规范化清洗请求路径，剥离补齐与内部哈希前缀
+func NormalizeProxyPath(path string) string {
+	normalized := path
+
+	// 1. 剥离废弃补白 /dummy_path_padding
+	if idx := strings.Index(normalized, "/dummy_path_padding"); idx >= 0 {
+		after := normalized[idx+len("/dummy_path_padding"):]
+		if after == "" {
+			normalized = "/"
+		} else {
+			normalized = after
+		}
+	}
+
+	// 2. 剥离内部动态哈希 ^/v1internal/[hash]/(.*) -> /$1
+	if strings.HasPrefix(normalized, "/v1internal/") {
+		matches := v1InternalRegex.FindStringSubmatch(normalized)
+		if len(matches) == 2 {
+			normalized = "/" + matches[1]
+		} else {
+			rest := strings.TrimPrefix(normalized, "/v1internal/")
+			slashIdx := strings.Index(rest, "/")
+			if slashIdx >= 0 {
+				normalized = rest[slashIdx:]
+			} else {
+				normalized = "/"
+			}
+		}
+	}
+
+	if normalized == "" {
+		return "/"
+	}
+	return normalized
+}
+
+// DetectClientSource 精准探测请求发起方宿主身份
+var (
+	sessionSourceCache sync.Map // sessionID (lowercase) -> clientSource
+)
+
+// DetectClientSource 精准探测请求发起方宿主身份（1:1 对齐 CMP ClientSourceDetector.kt）
+func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
+	if r == nil {
+		return "Other Client"
+	}
+
+	sessionID := ""
+	if len(sessionIDOpt) > 0 && sessionIDOpt[0] != "" {
+		sessionID = strings.ToLower(strings.TrimSpace(sessionIDOpt[0]))
+	}
+
+	// 1. 显式客户端声明 Header（最高优先级）
+	if c := r.Header.Get("X-Antigravity-Client"); c != "" {
+		res := normalizeClientName(c)
+		if sessionID != "" {
+			sessionSourceCache.Store(sessionID, res)
+		}
+		return res
+	}
+	if c := r.Header.Get("X-Client-Type"); c != "" {
+		res := normalizeClientName(c)
+		if sessionID != "" {
+			sessionSourceCache.Store(sessionID, res)
+		}
+		return res
+	}
+	if c := r.Header.Get("X-Client-Name"); c != "" {
+		res := normalizeClientName(c)
+		if sessionID != "" {
+			sessionSourceCache.Store(sessionID, res)
+		}
+		return res
+	}
+
+	// 2. Codeium / IDE 内部特征
+	if r.Header.Get("x-codeium-csrf-token") != "" {
+		if sessionID != "" {
+			sessionSourceCache.Store(sessionID, "Antigravity IDE")
+		}
+		return "Antigravity IDE"
+	}
+
+	// 3. User-Agent 精准匹配（明确非歧义宿主优先短路）
+	ua := r.UserAgent()
+	lower := strings.ToLower(ua)
+	switch {
+	case strings.Contains(lower, "antigravity/cockpit/") || strings.Contains(lower, "cockpit"):
+		return cacheAndReturn(sessionID, "Cockpit Plugin")
+	case strings.Contains(lower, "antigravity/cli/") || strings.Contains(lower, "antigravity-cli") || strings.HasPrefix(lower, "agy/"):
+		return cacheAndReturn(sessionID, "Antigravity CLI")
+	case strings.Contains(lower, "cursor"):
+		return cacheAndReturn(sessionID, "Cursor")
+	case strings.Contains(lower, "antigravity/ide/") ||
+		strings.Contains(lower, "antigravity-ide") ||
+		strings.Contains(lower, "antigravity ide") ||
+		strings.Contains(lower, "codeium") ||
+		(strings.HasPrefix(lower, "antigravity/") && strings.Contains(lower, "google-api-nodejs-client")):
+		// Antigravity IDE 基于 VS Code 内核，UA 可能同时带 Code/<version>。
+		// 必须先匹配 IDE 专属特征，避免被下面的 Code/ 宽匹配误判为 VS Code。
+		return cacheAndReturn(sessionID, "Antigravity IDE")
+	case strings.Contains(lower, "vscode") || strings.Contains(lower, "visual_studio_code") || strings.Contains(ua, "Code"):
+		return cacheAndReturn(sessionID, "VS Code")
+	case strings.Contains(lower, "jetbrains") || strings.Contains(lower, "intellij"):
+		return cacheAndReturn(sessionID, "JetBrains")
+	case strings.Contains(lower, "zed"):
+		return cacheAndReturn(sessionID, "Zed")
+	case strings.Contains(lower, "xcode"):
+		return cacheAndReturn(sessionID, "Xcode")
+	}
+
+	// 4. 会话粘性缓存（同一 Session 来源绝对稳固，0ms 极速命中）
+	if sessionID != "" {
+		if cached, ok := sessionSourceCache.Load(sessionID); ok {
+			if s, isStr := cached.(string); isStr && s != "" {
+				return s
+			}
+		}
+	}
+
+	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id 是否发自 VS Code 官方扩展（1:1 对齐 CMP isVsCodeSession）
+	if sessionID != "" {
+		if host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession(sessionID) {
+			sessionSourceCache.Store(sessionID, "VS Code")
+			return "VS Code"
+		}
+	}
+
+	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程（1:1 对齐 CMP PortHostTracker）
+	remotePort := extractRemotePort(r.RemoteAddr)
+	if remotePort > 0 {
+		proxyPort := 8345
+		if resolved := host.GetDefaultPortHostTracker().ResolveClient(remotePort, proxyPort); resolved != "" {
+			if sessionID != "" {
+				sessionSourceCache.Store(sessionID, resolved)
+			}
+			return resolved
+		}
+	}
+
+	// 7. 歧义客户端（包含 antigravity/hub/、antigravity-app 等）：在未命中端口与 VS Code 会话时，保底为 Antigravity 2.0
+	isHubOrAppUa := strings.Contains(lower, "antigravity/hub/") ||
+		strings.Contains(lower, "antigravity-app") ||
+		strings.Contains(lower, "antigravityapp")
+	if isHubOrAppUa {
+		return "Antigravity 2.0"
+	}
+	if strings.Contains(lower, "antigravity") {
+		return "Antigravity 2.0"
+	}
+
+	if ua != "" {
+		parts := strings.Split(ua, " ")
+		if len(parts) > 0 && len(parts[0]) <= 32 {
+			return parts[0]
+		}
+	}
+	return "Other Client"
+}
+
+func cacheAndReturn(sessionID, clientName string) string {
+	if sessionID != "" {
+		sessionSourceCache.Store(sessionID, clientName)
+	}
+	return clientName
+}
+
+func normalizeClientName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	switch {
+	case strings.Contains(lower, "vscode") || strings.Contains(lower, "visual_studio_code") || lower == "code":
+		return "VS Code"
+	case strings.Contains(lower, "ide"):
+		return "Antigravity IDE"
+	case strings.Contains(lower, "cli") || strings.Contains(lower, "agy"):
+		return "Antigravity CLI"
+	case strings.Contains(lower, "app") || strings.Contains(lower, "desktop"):
+		return "Antigravity 2.0"
+	case strings.Contains(lower, "plugin") || strings.Contains(lower, "cockpit"):
+		return "Cockpit Plugin"
+	default:
+		return trimmed
+	}
+}
+
+func extractRemotePort(remoteAddr string) int {
+	if remoteAddr == "" {
+		return 0
+	}
+	idx := strings.LastIndex(remoteAddr, ":")
+	if idx < 0 || idx >= len(remoteAddr)-1 {
+		return 0
+	}
+	port, err := strconv.Atoi(remoteAddr[idx+1:])
+	if err != nil {
+		return 0
+	}
+	return port
+}
+
+// DetectIsSubagent 判定请求是否属于子代理（Subagent）会话。
+//
+// 判定优先级（1:1 对齐 CMP RouteTopologyCoordinator / SessionDataSources / ParentSessionResolver）：
+// 1. 请求头显式声明：X-Is-Subagent / X-Antigravity-Subagent / X-Subagent 等；
+// 2. 请求体 JSON 特征字段：is_subagent / isSubagent / subagent；
+// 3. 官方 Antigravity 子代理提示词特异性指令特征（比落库早 8-33 秒）：
+//   - "reply to your parent"
+//   - "Message from Parent Agent"
+//   - "You are a specialized agent" / "You are a specialized"
+//   - "pipeline coordinator"
+//   - 同时包含 "**Task**:" 与 "**Additional Context**:"
+//
+// 4. 宿主本地目录 / 数据库探测（subagents/ 目录、messages/ 首条消息、conversation_summaries.db）。
+func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool {
+	// 1. 请求头
+	if r != nil {
+		headers := []string{"X-Is-Subagent", "X-Antigravity-Subagent", "X-Subagent"}
+		for _, h := range headers {
+			if v := strings.ToLower(strings.TrimSpace(r.Header.Get(h))); v == "true" || v == "1" {
+				return true
+			}
+		}
+	}
+
+	// 2 & 3. 请求体特征（快速前缀与子代理 Prompt 签名）
+	if len(bodyBytes) > 0 {
+		maxLen := 16384
+		if len(bodyBytes) < maxLen {
+			maxLen = len(bodyBytes)
+		}
+		snippet := string(bodyBytes[:maxLen])
+		lower := strings.ToLower(snippet)
+
+		// 显式 JSON 字段声明
+		if strings.Contains(lower, `"is_subagent":true`) ||
+			strings.Contains(lower, `"is_subagent": true`) ||
+			strings.Contains(lower, `"issubagent":true`) ||
+			strings.Contains(lower, `"issubagent": true`) ||
+			strings.Contains(lower, `"subagent":true`) ||
+			strings.Contains(lower, `"subagent": true`) {
+			return true
+		}
+
+		// 官方子代理系统提示词核心特征（1:1 对齐 CMP SessionDataSources.kt:475）
+		if strings.Contains(lower, "reply to your parent") ||
+			strings.Contains(lower, "message from parent agent") ||
+			strings.Contains(lower, "you are a specialized") ||
+			strings.Contains(lower, "you are an agent") ||
+			strings.Contains(lower, "pipeline coordinator") ||
+			(strings.Contains(lower, "**task**:") && strings.Contains(lower, "**additional context**:")) {
+			return true
+		}
+	}
+
+	// 4. 宿主本地目录 / 数据库探测（若 sessionID 真实存在）
+	cleanID := strings.TrimSpace(sessionID)
+	if cleanID != "" {
+		if host.GetDefaultParentSessionResolver().ResolveParentSessionID(cleanID) != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// HostKeyFromClientSource 把客户端展示名归一化为拓扑宿主键。
+//
+// `DetectClientSource` 返回的是**展示名**（"Antigravity 2.0"、"Antigravity CLI"、"VS Code"…），
+// 而拓扑只认 4 个宿主键（app / extension / cli / ide）。若把展示名直接当 `source_host` 下发，
+// 前端 `normalizeHostKey` 匹配不到任何宿主，会话就拿不到宿主锚点，整条光缆会被丢弃。
+// 无法识别时返回空串，交由调用方回落到 UA 探测。
+func HostKeyFromClientSource(client string) string {
+	value := strings.ToLower(strings.TrimSpace(client))
+	if value == "" {
+		return ""
+	}
+
+	switch value {
+	case "app", "standalone_app":
+		return "app"
+	case "extension", "vscode", "vs code":
+		return "vscode"
+	case "cli":
+		return "cli"
+	case "ide":
+		return "ide"
+	}
+
+	switch {
+	case hasClientWord(value, "cli") || strings.HasPrefix(value, "agy"):
+		return "cli"
+	case strings.Contains(value, "vs code"),
+		strings.Contains(value, "vscode"),
+		strings.Contains(value, "visual_studio_code"),
+		strings.Contains(value, "cockpit"),
+		strings.Contains(value, "extension"):
+		return "vscode"
+	case hasClientWord(value, "ide"),
+		strings.Contains(value, "cursor"),
+		strings.Contains(value, "jetbrains"),
+		strings.Contains(value, "intellij"),
+		strings.Contains(value, "zed"),
+		strings.Contains(value, "xcode"):
+		return "ide"
+	case strings.Contains(value, "antigravity"),
+		strings.Contains(value, "2.0"):
+		return "app"
+	}
+	return ""
+}
+
+// hasClientWord 按单词边界判断，避免 "Other Client" 里的 "client" 被误判成 CLI。
+func hasClientWord(value, word string) bool {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+	})
+	for _, field := range fields {
+		if field == word {
+			return true
+		}
+	}
+	return false
+}
+
+// IsGenerationPath 判定是否为模型生成请求路径（大小写不敏感，对齐 Kotlin isGenerationPath）。
+func IsGenerationPath(path string) bool {
+	lower := strings.ToLower(path)
+	return strings.Contains(lower, "generatecontent") ||
+		strings.Contains(lower, "streamgeneratecontent") ||
+		strings.Contains(lower, "/chat/completions") ||
+		strings.Contains(lower, "/messages") ||
+		strings.Contains(lower, "/responses") ||
+		strings.Contains(lower, "/completions")
+}
+
+// IsOfficialCatalogFetchPath 判定是否为官方目录拉取路径。
+func IsOfficialCatalogFetchPath(path string) bool {
+	lower := strings.ToLower(path)
+	return strings.Contains(lower, "official-catalog") ||
+		strings.Contains(lower, "fetchavailablemodels")
+}
+
+// IsFixedGetPath 判定固定 GET 控制面路径。
+func IsFixedGetPath(path string) bool {
+	switch path {
+	case "/", "/health", "/healthz", "/v1/models", "/v1beta/models", "/antigravity/official-catalog":
+		return true
+	}
+	return false
+}
+
+// IsOfficialPassthroughPath 判定是否应走官方云端代码透传（大小写不敏感）。
+func IsOfficialPassthroughPath(path string) bool {
+	lower := strings.ToLower(path)
+	return strings.Contains(lower, "v1internal") ||
+		strings.Contains(lower, "generatecontent") ||
+		strings.Contains(lower, "loadcodeassist") ||
+		strings.Contains(lower, "fetchavailablemodels")
+}
+
+// IsAiChatOrCompletionPath 判定是否为 AI 生成或代码补全请求（对齐 Kotlin OfficialPassthroughPreflight.isAiChatOrCompletion）。
+func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
+	if hasExplicitModel {
+		return true
+	}
+	lower := strings.ToLower(path)
+	return strings.Contains(lower, "generatecontent") ||
+		strings.Contains(lower, "streamgeneratecontent") ||
+		strings.Contains(lower, "completecode") ||
+		strings.Contains(lower, "inlinecompletion") ||
+		strings.Contains(lower, "getcompletions") ||
+		strings.Contains(lower, "chat")
+}
+
+var (
+	// 对齐 CMP ContextCompressionDetector 正则体系
+	requestIdSessionRegex   = regexp.MustCompile(`["']requestId["']\s*:\s*["'](?:agent|checkpoint|chat)/([0-9a-fA-F\-]{36})`)
+	sessionIdJsonRegex      = regexp.MustCompile(`["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([0-9a-fA-F\-]{36}|[^"']+)["']`)
+	conversationPromptRegex = regexp.MustCompile(`Conversation ID:\s*([0-9a-fA-F\-]{36})`)
+)
+
+// ExtractSessionID 综合提取会话 ID（1:1 对齐 CMP ContextCompressionDetector.extractSessionId 与 OfficialPassthroughForwarder.extractSessionIdFromContent）。
+//
+// 提取优先级：
+// 1. Header: X-Conversation-Id / X-Session-Id / conversation-id / session-id / X-Antigravity-Session-Id；
+// 2. Query 参数: session_id / sessionId / conversation_id；
+// 3. 请求体 requestId 前缀（官方客户端核心特征，如 "requestId": "agent/8f8a12b4-..."）；
+// 4. 请求体 JSON: conversationId / sessionId / session_id；
+// 5. 提示词内的 "Conversation ID: <uuid>" 标记。
+//
+// 严禁将请求级临时流水号 (如 X-Request-Id) 当作 sessionID 返回，否则会破坏会话槽位保持与父子代理识别。
+func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
+	if r != nil {
+		headers := []string{
+			"X-Conversation-Id",
+			"X-Session-Id",
+			"conversation-id",
+			"session-id",
+			"X-Antigravity-Session-Id",
+		}
+		for _, h := range headers {
+			if sid := strings.TrimSpace(r.Header.Get(h)); sid != "" {
+				return sid
+			}
+		}
+		if sid := strings.TrimSpace(r.URL.Query().Get("session_id")); sid != "" {
+			return sid
+		}
+		if sid := strings.TrimSpace(r.URL.Query().Get("sessionId")); sid != "" {
+			return sid
+		}
+		if sid := strings.TrimSpace(r.URL.Query().Get("conversation_id")); sid != "" {
+			return sid
+		}
+	}
+
+	if len(bodyBytes) > 0 {
+		maxLen := 16384
+		if len(bodyBytes) < maxLen {
+			maxLen = len(bodyBytes)
+		}
+		snippet := string(bodyBytes[:maxLen])
+
+		// 1. CMP 最优先：从 agent/checkpoint/chat 的 requestId 中提取 36 位会话 UUID
+		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
+			return strings.TrimSpace(m[1])
+		}
+		// 2. 字段名直取
+		if m := sessionIdJsonRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
+			return strings.TrimSpace(m[1])
+		}
+		// 3. Prompt 内嵌标记
+		if m := conversationPromptRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
+			return strings.TrimSpace(m[1])
+		}
+	}
+
+	return ""
+}

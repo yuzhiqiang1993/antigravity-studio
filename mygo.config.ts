@@ -1,0 +1,15 @@
+import { defineConfig } from "mygo-cli";
+
+export default defineConfig({
+  name: "Antigravity Studio",
+  identifier: "com.yuzhiqiang.antigravity.studio.go",
+  version: "1.0.0",
+  copyright: "Copyright © 2026 yuzhiqiang. All rights reserved.",
+  devUrl: "http://127.0.0.1:9245",
+  devCommand: "pnpm --dir frontend dev",
+  buildCommand: "pnpm --dir frontend build",
+  frontendDist: "frontend/dist",
+  bindings: "frontend/src/mygo.ts",
+  out: "build",
+  icon: "build/appicon.png",
+});

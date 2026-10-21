@@ -1,0 +1,269 @@
+import React from 'react';
+import { useTranslation } from '../../../i18n';
+import { formatTokens, formatUsdAmount, formatCnyAmount } from '../lib/usageNumberFormatter';
+import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from '../lib/usageTokens';
+
+/**
+ * 热门模型消耗排行榜。
+ *
+ * 1:1 对齐 CMP Kotlin `TopModelsBreakdownCard.kt`：
+ * - 前三名徽章采用主题主色高光容器 (primaryContainer + primary)；
+ * - 模型总消耗与预估成本高亮对齐（主色美元 + 次级人民币折算）；
+ * - 多维色彩切片进度条 (Segmented Composition Bar)；
+ * - 纯净精准的 Token 细项构成指示。
+ */
+
+export interface TopModelBucket {
+  id: string;
+  display_name: string;
+  total_tokens: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+  calls: number;
+  cost_usd: number;
+  pricing_matched?: boolean;
+  cost_lower_bound?: boolean;
+}
+
+interface TopModelsBreakdownCardProps {
+  buckets: TopModelBucket[];
+  cnyRate?: number;
+  isDark?: boolean;
+}
+
+/** 单桶成本文案（1:1 对齐 CMP usageBucketCostLabel）。 */
+export function bucketCostLabel(
+  costUsd: number,
+  pricingMatched: boolean,
+  costLowerBound: boolean,
+  dict: Record<string, any>
+): string {
+  const unavailable = (typeof dict.usageCostUnavailable === 'string' && dict.usageCostUnavailable) || '未定价';
+  if (!pricingMatched && costUsd <= 0) return unavailable;
+  const amount = formatUsdAmount(costUsd);
+  return `$${amount}`;
+}
+
+const MAX_ROWS = 8;
+
+export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
+  buckets,
+  cnyRate = 7.25,
+  isDark = false,
+}) => {
+  const { s, language } = useTranslation();
+  const isEnglish = language === 'en-US';
+  const colors = usageTokenColors(isDark);
+
+  const rows = buckets.slice(0, MAX_ROWS);
+
+  return (
+    <div
+      className="w-full rounded-2xl border shadow-sm select-none transition-all"
+      style={{
+        padding: CardPadding + 4,
+        background: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 95%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        backdropFilter: 'blur(8px)',
+      }}
+    >
+      <div className="flex items-center justify-between mb-4">
+        <h4 style={{ fontSize: TypographyTokens.cardTitle }} className="font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
+          {(s as any).usageTopModelsTitle || '热门模型使用排行'}
+        </h4>
+        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          {((s as any).usageModelCount || '$count 个模型').replace('$count', String(buckets.length))}
+        </span>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="py-10 text-center text-xs text-[var(--studio-text-muted,#64748B)]">
+          {(s as any).usageTopModelsEmpty || '暂无模型使用记录'}
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((b, idx) => {
+            const costText = bucketCostLabel(
+              b.cost_usd ?? 0,
+              b.pricing_matched !== false,
+              b.cost_lower_bound === true,
+              s as Record<string, any>
+            );
+
+            const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
+            const cacheReadTokens = b.cache_read ?? 0;
+            const outputTokens = b.output ?? 0;
+            const reasoningTokens = b.reasoning ?? 0;
+            const modelTokens = b.total_tokens ?? 0;
+
+            return (
+              <div
+                key={b.id || idx}
+                className="group rounded-xl border p-3.5 space-y-2.5 transition-all duration-200 hover:border-sky-400/40 hover:shadow-xs hover:bg-slate-100/60 dark:hover:bg-slate-800/60 cursor-pointer"
+                style={{
+                  background: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.9)',
+                  borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                {/* 头部：排名徽章 + 模型名 + 消耗与成本 (1:1 对齐 CMP) */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0" style={{ gap: ModelListTokens.headerGap }}>
+                    <span
+                      className="shrink-0 flex items-center justify-center rounded-full font-mono font-bold transition-transform duration-200 group-hover:scale-110"
+                      style={{
+                        width: ModelListTokens.rankBadgeSize,
+                        height: ModelListTokens.rankBadgeSize,
+                        fontSize: TypographyTokens.rankNumber,
+                        background:
+                          idx < 3
+                            ? 'var(--md-sys-color-primary-container)'
+                            : isDark
+                            ? 'rgba(255,255,255,0.06)'
+                            : 'rgba(15,23,42,0.06)',
+                        color:
+                          idx < 3
+                            ? 'var(--md-sys-color-primary)'
+                            : isDark
+                            ? 'rgba(255,255,255,0.6)'
+                            : 'rgba(15,23,42,0.6)',
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-400" title={b.id}>
+                      {b.display_name || b.id}
+                    </span>
+                  </div>
+
+                  {/* 右侧：Tokens 总量 + 预估费用 + 人民币折算 */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      {formatTokens(b.total_tokens ?? 0, isEnglish)} Tokens
+                    </span>
+                    <div className="flex items-baseline gap-1">
+                      <span
+                        className="text-sm font-bold font-mono"
+                        style={{
+                          color:
+                            b.pricing_matched !== false && (b.cost_usd ?? 0) > 0
+                              ? 'var(--md-sys-color-primary, #0284c7)'
+                              : undefined,
+                        }}
+                        title={costText}
+                      >
+                        {costText}
+                      </span>
+                      {!isEnglish && b.pricing_matched !== false && (b.cost_usd ?? 0) > 0 && (
+                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono">
+                          ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 占比多维色彩切片进度条 (TokenCompositionSegment 1:1 对齐 CMP) */}
+                <div
+                  className="flex w-full overflow-hidden rounded-full h-2 group-hover:h-2.5 transition-all duration-200"
+                  style={{
+                    background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+                  }}
+                >
+                  {modelTokens > 0 ? (
+                    <>
+                      {inputTokens > 0 && (
+                        <div
+                          title={`Prompt 输入: ${formatTokens(inputTokens, isEnglish)} (${Math.round((inputTokens / modelTokens) * 100)}%)`}
+                          style={{
+                            width: `${(inputTokens / modelTokens) * 100}%`,
+                            backgroundColor: colors.input,
+                          }}
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                        />
+                      )}
+                      {cacheReadTokens > 0 && (
+                        <div
+                          title={`缓存读取: ${formatTokens(cacheReadTokens, isEnglish)} (${Math.round((cacheReadTokens / modelTokens) * 100)}%)`}
+                          style={{
+                            width: `${(cacheReadTokens / modelTokens) * 100}%`,
+                            backgroundColor: colors.cacheRead,
+                          }}
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                        />
+                      )}
+                      {outputTokens > 0 && (
+                        <div
+                          title={`内容生成: ${formatTokens(outputTokens, isEnglish)} (${Math.round((outputTokens / modelTokens) * 100)}%)`}
+                          style={{
+                            width: `${(outputTokens / modelTokens) * 100}%`,
+                            backgroundColor: colors.output,
+                          }}
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                        />
+                      )}
+                      {reasoningTokens > 0 && (
+                        <div
+                          title={`思考推理: ${formatTokens(reasoningTokens, isEnglish)} (${Math.round((reasoningTokens / modelTokens) * 100)}%)`}
+                          style={{
+                            width: `${(reasoningTokens / modelTokens) * 100}%`,
+                            backgroundColor: colors.reasoning,
+                          }}
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                        />
+                      )}
+                    </>
+                  ) : null}
+                </div>
+
+                {/* 底部：结构化 Token 分项构成指标 (仅展示 > 0 的维度，对齐 CMP) */}
+                <div className="flex items-center flex-wrap gap-x-3.5 gap-y-1 text-[11px]">
+                  {inputTokens > 0 && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
+                      <span className="text-slate-400">Prompt 输入:</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                        {formatTokens(inputTokens, isEnglish)}
+                      </span>
+                    </span>
+                  )}
+                  {cacheReadTokens > 0 && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
+                      <span className="text-slate-400">缓存读取:</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                        {formatTokens(cacheReadTokens, isEnglish)}
+                      </span>
+                    </span>
+                  )}
+                  {outputTokens > 0 && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.output }} />
+                      <span className="text-slate-400">模型输出:</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                        {formatTokens(outputTokens, isEnglish)}
+                      </span>
+                    </span>
+                  )}
+                  {reasoningTokens > 0 && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.reasoning }} />
+                      <span className="text-slate-400">思考推理:</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                        {formatTokens(reasoningTokens, isEnglish)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

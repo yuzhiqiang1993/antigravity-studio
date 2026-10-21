@@ -1,0 +1,261 @@
+import React, { useMemo } from 'react';
+import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn } from 'lucide-react';
+import { ModernToolButton } from './ModernToolButton';
+import { UniversalModelCard } from './UniversalModelCard';
+import { SkeletonCard } from '../../../components/StudioDialogScaffold';
+import { useTranslation } from '../../../i18n';
+import { fillTemplate } from '../providerUtils';
+import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
+import type {
+  CompressionPolicyAssignment,
+  GroupedOfficialModel,
+  ModelMetaInfo,
+  ModelTestStatus,
+} from '../types';
+
+export interface OfficialModelsViewProps {
+  groupedModels: GroupedOfficialModel[];
+  isFetching: boolean;
+  disabledCatalogModelIds: string[];
+  compressionPolicyAssignments: CompressionPolicyAssignment[];
+  /** 测试汇总文案（由页面在测试完成后写入） */
+  testSummary: string | null;
+  isTestSuccess: boolean;
+  fetchError: string | null;
+  isTesting: boolean;
+  hasAccounts: boolean;
+  isDebugMode: boolean;
+  modelTestStatuses: Record<string, ModelTestStatus>;
+  onTestConnection: () => void;
+  onRefresh: () => void;
+  onViewRawJson: () => void;
+  onViewModifiedJson: () => void;
+  onToggleGroup: (group: GroupedOfficialModel) => void;
+  onEditPolicy: (catalogModelId: string) => void;
+  onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
+  onOpenReasoningDetail: (name: string, levels: string[]) => void;
+  onOpenInfoDetail: (meta: ModelMetaInfo) => void;
+  onNavigateToAccounts?: () => void;
+  className?: string;
+}
+
+/**
+ * 官方默认模型视图（1:1 对齐 CMP `OfficialModelsView.kt`）。
+ *
+ * - 顶部状态灯：同步中 / 同步成功 / 同步失败 / 无账号 / 待同步，颜色语义与 CMP 一致；
+ * - 工具栏：测试连接 / 刷新 / 原始 JSON / 修改后 JSON（后两者仅调试模式可见）；
+ * - 骨架屏：首次拉取且无数据时展示 3 行 2 列 SkeletonCard；
+ * - 空态：无账号引导跳转账号页，有账号引导刷新；
+ * - 网格：按容器宽度自适应 1 / 2 / 3 / 4 列，卡片经状态工厂派生。
+ */
+export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
+  groupedModels,
+  isFetching,
+  disabledCatalogModelIds,
+  compressionPolicyAssignments,
+  testSummary,
+  isTestSuccess,
+  fetchError,
+  isTesting,
+  hasAccounts,
+  isDebugMode,
+  modelTestStatuses,
+  onTestConnection,
+  onRefresh,
+  onViewRawJson,
+  onViewModifiedJson,
+  onToggleGroup,
+  onEditPolicy,
+  onOpenVisionDetail,
+  onOpenReasoningDetail,
+  onOpenInfoDetail,
+  onNavigateToAccounts,
+  className,
+}) => {
+  const { s } = useTranslation();
+
+  const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess);
+  const statusText = testSummary
+    ?? (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
+    ?? (isFetching
+      ? s.modelsOfficialSyncing
+      : !hasAccounts
+        ? s.modelsNoAccountTitle
+        : groupedModels.length > 0
+          ? s.modelsOfficialSynced
+          : s.modelsOfficialWaitingSync);
+
+  const statusColor = (() => {
+    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-status-warning, #92400E)';
+    if (hasError) return 'var(--md-sys-color-error, #B91C1C)';
+    if (groupedModels.length > 0) return 'var(--studio-status-success, #047857)';
+    return 'var(--md-sys-color-on-surface-variant, #475569)';
+  })();
+
+  const cards = useMemo(
+    () =>
+      groupedModels.map((group) => ({
+        key: group.baseItem.catalogModelId,
+        state: createOfficialCardState(
+          {
+            group,
+            disabledCatalogModelIds,
+            compressionPolicyAssignments,
+            onToggle: () => onToggleGroup(group),
+            onEditPolicy: () => onEditPolicy(group.baseItem.catalogModelId),
+            onOpenVisionDetail: () => onOpenVisionDetail(group.baseName, group.baseItem.supportsVision),
+            onOpenReasoningDetail: () =>
+              onOpenReasoningDetail(group.baseName, group.variants.map((variant) => variant.label)),
+            onOpenInfoDetail: () => onOpenInfoDetail(buildOfficialMetaInfo(group)),
+          },
+          s,
+        ),
+        testStatus: modelTestStatuses[group.baseItem.catalogModelId] ?? null,
+      })),
+    [
+      groupedModels,
+      disabledCatalogModelIds,
+      compressionPolicyAssignments,
+      modelTestStatuses,
+      onToggleGroup,
+      onEditPolicy,
+      onOpenVisionDetail,
+      onOpenReasoningDetail,
+      onOpenInfoDetail,
+      s,
+    ],
+  );
+
+  return (
+    <div className={`flex w-full flex-col gap-4 ${className ?? ''}`}>
+      {/* 状态条 + 工具栏 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-0.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'animate-pulse' : ''}`}
+            style={{ backgroundColor: statusColor }}
+          />
+          <span
+            className="truncate text-[14px]"
+            style={{ color: hasError ? 'var(--md-sys-color-error, #B91C1C)' : 'var(--md-sys-color-on-surface, #0F172A)' }}
+            title={statusText}
+          >
+            {statusText}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ModernToolButton
+            icon={<Activity size={14} />}
+            text={s.modelsTestConnection}
+            onClick={onTestConnection}
+            enabled={!isTesting && hasAccounts}
+            isLoading={isTesting}
+          />
+          <ModernToolButton
+            icon={<RefreshCw size={14} />}
+            text={s.commonRefresh}
+            onClick={onRefresh}
+            enabled={!isFetching}
+            isLoading={isFetching}
+          />
+          {isDebugMode && (
+            <>
+              <ModernToolButton
+                icon={<Code2 size={14} />}
+                text={s.modelsRawJson}
+                onClick={onViewRawJson}
+              />
+              <ModernToolButton
+                icon={<FileCode2 size={14} />}
+                text={s.modelsModifiedJson}
+                onClick={onViewModifiedJson}
+              />
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 内容区 */}
+      {groupedModels.length === 0 && isFetching ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <SkeletonCard key={index} height={180} />
+          ))}
+        </div>
+      ) : groupedModels.length === 0 ? (
+        <div
+          className="flex w-full flex-col items-center gap-3 rounded-2xl border px-8 py-12"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          }}
+        >
+          {hasAccounts ? (
+            <Layers size={44} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+          ) : (
+            <CircleUserRound size={44} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+          )}
+          <span className="text-base font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            {hasAccounts ? s.modelsNoOfficialDetected : s.modelsNoAccountTitle}
+          </span>
+          <span className="text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            {hasAccounts ? s.modelsNoOfficialHint : s.modelsNoAccountHint}
+          </span>
+
+          <div className="mt-1 flex items-center gap-2">
+            {!hasAccounts && onNavigateToAccounts && (
+              <button
+                type="button"
+                onClick={onNavigateToAccounts}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                }}
+              >
+                <LogIn size={14} />
+                <span>{s.modelsGoToAccounts}</span>
+              </button>
+            )}
+            {hasAccounts ? (
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={onRefresh}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                }}
+              >
+                <RefreshCw size={14} />
+                <span>{s.modelsRefreshOfficial}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={onRefresh}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.03] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
+                style={{
+                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                  color: 'var(--md-sys-color-on-surface, #0F172A)',
+                }}
+              >
+                <RefreshCw size={14} />
+                <span>{s.commonRefresh}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {cards.map((card) => (
+            <UniversalModelCard key={card.key} state={card.state} testStatus={card.testStatus} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

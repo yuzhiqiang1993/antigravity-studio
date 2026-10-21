@@ -1,0 +1,93 @@
+/**
+ * L5 攻坚线 —— Activity（调用日志）页面增量 i18n 词条。
+ *
+ * 归属：仅 Activity 页面（`screens/Activity/**`）使用。
+ * 契约：`L5_ACTIVITY_ZH` 与 `L5_ACTIVITY_EN` 的 **key 集合必须完全一致**，
+ *       且不得与 `zh_CN.ts` / `en_US.ts` 中的既有 key 重复（重复即覆盖，属缺陷）。
+ *
+ * 模板占位符支持三种写法，由 `useTranslation().t(key, params)` 统一替换：
+ *   - `$count`            （CMP 原生写法，词边界安全）
+ *   - `${seconds}`        （CMP 模板字符串写法）
+ *   - `{{param}}`         （既有字典写法）
+ */
+export const L5_ACTIVITY_ZH = {
+  // 页面标题与操作区
+  activityPageTitle: '调用日志',
+  activityFilterButton: '日志筛选',
+  activityLatencyStatsButton: '延迟统计',
+  activityAutoScrollButton: '自动滚动',
+  activityClearLogsButton: '清空日志',
+
+  // 指标卡
+  activityMetricTotal: '最近请求',
+  activityMetricFailed: '异常请求',
+  activityMetricFirstToken: '首字耗时',
+  activityMetricTps: '输出速率',
+  activityMetricDuration: '会话耗时',
+  activityMetricCacheHit: '缓存命中率',
+  activityMetricFailedFilterTitle: '点击筛选失败请求 (4xx / 5xx)',
+  activityMetricTotalFilterTitle: '点击查看全部请求',
+  activityMetricLatencyDrillTitle: '点击查看模型延迟统计下钻',
+
+  // 行内徽章与 tooltip
+  activityStrategyRelay: '接力容灾',
+  activityStrategySticky: '粘性锁定',
+  activityStrategyRoundRobin: '轮询调度',
+  activityStrategyResetFirst: '重置优先',
+  activityBadgeSubagent: '子代理',
+  activityBadgeSubagentTitle: '该请求来自子代理（Subagent）会话',
+  activityBadgeCopyIdTitle: '点击复制完整 ID',
+  activityBadgeSessionTitle: '会话',
+  activityLatencyTierInstant: '极快',
+  activityLatencyTierFast: '快',
+  activityLatencyTierNormal: '一般',
+  activityLatencyTierSlow: '慢',
+  activityTokenTooltip: '输入 $input · 输出 $output · 缓存读取 $cache',
+  activityDefaultAccount: '默认账号',
+
+  // 筛选弹窗增量
+  activityFilterStatusPending: '在途 pending',
+  activityFilterStatusRetried: '重试 retried',
+  activityFilterEndpointsHint: '按端点分类快速筛选',
+} as const;
+
+export const L5_ACTIVITY_EN = {
+  // Page header and action bar
+  activityPageTitle: 'Activity Log',
+  activityFilterButton: 'Filters',
+  activityLatencyStatsButton: 'Latency',
+  activityAutoScrollButton: 'Auto Scroll',
+  activityClearLogsButton: 'Clear Logs',
+
+  // Metric cards
+  activityMetricTotal: 'Recent Requests',
+  activityMetricFailed: 'Failed Requests',
+  activityMetricFirstToken: 'First Token',
+  activityMetricTps: 'Throughput',
+  activityMetricDuration: 'Avg Duration',
+  activityMetricCacheHit: 'Cache Hit Rate',
+  activityMetricFailedFilterTitle: 'Click to filter failed requests (4xx / 5xx)',
+  activityMetricTotalFilterTitle: 'Click to view all requests',
+  activityMetricLatencyDrillTitle: 'Click to open model latency drill-down',
+
+  // Row badges and tooltips
+  activityStrategyRelay: 'Failover',
+  activityStrategySticky: 'Sticky',
+  activityStrategyRoundRobin: 'Round Robin',
+  activityStrategyResetFirst: 'Reset First',
+  activityBadgeSubagent: 'Subagent',
+  activityBadgeSubagentTitle: 'This request came from a Subagent session',
+  activityBadgeCopyIdTitle: 'Click to copy full ID',
+  activityBadgeSessionTitle: 'Session',
+  activityLatencyTierInstant: 'Instant',
+  activityLatencyTierFast: 'Fast',
+  activityLatencyTierNormal: 'Normal',
+  activityLatencyTierSlow: 'Slow',
+  activityTokenTooltip: 'Input $input · Output $output · Cache read $cache',
+  activityDefaultAccount: 'Default Account',
+
+  // Filter dialog extras
+  activityFilterStatusPending: 'In-flight (pending)',
+  activityFilterStatusRetried: 'Retried',
+  activityFilterEndpointsHint: 'Quick filter by endpoint category',
+} as const;

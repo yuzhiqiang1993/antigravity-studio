@@ -1,0 +1,400 @@
+package host
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
+)
+
+const (
+	officialCLIBaseURL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
+	officialAppURL     = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/"
+	officialIdeURL     = "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/"
+	vsMarketplaceURL   = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
+	defaultCacheTTL    = 6 * time.Hour
+)
+
+var (
+	versionPattern = regexp.MustCompile(`(?i)(?:Stable\s+)?Version:\s*([0-9]+(?:\.[0-9]+)*)`)
+	rolloutPattern = regexp.MustCompile(`(?i)Rolled\s+out\s+to\s+([0-9]+)%`)
+)
+
+type HostHTTPFetcher func(ctx context.Context, url, method string, headers map[string]string, body string) (string, error)
+
+type brewCaskResponse struct {
+	Version  string `json:"version"`
+	Homepage string `json:"homepage"`
+	URL      string `json:"url"`
+}
+
+type cliManifestResponse struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	SHA512  string `json:"sha512"`
+}
+
+type vsMarketplaceResponse struct {
+	Results []struct {
+		Extensions []struct {
+			ExtensionName string `json:"extensionName"`
+			Versions      []struct {
+				Version string `json:"version"`
+			} `json:"versions"`
+		} `json:"extensions"`
+	} `json:"results"`
+}
+
+// HostVersionChecker 官方 4 大核心宿主（IDE / App / CLI / VS Code 插件）在线版本与灰度监控器。
+//
+// 1:1 对齐 CMP `HostVersionChecker.kt`：
+//   - 优先通过 Google 官方 Cloud Run 自动更新集群与 VS Marketplace API 实时拉取最新版本；
+//   - 支持识别官方灰度发布比例（如 "Rolled out to 10%"）；
+//   - 6 小时内存防雪崩缓存，网络抖动或失败绝不污染缓存；
+//   - 支持单元测试无缝 Mock。
+type HostVersionChecker struct {
+	mu          sync.RWMutex
+	cache       map[string]model.HostVersionInfo
+	cacheTTL    time.Duration
+	httpClient  *http.Client
+	httpFetcher HostHTTPFetcher
+	onUpdate    func(hostKey string, info model.HostVersionInfo)
+}
+
+// NewHostVersionChecker 创建宿主版本检测器实例
+func NewHostVersionChecker(onUpdate ...func(hostKey string, info model.HostVersionInfo)) *HostVersionChecker {
+	var cb func(hostKey string, info model.HostVersionInfo)
+	if len(onUpdate) > 0 {
+		cb = onUpdate[0]
+	}
+
+	return &HostVersionChecker{
+		cache:    make(map[string]model.HostVersionInfo),
+		cacheTTL: defaultCacheTTL,
+		httpClient: &http.Client{
+			Timeout: 8 * time.Second,
+		},
+		onUpdate: cb,
+	}
+}
+
+// SetHTTPFetcherForTest 设置单元测试专用的 HTTP 抓取器
+func (c *HostVersionChecker) SetHTTPFetcherForTest(fetcher HostHTTPFetcher) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.httpFetcher = fetcher
+}
+
+// ClearCache 清理缓存（供测试使用）
+func (c *HostVersionChecker) ClearCache() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cache = make(map[string]model.HostVersionInfo)
+}
+
+// GetCached 获取已缓存的版本信息
+func (c *HostVersionChecker) GetCached(hostKey string) (model.HostVersionInfo, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	info, ok := c.cache[hostKey]
+	return info, ok
+}
+
+// CheckAll 并发检测所有宿主的最新版本
+func (c *HostVersionChecker) CheckAll(ctx context.Context, versions map[string]string, force bool) map[string]model.HostVersionInfo {
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	results := make(map[string]model.HostVersionInfo)
+
+	for k, v := range versions {
+		wg.Add(1)
+		go func(hostKey, curVer string) {
+			defer wg.Done()
+			info := c.CheckVersion(ctx, hostKey, curVer, force)
+			mu.Lock()
+			results[hostKey] = info
+			mu.Unlock()
+		}(k, v)
+	}
+
+	wg.Wait()
+	return results
+}
+
+// CheckVersion 检查单个宿主的最新版本
+func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, currentVersion string, force bool) model.HostVersionInfo {
+	now := time.Now().UnixMilli()
+
+	c.mu.RLock()
+	cached, hasCached := c.cache[hostKey]
+	c.mu.RUnlock()
+
+	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() && cached.CurrentVersion == currentVersion {
+		return cached
+	}
+
+	var result model.HostVersionInfo
+	switch strings.ToLower(hostKey) {
+	case "ide":
+		result = c.checkIDE(ctx, currentVersion)
+	case "app":
+		result = c.checkApp(ctx, currentVersion)
+	case "cli":
+		result = c.checkCLI(ctx, currentVersion)
+	case "extension", "vscode":
+		result = c.checkExtension(ctx, currentVersion)
+	default:
+		result = model.HostVersionInfo{
+			HostKey:        hostKey,
+			CurrentVersion: currentVersion,
+		}
+	}
+
+	finalInfo := result
+	finalInfo.LastCheckedAt = now
+
+	// 关键防护：仅当成功获取到非空的最新版本时才写入缓存，防止网络故障导致空值污染缓存 6 小时
+	if finalInfo.LatestVersion != "" {
+		c.mu.Lock()
+		c.cache[hostKey] = finalInfo
+		c.mu.Unlock()
+
+		if c.onUpdate != nil {
+			c.onUpdate(hostKey, finalInfo)
+		}
+	} else if hasCached {
+		// 网络故障时沿用历史有效缓存，但更新 currentVersion
+		cached.CurrentVersion = currentVersion
+		return cached
+	}
+
+	return finalInfo
+}
+
+func (c *HostVersionChecker) checkIDE(ctx context.Context, currentVersion string) model.HostVersionInfo {
+	// 1. 优先尝试 Google 官方 Cloud Run 自动更新服务
+	official := c.checkOfficialUpdaterRoot(ctx, "ide", officialIdeURL, currentVersion, "https://antigravity.google/download#antigravity-ide")
+	if official.LatestVersion != "" {
+		return official
+	}
+
+	// 2. 降级保底：Homebrew Cask
+	return c.checkCask(ctx, "ide", "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
+}
+
+func (c *HostVersionChecker) checkApp(ctx context.Context, currentVersion string) model.HostVersionInfo {
+	// 1. 优先尝试 Google 官方 Cloud Run 自动更新服务
+	official := c.checkOfficialUpdaterRoot(ctx, "app", officialAppURL, currentVersion, "https://antigravity.google/download#antigravity-2")
+	if official.LatestVersion != "" {
+		return official
+	}
+
+	// 2. 降级保底：Homebrew Cask
+	return c.checkCask(ctx, "app", "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
+}
+
+func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string) model.HostVersionInfo {
+	manifestURL := c.getCliManifestURL()
+	body, err := c.fetch(ctx, manifestURL, http.MethodGet, nil, "")
+	if err == nil && body != "" {
+		var resp cliManifestResponse
+		if err := json.Unmarshal([]byte(body), &resp); err == nil {
+			latest := strings.TrimRight(strings.TrimSpace(resp.Version), ".")
+			if latest != "" {
+				hasUpdate := currentVersion != "" && update.IsNewer(latest, currentVersion)
+				return model.HostVersionInfo{
+					HostKey:        "cli",
+					CurrentVersion: currentVersion,
+					LatestVersion:  latest,
+					HasUpdate:      hasUpdate,
+					ReleaseURL:     "https://antigravity.google/download#antigravity-cli",
+				}
+			}
+		}
+	}
+
+	// 2. 备选：从官方更新服务根端点纯文本提取
+	return c.checkOfficialUpdaterRoot(ctx, "cli", officialCLIBaseURL+"/", currentVersion, "https://antigravity.google/download#antigravity-cli")
+}
+
+func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion string) model.HostVersionInfo {
+	releaseURL := "https://marketplace.visualstudio.com/items?itemName=google.google-antigravity"
+	reqBody := `{"filters":[{"criteria":[{"filterType":7,"value":"google.google-antigravity"}]}],"flags":1}`
+	headers := map[string]string{
+		"Content-Type": "application/json",
+		"Accept":       "application/json;api-version=3.0-preview.1",
+	}
+
+	body, err := c.fetch(ctx, vsMarketplaceURL, http.MethodPost, headers, reqBody)
+	if err == nil && body != "" {
+		var resp vsMarketplaceResponse
+		if err := json.Unmarshal([]byte(body), &resp); err == nil {
+			if len(resp.Results) > 0 && len(resp.Results[0].Extensions) > 0 && len(resp.Results[0].Extensions[0].Versions) > 0 {
+				latest := strings.TrimRight(strings.TrimSpace(resp.Results[0].Extensions[0].Versions[0].Version), ".")
+				if latest != "" {
+					hasUpdate := currentVersion != "" && update.IsNewer(latest, currentVersion)
+					return model.HostVersionInfo{
+						HostKey:        "extension",
+						CurrentVersion: currentVersion,
+						LatestVersion:  latest,
+						HasUpdate:      hasUpdate,
+						ReleaseURL:     releaseURL,
+					}
+				}
+			}
+		}
+	}
+
+	return model.HostVersionInfo{
+		HostKey:        "extension",
+		CurrentVersion: currentVersion,
+		ReleaseURL:     releaseURL,
+	}
+}
+
+func (c *HostVersionChecker) checkOfficialUpdaterRoot(ctx context.Context, hostKey, url, currentVersion, releaseURL string) model.HostVersionInfo {
+	body, err := c.fetch(ctx, url, http.MethodGet, nil, "")
+	if err != nil || body == "" {
+		return model.HostVersionInfo{
+			HostKey:        hostKey,
+			CurrentVersion: currentVersion,
+			ReleaseURL:     releaseURL,
+		}
+	}
+
+	var latest string
+	if m := versionPattern.FindStringSubmatch(body); len(m) > 1 {
+		latest = strings.TrimRight(strings.TrimSpace(m[1]), ".")
+	}
+
+	var rolloutPercent *int
+	if m := rolloutPattern.FindStringSubmatch(body); len(m) > 1 {
+		if val, pErr := strconv.Atoi(m[1]); pErr == nil {
+			rolloutPercent = &val
+		}
+	}
+
+	hasUpdate := latest != "" && currentVersion != "" && update.IsNewer(latest, currentVersion)
+	return model.HostVersionInfo{
+		HostKey:        hostKey,
+		CurrentVersion: currentVersion,
+		LatestVersion:  latest,
+		HasUpdate:      hasUpdate,
+		ReleaseURL:     releaseURL,
+		RolloutPercent: rolloutPercent,
+	}
+}
+
+func (c *HostVersionChecker) checkCask(ctx context.Context, hostKey, caskName, currentVersion, fallbackHomepage string) model.HostVersionInfo {
+	apiURL := fmt.Sprintf("https://formulae.brew.sh/api/cask/%s.json", caskName)
+	headers := map[string]string{"Accept": "application/json"}
+	body, err := c.fetch(ctx, apiURL, http.MethodGet, headers, "")
+	if err != nil || body == "" {
+		return model.HostVersionInfo{
+			HostKey:        hostKey,
+			CurrentVersion: currentVersion,
+			ReleaseURL:     fallbackHomepage,
+		}
+	}
+
+	var resp brewCaskResponse
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		return model.HostVersionInfo{
+			HostKey:        hostKey,
+			CurrentVersion: currentVersion,
+			ReleaseURL:     fallbackHomepage,
+		}
+	}
+
+	rawVer := resp.Version
+	if idx := strings.Index(rawVer, ","); idx != -1 {
+		rawVer = rawVer[:idx]
+	}
+	latest := strings.TrimRight(strings.TrimSpace(rawVer), ".")
+
+	homepage := fallbackHomepage
+	if strings.TrimSpace(resp.Homepage) != "" {
+		homepage = resp.Homepage
+	}
+
+	hasUpdate := latest != "" && currentVersion != "" && update.IsNewer(latest, currentVersion)
+	return model.HostVersionInfo{
+		HostKey:        hostKey,
+		CurrentVersion: currentVersion,
+		LatestVersion:  latest,
+		HasUpdate:      hasUpdate,
+		ReleaseURL:     homepage,
+	}
+}
+
+func (c *HostVersionChecker) getCliManifestURL() string {
+	osName := runtime.GOOS
+	if strings.Contains(osName, "darwin") {
+		osName = "darwin"
+	} else if strings.Contains(osName, "windows") {
+		osName = "windows"
+	} else {
+		osName = "linux"
+	}
+
+	archName := runtime.GOARCH
+	if archName == "arm64" {
+		archName = "arm64"
+	} else {
+		archName = "amd64"
+	}
+
+	return fmt.Sprintf("%s/manifests/%s_%s.json", officialCLIBaseURL, osName, archName)
+}
+
+func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, headers map[string]string, body string) (string, error) {
+	c.mu.RLock()
+	customFetcher := c.httpFetcher
+	c.mu.RUnlock()
+
+	if customFetcher != nil {
+		return customFetcher(ctx, url, method, headers, body)
+	}
+
+	var bodyReader io.Reader
+	if body != "" {
+		bodyReader = strings.NewReader(body)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
+	if err != nil {
+		return "", err
+	}
+
+	req.Header.Set("User-Agent", "AntigravityStudio")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	return string(bytes.TrimSpace(data)), nil
+}

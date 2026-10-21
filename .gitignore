@@ -1,118 +1,26 @@
-# ==========================================
-# 1. Gradle & Build Output
-# ==========================================
-.gradle/
-build/
-**/build/
-bin/
-out/
-.kotlin/
-kotlin-js-store/
-
-# ==========================================
-# 2. Package & Archive Files
-# ==========================================
-*.jar
-*.war
-*.nar
-*.ear
-*.zip
-*.tar.gz
-*.rar
-*.7z
-
-# 必须保留 Gradle Wrapper 核心 jar 文件
-!gradle/wrapper/gradle-wrapper.jar
-
-# ==========================================
-# 3. Desktop Installer & Distribution Packages
-# ==========================================
-*.dmg
-*.pkg
-*.msi
-*.exe
-*.deb
-*.rpm
-
-# ==========================================
-# 4. IDE & Editor Files
-# ==========================================
-# IntelliJ IDEA / Android Studio
-.idea/
-*.iml
-*.iws
-*.ipr
-.idea_modules/
-
-# VS Code & Fleet
-.vscode/
-.fleet/
-
-# Eclipse & NetBeans
-.project
-.classpath
-.settings/
-nbproject/
-nb-configuration.xml
-
-# ==========================================
-# 5. Local Properties & Secrets
-# ==========================================
-local.properties
-*.local
-private.properties
-keystore.properties
-*.jks
-*.keystore
-*.env
-*.env.*
-!*.env.example
-
-# ==========================================
-# 6. OS-specific Artifacts
-# ==========================================
-# macOS
+.task
+bin
+frontend/dist
+frontend/node_modules
+frontend/.bindings-tmp*
+build/linux/appimage/build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 .DS_Store
-.AppleDouble
-.LSOverride
-Icon\r\r
-._*
-.Spotlight-V100
-.Trashes
-
-# Windows
-Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
-desktop.ini
-$RECYCLE.BIN/
-
-# Linux
-*~
-.fuse_hidden*
-.directory
-.Trash-*
-
-# ==========================================
-# 7. Logs, Dumps & Temp Files
-# ==========================================
-*.log
-hs_err_pid*
-replay_pid*
-*.hprof
-tmp/
-temp/
-.tmp/
-
-# ==========================================
-# 8. Local AI Workspace Artifacts & Local Docs
-# ==========================================
-.ai-local/
 .agents/
+.ai-local/
 .workbuddy-ai/
-__pycache__/
-*.pyc
-.codegraph/
-docs/
+# Local design / handoff docs
+/docs/
+/HANDOFF.md
+/ALIGNMENT_PLAN.md
+/PLAN.md
+/TEST_READY.md
+node_modules/
+*.exe
+*.dmg
+build/darwin-*/
+build/windows/
+build/linux/
+.mygo/
 
+build/.staging*

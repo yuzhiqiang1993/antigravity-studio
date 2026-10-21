@@ -1,0 +1,442 @@
+package pool
+
+import (
+	"math"
+	"math/rand"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const (
+	BaseBackoffMs    int64 = 5000   // 5s 基础退避
+	MaxBackoffMs     int64 = 300000 // 5m 最大退避
+	FailuresToTrip   int   = 3      // 连续 3 次 429/5xx 触发熔断
+	ProbeTimeoutSecs int64 = 30     // 半开探针超时时间 (秒)
+)
+
+// breakerEntry 单账号在单模型族下的断路器状态记录
+type breakerEntry struct {
+	mu                  sync.Mutex
+	state               model.CircuitBreakerState
+	consecutiveFailures int
+	tripCount           int
+	nextRetryTime       time.Time
+	halfOpenProbeLeased bool
+	probeLeaseTime      time.Time
+}
+
+// AccountCircuitBreaker 三态断路器 (CLOSED, OPEN, HALF_OPEN)
+type AccountCircuitBreaker struct {
+	mu      sync.RWMutex
+	entries map[string]*breakerEntry // key: accountID + ":" + family
+	rng     *rand.Rand
+	rngMu   sync.Mutex
+}
+
+func NewAccountCircuitBreaker() *AccountCircuitBreaker {
+	return &AccountCircuitBreaker{
+		entries: make(map[string]*breakerEntry),
+		rng:     rand.New(rand.NewSource(time.Now().UnixNano())),
+	}
+}
+
+func (cb *AccountCircuitBreaker) getEntry(accountID, family string) *breakerEntry {
+	if family == "" {
+		family = "gemini"
+	}
+	key := accountID + ":" + family
+
+	cb.mu.RLock()
+	entry, exists := cb.entries[key]
+	cb.mu.RUnlock()
+	if exists {
+		return entry
+	}
+
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	if entry, exists = cb.entries[key]; exists {
+		return entry
+	}
+	entry = &breakerEntry{
+		state: model.CircuitBreakerClosed,
+	}
+	cb.entries[key] = entry
+	return entry
+}
+
+// CanAcquireLease 检查该账号是否可被调度执行。若处于 HALF_OPEN 且 dryRun=false，原子抢占单探针许可证
+func (cb *AccountCircuitBreaker) CanAcquireLease(accountID, family string, dryRun bool) bool {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	now := time.Now()
+
+	switch entry.state {
+	case model.CircuitBreakerClosed:
+		return true
+
+	case model.CircuitBreakerOpen:
+		if now.Before(entry.nextRetryTime) {
+			return false
+		}
+		// 退避时间已到，自动转移至 HALF_OPEN
+		entry.state = model.CircuitBreakerHalfOpen
+		entry.halfOpenProbeLeased = false
+		fallthrough
+
+	case model.CircuitBreakerHalfOpen:
+		// 检查之前的探针是否超时
+		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) > time.Duration(ProbeTimeoutSecs)*time.Second {
+			entry.halfOpenProbeLeased = false
+		}
+
+		if !entry.halfOpenProbeLeased {
+			if !dryRun {
+				entry.halfOpenProbeLeased = true
+				entry.probeLeaseTime = now
+			}
+			return true
+		}
+		return false
+
+	default:
+		return true
+	}
+}
+
+// RecordSuccess 记录请求成功 (200 OK)。
+// 与 CMP 对齐：若断路器已处于 OPEN，在途迟滞成功不得冲刷熔断状态。
+func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	if entry.state == model.CircuitBreakerOpen {
+		return
+	}
+
+	entry.state = model.CircuitBreakerClosed
+	entry.consecutiveFailures = 0
+	entry.tripCount = 0
+	entry.halfOpenProbeLeased = false
+}
+
+// RecordFailure 记录请求失败 (429 Too Many Requests 或 5xx Server Error)。
+// 403 仅由 CooldownTracker 记录长冷却，不计入断路器（对齐 CMP）。
+func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int) {
+	if statusCode != 429 && (statusCode < 500 || statusCode > 599) {
+		return
+	}
+
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	// 已经 OPEN 时，后续在途失败不再重复递增 tripCount / 延长退避。
+	if entry.state == model.CircuitBreakerOpen {
+		return
+	}
+
+	entry.consecutiveFailures++
+	now := time.Now()
+
+	if entry.state == model.CircuitBreakerHalfOpen || entry.consecutiveFailures >= FailuresToTrip {
+		entry.state = model.CircuitBreakerOpen
+		entry.tripCount++
+		entry.halfOpenProbeLeased = false
+
+		backoffMs := cb.calculateBackoffMs(entry.tripCount)
+		entry.nextRetryTime = now.Add(time.Duration(backoffMs) * time.Millisecond)
+	}
+}
+
+// CalculateBackoffMs 导出计算退避时长的辅助方法
+func (cb *AccountCircuitBreaker) CalculateBackoffMs(tripCount int) int64 {
+	return cb.calculateBackoffMs(tripCount)
+}
+
+func (cb *AccountCircuitBreaker) calculateBackoffMs(tripCount int) int64 {
+	if tripCount < 1 {
+		tripCount = 1
+	}
+
+	// 5000 * 2^(tripCount - 1), capped at 300000
+	shift := tripCount - 1
+	if shift > 10 {
+		shift = 10
+	}
+	raw := float64(BaseBackoffMs) * math.Pow(2, float64(shift))
+	if raw > float64(MaxBackoffMs) {
+		raw = float64(MaxBackoffMs)
+	}
+
+	// Jitter: ±20%
+	cb.rngMu.Lock()
+	factor := (cb.rng.Float64()*0.4 - 0.2) // [-0.2, 0.2]
+	cb.rngMu.Unlock()
+
+	jittered := raw * (1.0 + factor)
+	if jittered < 1 {
+		jittered = 1
+	}
+	return int64(jittered)
+}
+
+// GetState 获取账号断路器的当前状态信息
+func (cb *AccountCircuitBreaker) GetState(accountID, family string) (model.CircuitBreakerState, int, time.Time) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	if entry.state == model.CircuitBreakerOpen && time.Now().After(entry.nextRetryTime) {
+		entry.state = model.CircuitBreakerHalfOpen
+		entry.halfOpenProbeLeased = false
+	}
+	return entry.state, entry.consecutiveFailures, entry.nextRetryTime
+}
+
+// Reset 清除指定账号断路器记录
+func (cb *AccountCircuitBreaker) Reset(accountID string) {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+
+	for k := range cb.entries {
+		if k == accountID || len(k) > len(accountID) && k[:len(accountID)+1] == accountID+":" {
+			delete(cb.entries, k)
+		}
+	}
+}
+
+// ResetAll 清空全部断路器记录（1:1 对齐 CMP AccountCircuitBreaker.resetAll）
+func (cb *AccountCircuitBreaker) ResetAll() {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	cb.entries = make(map[string]*breakerEntry)
+}
+
+// CooldownTracker 429 冷却与退避追踪器（模型族细粒度分片，1:1 对齐 CMP AccountCooldownTracker）
+type CooldownTracker struct {
+	mu                sync.RWMutex
+	cooldowns         map[string]time.Time // key: accountID 或 accountID + ":" + family
+	exhaustedVersions map[string]int64     // 429 时的配额快照版本（fetchedAt），key 同上
+	breaker           *AccountCircuitBreaker
+}
+
+func NewCooldownTracker() *CooldownTracker {
+	return &CooldownTracker{
+		cooldowns:         make(map[string]time.Time),
+		exhaustedVersions: make(map[string]int64),
+	}
+}
+
+// SetCircuitBreaker 绑定断路器，使配额恢复时可以同步复位对应模型族状态。
+func (ct *CooldownTracker) SetCircuitBreaker(breaker *AccountCircuitBreaker) {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	ct.breaker = breaker
+}
+
+func cooldownKey(accountID, family string) string {
+	if family == "" {
+		return accountID
+	}
+	return accountID + ":" + strings.ToLower(family)
+}
+
+// MarkCooldown 针对指定账号标记冷却。若指定了模型族，则仅冷却该模型族调用（对齐 CMP rateLimitExpirations）
+func (ct *CooldownTracker) MarkCooldown(accountID string, duration time.Duration, family ...string) {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	key := accountID
+	if len(family) > 0 && family[0] != "" {
+		key = cooldownKey(accountID, family[0])
+	}
+	if duration <= 0 {
+		delete(ct.cooldowns, key)
+		return
+	}
+	ct.cooldowns[key] = time.Now().Add(duration)
+}
+
+// Record429 记录 429：写入冷却截止时间与配额版本锁。
+// 版本锁保证即便时间冷却结束，也必须等到更新的健康配额快照才能恢复调度，
+// 避免“冷却一过立刻又被同一耗尽账号打崩”的振荡。
+func (ct *CooldownTracker) Record429(accountID, family string, duration time.Duration, fetchedAt int64) {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	key := cooldownKey(accountID, family)
+	if duration > 0 {
+		ct.cooldowns[key] = time.Now().Add(duration)
+	}
+	ct.exhaustedVersions[key] = fetchedAt
+}
+
+// RecordForbidden 记录 403：保留长冷却，但不写入配额版本锁。
+func (ct *CooldownTracker) RecordForbidden(accountID, family string, duration time.Duration) {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	if duration > 0 {
+		ct.cooldowns[cooldownKey(accountID, family)] = time.Now().Add(duration)
+	}
+}
+
+func (ct *CooldownTracker) ClearCooldown(accountID string) {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	prefix := accountID + ":"
+	for k := range ct.cooldowns {
+		if k == accountID || strings.HasPrefix(k, prefix) {
+			delete(ct.cooldowns, k)
+		}
+	}
+	for k := range ct.exhaustedVersions {
+		if k == accountID || strings.HasPrefix(k, prefix) {
+			delete(ct.exhaustedVersions, k)
+		}
+	}
+}
+
+// Clear 清空全部冷却倒计时与配额版本锁，并复位关联的断路器（1:1 对齐 CMP AccountCooldownTracker.clear）
+func (ct *CooldownTracker) Clear() {
+	ct.mu.Lock()
+	ct.cooldowns = make(map[string]time.Time)
+	ct.exhaustedVersions = make(map[string]int64)
+	breaker := ct.breaker
+	ct.mu.Unlock()
+	if breaker != nil {
+		breaker.ResetAll()
+	}
+}
+
+// IsCoolingDown 检查账号是否处于冷却期（支持模型族隔离）。
+// 时间窗未过，或仍存在未清理的配额版本锁，都视为不可调度。
+func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) bool {
+	ct.mu.RLock()
+	defer ct.mu.RUnlock()
+	now := time.Now()
+
+	// 1. 若检查指定模型族，看特定模型族冷却或全局冷却
+	if len(family) > 0 && family[0] != "" {
+		famKey := cooldownKey(accountID, family[0])
+		if until, ok := ct.cooldowns[famKey]; ok && now.Before(until) {
+			return true
+		}
+		if until, ok := ct.cooldowns[accountID]; ok && now.Before(until) {
+			return true
+		}
+		if _, ok := ct.exhaustedVersions[famKey]; ok {
+			return true
+		}
+		if _, ok := ct.exhaustedVersions[accountID+":default"]; ok {
+			return true
+		}
+		if _, ok := ct.exhaustedVersions[accountID]; ok {
+			return true
+		}
+		return false
+	}
+
+	// 2. 未指定模型族时，检查是否存在任意有效冷却（全局或任一模型族）
+	prefix := accountID + ":"
+	for k, until := range ct.cooldowns {
+		if (k == accountID || strings.HasPrefix(k, prefix)) && now.Before(until) {
+			return true
+		}
+	}
+	for k := range ct.exhaustedVersions {
+		if k == accountID || strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// CleanRecovered 在配额快照更新后扫描并解除已恢复健康的冷却与版本锁。
+// 与 CMP cleanRecoveredExpirations 对齐：时间窗已过 + 快照非错误 + 版本已前进 + 配额健康，四者同时满足才解锁。
+func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSnapshot, thresholdPercent int) {
+	if len(quotas) == 0 {
+		return
+	}
+	now := time.Now()
+
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+
+	for key, failedVersion := range ct.exhaustedVersions {
+		if until, ok := ct.cooldowns[key]; ok && now.Before(until) {
+			continue
+		}
+
+		accountID, family := splitCooldownKey(key)
+		snap, ok := quotas[accountID]
+		if !ok || snap.IsError || snap.IsForbidden {
+			continue
+		}
+		if failedVersion > 0 && snap.FetchedAt <= failedVersion {
+			continue
+		}
+		if !quotasHealthyForFamily(&snap, family, thresholdPercent) {
+			continue
+		}
+
+		delete(ct.exhaustedVersions, key)
+		delete(ct.cooldowns, key)
+		if ct.breaker != nil {
+			ct.breaker.RecordSuccess(accountID, family)
+		}
+	}
+}
+
+func splitCooldownKey(key string) (accountID, family string) {
+	if idx := strings.LastIndex(key, ":"); idx > 0 {
+		return key[:idx], key[idx+1:]
+	}
+	return key, "default"
+}
+
+func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
+	thresholdFraction := float64(thresholdPercent) / 100.0
+
+	var checks []model.ModelQuotaInfo
+	if family == "default" {
+		// 全局检查：所有分组桶 + 模型桶
+		for _, g := range snap.Groups {
+			checks = append(checks, g.Buckets...)
+		}
+		checks = append(checks, snap.Models...)
+	} else {
+		if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
+			checks = append(checks, *weekly)
+		}
+		checks = append(checks, FamilyFiveHourQuotas(snap, family)...)
+	}
+
+	if len(checks) == 0 {
+		return false
+	}
+	for _, q := range checks {
+		frac := q.RemainingFraction
+		if q.IsExhausted || q.Percentage <= thresholdPercent || frac <= thresholdFraction || !isFiniteFraction(frac) {
+			return false
+		}
+	}
+	return true
+}
+
+func (ct *CooldownTracker) GetThawTime(accountID string, family ...string) (time.Time, bool) {
+	ct.mu.RLock()
+	defer ct.mu.RUnlock()
+	if len(family) > 0 && family[0] != "" {
+		famKey := accountID + ":" + strings.ToLower(family[0])
+		if until, ok := ct.cooldowns[famKey]; ok {
+			return until, true
+		}
+	}
+	until, ok := ct.cooldowns[accountID]
+	return until, ok
+}

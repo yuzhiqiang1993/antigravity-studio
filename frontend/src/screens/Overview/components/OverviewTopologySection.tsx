@@ -1,0 +1,706 @@
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { ChevronUp } from 'lucide-react';
+import { useTranslation } from '../../../i18n';
+import type { HostDetailedStatus } from '../../../types';
+import type {
+  HostKey,
+  Point,
+  Bounds,
+  TargetCardNode,
+} from '../types';
+import {
+  dominantFlowPhase,
+  normalizeTopologySessions,
+  normalizeHostKey,
+  targetCardKey,
+  topologySlotKey,
+  aggregateByAccountAndModel,
+  toStableLocalBounds,
+  centerRight,
+  ZERO_POINT,
+} from '../types';
+import {
+  calculateEvenAnchorOffset,
+  TopologySlotAllocator,
+  StableCardOrder,
+} from './TopologyAnchorGeometry';
+import { resolveSessionColorMap } from './sessionColors';
+import { TopologyCanvas } from './TopologyCanvas';
+import { HostCompactColumn, type HostCompactNode } from './HostCompactColumn';
+import { StudioGatewayHub } from './StudioGatewayHub';
+import { SessionCompactColumn } from './SessionCompactColumn';
+import { TopologyTickerBar, TOPOLOGY_TICKER_HEIGHT } from '../TopologyTickerBar';
+import { resolveGatewayPort } from '../../../utils/gatewayPort';
+import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
+import { useAccountStore } from '../../../stores/useAccountStore';
+
+const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
+
+export interface OverviewTopologySectionProps {
+  hosts: HostDetailedStatus[];
+  activeSessions: any[];
+  summary: any;
+  recentLogs?: any[];
+  latestEvent?: any;
+  isDark?: boolean;
+  isPrivacy?: boolean;
+  isTickerCollapsed?: boolean;
+  onTickerCollapseChange?: (collapsed: boolean) => void;
+  onCopyAddress?: () => void;
+  className?: string;
+}
+
+export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = ({
+  hosts,
+  activeSessions: rawSessions,
+  summary,
+  recentLogs,
+  latestEvent,
+  isDark = false,
+  isPrivacy = false,
+  isTickerCollapsed = false,
+  onTickerCollapseChange,
+  onCopyAddress,
+  className,
+}) => {
+  const { s } = useTranslation();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const startedAtMapRef = useRef<Map<string, number>>(new Map());
+
+  // 1. 规范化会话与目标聚合
+  const normalizedSessions = useMemo(() => {
+    // startedAt 解析器：真实按请求 ID 固化起始时刻，确保飞行粒子动画平滑连续
+    const now = Date.now();
+    const map = startedAtMapRef.current;
+    const activeIds = new Set<string>();
+    const sessions = normalizeTopologySessions(rawSessions, (requestId, elapsedSeconds) => {
+      const key = requestId || 'default';
+      activeIds.add(key);
+      const cached = map.get(key);
+      if (cached !== undefined) return cached;
+      const computed = now - Math.max(0, elapsedSeconds) * 1000;
+      map.set(key, computed);
+      return computed;
+    });
+    for (const k of Array.from(map.keys())) {
+      if (!activeIds.has(k)) map.delete(k);
+    }
+    return sessions;
+  }, [rawSessions]);
+
+  // 2. 稳定卡片排序保持器（1:1 对齐 CMP `stableCardKeys`）
+  const cardOrderRef = useRef(new StableCardOrder());
+
+  // 左列宿主：1:1 对齐 CMP `RouteTopologyCoordinator` 的过滤口径
+  //   proxyActiveMap[hostType] == true || hostPhases.containsKey(hostType)
+  // 即「已开启代理」或「当前有活跃会话」的宿主才展示。
+  // 后者是必要的兜底：宿主接管状态依赖磁盘收据探测，可能滞后于真实流量；
+  // 只要该宿主确实有请求经过本代理，就必须有卡片与光缆，否则连线会指向不存在的端点。
+  const activeHostKeys = useMemo(() => {
+    const proxyActive = new Set(
+      (hosts ?? [])
+        .filter(
+          (host) =>
+            host?.integration_state === 'MANAGED' &&
+            host?.configuration_state !== 'NEEDS_UPDATE'
+        )
+        .map((host) => normalizeHostKey(host.type) ?? String(host.type))
+    );
+    const withSessions = new Set<string>();
+    for (const session of normalizedSessions) {
+      const key = normalizeHostKey(session.sourceHost) ?? session.sourceHost;
+      if (key) withSessions.add(key);
+    }
+    return SORTED_HOST_KEYS.filter((key) => proxyActive.has(key) || withSessions.has(key));
+  }, [hosts, normalizedSessions]);
+
+  const hostIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    activeHostKeys.forEach((key, idx) => map.set(key, idx));
+    return map;
+  }, [activeHostKeys]);
+
+  const accounts = useAccountStore((s) => s.accounts);
+  const quotas = useAccountStore((s) => s.quotas);
+
+  const rawTargetCards = useMemo(() => {
+    return aggregateByAccountAndModel(normalizedSessions, accounts, quotas);
+  }, [normalizedSessions, accounts, quotas]);
+
+  const targetCards = useMemo(() => {
+    const orderedKeys = cardOrderRef.current.resolve(
+      rawTargetCards.map((c) => ({ key: c.key, sourceHost: c.sourceHost })),
+      hostIndexMap
+    );
+    const cardMap = new Map(rawTargetCards.map((c) => [c.key, c]));
+    return orderedKeys.map((k) => cardMap.get(k)).filter((c): c is TargetCardNode => Boolean(c));
+  }, [rawTargetCards, hostIndexMap]);
+
+  // 3. 宿主节点状态（严格按顺序：2.0 -> VS Code -> CLI -> IDE）
+  const hostNodes = useMemo<HostCompactNode[]>(() => {
+    return activeHostKeys.map((key) => {
+      const hostSessions = normalizedSessions.filter(
+        (sess) => (normalizeHostKey(sess.sourceHost) ?? sess.sourceHost) === key
+      );
+      const phases = hostSessions.map((s) => s.phase);
+      const phase = dominantFlowPhase(phases);
+      return { hostType: key, phase, requestIds: hostSessions.map((sess) => sess.requestId) };
+    });
+  }, [normalizedSessions, activeHostKeys]);
+
+  // 4. DOM 测量与锚点采集（全局动态联动同步体系）
+  const [hostBounds, setHostBounds] = useState<Record<string, Bounds>>({});
+  const [hubCenterBounds, setHubCenterBounds] = useState<Bounds | null>(null);
+  const [targetCardBounds, setTargetCardBounds] = useState<Record<string, Bounds>>({});
+  const [idleAnchor, setIdleAnchor] = useState<Point | null>(null);
+  const [hoveredRequestId, setHoveredRequestId] = useState<string | null>(null);
+
+  // 维护活跃 DOM 节点的实时引用字典
+  const hostElementsMap = useRef<Map<HostKey, HTMLElement>>(new Map());
+  const targetCardElementsMap = useRef<Map<string, HTMLElement>>(new Map());
+  const hubElementRef = useRef<HTMLElement | null>(null);
+  const idleElementRef = useRef<HTMLElement | null>(null);
+
+  /**
+   * 全量同步所有卡片的最新坐标位置（解决兄弟卡片增加/减少、列表垂直居中位移时的漂移问题）
+   */
+  const syncAllBounds = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // 1. 同步所有宿主卡片最新位置
+    const nextHosts: Record<string, Bounds> = {};
+    hostElementsMap.current.forEach((el, key) => {
+      if (el.isConnected) {
+        nextHosts[key] = toStableLocalBounds(el, container);
+      }
+    });
+    setHostBounds(nextHosts);
+
+    // 2. 同步所有目标卡片最新位置
+    const nextTargets: Record<string, Bounds> = {};
+    targetCardElementsMap.current.forEach((el, key) => {
+      if (el.isConnected) {
+        nextTargets[key] = toStableLocalBounds(el, container);
+      }
+    });
+    setTargetCardBounds(nextTargets);
+
+    // 3. 同步中枢卡片最新位置
+    if (hubElementRef.current?.isConnected) {
+      setHubCenterBounds(toStableLocalBounds(hubElementRef.current, container));
+    }
+
+    // 4. 同步待命静息卡片位置
+    if (idleElementRef.current?.isConnected) {
+      const b = toStableLocalBounds(idleElementRef.current, container);
+      setIdleAnchor({ x: b.x + 6, y: b.y + b.height / 2 });
+    }
+  }, []);
+
+  // 当宿主列表改变（如开启了 VS Code 代理变成 2 个宿主）、目标卡片列表改变、或会话数改变时，
+  // 必须在浏览器完成 DOM 布局（Flexbox 重新居中）后的下一帧全量重新测量所有卡片真实位置，
+  // 彻底根除宿主卡片位移而端点留在原地的脱节 Bug！
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      syncAllBounds();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [activeHostKeys, targetCards, normalizedSessions.length, syncAllBounds]);
+
+  // 核心：调度底栏折叠/展开动画平滑同步（360ms 逐帧高频追踪，1:1 对齐 CMP 动画联动态）
+  // 当底栏通过 CSS max-height transition 展开或收起时，外层高度在 300ms 内平滑改变，
+  // 中间的宿主、中枢与目标卡片在 Flexbox 布局下随高度垂直滑动重新居中。
+  // 通过逐帧 rAF 追踪，使顶部的光缆、端点圆环和物理连接点与卡片 100% 紧贴同步滑动，杜绝任何滞后与跳变！
+  useEffect(() => {
+    let animId: number;
+    const startMs = performance.now();
+    const durationMs = 360;
+
+    const tick = (nowMs: number) => {
+      syncAllBounds();
+      if (nowMs - startMs < durationMs) {
+        animId = requestAnimationFrame(tick);
+      } else {
+        syncAllBounds();
+      }
+    };
+
+    animId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animId);
+  }, [isTickerCollapsed, syncAllBounds]);
+
+  // 卡片增删/让位动效期间的逐帧坐标追踪。
+  // 卡片入场、退场与 FLIP 让位都用 transform 位移，transform 不会触发 ResizeObserver，
+  // 若只依赖静态测量，光缆端点会留在旧位置、与卡片脱节。此处按需拉起一段 rAF 轮询，
+  // 由子列在起播补间时申请时长，动效结束自动停摆（空闲不产生任何开销）。
+  const motionUntilRef = useRef(0);
+  const motionRafRef = useRef<number | null>(null);
+
+  const requestMotionSync = useCallback(
+    (durationMs: number) => {
+      motionUntilRef.current = Math.max(motionUntilRef.current, performance.now() + durationMs);
+      if (motionRafRef.current !== null) return;
+      const step = () => {
+        syncAllBounds();
+        if (performance.now() < motionUntilRef.current) {
+          motionRafRef.current = requestAnimationFrame(step);
+        } else {
+          motionRafRef.current = null;
+        }
+      };
+      motionRafRef.current = requestAnimationFrame(step);
+    },
+    [syncAllBounds]
+  );
+
+  useEffect(() => () => {
+    if (motionRafRef.current !== null) cancelAnimationFrame(motionRafRef.current);
+    motionRafRef.current = null;
+  }, []);
+
+  // 监听大盘容器尺寸与全局窗口缩放
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+    const ro = new ResizeObserver(() => syncAllBounds());
+    ro.observe(container);
+    window.addEventListener('resize', syncAllBounds);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncAllBounds);
+    };
+  }, [syncAllBounds]);
+
+  // 宿主卡片消失后清理其陈旧边界
+  useEffect(() => {
+    setHostBounds((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const keep = new Set<string>(activeHostKeys);
+      if (keys.every((key) => keep.has(key))) return prev;
+      const next: Record<string, Bounds> = {};
+      for (const key of keys) {
+        if (keep.has(key)) next[key] = prev[key];
+        else hostElementsMap.current.delete(key as HostKey);
+      }
+      return next;
+    });
+  }, [activeHostKeys]);
+
+  // 目标卡片退场后同理清理陈旧边界
+  useEffect(() => {
+    setTargetCardBounds((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const keep = new Set(targetCards.map((card) => card.key));
+      if (keys.every((key) => keep.has(key))) return prev;
+      const next: Record<string, Bounds> = {};
+      for (const key of keys) {
+        if (keep.has(key)) next[key] = prev[key];
+        else targetCardElementsMap.current.delete(key);
+      }
+      return next;
+    });
+  }, [targetCards]);
+
+  const handleHostPositioned = useCallback((hostType: HostKey, el: HTMLElement) => {
+    hostElementsMap.current.set(hostType, el);
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = toStableLocalBounds(el, container);
+    setHostBounds((prev) => ({ ...prev, [hostType]: bounds }));
+  }, []);
+
+  const handleHubPositioned = useCallback((el: HTMLElement) => {
+    hubElementRef.current = el;
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = toStableLocalBounds(el, container);
+    setHubCenterBounds(bounds);
+  }, []);
+
+  const handleTargetCardPositioned = useCallback((cardKey: string, el: HTMLElement) => {
+    targetCardElementsMap.current.set(cardKey, el);
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = toStableLocalBounds(el, container);
+    setTargetCardBounds((prev) => ({ ...prev, [cardKey]: bounds }));
+  }, []);
+
+  const handleIdleAnchorPositioned = useCallback((el: HTMLElement) => {
+    idleElementRef.current = el;
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = toStableLocalBounds(el, container);
+    setIdleAnchor({ x: bounds.x + 6, y: bounds.y + bounds.height / 2 });
+  }, []);
+
+  // 5. 稳定槽位分配器（1:1 对齐 CMP `TopologySlotAllocator`）
+  const hostSlotAllocatorRef = useRef(new TopologySlotAllocator());
+  const targetSlotAllocatorRef = useRef(new TopologySlotAllocator());
+
+  // 槽位键必须是「会话级」的 topologySlotKey（sessionId + 账号 + 模型），对齐 CMP：
+  // 一次会话里发起新请求会换 requestId，若用 requestId 做键，端点会当场跳到一个新槽位。
+  const hostSlotMap = useMemo(() => {
+    return hostSlotAllocatorRef.current.allocate(
+      normalizedSessions.map((s) => ({
+        slotKey: topologySlotKey(s),
+        groupKey: s.sourceHost ?? 'app',
+      }))
+    );
+  }, [normalizedSessions]);
+
+  const targetSlotMap = useMemo(() => {
+    return targetSlotAllocatorRef.current.allocate(
+      normalizedSessions.map((s) => ({
+        slotKey: topologySlotKey(s),
+        groupKey: targetCardKey(s),
+      }))
+    );
+  }, [normalizedSessions]);
+
+  // 6. 计算各光缆锚点坐标
+  const hostAnchors = useMemo<Point[]>(() => {
+    return activeHostKeys.map((key) => {
+      const b = hostBounds[key];
+      return b ? centerRight(b) : ZERO_POINT;
+    });
+  }, [hostBounds, activeHostKeys]);
+
+  /**
+   * 每个会话在两侧卡片边缘的纵向偏移（居中对称均分排布）。
+   *
+   * 采用组内稳定 slot 排序 + calculateEvenAnchorOffset 均分：
+   * 1. 彻底解决二分法在 2 并发时严重偏心（一个在中心，一个在偏上）的问题；
+   * 2. 彻底解决 3+ 并发时上密下疏、被顶到卡片顶沿导致连线异常向上拱起的问题；
+   * 3. 纵向偏移严格单调递增，为全链路无交叉提供严格的几何基准。
+   */
+  const hostOffsetByRequest = useMemo(() => {
+    const map = new Map<string, number>();
+    const byHost = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; slot: number }>>();
+    for (const sess of normalizedSessions) {
+      const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
+      if (!hostKey) continue;
+      const slot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const list = byHost.get(hostKey) ?? [];
+      list.push({ sess, slot });
+      byHost.set(hostKey, list);
+    }
+
+    byHost.forEach((items, hostKey) => {
+      const b = hostBounds[hostKey];
+      if (!b) return;
+      items.sort((a, b) => a.slot - b.slot);
+      const total = items.length;
+      items.forEach((item, rank) => {
+        // 宿主微卡 52px 高，留白 8px，等距均分
+        const offset = calculateEvenAnchorOffset(rank, total, b.height, 8);
+        map.set(item.sess.requestId, offset);
+      });
+    });
+    return map;
+  }, [normalizedSessions, hostBounds, hostSlotMap]);
+
+  const targetOffsetByRequest = useMemo(() => {
+    const map = new Map<string, number>();
+    const byTarget = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; slot: number }>>();
+    for (const sess of normalizedSessions) {
+      const cardKey = targetCardKey(sess);
+      const slot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const list = byTarget.get(cardKey) ?? [];
+      list.push({ sess, slot });
+      byTarget.set(cardKey, list);
+    }
+
+    byTarget.forEach((items, cardKey) => {
+      const b = targetCardBounds[cardKey];
+      if (!b) return;
+      items.sort((a, b) => a.slot - b.slot);
+      const total = items.length;
+      items.forEach((item, rank) => {
+        // 目标卡片通常 64~72px 高，留白 10px，等距均分
+        const offset = calculateEvenAnchorOffset(rank, total, b.height, 10);
+        map.set(item.sess.requestId, offset);
+      });
+    });
+    return map;
+  }, [normalizedSessions, targetCardBounds, targetSlotMap]);
+
+  const sessionHostAnchors = useMemo<Point[]>(() => {
+    return normalizedSessions.map((sess) => {
+      const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
+      const b = hostKey ? hostBounds[hostKey] : null;
+      if (!b) return ZERO_POINT;
+      const offset = hostOffsetByRequest.get(sess.requestId) ?? 0;
+      // 向卡片内重叠 6px：卡片绘制在画布之上，重叠段被遮住，杜绝视觉缝隙
+      return { x: b.x + b.width - 6, y: b.y + b.height / 2 + offset };
+    });
+  }, [normalizedSessions, hostBounds, hostOffsetByRequest]);
+
+  const sessionAnchors = useMemo<Point[]>(() => {
+    return normalizedSessions.map((sess) => {
+      const b = targetCardBounds[targetCardKey(sess)];
+      if (!b) return ZERO_POINT;
+      const offset = targetOffsetByRequest.get(sess.requestId) ?? 0;
+      return { x: b.x + 6, y: b.y + b.height / 2 + offset };
+    });
+  }, [normalizedSessions, targetCardBounds, targetOffsetByRequest]);
+
+  // 7. 计算各光缆与中枢引脚锚点（严格拓扑保序 Planar Routing + 14px 呼吸间距）
+  const { hubLeftAnchors, sessionHubLeftAnchors } = useMemo(() => {
+    if (!hubCenterBounds) return { hubLeftAnchors: [], sessionHubLeftAnchors: [] };
+    const leftX = hubCenterBounds.x + 6;
+    const centerY = hubCenterBounds.y + hubCenterBounds.height / 2;
+    // 动态扩展中枢可用高度（最高 60% 约 160px），让多宿主、多会话在中枢边框充分舒展
+    const spanH = Math.min(hubCenterBounds.height * 0.6, 165);
+
+    const count = activeHostKeys.length;
+    const leftPins: Point[] =
+      count === 0
+        ? []
+        : count === 1
+        ? [{ x: leftX, y: centerY }]
+        : activeHostKeys.map((_, i) => ({
+            x: leftX,
+            y: centerY - spanH / 2 + (i * spanH) / (count - 1),
+          }));
+
+    // 每个会话在中枢左侧拥有独立物理接入点：
+    // 关键：与宿主卡片端点的 Y 轴几何排序保持 100% 同向单调，彻底根除空中 "X" 形交叉！
+    const sessionLeftPins: Point[] = new Array(normalizedSessions.length);
+    const PIN_GAP = 14; // 14px 呼吸间距，保证光晕与背景描边绝不粘连叠死
+
+    activeHostKeys.forEach((hostKey, hIdx) => {
+      const basePin = hIdx < leftPins.length ? leftPins[hIdx] : { x: leftX, y: centerY };
+      const groupItems: Array<{ globalIdx: number; slot: number }> = [];
+      normalizedSessions.forEach((sess, gIdx) => {
+        const hk = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
+        if (hk === hostKey) {
+          const slot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
+          groupItems.push({ globalIdx: gIdx, slot });
+        }
+      });
+
+      // 严格按 slot 升序排序，与卡片端点从上到下的 rank 顺序严格一致
+      groupItems.sort((a, b) => a.slot - b.slot);
+      const subCount = groupItems.length;
+
+      groupItems.forEach((item, localRank) => {
+        const rankOffset = (localRank - (subCount - 1) / 2) * PIN_GAP;
+        sessionLeftPins[item.globalIdx] = {
+          x: leftX,
+          y: basePin.y + rankOffset,
+        };
+      });
+    });
+
+    for (let i = 0; i < normalizedSessions.length; i += 1) {
+      if (!sessionLeftPins[i]) {
+        sessionLeftPins[i] = { x: leftX, y: centerY };
+      }
+    }
+
+    return { hubLeftAnchors: leftPins, sessionHubLeftAnchors: sessionLeftPins };
+  }, [hubCenterBounds, activeHostKeys, normalizedSessions, hostSlotMap]);
+
+  const hubRightAnchors = useMemo<Point[]>(() => {
+    if (!hubCenterBounds) return [];
+    const rightX = hubCenterBounds.x + hubCenterBounds.width - 6;
+    const centerY = hubCenterBounds.y + hubCenterBounds.height / 2;
+    if (normalizedSessions.length === 0) {
+      return [{ x: rightX, y: centerY }];
+    }
+
+    // 中枢右侧出点：结合左侧入点 Y 与右侧目标卡片端点 Y，平滑导流并严格保证右段单调保序
+    const rightPins: Point[] = new Array(normalizedSessions.length);
+
+    // 按目标卡片分组，使连向同一目标卡片的光缆在中枢出点端也是严格单调排布，彻底消除右侧自交叉
+    const byTarget = new Map<string, Array<{ globalIdx: number; slot: number }>>();
+    normalizedSessions.forEach((sess, gIdx) => {
+      const cardKey = targetCardKey(sess);
+      const slot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const list = byTarget.get(cardKey) ?? [];
+      list.push({ globalIdx: gIdx, slot });
+      byTarget.set(cardKey, list);
+    });
+
+    const PIN_GAP = 14;
+    byTarget.forEach((items) => {
+      // 按 targetSlot 升序排序，与目标卡片端点的 rank 一致
+      items.sort((a, b) => a.slot - b.slot);
+      const subCount = items.length;
+
+      // 计算该组在中枢右侧的基准高度：融合入点高度均值与目标卡片端点高度
+      const avgLeftY =
+        items.reduce((sum, item) => sum + (sessionHubLeftAnchors[item.globalIdx]?.y ?? centerY), 0) / subCount;
+      const firstTargetAnchor = sessionAnchors[items[0].globalIdx];
+      const targetY = firstTargetAnchor && firstTargetAnchor.y > 0 ? firstTargetAnchor.y : avgLeftY;
+      // 向右侧目标卡片方向做 30% 平滑倾斜引导
+      const baseY = avgLeftY * 0.7 + targetY * 0.3;
+
+      items.forEach((item, localRank) => {
+        const rankOffset = (localRank - (subCount - 1) / 2) * PIN_GAP;
+        rightPins[item.globalIdx] = {
+          x: rightX,
+          y: baseY + rankOffset,
+        };
+      });
+    });
+
+    for (let i = 0; i < normalizedSessions.length; i += 1) {
+      if (!rightPins[i]) {
+        const leftPin = sessionHubLeftAnchors[i];
+        rightPins[i] = { x: rightX, y: leftPin ? leftPin.y : centerY };
+      }
+    }
+
+    return rightPins;
+  }, [hubCenterBounds, normalizedSessions, sessionHubLeftAnchors, sessionAnchors, targetSlotMap]);
+
+  const activeHostIndices = useMemo(() => {
+    const set = new Set<number>();
+    normalizedSessions.forEach((s) => {
+      const hostKey = normalizeHostKey(s.sourceHost) ?? s.sourceHost;
+      if (hostKey) {
+        const idx = hostIndexMap.get(hostKey);
+        if (idx !== undefined) set.add(idx);
+      }
+    });
+    return set;
+  }, [normalizedSessions, hostIndexMap]);
+
+  const sessionSlotKeys = useMemo(() => {
+    return normalizedSessions.map((s) => s.requestId);
+  }, [normalizedSessions]);
+
+  // 每条会话一个稳定独立颜色，避免同宿主多会话共用宿主色而无法区分
+  const sessionColorMap = useMemo(
+    () => resolveSessionColorMap(normalizedSessions.map((s) => ({ key: s.requestId })), isDark),
+    [normalizedSessions, isDark]
+  );
+
+  const gatewayPort = resolveGatewayPort(summary?.proxy_port);
+  const isGatewayRunning = summary?.is_running ?? true;
+  const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);
+  const avgLatencyText = summary?.avg_latency || '--';
+  const activeChannelsCount = summary?.active_reqs ?? normalizedSessions.length;
+  const routingStrategyName = summary?.strategy || DEFAULT_ACCOUNT_POOL_STRATEGY;
+
+  return (
+    <div
+      ref={containerRef}
+      data-topology-section="true"
+      className={`relative w-full rounded-2xl border transition-all duration-300 overflow-hidden min-h-[380px] flex flex-col justify-between shadow-2xs ${className ?? ''}`}
+      style={{
+        backgroundColor: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
+        borderColor: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+        backdropFilter: 'blur(16px)',
+      }}
+    >
+      {/* 1. 动效画布：端到端 S 阶贝塞尔光缆与彗星流星 */}
+      <div className="absolute inset-0 pointer-events-none z-0">
+        <TopologyCanvas
+          hostAnchors={hostAnchors}
+          sessionHostAnchors={sessionHostAnchors}
+          hubLeftAnchors={hubLeftAnchors}
+          sessionHubLeftAnchors={sessionHubLeftAnchors}
+          hubRightAnchors={hubRightAnchors}
+          sessionAnchors={sessionAnchors}
+          sessions={normalizedSessions}
+          sessionSlotKeys={sessionSlotKeys}
+          idleSessionAnchor={idleAnchor}
+          isDark={isDark}
+          activeHostIndices={activeHostIndices}
+          hostTypes={activeHostKeys}
+          motionEnabled={true}
+          sessionColors={sessionColorMap}
+          highlightedRequestId={hoveredRequestId}
+        />
+      </div>
+
+      {/* 2. 上层三列黄金节点布局 (左: 宿主列 | 中: Gateway Hub | 右: 会话目标列) */}
+      <div className="relative z-10 flex-1 flex items-center justify-between px-6 py-4 min-h-[290px]">
+        {/* 左列：开启代理的宿主端点 (宽 228px) */}
+        <HostCompactColumn
+          hosts={hostNodes}
+          isDark={isDark}
+          anchorOffsets={hostOffsetByRequest}
+          sessionColors={sessionColorMap}
+          onRequestHover={setHoveredRequestId}
+          onAnchorPositioned={handleHostPositioned}
+          onMotion={requestMotionSync}
+        />
+
+        {/* 中列：高长型科技中枢卡片 (宽 192px x 高 268px) */}
+        <StudioGatewayHub
+          gatewayPort={gatewayPort}
+          isGatewayRunning={isGatewayRunning}
+          totalRequestsToday={totalRequestsToday}
+          avgLatencyText={avgLatencyText}
+          activeChannelsCount={activeChannelsCount}
+          activeSessionCount={normalizedSessions.length}
+          routingStrategyName={routingStrategyName}
+          isDark={isDark}
+          onHubPositioned={handleHubPositioned}
+          onCopyAddress={onCopyAddress}
+        />
+
+        {/* 右列：目标账号与模型卡片 (自适应弹性宽度 340px ~ 480px) */}
+        <SessionCompactColumn
+          cards={targetCards}
+          isDark={isDark}
+          isPrivacy={isPrivacy}
+          anchorOffsets={targetOffsetByRequest}
+          sessionColors={sessionColorMap}
+          onRequestHover={setHoveredRequestId}
+          onAnchorPositioned={handleTargetCardPositioned}
+          onIdleAnchorPositioned={handleIdleAnchorPositioned}
+          onMotion={requestMotionSync}
+        />
+      </div>
+
+      {/* 3. 调度情报底栏 (TopologyTickerBar) 与折叠过渡 */}
+      <div
+        onTransitionEnd={(event) => {
+          if (event.target === event.currentTarget) syncAllBounds();
+        }}
+        className="relative z-20 shrink-0 overflow-hidden transition-[height,opacity] duration-300"
+        style={{ height: isTickerCollapsed ? 0 : TOPOLOGY_TICKER_HEIGHT, opacity: isTickerCollapsed ? 0 : 1 }}
+      >
+        <TopologyTickerBar
+          activeSessions={normalizedSessions}
+          recentLogs={recentLogs ?? summary?.recent_logs ?? []}
+          latestEvent={latestEvent ?? summary?.latest_event ?? null}
+          proxyPort={gatewayPort}
+          isGatewayRunning={summary?.is_running}
+          isDark={isDark}
+          isPrivacy={isPrivacy}
+          onCollapseClick={() => onTickerCollapseChange?.(!isTickerCollapsed)}
+          isCollapsed={isTickerCollapsed}
+        />
+      </div>
+
+      {/* 4. 折叠态贴边展开把手 (1:1 对齐 CMP TickerCollapsedExpandHandle) */}
+      {isTickerCollapsed && (
+        <button
+          type="button"
+          onClick={() => onTickerCollapseChange?.(false)}
+          className={`absolute bottom-0 right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer ${
+            isDark
+              ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+          title="展开调度情报栏"
+        >
+          <span>{s.topologyTickerExpand || '展开调度信息'}</span>
+          <ChevronUp size={12} />
+        </button>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,899 @@
+// Package quota 实现账号实时配额抓取。
+//
+// 1:1 对齐 Kotlin 原版 `data/src/main/kotlin/com/yuzhiqiang/antigravity/data/quota/QuotaFetchService.kt`：
+//  1. 通过 `loadCodeAssist` 精确解析项目 ID、订阅层级与 Google One AI 积分；
+//  2. 通过 `retrieveUserQuotaSummary` 传入 `{"project": projectId}` 拉取双模型（Claude/Gemini）5 小时与周额度；
+//  3. 通过 `fetchAvailableModels` 获取细分模型池列表；
+//  4. 具备 Token 401 自动检测与续期重试容错。
+package quota
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+)
+
+const (
+	// defaultProjectID 官方默认项目标识
+	defaultProjectID = "cloudaicompanion-enterprise"
+
+	// defaultCloudCodeHost 官方云端代码服务默认地址
+	defaultCloudCodeHost = "https://daily-cloudcode-pa.googleapis.com"
+
+	// envCloudCodeURL 覆盖官方地址的环境变量名
+	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
+
+	// hostUserAgent 官方宿主 User-Agent
+	hostUserAgent = "antigravity/2.24.0"
+
+	// fetchTimeout 单次上游请求超时
+	fetchTimeout = 30 * time.Second
+)
+
+// TokenRefreshFunc 令牌续期回调：入参为 refreshToken，返回新的 accessToken。
+type TokenRefreshFunc func(refreshToken string) (string, error)
+
+// Fetcher 账号配额抓取器。
+type Fetcher struct {
+	httpClient *http.Client
+	// clientRegistry 账号级专属网络客户端注册表：
+	// 账号配置了专属代理时按代理隔离连接池，否则回退全局单例。
+	// 1:1 对齐 Kotlin `AccountHttpClientRegistry`。
+	clientRegistry *network.Registry
+	tokenRefresh   TokenRefreshFunc
+}
+
+// NewFetcher 创建配额抓取器实例。
+//
+// `tokenRefresh` 可为 nil；为 nil 时 401 不会触发续期重试。
+// `clientRegistry` 可为 nil，为 nil 时使用默认全局客户端（等价于未启用账号级代理）。
+func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry) *Fetcher {
+	return &Fetcher{
+		httpClient:     &http.Client{Timeout: fetchTimeout},
+		clientRegistry: clientRegistry,
+		tokenRefresh:   tokenRefresh,
+	}
+}
+
+// clientFor 返回该账号生效的 HTTP 客户端。
+//
+// 1:1 对齐 Kotlin：配额拉取属于短请求链路，走 apiClient。
+func (f *Fetcher) clientFor(account *model.AccountInfo) *http.Client {
+	if f.clientRegistry == nil {
+		return f.httpClient
+	}
+	return f.clientRegistry.GetAPIClient(account)
+}
+
+// cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
+func cloudCodeHosts() []string {
+	envURL := strings.TrimRight(strings.TrimSpace(os.Getenv(envCloudCodeURL)), "/")
+	if envURL != "" {
+		return []string{envURL}
+	}
+	return []string{defaultCloudCodeHost}
+}
+
+// FetchAccountQuota 拉取单个账号的实时配额快照。
+//
+// 1:1 对齐 Kotlin `fetchRemoteAccountQuota(account)`：
+//   - 预检：token 为空或即将过期（60 秒内）时先续期；
+//   - 执行一次完整抓取；
+//   - 遇到 401 且未续期过时，续期后重试一次。
+func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+	if strings.TrimSpace(account.Tokens.AccessToken) == "" && strings.TrimSpace(account.Tokens.RefreshToken) == "" {
+		return nil, fmt.Errorf("账号暂无可用凭据")
+	}
+
+	token := account.Tokens.AccessToken
+	attemptedRefresh := false
+
+	// 预检：如果 token 为空或即将过期（60 秒内），优先续期
+	nowSec := time.Now().Unix()
+	expirySec := account.Tokens.ExpiryTimestamp
+	if expirySec > 100000000000 { // 毫秒级时间戳归一化为秒
+		expirySec = expirySec / 1000
+	}
+	isExpired := expirySec > 0 && expirySec <= nowSec+60
+	if (strings.TrimSpace(token) == "" || isExpired) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
+		attemptedRefresh = true
+		if newToken, err := f.tokenRefresh(account.Tokens.RefreshToken); err == nil && newToken != "" {
+			token = newToken
+		}
+	}
+
+	if strings.TrimSpace(token) == "" {
+		return nil, fmt.Errorf("无法获取有效的 Access Token")
+	}
+
+	for {
+		snapshot, err := f.executeQuotaFetch(account, token)
+		if err == nil {
+			return snapshot, nil
+		}
+
+		isUnauthorized := strings.Contains(err.Error(), "401") ||
+			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
+
+		// 遇到 401 且尚未续期过时，续期后重试一次
+		if isUnauthorized && !attemptedRefresh && f.tokenRefresh != nil && account.Tokens.RefreshToken != "" {
+			attemptedRefresh = true
+			if newToken, refreshErr := f.tokenRefresh(account.Tokens.RefreshToken); refreshErr == nil && newToken != "" {
+				token = newToken
+				continue
+			}
+		}
+
+		return nil, err
+	}
+}
+
+// executeQuotaFetch 执行一次完整的三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
+func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
+	client := f.clientFor(&account)
+	if strings.TrimSpace(token) == "" {
+		return nil, fmt.Errorf("缺少有效的 Access Token")
+	}
+
+	projectID := defaultProjectID
+	var tierName *string
+	detectedTier := model.TierFree
+	isPro := false
+	var aiCredits *float64
+	var lastErr error
+
+	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
+	for _, host := range cloudCodeHosts() {
+		body, status, err := f.postJSON(client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status < 200 || status >= 300 {
+			lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
+			continue
+		}
+
+		parsed := parseLoadCodeAssist(body)
+		if parsed.ProjectID != "" {
+			projectID = parsed.ProjectID
+		}
+		if parsed.TierName != "" {
+			name := parsed.TierName
+			tierName = &name
+		}
+		detectedTier = parsed.Tier
+		isPro = parsed.IsPro
+		aiCredits = parsed.AICredits
+		break
+	}
+
+	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
+	var quotaGroups []model.QuotaGroup
+	for _, host := range cloudCodeHosts() {
+		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
+		body, status, err := f.postJSON(client, host+"/v1internal:retrieveUserQuotaSummary", token, reqBody)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status == http.StatusForbidden {
+			if isGoogleValidationChallenge(body) {
+				// 403 权限不足/需安全验证：返回待验证标记与原始错误响应体
+				raw := formatRawErrorResponse(body)
+				return &model.AccountQuotaSnapshot{
+					AccountID:    account.ID,
+					Email:        account.Profile.Email,
+					FetchedAt:    time.Now().UnixMilli(),
+					TierName:     tierName,
+					Tier:         detectedTier,
+					IsPro:        isPro,
+					AICredits:    aiCredits,
+					Models:       []model.ModelQuotaInfo{},
+					Groups:       []model.QuotaGroup{},
+					IsForbidden:  true,
+					IsError:      false,
+					ErrorMessage: &raw,
+				}, nil
+			}
+			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
+			continue
+		}
+		if status < 200 || status >= 300 {
+			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)
+			continue
+		}
+
+		groups := parseQuotaSummaryGroups(body)
+		quotaGroups = append(quotaGroups, groups...)
+		break
+	}
+
+	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
+	var modelQuotas []model.ModelQuotaInfo
+	for _, host := range cloudCodeHosts() {
+		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
+		body, status, err := f.postJSON(client, host+"/v1internal:fetchAvailableModels", token, reqBody)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status == http.StatusForbidden {
+			// 局部非核心端点 403 隔离：阶段 2 已成功时不把整个快照标记为 forbidden
+			if len(quotaGroups) == 0 && isGoogleValidationChallenge(body) {
+				raw := formatRawErrorResponse(body)
+				return &model.AccountQuotaSnapshot{
+					AccountID:    account.ID,
+					Email:        account.Profile.Email,
+					FetchedAt:    time.Now().UnixMilli(),
+					TierName:     tierName,
+					Tier:         detectedTier,
+					IsPro:        isPro,
+					AICredits:    aiCredits,
+					Models:       []model.ModelQuotaInfo{},
+					Groups:       []model.QuotaGroup{},
+					IsForbidden:  true,
+					IsError:      false,
+					ErrorMessage: &raw,
+				}, nil
+			}
+			lastErr = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
+			continue
+		}
+		if status < 200 || status >= 300 {
+			lastErr = fmt.Errorf("fetchAvailableModels HTTP %d", status)
+			continue
+		}
+
+		modelQuotas = parseModelQuotas(body)
+		break
+	}
+
+	if len(quotaGroups) == 0 && len(modelQuotas) == 0 && lastErr != nil {
+		return nil, fmt.Errorf("拉取账号配额失败: %w", lastErr)
+	}
+
+	if len(quotaGroups) == 0 {
+		log.Printf("[Quota] retrieveUserQuotaSummary: no parsed summary buckets; retaining %d model quota slots without complete summary evidence", len(modelQuotas))
+	}
+	for _, group := range quotaGroups {
+		hasWeekly, hasFiveHour := false, false
+		for _, bucket := range group.Buckets {
+			hasWeekly = hasWeekly || bucket.Window == model.QuotaWindowWeekly
+			hasFiveHour = hasFiveHour || bucket.Window == model.QuotaWindowFiveHour
+		}
+		if !hasWeekly || !hasFiveHour {
+			log.Printf("[Quota] retrieveUserQuotaSummary: incomplete %s summary (weekly=%t, fiveHour=%t); retaining available quota slots", group.Family, hasWeekly, hasFiveHour)
+		}
+	}
+
+	// 归一化窗口顺序：5h 在前，weekly 在后
+	sortQuotaBuckets(quotaGroups)
+	sortModelQuotaWindows(modelQuotas)
+
+	proChannelTier := model.ProChannelFree
+	if isPro {
+		proChannelTier = model.ProChannelCommercialPaid
+	}
+
+	return &model.AccountQuotaSnapshot{
+		AccountID:      account.ID,
+		Email:          account.Profile.Email,
+		FetchedAt:      time.Now().UnixMilli(),
+		TierName:       tierName,
+		Tier:           detectedTier,
+		IsPro:          isPro,
+		ProChannelTier: proChannelTier,
+		AICredits:      aiCredits,
+		Models:         modelQuotas,
+		Groups:         quotaGroups,
+	}, nil
+}
+
+// postJSON 向上游发送一次 JSON POST 请求，返回响应体与状态码。
+//
+// `client` 由 clientFor(account) 提供，使账号级专属代理真实生效。
+func (f *Fetcher) postJSON(client *http.Client, url, token, body string) (string, int, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", hostUserAgent)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", resp.StatusCode, err
+	}
+	return string(data), resp.StatusCode, nil
+}
+
+// =========================================================================
+// 解析辅助
+// =========================================================================
+
+// loadCodeAssistResult loadCodeAssist 的解析结果。
+type loadCodeAssistResult struct {
+	ProjectID string
+	TierName  string
+	Tier      model.AccountTier
+	IsPro     bool
+	AICredits *float64
+}
+
+// parseLoadCodeAssist 解析 loadCodeAssist 响应，提取项目 ID、订阅层级与 AI 积分。
+func parseLoadCodeAssist(body string) loadCodeAssistResult {
+	out := loadCodeAssistResult{Tier: model.TierFree}
+
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return out
+	}
+
+	if v, ok := root["cloudaicompanionProject"].(string); ok {
+		out.ProjectID = strings.TrimSpace(v)
+	}
+
+	// 订阅层级：支持 currentTier / allowedTiers 两种结构
+	if tierObj, ok := root["currentTier"].(map[string]any); ok {
+		if name, ok := tierObj["name"].(string); ok {
+			out.TierName = name
+		}
+		if id, ok := tierObj["id"].(string); ok && out.TierName == "" {
+			out.TierName = id
+		}
+	}
+	if out.TierName == "" {
+		if tiers, ok := root["allowedTiers"].([]any); ok && len(tiers) > 0 {
+			if tierObj, ok := tiers[0].(map[string]any); ok {
+				if name, ok := tierObj["name"].(string); ok {
+					out.TierName = name
+				} else if id, ok := tierObj["id"].(string); ok {
+					out.TierName = id
+				}
+			}
+		}
+	}
+
+	out.Tier = classifyTier(out.TierName)
+	out.IsPro = out.Tier != model.TierFree
+
+	// Google One AI 积分
+	if credits, ok := root["g1Credits"].(map[string]any); ok {
+		if v, ok := credits["remaining"].(float64); ok {
+			out.AICredits = &v
+		}
+	} else if v, ok := root["aiCredits"].(float64); ok {
+		out.AICredits = &v
+	}
+
+	return out
+}
+
+// classifyTier 根据层级名分类账号等级。
+//
+// 1:1 对齐 Kotlin 的层级判定逻辑。
+func classifyTier(tierName string) model.AccountTier {
+	lower := strings.ToLower(tierName)
+	switch {
+	case lower == "":
+		return model.TierFree
+	case strings.Contains(lower, "ultra"):
+		return model.TierUltra
+	case strings.Contains(lower, "pro"):
+		return model.TierPro
+	case strings.Contains(lower, "standard"), strings.Contains(lower, "basic"):
+		return model.TierPro
+	default:
+		return model.TierFree
+	}
+}
+
+// parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。
+//
+// 1:1 对齐 Kotlin `parseQuotaSummaryGroups(responseText)`：
+//   - 汇总中的 Claude / Anthropic / GPT / 3P 共享 claude 模型族，不改变模型目录分类；
+//   - 每个分组内按 5h / weekly 窗口归一化。
+func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return nil
+	}
+
+	// 兼容 `{response:{...}}` 包装
+	if nested, ok := root["response"].(map[string]any); ok {
+		root = nested
+	}
+
+	container := root
+	if nested, ok := container["quotaSummary"].(map[string]any); ok {
+		container = nested
+	}
+	if nested, ok := container["groups"].(map[string]any); ok {
+		container = nested
+	}
+
+	families := map[string]*model.QuotaGroup{}
+	order := []string{}
+	bucketIDs := make(map[string]bool)
+
+	addBucket := func(family, displayName string, bucket model.ModelQuotaInfo) {
+		group, exists := families[family]
+		if !exists {
+			group = &model.QuotaGroup{
+				Family:      family,
+				Label:       familyLabel(family),
+				DisplayName: displayName,
+				Buckets:     []model.ModelQuotaInfo{},
+			}
+			families[family] = group
+			order = append(order, family)
+		}
+		if bucket.ID == "" {
+			bucket.ID = fmt.Sprintf("%s-%s-%d", family, bucket.Window, len(group.Buckets))
+		}
+		baseID := bucket.ID
+		for suffix := 2; bucketIDs[family+":"+bucket.ID]; suffix++ {
+			bucket.ID = fmt.Sprintf("%s#%d", baseID, suffix)
+		}
+		bucketIDs[family+":"+bucket.ID] = true
+		group.Buckets = append(group.Buckets, bucket)
+	}
+
+	parseBucket := func(family, displayName string, obj map[string]any, fallbackWindow model.QuotaWindow) {
+		window := quotaSummaryWindow(obj)
+		if window == model.QuotaWindowUnknown {
+			window = fallbackWindow
+		}
+		fraction := rawFractionOf(obj)
+		addBucket(family, displayName, model.ModelQuotaInfo{
+			ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
+			DisplayName:           displayName,
+			Family:                strPtr(family),
+			Window:                window,
+			RemainingFraction:     fraction,
+			Percentage:            percentOf(obj),
+			ResetTimeIso:          resetTimeIsoOf(obj),
+			ResetTimeEpochSeconds: resetEpochOf(obj),
+			IsExhausted:           fraction <= 0,
+		})
+	}
+
+	// 官方形态：groups[] 的族信息可能只出现在展示元数据或 bucket ID 中。
+	if groups, ok := container["groups"].([]any); ok {
+		for _, entry := range groups {
+			obj, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			buckets, ok := obj["buckets"].([]any)
+			if !ok {
+				continue
+			}
+			metadata := firstString(obj, "displayName") + " " + firstString(obj, "description")
+			for _, entry := range buckets {
+				if bucket, ok := entry.(map[string]any); ok {
+					metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
+				}
+			}
+			family := quotaSummaryFamily(metadata)
+			if family == "other" || family == "" {
+				continue
+			}
+			displayName := firstString(obj, "displayName", "label", "title")
+			if displayName == "" {
+				displayName = familyLabel(family)
+			}
+			for _, entry := range buckets {
+				if bucket, ok := entry.(map[string]any); ok {
+					parseBucket(family, displayName, bucket, model.QuotaWindowUnknown)
+				}
+			}
+		}
+	}
+
+	// 形态 A：`{ "claude": { "fiveHour": {...}, "weekly": {...} }, "gemini": {...} }`
+	for key, value := range container {
+		obj, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		family := quotaSummaryFamily(key)
+		if family == "" {
+			continue
+		}
+		for windowKey, windowValue := range obj {
+			windowObj, ok := windowValue.(map[string]any)
+			if !ok {
+				continue
+			}
+			window := normalizeWindow(windowKey)
+			if window == "" {
+				continue
+			}
+			addBucket(family, familyLabel(family), model.ModelQuotaInfo{
+				ID:                    family + "-" + window,
+				DisplayName:           familyLabel(family),
+				Family:                strPtr(family),
+				Window:                window,
+				RemainingFraction:     rawFractionOf(windowObj),
+				Percentage:            percentOf(windowObj),
+				ResetTimeIso:          resetTimeIsoOf(windowObj),
+				ResetTimeEpochSeconds: resetEpochOf(windowObj),
+				IsExhausted:           rawFractionOf(windowObj) <= 0,
+			})
+		}
+	}
+
+	// 形态 B：`{ "buckets": [ {family, window, remainingFraction, ...}, ... ] }`
+	if buckets, ok := container["buckets"].([]any); ok {
+		for _, entry := range buckets {
+			obj, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			rawFamily := firstString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
+			family := quotaSummaryFamily(rawFamily)
+			if family == "" {
+				family = "other"
+			}
+
+			displayName := firstString(obj, "displayName", "label", "title")
+			if displayName == "" {
+				displayName = familyLabel(family)
+			}
+			// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
+			parseBucket(family, displayName, obj, model.QuotaWindowFiveHour)
+		}
+	}
+
+	groups := make([]model.QuotaGroup, 0, len(order))
+	for _, family := range order {
+		groups = append(groups, *families[family])
+	}
+	return groups
+}
+
+func quotaSummaryFamily(raw string) string {
+	// 与 CMP 一致，Gemini 元数据优先；第三方共享配额只在汇总边界归入 Claude。
+	if strings.Contains(strings.ToLower(raw), "gemini") {
+		return "gemini"
+	}
+	family := classifyFamily(raw)
+	if family == "gpt" || family == "3p" {
+		return "claude"
+	}
+	return family
+}
+
+func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
+	if window := normalizeWindow(firstString(obj, "window", "period", "interval")); window != "" {
+		return window
+	}
+	// 不对 ID 使用数字子串推断，避免模型版本号被误认成配额窗口。
+	id := strings.ToLower(firstString(obj, "bucketId", "bucket_id", "id"))
+	switch {
+	case strings.Contains(id, "weekly"):
+		return model.QuotaWindowWeekly
+	case strings.Contains(id, "5h"), strings.Contains(id, "fivehour"), strings.Contains(id, "five_hour"):
+		return model.QuotaWindowFiveHour
+	case strings.Contains(id, "daily"):
+		return model.QuotaWindowDaily
+	default:
+		return model.QuotaWindowUnknown
+	}
+}
+
+// parseModelQuotas 解析 fetchAvailableModels 响应中的 `quotaInfo` 得到细分模型池配额。
+func parseModelQuotas(body string) []model.ModelQuotaInfo {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return nil
+	}
+	if nested, ok := root["response"].(map[string]any); ok {
+		root = nested
+	}
+
+	modelsObj, ok := root["models"].(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
+	for modelID, value := range modelsObj {
+		obj, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		quotaObj, ok := obj["quotaInfo"].(map[string]any)
+		if !ok {
+			continue
+		}
+
+		displayName := firstString(obj, "displayName", "label")
+		if displayName == "" {
+			displayName = modelID
+		}
+		family := classifyFamily(modelID)
+
+		out = append(out, model.ModelQuotaInfo{
+			ID:                    modelID,
+			DisplayName:           displayName,
+			Family:                strPtr(family),
+			Window:                model.QuotaWindowFiveHour,
+			RemainingFraction:     fractionOf(quotaObj),
+			Percentage:            percentOf(quotaObj),
+			ResetTimeIso:          resetTimeIsoOf(quotaObj),
+			ResetTimeEpochSeconds: resetEpochOf(quotaObj),
+			IsExhausted:           fractionOf(quotaObj) <= 0,
+		})
+	}
+	return out
+}
+
+// classifyFamily 按模型 ID 归类到模型族。
+//
+// 1:1 对齐 Kotlin 的模型族鲁棒分类（Claude / Gemini / 3P / Anthropic / GPT）。
+func classifyFamily(raw string) string {
+	lower := strings.ToLower(raw)
+	switch {
+	case strings.Contains(lower, "claude"), strings.Contains(lower, "anthropic"):
+		return "claude"
+	case strings.Contains(lower, "gemini"):
+		return "gemini"
+	case strings.Contains(lower, "gpt"), strings.Contains(lower, "openai"):
+		return "gpt"
+	case strings.Contains(lower, "3p"), strings.Contains(lower, "third"):
+		return "3p"
+	case strings.TrimSpace(raw) == "":
+		return ""
+	default:
+		return "other"
+	}
+}
+
+// familyLabel 返回模型族的展示标签。
+func familyLabel(family string) string {
+	switch family {
+	case "claude":
+		return "Claude"
+	case "gemini":
+		return "Gemini"
+	case "gpt":
+		return "GPT"
+	case "3p":
+		return "3P"
+	case "other":
+		return "Other"
+	default:
+		return family
+	}
+}
+
+// normalizeWindow 把多种窗口表示归一化为标准窗口常量。
+func normalizeWindow(raw string) model.QuotaWindow {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case lower == "":
+		return ""
+	case strings.Contains(lower, "5"), strings.Contains(lower, "five"), strings.Contains(lower, "hour"):
+		return model.QuotaWindowFiveHour
+	case strings.Contains(lower, "week"), strings.Contains(lower, "7"):
+		return model.QuotaWindowWeekly
+	case strings.Contains(lower, "day"), strings.Contains(lower, "24"):
+		return model.QuotaWindowDaily
+	default:
+		return ""
+	}
+}
+
+// isGoogleValidationChallenge 判断 403 响应体是否为 Google 官方风控/安全验证挑战。
+//
+// 1:1 对齐 Kotlin `isGoogleValidationChallenge(responseText)`。
+func isGoogleValidationChallenge(body string) bool {
+	lower := strings.ToLower(body)
+	markers := []string{
+		"validation",
+		"verify",
+		"challenge",
+		"captcha",
+		"security",
+		"unauthorized_client",
+		"permission_denied",
+		"google.com/accounts",
+	}
+	for _, m := range markers {
+		if strings.Contains(lower, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// formatRawErrorResponse 格式化原始错误响应体（尽可能美化 JSON）。
+func formatRawErrorResponse(body string) string {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(body), "", "  "); err != nil {
+		return body
+	}
+	return buf.String()
+}
+
+// sortQuotaBuckets 归一化各分组内的窗口顺序：5h 在前，weekly 居中，daily 在后。
+func sortQuotaBuckets(groups []model.QuotaGroup) {
+	rank := func(w model.QuotaWindow) int {
+		switch w {
+		case model.QuotaWindowFiveHour:
+			return 0
+		case model.QuotaWindowWeekly:
+			return 1
+		case model.QuotaWindowDaily:
+			return 2
+		default:
+			return 3
+		}
+	}
+	for i := range groups {
+		buckets := groups[i].Buckets
+		sort.SliceStable(buckets, func(a, b int) bool {
+			return rank(buckets[a].Window) < rank(buckets[b].Window)
+		})
+		groups[i].Buckets = buckets
+	}
+}
+
+// sortModelQuotaWindows 归一化模型池配额列表的窗口顺序。
+func sortModelQuotaWindows(list []model.ModelQuotaInfo) {
+	rank := func(w model.QuotaWindow) int {
+		switch w {
+		case model.QuotaWindowFiveHour:
+			return 0
+		case model.QuotaWindowWeekly:
+			return 1
+		case model.QuotaWindowDaily:
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(list, func(a, b int) bool {
+		if rank(list[a].Window) != rank(list[b].Window) {
+			return rank(list[a].Window) < rank(list[b].Window)
+		}
+		return list[a].ID < list[b].ID
+	})
+}
+
+// =========================================================================
+// 通用取值辅助
+// =========================================================================
+
+func firstString(obj map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// fractionOf 从配额对象中提取剩余比例（0.0 ~ 1.0）。
+func fractionOf(obj map[string]any) float64 {
+	return clamp01(rawFractionOf(obj))
+}
+
+// 汇总保留越界比例，交由严格准入拒绝；缺失值按零处理，不能补成健康额度。
+func rawFractionOf(obj map[string]any) float64 {
+	for _, key := range []string{"remainingFraction", "remaining_fraction", "remaining", "fraction"} {
+		if v, ok := obj[key].(float64); ok {
+			return v
+		}
+	}
+	for _, key := range []string{"percentage", "percent", "remainingPercent"} {
+		if v, ok := obj[key].(float64); ok {
+			return v / 100.0
+		}
+	}
+	return 0
+}
+
+// percentOf 从配额对象中提取剩余百分比（0 ~ 100）。
+func percentOf(obj map[string]any) int {
+	for _, key := range []string{"percentage", "percent", "remainingPercent"} {
+		if v, ok := obj[key].(float64); ok {
+			return clampPercent(int(v))
+		}
+	}
+	return clampPercent(int(fractionOf(obj)*100 + 0.5))
+}
+
+// resetTimeIsoOf 提取重置时间的 ISO 字符串。
+func resetTimeIsoOf(obj map[string]any) *string {
+	for _, key := range []string{"resetTime", "reset_time", "resetsAt", "resetAt"} {
+		if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
+			s := strings.TrimSpace(v)
+			return &s
+		}
+	}
+	return nil
+}
+
+// resetEpochOf 提取重置时间的 Unix 秒。
+func resetEpochOf(obj map[string]any) *int64 {
+	for _, key := range []string{"resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"} {
+		switch v := obj[key].(type) {
+		case float64:
+			i := int64(v)
+			return &i
+		case int64:
+			return &v
+		}
+	}
+	// 从 ISO 字符串解析
+	if iso := resetTimeIsoOf(obj); iso != nil {
+		if ts, err := time.Parse(time.RFC3339, *iso); err == nil {
+			i := ts.Unix()
+			return &i
+		}
+	}
+	return nil
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func clampPercent(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+func strPtr(s string) *string {
+	return &s
+}
+
+// jsonString 把字符串编码为 JSON 字符串字面量。
+func jsonString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
+}

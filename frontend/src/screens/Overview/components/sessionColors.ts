@@ -1,0 +1,85 @@
+/**
+ * 拓扑会话配色。
+ *
+ * 光缆不再按宿主品牌色着色：同一宿主可能同时有多条会话，宿主色会让它们
+ * 完全无法区分。这里为每个会话分配一个稳定的调色板索引，冲突时线性探测，
+ * 保证当前活跃会话之间颜色不重复。
+ */
+
+const LIGHT_PALETTE = [
+  '#2563EB', // blue
+  '#7C3AED', // violet
+  '#059669', // emerald
+  '#D97706', // amber
+  '#DC2626', // red
+  '#0891B2', // cyan
+  '#4F46E5', // indigo
+  '#EA580C', // orange
+  '#0D9488', // teal
+  '#C026D3', // fuchsia
+  '#65A30D', // lime
+  '#0284C7', // sky
+];
+
+const DARK_PALETTE = [
+  '#60A5FA',
+  '#A855F7',
+  '#34D399',
+  '#FBBF24',
+  '#F87171',
+  '#22D3EE',
+  '#818CF8',
+  '#FB923C',
+  '#2DD4BF',
+  '#E879F9',
+  '#A3E635',
+  '#38BDF8',
+];
+
+function hashKey(value: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * 为当前活跃会话分配互不重复的颜色。
+ *
+ * 先按稳定键排序再线性探测，保证同一批会话每次渲染得到相同颜色；
+ * 会话退场后其余会话的颜色不会因为数组顺序变化而整体漂移。
+ */
+export function resolveSessionColorMap(
+  entries: Array<{ key: string }>,
+  isDark: boolean
+): Map<string, string> {
+  const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+  const result = new Map<string, string>();
+  const used = new Set<number>();
+
+  const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  for (const entry of sorted) {
+    let index = hashKey(entry.key) % palette.length;
+    let probe = 0;
+    while (used.has(index) && probe < palette.length) {
+      index = (index + 1) % palette.length;
+      probe += 1;
+    }
+    used.add(index);
+    result.set(entry.key, palette[index]);
+  }
+  return result;
+}
+
+/** 把颜色调亮，用于回传/完成态的细微层次，同时保持同一会话的色相。 */
+export function lightenColor(color: string, ratio: number): string {
+  const normalized = color.replace('#', '');
+  if (normalized.length !== 6) return color;
+  const mix = (channel: number) => Math.round(channel + (255 - channel) * ratio);
+  const r = mix(Number.parseInt(normalized.slice(0, 2), 16));
+  const g = mix(Number.parseInt(normalized.slice(2, 4), 16));
+  const b = mix(Number.parseInt(normalized.slice(4, 6), 16));
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}

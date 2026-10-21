@@ -1,0 +1,104 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { useNotificationStore, type NoticeKind } from '../stores/useNotificationStore';
+
+/** 自动消失时长（1:1 对齐 CMP `AppSnackbar.kt` 的 4 秒） */
+const AUTO_DISMISS_MS = 4000;
+
+/** 各通知类型的图标与配色（1:1 对齐 CMP `AppSnackbar.kt` 的 NoticeKind 分支） */
+const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string }> = {
+  SUCCESS: {
+    icon: <CheckCircle2 size={20} />,
+    bg: 'var(--studio-status-success, #047857)',
+    fg: 'var(--studio-status-on-success, #FFFFFF)',
+  },
+  ERROR: {
+    icon: <XCircle size={20} />,
+    bg: 'var(--studio-status-error, #B91C1C)',
+    fg: 'var(--studio-status-on-error, #FFFFFF)',
+  },
+  WARNING: {
+    icon: <AlertTriangle size={20} />,
+    bg: 'var(--studio-status-warning, #92400E)',
+    fg: 'var(--studio-status-on-warning, #FFFFFF)',
+  },
+  INFO: {
+    icon: <Info size={20} />,
+    bg: 'var(--md-sys-color-inverse-surface, #0F172A)',
+    fg: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
+  },
+};
+
+/**
+ * 全局浮动 Snackbar 提示宿主。
+ *
+ * 1:1 对齐 CMP `AppSnackbar.kt`：
+ * - 底部居中浮动；
+ * - 进入/退出为「向上滑入 1/2 距离 + 淡入」；
+ * - 4 秒自动消失；
+ * - 右上角可手动关闭。
+ *
+ * 挂载于 App 根节点，全局唯一。
+ */
+export const AppSnackbarHost: React.FC = () => {
+  const notice = useNotificationStore((s) => s.notice);
+  const dismissNotice = useNotificationStore((s) => s.dismissNotice);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!notice) {
+      setVisible(false);
+      return;
+    }
+    // 下一帧点亮，保证 CSS transition 生效
+    const showTimer = requestAnimationFrame(() => setVisible(true));
+    const hideTimer = setTimeout(() => {
+      setVisible(false);
+      setTimeout(dismissNotice, 220);
+    }, AUTO_DISMISS_MS);
+
+    return () => {
+      cancelAnimationFrame(showTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [notice?.id, dismissNotice, notice]);
+
+  if (!notice) return null;
+
+  const style = KIND_STYLE[notice.kind] ?? KIND_STYLE.INFO;
+
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[9999] flex justify-center px-6 pb-4">
+      <div
+        className="pointer-events-auto flex max-w-[min(560px,90vw)] items-center gap-2 rounded-xl px-4 py-3 shadow-lg transition-all duration-200 ease-out"
+        style={{
+          backgroundColor: style.bg,
+          color: style.fg,
+          transform: visible ? 'translateY(0)' : 'translateY(50%)',
+          opacity: visible ? 1 : 0,
+        }}
+        role="status"
+        aria-live="polite"
+      >
+        <span className="shrink-0">{style.icon}</span>
+        <span className="flex-1 text-[14px] font-medium leading-snug">{notice.message}</span>
+        <button
+          type="button"
+          onClick={() => {
+            setVisible(false);
+            setTimeout(dismissNotice, 200);
+          }}
+          className="shrink-0 rounded-md p-0.5 opacity-80 transition-opacity hover:opacity-100"
+          style={{ color: style.fg }}
+          aria-label="Dismiss"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    </div>,
+    (typeof document !== 'undefined' &&
+      (document.getElementById('studio-dialog-root') || document.body)) ||
+      document.body
+  );
+};

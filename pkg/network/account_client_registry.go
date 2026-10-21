@@ -1,0 +1,317 @@
+// Package network — 账号级专属网络客户端注册表。
+//
+// 1:1 对齐 Kotlin `data/.../network/AccountHttpClientRegistry.kt`：
+//   - 账号级隔离：为配置了专属 SOCKS5/HTTP 代理的账号提供物理隔离的连接池；
+//   - 资源复用：相同代理配置的账号共享专有连接池，未配置的账号回退全局单例；
+//   - 双客户端分流：短请求 apiClient 与长流式 gatewayClient 分离。
+package network
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// 连接池与超时常量（1:1 对齐 `StudioHttpClientFactory` 的共享池参数）。
+const (
+	// ScopedPoolMaxIdleConns 专有连接池最大空闲连接数。
+	ScopedPoolMaxIdleConns = 32
+	// ScopedPoolKeepAlive 专有连接 Keep-Alive 时长。
+	ScopedPoolKeepAlive = 5 * time.Minute
+	// ScopedGatewayPingInterval 网关侧 HTTP/2 保活 ping 间隔。
+	ScopedGatewayPingInterval = 30 * time.Second
+	// ScopedMaxConnsPerHost 单宿主最大并发连接数（对齐 maxRequestsPerHost = 8）。
+	ScopedMaxConnsPerHost = 8
+
+	// ConnectTimeout 连接超时，api 与 gateway 一致。
+	ConnectTimeout = 15 * time.Second
+	// APITimeout 短请求总超时（含读取）。
+	APITimeout = 20 * time.Second
+	// GatewayTimeout 长流式请求总超时。
+	GatewayTimeout = 900 * time.Second
+)
+
+// Registry 账号专属 HTTP 客户端注册表。
+type Registry struct {
+	mu sync.Mutex
+
+	apiClients     map[string]*http.Client
+	gatewayClients map[string]*http.Client
+	transports     map[string]*http.Transport
+
+	// 全局单例：未配置专属代理时全链路复用，避免重复建连。
+	apiClient     *http.Client
+	gatewayClient *http.Client
+}
+
+// NewRegistry 创建注册表，并初始化全局单例客户端。
+func NewRegistry() *Registry {
+	return &Registry{
+		apiClients:     map[string]*http.Client{},
+		gatewayClients: map[string]*http.Client{},
+		transports:     map[string]*http.Transport{},
+		apiClient:      buildGlobalClient(APITimeout),
+		gatewayClient:  buildGlobalClient(GatewayTimeout),
+	}
+}
+
+// buildGlobalClient 构造全局单例客户端。
+func buildGlobalClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: defaultSharedTransport(),
+	}
+}
+
+// defaultSharedTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
+func defaultSharedTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          ScopedPoolMaxIdleConns,
+		MaxIdleConnsPerHost:   ScopedMaxConnsPerHost,
+		MaxConnsPerHost:       ScopedMaxConnsPerHost,
+		IdleConnTimeout:       ScopedPoolKeepAlive,
+		TLSHandshakeTimeout:   ConnectTimeout,
+		ResponseHeaderTimeout: 0,
+		ForceAttemptHTTP2:     true,
+	}
+}
+
+// GlobalAPIClient 返回全局 apiClient 单例，供测试与需要显式走全局链路的调用方使用。
+func (r *Registry) GlobalAPIClient() *http.Client { return r.apiClient }
+
+// GetAPIClient 返回账号短请求客户端。
+//
+// 1:1 对齐 Kotlin `AccountHttpClientRegistry.getApiClient`：
+// 账号未配置有效专属代理时直接返回全局单例。
+func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
+	cfg := accountProxyConfig(account)
+	if cfg == nil || !IsValidProxyConfig(*cfg) {
+		return r.apiClient
+	}
+	key := CacheKey(*cfg)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if client, ok := r.apiClients[key]; ok {
+		return client
+	}
+	transport := r.scopedTransportLocked(key, cfg, false)
+	client := &http.Client{
+		Timeout:   APITimeout,
+		Transport: transport,
+	}
+	r.apiClients[key] = client
+	return client
+}
+
+// GetGatewayClient 返回账号长流式客户端。
+//
+// 1:1 对齐 Kotlin `AccountHttpClientRegistry.getGatewayClient`。
+func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
+	cfg := accountProxyConfig(account)
+	if cfg == nil || !IsValidProxyConfig(*cfg) {
+		return r.gatewayClient
+	}
+	key := CacheKey(*cfg)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if client, ok := r.gatewayClients[key]; ok {
+		return client
+	}
+	transport := r.scopedTransportLocked(key, cfg, true)
+	client := &http.Client{
+		Timeout:   GatewayTimeout,
+		Transport: transport,
+	}
+	r.gatewayClients[key] = client
+	return client
+}
+
+// scopedTransportLocked 构造专有 Transport（调用方需持有 r.mu）。
+//
+// api 与 gateway 复用同一 Transport 实例：Go 的 Transport 同时承载连接池与
+// 单宿主并发上限，等价于 Kotlin 中共享的 ConnectionPool + Dispatcher。
+func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConfig, isStreaming bool) *http.Transport {
+	if transport, ok := r.transports[key]; ok {
+		return transport
+	}
+
+	transport := &http.Transport{
+		Proxy:               r.scopedProxyFunc(cfg),
+		DialContext:         (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:        ScopedPoolMaxIdleConns,
+		MaxIdleConnsPerHost: ScopedMaxConnsPerHost,
+		MaxConnsPerHost:     ScopedMaxConnsPerHost,
+		IdleConnTimeout:     ScopedPoolKeepAlive,
+		TLSHandshakeTimeout: ConnectTimeout,
+		ForceAttemptHTTP2:   isStreaming,
+	}
+	if isStreaming {
+		// Go 无 HTTP/2 pingInterval 直控接口，这里以更长的空闲超时兜底长流式链路活性。
+		transport.IdleConnTimeout = ScopedGatewayPingInterval * 3
+	}
+
+	r.transports[key] = transport
+	return transport
+}
+
+// scopedProxyFunc 返回强制走专属代理的 Dialer 工厂。
+//
+// 与 Kotlin 的自定义 ProxySelector 等价：无论目标 URI 为何都走该代理。
+func (r *Registry) scopedProxyFunc(cfg *model.AccountProxyConfig) func(*http.Request) (*url.URL, error) {
+	proxyURL := ProxyURL(*cfg)
+	return func(*http.Request) (*url.URL, error) {
+		return proxyURL, nil
+	}
+}
+
+// ProxyURL 组装代理 URL，含可选的 Basic 鉴权。
+func ProxyURL(cfg model.AccountProxyConfig) *url.URL {
+	scheme := "http"
+	if cfg.Protocol == model.OutboundProxyProtocolSOCKS5 {
+		scheme = "socks5"
+	}
+	host := strings.TrimSpace(cfg.Host)
+	host = strings.Trim(host, "[]")
+
+	userInfo := ""
+	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
+		userInfo = url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String() + "@"
+	}
+
+	raw := fmt.Sprintf("%s://%s%s:%d", scheme, userInfo, host, cfg.Port)
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		// 端口与主机已由 IsValidProxyConfig 校验，理论上不可达。
+		parsed = &url.URL{Scheme: scheme, Host: fmt.Sprintf("%s:%d", host, cfg.Port)}
+	}
+	return parsed
+}
+
+// IsValidProxyConfig 判定专属代理配置是否可用。
+//
+// 1:1 对齐 Kotlin `AccountProxyConfig.isValid()`：
+// enabled && host 非空 && 端口在 1..65535。
+func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
+	return cfg.Enabled &&
+		strings.TrimSpace(cfg.Host) != "" &&
+		cfg.Port >= 1 && cfg.Port <= 65535
+}
+
+// CacheKey 生成代理配置的缓存键。
+//
+// 1:1 对齐 Kotlin `AccountHttpClientRegistry.cacheKey`：
+// `${protocol}://${sha256(basicCredential) + "@"}${host}:${port}`，
+// 用户名密码参与摘要而不落明文，host 统一小写。
+func CacheKey(cfg model.AccountProxyConfig) string {
+	authPart := ""
+	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" &&
+		cfg.Password != nil && strings.TrimSpace(*cfg.Password) != "" {
+		credential := basicCredential(*cfg.Username, *cfg.Password)
+		sum := sha256.Sum256([]byte(credential))
+		authPart = hex.EncodeToString(sum[:]) + "@"
+	}
+	host := strings.ToLower(strings.TrimSpace(cfg.Host))
+	return fmt.Sprintf("%s://%s%s:%d", cfg.Protocol, authPart, host, cfg.Port)
+}
+
+// basicCredential 组装 Basic 鉴权原始串（对齐 OkHttp Credentials.basic）。
+func basicCredential(user, pass string) string {
+	return user + ":" + pass
+}
+
+// accountProxyConfig 提取账号的专属代理配置，账号为空时返回 nil。
+func accountProxyConfig(account *model.AccountInfo) *model.AccountProxyConfig {
+	if account == nil {
+		return nil
+	}
+	return account.ProxyConfig
+}
+
+func derefOr(v *string, fallback string) string {
+	if v == nil {
+		return fallback
+	}
+	return *v
+}
+
+// ActiveScopedTransportCount 返回当前专有 Transport 数量（对齐 activeScopedPoolCount）。
+func (r *Registry) ActiveScopedTransportCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.transports)
+}
+
+// UnregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
+//
+// 1:1 对齐 Kotlin `AccountHttpClientRegistry.unregisterProxyClient`。
+func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
+	r.removeKey(CacheKey(cfg))
+}
+
+// EvictUnusedClients 清理不再被任何活跃账号引用的孤儿客户端。
+//
+// 1:1 对齐 Kotlin `AccountHttpClientRegistry.evictUnusedClients`。
+func (r *Registry) EvictUnusedClients(activeConfigs []model.AccountProxyConfig) {
+	valid := make(map[string]bool, len(activeConfigs))
+	for _, cfg := range activeConfigs {
+		if IsValidProxyConfig(cfg) {
+			valid[CacheKey(cfg)] = true
+		}
+	}
+
+	r.mu.Lock()
+	var stale []string
+	for key := range r.transports {
+		if !valid[key] {
+			stale = append(stale, key)
+		}
+	}
+	r.mu.Unlock()
+
+	for _, key := range stale {
+		r.removeKey(key)
+	}
+}
+
+// CloseAll 释放全部专有资源。
+func (r *Registry) CloseAll() {
+	r.mu.Lock()
+	transports := make([]*http.Transport, 0, len(r.transports))
+	for _, t := range r.transports {
+		transports = append(transports, t)
+	}
+	r.apiClients = map[string]*http.Client{}
+	r.gatewayClients = map[string]*http.Client{}
+	r.transports = map[string]*http.Transport{}
+	r.mu.Unlock()
+
+	for _, t := range transports {
+		t.CloseIdleConnections()
+	}
+}
+
+// removeKey 移除指定键的全部客户端与连接池。
+func (r *Registry) removeKey(key string) {
+	r.mu.Lock()
+	transport := r.transports[key]
+	delete(r.apiClients, key)
+	delete(r.gatewayClients, key)
+	delete(r.transports, key)
+	r.mu.Unlock()
+
+	if transport != nil {
+		transport.CloseIdleConnections()
+	}
+}

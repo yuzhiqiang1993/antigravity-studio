@@ -1,0 +1,102 @@
+import React, { useState } from 'react';
+import { AlertCircle, Copy, Check, RefreshCw } from 'lucide-react';
+import { useTranslation } from '../../../i18n';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+
+export interface ModelTestFailureDetailDialogProps {
+  modelName: string;
+  errorMessage: string;
+  statusCode?: number;
+  latencyMs?: number;
+  onDismiss: () => void;
+  onRetryTest?: () => void;
+}
+
+export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialogProps> = ({
+  modelName,
+  errorMessage,
+  statusCode,
+  latencyMs,
+  onDismiss,
+  onRetryTest,
+}) => {
+  const { s } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(errorMessage);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <StudioDialogScaffold
+      title="模型探测失败诊断"
+      subtitle={modelName}
+      icon={<AlertCircle size={18} className="text-rose-600" />}
+      maxWidth={520}
+      onDismiss={onDismiss}
+      actions={
+        <div className="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="px-4 py-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[var(--studio-text-secondary,#334155)] cursor-pointer transition-colors"
+          >
+            {s.commonClose || '关闭'}
+          </button>
+          {onRetryTest && (
+            <button
+              type="button"
+              onClick={onRetryTest}
+              className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <RefreshCw size={12} />
+              <span>{s.commonRetry || '重试探测'}</span>
+            </button>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4 pt-1">
+        {/* Status Indicators */}
+        <div className="flex items-center gap-3 text-xs flex-wrap">
+          {statusCode !== undefined && statusCode > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-mono font-bold border border-rose-200 dark:border-rose-800">
+              HTTP {statusCode}
+            </span>
+          )}
+          {latencyMs !== undefined && latencyMs > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+              耗时 {latencyMs}ms
+            </span>
+          )}
+          <span className="text-[11px] text-[var(--studio-text-muted,#64748B)]">
+            {statusCode === 401
+              ? '鉴权失败：请检查 API Key 是否有效'
+              : statusCode === 429
+                ? '上游限流：配额已耗尽或请求过于频繁'
+                : statusCode === 404
+                  ? '端点未找到：请检查模型名称或 Base URL'
+                  : '网络通信或服务商内部错误'}
+          </span>
+        </div>
+
+        {/* Error Code Box */}
+        <div className="relative">
+          <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-rose-300 font-mono text-xs max-h-56 overflow-y-auto whitespace-pre-wrap break-all select-text">
+            {errorMessage || '未知异常或网络超时'}
+          </pre>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+            <span>{copied ? '已复制' : '复制错误'}</span>
+          </button>
+        </div>
+      </div>
+    </StudioDialogScaffold>
+  );
+};

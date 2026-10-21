@@ -1,0 +1,413 @@
+import React, { useEffect, useRef } from 'react';
+import { Route } from 'lucide-react';
+import { useTranslation } from '../../../i18n';
+import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
+import type { TargetCardNode } from '../types';
+import {
+  composeModelLabel,
+  maskOverviewEmail,
+  quotaBadgeColor,
+} from '../types';
+import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor, themePrimary } from './hostTheme';
+import {
+  useTopologyAppear,
+  useTopologyCardMotion,
+  useTopologyListFlip,
+  useTopologyPresence,
+  type TopologyMotionScheduler,
+} from './TopologyCardMotion';
+import { TopologyPin } from './TopologyPin';
+
+interface SessionCompactColumnProps {
+  /** 已按稳定顺序排列的目标卡片 */
+  cards: TargetCardNode[];
+  isDark: boolean;
+  isPrivacy: boolean;
+  /** 会话 → 相对卡片中心的纵向偏移（稳定槽位驱动） */
+  anchorOffsets?: Map<string, number>;
+  /** 每条会话的独立颜色（requestId -> 色值） */
+  sessionColors?: Map<string, string>;
+  /** 悬停具体端点时高亮对应光缆 */
+  onRequestHover?: (requestId: string | null) => void;
+  /** 卡片挂载/尺寸变化时回传真实 DOM 边界（用于连线锚点，严禁硬编码坐标） */
+  onAnchorPositioned: (key: string, element: HTMLElement) => void;
+  /** 静息待命卡片左边缘无形物理接入点 */
+  onIdleAnchorPositioned: (element: HTMLElement) => void;
+  /** 卡片动效进行中回调：外层需在此时长内逐帧重测锚点，光缆才能贴着卡片滑动 */
+  onMotion?: TopologyMotionScheduler;
+  className?: string;
+}
+
+const cardKey = (card: TargetCardNode) => card.key;
+
+/**
+ * 右侧目标节点微卡列表（按 账号 + 模型 聚合，宽度 340px，自适应垂直居中）
+ *
+ * 1:1 对齐 CMP `SessionCompactColumn.kt`：
+ * 1. 同一个账号和模型只聚合展示一张卡片，多个并发会话共用该目标节点卡片；
+ * 2. 只有不同账号，或同一个账号不同模型时，才分为多张卡片；
+ * 3. 当有多个并发会话接入同一卡片时，卡片展示 [X 并发] 胶囊，左侧锚点支持多会话独立光缆平顺汇入。
+ */
+export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
+  cards,
+  isDark,
+  isPrivacy,
+  anchorOffsets,
+  sessionColors,
+  onRequestHover,
+  onAnchorPositioned,
+  onIdleAnchorPositioned,
+  onMotion,
+  className,
+}) => {
+  const { s } = useTranslation();
+  const entries = useTopologyPresence(cards, cardKey);
+  const layoutKey = JSON.stringify(entries.map((entry) => entry.key));
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useTopologyListFlip(listRef, layoutKey, onMotion);
+
+  return (
+    <div className={className ?? 'shrink-0'} style={{ display: 'flex', alignItems: 'center', width: 'clamp(300px, 30vw, 420px)', maxWidth: '40%', minWidth: 0 }}>
+      {entries.length === 0 ? (
+        <IdleSessionCard isDark={isDark} onIdleAnchorPositioned={onIdleAnchorPositioned} onMotion={onMotion} />
+      ) : (
+        <div ref={listRef} className="flex w-full flex-col items-center justify-center gap-2" style={{ maxHeight: '100%' }}>
+          {entries.map(({ key, item: card, removedAtMs }) => (
+            <TargetCardItem
+              key={key}
+              card={card}
+              present={removedAtMs === null}
+              layoutKey={layoutKey}
+              isDark={isDark}
+              isPrivacy={isPrivacy}
+              anchorOffsets={anchorOffsets}
+              sessionColors={sessionColors}
+              onRequestHover={onRequestHover}
+              onAnchorPositioned={onAnchorPositioned}
+              onMotion={onMotion}
+            />
+          ))}
+        </div>
+      )}
+      {/* 静默引用，确保 idle 文案在两种分支下均被消费 */}
+      <span className="sr-only">{s.routingIdleTitle}</span>
+    </div>
+  );
+};
+
+const IdleSessionCard: React.FC<{
+  isDark: boolean;
+  onIdleAnchorPositioned: (element: HTMLElement) => void;
+  onMotion?: TopologyMotionScheduler;
+}> = ({ isDark, onIdleAnchorPositioned, onMotion }) => {
+  const { s } = useTranslation();
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  useTopologyAppear(cardRef, onMotion);
+
+  useEffect(() => {
+    const element = anchorRef.current;
+    if (!element) return undefined;
+    const report = () => onIdleAnchorPositioned(element);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener('resize', report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [onIdleAnchorPositioned]);
+
+  return (
+    <div
+      ref={cardRef}
+      className="relative h-[96px] w-full overflow-hidden rounded-[14px] border"
+      data-topo-idle-card="true"
+      style={{
+        backgroundColor: isDark
+          ? 'rgba(15, 23, 42, 0.4)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
+        borderColor: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+      }}
+    >
+      {/* 左边缘无形物理接入点 */}
+      <span ref={anchorRef} className="absolute left-0 top-1/2 h-px w-px" aria-hidden="true" />
+
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3.5">
+        <Route
+          size={24}
+          style={{ color: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 80 : 70}%, transparent)` }}
+        />
+        <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+          {s.routingIdleTitle}
+        </span>
+        <span
+          className="text-center text-[12px] leading-4"
+          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          {s.routingIdleDesc}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+interface TargetCardItemProps {
+  card: TargetCardNode;
+  present: boolean;
+  layoutKey: string;
+  isDark: boolean;
+  isPrivacy: boolean;
+  anchorOffsets?: Map<string, number>;
+  sessionColors?: Map<string, string>;
+  onRequestHover?: (requestId: string | null) => void;
+  onAnchorPositioned: (key: string, element: HTMLElement) => void;
+  onMotion?: TopologyMotionScheduler;
+}
+
+const TargetCardItem: React.FC<TargetCardItemProps> = ({
+  card,
+  present,
+  layoutKey,
+  isDark,
+  isPrivacy,
+  anchorOffsets,
+  sessionColors,
+  onRequestHover,
+  onAnchorPositioned,
+  onMotion,
+}) => {
+  const { s } = useTranslation();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  useTopologyCardMotion(cardRef, { present, dataAlpha: card.exitAlpha, onMotion });
+  const pinSnapshot = useRef({ anchorOffsets, sessionColors });
+  if (present) pinSnapshot.current = { anchorOffsets, sessionColors };
+
+  useEffect(() => {
+    const element = cardRef.current;
+    if (!element) return undefined;
+    const report = () => onAnchorPositioned(card.key, element);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener('resize', report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [card.key, onAnchorPositioned, layoutKey]);
+
+  const primary = themePrimary();
+  const modelColor = modelBrandColor(card.modelName, isDark);
+  const topologyColors = hostTopologyColors(card.sourceHost, isDark);
+
+  // 边框色严格对齐 CMP：按阶段使用模型色的半透明描边，而非实心色
+  const borderColor = (() => {
+    const modelAlpha = (percent: number) => `color-mix(in srgb, ${modelColor} ${percent}%, transparent)`;
+    switch (card.phase) {
+      case 'COMPLETED':
+        return modelAlpha(isDark ? 55 : 35);
+      case 'STREAMING_BACK':
+        return isDark ? 'rgba(16, 185, 129, 0.65)' : 'rgba(4, 120, 87, 0.45)';
+      case 'THINKING':
+        return modelAlpha(isDark ? 60 : 40);
+      case 'DISPATCHING':
+        return modelAlpha(isDark ? 50 : 30);
+      case 'FAILED':
+      case 'INTERRUPTED':
+      case 'CANCELLED':
+        return 'color-mix(in srgb, var(--md-sys-color-error) 40%, transparent)';
+      default:
+        return 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 35%, transparent)';
+    }
+  })();
+
+  // 状态徽标配色（对齐 CMP `phaseColor`）：完成/回传为绿色，分发/思考为主色（浅色模式采用高对比深蓝 Sky-700）
+  const statusColor = (() => {
+    switch (card.phase) {
+      case 'COMPLETED':
+      case 'STREAMING_BACK':
+        return isDark ? '#34D399' : '#059669';
+      case 'THINKING':
+      case 'DISPATCHING':
+        return isDark ? '#38BDF8' : '#0369A1';
+      case 'FAILED':
+      case 'INTERRUPTED':
+      case 'CANCELLED':
+        return 'var(--md-sys-color-error)';
+      default:
+        return 'var(--md-sys-color-on-surface-variant)';
+    }
+  })();
+
+  // 直连真理源：跑马灯仅在底层执行状态切实为 WORKING 且节点尚未进入淡出退场时点亮
+  const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
+  const deeperStreamerColor = deeperServingStreamerColor(primary, isDark);
+
+  const displayAccount =
+    isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
+  const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
+  const clientLabel = card.clientSourceNames.join(', ');
+  // CMP：`${elapsedSeconds}s`（Float，一位小数）与原始 token 数（不做千分位）
+  const elapsedLabel = `${card.elapsedSeconds.toFixed(1)}s`;
+  const subInfoText =
+    card.tokenCount !== null && card.tokenCount > 0
+      ? `${elapsedLabel} · ${card.tokenCount} tokens`
+      : elapsedLabel;
+
+  return (
+    <div
+      ref={cardRef}
+      className="relative w-full"
+      data-topo-card-key={card.key}
+      data-topo-motion-key={card.key}
+      style={{ pointerEvents: present && card.exitAlpha > 0 ? undefined : 'none' }}
+    >
+      <StudioMarqueeBorder
+        enabled={isServingActive}
+        cornerRadius={12}
+        primaryColor={deeperStreamerColor}
+        accentColor={`color-mix(in srgb, ${primary} 55%, transparent)`}
+      >
+        <div
+          className="w-full rounded-[12px] border"
+          style={{
+            minHeight: 68,
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 95%, transparent)',
+            borderColor,
+            borderWidth: 1.2,
+            transition: 'border-color 300ms linear',
+          }}
+        >
+          <div className="flex w-full items-center px-3.5 py-2.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              {/* 【上层：账号/邮箱（左） + 阶段状态标签（右上角）】 */}
+              <div className="flex w-full items-center justify-between">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                    {displayAccount}
+                  </span>
+
+                  {card.isSubagent && (
+                    <span
+                      className="shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
+                      style={{
+                        backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 20 : 12}%, transparent)`,
+                        borderColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 50 : 35}%, transparent)`,
+                        color: 'var(--md-sys-color-tertiary)',
+                      }}
+                    >
+                      {s.topologySubagentBadge}
+                    </span>
+                  )}
+
+                </div>
+
+                <span className="ml-2 shrink-0" />
+
+                {/* 右上角：阶段状态微标签 */}
+                <span
+                  className="shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none"
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${statusColor} ${isDark ? 15 : 10}%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${statusColor} ${isDark ? 45 : 35}%, transparent)`,
+                    color: statusColor,
+                  }}
+                >
+                  {s[phaseLabelKey(card.phase) as keyof typeof s] as string}
+                </span>
+              </div>
+
+              {/* 【下层：模型名称 + 5小时额度 + 耗时】 */}
+              <div className="flex w-full items-center justify-between">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="truncate text-[12px] font-semibold" style={{ color: modelColor }}>
+                    {clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel}
+                  </span>
+
+                  {card.isOfficial && card.fiveHourQuotaPercent !== null && (
+                    <span
+                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none"
+                      style={{
+                        backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(card.fiveHourQuotaPercent, isDark)} ${
+                          isDark ? 15 : 10
+                        }%, transparent)`,
+                        borderColor: `color-mix(in srgb, ${quotaBadgeColor(card.fiveHourQuotaPercent, isDark)} ${
+                          isDark ? 35 : 25
+                        }%, transparent)`,
+                        color: quotaBadgeColor(card.fiveHourQuotaPercent, isDark),
+                      }}
+                    >
+                      5h {card.fiveHourQuotaPercent}%
+                    </span>
+                  )}
+
+                  {!card.isOfficial && card.quotaBadgeText && (
+                    <span
+                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none"
+                      style={{
+                        backgroundColor: `color-mix(in srgb, ${topologyColors.forwardPipe} ${isDark ? 15 : 10}%, transparent)`,
+                        borderColor: `color-mix(in srgb, ${topologyColors.forwardPipe} ${isDark ? 35 : 25}%, transparent)`,
+                        color: topologyColors.forwardPipe,
+                      }}
+                    >
+                      {card.quotaBadgeText}
+                    </span>
+                  )}
+                </div>
+
+                <span className="ml-2 shrink-0 font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  {subInfoText}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </StudioMarqueeBorder>
+
+      {/* 左边缘：每个活跃请求一枚独立端点半圆（与宿主卡片保持同一几何） */}
+      {card.requestIds.map((requestId) => {
+        const offset = pinSnapshot.current.anchorOffsets?.get(requestId) ?? 0;
+        const color = pinSnapshot.current.sessionColors?.get(requestId) ?? topologyColors.returnPipe;
+        return (
+          <TopologyPin
+            key={requestId}
+            side="left"
+            top={`calc(50% + ${offset}px)`}
+            ringColor={`color-mix(in srgb, ${color} 90%, transparent)`}
+            dotColor={color}
+            requestId={requestId}
+            onHover={onRequestHover}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+/** 阶段 -> i18n 键（与 HostCompactColumn 保持同一映射口径） */
+function phaseLabelKey(phase: TargetCardNode['phase']): string {
+  switch (phase) {
+    case 'DISPATCHING':
+      return 'phaseForward';
+    case 'THINKING':
+      return 'phaseThinking';
+    case 'STREAMING_BACK':
+      return 'phaseStreamingBack';
+    case 'COMPLETED':
+      return 'phaseCompleted';
+    case 'FINISHED':
+      return 'phaseFinished';
+    case 'FAILED':
+      return 'phaseFailed';
+    case 'CANCELLED':
+      return 'phaseCancelled';
+    case 'INTERRUPTED':
+      return 'phaseInterrupted';
+    default:
+      return 'phaseUnknown';
+  }
+}

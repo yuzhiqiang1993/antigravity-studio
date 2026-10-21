@@ -1,0 +1,566 @@
+package proxy
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+type activeEntry struct {
+	attribution        model.SessionAttribution
+	requestID          string
+	sessionID          string
+	sourceHost         string
+	clientSourceName   string
+	accountEmail       string
+	accountID          string
+	isOfficial         bool
+	modelName          string
+	quotaBadgeText     string
+	tokensPerSecond    float64
+	timeToFirstTokenMs int64
+	elapsedSeconds     int
+	flowPhase          model.SessionFlowPhase
+	exitAlpha          float64
+	isRetiring         bool
+	isSubagent         bool
+	startTime          time.Time
+	tokens             int64
+	completedAt        time.Time
+	cancelRetirement   chan struct{}
+}
+
+// QuotaResolverFunc 动态解析在途会话账号与模型的实时配额徽章文案
+type QuotaResolverFunc func(accountID, accountEmail, modelName string) string
+
+// InFlightRegistry 线程安全的本地飞行中在途请求注册表（对齐 Kotlin RouteTopologyCoordinator.kt）
+type InFlightRegistry struct {
+	mu            sync.RWMutex
+	sessions      map[string]*activeEntry // key: requestID
+	bySessionID   map[string]string       // sessionID -> requestID
+	onBroadcast   func([]model.ActiveSessionNodeState)
+	quotaResolver QuotaResolverFunc
+	stopTicker    chan struct{}
+	tickerRunning bool
+	closed        bool
+}
+
+// NewInFlightRegistry 创建在途请求注册表实例
+func NewInFlightRegistry(onBroadcast ...func([]model.ActiveSessionNodeState)) *InFlightRegistry {
+	var bc func([]model.ActiveSessionNodeState)
+	if len(onBroadcast) > 0 && onBroadcast[0] != nil {
+		bc = onBroadcast[0]
+	}
+
+	return &InFlightRegistry{
+		sessions:    make(map[string]*activeEntry),
+		bySessionID: make(map[string]string),
+		onBroadcast: bc,
+	}
+}
+
+// SetBroadcaster 设置或替换广播回调（连接 active_sessions_event 通道）。
+func (r *InFlightRegistry) SetBroadcaster(bc func([]model.ActiveSessionNodeState)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onBroadcast = bc
+}
+
+// SetQuotaResolver 注入动态配额解析器，使在途会话快照与账号配额更新保持实时强同步。
+func (r *InFlightRegistry) SetQuotaResolver(resolver QuotaResolverFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.quotaResolver = resolver
+}
+
+// RefreshAccountQuotas 显式刷新指定账号（或全部账号）的在途请求配额徽章并触发广播。
+func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.quotaResolver == nil {
+		return
+	}
+	changed := false
+	for _, e := range r.sessions {
+		if e.isOfficial && (accountID == "" || e.accountID == accountID) {
+			if latest := r.quotaResolver(e.accountID, e.accountEmail, e.modelName); latest != "" && latest != e.quotaBadgeText {
+				e.quotaBadgeText = latest
+				changed = true
+			}
+		}
+	}
+	if changed {
+		r.triggerBroadcast()
+	}
+}
+
+// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID
+func (r *InFlightRegistry) RegisterSession(
+	req *http.Request,
+	sessionID, host, email, modelName string,
+	isSubagent bool,
+	opts ...any,
+) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	isOfficial := true
+	accountID := ""
+	var attribution model.SessionAttribution
+	for _, opt := range opts {
+		switch v := opt.(type) {
+		case bool:
+			isOfficial = v
+		case string:
+			accountID = v
+		case model.SessionAttribution:
+			attribution = v
+		}
+	}
+
+	reqID := generateRequestID(req)
+	sessID := sessionID
+	if sessID == "" && req != nil {
+		sessID = req.Header.Get("X-Session-Id")
+	}
+	if sessID == "" {
+		sessID = "sess_" + reqID
+	}
+
+	// `host` 传入的是客户端展示名（如 "Antigravity 2.0"），拓扑只认 4 个宿主键，
+	// 必须先归一化，否则前端拿不到宿主锚点、整条光缆会被丢弃。
+	clientSourceName := strings.TrimSpace(host)
+	sourceHost := HostKeyFromClientSource(host)
+	if sourceHost == "" {
+		sourceHost = detectSourceHost(req)
+	}
+	if clientSourceName == "" {
+		clientSourceName = sourceHost
+	}
+
+	// 检查并取消该 sessionID 可能正在退场的旧记录
+	if oldReqID, ok := r.bySessionID[sessID]; ok {
+		if oldEntry, exists := r.sessions[oldReqID]; exists && oldEntry.isRetiring {
+			if oldEntry.cancelRetirement != nil {
+				close(oldEntry.cancelRetirement)
+				oldEntry.cancelRetirement = nil
+			}
+			delete(r.sessions, oldReqID)
+		}
+	}
+
+	badge := ""
+	if !isOfficial {
+		badge = "BYOK"
+	}
+
+	entry := &activeEntry{
+		attribution:        attribution,
+		requestID:          reqID,
+		sessionID:          sessID,
+		sourceHost:         sourceHost,
+		clientSourceName:   clientSourceName,
+		accountEmail:       email,
+		accountID:          accountID,
+		isOfficial:         isOfficial,
+		modelName:          modelName,
+		quotaBadgeText:     badge,
+		tokensPerSecond:    0.0,
+		timeToFirstTokenMs: 0,
+		elapsedSeconds:     0,
+		flowPhase:          model.PhaseDispatching,
+		exitAlpha:          1.0,
+		isRetiring:         false,
+		isSubagent:         isSubagent,
+		startTime:          time.Now(),
+	}
+
+	r.sessions[reqID] = entry
+	r.bySessionID[sessID] = reqID
+
+	r.startTickerIfNeededLocked()
+
+	// 触发初始广播
+	go r.triggerBroadcast()
+
+	return reqID
+}
+
+// UpdateAttribution 替换请求的完整归因快照；切号时不沿用上一账号的额度徽章。
+func (r *InFlightRegistry) UpdateAttribution(reqID, accountID, accountEmail string, isOfficial bool, attribution model.SessionAttribution) {
+	r.mu.Lock()
+	if entry, ok := r.sessions[reqID]; ok && !entry.isRetiring {
+		if entry.accountID != accountID || entry.accountEmail != accountEmail || entry.isOfficial != isOfficial {
+			entry.quotaBadgeText = ""
+			if !isOfficial {
+				entry.quotaBadgeText = "BYOK"
+			}
+		}
+		entry.accountID = accountID
+		entry.accountEmail = accountEmail
+		entry.isOfficial = isOfficial
+		entry.attribution = attribution
+	}
+	r.mu.Unlock()
+	go r.triggerBroadcast()
+}
+
+// UpdatePhase 更新在途请求的状态机阶段及性能速率指标
+func (r *InFlightRegistry) UpdatePhase(
+	reqID string,
+	phase model.SessionFlowPhase,
+	tps float64,
+	ttftMs int64,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry, ok := r.sessions[reqID]
+	if !ok || entry.isRetiring {
+		return
+	}
+
+	entry.flowPhase = phase
+	if tps > 0 {
+		entry.tokensPerSecond = tps
+	}
+	if ttftMs > 0 {
+		entry.timeToFirstTokenMs = ttftMs
+	}
+
+	go r.triggerBroadcast()
+}
+
+// SetQuotaBadge 设置在途请求的配额徽章文案（如 "5h 85%" 或 "BYOK"）
+func (r *InFlightRegistry) SetQuotaBadge(reqID string, badgeText string) {
+	r.mu.Lock()
+	if entry, ok := r.sessions[reqID]; ok {
+		entry.quotaBadgeText = badgeText
+	}
+	r.mu.Unlock()
+	go r.triggerBroadcast()
+}
+
+// RecordChunk 流式返回分块时更新指标并切入 STREAMING_BACK 阶段
+func (r *InFlightRegistry) RecordChunk(reqID string, chunkTokens int, isFirst bool, elapsedMs int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry, ok := r.sessions[reqID]
+	if !ok || entry.isRetiring {
+		return
+	}
+
+	entry.tokens += int64(chunkTokens)
+	if isFirst {
+		entry.flowPhase = model.PhaseStreamingBack
+		if entry.timeToFirstTokenMs == 0 {
+			entry.timeToFirstTokenMs = elapsedMs
+		}
+	} else if entry.flowPhase == model.PhaseThinking || entry.flowPhase == model.PhaseDispatching {
+		entry.flowPhase = model.PhaseStreamingBack
+	}
+
+	totalDurationSec := float64(elapsedMs) / 1000.0
+	if totalDurationSec > 0 {
+		entry.tokensPerSecond = float64(entry.tokens) / totalDurationSec
+	}
+
+	go r.triggerBroadcast()
+}
+
+// CompleteSession 请求结束，设置 isRetiring 状态并触发平滑退场
+func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry, ok := r.sessions[reqID]
+	if !ok || entry.isRetiring {
+		return
+	}
+
+	if totalTokens > 0 {
+		entry.tokens = totalTokens
+	}
+
+	if entry.flowPhase != model.PhaseFailed &&
+		entry.flowPhase != model.PhaseCancelled &&
+		entry.flowPhase != model.PhaseInterrupted {
+		entry.flowPhase = model.PhaseCompleted
+	}
+	entry.isRetiring = true
+	entry.completedAt = time.Now()
+	entry.exitAlpha = 1.0
+	r.startTickerIfNeededLocked()
+	go r.triggerBroadcast()
+}
+
+// FailSession 标记请求异常失败或中断并触发退出
+func (r *InFlightRegistry) FailSession(reqID string, phase model.SessionFlowPhase) {
+	r.mu.Lock()
+	if entry, ok := r.sessions[reqID]; ok {
+		entry.flowPhase = phase
+	}
+	r.mu.Unlock()
+	r.CompleteSession(reqID, 0)
+}
+
+// GetActiveSessions 获取所有活跃在途会话快照
+func (r *InFlightRegistry) GetActiveSessions() []model.ActiveSessionNodeState {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.snapshotLocked(time.Now())
+}
+
+// GetActiveSessionItems 获取与 SessionItem 结构兼容的活跃列表
+func (r *InFlightRegistry) GetActiveSessionItems() []model.SessionItem {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]model.SessionItem, 0, len(r.sessions))
+	for _, state := range r.snapshotLocked(time.Now()) {
+		items = append(items, state.ToSessionItem())
+	}
+	return items
+}
+
+// ActiveCount 返回当前非退场中的活跃请求数
+func (r *InFlightRegistry) ActiveCount() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	count := 0
+	for _, e := range r.sessions {
+		if !e.isRetiring {
+			count++
+		}
+	}
+	return count
+}
+
+// ActiveAccountIDs 返回当前处于非退场状态的在途请求账号 ID 列表（对齐 CMP activeServingAccountIds）
+func (r *InFlightRegistry) ActiveAccountIDs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	seen := make(map[string]bool)
+	var res []string
+	for _, e := range r.sessions {
+		if !e.isRetiring && e.accountID != "" && !seen[e.accountID] {
+			seen[e.accountID] = true
+			res = append(res, e.accountID)
+		}
+	}
+	return res
+}
+
+// ActiveAccountEmails 返回当前处于非退场状态的在途请求账号邮箱列表
+func (r *InFlightRegistry) ActiveAccountEmails() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	seen := make(map[string]bool)
+	var res []string
+	for _, e := range r.sessions {
+		if !e.isRetiring && e.accountEmail != "" && !seen[e.accountEmail] {
+			seen[e.accountEmail] = true
+			res = append(res, e.accountEmail)
+		}
+	}
+	return res
+}
+
+func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState {
+	result := make([]model.ActiveSessionNodeState, 0, len(r.sessions))
+	for _, e := range r.sessions {
+		if r.quotaResolver != nil && e.isOfficial {
+			if latest := r.quotaResolver(e.accountID, e.accountEmail, e.modelName); latest != "" {
+				e.quotaBadgeText = latest
+			}
+		}
+		alpha := e.exitAlpha
+		if e.isRetiring {
+			elapsed := now.Sub(e.completedAt)
+			if elapsed >= 300*time.Millisecond {
+				alpha = 0
+			} else {
+				stepsPassed := int(elapsed / (60 * time.Millisecond))
+				alpha = 1.0 - float64(stepsPassed)*0.2
+				if alpha < 0.2 {
+					alpha = 0.2
+				}
+			}
+		}
+		result = append(result, model.ActiveSessionNodeState{
+			SessionAttribution: e.attribution,
+			SessionID:          e.sessionID,
+			SourceHost:         e.sourceHost,
+			ClientSourceName:   e.clientSourceName,
+			AccountEmail:       e.accountEmail,
+			AccountID:          e.accountID,
+			IsOfficial:         e.isOfficial,
+			ModelName:          e.modelName,
+			QuotaBadgeText:     e.quotaBadgeText,
+			TokensPerSecond:    e.tokensPerSecond,
+			TimeToFirstTokenMs: e.timeToFirstTokenMs,
+			ElapsedSeconds:     e.elapsedSeconds,
+			FlowPhase:          e.flowPhase,
+			ExitAlpha:          alpha,
+			IsRetiring:         e.isRetiring,
+			IsSubagent:         e.isSubagent,
+			RequestID:          e.requestID,
+		})
+	}
+
+	// 快照必须稳定有序：map 遍历顺序随机，若直接返回会让前端按 index 配对的锚点每帧跳动（抖动根因）。
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].RequestID == result[j].RequestID {
+			return result[i].SessionID < result[j].SessionID
+		}
+		return result[i].RequestID < result[j].RequestID
+	})
+	return result
+}
+
+func (r *InFlightRegistry) startTickerIfNeededLocked() {
+	if r.tickerRunning || r.closed {
+		return
+	}
+	r.tickerRunning = true
+	r.stopTicker = make(chan struct{})
+	go r.runTicker(r.stopTicker)
+}
+
+func (r *InFlightRegistry) checkTickerStopLocked() {
+	if len(r.sessions) == 0 && r.tickerRunning {
+		if r.stopTicker != nil {
+			close(r.stopTicker)
+			r.stopTicker = nil
+		}
+		r.tickerRunning = false
+	}
+}
+
+func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
+	ticker := time.NewTicker(30 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			r.mu.Lock()
+			if len(r.sessions) == 0 {
+				r.tickerRunning = false
+				r.stopTicker = nil
+				r.mu.Unlock()
+				return
+			}
+			now := time.Now()
+			var toDelete []string
+			for reqID, e := range r.sessions {
+				if !e.isRetiring {
+					e.elapsedSeconds = int(now.Sub(e.startTime).Seconds())
+				} else {
+					elapsed := now.Sub(e.completedAt)
+					if elapsed >= 300*time.Millisecond {
+						toDelete = append(toDelete, reqID)
+					} else {
+						stepsPassed := int(elapsed / (60 * time.Millisecond))
+						alpha := 1.0 - float64(stepsPassed)*0.2
+						if alpha < 0.2 {
+							alpha = 0.2
+						}
+						e.exitAlpha = alpha
+					}
+				}
+			}
+			for _, reqID := range toDelete {
+				if e, exists := r.sessions[reqID]; exists {
+					delete(r.sessions, reqID)
+					if r.bySessionID[e.sessionID] == reqID {
+						delete(r.bySessionID, e.sessionID)
+					}
+				}
+			}
+			r.checkTickerStopLocked()
+			r.mu.Unlock()
+
+			r.triggerBroadcast()
+		}
+	}
+}
+
+func (r *InFlightRegistry) triggerBroadcast() {
+	r.mu.RLock()
+	bc := r.onBroadcast
+	if bc == nil {
+		r.mu.RUnlock()
+		return
+	}
+	snapshot := r.snapshotLocked(time.Now())
+	r.mu.RUnlock()
+
+	bc(snapshot)
+}
+
+// Close 关闭在途注册表并停止全部后台定时器
+func (r *InFlightRegistry) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	if r.tickerRunning && r.stopTicker != nil {
+		close(r.stopTicker)
+		r.stopTicker = nil
+		r.tickerRunning = false
+	}
+	for _, e := range r.sessions {
+		if e.cancelRetirement != nil {
+			close(e.cancelRetirement)
+			e.cancelRetirement = nil
+		}
+	}
+	r.sessions = make(map[string]*activeEntry)
+	r.bySessionID = make(map[string]string)
+}
+
+func generateRequestID(req *http.Request) string {
+	if req != nil {
+		if rid := req.Header.Get("X-Request-Id"); rid != "" {
+			return rid
+		}
+	}
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("req_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))
+}
+
+func detectSourceHost(req *http.Request) string {
+	if req == nil {
+		return "app"
+	}
+	ua := strings.ToLower(req.Header.Get("User-Agent"))
+	if strings.Contains(ua, "antigravity-ide") || strings.Contains(ua, "cursor") {
+		return "ide"
+	}
+	if strings.Contains(ua, "vscode") || strings.Contains(ua, "code") {
+		return "vscode"
+	}
+	if strings.Contains(ua, "cli") || strings.Contains(ua, "agy") {
+		return "cli"
+	}
+	if strings.Contains(ua, "antigravity") {
+		return "app"
+	}
+	if client := strings.ToLower(req.Header.Get("X-Client-Source")); client != "" {
+		switch client {
+		case "ide", "vscode", "cli", "app":
+			return client
+		}
+	}
+	return "app"
+}

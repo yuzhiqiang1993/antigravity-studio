@@ -1,0 +1,705 @@
+package pool
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// WeeklyWeightMultiplier 与 CMP AccountUtilityComparator 保持一致：
+// 综合紧迫度 = 5h 紧迫分 + 周紧迫分 * 1.5。
+const WeeklyWeightMultiplier = 1.5
+
+// FamilyWeeklyQuota 提取指定模型族的周配额槽位。
+// 与 CMP weeklyQuotaForFamily 对齐：优先 Groups，其次 Models；多槽位取剩余最少者。
+func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
+	if snap == nil {
+		return nil
+	}
+	target := strings.ToLower(family)
+
+	var candidates []model.ModelQuotaInfo
+	for _, g := range snap.Groups {
+		if !strings.EqualFold(g.Family, target) {
+			continue
+		}
+		for _, b := range g.Buckets {
+			if b.Window == model.QuotaWindowWeekly {
+				candidates = append(candidates, b)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		for _, m := range snap.Models {
+			if m.Window != model.QuotaWindowWeekly {
+				continue
+			}
+			if modelFamilyMatches(m, target) {
+				candidates = append(candidates, m)
+			}
+		}
+	}
+	return pickLowestQuota(candidates)
+}
+
+// FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
+// 与 CMP fiveHourQuotasForFamily 对齐：优先 Groups，其次 Models；返回全部桶供“全部达标”判断。
+func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	if snap == nil {
+		return nil
+	}
+	target := strings.ToLower(family)
+
+	var result []model.ModelQuotaInfo
+	for _, g := range snap.Groups {
+		if !strings.EqualFold(g.Family, target) {
+			continue
+		}
+		for _, b := range g.Buckets {
+			if b.Window == model.QuotaWindowFiveHour {
+				result = append(result, b)
+			}
+		}
+	}
+	if len(result) == 0 {
+		for _, m := range snap.Models {
+			if m.Window != model.QuotaWindowFiveHour {
+				continue
+			}
+			if modelFamilyMatches(m, target) {
+				result = append(result, m)
+			}
+		}
+	}
+	return dedupeQuota(result)
+}
+
+func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {
+	if q.Family != nil && strings.TrimSpace(*q.Family) != "" {
+		return strings.EqualFold(*q.Family, target)
+	}
+	return strings.Contains(strings.ToLower(q.ID), target)
+}
+
+func dedupeQuota(items []model.ModelQuotaInfo) []model.ModelQuotaInfo {
+	if len(items) <= 1 {
+		return items
+	}
+	seen := make(map[string]bool, len(items))
+	out := make([]model.ModelQuotaInfo, 0, len(items))
+	for _, q := range items {
+		if seen[q.ID] {
+			continue
+		}
+		seen[q.ID] = true
+		out = append(out, q)
+	}
+	return out
+}
+
+// pickLowestQuota 选取剩余比例最低的槽位（耗尽优先），与 CMP 的 minWith 语义一致。
+func pickLowestQuota(items []model.ModelQuotaInfo) *model.ModelQuotaInfo {
+	if len(items) == 0 {
+		return nil
+	}
+	best := items[0]
+	for _, q := range items[1:] {
+		if quotaLess(q, best) {
+			best = q
+		}
+	}
+	return &best
+}
+
+func quotaLess(a, b model.ModelQuotaInfo) bool {
+	af := a.RemainingFraction
+	if a.IsExhausted {
+		af = 0
+	}
+	bf := b.RemainingFraction
+	if b.IsExhausted {
+		bf = 0
+	}
+	if af != bf {
+		return af < bf
+	}
+	ar, br := int64(math.MaxInt64), int64(math.MaxInt64)
+	if a.ResetTimeEpochSeconds != nil {
+		ar = *a.ResetTimeEpochSeconds
+	}
+	if b.ResetTimeEpochSeconds != nil {
+		br = *b.ResetTimeEpochSeconds
+	}
+	return ar < br
+}
+
+// QuotaExhausted 判定槽位是否真正耗尽（0%）。
+func QuotaExhausted(q model.ModelQuotaInfo) bool {
+	return q.IsExhausted || q.Percentage <= 0 || q.RemainingFraction <= 0
+}
+
+// QuotaIsLow 判定槽位是否低于阈值（含耗尽）。
+func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
+	frac := q.RemainingFraction
+	if q.IsExhausted {
+		frac = 0
+	}
+	return q.IsExhausted || q.Percentage <= thresholdPercent ||
+		math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 ||
+		frac <= float64(thresholdPercent)/100.0
+}
+
+// IsQuotaZero 判定账号在指定模型族上的配额是否真正清零 (0%，1:1 对齐 CMP AccountQuotaEvaluator.isQuotaZero)
+func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	weekly := FamilyWeeklyQuota(snap, family)
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if weekly == nil && len(fiveHours) == 0 {
+		return true
+	}
+	if weekly != nil && QuotaExhausted(*weekly) {
+		return true
+	}
+	for _, q := range fiveHours {
+		if QuotaExhausted(q) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛（1:1 对齐 CMP AccountQuotaEvaluator.isAccountBelowThreshold）
+func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	weekly := FamilyWeeklyQuota(snap, family)
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if weekly == nil && len(fiveHours) == 0 {
+		return true
+	}
+	if weekly != nil && QuotaIsLow(*weekly, thresholdPercent) {
+		return true
+	}
+	for _, q := range fiveHours {
+		if QuotaIsLow(q, thresholdPercent) {
+			return true
+		}
+	}
+	return false
+}
+
+// ResetSeconds 返回距离重置的秒数；无有效未来重置时间返回 nil。
+func ResetSeconds(q *model.ModelQuotaInfo, nowSec int64) *int64 {
+	if q == nil || q.ResetTimeEpochSeconds == nil {
+		return nil
+	}
+	sec := *q.ResetTimeEpochSeconds - nowSec
+	if sec <= 0 {
+		zero := int64(0)
+		return &zero
+	}
+	return &sec
+}
+
+// CredentialExpired 判定账号凭据是否失效（状态 EXPIRED 或配额快照呈现 401 特征）。
+func CredentialExpired(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	if acc.Status == model.AccountStatusExpired {
+		return true
+	}
+	if snap == nil || snap.ErrorMessage == nil {
+		return false
+	}
+	msg := strings.ToLower(*snap.ErrorMessage)
+	for _, marker := range []string{"401", "unauthorized", "invalid_grant", "token expired", "token 已失效", "token revoked"} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasUsableCredential 判定账号是否持有可用凭据。
+func HasUsableCredential(acc model.AccountInfo) bool {
+	nowSec := time.Now().Unix()
+	hasValidAccess := strings.TrimSpace(acc.Tokens.AccessToken) != "" &&
+		(acc.Tokens.ExpiryTimestamp == 0 || acc.Tokens.ExpiryTimestamp > nowSec)
+	hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
+	return hasValidAccess || hasRefresh
+}
+
+func effectiveCandidateMinPercent(percent int) int {
+	if percent < 3 {
+		return 5
+	}
+	return percent
+}
+
+// IsEligibleForWeeklyResetSelection 要求目标模型族的完整配额证据：
+// 周额度非零、周重置时间为有效未来时间，且所有 5 小时桶严格高于有效阈值；余量只比较实际浮点比例。
+func IsEligibleForWeeklyResetSelection(
+	snap *model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+	nowSec int64,
+) bool {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly == nil || weekly.IsExhausted ||
+		!isFiniteFraction(weekly.RemainingFraction) || weekly.RemainingFraction <= 0 ||
+		weekly.ResetTimeEpochSeconds == nil ||
+		*weekly.ResetTimeEpochSeconds <= 0 || *weekly.ResetTimeEpochSeconds <= nowSec {
+		return false
+	}
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if len(fiveHours) == 0 {
+		return false
+	}
+	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
+	for _, q := range fiveHours {
+		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
+			return false
+		}
+	}
+	return true
+}
+
+// isEligibleForHealthyRoutingPool 保留会话型策略的健康池准入，允许缺失快照或仅有单窗口。
+func isEligibleForHealthyRoutingPool(
+	snap *model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+	nowSec int64,
+) bool {
+	if snap == nil {
+		return true
+	}
+	if snap.IsForbidden || snap.IsError {
+		return false
+	}
+
+	weekly := FamilyWeeklyQuota(snap, family)
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if weekly == nil && len(fiveHours) == 0 {
+		return false
+	}
+
+	if weekly != nil {
+		if QuotaExhausted(*weekly) || !isFiniteFraction(weekly.RemainingFraction) {
+			return false
+		}
+		if weekly.ResetTimeEpochSeconds != nil {
+			reset := *weekly.ResetTimeEpochSeconds
+			if reset > 0 && reset <= nowSec {
+				return false
+			}
+		}
+	}
+
+	if len(fiveHours) > 0 {
+		for _, q := range fiveHours {
+			frac := q.RemainingFraction
+			if q.IsExhausted || q.Percentage <= thresholdPercent ||
+				!isFiniteFraction(frac) || frac <= float64(thresholdPercent)/100.0 {
+				return false
+			}
+		}
+		return true
+	}
+
+	return weekly != nil
+}
+
+// HasFiveHourQuotaRemaining 与 CMP hasFiveHourQuotaRemaining 对齐：
+// 限流账号直接不可用；周额度耗尽则不可用；5h 桶任一非零即可用。
+func HasFiveHourQuotaRemaining(
+	snap *model.AccountQuotaSnapshot,
+	family string,
+	isRateLimited bool,
+) bool {
+	if isRateLimited {
+		return false
+	}
+	if snap == nil {
+		return false
+	}
+	if snap.IsForbidden || snap.IsError {
+		return false
+	}
+
+	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil && QuotaExhausted(*weekly) {
+		return false
+	}
+
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if len(fiveHours) > 0 {
+		for _, q := range fiveHours {
+			if !q.IsExhausted && q.Percentage > 0 && isFiniteFraction(q.RemainingFraction) && q.RemainingFraction > 0 {
+				return true
+			}
+		}
+		return false
+	}
+
+	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
+		return !QuotaExhausted(*weekly) && isFiniteFraction(weekly.RemainingFraction)
+	}
+	return true
+}
+
+// IsNearDeath 与 CMP AccountUtilityComparator.isNearDeath 对齐。
+func IsNearDeath(
+	acc model.AccountInfo,
+	snap *model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+) bool {
+	if CredentialExpired(acc, snap) {
+		return true
+	}
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return true
+	}
+
+	weekly := FamilyWeeklyQuota(snap, family)
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if weekly == nil && len(fiveHours) == 0 {
+		return true
+	}
+
+	thresholdFraction := float64(thresholdPercent) / 100.0
+	fiveHourFraction := fiveHourFractionOf(fiveHours)
+
+	if len(fiveHours) > 0 {
+		minQuota := pickLowestQuota(fiveHours)
+		if minQuota != nil {
+			frac := minQuota.RemainingFraction
+			if minQuota.IsExhausted {
+				frac = 0
+			}
+			if !isFiniteFraction(frac) || minQuota.IsExhausted ||
+				minQuota.Percentage <= thresholdPercent || fiveHourFraction <= thresholdFraction {
+				return true
+			}
+		}
+	} else if fiveHourFraction <= thresholdFraction+0.00001 && weekly == nil {
+		return true
+	}
+
+	if weekly != nil {
+		frac := weekly.RemainingFraction
+		if weekly.IsExhausted {
+			frac = 0
+		}
+		if !isFiniteFraction(frac) || weekly.IsExhausted || weekly.Percentage <= 0 || frac <= 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// WeeklyUrgencyScore 周配额紧迫分：以 24 小时为基准折算每日需消耗的百分比。
+func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly == nil || QuotaExhausted(*weekly) {
+		return 0
+	}
+	sec := ResetSeconds(weekly, nowSec)
+	if sec == nil || *sec <= 0 {
+		return 0
+	}
+	return (100.0 * 86400.0) / float64(maxInt64(*sec, 60))
+}
+
+// FiveHourUrgencyScore 5 小时窗口紧迫分：折算每小时需消耗的百分比。
+func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	quota := pickLowestQuota(fiveHours)
+	if quota == nil {
+		return 0
+	}
+	sec := ResetSeconds(quota, nowSec)
+	if sec == nil || *sec <= 0 {
+		return 0
+	}
+	frac := quota.RemainingFraction
+	if quota.IsExhausted {
+		frac = 0
+	}
+	if !isFiniteFraction(frac) {
+		return 0
+	}
+	return (frac * 100.0 * 3600.0) / float64(maxInt64(*sec, 60))
+}
+
+// CombinedUrgencyScore 双窗口综合紧迫度。
+func CombinedUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
+	fiveScore := FiveHourUrgencyScore(snap, family, nowSec)
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly == nil || QuotaExhausted(*weekly) {
+		return fiveScore
+	}
+	return fiveScore + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
+}
+
+// IsWeeklyUrgent 周配额是否处于 24 小时临期窗口。
+func IsWeeklyUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly == nil || QuotaExhausted(*weekly) {
+		return false
+	}
+	sec := ResetSeconds(weekly, nowSec)
+	return sec != nil && *sec >= 1 && *sec <= 86400
+}
+
+// IsFiveHourUrgent 5 小时配额是否处于滚动窗口临期区间。
+func IsFiveHourUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
+	quota := pickLowestQuota(FamilyFiveHourQuotas(snap, family))
+	if quota == nil || quota.IsExhausted {
+		return false
+	}
+	if quota.Percentage <= thresholdPercent || quota.RemainingFraction <= float64(thresholdPercent)/100.0 {
+		return false
+	}
+	sec := ResetSeconds(quota, nowSec)
+	return sec != nil && *sec >= 1 && *sec <= 18000
+}
+
+// FiveHourFraction 返回 5h 桶中的最小剩余比例。
+func FiveHourFraction(snap *model.AccountQuotaSnapshot, family string) float64 {
+	return fiveHourFractionOf(FamilyFiveHourQuotas(snap, family))
+}
+
+func fiveHourFractionOf(fiveHours []model.ModelQuotaInfo) float64 {
+	if len(fiveHours) == 0 {
+		return 0
+	}
+	minFrac := 1.0
+	first := true
+	for _, q := range fiveHours {
+		frac := q.RemainingFraction
+		if q.IsExhausted {
+			frac = 0
+		}
+		if !isFiniteFraction(frac) {
+			frac = 0
+		}
+		if first || frac < minFrac {
+			minFrac = frac
+			first = false
+		}
+	}
+	return minFrac
+}
+
+func isFiniteFraction(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+type accountUtilityMetrics struct {
+	nearDeath        bool
+	weeklyResetSec   *int64
+	fiveHourResetSec *int64
+	combinedScore    float64
+	weeklyFraction   float64
+	fiveHourFraction float64
+}
+
+func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) accountUtilityMetrics {
+	weekly := FamilyWeeklyQuota(snap, family)
+	fiveHour := pickLowestQuota(FamilyFiveHourQuotas(snap, family))
+
+	m := accountUtilityMetrics{
+		nearDeath:        IsNearDeath(acc, snap, family, thresholdPercent),
+		combinedScore:    CombinedUrgencyScore(snap, family, nowSec),
+		fiveHourFraction: FiveHourFraction(snap, family),
+	}
+	if weekly != nil {
+		m.weeklyFraction = weekly.RemainingFraction
+		if weekly.IsExhausted {
+			m.weeklyFraction = 0
+		}
+		m.weeklyResetSec = ResetSeconds(weekly, nowSec)
+		if m.weeklyResetSec != nil && *m.weeklyResetSec <= 0 {
+			m.weeklyResetSec = nil
+		}
+	} else {
+		m.weeklyFraction = m.fiveHourFraction
+	}
+	if fiveHour != nil {
+		m.fiveHourResetSec = ResetSeconds(fiveHour, nowSec)
+		if m.fiveHourResetSec != nil && *m.fiveHourResetSec <= 0 {
+			m.fiveHourResetSec = nil
+		}
+	}
+	return m
+}
+
+// CompareAccountUtility 与 CMP AccountUtilityComparator 对齐：
+// 濒死置底 → 周重置更早优先 → 综合紧迫分更高优先 → 重置时间/余量平局。
+func CompareAccountUtility(
+	a, b model.AccountInfo,
+	snapA, snapB *model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+	nowSec int64,
+) int {
+	ma := computeUtilityMetrics(a, snapA, family, thresholdPercent, nowSec)
+	mb := computeUtilityMetrics(b, snapB, family, thresholdPercent, nowSec)
+
+	if ma.nearDeath != mb.nearDeath {
+		if ma.nearDeath {
+			return 1
+		}
+		return -1
+	}
+	if ma.nearDeath && mb.nearDeath {
+		return compareNormalUtility(a, b, ma, mb)
+	}
+
+	if ma.weeklyResetSec != nil && mb.weeklyResetSec != nil && *ma.weeklyResetSec != *mb.weeklyResetSec {
+		if *ma.weeklyResetSec < *mb.weeklyResetSec {
+			return -1
+		}
+		return 1
+	}
+
+	if ma.combinedScore != mb.combinedScore {
+		if ma.combinedScore > mb.combinedScore {
+			return -1
+		}
+		return 1
+	}
+
+	aWeeklyReset := int64(math.MaxInt64)
+	if ma.weeklyResetSec != nil {
+		aWeeklyReset = *ma.weeklyResetSec
+	}
+	bWeeklyReset := int64(math.MaxInt64)
+	if mb.weeklyResetSec != nil {
+		bWeeklyReset = *mb.weeklyResetSec
+	}
+	if aWeeklyReset != bWeeklyReset {
+		if aWeeklyReset < bWeeklyReset {
+			return -1
+		}
+		return 1
+	}
+
+	aFiveHourReset := int64(math.MaxInt64)
+	if ma.fiveHourResetSec != nil {
+		aFiveHourReset = *ma.fiveHourResetSec
+	}
+	bFiveHourReset := int64(math.MaxInt64)
+	if mb.fiveHourResetSec != nil {
+		bFiveHourReset = *mb.fiveHourResetSec
+	}
+	if aFiveHourReset != bFiveHourReset {
+		if aFiveHourReset < bFiveHourReset {
+			return -1
+		}
+		return 1
+	}
+
+	return compareNormalUtility(a, b, ma, mb)
+}
+
+func compareNormalUtility(a, b model.AccountInfo, ma, mb accountUtilityMetrics) int {
+	if ma.weeklyFraction != mb.weeklyFraction {
+		if ma.weeklyFraction > mb.weeklyFraction {
+			return -1
+		}
+		return 1
+	}
+
+	aWeeklyReset := int64(math.MaxInt64)
+	if ma.weeklyResetSec != nil {
+		aWeeklyReset = *ma.weeklyResetSec
+	}
+	bWeeklyReset := int64(math.MaxInt64)
+	if mb.weeklyResetSec != nil {
+		bWeeklyReset = *mb.weeklyResetSec
+	}
+	if aWeeklyReset != bWeeklyReset {
+		if aWeeklyReset < bWeeklyReset {
+			return -1
+		}
+		return 1
+	}
+
+	if ma.fiveHourFraction != mb.fiveHourFraction {
+		if ma.fiveHourFraction > mb.fiveHourFraction {
+			return -1
+		}
+		return 1
+	}
+
+	aFiveHourReset := int64(math.MaxInt64)
+	if ma.fiveHourResetSec != nil {
+		aFiveHourReset = *ma.fiveHourResetSec
+	}
+	bFiveHourReset := int64(math.MaxInt64)
+	if mb.fiveHourResetSec != nil {
+		bFiveHourReset = *mb.fiveHourResetSec
+	}
+	if aFiveHourReset != bFiveHourReset {
+		if aFiveHourReset < bFiveHourReset {
+			return -1
+		}
+		return 1
+	}
+
+	if a.ID < b.ID {
+		return -1
+	}
+	if a.ID > b.ID {
+		return 1
+	}
+	return 0
+}
+
+// SortAccountsByUtility 按 CMP AccountUtilityComparator 对候选账号排序。
+func SortAccountsByUtility(
+	accounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+) []model.AccountInfo {
+	if len(accounts) <= 1 {
+		return accounts
+	}
+	nowSec := time.Now().Unix()
+	sorted := make([]model.AccountInfo, len(accounts))
+	copy(sorted, accounts)
+
+	sort.SliceStable(sorted, func(i, j int) bool {
+		var snapI, snapJ *model.AccountQuotaSnapshot
+		if quotas != nil {
+			if v, ok := quotas[sorted[i].ID]; ok {
+				cp := v
+				snapI = &cp
+			}
+			if v, ok := quotas[sorted[j].ID]; ok {
+				cp := v
+				snapJ = &cp
+			}
+		}
+		return CompareAccountUtility(sorted[i], sorted[j], snapI, snapJ, family, thresholdPercent, nowSec) < 0
+	})
+	return sorted
+}
