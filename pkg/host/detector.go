@@ -30,7 +30,31 @@ type HostManager struct {
 	// 会在后台协程里并发读取（历史 race：SetCustomPaths vs DetectHost）。
 	customPathsMu sync.RWMutex
 	customPaths   map[string]string
+
+	// detectMu 串行化宿主探测并保护 detectCache。
+	// HostWatcher（3s）与前端 5s 心跳会高频触发探测，而单次完整探测需要
+	// 扫描进程表并为每个宿主解析安装/接管/账号状态，是后台最大的一处固定开销。
+	detectMu    sync.Mutex
+	detectCache map[int]detectCacheEntry
+	detectTTL   time.Duration
+
+	// scanProcessesHook 供测试替换进程表扫描，用于断言单次探测只扫描一次。
+	scanProcessesHook func(ctx context.Context) ([]ProcessSnapshot, error)
 }
+
+// detectCacheEntry 是按端口分桶的探测结果。
+// 端口参与 TargetEndpoint / ConfigurationState 计算，
+// 而 SyncHostAccounts 会用端口 0 探测，分桶避免两种口径互相驱逐。
+type detectCacheEntry struct {
+	results []model.HostDetailedStatus
+	at      time.Time
+}
+
+// defaultDetectCacheTTL 宿主探测结果缓存时长。
+// 略大于 HostWatcher 的 3s 采样周期：监视器每 3s 读取时约一半命中缓存，
+// 实际进程表扫描频率由 20 次/分钟降到约 10 次/分钟，
+// 而宿主启停的可见延迟仍不超过 5s（变化也会通过 onHostStatusChanged 事件推送）。
+const defaultDetectCacheTTL = 5 * time.Second
 
 func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersionInfo)) *HostManager {
 	return &HostManager{
@@ -41,6 +65,7 @@ func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersi
 		processController: NewProcessController(),
 		versionChecker:    NewHostVersionChecker(onVersionUpdate...),
 		customPaths:       make(map[string]string),
+		detectTTL:         defaultDetectCacheTTL,
 	}
 }
 
@@ -52,18 +77,38 @@ func (m *HostManager) GetVersionChecker() *HostVersionChecker {
 // SetCustomPaths 设置用户自定义宿主安装路径（用于便携版或非标路径）
 func (m *HostManager) SetCustomPaths(paths map[string]string) {
 	m.customPathsMu.Lock()
-	defer m.customPathsMu.Unlock()
+	// GetHosts 每次都会调用本方法，路径未变化时不能失效探测缓存，否则缓存永不命中。
+	changed := !customPathsEqual(m.customPaths, paths)
+	if changed {
+		if paths == nil {
+			m.customPaths = make(map[string]string)
+		} else {
+			// 拷贝一份，避免调用方后续修改原 map 时与探测协程并发读写
+			copied := make(map[string]string, len(paths))
+			for key, value := range paths {
+				copied[key] = value
+			}
+			m.customPaths = copied
+		}
+	}
+	m.customPathsMu.Unlock()
 
-	if paths == nil {
-		m.customPaths = make(map[string]string)
-		return
+	if changed {
+		m.InvalidateDetectCache()
 	}
-	// 拷贝一份，避免调用方后续修改原 map 时与探测协程并发读写
-	copied := make(map[string]string, len(paths))
-	for key, value := range paths {
-		copied[key] = value
+}
+
+// customPathsEqual 判断两份自定义路径是否等价（nil 与空 map 视为相同）。
+func customPathsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	m.customPaths = copied
+	for key, value := range a {
+		if b[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 // customPath 线程安全地读取指定宿主的自定义安装路径。
@@ -98,16 +143,108 @@ func (m *HostManager) GetProcessController() *ProcessController {
 	return m.processController
 }
 
-// DetectAll 扫描官方 4 大核心宿主环境的状态 (Antigravity 2.0, VS Code 扩展, CLI, Antigravity IDE)
-func (m *HostManager) DetectAll(actualPort int) []model.HostDetailedStatus {
-	results := []model.HostDetailedStatus{
-		m.DetectHost(model.HostTypeApp, actualPort),
-		m.DetectHost(model.HostTypeExtension, actualPort),
-		m.DetectHost(model.HostTypeCLI, actualPort),
-		m.DetectHost(model.HostTypeIDE, actualPort),
+// hostScan 是一次进程表快照的探测上下文。
+// 一次 DetectAll 内的 4 个宿主探测与 language_server 账号探测共用同一份快照，
+// 避免每个分支各自 exec ps（单次 ps -A -ww 实测约 33ms）。
+type hostScan struct {
+	pidsByType map[model.HostType][]int
+	processes  []ProcessSnapshot
+}
+
+// pidsFor 返回指定宿主类型的进程 PID 列表。
+func (s *hostScan) pidsFor(hostType model.HostType) []int {
+	if s == nil {
+		return nil
+	}
+	return s.pidsByType[hostType]
+}
+
+// scanHosts 扫描一次进程表并按宿主类型归并 PID。
+func (m *HostManager) scanHosts() (*hostScan, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	scanProcesses := m.scanProcessesHook
+	if scanProcesses == nil {
+		scanProcesses = m.probe.ScanProcesses
+	}
+	snapshots, err := scanProcesses(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 DetectHost 中取用，无缓存或过期时后台拉取并写入缓存）
+	scan := &hostScan{
+		pidsByType: make(map[model.HostType][]int, 4),
+		processes:  snapshots,
+	}
+	for _, snapshot := range snapshots {
+		if snapshot.PID <= 0 {
+			continue
+		}
+		if hostType, ok := ClassifyHost(snapshot); ok {
+			scan.pidsByType[hostType] = append(scan.pidsByType[hostType], snapshot.PID)
+		}
+	}
+	return scan, nil
+}
+
+// DetectAll 扫描官方 4 大核心宿主环境的状态 (Antigravity 2.0, VS Code 扩展, CLI, Antigravity IDE)。
+// 结果在 detectTTL 内复用，避免 HostWatcher 与前端轮询重复扫描进程表。
+func (m *HostManager) DetectAll(actualPort int) []model.HostDetailedStatus {
+	return m.detectAll(actualPort, false)
+}
+
+// DetectAllFresh 强制重新扫描宿主状态，绕过结果缓存。
+// 供需要强一致性的场景（如版本检测强制刷新）使用。
+func (m *HostManager) DetectAllFresh(actualPort int) []model.HostDetailedStatus {
+	return m.detectAll(actualPort, true)
+}
+
+// InvalidateDetectCache 丢弃宿主探测缓存。
+// 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
+func (m *HostManager) InvalidateDetectCache() {
+	m.detectMu.Lock()
+	m.detectCache = nil
+	m.detectMu.Unlock()
+}
+
+func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailedStatus {
+	m.detectMu.Lock()
+	defer m.detectMu.Unlock()
+
+	if !fresh && m.detectTTL > 0 {
+		if entry, ok := m.detectCache[actualPort]; ok && time.Since(entry.at) < m.detectTTL {
+			return append([]model.HostDetailedStatus(nil), entry.results...)
+		}
+	}
+
+	results := m.detectAllOnce(actualPort)
+
+	if m.detectTTL > 0 {
+		if m.detectCache == nil {
+			m.detectCache = make(map[int]detectCacheEntry, 2)
+		}
+		m.detectCache[actualPort] = detectCacheEntry{
+			results: append([]model.HostDetailedStatus(nil), results...),
+			at:      time.Now(),
+		}
+	}
+	return results
+}
+
+// detectAllOnce 在单次进程表快照上完成 4 个宿主探测。
+func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
+	// 扫描失败时 scan 为 nil，各分支退回逐宿主 pgrep，保持既有降级行为。
+	scan, _ := m.scanHosts()
+
+	results := []model.HostDetailedStatus{
+		m.detectHostWithPIDs(model.HostTypeApp, actualPort, scan),
+		m.detectHostWithPIDs(model.HostTypeExtension, actualPort, scan),
+		m.detectHostWithPIDs(model.HostTypeCLI, actualPort, scan),
+		m.detectHostWithPIDs(model.HostTypeIDE, actualPort, scan),
+	}
+
+	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）
 	if m.versionChecker != nil && flag.Lookup("test.v") == nil {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
@@ -132,8 +269,27 @@ func (m *HostManager) DetectAllWithVariants(actualPort int) []model.HostDetailed
 	return m.DetectAll(actualPort)
 }
 
-// DetectHost 探测指定宿主
+// DetectHost 探测指定宿主。
+// 单宿主调用没有共享快照，仍按需扫描进程表；批量场景请用 DetectAll。
 func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.HostDetailedStatus {
+	return m.detectHostWithPIDs(hostType, actualPort, nil)
+}
+
+// detectHostWithPIDs 在给定的进程快照上探测指定宿主。
+// scan 为 nil 时退回逐宿主进程扫描（兼容 DetectHost 单宿主调用与扫描失败降级）。
+func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int, scan *hostScan) model.HostDetailedStatus {
+	// 扩展宿主的运行态由 VS Code 编辑器进程承载，PID 口径与显示类型不同。
+	pidHostType := hostType
+	if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
+		pidHostType = model.HostTypeVSCode
+	}
+	var pids []int
+	if scan != nil {
+		pids = scan.pidsFor(pidHostType)
+	} else {
+		pids = m.findHostPIDs(pidHostType)
+	}
+
 	home, _ := os.UserHomeDir()
 	targetEndpoint := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 	status := model.HostDetailedStatus{
@@ -168,7 +324,7 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 				break
 			}
 		}
-		status.PIDs = m.findHostPIDs(model.HostTypeIDE)
+		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
 		var settingsFile string
@@ -214,7 +370,7 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 				break
 			}
 		}
-		status.PIDs = m.findHostPIDs(model.HostTypeVSCode)
+		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 
 		// 优先读取 Antigravity VS Code 插件自身版本（package.json / 目录名），而非 VS Code 编辑器版本
@@ -272,7 +428,7 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 				status.InstallPath = path
 			}
 		}
-		status.PIDs = m.findHostPIDs(model.HostTypeCLI)
+		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		if status.IsInstalled {
 			// 真实执行 `agy --version` 读取版本；读不到即留空（前端隐藏版本徽章）
@@ -311,7 +467,7 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 				break
 			}
 		}
-		status.PIDs = m.findHostPIDs(model.HostTypeApp)
+		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
 		// 检查 Antigravity 2.0 是否安装了 Shim 或环境变量收据包含 AppOwner
@@ -360,7 +516,7 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
 	if status.IsRunning {
-		status.ActiveEmail = m.readHostActiveEmail(hostType)
+		status.ActiveEmail = m.readHostActiveEmail(hostType, scan)
 	}
 
 	// 附加上次检测到的最新版本与更新信息
@@ -383,8 +539,12 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 // readHostActiveEmail 从宿主自身凭据库读取当前登录账号邮箱。
 // IDE / 扩展读 state.vscdb；App / CLI 的会话在常驻 language_server 内，
 // 通过其 GetUserStatus 接口读取。读不到即返回 nil，绝不用池内主账号反推。
-func (m *HostManager) readHostActiveEmail(hostType model.HostType) *string {
+// scan 非空时复用其进程表快照，避免重复执行 ps。
+func (m *HostManager) readHostActiveEmail(hostType model.HostType, scan *hostScan) *string {
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
+		if scan != nil {
+			return probeLanguageServerEmailFromSnapshot(hostType, scan.processes)
+		}
 		return probeLanguageServerEmail(hostType)
 	}
 
@@ -434,6 +594,15 @@ func (m *HostManager) findHostPIDs(hostType model.HostType) []int {
 
 // InjectProxy 注入代理配置到对应宿主（严格按 4 大官方宿主生态 + HostOwnershipStore 事务收据）
 func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
+	err := m.injectProxy(hostType, port)
+	if err == nil {
+		// 接管状态已变化，丢弃探测缓存让界面立即回显。
+		m.InvalidateDetectCache()
+	}
+	return err
+}
+
+func (m *HostManager) injectProxy(hostType model.HostType, port int) error {
 	home, _ := os.UserHomeDir()
 	store := GetDefaultOwnershipStore()
 
@@ -650,6 +819,15 @@ func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
 
 // RestoreProxy 恢复宿主为直接连接（原子回滚收据与还原原始环境）
 func (m *HostManager) RestoreProxy(hostType model.HostType) error {
+	err := m.restoreProxy(hostType)
+	if err == nil {
+		// 接管状态已变化，丢弃探测缓存让界面立即回显。
+		m.InvalidateDetectCache()
+	}
+	return err
+}
+
+func (m *HostManager) restoreProxy(hostType model.HostType) error {
 	home, _ := os.UserHomeDir()
 	store := GetDefaultOwnershipStore()
 
