@@ -3,6 +3,7 @@ import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../.
 import { StudioApi } from '../../ipc/bindings';
 import type { AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
+import { useAccountStore } from '../../stores/useAccountStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
@@ -34,35 +35,39 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
 
-// 弹窗群
-import { AddAccountModal } from './dialogs/AddAccountModal';
-import { AccountSwitchDialog } from './dialogs/AccountSwitchDialog';
-import { AccountWakeDialog } from './dialogs/AccountWakeDialog';
-import { AccountAnomalyDialog } from './dialogs/AccountAnomalyDialog';
-import { AccountTagsDialog } from './dialogs/AccountTagsDialog';
-import { ManageAccountTagsDialog } from './dialogs/ManageAccountTagsDialog';
-import { AccountProxyConfigDialog } from './dialogs/AccountProxyConfigDialog';
-import { AccountPoolRelayConfigDialog } from './dialogs/AccountPoolRelayConfigDialog';
-import { QuotaRefreshConfigDialog } from './dialogs/QuotaRefreshConfigDialog';
-import { ClaudeScreeningDialog } from './dialogs/ClaudeScreeningDialog';
+// 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
+const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
+const AccountSwitchDialog = React.lazy(() => import('./dialogs/AccountSwitchDialog').then(m => ({ default: m.AccountSwitchDialog })));
+const AccountWakeDialog = React.lazy(() => import('./dialogs/AccountWakeDialog').then(m => ({ default: m.AccountWakeDialog })));
+const AccountAnomalyDialog = React.lazy(() => import('./dialogs/AccountAnomalyDialog').then(m => ({ default: m.AccountAnomalyDialog })));
+const AccountTagsDialog = React.lazy(() => import('./dialogs/AccountTagsDialog').then(m => ({ default: m.AccountTagsDialog })));
+const ManageAccountTagsDialog = React.lazy(() => import('./dialogs/ManageAccountTagsDialog').then(m => ({ default: m.ManageAccountTagsDialog })));
+const AccountProxyConfigDialog = React.lazy(() => import('./dialogs/AccountProxyConfigDialog').then(m => ({ default: m.AccountProxyConfigDialog })));
+const AccountPoolRelayConfigDialog = React.lazy(() => import('./dialogs/AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
+const QuotaRefreshConfigDialog = React.lazy(() => import('./dialogs/QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
+const ClaudeScreeningDialog = React.lazy(() => import('./dialogs/ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
 import type { ClaudeScreeningProgress } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 
 export interface AccountsScreenProps {
-  accounts: AccountInfo[];
-  quotas: Record<string, AccountQuotaSnapshot>;
-  onRefresh: () => void;
+  accounts?: AccountInfo[];
+  quotas?: Record<string, AccountQuotaSnapshot>;
+  onRefresh?: () => void;
   isDark?: boolean;
   onNavigateToSession?: (sessionId: string) => void;
 }
 
 export const AccountsScreen: React.FC<AccountsScreenProps> = ({
-  accounts,
-  quotas,
-  onRefresh,
+  accounts: propAccounts,
+  quotas: propQuotas,
+  onRefresh = () => {},
   isDark = false,
   onNavigateToSession,
 }) => {
+  const storeAccounts = useAccountStore((s) => s.accounts);
+  const storeQuotas = useAccountStore((s) => s.quotas);
+  const accounts = propAccounts ?? storeAccounts;
+  const quotas = propQuotas ?? storeQuotas;
   const { t, s } = useTranslation();
 
   // 1. 模型族分段选项 (Gemini / Claude)
@@ -1110,17 +1115,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       )}
       </div>
 
-      {/* ── 5. 全量 8 大 Dialog 挂载 ── */}
-
-      {/* 添加账号弹窗 */}
-      <AddAccountModal
-        isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onSuccess={() => {
-          setShowAddModal(false);
-          onRefresh();
-        }}
-      />
+      {/* ── 5. 全量 8 大 Dialog 挂载（Suspense 懒加载包装，按需挂载） ── */}
+      <React.Suspense fallback={null}>
+        {/* 添加账号弹窗 */}
+        {showAddModal && (
+          <AddAccountModal
+            isOpen={showAddModal}
+            onClose={() => setShowAddModal(false)}
+            onSuccess={() => {
+              setShowAddModal(false);
+              onRefresh();
+            }}
+          />
+        )}
 
       {/* 账号一键切号弹窗 (1:1 动态计算目标账号是否已激活在 IDE) */}
       {showSwitchModal && accountToSwitch && (() => {
@@ -1295,25 +1302,27 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       )}
 
       {/* 全局标签管理弹窗 (1:1 对齐 CMP ManageAccountTagsDialog) */}
-      <ManageAccountTagsDialog
-        open={showManageTagsModal}
-        onClose={() => setShowManageTagsModal(false)}
-        tags={allAvailableTags}
-        tagCounts={tagCounts}
-        onCreateTag={async (tag) => {
-          await StudioApi.createCustomTag(tag);
-          onRefresh();
-        }}
-        onRenameTag={async (oldTag, newTag) => {
-          await StudioApi.renameCustomTag(oldTag, newTag);
-          onRefresh();
-        }}
-        onDeleteTag={async (tag) => {
-          await StudioApi.deleteCustomTag(tag);
-          onRefresh();
-        }}
-        isDark={isDark}
-      />
+      {showManageTagsModal && (
+        <ManageAccountTagsDialog
+          open={showManageTagsModal}
+          onClose={() => setShowManageTagsModal(false)}
+          tags={allAvailableTags}
+          tagCounts={tagCounts}
+          onCreateTag={async (tag) => {
+            await StudioApi.createCustomTag(tag);
+            onRefresh();
+          }}
+          onRenameTag={async (oldTag, newTag) => {
+            await StudioApi.renameCustomTag(oldTag, newTag);
+            onRefresh();
+          }}
+          onDeleteTag={async (tag) => {
+            await StudioApi.deleteCustomTag(tag);
+            onRefresh();
+          }}
+          isDark={isDark}
+        />
+      )}
 
       {/* 单账号代理配置弹窗 */}
       {showProxyModal && accountForProxy && (
@@ -1348,47 +1357,51 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       )}
 
       {/* 自动换号与接力配置弹窗 */}
-      <AccountPoolRelayConfigDialog
-        open={showRelayConfigModal}
-        onClose={() => setShowRelayConfigModal(false)}
-        config={relayConfig}
-        accounts={accounts}
-        quotas={quotas}
-        topRelayAccounts={topRelayAccounts}
-        ideActiveEmail={hostActiveEmails.ide}
-        appCliActiveEmail={hostActiveEmails.app_cli}
-        isPrivacyMode={isPrivacyMode}
-        onSave={async (cfg) => {
-          setRelayConfig(cfg);
-          await StudioApi.setRelayConfig(cfg);
-          await refreshServingState();
-          notify.success(t('accountsRelayConfigSaved' as never) || '接力调度配置已保存');
-        }}
-        isDark={isDark}
-      />
+      {showRelayConfigModal && (
+        <AccountPoolRelayConfigDialog
+          open={showRelayConfigModal}
+          onClose={() => setShowRelayConfigModal(false)}
+          config={relayConfig}
+          accounts={accounts}
+          quotas={quotas}
+          topRelayAccounts={topRelayAccounts}
+          ideActiveEmail={hostActiveEmails.ide}
+          appCliActiveEmail={hostActiveEmails.app_cli}
+          isPrivacyMode={isPrivacyMode}
+          onSave={async (cfg) => {
+            setRelayConfig(cfg);
+            await StudioApi.setRelayConfig(cfg);
+            await refreshServingState();
+            notify.success(t('accountsRelayConfigSaved' as never) || '接力调度配置已保存');
+          }}
+          isDark={isDark}
+        />
+      )}
 
       {/* 配额自动刷新周期弹窗 (真实持久化至 config.v2.json) */}
-      <QuotaRefreshConfigDialog
-        open={showQuotaRefreshModal}
-        onClose={() => setShowQuotaRefreshModal(false)}
-        enabled={quotaRefreshConfig.enabled}
-        activeIntervalSeconds={quotaRefreshConfig.activeIntervalSeconds}
-        backgroundIntervalSeconds={quotaRefreshConfig.backgroundIntervalSeconds}
-        onSave={async (cfg) => {
-          try {
-            await StudioApi.updateQuotaRefreshConfig(
-              cfg.enabled,
-              cfg.activeIntervalSeconds,
-              cfg.backgroundIntervalSeconds
-            );
-            setQuotaRefreshConfig(cfg);
-            notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
-          } catch (err: any) {
-            notify.error(`${t('commonError' as never) || '保存失败'}: ${err?.message || '未知错误'}`);
-          }
-        }}
-        isDark={isDark}
-      />
+      {showQuotaRefreshModal && (
+        <QuotaRefreshConfigDialog
+          open={showQuotaRefreshModal}
+          onClose={() => setShowQuotaRefreshModal(false)}
+          enabled={quotaRefreshConfig.enabled}
+          activeIntervalSeconds={quotaRefreshConfig.activeIntervalSeconds}
+          backgroundIntervalSeconds={quotaRefreshConfig.backgroundIntervalSeconds}
+          onSave={async (cfg) => {
+            try {
+              await StudioApi.updateQuotaRefreshConfig(
+                cfg.enabled,
+                cfg.activeIntervalSeconds,
+                cfg.backgroundIntervalSeconds
+              );
+              setQuotaRefreshConfig(cfg);
+              notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
+            } catch (err: any) {
+              notify.error(`${t('commonError' as never) || '保存失败'}: ${err?.message || '未知错误'}`);
+            }
+          }}
+          isDark={isDark}
+        />
+      )}
 
       {/* Claude 权限批量筛查弹窗 */}
       {showClaudeScreeningModal && (
@@ -1405,6 +1418,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           }}
         />
       )}
+      </React.Suspense>
     </div>
   );
 };

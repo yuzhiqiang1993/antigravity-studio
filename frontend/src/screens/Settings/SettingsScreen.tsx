@@ -7,6 +7,7 @@ import type { AppConfig, SystemSummary } from "../../types";
 import { useTranslation } from "../../i18n";
 import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
+import { useModelStore } from "../../stores/useModelStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
@@ -37,25 +38,27 @@ import {
 } from "./components/SettingsSection";
 
 interface SettingsScreenProps {
-  config: AppConfig | null;
-  summary: SystemSummary | null;
-  onRefresh: () => void;
+  config?: AppConfig | null;
+  summary?: SystemSummary | null;
+  onRefresh?: () => void;
   initialSection?: SettingsSectionId;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   config: propConfig,
-  onRefresh,
+  onRefresh = () => {},
   initialSection = "general",
 }) => {
+  const storeConfig = useModelStore((s) => s.config);
+  const activeConfig = propConfig ?? storeConfig;
   const { s } = useTranslation();
   const str: Record<string, string> = s as any;
 
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
-  const [localConfig, setLocalConfig] = useState<AppConfig | null>(propConfig);
+  const [localConfig, setLocalConfig] = useState<AppConfig | null>(activeConfig);
 
   // 本地代理端口
-  const [proxyPort, setProxyPort] = useState(propConfig?.go_proxy_port || DEFAULT_GATEWAY_PORT);
+  const [proxyPort, setProxyPort] = useState(activeConfig?.go_proxy_port || DEFAULT_GATEWAY_PORT);
   const [isRestartingProxy, setIsRestartingProxy] = useState(false);
 
   // 出站代理真实测试状态
@@ -71,11 +74,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (propConfig) {
-      setLocalConfig(propConfig);
-      setProxyPort(propConfig.go_proxy_port || DEFAULT_GATEWAY_PORT);
+    if (activeConfig) {
+      setLocalConfig(activeConfig);
+      setProxyPort(activeConfig.go_proxy_port || DEFAULT_GATEWAY_PORT);
     }
-  }, [propConfig]);
+  }, [activeConfig]);
 
   const inspectOutbound = useCallback(async (draft: OutboundProxyDraft) => {
     try {

@@ -21,6 +21,7 @@ import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmen
 import { EcosystemCockpitBanner } from "./components/EcosystemCockpitBanner";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
+import { useModelStore } from "../../stores/useModelStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useTranslation } from "../../i18n";
@@ -28,27 +29,40 @@ import type { HostKey } from "./types";
 import { resolveHostGridColumns } from "./hostGrid";
 
 interface OverviewScreenProps {
-  summary: SystemSummary | null;
-  accounts: AccountInfo[];
-  recentLogs: any[];
-  hosts: HostDetailedStatus[];
-  latestEvent: TopologyEvent | null;
-  activeSessions: ActiveSessionTrack[];
+  summary?: SystemSummary | null;
+  accounts?: AccountInfo[];
+  recentLogs?: any[];
+  hosts?: HostDetailedStatus[];
+  latestEvent?: TopologyEvent | null;
+  activeSessions?: ActiveSessionTrack[];
   config?: any;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }
 
 const SORTED_HOST_KEYS: HostKey[] = ["app", "extension", "cli", "ide"];
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
-  summary,
-  recentLogs,
-  hosts,
-  latestEvent,
-  activeSessions,
-  config,
-  onRefresh,
+  summary: propSummary,
+  recentLogs: propRecentLogs,
+  hosts: propHosts,
+  latestEvent: propLatestEvent,
+  activeSessions: propActiveSessions,
+  config: propConfig,
+  onRefresh = () => {},
 }) => {
+  const storeSummary = useOverviewStore((st) => st.summary);
+  const storeHosts = useOverviewStore((st) => st.hosts);
+  const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
+  const storeLatestEvent = useOverviewStore((st) => st.latestEvent);
+  const storeActiveSessions = useOverviewStore((st) => st.activeSessions);
+  const storeConfig = useModelStore((st) => st.config);
+
+  const config = propConfig ?? storeConfig;
+  const summary = propSummary ?? storeSummary;
+  const hosts = propHosts ?? storeHosts;
+  const recentLogs = propRecentLogs ?? storeRecentLogs;
+  const latestEvent = propLatestEvent ?? storeLatestEvent;
+  const activeSessions = propActiveSessions ?? storeActiveSessions;
   const { s } = useTranslation();
   const themeMode = useThemeStore((st) => st.themeMode);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);

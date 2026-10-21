@@ -1,14 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Sidebar } from './components/Sidebar';
-import { OverviewScreen } from './screens/Overview/OverviewScreen';
-import { AccountsScreen } from './screens/Accounts/AccountsScreen';
-import { ModelsScreen } from './screens/Models/ModelsScreen';
-import { SessionScreen } from './screens/Sessions/SessionScreen';
-import { UsageScreen } from './screens/Usage/UsageScreen';
-import { ActivityScreen } from './screens/Activity/ActivityScreen';
-import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
-
 import type { NavTab } from './types';
 import { useThemeStore } from './stores/useThemeStore';
 import { useOverviewStore } from './stores/useOverviewStore';
@@ -28,6 +20,15 @@ import { useNotificationStore } from './stores/useNotificationStore';
 import { useUpdateStore } from './stores/useUpdateStore';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
 
+// 屏幕按需动态懒加载（提升冷启动性能，拆解单个 600KB+ 大包）
+const OverviewScreen = lazy(() => import('./screens/Overview/OverviewScreen').then(m => ({ default: m.OverviewScreen })));
+const AccountsScreen = lazy(() => import('./screens/Accounts/AccountsScreen').then(m => ({ default: m.AccountsScreen })));
+const ModelsScreen = lazy(() => import('./screens/Models/ModelsScreen').then(m => ({ default: m.ModelsScreen })));
+const SessionScreen = lazy(() => import('./screens/Sessions/SessionScreen').then(m => ({ default: m.SessionScreen })));
+const UsageScreen = lazy(() => import('./screens/Usage/UsageScreen').then(m => ({ default: m.UsageScreen })));
+const ActivityScreen = lazy(() => import('./screens/Activity/ActivityScreen').then(m => ({ default: m.ActivityScreen })));
+const SettingsScreen = lazy(() => import('./screens/Settings/SettingsScreen').then(m => ({ default: m.SettingsScreen })));
+
 export default function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
@@ -36,45 +37,19 @@ export default function App() {
   // Initialize Material 3 theme & color scheme
   const initTheme = useThemeStore((state) => state.initTheme);
 
-  // Domain Store States & Actions
-  const {
-    summary,
-    hosts,
-    recentLogs,
-    latestEvent,
-    activeSessions,
-    fetchSummary,
-    fetchHosts,
-    fetchRecentLogs,
-    setLatestEvent,
-    setActiveSessions,
-  } = useOverviewStore();
-
-  const {
-    accounts,
-    quotas,
-    fetchAccounts,
-    fetchQuotas,
-    applyAccountList,
-  } = useAccountStore();
-
-  const {
-    config,
-    fetchConfig,
-    applyConfig,
-  } = useModelStore();
-
+  // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话或配额波动产生全局雪崩 Re-render
   const globalRefreshTick = useNotificationStore((s) => s.globalRefreshTick);
   const updateBadge = useUpdateStore((s) => s.hasNewVersionBadge);
+  const autoCheckUpdate = useModelStore((s) => s.config?.auto_check_update);
 
   const loadData = useCallback(() => {
-    fetchSummary();
-    fetchAccounts();
-    fetchQuotas();
-    fetchRecentLogs(10);
-    fetchHosts();
-    fetchConfig();
-  }, [fetchSummary, fetchAccounts, fetchQuotas, fetchRecentLogs, fetchHosts, fetchConfig]);
+    useOverviewStore.getState().fetchSummary();
+    useAccountStore.getState().fetchAccounts();
+    useAccountStore.getState().fetchQuotas();
+    useOverviewStore.getState().fetchRecentLogs(10);
+    useOverviewStore.getState().fetchHosts();
+    useModelStore.getState().fetchConfig();
+  }, []);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新（1:1 对齐 CMP AppKeyboardShortcuts）
   useAppKeyboardShortcuts({
@@ -87,32 +62,30 @@ export default function App() {
     initTheme();
     loadData();
 
-    // Bind the MyGo 'topology_event' event channel
+    // Bind the MyGo 'topology_event' event channel（直接注入 Store，不触碰 App 局部渲染态）
     const cancelTopology = StudioEvents.onTopologyEvent((event) => {
-      // Process incoming topology_event payload
-      setLatestEvent(event);
+      useOverviewStore.getState().setLatestEvent(event);
     });
 
     // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染
     const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
-      if (Array.isArray(sessions)) setActiveSessions(sessions as any);
+      if (Array.isArray(sessions)) useOverviewStore.getState().setActiveSessions(sessions as any);
     });
 
     const cancelQuota = StudioEvents.onQuotaUpdated(() => {
-      fetchQuotas();
+      useAccountStore.getState().fetchQuotas();
     });
 
-    // 系统配置变更（启用/禁用模型、压缩策略、服务商增删改等）由后端直接推送，
-    // 避免前端再做一次 getConfig 往返，开关类操作可即时回显。
+    // 系统配置变更直接采用后端推送的最新快照
     const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
       if (nextConfig && typeof nextConfig === 'object') {
-        applyConfig(nextConfig as any);
+        useModelStore.getState().applyConfig(nextConfig as any);
       }
     });
 
-    // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）直接采用后端推送的最新列表
+    // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
     const cancelAccountList = StudioEvents.onAccountListUpdated((next) => {
-      applyAccountList(next);
+      useAccountStore.getState().applyAccountList(next);
     });
 
     // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
@@ -120,7 +93,7 @@ export default function App() {
       loadData();
     });
 
-    // 宿主代理接管状态变更事件（实时推送宿主 MANAGED / DIRECT 状态变更）
+    // 宿主代理接管状态变更事件
     const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
       useOverviewStore.getState().handleHostStatusChanged(event);
     });
@@ -142,11 +115,6 @@ export default function App() {
     };
     window.addEventListener('focus', handleWindowFocus);
 
-    // 5-second polling for system summary heartbeat
-    const interval = setInterval(() => {
-      fetchSummary();
-    }, 5000);
-
     return () => {
       cancelTopology();
       cancelActiveSessions();
@@ -158,15 +126,59 @@ export default function App() {
       cancelUpdate();
       cancelUpdateDownload();
       window.removeEventListener('focus', handleWindowFocus);
-      clearInterval(interval);
     };
-  }, [initTheme, loadData, setLatestEvent, setActiveSessions, fetchQuotas, fetchSummary, applyConfig, applyAccountList]);
+  }, [initTheme, loadData]);
+
+  // 页面 + 视口感知心跳：仅当停留在「总览」页且窗口可见时才每 5s 刷新系统汇总。
+  // summary / hosts / activeSessions 只被总览页消费，其它 Tab 停掉轮询可避免
+  // 无谓的宿主探测（单次完整探测实测约 130ms）与 SQL 聚合。
+  const hasPolledRef = useRef(false);
+  useEffect(() => {
+    if (currentTab !== 'overview') return undefined;
+
+    let interval: any = null;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        useOverviewStore.getState().fetchSummary();
+      }
+    };
+    const startPolling = () => {
+      if (!interval) interval = setInterval(tick, 5000);
+    };
+    const stopPolling = () => {
+      if (interval) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        useOverviewStore.getState().fetchSummary();
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    // 首次挂载已由 loadData 拉取全量数据，切回总览时才需要立即补一次快照。
+    if (hasPolledRef.current) {
+      useOverviewStore.getState().fetchSummary();
+    }
+    hasPolledRef.current = true;
+    startPolling();
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stopPolling();
+    };
+  }, [currentTab]);
 
   useEffect(() => {
-    if (config?.auto_check_update) {
+    if (autoCheckUpdate) {
       void useUpdateStore.getState().checkForUpdatesOnStartup();
     }
-  }, [config?.auto_check_update]);
+  }, [autoCheckUpdate]);
 
   // 全局刷新广播（1:1 对齐 CMP UiNotificationCenter.globalRefreshEvents）
   useEffect(() => {
@@ -190,69 +202,57 @@ export default function App() {
           <main className="flex-1 overflow-hidden relative">
             {/* 页面切换导航动效（1:1 对齐 CMP AppTokens.Motion.navigationEnter = 180ms） */}
             <div key={currentTab} className="studio-navigation-enter h-full">
-              {currentTab === 'overview' && (
-                <OverviewScreen
-                  summary={summary}
-                  accounts={accounts}
-                  recentLogs={recentLogs}
-                  hosts={hosts}
-                  latestEvent={latestEvent}
-                  activeSessions={activeSessions}
-                  config={config}
-                  onRefresh={loadData}
-                />
-              )}
+              {/* 错误边界提到 Suspense 外层：同时兜住渲染异常与懒加载 chunk 拉取失败（白屏）。
+                  重试走整页重载：lazy 的 rejected promise 会被 React 缓存，原地重试无法恢复，
+                  重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
+              <ErrorBoundary fallbackTitle="页面加载异常" onReset={() => window.location.reload()}>
+                <Suspense fallback={<div className="flex-1 h-full flex items-center justify-center text-slate-400" />}>
+                  {currentTab === 'overview' && (
+                    <OverviewScreen onRefresh={loadData} />
+                  )}
 
-              {currentTab === 'accounts' && (
-                <AccountsScreen
-                  accounts={accounts}
-                  quotas={quotas}
-                  onRefresh={loadData}
-                  onNavigateToSession={(sessionId) => {
-                    useSessionStore.getState().setSearchQuery(sessionId);
-                    setCurrentTab('sessions');
-                  }}
-                />
-              )}
+                  {currentTab === 'accounts' && (
+                    <AccountsScreen
+                      onRefresh={loadData}
+                      onNavigateToSession={(sessionId) => {
+                        useSessionStore.getState().setSearchQuery(sessionId);
+                        setCurrentTab('sessions');
+                      }}
+                    />
+                  )}
 
-              {currentTab === 'models' && (
-                <ModelsScreen
-                  config={config}
-                  onSaveConfig={(cfg) => {
-                    // 服务商/模型/策略的持久化已由 ModelsScreen 内的专用 RPC 完成，
-                    // 此处只需采用最新配置快照，避免重复全量保存 + 全量刷新带来的延迟。
-                    applyConfig(cfg);
-                  }}
-                  onNavigateToAccounts={() => setCurrentTab('accounts')}
-                />
-              )}
+                  {currentTab === 'models' && (
+                    <ModelsScreen
+                      onNavigateToAccounts={() => setCurrentTab('accounts')}
+                    />
+                  )}
 
-              {currentTab === 'sessions' && <SessionScreen />}
+                  {currentTab === 'sessions' && <SessionScreen />}
 
-              {currentTab === 'usage' && (
-                <ErrorBoundary fallbackTitle="用量大盘加载异常">
-                  <UsageScreen />
-                </ErrorBoundary>
-              )}
+                  {currentTab === 'usage' && (
+                    <ErrorBoundary fallbackTitle="用量大盘加载异常">
+                      <UsageScreen />
+                    </ErrorBoundary>
+                  )}
 
-              {currentTab === 'activity' && (
-                <ActivityScreen
-                  onRefresh={loadData}
-                  onOpenNetworkSettings={() => {
-                    setSettingsInitialSection('network');
-                    setCurrentTab('settings');
-                  }}
-                />
-              )}
+                  {currentTab === 'activity' && (
+                    <ActivityScreen
+                      onRefresh={loadData}
+                      onOpenNetworkSettings={() => {
+                        setSettingsInitialSection('network');
+                        setCurrentTab('settings');
+                      }}
+                    />
+                  )}
 
-              {currentTab === 'settings' && (
-                <SettingsScreen
-                  config={config}
-                  summary={summary}
-                  onRefresh={loadData}
-                  initialSection={settingsInitialSection}
-                />
-              )}
+                  {currentTab === 'settings' && (
+                    <SettingsScreen
+                      onRefresh={loadData}
+                      initialSection={settingsInitialSection}
+                    />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </main>
         </div>
