@@ -1,0 +1,1337 @@
+#!/usr/bin/env node
+/**
+ * 前端纯逻辑模块自校验脚本。
+ *
+ * 针对无测试运行器（vitest/jest）的现状，用 Node 原生 TS 加载直接对被 1:1 复刻的
+ * 纯算法模块做断言校验，保证"格式化/几何/分桶/阻尼"等核心逻辑与 CMP 一致。
+ *
+ * 运行：node --experimental-strip-types frontend/scripts/verify-pure-logic.mjs
+ */
+import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FRONTEND = resolve(HERE, '..');
+
+/** 收集源码树中可独立加载的纯逻辑模块（无 JSX/无 DOM 依赖）。 */
+const CASES_DIRS = [
+  'src/screens/Usage/lib',
+  'src/screens/Activity',
+  'src/components/lib',
+  'src/screens/Overview',
+];
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function check(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (ok) {
+    pass++;
+  } else {
+    fail++;
+    failures.push(`${name}: got=${JSON.stringify(got)} want=${JSON.stringify(want)}`);
+  }
+}
+
+function close(name, got, want, eps = 1e-9) {
+  const ok = typeof got === 'number' && Math.abs(got - want) <= eps;
+  if (ok) pass++;
+  else {
+    fail++;
+    failures.push(`${name}: got=${got} want=${want}`);
+  }
+}
+
+async function loadModule(relPath) {
+  return import(pathToFileURL(join(FRONTEND, relPath)).href);
+}
+
+async function main() {
+  // ---------- usageNumberFormatter ----------
+  const fmt = await loadModule('src/screens/Usage/lib/usageNumberFormatter.ts');
+
+  check('fmt.zh 10000', fmt.formatTokens(10000), '1 万');
+  check('fmt.zh 12345', fmt.formatTokens(12345), '1.23 万');
+  check('fmt.zh 3052028577', fmt.formatTokens(3052028577), '30.52 亿');
+  check('fmt.zh 20000 trims zero', fmt.formatTokens(20000), '2 万');
+  check('fmt.zh negative', fmt.formatTokens(-5), '0');
+  check('fmt.en 1000', fmt.formatTokens(1000, true), '1.0K');
+  check('fmt.en 1e9', fmt.formatTokens(1000000000, true), '1.00B');
+  check('fmt.en 1234567', fmt.formatTokens(1234567, true), '1.2M');
+  check('count 1234567', fmt.formatCount(1234567), '1,234,567');
+  check('count 22595', fmt.formatCount(22595), '22,595');
+  check('usd 830.5', fmt.formatUsdAmount(830.5), '831');
+  check('usd 0.5', fmt.formatUsdAmount(0.5), '0.50');
+  check('usd NaN', fmt.formatUsdAmount(NaN), '0');
+  check('cny 9.99', fmt.formatCnyAmount(9.99), '10.0');
+  check('pct 92.34', fmt.formatPercent(92.34), '92.3');
+  check('pct 2dp', fmt.formatPercent(12.345, 2), '12.35');
+  check('date zh', fmt.formatShortDate('2026-10-17'), '10月17日');
+  check('date en', fmt.formatShortDate('2026-10-17', true), 'Oct 17');
+  check('date invalid', fmt.formatShortDate('bad'), 'bad');
+
+  // ---------- chartGeometry ----------
+  const geo = await loadModule('src/screens/Usage/lib/chartGeometry.ts');
+  const set = (s) => [...s].sort((a, b) => a - b);
+
+  check('axis empty', set(geo.calculateVisibleAxisIndices(0, 800)), []);
+  check('axis single', set(geo.calculateVisibleAxisIndices(1, 800)), [0]);
+  check('axis two', set(geo.calculateVisibleAxisIndices(2, 800)), [0, 1]);
+  check('axis all fit', set(geo.calculateVisibleAxisIndices(8, 800)), [0, 1, 2, 3, 4, 5, 6, 7]);
+  const tight = geo.calculateVisibleAxisIndices(30, 600);
+  check('axis keeps ends', set(tight).includes(0) && set(tight).includes(29), true);
+  check('axis width 0 safe', set(geo.calculateVisibleAxisIndices(10, 0)), [0, 9]);
+
+  // 相邻可见刻度间距必须满足最小间距约束
+  for (const [b, w] of [[30, 600], [40, 800], [60, 500], [45, 700]]) {
+    const idx = set(geo.calculateVisibleAxisIndices(b, w));
+    const step = w / (b - 1);
+    let min = Infinity;
+    for (let i = 1; i < idx.length; i++) min = Math.min(min, (idx[i] - idx[i - 1]) * step);
+    if (!(min >= 70)) {
+      fail++;
+      failures.push(`axis spacing b=${b} w=${w} gap=${min}`);
+    } else pass++;
+  }
+
+  check('path empty', geo.appendSmoothSegments([]), '');
+  check('path single', geo.appendSmoothSegments([{ x: 0, y: 0 }]), 'M 0 0');
+  check('path two', geo.appendSmoothSegments([{ x: 0, y: 10 }, { x: 100, y: 20 }]),
+    'M 0 10 C 50 10, 50 20, 100 20');
+
+  const pts = geo.buildPlotPoints(3, [0, 50, 100], 200, 20, 200);
+  check('plot count', pts.length, 3);
+  close('plot yMin', pts[0].y, 200);
+  close('plot yMax', pts[2].y, 20);
+  close('plot yMid', pts[1].y, 110);
+  check('plot single x centered', geo.buildPlotPoints(1, [42], 200, 20, 200)[0].x, 100);
+  check('plot all zero', geo.buildPlotPoints(3, [0, 0, 0], 200, 20, 200).map((p) => p.y), [200, 200, 200]);
+
+  // ---------- downsampleBuckets ----------
+  const mk = (i) => ({
+    date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`,
+    input_tokens: i, output_tokens: i, cache_tokens: i,
+    call_count: 1, total_tokens: 3 * i,
+  });
+  const small = [mk(3), mk(1), mk(2)];
+  check('ds small size', geo.downsampleBuckets(small).length, 3);
+  check('ds small sorted', geo.downsampleBuckets(small).map((b) => b.input_tokens), [1, 2, 3]);
+  const big = Array.from({ length: 120 }, (_, i) => mk(i));
+  const ds = geo.downsampleBuckets(big);
+  check('ds <=60', ds.length <= 60, true);
+  check('ds total conserved',
+    ds.reduce((a, b) => a + b.total_tokens, 0),
+    big.reduce((a, b) => a + b.total_tokens, 0));
+  check('ds multi chunk range', ds[0].date.includes('~'), true);
+  check('ds exactly 60 untouched', geo.downsampleBuckets(Array.from({ length: 60 }, (_, i) => mk(i))).length, 60);
+  check('ds 61 -> 31', geo.downsampleBuckets(Array.from({ length: 61 }, (_, i) => mk(i))).length, 31);
+
+  // ---------- marqueeGeometry ----------
+  const mq = await loadModule('src/components/lib/marqueeGeometry.ts');
+  close('beam 24%', mq.calculateMarqueeBeamLength(1000, 1), 240);
+  close('beam 25% cap wins', mq.calculateMarqueeBeamLength(400, 1), 100);
+  close('beam max arc cap', mq.calculateMarqueeBeamLength(5000, 1), 240);
+  close('beam never over 25%', mq.calculateMarqueeBeamLength(600, 1), 150);
+  close('beam custom 0.5', mq.calculateMarqueeBeamLength(1000, 1, 0.5), 500);
+  close('beam custom clamp low', mq.calculateMarqueeBeamLength(1000, 1, 0.01), 50);
+  close('beam custom clamp high', mq.calculateMarqueeBeamLength(1000, 1, 0.99), 900);
+  check('beam zero length', mq.calculateMarqueeBeamLength(0, 1), 0);
+  check('beam NaN custom', mq.calculateMarqueeBeamLength(1000, 1, NaN), 0);
+  close('damped equal', mq.calculateDampedMarqueeSpeed(960, 960, 4.5), Math.sqrt(960 * 960) / 4.5);
+  check('damped bigger faster',
+    mq.calculateDampedMarqueeSpeed(1920, 960, 4.5) > mq.calculateDampedMarqueeSpeed(960, 960, 4.5), true);
+  check('damped zero base', mq.calculateDampedMarqueeSpeed(1000, 0, 4.5), 0);
+
+  // ---------- Models 页 providerUtils ----------
+  const prov = await loadModule('src/screens/Models/providerUtils.ts');
+
+  // ---------- Accounts displaySorter（1:1 对齐 AccountDisplaySorter.kt） ----------
+  const accountsSorter = await loadModule('src/screens/Accounts/displaySorter.ts');
+  const account = (id, email, overrides = {}) => ({
+    id,
+    profile: { email, name: '', tier: 'PRO' },
+    tokens: { access_token: 'at-' + id, refresh_token: 'rt-' + id },
+    is_active: false,
+    is_pinned: false,
+    sort_order: 0,
+    status: 'ACTIVE',
+    added_at: 0,
+    last_refreshed_at: 0,
+    tags: [],
+    claude_status: 'AVAILABLE',
+    gemini_status: 'AVAILABLE',
+    ...overrides,
+  });
+  const weeklyQuota = (accountId, reset, percentage = 50, family = 'gemini') => ({
+    accountId,
+    email: accountId + '@test.com',
+    fetchedAt: 0,
+    tier: 'PRO',
+    isPro: true,
+    proChannelTier: 'COMMERCIAL_PAID',
+    models: [],
+    groups: [
+      {
+        family,
+        label: family,
+        displayName: family,
+        buckets: [
+          {
+            id: family + '-5h',
+            window: '5h',
+            resetTimeEpochSeconds: reset,
+            percentage: 80,
+            remainingFraction: 0.8,
+            isExhausted: false,
+            family,
+          },
+          {
+            id: family + '-weekly',
+            window: 'weekly',
+            resetTimeEpochSeconds: reset,
+            percentage,
+            remainingFraction: percentage / 100,
+            isExhausted: percentage <= 0,
+            family,
+          },
+        ],
+      },
+    ],
+    isForbidden: false,
+    isError: false,
+  });
+  const { calculateDisplayAccounts } = accountsSorter;
+  const now = 1_800_000_000;
+
+  check(
+    'sorter pool empty does not create rank30',
+    calculateDisplayAccounts(
+      [account('a', 'b@test.com'), account('b', 'a@test.com')],
+      '',
+      'EMAIL_ASC',
+      'ASC',
+      {},
+      null,
+      'GEMINI',
+      now,
+      { isRelayEnabled: true, pinActive: true }
+    ).map((acc) => acc.id),
+    ['b', 'a']
+  );
+
+  check(
+    'sorter pinActive off ignores serving rank',
+    calculateDisplayAccounts(
+      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      '',
+      'EMAIL_ASC',
+      'ASC',
+      {},
+      null,
+      'GEMINI',
+      now,
+      {
+        isRelayEnabled: true,
+        pinActive: false,
+        currentlyActiveAccountIds: new Set(['b']),
+      }
+    ).map((acc) => acc.id),
+    ['a', 'b']
+  );
+
+  check(
+    'sorter top relay constrained by pool',
+    calculateDisplayAccounts(
+      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      '',
+      'DEFAULT',
+      'DESC',
+      {},
+      null,
+      'GEMINI',
+      now,
+      {
+        isRelayEnabled: true,
+        pinActive: true,
+        topRelayAccounts: [account('b', 'b@test.com')],
+        poolAccountIds: new Set(['a']),
+      }
+    ).map((acc) => acc.id),
+    ['a', 'b']
+  );
+
+  check(
+    'sorter weekly reset earliest first',
+    calculateDisplayAccounts(
+      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      '',
+      'DEFAULT',
+      'ASC',
+      {
+        a: weeklyQuota('a', now + 90000),
+        b: weeklyQuota('b', now + 5000),
+      },
+      null,
+      'GEMINI',
+      now,
+      {
+        isRelayEnabled: false,
+        pinActive: true,
+        candidateMinPercent: 5,
+      }
+    ).map((acc) => acc.id),
+    ['b', 'a']
+  );
+
+  check(
+    'sorter restricted claude skips priority while field order remains stable',
+    calculateDisplayAccounts(
+      [
+        account('a', 'a@test.com', { claude_status: 'RESTRICTED' }),
+        account('b', 'b@test.com'),
+      ],
+      '',
+      'DEFAULT',
+      'DESC',
+      {
+        a: weeklyQuota('a', now + 5000, 50, 'claude'),
+        b: weeklyQuota('b', now + 5000, 50, 'claude'),
+      },
+      null,
+      'CLAUDE',
+      now,
+      {
+        isRelayEnabled: false,
+        pinActive: true,
+        topRelayAccounts: [],
+      }
+    ).map((acc) => acc.id),
+    ['a', 'b']
+  );
+
+  // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）
+  close('connect default', prov.resolveTimeoutMs('', 30, 1), 30000);
+  close('connect garbage', prov.resolveTimeoutMs('abc', 30, 1), 30000);
+  close('connect 0 -> floor 1', prov.resolveTimeoutMs('0', 30, 1), 1000);
+  close('connect neg -> floor 1', prov.resolveTimeoutMs('-5', 30, 1), 1000);
+  close('connect 15', prov.resolveTimeoutMs('15', 30, 1), 15000);
+  close('stream 0 -> floor 5', prov.resolveTimeoutMs('0', 600, 5), 5000);
+  close('stream 2 -> floor 5', prov.resolveTimeoutMs('2', 600, 5), 5000);
+  close('stream 6', prov.resolveTimeoutMs('6', 600, 5), 6000);
+  close('request 0 -> floor 1', prov.resolveTimeoutMs('0', 600, 1), 1000);
+  close('request 300', prov.resolveTimeoutMs('300', 600, 1), 300000);
+
+  // 重试次数钳制到 0..10，默认 2
+  check('retries empty', prov.resolveMaxRetries(''), 2);
+  check('retries garbage', prov.resolveMaxRetries('xyz'), 2);
+  check('retries 0', prov.resolveMaxRetries('0'), 0);
+  check('retries 10 boundary', prov.resolveMaxRetries('10'), 10);
+  check('retries 99 cap', prov.resolveMaxRetries('99'), 10);
+  check('retries neg floor', prov.resolveMaxRetries('-4'), 0);
+
+  // Base URL 规范化（1:1 对齐 CMP ProviderEditorUtilsTest）
+  check('nb openai', prov.normalizeBaseUrl('api.openai.com/v1'), 'https://api.openai.com/v1');
+  check('nb localhost', prov.normalizeBaseUrl('localhost:8000/v1'), 'http://localhost:8000/v1');
+  check('nb 127', prov.normalizeBaseUrl('127.0.0.1:9000'), 'http://127.0.0.1:9000');
+  check('nb keeps http', prov.normalizeBaseUrl('http://a.com'), 'http://a.com');
+  check('nb blank', prov.normalizeBaseUrl('   '), '');
+  check('nb trims', prov.normalizeBaseUrl('  api.x.com  '), 'https://api.x.com');
+
+  // 端点推断（1:1 对齐 CMP suggestedEndpoints）
+  check('se gemini bare', prov.suggestedEndpoints('api.x.com', 'gemini_generate_content'),
+    { models: 'https://api.x.com/v1beta/models', generate: 'https://api.x.com/v1beta/models/{model}:generateContent' });
+  check('se gemini v1beta kept', prov.suggestedEndpoints('https://api.x.com/v1beta', 'gemini_generate_content'),
+    { models: 'https://api.x.com/v1beta/models', generate: 'https://api.x.com/v1beta/models/{model}:generateContent' });
+  check('se openai chat', prov.suggestedEndpoints('api.openai.com', 'openai_chat_completions'),
+    { models: 'https://api.openai.com/v1/models', generate: 'https://api.openai.com/v1/chat/completions' });
+  check('se anthropic', prov.suggestedEndpoints('api.anthropic.com', 'anthropic_messages'),
+    { models: 'https://api.anthropic.com/v1/models', generate: 'https://api.anthropic.com/v1/messages' });
+  check('se openai responses', prov.suggestedEndpoints('api.openai.com', 'openai_responses'),
+    { models: 'https://api.openai.com/v1/models', generate: 'https://api.openai.com/v1/responses' });
+  check('se trailing slash', prov.suggestedEndpoints('https://api.x.com/', 'openai_chat_completions'),
+    { models: 'https://api.x.com/v1/models', generate: 'https://api.x.com/v1/chat/completions' });
+  check('se blank', prov.suggestedEndpoints('', 'openai_chat_completions'), { models: '', generate: '' });
+
+  // 预设反查
+  check('host with scheme', prov.extractHost('https://API.openai.com/v1'), 'api.openai.com');
+  check('host blank', prov.extractHost('   '), '');
+  const provPresets = [
+    { id: 'p1', default_base_url: 'https://api.openai.com/v1' },
+    { id: 'p2', default_base_url: 'https://api.deepseek.com' },
+  ];
+  check('preset hit', prov.detectPresetId('https://api.deepseek.com/v1', provPresets), 'p2');
+  check('preset miss', prov.detectPresetId('https://unknown.com', provPresets), null);
+  check('preset blank', prov.detectPresetId('', provPresets), null);
+
+  // ---------- endpointClassifier ----------
+  const ep = await loadModule('src/screens/Activity/endpointClassifier.ts');
+  check('ep grep_search', ep.classifyAgentAction('grep_search'), 'code_search');
+  check('ep run_command', ep.classifyAgentAction('run_command'), 'command_exec');
+  check('ep invoke_subagent', ep.classifyAgentAction('invoke_subagent'), 'subagent');
+  check('ep unknown', ep.classifyAgentAction('brand_new'), 'custom_tool');
+  check('ep blank', ep.classifyAgentAction('  '), 'chat_response');
+  check('ep uppercase', ep.classifyAgentAction('RUN_COMMAND'), 'command_exec');
+  check('ep root display', ep.resolveActivityEndpoint('/').displayName, '服务连通性探测');
+  check('ep stream display', ep.resolveActivityEndpoint('/v1internal/x:streamGenerateContent').displayName, '流式内容生成');
+  check('ep stream category', ep.resolveActivityEndpoint('/x:streamGenerateContent').category, 'ai_chat');
+  check('ep models category', ep.resolveActivityEndpoint('/v1/models').category, 'system');
+  check('ep quotas display', ep.resolveActivityEndpoint('/x:retrieveUserQuotaSummary').displayName, '账号配额同步');
+  check('ep clean path', ep.cleanEndpointDisplayPath('/v1internal/abc:streamGenerateContent'), 'streamGenerateContent');
+  check('ep cs task', ep.parseCompressionState('compression_task'), 'compression_task');
+  check('ep cs unknown', ep.parseCompressionState('bogus'), 'none');
+  check('ep phase compression', ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'compression_task' }), '上下文压缩');
+  check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '修改代码');
+  check('ep phase chat', ep.resolveEndpointPhaseLabel({ path: '/v1/chat/completions' }), '会话回复');
+  check('ep compression wins',
+    ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'web_search', tool_call_name: 'replace_file_content' }), '联网搜索');
+  check('ep visual compression', ep.resolveEndpointVisualCategory({ path: '/x', compression_state: 'compression_task' }), 'compression_task');
+  check('ep visual title', ep.resolveEndpointVisualCategory({ path: '/x', compression_state: 'title_generation' }), 'title_generation');
+  check('ep visual tool edit', ep.resolveEndpointVisualCategory({ path: '/x', tool_call_name: 'write_to_file' }), 'code_edit');
+  check('ep visual tool read', ep.resolveEndpointVisualCategory({ path: '/x', tool_call_name: 'view_file' }), 'file_read');
+  check('ep visual subagent', ep.resolveEndpointVisualCategory({ path: '/x', tool_call_name: 'invoke_subagent' }), 'subagent');
+  check('ep visual ai chat', ep.resolveEndpointVisualCategory({ path: '/x:streamGenerateContent' }), 'ai_chat');
+  check('ep visual default', ep.resolveEndpointVisualCategory({ path: '/v1/health' }), 'default');
+  check('ep visual compression wins over tool',
+    ep.resolveEndpointVisualCategory({ path: '/x', compression_state: 'terminal_classifier', tool_call_name: 'run_command' }), 'terminal_classifier');
+
+  // ---------- 拓扑会话配色 ----------
+  const sc = await loadModule('src/screens/Overview/components/sessionColors.ts');
+  const colorEntries = ['s1', 's2', 's3', 's4', 's5', 's6'].map((key) => ({ key }));
+  const lightColors = sc.resolveSessionColorMap(colorEntries, false);
+  const darkColors = sc.resolveSessionColorMap(colorEntries, true);
+  check('session colors cover all sessions', lightColors.size, 6);
+  check('session colors are unique', new Set(lightColors.values()).size, 6);
+  check('session colors are stable across order',
+    JSON.stringify([...sc.resolveSessionColorMap([...colorEntries].reverse(), false).entries()].sort()),
+    JSON.stringify([...lightColors.entries()].sort()));
+  check('session dark palette differs',
+    [...lightColors.values()].some((color) => [...darkColors.values()].includes(color)), false);
+  check('session lighten keeps hue family', sc.lightenColor('#2563EB', 0.2), '#5182ef');
+
+  // ---------- i18n 键完整性 ----------
+  // 解析 zh/en 字典与代码中引用的键，确保：1) 双向无缺失 2) 代码引用无悬空键
+  const dictKeys = (rel) => {
+    const text = readFileSync(join(FRONTEND, rel), 'utf8');
+    return new Set([...text.matchAll(/^\s{2}([a-zA-Z][a-zA-Z0-9_]*):/gm)].map((m) => m[1]));
+  };
+  const zhKeys = dictKeys('src/i18n/zh_CN.ts');
+  const enKeys = dictKeys('src/i18n/en_US.ts');
+
+  const onlyZh = [...zhKeys].filter((k) => !enKeys.has(k));
+  const onlyEn = [...enKeys].filter((k) => !zhKeys.has(k));
+  check('i18n zh/en 无单向缺失', [onlyZh.length, onlyEn.length], [0, 0]);
+
+  // 扫描源码中真实引用字典键的形态：
+  //   str.<key> / (s as any).<key> / dict.<key>
+  //   t('<key>' ...) / t("<key>" ...)
+  // 只匹配紧跟这些前缀的标识符，避免把 s.notice / str.Motion 等对象成员误判为键。
+  const KEY_ACCESS = /(?:\bstr|\bs\s+as\s+any|\bdict)\.([a-zA-Z][a-zA-Z0-9_]*)/g;
+  const KEY_CALL = /\bt\(\s*['"]([a-zA-Z][a-zA-Z0-9_]*)['"]/g;
+  const scanDir = (dir) => {
+    const found = new Set();
+    const walk = (rel) => {
+      for (const name of readdirSync(join(FRONTEND, rel))) {
+        const child = rel + '/' + name;
+        if (statSync(join(FRONTEND, child)).isDirectory()) {
+          walk(child);
+        } else if (/\.(ts|tsx)$/.test(name) && !child.includes('/i18n/')) {
+          // 去掉注释，避免把注释里提到的 t('k') 之类示例当成真实引用
+          const text = readFileSync(join(FRONTEND, child), 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/(^|[^:])\/\/.*$/gm, '$1');
+          for (const m of text.matchAll(KEY_ACCESS)) found.add(m[1]);
+          for (const m of text.matchAll(KEY_CALL)) found.add(m[1]);
+        }
+      }
+    };
+    walk(dir);
+    return found;
+  };
+  // 排除 JS 内建 String/Array 方法名（源码里 `str` 也被用作颜色解析的字符串变量）
+  const BUILTIN = new Set([
+    'startsWith', 'endsWith', 'slice', 'substring', 'substr', 'indexOf', 'lastIndexOf',
+    'match', 'replace', 'replaceAll', 'split', 'trim', 'trimStart', 'trimEnd', 'padStart',
+    'padEnd', 'toLowerCase', 'toUpperCase', 'at', 'charAt', 'charCodeAt', 'codePointAt',
+    'concat', 'includes', 'repeat', 'normalize', 'localeCompare', 'search', 'length',
+    'map', 'filter', 'forEach', 'find', 'findIndex', 'some', 'every', 'reduce', 'reduceRight',
+    'join', 'sort', 'reverse', 'flat', 'flatMap', 'push', 'pop', 'shift', 'unshift',
+    'keys', 'values', 'entries', 'assign', 'freeze', 'from', 'isArray', 'stringify', 'parse',
+    'now', 'random', 'floor', 'ceil', 'round', 'abs', 'max', 'min', 'sqrt', 'pow',
+  ]);
+  const referenced = scanDir('src');
+  const dangling = [...referenced].filter((k) => k.length > 2 && !zhKeys.has(k) && !BUILTIN.has(k));
+  if (dangling.length > 0) {
+    fail++;
+    failures.push(`i18n 悬空键 (${dangling.length}): ${dangling.slice(0, 15).join(', ')}`);
+  } else {
+    pass++;
+  }
+
+  // ---------- 拓扑卡片聚合键（1:1 对齐 CMP targetCardKey） ----------
+  const topo = await loadModule('src/screens/Overview/types.ts');
+  const mkSession = (over) => ({
+    sessionId: 'sess-1',
+    sourceHost: 'app',
+    isOfficial: true,
+    accountEmailOrProvider: 'a@example.com',
+    quotaBadgeText: 'BYOK',
+    fiveHourQuotaPercent: 90,
+    modelName: 'gemini-3-flash',
+    inferenceTier: '',
+    elapsedSeconds: 1,
+    tokenCount: 10,
+    exitAlpha: 1,
+    startedAtMs: 0,
+    phase: 'THINKING',
+    clientSourceName: 'Antigravity 2.0',
+    requestId: 'req-1',
+    isSubagent: false,
+    isActivelyWorking: true,
+    ...over,
+  });
+
+  // 同宿主 + 同账号 + 同模型 → 聚合成一张卡片
+  check('card same -> 1', topo.aggregateByAccountAndModel([
+    mkSession({ sessionId: 's1', requestId: 'r1' }),
+    mkSession({ sessionId: 's2', requestId: 'r2' }),
+  ]).length, 1);
+  // 模型不同 → 两张卡片
+  check('card model differs', topo.aggregateByAccountAndModel([
+    mkSession({}),
+    mkSession({ sessionId: 's2', requestId: 'r2', modelName: 'gemini-3-pro' }),
+  ]).length, 2);
+  // 账号（供应商）不同 → 两张卡片
+  check('card account differs', topo.aggregateByAccountAndModel([
+    mkSession({}),
+    mkSession({ sessionId: 's2', requestId: 'r2', accountEmailOrProvider: 'b@example.com' }),
+  ]).length, 2);
+  // 子代理标记不同 → 两张卡片
+  check('card subagent differs', topo.aggregateByAccountAndModel([
+    mkSession({}),
+    mkSession({ sessionId: 's2', requestId: 'r2', isSubagent: true }),
+  ]).length, 2);
+  // 宿主不同 → 两张卡片
+  check('card host differs', topo.aggregateByAccountAndModel([
+    mkSession({}),
+    mkSession({ sessionId: 's2', requestId: 'r2', sourceHost: 'cli' }),
+  ]).length, 2);
+  // 并发聚合时 activeSessionCount 按 sessionId 去重
+  check('card concurrent count', topo.aggregateByAccountAndModel([
+    mkSession({ sessionId: 's1', requestId: 'r1' }),
+    mkSession({ sessionId: 's1', requestId: 'r2' }),
+  ])[0].activeSessionCount, 1);
+
+  // 展示名必须能归一化成宿主键（后端 source_host 曾下发 "Antigravity 2.0"）
+  check('hostkey display app', topo.normalizeHostKey('Antigravity 2.0'), 'app');
+  check('hostkey display cli', topo.normalizeHostKey('Antigravity CLI'), 'cli');
+  check('hostkey display ide', topo.normalizeHostKey('Antigravity IDE'), 'ide');
+  check('hostkey display vscode', topo.normalizeHostKey('Antigravity for VS Code'), 'extension');
+  check('hostkey other', topo.normalizeHostKey('Other Client'), null);
+
+  // ---------- 配置保存：失败不发布/不提示成功/不关闭，成功链只在确认后执行 ----------
+  const { runConfigSave, configSaveErrorMessage } = await loadModule('src/utils/configSave.ts');
+  const saveError = new Error('disk full');
+  const saveEffects = [];
+  let publishedConfig = { enabled: false };
+  let rejectSave;
+  const rejectedSave = runConfigSave(
+    () => new Promise((_, reject) => { rejectSave = reject; }),
+    () => { publishedConfig = { enabled: true }; saveEffects.push('publish', 'success', 'refresh', 'dismiss'); },
+    (error) => saveEffects.push(configSaveErrorMessage(error)),
+  );
+  check('save pending keeps old config', publishedConfig.enabled, false);
+  check('save pending has no success effects', saveEffects, []);
+  rejectSave(saveError);
+  check('save rejection resolves false for UI events', await rejectedSave, false);
+  check('save rejection keeps old config', publishedConfig.enabled, false);
+  check('save rejection only reports error', saveEffects, ['disk full']);
+  let resolveSave;
+  const acceptedSave = runConfigSave(
+    () => new Promise((resolve) => { resolveSave = resolve; }),
+    () => { publishedConfig = { enabled: true }; saveEffects.push('publish', 'success', 'refresh', 'dismiss'); },
+    () => saveEffects.push('unexpected error'),
+  );
+  check('save success also waits for persistence', publishedConfig.enabled, false);
+  resolveSave();
+  check('save success resolves true', await acceptedSave, true);
+  check('save success publishes new config', publishedConfig.enabled, true);
+  check('save success keeps follow-up order', saveEffects, ['disk full', 'publish', 'success', 'refresh', 'dismiss']);
+  const cancelledEffects = [];
+  check('handled save failure propagates false to dialog', await runConfigSave(
+    async () => false,
+    () => cancelledEffects.push('dismiss'),
+    () => cancelledEffects.push('duplicate error'),
+  ), false);
+  check('handled save failure does not dismiss or duplicate notice', cancelledEffects, []);
+  check('save catches synchronous throw', await runConfigSave(
+    () => { throw saveError; },
+    () => cancelledEffects.push('success'),
+    () => cancelledEffects.push('error'),
+  ), false);
+  check('save synchronous error has no success effects', cancelledEffects, ['error']);
+  check('save formats native string error', configSaveErrorMessage('permission denied'), 'permission denied');
+  check('save formats native object error', configSaveErrorMessage({ message: 'read only' }), 'read only');
+  check('save formats unknown error', configSaveErrorMessage(null), '未知错误');
+
+  // 加载真实 IPC/store，用内存 MyGo runtime 代替宿主；TS 转译仅在内存中进行。
+  const { default: ts } = await import('typescript');
+  {
+    const source = ts.createSourceFile('UsageScreen.tsx',
+      readFileSync(join(FRONTEND, 'src/screens/Usage/UsageScreen.tsx'), 'utf8'),
+      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let initializer;
+    const find = (node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(source) === 'fetchStats') {
+        initializer = node.initializer.getText(source);
+      }
+      ts.forEachChild(node, find);
+    };
+    find(source);
+    if (!initializer) throw new Error('UsageScreen.fetchStats not found');
+    const code = ts.transpileModule(`const handler = ${initializer};`, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const makeHandler = new Function('context', `
+      const { useCallback, StudioApi, timeRange, customRange, usageFilter, statsRequest,
+        setStats, setIsLoading, setIsInitialLoading, console } = context;
+      ${code}
+      return handler;
+    `);
+    const requests = [];
+    const statsRequest = { current: 0 };
+    let published = null;
+    let loading = false;
+    let initialLoading = true;
+    const errors = [];
+    const makeFetch = (timeRange) => makeHandler({
+      useCallback: (callback) => callback,
+      StudioApi: { getUsageStats: (...args) => new Promise((resolve, reject) => requests.push({ args, resolve, reject })) },
+      timeRange, customRange: null, usageFilter: null, statsRequest,
+      setStats: (value) => { published = value; },
+      setIsLoading: (value) => { loading = value; },
+      setIsInitialLoading: (value) => { initialLoading = value; },
+      console: { error: (...args) => errors.push(args) },
+    });
+    const old = makeFetch('7d')();
+    const current = makeFetch('today')();
+    requests[0].resolve({ range: '7d' });
+    await old;
+    check('usage stale result cannot publish', published, null);
+    check('usage stale completion cannot end loading', loading, true);
+    check('usage stale completion cannot end initial loading', initialLoading, true);
+    requests[1].resolve({ range: 'today' });
+    await current;
+    check('usage latest result publishes selected range', published, { range: 'today' });
+    check('usage latest result ends loading', loading, false);
+    check('usage latest result ends initial loading', initialLoading, false);
+    const slow = makeFetch('14d')();
+    const fast = makeFetch('30d')();
+    requests[3].resolve({ range: '30d' });
+    await fast;
+    requests[2].resolve({ range: '14d' });
+    await slow;
+    check('usage late old result cannot overwrite newer result', published, { range: '30d' });
+    const pending = makeFetch('today')();
+    statsRequest.current++; // The filter/unmount cleanup invalidates the request.
+    requests[4].resolve({ range: 'unmounted' });
+    await pending;
+    check('usage invalidated request cannot publish after cleanup', published, { range: '30d' });
+    check('usage invalidated completion cannot update loading', loading, true);
+    const visible = makeFetch('today')();
+    const silent = makeFetch('today')(true);
+    requests[5].reject(new Error('obsolete'));
+    await visible;
+    check('usage obsolete error is not reported', errors.length, 0);
+    check('usage obsolete error cannot stop newer refresh loading', loading, true);
+    requests[6].resolve({ range: 'silent' });
+    await silent;
+    check('usage latest silent refresh publishes', published, { range: 'silent' });
+    check('usage latest silent completion clears superseded visible loading', loading, false);
+    const failure = makeFetch('today')();
+    requests[7].reject(new Error('current failure'));
+    await failure;
+    check('usage current error is reported', errors.length, 1);
+    check('usage current error preserves last good data', published, { range: 'silent' });
+    check('usage current error clears loading', loading, false);
+  }
+  const sourceRoot = pathToFileURL(join(FRONTEND, 'src') + '/').href;
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL?.startsWith(sourceRoot) && specifier.startsWith('.')) {
+        const url = new URL(specifier + '.ts', context.parentURL);
+        if (existsSync(url)) return nextResolve(url.href, context);
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith(sourceRoot) && url.endsWith('.ts')) {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+          }).outputText,
+        };
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const originalRuntime = Object.getOwnPropertyDescriptor(globalThis, 'mygo');
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const unhandledSaves = [];
+  const recordUnhandledSave = (error) => unhandledSaves.push(String(error));
+  process.on('unhandledRejection', recordUnhandledSave);
+  try {
+    // 只执行页面的保存回调，不加载 React 页面或连接桌面 RPC。
+    const modelMapper = await loadModule('src/screens/Models/configMapper.ts');
+    const modelsSource = ts.createSourceFile('ModelsScreen.tsx',
+      readFileSync(join(FRONTEND, 'src/screens/Models/ModelsScreen.tsx'), 'utf8'),
+      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let saveInitializer;
+    const findSaveHandler = (node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(modelsSource) === 'handleSaveProvider') {
+        saveInitializer = node.initializer.getText(modelsSource);
+      }
+      ts.forEachChild(node, findSaveHandler);
+    };
+    findSaveHandler(modelsSource);
+    if (!saveInitializer) throw new Error('ModelsScreen.handleSaveProvider not found');
+    const saveHandlerCode = ts.transpileModule(`const handler = ${saveInitializer};`, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const makeSaveHandler = new Function('context', `
+      const { useCallback, StudioApi, applyConfig, onSaveConfig, setSelectedTabId,
+        editingSingleModel, providerModelBindings, resolveProviderBindingsForSave } = context;
+      ${saveHandlerCode}
+      return handler;
+    `);
+    const binding = (id, providerId, enabled) => ({
+      binding_id: id, provider_config_id: providerId, provider_model_id: 'model-' + id,
+      display_name: id, enabled, source: 'byok',
+      capabilities: { roles: ['agent'], input_modalities: ['text'], output_modalities: ['text'],
+        tools: true, reasoning: { supported: false } },
+      token_limits: { context_window: 131072, output_token_limit: 4096 },
+      compression_policy: { enabled: true, token_threshold: 32000, max_token_limit: 64000, max_output_tokens: 4096 },
+    });
+    const target = binding('a', 'p', false);
+    const sibling = binding('b', 'p', false);
+    const enabledSibling = binding('d', 'p', true);
+    const otherProvider = { ...binding('c', 'q', true), provider_model_id: target.provider_model_id };
+    const currentBindings = [sibling, otherProvider, target, enabledSibling];
+    const beforeBindings = JSON.stringify(currentBindings);
+    const draft = { ...modelMapper.toCatalogModelConfig(target), name: 'Edited A', inputTokenLimit: 262144 };
+    const submitted = modelMapper.buildFinalProviderModelBindings(
+      [draft], [target.provider_model_id], currentBindings, 'p', 'openai_chat_completions');
+    check('single model dialog submits only edited binding', submitted.map((item) => item.binding_id), ['a']);
+    const runModelSave = async (editingSingleModel, bindings, providerModelBindings = currentBindings, reject = false) => {
+      const calls = [];
+      const effects = [];
+      const handler = makeSaveHandler({
+        useCallback: (callback) => callback,
+        StudioApi: {
+          saveProviderWithBindings: async (provider, savedBindings) => {
+            calls.push({ provider, bindings: savedBindings });
+            if (reject) throw new Error('model save failed');
+          },
+          getConfig: async () => { effects.push('refresh'); return { provider_model_bindings: calls[0].bindings }; },
+        },
+        applyConfig: () => effects.push('apply'),
+        onSaveConfig: () => effects.push('publish'),
+        setSelectedTabId: () => effects.push('select'),
+        editingSingleModel, providerModelBindings,
+        resolveProviderBindingsForSave: modelMapper.resolveProviderBindingsForSave,
+      });
+      const error = await handler({ id: 'p', name: 'Provider P' }, bindings);
+      return { error, calls, effects };
+    };
+    const singleSave = await runModelSave(target, submitted);
+    check('single model save succeeds', singleSave.error, null);
+    check('single model save uses one synchronized provider write', singleSave.calls.length, 1);
+    const singleBindings = singleSave.calls[0].bindings;
+    check('single model save retains siblings in provider order', singleBindings.map((item) => item.binding_id), ['b', 'a', 'd']);
+    check('single model save preserves disabled sibling object', singleBindings.find((item) => item.binding_id === 'b') === sibling, true);
+    check('single model save preserves enabled sibling object', singleBindings.find((item) => item.binding_id === 'd') === enabledSibling, true);
+    check('single model save keeps edited binding identity and enabled state',
+      singleBindings.find((item) => item.binding_id === 'a'), submitted[0]);
+    check('single model mapper preserves original identity, disabled state and policy',
+      [submitted[0].binding_id, submitted[0].enabled, submitted[0].compression_policy],
+      [target.binding_id, target.enabled, target.compression_policy]);
+    check('single model save excludes other provider with same upstream model ID',
+      singleBindings.some((item) => item.provider_config_id !== 'p'), false);
+    check('single model save updates name and token limits',
+      [submitted[0].display_name, submitted[0].token_limits.context_window], ['Edited A', 262144]);
+    const latestSibling = { ...sibling, enabled: true, compression_policy: { ...sibling.compression_policy, token_threshold: 40000 } };
+    const latestSave = await runModelSave(target, submitted,
+      currentBindings.map((item) => item === sibling ? latestSibling : item));
+    check('single model save uses latest sibling state rather than dialog snapshot',
+      latestSave.calls[0].bindings.find((item) => item.binding_id === 'b') === latestSibling, true);
+    const extraEdits = await runModelSave(target, [...submitted, { ...sibling, enabled: true }]);
+    check('single model save ignores unrelated submitted sibling changes',
+      extraEdits.calls[0].bindings.find((item) => item.binding_id === 'b') === sibling, true);
+    for (const [name, edited, bindings, current] of [
+      ['missing edit result', target, [], currentBindings],
+      ['deleted target', target, submitted, currentBindings.filter((item) => item.binding_id !== 'a')],
+      ['wrong provider target', otherProvider, submitted, currentBindings],
+      ['mismatched upstream model', target, [{ ...submitted[0], provider_model_id: sibling.provider_model_id }], currentBindings],
+    ]) {
+      const rejected = await runModelSave(edited, bindings, current);
+      check('single model save rejects ' + name, typeof rejected.error === 'string' && rejected.error.length > 0, true);
+      check('single model save skips write for ' + name, rejected.calls, []);
+      check('single model save skips success effects for ' + name, rejected.effects, []);
+    }
+    const fullSave = await runModelSave(null, submitted);
+    check('full provider save still deletes unselected siblings', fullSave.calls[0].bindings, submitted);
+    const emptyFullSave = await runModelSave(null, []);
+    check('full provider save does not restore intentionally removed bindings', emptyFullSave.calls[0].bindings, []);
+    const newSave = await runModelSave(null, submitted, []);
+    check('new provider save keeps submitted bindings', newSave.calls[0].bindings, submitted);
+    const failedModelSave = await runModelSave(target, submitted, currentBindings, true);
+    check('single model save failure returns error', failedModelSave.error, 'model save failed');
+    check('single model save failure has no success effects', failedModelSave.effects, []);
+    check('model saves do not mutate input bindings or sibling policies', JSON.stringify(currentBindings), beforeBindings);
+
+    const { StudioApi } = await loadModule('src/ipc/bindings.ts');
+    const probeError = new Error('fake model RPC rejected');
+    globalThis.mygo = { call: async () => { throw probeError; } };
+    for (const [name, action] of [
+      ['single', () => StudioApi.testModelConnection({ binding_id: 'a' })],
+      ['batch', () => StudioApi.testProviderModels('p')],
+    ]) {
+      let caught;
+      try { await action(); } catch (error) { caught = error; }
+      check('model IPC preserves original ' + name + ' rejection', caught === probeError, true);
+    }
+
+    // 执行真实页面测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。
+    const makeModelTestHandler = (name, context) => {
+      let initializer;
+      const findHandler = (node) => {
+        if (ts.isVariableDeclaration(node) && node.name.getText(modelsSource) === name) {
+          initializer = node.initializer.getText(modelsSource);
+        }
+        ts.forEachChild(node, findHandler);
+      };
+      findHandler(modelsSource);
+      if (!initializer) throw new Error('ModelsScreen.' + name + ' not found');
+      const code = ts.transpileModule(`const ${name} = ${initializer};`, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+      }).outputText;
+      return new Function(...Object.keys(context), code + `\nreturn ${name};`)(...Object.values(context));
+    };
+    const runModelTest = async (batch, result, reject = false) => {
+      const notices = [];
+      let statuses = { unrelated: { status: 'SUCCESS', latencyMs: 42 } };
+      let testingIds = new Set(['other']);
+      let failureDetail = null;
+      const rpcCalls = [];
+      globalThis.mygo = {
+        call: async (method) => {
+          const expected = batch ? 'StudioService.TestProviderModels' : 'StudioService.TestModelConnection';
+          if (method !== expected) throw new Error('Unexpected fake RPC: ' + method);
+          rpcCalls.push(method);
+          if (reject) throw probeError;
+          return result;
+        },
+      };
+      const handler = makeModelTestHandler(batch ? 'handleTestProvider' : 'handleTestSingleModel', {
+        useCallback: (callback) => callback,
+        StudioApi,
+        notify: Object.fromEntries(['info', 'success', 'warning', 'error'].map((kind) =>
+          [kind, (message) => notices.push({ kind, message })])),
+        setModelTestStatuses: (update) => { statuses = update(statuses); },
+        setProviderTestingIds: (update) => { testingIds = update(testingIds); },
+        setFailureDetail: (detail) => { failureDetail = detail; },
+      });
+      await handler(batch ? 'p' : target);
+      check('model test uses only expected fake RPC', rpcCalls.length, 1);
+      check('model test preserves unrelated status', statuses.unrelated, { status: 'SUCCESS', latencyMs: 42 });
+      if (batch) check('batch clears only its own busy state', [...testingIds], ['other']);
+      return { statuses, notices, failureDetail };
+    };
+    for (const [name, result, want] of [
+      ['explicit success', { status: 'success', latency_ms: 12 }, 'SUCCESS'],
+      ['explicit error', { status: 'error', error: 'fake HTTP 503', status_code: 503 }, 'ERROR'],
+      ['null', null, 'ERROR'],
+      ['undefined', undefined, 'ERROR'],
+      ['missing status', {}, 'ERROR'],
+      ['unknown status', { status: 'pending' }, 'ERROR'],
+    ]) {
+      const tested = await runModelTest(false, result);
+      check('single test requires explicit success: ' + name, tested.statuses.a?.status, want);
+      check('single success notice matches result: ' + name,
+        tested.notices.some((notice) => notice.kind === 'success'), want === 'SUCCESS');
+      if (want === 'ERROR') check('single failure detail provided: ' + name, tested.failureDetail !== null, true);
+    }
+    const rejectedSingle = await runModelTest(false, undefined, true);
+    check('single RPC rejection publishes error', rejectedSingle.statuses.a?.status, 'ERROR');
+    check('single RPC rejection retains error message', rejectedSingle.statuses.a?.error, probeError.message);
+    check('single RPC rejection has no success notice', rejectedSingle.notices.some((notice) => notice.kind === 'success'), false);
+    for (const result of [[], null, undefined]) {
+      const emptyBatch = await runModelTest(true, result);
+      check('empty batch never reports success', emptyBatch.notices.some((notice) => notice.kind === 'success'), false);
+      check('empty batch explains no testable models', emptyBatch.notices.some((notice) => notice.message.includes('无可测试模型')), true);
+      check('empty batch creates no model statuses', Object.keys(emptyBatch.statuses), ['unrelated']);
+    }
+    const rejectedBatch = await runModelTest(true, undefined, true);
+    check('batch RPC rejection reports failure', rejectedBatch.notices.some((notice) => notice.kind === 'error' && notice.message.includes(probeError.message)), true);
+    check('batch RPC rejection has no success notice', rejectedBatch.notices.some((notice) => notice.kind === 'success'), false);
+    const batchResults = [
+      { binding_id: 'a', status: 'success', latency_ms: 12 },
+      { binding_id: 'b', status: 'error', error: 'fake HTTP 503' },
+      { binding_id: 'd', status: 'unknown' },
+    ];
+    const mixedBatch = await runModelTest(true, batchResults);
+    check('batch classifies only explicit success',
+      ['a', 'b', 'd'].map((id) => mixedBatch.statuses[id]?.status), ['SUCCESS', 'ERROR', 'ERROR']);
+    check('batch reports actual success and failure counts',
+      mixedBatch.notices.some((notice) => notice.kind === 'warning' && notice.message.includes('1 款成功，2 款异常')), true);
+    const successfulBatch = await runModelTest(true, batchResults.slice(0, 1));
+    check('non-empty successful batch still reports pass',
+      successfulBatch.notices.some((notice) => notice.kind === 'success' && notice.message.includes('全部 1 款')), true);
+
+    delete globalThis.mygo;
+    check('IPC save keeps no-native no-op', await StudioApi.saveConfig({}), undefined);
+    let failNativeSave = true;
+    let configReads = 0;
+    let backendConfig = {
+      theme_mode: 'light', theme_palette: 'purple', language: 'zh-CN', reduce_motion: false,
+      providers: [{ id: 'existing' }],
+    };
+    globalThis.mygo = {
+      call: async (method, cfg) => {
+        if (method === 'StudioService.GetConfig') { configReads++; return backendConfig; }
+        if (method === 'StudioService.SaveConfig') {
+          if (failNativeSave) throw saveError;
+          backendConfig = cfg;
+          return;
+        }
+        throw new Error('Unexpected native call: ' + method);
+      },
+    };
+    const expectSaveRejection = async (name, action) => {
+      let caught;
+      try { await action(); } catch (error) { caught = error; }
+      check(name, caught === saveError, true);
+    };
+    await expectSaveRejection('IPC save preserves original native rejection', () => StudioApi.saveConfig(backendConfig));
+    const memoryStorage = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key) => memoryStorage.get(key) ?? null,
+        setItem: (key, value) => memoryStorage.set(key, value),
+        removeItem: (key) => memoryStorage.delete(key),
+      },
+    });
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: globalThis.localStorage },
+    });
+    const { useThemeStore } = await loadModule('src/stores/useThemeStore.ts');
+    const { useNotificationStore } = await loadModule('src/stores/useNotificationStore.ts');
+    useThemeStore.getState().syncFromConfig(backendConfig);
+    for (const [action, key, value, previous] of [
+      ['setThemeMode', 'themeMode', 'dark', 'light'],
+      ['setPalette', 'palette', 'blue', 'purple'],
+      ['setLanguage', 'language', 'en-US', 'zh-CN'],
+    ]) {
+      useNotificationStore.getState().reset();
+      const pending = useThemeStore.getState()[action](value);
+      check('theme pending does not publish ' + key, useThemeStore.getState()[key], previous);
+      await pending;
+      check('theme save rejection preserves ' + key, useThemeStore.getState()[key], previous);
+      check('theme save rejection preserves local storage ' + key,
+        JSON.parse(memoryStorage.get('antigravity_studio_theme')).state[key], previous);
+      check('theme save rejection reports error ' + key, useNotificationStore.getState().notice?.kind, 'ERROR');
+    }
+    const { useModelStore } = await loadModule('src/stores/useModelStore.ts');
+    const { useSettingsStore } = await loadModule('src/stores/useSettingsStore.ts');
+    useModelStore.setState({ config: backendConfig });
+    useSettingsStore.setState({ config: backendConfig });
+    const readsBeforeFailedSaves = configReads;
+    for (const [name, action] of [
+      ['model.saveConfig', () => useModelStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
+      ['model.saveProvider', () => useModelStore.getState().saveProvider({ id: 'new' })],
+      ['model.deleteProvider', () => useModelStore.getState().deleteProvider('existing')],
+      ['settings.saveConfig', () => useSettingsStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
+    ]) {
+      await expectSaveRejection(name + ' propagates rejection', action);
+      check(name + ' does not publish failed config',
+        useModelStore.getState().config === backendConfig && useSettingsStore.getState().config === backendConfig, true);
+    }
+    check('store rejection skips success refresh', configReads, readsBeforeFailedSaves);
+    failNativeSave = false;
+    for (const [action, key, value, field] of [
+      ['setThemeMode', 'themeMode', 'dark', 'theme_mode'],
+      ['setPalette', 'palette', 'blue', 'theme_palette'],
+      ['setLanguage', 'language', 'en-US', 'language'],
+    ]) {
+      useNotificationStore.getState().reset();
+      await useThemeStore.getState()[action](value);
+      check('theme successful save publishes ' + key, useThemeStore.getState()[key], value);
+      check('theme successful save persists ' + key, backendConfig[field], value);
+      check('theme successful save updates local storage ' + key,
+        JSON.parse(memoryStorage.get('antigravity_studio_theme')).state[key], value);
+      check('theme successful save has no error ' + key, useNotificationStore.getState().notice, null);
+    }
+    const savedConfig = { ...backendConfig, theme_mode: 'system' };
+    await useSettingsStore.getState().saveConfig(savedConfig);
+    check('settings store publishes after success', useSettingsStore.getState().config === savedConfig, true);
+    const readsBeforeSuccess = configReads;
+    await useModelStore.getState().saveConfig(savedConfig);
+    check('model store refreshes after success', configReads, readsBeforeSuccess + 1);
+    check('model store adopts saved config', useModelStore.getState().config === savedConfig, true);
+    await new Promise(setImmediate);
+    check('save paths leave no unhandled rejections', unhandledSaves, []);
+  // ---------- 会话清理规则（空壳会话必须被带走） ----------
+  const { matchesCleanupRule } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
+  const emptyRule = {
+    isCustomActive: true,
+    inactiveDaysEnabled: false,
+    inactiveDays: 30,
+    lowInteractionEnabled: false,
+    maxInteractions: 3,
+    abnormalEnabled: false,
+    emptySessionsEnabled: true,
+  };
+  const mkCleanupSession = (overrides = {}) => ({
+    id: 'session-1',
+    title: '会话 session-1',
+    preview: '',
+    stepCount: 1,
+    sizeBytes: 57344,
+    updatedAtEpochMillis: Date.now(),
+    workspacePath: '/tmp/proj',
+    workspacePaths: ['/tmp/proj'],
+    workspaceName: 'proj',
+    sourceType: 'IDE',
+    isSubagent: false,
+    isAbnormal: false,
+    isPinned: false,
+    isEmpty: false,
+    ...overrides,
+  });
+  const nowMs = Date.now();
+
+  check('empty session matches empty rule', matchesCleanupRule(mkCleanupSession({ isEmpty: true }), emptyRule, nowMs), true);
+  check('normal session skipped by empty rule', matchesCleanupRule(mkCleanupSession(), emptyRule, nowMs), false);
+  check(
+    'empty session skipped when condition off',
+    matchesCleanupRule(mkCleanupSession({ isEmpty: true }), { ...emptyRule, emptySessionsEnabled: false }, nowMs),
+    false
+  );
+  check(
+    'inactive rule still matches low-interaction shell',
+    matchesCleanupRule(
+      mkCleanupSession({ isEmpty: true }),
+      { ...emptyRule, emptySessionsEnabled: false, lowInteractionEnabled: true, maxInteractions: 5 },
+      nowMs
+    ),
+    true
+  );
+  check(
+    'inactive rule passes everything',
+    matchesCleanupRule(mkCleanupSession(), { ...emptyRule, isCustomActive: false, emptySessionsEnabled: false }, nowMs),
+    true
+  );
+
+  // ---------- 刷新时的会话复用判定 ----------
+  const { isSameSessionSummary } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
+  const reuseBase = mkCleanupSession();
+  check('same summary is reused', isSameSessionSummary(reuseBase, { ...reuseBase }), true);
+  check('title change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, title: 'x' }), false);
+  check('step change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, stepCount: 9 }), false);
+  check('size change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, sizeBytes: 1 }), false);
+  check(
+    'timestamp change invalidates reuse',
+    isSameSessionSummary(reuseBase, { ...reuseBase, updatedAtEpochMillis: reuseBase.updatedAtEpochMillis + 1 }),
+    false
+  );
+
+  } finally {
+    process.off('unhandledRejection', recordUnhandledSave);
+    if (originalRuntime) Object.defineProperty(globalThis, 'mygo', originalRuntime);
+    else delete globalThis.mygo;
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else delete globalThis.localStorage;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+    hooks.deregister();
+  }
+
+  // ---------- gatewayPort（端口口径唯一权威来源） ----------
+  const gw = await loadModule('src/utils/gatewayPort.ts');
+  check('gateway default port', gw.DEFAULT_GATEWAY_PORT, 8345);
+  check('gateway actual wins', gw.resolveGatewayPort(9000, 8888), 9000);
+  check('gateway config fallback', gw.resolveGatewayPort(0, 8888), 8888);
+  check('gateway default fallback', gw.resolveGatewayPort(undefined, undefined), 8345);
+  check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8345);
+  check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8345);
+
+  // ---------- Settings 标题模型选项（与 CMP 的 11 项及顺序一致） ----------
+  const titleModels = await loadModule('src/screens/Settings/sections/titleModelOptions.ts');
+  check('settings title models match CMP options', titleModels.OFFICIAL_TITLE_MODELS, [
+    'gemini-3.8-flash-high',
+    'gemini-3.8-flash-medium',
+    'gemini-3.8-flash-low',
+    'gemini-3.7-flash-high',
+    'gemini-3.7-flash-medium',
+    'gemini-3.7-flash-low',
+    'gemini-3.6-flash-high',
+    'gemini-3.6-flash-medium',
+    'gemini-3.6-flash-low',
+    'gemini-3.1-pro-high',
+    'gemini-3.1-pro-low',
+  ]);
+
+  // ---------- subagentModelUtils（策略候选与官方档位解析） ----------
+  const subagent = await loadModule('src/screens/Settings/subagentModelUtils.ts');
+  const cfg = {
+    disabled_official_catalog_model_ids: ['disabled-model'],
+    providers: [{ id: 'p1', name: 'Magpie' }],
+    provider_model_bindings: [
+      { binding_id: 'b1', provider_config_id: 'p1', display_name: 'Bound Model', enabled: true },
+      { binding_id: 'b2', provider_config_id: 'p1', display_name: 'Disabled', enabled: false },
+    ],
+    model_route_variants: [
+      { binding_id: 'b1', catalog_model_id: 'custom-a', display_name: '', kind: 'direct', enabled: true },
+      { binding_id: 'b2', catalog_model_id: 'disabled-binding', display_name: '', kind: 'direct', enabled: true },
+      { binding_id: 'b1', catalog_model_id: 'tiered', display_name: '', kind: 'tiered', enabled: true },
+      { binding_id: 'b1', catalog_model_id: 'missing-provider', display_name: '', kind: 'direct', enabled: true },
+    ],
+  };
+  const officialModels = [
+    { catalogModelId: 'enabled-model', displayName: 'Enabled', roles: ['agent'], isRecommended: true, isDeprecated: false, supportsReasoning: false, tierGroupIds: [] },
+    { catalogModelId: 'disabled-model', displayName: 'Disabled', roles: ['agent'], isRecommended: true, isDeprecated: false, supportsReasoning: false, tierGroupIds: [] },
+    { catalogModelId: 'tier-target', displayName: 'Tier Model', roles: [], isRecommended: false, isDeprecated: false, supportsReasoning: false, tierGroupIds: ['Pro'] },
+  ];
+  const dict = { modelsOfficialDefault: 'Official models', settingsSubagentSourceCustom: 'Custom providers' };
+  const gotCandidates = subagent.resolveHostVisibleSubagentCandidates(cfg, officialModels, dict);
+  check('subagent official enabled', gotCandidates.some((c) => c.id === 'enabled-model'), true);
+  check('subagent official disabled filtered', gotCandidates.some((c) => c.id === 'disabled-model'), false);
+  check('subagent custom bound', gotCandidates.some((c) => c.id === 'custom-a' && c.sourceName === 'Magpie'), true);
+  check('subagent disabled binding filtered', gotCandidates.some((c) => c.id === 'disabled-binding'), false);
+  check('subagent tiered filtered', gotCandidates.some((c) => c.id === 'tiered'), false);
+  check('subagent same provider variants included', gotCandidates.some((c) => c.id === 'missing-provider'), true);
+  check('subagent tier names', subagent.resolveOfficialTierModelNames(officialModels), ['Tier Model']);
+
+  // ---------- Accounts 唤醒官方模型提取与进度映射 ----------
+  const wakeCatalog = await loadModule('src/screens/Accounts/dialogs/accountWakeModelCatalog.ts');
+  const wakeModel = (id, overrides = {}) => ({
+    catalog_model_id: id,
+    display_name: id,
+    roles: ['agent'],
+    is_deprecated: false,
+    is_recommended: true,
+    supports_vision: false,
+    supports_tools: false,
+    supports_reasoning: false,
+    tier_group_ids: [],
+    identity_resolution: { status: 'resolved', source: 'official_provider_model', confidence: 'exact' },
+    ...overrides,
+  });
+
+  const wakeModels = [
+    wakeModel('claude-sonnet-4-6', { agent_sort_order: 3 }),
+    wakeModel('gemini-old-deprecated', { agent_sort_order: 0, is_deprecated: true }),
+    wakeModel('gemini-tab-only', { agent_sort_order: 0, roles: ['tab'] }),
+    wakeModel('gemini-z', { agent_sort_order: 20 }),
+    wakeModel('gemini-a', { agent_sort_order: 10 }),
+    wakeModel('gemini-disabled', { agent_sort_order: 1 }),
+  ];
+  const geminiOptions = wakeCatalog.extractWakeModelOptions(
+    wakeModels,
+    'gemini',
+    new Set(['gemini-disabled'])
+  );
+  check('wake gemini excludes claude', geminiOptions.some((o) => o.id.includes('claude')), false);
+  check('wake gemini excludes deprecated', geminiOptions.some((o) => o.id === 'gemini-old-deprecated'), false);
+  check('wake gemini prefers agent role', geminiOptions.some((o) => o.id === 'gemini-tab-only'), false);
+  check('wake gemini disabled falls back', geminiOptions.some((o) => o.id === 'gemini-disabled'), false);
+  check('wake gemini official sort', geminiOptions.map((o) => o.id), ['gemini-a', 'gemini-z']);
+
+  const allGeminiDisabled = wakeCatalog.extractWakeModelOptions(
+    [wakeModel('gemini-only', { agent_sort_order: 1 })],
+    'gemini',
+    new Set(['gemini-only'])
+  );
+  check('wake gemini all disabled keeps usable fallback', allGeminiDisabled.map((o) => o.id), ['gemini-only']);
+
+  const claudeOptions = wakeCatalog.extractWakeModelOptions(wakeModels, 'claude', new Set());
+  check('wake claude identifies family', claudeOptions.map((o) => o.id), ['claude-sonnet-4-6']);
+  check(
+    'wake empty catalog default fallback',
+    wakeCatalog.extractWakeModelOptions([], 'claude', new Set())[0].id,
+    'claude-sonnet-4-6'
+  );
+
+  const mappedProgress = wakeCatalog.mapBackendWakeProgress({
+    is_running: true,
+    total_count: 2,
+    finished_count: 1,
+    success_count: 1,
+    failed_count: 0,
+    states: {
+      a: {
+        account_id: 'a',
+        email: 'a@test.com',
+        status: 'SUCCESS',
+        is_selected: true,
+        gemini_success: true,
+        gemini_assigned_status: 'AVAILABLE',
+      },
+    },
+  });
+  check('wake progress running mapped', mappedProgress.isRunning, true);
+  check('wake progress count mapped', [mappedProgress.totalCount, mappedProgress.finishedCount, mappedProgress.successCount], [2, 1, 1]);
+  check('wake progress item mapped', mappedProgress.states.a.isSelected && mappedProgress.states.a.geminiSuccess, true);
+  check('wake progress status mapped', mappedProgress.states.a.geminiAssignedStatus, 'AVAILABLE');
+
+  // ---------- Accounts 接力池候选逻辑 ----------
+  const relay = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
+  const quotaSnapshot = (accountId, {
+    geminiFive = 80,
+    geminiWeekly = 80,
+    claudeFive = 80,
+    claudeWeekly = 80,
+    isPro = true,
+  } = {}) => ({
+    accountId,
+    email: accountId + '@test.com',
+    fetchedAt: 0,
+    tier: isPro ? 'PRO' : 'FREE',
+    isPro,
+    proChannelTier: 'COMMERCIAL_PAID',
+    models: [],
+    groups: [
+      {
+        family: 'gemini',
+        label: 'Gemini',
+        displayName: 'Gemini',
+        buckets: [
+          { id: 'g5', displayName: 'g5', family: 'gemini', window: '5h', remainingFraction: geminiFive / 100, percentage: geminiFive, isExhausted: geminiFive <= 0 },
+          { id: 'gw', displayName: 'gw', family: 'gemini', window: 'weekly', remainingFraction: geminiWeekly / 100, percentage: geminiWeekly, isExhausted: geminiWeekly <= 0 },
+        ],
+      },
+      ...(isPro ? [{
+        family: 'claude',
+        label: 'Claude',
+        displayName: 'Claude',
+        buckets: [
+          { id: 'c5', displayName: 'c5', family: 'claude', window: '5h', remainingFraction: claudeFive / 100, percentage: claudeFive, isExhausted: claudeFive <= 0 },
+          { id: 'cw', displayName: 'cw', family: 'claude', window: 'weekly', remainingFraction: claudeWeekly / 100, percentage: claudeWeekly, isExhausted: claudeWeekly <= 0 },
+        ],
+      }] : []),
+    ],
+    isForbidden: false,
+    isError: false,
+  });
+  const relayContext = {
+    quotas: {
+      primary: quotaSnapshot('primary', { geminiWeekly: 90 }),
+      low: quotaSnapshot('low', { geminiFive: 3, geminiWeekly: 80 }),
+      rank1: quotaSnapshot('rank1', { geminiFive: 50, geminiWeekly: 50 }),
+      rank2: quotaSnapshot('rank2', { geminiFive: 60, geminiWeekly: 60 }),
+    },
+    excludedIDs: new Set(),
+    servingIDs: new Set(['primary']),
+    topRelayAccountIDs: ['rank2', 'rank1'],
+    candidateMinPercent: 5,
+  };
+  check(
+    'relay host accounts isolated',
+    relay.splitRelayCandidates(
+      [account('primary', 'p@test.com'), account('rank1', 'r1@test.com')],
+      new Set(['primary'])
+    ).map((a) => a.id),
+    ['rank1']
+  );
+  check('relay rank serving first', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1', true), 'SERVING');
+  check('relay rank low quota', relay.relayCandidateRank(account('low', 'l@test.com'), relayContext, 'rank1', true), 'LOW_QUOTA');
+  check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@test.com'), relayContext, 'rank1', true), 'PRIMARY');
+  check(
+    'relay top relay order',
+    relay.relayCandidateIDsInPriority(
+      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      relayContext
+    ),
+    ['rank2', 'rank1']
+  );
+  const claudeConstrainedContext = {
+    ...relayContext,
+    quotas: {
+      rank1: quotaSnapshot('rank1', { geminiWeekly: 90, claudeWeekly: 10 }),
+      rank2: quotaSnapshot('rank2', { geminiWeekly: 80, claudeWeekly: 90 }),
+    },
+    topRelayAccountIDs: [],
+  };
+  check(
+    'relay order uses all-family weekly minimum',
+    relay.relayCandidateIDsInPriority(
+      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      claudeConstrainedContext
+    ),
+    ['rank2', 'rank1']
+  );
+  check(
+    'relay invalid token detected',
+    relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { tokens: { access_token: '', refresh_token: '' } }), undefined),
+    true
+  );
+
+  // ---------- 会话自动刷新失败回滚 ----------
+  const autoRefresh = await loadModule('src/screens/Sessions/autoRefresh.ts');
+  check(
+    'session auto refresh keeps previous value on failure',
+    autoRefresh.resolveAutoRefreshAfterSaveFailure(60, 10, false),
+    60
+  );
+  check(
+    'session auto refresh keeps attempted value on success',
+    autoRefresh.resolveAutoRefreshAfterSaveFailure(60, 10, true),
+    10
+  );
+
+  // ---------- 活动隐私展示 ----------
+  const activityPrivacy = await loadModule('src/screens/Activity/displayPrivacy.ts');
+  check(
+    'activity email visible when privacy off',
+    activityPrivacy.displayActivityEmail('alice@example.com', false, '默认账号'),
+    'alice@example.com'
+  );
+  check(
+    'activity email masked when privacy on',
+    activityPrivacy.displayActivityEmail('alice@example.com', true, '默认账号'),
+    'ali***@example.com'
+  );
+  check(
+    'activity email fallback when empty',
+    activityPrivacy.displayActivityEmail('', true, '默认账号'),
+    '默认账号'
+  );
+
+  // ---------- 概览宿主网格断点 ----------
+  const hostGrid = await loadModule('src/screens/Overview/hostGrid.ts');
+  check('host grid narrow 1 column', hostGrid.resolveHostGridColumns(639), 1);
+  check('host grid 640 starts 2 columns', hostGrid.resolveHostGridColumns(640), 2);
+  check('host grid 1359 stays 2 columns', hostGrid.resolveHostGridColumns(1359), 2);
+  check('host grid 1360 starts 3 columns', hostGrid.resolveHostGridColumns(1360), 3);
+
+  // 汇总
+  console.log(`\n纯逻辑自校验: PASS=${pass} FAIL=${fail}`);
+  if (fail > 0) {
+    console.log('\n失败项：');
+    for (const f of failures) console.log('  - ' + f);
+    process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error('自校验脚本执行失败:', err);
+  process.exit(1);
+});

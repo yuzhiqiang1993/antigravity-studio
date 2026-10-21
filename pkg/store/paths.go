@@ -1,0 +1,169 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const (
+	ConfigFileName               = "config.v2.json"
+	AccountsFileName             = "accounts.v1.json"
+	QuotasFileName               = "quotas.v1.json"
+	WindowStateFileName          = "window_state.json"
+	ActivityDBFileName           = "activity_logs.db"
+	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
+	AppLockFileName              = "app.lock"    // CMP 兼容锁
+	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
+)
+
+// AppDataPaths 统一跨平台存储路径解析器
+type AppDataPaths struct {
+	customRootDir string
+}
+
+// NewAppDataPaths 创建路径解析器实例，支持传入可选自定义根目录
+func NewAppDataPaths(customRootDir ...string) *AppDataPaths {
+	var root string
+	if len(customRootDir) > 0 && strings.TrimSpace(customRootDir[0]) != "" {
+		root = customRootDir[0]
+	}
+	return &AppDataPaths{customRootDir: root}
+}
+
+// RootDir 返回应用配置与账号数据根目录
+func (p *AppDataPaths) RootDir() string {
+	if p.customRootDir != "" {
+		return p.customRootDir
+	}
+
+	// 1. 优先检查 ANTIGRAVITY_STUDIO_CONFIG_PATH
+	if cfgEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")); cfgEnv != "" {
+		if fi, err := os.Stat(cfgEnv); err == nil && fi.IsDir() {
+			return cfgEnv
+		}
+		return filepath.Dir(cfgEnv)
+	}
+
+	// 2. 检查 ANTIGRAVITY_STUDIO_HOME
+	if homeEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_HOME")); homeEnv != "" {
+		return homeEnv
+	}
+
+	// 3. 操作系统原生标准路径
+	appDirName := "Antigravity Studio"
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		userHome = "."
+	}
+
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(userHome, "Library", "Application Support", appDirName)
+	case "windows":
+		appData := os.Getenv("APPDATA")
+		if strings.TrimSpace(appData) == "" {
+			appData = filepath.Join(userHome, "AppData", "Roaming")
+		}
+		return filepath.Join(appData, appDirName)
+	default: // Linux 遵循 XDG 规范
+		configHome := os.Getenv("XDG_CONFIG_HOME")
+		if strings.TrimSpace(configHome) == "" {
+			configHome = filepath.Join(userHome, ".config")
+		}
+		return filepath.Join(configHome, appDirName)
+	}
+}
+
+// ConfigFile 返回 config.v2.json 绝对路径
+func (p *AppDataPaths) ConfigFile() string {
+	if p.customRootDir != "" {
+		return filepath.Join(p.customRootDir, ConfigFileName)
+	}
+	if cfgEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")); cfgEnv != "" {
+		if fi, err := os.Stat(cfgEnv); err == nil && fi.IsDir() {
+			return filepath.Join(cfgEnv, ConfigFileName)
+		}
+		return cfgEnv
+	}
+	return filepath.Join(p.RootDir(), ConfigFileName)
+}
+
+// AccountsFile 返回 accounts.v1.json 绝对路径
+func (p *AppDataPaths) AccountsFile() string {
+	return filepath.Join(p.RootDir(), AccountsFileName)
+}
+
+// QuotasFile 返回 quotas.v1.json 绝对路径
+func (p *AppDataPaths) QuotasFile() string {
+	return filepath.Join(p.RootDir(), QuotasFileName)
+}
+
+// WindowStateFile 返回 window_state.json 绝对路径
+func (p *AppDataPaths) WindowStateFile() string {
+	return filepath.Join(p.RootDir(), WindowStateFileName)
+}
+
+// DeepStatsSummaryFile 返回 .deep_stats_summary.json 绝对路径
+func (p *AppDataPaths) DeepStatsSummaryFile() string {
+	return filepath.Join(p.RootDir(), ".deep_stats_summary.json")
+}
+
+// DeepStatsCacheFile 返回 .deep_stats_cache.json 绝对路径
+func (p *AppDataPaths) DeepStatsCacheFile() string {
+	return filepath.Join(p.RootDir(), ".deep_stats_cache.json")
+}
+
+// PricingCatalogFile 返回 pricing_catalog.json 绝对路径
+func (p *AppDataPaths) PricingCatalogFile() string {
+	return filepath.Join(p.RootDir(), "pricing_catalog.json")
+}
+
+// ExchangeRateCacheFile 返回 exchange_rate_cache.json 绝对路径
+func (p *AppDataPaths) ExchangeRateCacheFile() string {
+	return filepath.Join(p.RootDir(), "exchange_rate_cache.json")
+}
+
+// SharedRuntimeDir 返回共享运行时目录（~/.gemini/antigravity）
+func (p *AppDataPaths) SharedRuntimeDir() string {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		userHome = "."
+	}
+	appDataEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
+	if appDataEnv != "" {
+		// 如果 appDataEnv 是系统外部注入的旧 HOME 路径，而当前 HOME 已被测试沙箱重定向，
+		// 优先使用沙箱中的 .gemini/antigravity，防止污染真实环境
+		if home := os.Getenv("HOME"); home != "" && !strings.HasPrefix(appDataEnv, home) && strings.HasSuffix(appDataEnv, filepath.Join(".gemini", "antigravity")) {
+			return filepath.Join(userHome, ".gemini", "antigravity")
+		}
+		return appDataEnv
+	}
+	return filepath.Join(userHome, ".gemini", "antigravity")
+}
+
+// ActivityDBPath 返回 activity_logs.db 绝对路径（自定义根目录优先隔离沙箱）
+func (p *AppDataPaths) ActivityDBPath() string {
+	if p.customRootDir != "" {
+		return filepath.Join(p.customRootDir, ActivityDBFileName)
+	}
+	return filepath.Join(p.SharedRuntimeDir(), ActivityDBFileName)
+}
+
+// OfficialCatalogCacheFile 返回官方模型目录快照缓存文件绝对路径
+func (p *AppDataPaths) OfficialCatalogCacheFile() string {
+	return filepath.Join(p.RootDir(), OfficialCatalogCacheFileName)
+}
+
+// AppLockFile 返回桌面端单实例排他文件锁绝对路径
+func (p *AppDataPaths) AppLockFile() string {
+	return filepath.Join(p.RootDir(), AppLockFileName)
+}
+
+// GoAppLockFile 返回 Go 版专用实例锁路径。
+//
+// 与 CMP 版共享数据目录但使用不同锁文件，两者可同时运行、互不驱逐。
+func (p *AppDataPaths) GoAppLockFile() string {
+	return filepath.Join(p.RootDir(), GoAppLockFileName)
+}

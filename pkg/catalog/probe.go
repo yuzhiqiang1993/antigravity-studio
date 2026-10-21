@@ -1,0 +1,380 @@
+// Package catalog 实现官方模型目录探针。
+//
+// 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/catalog/OfficialCatalogProbe.kt`：
+// 基于当前有效账号凭据与 Token 自动续期，直接请求 Google 官方 CloudCode PA 远端端点，
+// 实时拉取并解析 fetchAvailableModels 官方原生协议报文与能力元数据。
+package catalog
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const (
+	// defaultProjectID 官方默认项目标识（1:1 对齐 Kotlin `DEFAULT_PROJECT_ID`）
+	defaultProjectID = "cloudaicompanion-enterprise"
+
+	// defaultCloudCodeHost 官方云端代码服务默认地址
+	defaultCloudCodeHost = "https://daily-cloudcode-pa.googleapis.com"
+
+	// envCloudCodeURL 覆盖官方地址的环境变量名（1:1 对齐 Kotlin `ANTIGRAVITY_CLOUD_CODE_URL`）
+	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
+
+	// hostUserAgent 官方宿主 User-Agent
+	hostUserAgent = "antigravity/2.24.0"
+
+	// fetchTimeout 单次上游请求超时
+	fetchTimeout = 30 * time.Second
+)
+
+// Probe 官方模型目录探针。
+//
+// 维护真实拉取到的原始报文、解析后的模型列表与快照，供 UI 与代理注入链路消费。
+type Probe struct {
+	mu sync.RWMutex
+
+	// rawBody 最近一次成功拉取的原始 JSON 报文
+	rawBody string
+
+	// models 最近一次解析后的模型列表（已按 agentSortOrder 排序）
+	models []model.OfficialCatalogModel
+
+	// snapshot 最近一次解析后的完整快照（含 tierGroups / roleModelIds / replacements）
+	snapshot model.OfficialCatalogSnapshot
+
+	// httpClient 上游 HTTP 客户端
+	httpClient *http.Client
+}
+
+// NewProbe 创建官方模型目录探针实例。
+func NewProbe() *Probe {
+	return &Probe{
+		httpClient: &http.Client{Timeout: fetchTimeout},
+	}
+}
+
+// cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
+//
+// 1:1 对齐 Kotlin `cloudCodeHosts()`。
+func cloudCodeHosts() []string {
+	defaultHosts := []string{defaultCloudCodeHost}
+	envURL := strings.TrimSpace(envVar(envCloudCodeURL))
+	envURL = strings.TrimRight(envURL, "/")
+	if envURL == "" {
+		return defaultHosts
+	}
+	hosts := []string{envURL}
+	for _, h := range defaultHosts {
+		if !strings.EqualFold(h, envURL) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts
+}
+
+// RawBody 返回最近一次成功拉取的原始 JSON 报文。
+func (p *Probe) RawBody() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.rawBody
+}
+
+// Models 返回最近一次解析后的官方模型列表（返回副本，避免调用方修改内部状态）。
+func (p *Probe) Models() []model.OfficialCatalogModel {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	out := make([]model.OfficialCatalogModel, len(p.models))
+	copy(out, p.models)
+	return out
+}
+
+// Snapshot 返回最近一次解析后的完整快照。
+func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.snapshot
+}
+
+// HasData 判断是否已成功拉取过官方目录。
+func (p *Probe) HasData() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return len(p.models) > 0
+}
+
+// Clear 清空所有已缓存的官方目录数据。
+//
+// 1:1 对齐 Kotlin `clearRawOfficialCatalog()`。
+func (p *Probe) Clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rawBody = ""
+	p.models = nil
+	p.snapshot = model.OfficialCatalogSnapshot{}
+}
+
+// SetRawCatalog 写入并解析一份原始官方目录报文。
+//
+// 目录内容严格以最新报文为准：新报文中不再出现的模型（含灰度模型）立即下线，
+// 不做跨次保留，避免模型管理页长期展示上游已经停止下发的模型。
+// 仅剔除 excludedModelIDs（BYOK 自定义模型的 catalog key）。
+//
+// 报文不含任何模型（上游异常响应）时直接忽略，不用空目录覆盖已有目录。
+func (p *Probe) SetRawCatalog(body string, excludedModelIDs []string) error {
+	if strings.TrimSpace(body) == "" {
+		return nil
+	}
+	snapshot, err := ParseCatalogSnapshot(body)
+	if err != nil {
+		return err
+	}
+	if len(snapshot.Models) == 0 {
+		return nil
+	}
+
+	excluded := make(map[string]struct{}, len(excludedModelIDs))
+	for _, id := range excludedModelIDs {
+		excluded[model.NormalizeModelID(id)] = struct{}{}
+	}
+
+	incoming := make([]model.OfficialCatalogModel, 0, len(snapshot.Models))
+	for _, m := range snapshot.Models {
+		if _, skip := excluded[model.NormalizeModelID(m.CatalogModelID)]; skip {
+			continue
+		}
+		incoming = append(incoming, m)
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.rawBody = body
+
+	// 服务端声明废弃的模型仍保留在列表中并标记 IsDeprecated，由展示层与下发层各自处理，
+	// 这里不再额外过滤，保证「接口返回什么就有什么」。
+	sortModels(incoming)
+
+	p.models = incoming
+	p.snapshot = snapshot
+	p.snapshot.Models = incoming
+	return nil
+}
+
+// sortModels 按 agentSortOrder 升序、其次按 CatalogModelID 字典序排序。
+//
+// 1:1 对齐 Kotlin 的 `compareBy { it.agentSortOrder ?: Long.MAX_VALUE }.thenBy { it.catalogModelId }`。
+func sortModels(list []model.OfficialCatalogModel) {
+	sort.SliceStable(list, func(i, j int) bool {
+		oi, oj := list[i].AgentSortOrder, list[j].AgentSortOrder
+		switch {
+		case oi == nil && oj == nil:
+			return list[i].CatalogModelID < list[j].CatalogModelID
+		case oi == nil:
+			return false
+		case oj == nil:
+			return true
+		case *oi != *oj:
+			return *oi < *oj
+		default:
+			return list[i].CatalogModelID < list[j].CatalogModelID
+		}
+	})
+}
+
+// FetchOptions 拉取官方模型所需的运行时参数。
+type FetchOptions struct {
+	// AccessToken 当前账号的访问令牌
+	AccessToken string
+	// RefreshToken 当前账号的刷新令牌（可选，用于 401 自动续期）
+	RefreshToken string
+	// ExpiryTimestamp 令牌过期时间（Unix 秒）
+	ExpiryTimestamp int64
+	// TokenRefresh 令牌续期回调，入参为 refreshToken，返回新的 accessToken
+	TokenRefresh func(refreshToken string) (string, error)
+	// ExcludedModelIDs 需要剔除的模型 ID 集合
+	ExcludedModelIDs []string
+}
+
+// FetchResult 一次官方模型拉取的结果。
+type FetchResult struct {
+	Models      []model.OfficialCatalogModel
+	ProjectID   string
+	UsedHost    string
+	RefreshedIn bool
+}
+
+// FetchOfficialModels 基于账号凭据真实拉取官方模型列表。
+//
+// 1:1 对齐 Kotlin `fetchOfficialModels(...)`：
+//  1. 自动检查 Token 状态，若过期或遇到 401 自动触发 TokenRefresh 换取最新 Token；
+//  2. 依次请求 `/v1internal:loadCodeAssist`（提取精准 projectId）与 `/v1internal:fetchAvailableModels`；
+//  3. 结果写入探针缓存，供 UI 与代理注入链路消费。
+func (p *Probe) FetchOfficialModels(opts FetchOptions) (*FetchResult, error) {
+	if strings.TrimSpace(opts.AccessToken) == "" && strings.TrimSpace(opts.RefreshToken) == "" {
+		return nil, fmt.Errorf("当前账号暂无可用认证凭据")
+	}
+
+	token := opts.AccessToken
+	attemptedRefresh := false
+	refreshedIn := false
+
+	// 预检：如果 token 为空或即将过期（60 秒内），优先尝试刷新
+	nowSec := time.Now().Unix()
+	isExpired := opts.ExpiryTimestamp <= nowSec+60
+	if (strings.TrimSpace(token) == "" || isExpired) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
+		attemptedRefresh = true
+		newToken, err := opts.TokenRefresh(opts.RefreshToken)
+		if err == nil && newToken != "" {
+			token = newToken
+			refreshedIn = true
+		}
+	}
+
+	if strings.TrimSpace(token) == "" {
+		return nil, fmt.Errorf("无法获取有效的 Access Token，请检查账号状态")
+	}
+
+	for {
+		result, err := p.executeFetch(token, opts.ExcludedModelIDs)
+		if err == nil {
+			result.RefreshedIn = refreshedIn
+			return result, nil
+		}
+
+		isUnauthorized := strings.Contains(err.Error(), "401") ||
+			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
+
+		// 遇到 401 且未刷新过时，自动刷新一次重试
+		if isUnauthorized && !attemptedRefresh && opts.TokenRefresh != nil && opts.RefreshToken != "" {
+			attemptedRefresh = true
+			newToken, refreshErr := opts.TokenRefresh(opts.RefreshToken)
+			if refreshErr == nil && newToken != "" {
+				token = newToken
+				refreshedIn = true
+				continue
+			}
+		}
+
+		return nil, err
+	}
+}
+
+// executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
+//
+// 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
+func (p *Probe) executeFetch(token string, excludedModelIDs []string) (*FetchResult, error) {
+	projectID := defaultProjectID
+	hosts := cloudCodeHosts()
+	var lastErr error
+
+	// 1. 尝试 loadCodeAssist 获取精准 projectId
+	for _, host := range hosts {
+		url := host + "/v1internal:loadCodeAssist"
+		body, status, err := p.postJSON(url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status >= 200 && status < 300 {
+			if pid := extractProjectID(body); pid != "" {
+				projectID = pid
+			}
+			break
+		}
+	}
+
+	// 2. 请求 fetchAvailableModels 获取官方模型列表
+	for _, host := range hosts {
+		url := host + "/v1internal:fetchAvailableModels"
+		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
+		body, status, err := p.postJSON(url, token, reqBody)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status < 200 || status >= 300 {
+			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
+			continue
+		}
+
+		snapshot, parseErr := ParseCatalogSnapshot(body)
+		if parseErr != nil {
+			lastErr = parseErr
+			continue
+		}
+		if len(snapshot.Models) == 0 {
+			lastErr = fmt.Errorf("官方接口未返回任何可用模型")
+			continue
+		}
+
+		if err := p.SetRawCatalog(body, excludedModelIDs); err != nil {
+			lastErr = err
+			continue
+		}
+
+		return &FetchResult{
+			Models:    p.Models(),
+			ProjectID: projectID,
+			UsedHost:  host,
+		}, nil
+	}
+
+	if lastErr == nil {
+		lastErr = fmt.Errorf("拉取官方模型失败")
+	}
+	return nil, lastErr
+}
+
+// postJSON 向上游发送一次 JSON POST 请求，返回响应体、状态码与错误。
+func (p *Probe) postJSON(url, token, body string) (string, int, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", hostUserAgent)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", resp.StatusCode, err
+	}
+	return string(data), resp.StatusCode, nil
+}
+
+// extractProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject 字段。
+func extractProjectID(body string) string {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return ""
+	}
+	if v, ok := root["cloudaicompanionProject"].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+// envVar 读取环境变量（独立包装便于测试替换）。
+var envVar = os.Getenv

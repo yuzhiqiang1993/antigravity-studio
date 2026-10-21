@@ -1,0 +1,121 @@
+package model
+
+import "strings"
+
+// 活动日志中的模型身份。
+//
+// 1:1 对齐 CMP `domain/model/ActivityModelIdentity.kt`：
+// 拓扑卡片、日志列表等位置都优先展示 `displayName` / `detailedDisplayName`，
+// 而不是内部 catalog / variant ID（例如 byok-xxx-db498837）。
+
+// ActivityReasoningProfile 推理档位快照（仅记录档位，避免整份 profile 冗余）。
+type ActivityReasoningProfile struct {
+	Level *ReasoningLevel `json:"level,omitempty"`
+}
+
+// ActivityModelIdentity 请求的模型身份快照。
+type ActivityModelIdentity struct {
+	RequestedModelID *string `json:"requested_model_id,omitempty"`
+	VariantID        *string `json:"variant_id,omitempty"`
+	CatalogModelID   *string `json:"catalog_model_id,omitempty"`
+	RuntimeModelID   *string `json:"runtime_model_id,omitempty"`
+	BindingID        *string `json:"binding_id,omitempty"`
+	ProviderConfigID *string `json:"provider_config_id,omitempty"`
+	ProviderModelID  *string `json:"provider_model_id,omitempty"`
+	ResponseModelID  *string `json:"response_model_id,omitempty"`
+	CanonicalModelID *string `json:"canonical_model_id,omitempty"`
+	ProviderVendor   *string `json:"provider_vendor,omitempty"`
+	DisplayName      *string `json:"display_name,omitempty"`
+
+	ReasoningProfile *ActivityReasoningProfile `json:"reasoning_profile,omitempty"`
+}
+
+// PrimaryModelID 返回最贴近用户可读的主模型 ID（对齐 CMP `primaryModelId`）。
+func (i *ActivityModelIdentity) PrimaryModelID() string {
+	if i == nil {
+		return ""
+	}
+	candidates := []*string{
+		i.CatalogModelID, i.RuntimeModelID, i.VariantID,
+		i.ProviderModelID, i.ResponseModelID, i.RequestedModelID,
+	}
+	for _, candidate := range candidates {
+		if candidate == nil {
+			continue
+		}
+		value := strings.TrimSpace(*candidate)
+		if value == "" {
+			continue
+		}
+		for _, prefix := range []string{
+			"official-variant:", "official-binding:", "variant:", "binding:", "catalog:", "runtime:", "models/",
+		} {
+			value = strings.TrimPrefix(value, prefix)
+		}
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// DetailedDisplayName 返回带推理档位后缀的展示名（对齐 CMP `detailedDisplayName`）。
+func (i *ActivityModelIdentity) DetailedDisplayName() string {
+	if i == nil {
+		return ""
+	}
+	base := ""
+	if i.DisplayName != nil {
+		base = strings.TrimSpace(*i.DisplayName)
+	}
+	if base == "" {
+		base = i.PrimaryModelID()
+	}
+	if base == "" {
+		return ""
+	}
+
+	level := i.reasoningLevel()
+	if level == nil || *level == ReasoningLevelOff {
+		return base
+	}
+	label := ActivityReasoningLevelLabel(*level)
+	if label == "" || strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
+		return base
+	}
+	return StripDisplayLevelSuffix(base) + " (" + label + ")"
+}
+
+func (i *ActivityModelIdentity) reasoningLevel() *ReasoningLevel {
+	if i == nil || i.ReasoningProfile == nil {
+		return nil
+	}
+	return i.ReasoningProfile.Level
+}
+
+// ActivityReasoningLevelLabel 推理档位展示标签（对齐 CMP `ReasoningLevel.label`）。
+//
+// 与 `ReasoningLevelLabel`（用于生成变体名，如 "HIGH"/"Extra High"）不同，
+// 这里严格采用 CMP 的展示口径：High / X-High / Medium …
+func ActivityReasoningLevelLabel(level ReasoningLevel) string {
+	switch level {
+	case ReasoningLevelOff:
+		return "Off"
+	case ReasoningLevelLow:
+		return "Low"
+	case ReasoningLevelMedium:
+		return "Medium"
+	case ReasoningLevelHigh:
+		return "High"
+	case ReasoningLevelXHigh:
+		return "X-High"
+	case ReasoningLevelMax:
+		return "Max"
+	case ReasoningLevelAdaptive:
+		return "Adaptive"
+	case ReasoningLevelAuto:
+		return "Auto"
+	default:
+		return ""
+	}
+}

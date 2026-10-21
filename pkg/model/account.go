@@ -1,0 +1,168 @@
+package model
+
+import (
+	"regexp"
+	"strings"
+)
+
+var accountEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
+
+// IsValidAccountEmail 判定账号邮箱是否合法（对齐 Kotlin isValidAccountEmail）。
+// 额外排除官方占位账号 default-user@antigravity。
+func IsValidAccountEmail(email string) bool {
+	trimmed := strings.TrimSpace(email)
+	if trimmed == "" {
+		return false
+	}
+	if strings.EqualFold(trimmed, "default-user@antigravity") {
+		return false
+	}
+	return accountEmailPattern.MatchString(trimmed)
+}
+
+// IsValidAccount 判定账号数据是否可入库（对齐 Kotlin AccountStore.isValidAccount）：
+// 邮箱合法，且至少持有一个 access_token 或 refresh_token。
+func IsValidAccount(acc AccountInfo) bool {
+	if !IsValidAccountEmail(acc.Profile.Email) {
+		return false
+	}
+	return strings.TrimSpace(acc.Tokens.AccessToken) != "" ||
+		strings.TrimSpace(acc.Tokens.RefreshToken) != ""
+}
+
+// AccountStoreFile 对应 accounts.v1.json 根结构（完整保留 activeAccountId 与 customTags）
+type AccountStoreFile struct {
+	Version         int           `json:"version"`
+	Accounts        []AccountInfo `json:"accounts"`
+	ActiveAccountID string        `json:"activeAccountId,omitempty"`
+	CustomTags      []string      `json:"customTags"`
+}
+
+// AccountsData 保持向后兼容别名
+type AccountsData = AccountStoreFile
+
+type AccountStatus = string
+
+const (
+	AccountStatusActive  AccountStatus = "ACTIVE"
+	AccountStatusStandby AccountStatus = "STANDBY"
+	AccountStatusExpired AccountStatus = "EXPIRED"
+	AccountStatusError   AccountStatus = "ERROR"
+)
+
+type AccountTier = string
+
+const (
+	TierFree       AccountTier = "FREE"
+	TierPro        AccountTier = "PRO"
+	TierUltra      AccountTier = "ULTRA"
+	TierEnterprise AccountTier = "ENTERPRISE"
+)
+
+type ProviderStatus = string
+
+const (
+	ProviderStatusUntested    ProviderStatus = "UNTESTED"
+	ProviderStatusAvailable   ProviderStatus = "AVAILABLE"
+	ProviderStatusRateLimited ProviderStatus = "RATE_LIMITED"
+	ProviderStatusRestricted  ProviderStatus = "RESTRICTED"
+	ProviderStatusError       ProviderStatus = "ERROR"
+)
+
+type AccountInfo struct {
+	ID               string              `json:"id"`
+	Profile          AccountProfile      `json:"profile"`
+	Tokens           OAuthTokens         `json:"tokens"`
+	IsActive         bool                `json:"is_active"`
+	IsPinned         bool                `json:"is_pinned"`
+	SortOrder        int                 `json:"sort_order"`
+	Status           AccountStatus       `json:"status"` // ACTIVE, STANDBY, EXPIRED, ERROR
+	AddedAt          int64               `json:"added_at"`
+	LastRefreshedAt  int64               `json:"last_refreshed_at"`
+	LastErrorMessage *string             `json:"last_error_message"`
+	CustomNote       *string             `json:"custom_note"`
+	Tags             []string            `json:"tags"`
+	ProxyConfig      *AccountProxyConfig `json:"proxy_config"`
+	GeminiStatus     ProviderStatus      `json:"gemini_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
+	ClaudeStatus     ProviderStatus      `json:"claude_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
+}
+
+type AccountProfile struct {
+	Email     string      `json:"email"`
+	Name      string      `json:"name"`
+	AvatarURL string      `json:"avatarUrl"`
+	Tier      AccountTier `json:"tier"` // PRO, FREE, ULTRA, ENTERPRISE
+	PlanName  *string     `json:"planName,omitempty"`
+}
+
+type OAuthTokens struct {
+	AccessToken     string  `json:"access_token"`
+	RefreshToken    string  `json:"refresh_token"`
+	ExpiryTimestamp int64   `json:"expiry_timestamp"`
+	TokenType       string  `json:"token_type"`
+	IDToken         *string `json:"id_token,omitempty"`
+}
+
+// AccountProxyConfig 账号专属网络代理配置
+type AccountProxyConfig struct {
+	Enabled  bool                  `json:"enabled"`
+	Protocol OutboundProxyProtocol `json:"protocol"` // "http", "socks5"
+	Host     string                `json:"host"`
+	Port     int                   `json:"port"`
+	Username *string               `json:"username,omitempty"`
+	Password *string               `json:"password,omitempty"`
+}
+
+// ActiveAccountSnapshot 对应 ~/.gemini/antigravity/active-account.json
+type ActiveAccountSnapshot struct {
+	Version    int    `json:"version"`
+	AccountID  string `json:"accountId"`
+	Email      string `json:"email"`
+	Source     string `json:"source"`
+	SwitchedAt int64  `json:"switchedAt"`
+}
+
+type AccountSwitchTargetStatus string
+
+const (
+	SwitchTargetNotRequested   AccountSwitchTargetStatus = "NOT_REQUESTED"
+	SwitchTargetNotAvailable   AccountSwitchTargetStatus = "NOT_AVAILABLE"
+	SwitchTargetConfigured     AccountSwitchTargetStatus = "CONFIGURED"
+	SwitchTargetConfirmed      AccountSwitchTargetStatus = "CONFIRMED"
+	SwitchTargetPendingRestart AccountSwitchTargetStatus = "PENDING_RESTART"
+	SwitchTargetFailed         AccountSwitchTargetStatus = "FAILED"
+)
+
+type AccountSwitchOverallStatus string
+
+const (
+	SwitchOverallSuccess AccountSwitchOverallStatus = "SUCCESS"
+	SwitchOverallWarning AccountSwitchOverallStatus = "WARNING"
+	SwitchOverallError   AccountSwitchOverallStatus = "ERROR"
+)
+
+type AccountSwitchTargetResult struct {
+	Status      AccountSwitchTargetStatus `json:"status"`
+	ActualEmail *string                   `json:"actualEmail,omitempty"`
+	Message     *string                   `json:"message,omitempty"`
+}
+
+type AccountSwitchReport struct {
+	TargetEmail    string                     `json:"targetEmail"`
+	AppliedAccount AccountInfo                `json:"appliedAccount"`
+	IDE            AccountSwitchTargetResult  `json:"ide"`
+	AppCli         AccountSwitchTargetResult  `json:"appCli"`
+	IDEWasRunning  bool                       `json:"ideWasRunning"`
+	AppWasRunning  bool                       `json:"appWasRunning"`
+	OverallStatus  AccountSwitchOverallStatus `json:"overallStatus"`
+	ErrorMessage   *string                    `json:"errorMessage,omitempty"`
+}
+
+type AccountSwitchRequest struct {
+	TargetAccountID string `json:"targetAccountId"`
+	ApplyToIDE      bool   `json:"applyToIde"`
+	ApplyToAppCli   bool   `json:"applyToAppCli"`
+	RestartIDE      bool   `json:"restartIde"`
+	RestartApp      bool   `json:"restartApp"`
+	RememberChoice  bool   `json:"rememberChoice"`
+}

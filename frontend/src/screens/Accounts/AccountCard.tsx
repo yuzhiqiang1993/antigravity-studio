@@ -1,0 +1,1238 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Key,
+  Zap,
+  Network,
+  Trash2,
+  Tags,
+  Link2,
+  Repeat,
+  Check,
+  TriangleAlert,
+  CircleAlert,
+  Unlock,
+  Pin,
+} from 'lucide-react';
+import type { AccountQuotaSnapshot, QuotaGroup } from '../../types';
+import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
+import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
+import { calculateAccountDiagnosis } from './displaySorter';
+import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
+import { useTranslation } from '../../i18n';
+import {
+  AccountCardActions,
+  AccountCardState,
+  AccountAnomaly,
+  AccountCardUiModel,
+  AccountOperationFeedback,
+  effectiveProChannelTier,
+  formatAccountCardDate,
+  isSnapshotCredentialExpired,
+  isProxyValid,
+  isServingInCurrentTab,
+  maskEmail,
+  normalizedDisplayGroups,
+  quotaColorVar,
+  resetDisplayText,
+  type AccountModelTab,
+} from './types';
+
+// ============================================================================
+// 徽章配色（1:1 对齐 StudioBadgeColors）
+// ============================================================================
+
+interface BadgeStyle {
+  bg: string;
+  text: string;
+  border: string;
+}
+
+function tierBadgeStyle(tier: string, isDark: boolean): BadgeStyle {
+  switch (tier) {
+    case 'ULTRA':
+      return isDark
+        ? { bg: 'rgba(180,83,9,0.22)', text: '#FDE68A', border: 'rgba(251,191,36,0.40)' }
+        : { bg: '#FEF3C7', text: '#92400E', border: 'rgba(245,158,11,0.40)' };
+    case 'ENTERPRISE':
+      return isDark
+        ? { bg: 'rgba(8,145,178,0.22)', text: '#A5F3FC', border: 'rgba(34,211,238,0.35)' }
+        : { bg: '#ECFEFF', text: '#0E7490', border: 'rgba(6,182,212,0.35)' };
+    case 'PRO':
+      return proPaidBadgeStyle(isDark);
+    default:
+      return isDark
+        ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
+        : { bg: '#F1F5F9', text: '#64748B', border: 'rgba(203,213,225,0.60)' };
+  }
+}
+
+function proPaidBadgeStyle(isDark: boolean): BadgeStyle {
+  return isDark
+    ? { bg: 'rgba(79,70,229,0.22)', text: '#C7D2FE', border: 'rgba(129,140,248,0.35)' }
+    : { bg: '#EEF2FF', text: '#4338CA', border: 'rgba(129,140,248,0.35)' };
+}
+
+function proStandardBadgeStyle(isDark: boolean): BadgeStyle {
+  return isDark
+    ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
+    : { bg: '#F1F5F9', text: '#475569', border: 'rgba(203,213,225,0.60)' };
+}
+
+function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boolean): BadgeStyle {
+  if (isDualActive) {
+    return {
+      bg: `color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) ${
+        isDark ? 55 : 70
+      }%, transparent)`,
+      text: 'var(--studio-status-on-success-container, #064E3B)',
+      border: `color-mix(in srgb, var(--studio-status-success, #047857) ${
+        isDark ? 45 : 30
+      }%, transparent)`,
+    };
+  }
+  if (isIdeActive) {
+    return {
+      bg: `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${
+        isDark ? 65 : 85
+      }%, transparent)`,
+      text: 'var(--md-sys-color-on-primary-container, #075985)',
+      border: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
+        isDark ? 40 : 25
+      }%, transparent)`,
+    };
+  }
+  return {
+    bg: `color-mix(in srgb, var(--md-sys-color-tertiary-container, #CCFBF1) ${
+      isDark ? 65 : 85
+    }%, transparent)`,
+    text: 'var(--md-sys-color-on-tertiary-container, #134E4A)',
+    border: `color-mix(in srgb, var(--md-sys-color-tertiary, #0D9488) ${
+      isDark ? 40 : 25
+    }%, transparent)`,
+  };
+}
+
+function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
+  return {
+    bg: `color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) ${
+      isDark ? 45 : 65
+    }%, transparent)`,
+    text: 'var(--studio-status-on-warning-container, #78350F)',
+    border: `color-mix(in srgb, var(--studio-status-warning, #92400E) ${
+      isDark ? 45 : 35
+    }%, transparent)`,
+  };
+}
+
+function errorBadgeStyle(isDark: boolean): BadgeStyle {
+  return {
+    bg: `color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) ${
+      isDark ? 45 : 65
+    }%, transparent)`,
+    text: 'var(--studio-status-on-error-container, #7F1D1D)',
+    border: `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${
+      isDark ? 45 : 35
+    }%, transparent)`,
+  };
+}
+
+// ============================================================================
+// 微徽章组件
+// ============================================================================
+
+/** 通用 18px 全圆角柔光胶囊 */
+const PillBadge: React.FC<{
+  style: BadgeStyle;
+  icon?: React.ReactNode;
+  dot?: boolean;
+  children: React.ReactNode;
+  onClick?: () => void;
+  isDark: boolean;
+}> = ({ style, icon, dot, children, onClick, isDark }) => (
+  <div
+    role={onClick ? 'button' : undefined}
+    onClick={onClick}
+    className={`inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold leading-none ${
+      onClick ? 'cursor-pointer' : ''
+    }`}
+    style={{
+      backgroundColor: `color-mix(in srgb, ${style.bg} ${isDark ? 100 : 100}%, transparent)`,
+      color: style.text,
+      border: `1px solid ${style.border}`,
+    }}
+  >
+    {dot && (
+      <span
+        className="h-[5px] w-[5px] shrink-0 rounded-full"
+        style={{ backgroundColor: style.text, opacity: 0.85 }}
+      />
+    )}
+    {icon}
+    <span className="whitespace-nowrap">{children}</span>
+  </div>
+);
+
+/** 宿主激活徽章 */
+const HostBadge: React.FC<{
+  label: string;
+  tooltip: string;
+  isDualActive: boolean;
+  isIdeActive: boolean;
+  isDark: boolean;
+}> = ({ label, tooltip, isDualActive, isIdeActive, isDark }) => {
+  const style = hostBadgeStyle(isDualActive, isIdeActive, isDark);
+  return (
+    <StudioTooltip text={tooltip} position="below">
+      <PillBadge style={style} dot isDark={isDark}>
+        {label}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 挂起（让位待命）徽章 */
+const SuspendedBadge: React.FC<{
+  label: string;
+  tooltip: string;
+  isDark: boolean;
+}> = ({ label, tooltip, isDark }) => {
+  const style = suspendedBadgeStyle(isDark);
+  return (
+    <StudioTooltip text={tooltip} position="below">
+      <PillBadge style={style} isDark={isDark}>
+        {label}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 负载均衡池成员徽章 */
+const RoundRobinPoolBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const { t } = useTranslation();
+  return (
+    <StudioTooltip text={t('accountsBadgeRoundRobinPoolTooltip')} position="below">
+      <PillBadge
+        style={{
+          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 16 : 11}%, transparent)`,
+          text: 'var(--md-sys-color-primary, #0284C7)',
+          border: 'transparent',
+        }}
+        icon={<Repeat size={10} />}
+        isDark={isDark}
+      >
+        {t('accountsBadgeRoundRobinPool')}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 接力服务中徽章 */
+const RelayServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const { t } = useTranslation();
+  return (
+    <StudioTooltip text={t('accountsBadgeRelayServingTooltip')} position="below">
+      <PillBadge
+        style={{
+          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
+          text: 'var(--md-sys-color-primary, #0284C7)',
+          border: 'transparent',
+        }}
+        dot
+        isDark={isDark}
+      >
+        {t('accountsBadgeRelayServing')}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 临期优先代跑服务中徽章 */
+const ExpiringServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const { t } = useTranslation();
+  return (
+    <StudioTooltip text={t('accountsBadgeExpiringServingTooltip')} position="below">
+      <PillBadge
+        style={{
+          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
+          text: 'var(--md-sys-color-primary, #0284C7)',
+          border: 'transparent',
+        }}
+        dot
+        isDark={isDark}
+      >
+        {t('accountsBadgeExpiringServing')}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 会话绑定徽章（支持悬浮展示会话标题与点击跳转） */
+const SessionBoundBadge: React.FC<{
+  boundSessions: [string, string][];
+  boundSessionCount: number;
+  isDark: boolean;
+  onNavigateToSession?: ((sessionId: string) => void) | null;
+}> = ({ boundSessions, boundSessionCount, isDark, onNavigateToSession }) => {
+  const { t } = useTranslation();
+  const count = boundSessions.length > 0 ? boundSessions.length : boundSessionCount;
+  if (count <= 0) return null;
+
+  const tooltipText = (() => {
+    if (boundSessions.length === 0) return t('accountsBadgeSessionBoundTooltip', { count });
+    if (boundSessions.length === 1) {
+      const [sid, title] = boundSessions[0];
+      const displayTitle = title.trim() !== '' ? title : sid;
+      return onNavigateToSession
+        ? `${displayTitle}\n${t('accountsClickToViewSession')}`
+        : displayTitle;
+    }
+    const parts = [t('accountsBadgeSessionBoundTooltip', { count }) + ':'];
+    boundSessions.slice(0, 5).forEach(([, title]) => parts.push(`• ${title.slice(0, 30)}`));
+    if (boundSessions.length > 5) parts.push(`... 等 ${boundSessions.length} 个会话`);
+    if (onNavigateToSession) parts.push(t('accountsClickToViewSession'));
+    return parts.join('\n');
+  })();
+
+  const isClickable = !!onNavigateToSession && boundSessions.length > 0;
+
+  return (
+    <StudioTooltip text={tooltipText} position="below">
+      <div
+        role={isClickable ? 'button' : undefined}
+        onClick={() => {
+          if (isClickable) onNavigateToSession?.(boundSessions[0][0]);
+        }}
+        className={`inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold leading-none ${
+          isClickable ? 'cursor-pointer' : ''
+        }`}
+        style={{
+          backgroundColor: `color-mix(in srgb, var(--md-sys-color-secondary-container, #E0E7FF) ${
+            isDark ? 42 : 60
+          }%, transparent)`,
+          color: 'var(--md-sys-color-on-secondary-container, #3730A3)',
+        }}
+      >
+        <Link2 size={10} />
+        <span className="whitespace-nowrap">{t('accountsBadgeSessionBound', { count })}</span>
+      </div>
+    </StudioTooltip>
+  );
+};
+
+/** 专属代理微徽章（点击唤起代理配置弹窗） */
+const ProxyConfigBadge: React.FC<{
+  protocol: string;
+  host: string;
+  port: number;
+  isDark: boolean;
+  onConfigureProxy?: (() => void) | null;
+}> = ({ protocol, host, port, isDark, onConfigureProxy }) => {
+  const { t } = useTranslation();
+  const style = hostBadgeStyle(false, true, isDark);
+  return (
+    <StudioTooltip text={`${t('accountsProxyConfigTitle')}: ${protocol}://${host}:${port}`}>
+      <PillBadge
+        style={{ ...style, bg: `color-mix(in srgb, ${style.bg} ${isDark ? 45 : 65}%, transparent)` }}
+        icon={<Network size={10} />}
+        onClick={onConfigureProxy ?? undefined}
+        isDark={isDark}
+      >
+        {protocol.toUpperCase()} {port}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 账号异常状态微徽章（悬浮展示原始报错，点击唤起诊断弹窗） */
+const AccountAnomalyBadge: React.FC<{
+  anomaly: AccountAnomaly;
+  isDark: boolean;
+  onClick: () => void;
+}> = ({ anomaly, isDark, onClick }) => {
+  const { t } = useTranslation();
+  const style = errorBadgeStyle(isDark);
+  const tooltip = `${anomaly.rawError}\n${t('accountsAnomalyViewMoreHint')}`;
+  return (
+    <StudioTooltip text={tooltip} position="below" maxWidth={360}>
+      <PillBadge style={style} icon={<CircleAlert size={10} />} onClick={onClick} isDark={isDark}>
+        {anomaly.badgeLabel}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 模型可用性状态圆点（1:1 对齐 ModelStatusBadge） */
+const ModelStatusDot: React.FC<{
+  status: string;
+  modelFamily: string;
+  isDark: boolean;
+}> = ({ status, modelFamily, isDark }) => {
+  const { t } = useTranslation();
+  if (status === 'UNTESTED' || !status) return null;
+
+  const map: Record<string, { color: string; key: string }> = {
+    AVAILABLE: { color: 'var(--studio-status-success, #047857)', key: 'accountsQuotaFull' },
+    RATE_LIMITED: { color: 'var(--studio-status-warning, #92400E)', key: 'accountsWakeStatusRateLimited' },
+    RESTRICTED: { color: 'var(--studio-status-error, #B91C1C)', key: 'accountsBadgeRestricted' },
+  };
+  const entry = map[status];
+  if (!entry) return null;
+
+  const tooltip = `${modelFamily} · ${t(entry.key as never)}`;
+  return (
+    <StudioTooltip text={tooltip}>
+      <span className="ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center">
+        <span
+          className="absolute h-3 w-3 rounded-full"
+          style={{ backgroundColor: entry.color, opacity: isDark ? 0.25 : 0.16 }}
+        />
+        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: entry.color }} />
+      </span>
+    </StudioTooltip>
+  );
+};
+
+// ============================================================================
+// 单条环形配额行（1:1 对齐 RingQuotaRow）
+// ============================================================================
+
+const RingQuotaRow: React.FC<{
+  title: string;
+  percentage: number;
+  resetTimeEpochSeconds?: number;
+  isExhausted: boolean;
+  isBlockedByWeekly: boolean;
+  weeklyResetCountdown?: string | null;
+  isDark: boolean;
+}> = ({
+  title,
+  percentage,
+  resetTimeEpochSeconds,
+  isExhausted,
+  isBlockedByWeekly,
+  weeklyResetCountdown,
+  isDark,
+}) => {
+  const { t, s } = useTranslation();
+  const pct = Math.min(Math.max(percentage ?? 0, 0), 100);
+  const barColor = isBlockedByWeekly
+    ? 'var(--studio-text-muted, #64748B)'
+    : quotaColorVar(pct);
+
+  const [description, formattedDate] = resetDisplayText(
+    {
+      id: '',
+      displayName: '',
+      window: '5h',
+      remainingFraction: pct / 100,
+      percentage: pct,
+      isExhausted,
+      resetTimeEpochSeconds,
+    },
+    s as unknown as Record<string, string>
+  );
+
+  const descText =
+    isBlockedByWeekly && !formattedDate
+      ? t('accountsQuotaWaitWeeklyReset', { countdown: weeklyResetCountdown ?? '' })
+      : description;
+
+  const animatedPct = useAnimatedQuotaPercentage(pct, 400);
+
+  return (
+    <div className="flex h-11 w-full items-center justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
+        <div className="flex items-center gap-1">
+          <span
+            className="text-[12px] font-medium"
+            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+          >
+            {title}
+          </span>
+          {isBlockedByWeekly && (
+            <span
+              className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
+              style={{
+                backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
+                  isDark ? 50 : 80
+                }%, transparent)`,
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                color: 'var(--studio-text-muted, #64748B)',
+              }}
+            >
+              {s.accountsQuotaWeeklyExhaustedBadge}
+            </span>
+          )}
+        </div>
+        <span
+          className="truncate text-[11px] leading-tight"
+          style={{
+            color: isBlockedByWeekly
+              ? 'var(--studio-text-muted, #64748B)'
+              : 'var(--md-sys-color-on-surface-variant, #475569)',
+          }}
+        >
+          {descText}
+          {formattedDate && (
+            <span className="font-mono" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+              {' '}
+              ({formattedDate})
+            </span>
+          )}
+        </span>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span
+          className="w-[46px] text-right font-mono text-[16px] font-bold"
+          style={{ color: barColor }}
+        >
+          {animatedPct}%
+        </span>
+        <StudioCircularGauge percentage={pct} barColor={barColor} size={26} strokeWidth={4.5} />
+      </div>
+    </div>
+  );
+};
+
+/** 环形配额矩阵区块（1:1 对齐 RingQuotaMatrixBlock） */
+const RingQuotaMatrixBlock: React.FC<{
+  groups: QuotaGroup[];
+  isDark: boolean;
+  modelTab: AccountModelTab;
+  isRefreshing: boolean;
+  geminiStatus: string;
+  claudeStatus: string;
+  isForbidden: boolean;
+  isError: boolean;
+  headerTrailing?: React.ReactNode;
+  onScreenClaude?: (() => void) | null;
+}> = ({
+  groups,
+  isDark,
+  modelTab,
+  isRefreshing,
+  geminiStatus,
+  claudeStatus,
+  isForbidden,
+  isError,
+  headerTrailing,
+  onScreenClaude,
+}) => {
+  const { t } = useTranslation();
+  const family = modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
+  const group = groups.find((g) => (g.family || '').toLowerCase() === family);
+  const status = modelTab === 'GEMINI' ? geminiStatus : claudeStatus;
+
+  const fiveHour = group?.buckets?.find((b) => b.window === '5h') || group?.buckets?.[0];
+  const weekly = group?.buckets?.find((b) => b.window === 'weekly') || group?.buckets?.[1];
+
+  const isWeeklyExhausted = !!weekly && ((weekly.percentage ?? 0) <= 0 || weekly.isExhausted);
+
+  const header = (
+    <div className="flex h-6 w-full items-center justify-between">
+      <div className="flex items-center gap-1.5">
+        <span
+          className="text-[14px] font-bold"
+          style={{
+            color: group
+              ? 'var(--md-sys-color-on-surface, #0F172A)'
+              : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 60%, transparent)',
+          }}
+        >
+          {t('accountsModelFamily', { label: familyLabel })}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (modelTab === 'CLAUDE' && onScreenClaude) {
+              e.stopPropagation();
+              onScreenClaude();
+            }
+          }}
+          className={`inline-flex items-center ${
+            modelTab === 'CLAUDE' && onScreenClaude
+              ? 'cursor-pointer transition-transform hover:scale-105 active:scale-95'
+              : 'cursor-default'
+          }`}
+          title={modelTab === 'CLAUDE' && onScreenClaude ? t('claudeScreeningTitle') : undefined}
+        >
+          <ModelStatusDot status={status} modelFamily={familyLabel} isDark={isDark} />
+        </button>
+        {isRefreshing && (
+          <span
+            className="h-1.5 w-1.5 animate-pulse rounded-full"
+            style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
+          />
+        )}
+      </div>
+      {headerTrailing && <div className="flex items-center gap-1">{headerTrailing}</div>}
+    </div>
+  );
+
+  if (!group) {
+    const statusText = isForbidden
+      ? t('accountsQuotaRestricted')
+      : isError
+        ? t('accountsQuotaFetchFailed')
+        : t('accountsNoQuotaData');
+    return (
+      <div className="flex w-full flex-col gap-2 py-1.5">
+        {header}
+        {[t('accountsQuotaFiveHour'), t('accountsQuotaWeekly')].map((label) => (
+          <div key={label} className="flex h-11 w-full items-center justify-between">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+              <span
+                className="text-[12px] font-semibold"
+                style={{
+                  color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 60%, transparent)',
+                }}
+              >
+                {label}
+              </span>
+              <span
+                className="truncate text-[11px]"
+                style={{
+                  color:
+                    isForbidden || isError
+                      ? 'var(--md-sys-color-error, #B91C1C)'
+                      : 'var(--md-sys-color-on-surface-variant, #475569)',
+                }}
+              >
+                {isRefreshing ? t('accountsFetchingQuota') : statusText}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span
+                className="w-[46px] text-right font-mono text-[16px] font-bold"
+                style={{ color: 'var(--studio-text-muted, #64748B)', opacity: 0.45 }}
+              >
+                --%
+              </span>
+              <StudioCircularGauge
+                percentage={0}
+                barColor="transparent"
+                size={26}
+                strokeWidth={4.5}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-2 py-1.5">
+      {header}
+      {fiveHour ? (
+        <RingQuotaRow
+          title={t('accountsQuotaFiveHour')}
+          percentage={fiveHour.percentage ?? 0}
+          resetTimeEpochSeconds={fiveHour.resetTimeEpochSeconds}
+          isExhausted={!!fiveHour.isExhausted}
+          isBlockedByWeekly={isWeeklyExhausted}
+          weeklyResetCountdown={weekly ? String(weekly.resetTimeEpochSeconds ?? '') : null}
+          isDark={isDark}
+        />
+      ) : (
+        <div className="flex h-11 w-full items-center justify-between opacity-40">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+            <span className="text-[12px] font-semibold text-slate-500">
+              {t('accountsQuotaFiveHour')}
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {t('accountsNoQuotaData')}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-slate-400">--%</span>
+            <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
+          </div>
+        </div>
+      )}
+      {weekly ? (
+        <RingQuotaRow
+          title={t('accountsQuotaWeekly')}
+          percentage={weekly.percentage ?? 0}
+          resetTimeEpochSeconds={weekly.resetTimeEpochSeconds}
+          isExhausted={!!weekly.isExhausted}
+          isBlockedByWeekly={false}
+          isDark={isDark}
+        />
+      ) : (
+        <div className="flex h-11 w-full items-center justify-between opacity-40">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+            <span className="text-[12px] font-semibold text-slate-500">
+              {t('accountsQuotaWeekly')}
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {t('accountsNoQuotaData')}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-slate-400">--%</span>
+            <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// 卡片操作按钮（1:1 对齐 StudioCardActionButton）
+// ============================================================================
+
+const CardActionButton: React.FC<{
+  icon?: React.ReactNode;
+  tooltip: string;
+  onClick?: () => void;
+  enabled?: boolean;
+  rotating?: boolean;
+  isDestructive?: boolean;
+}> = ({ icon, tooltip, onClick, enabled = true, rotating = false, isDestructive = false }) => {
+  const [hovered, setHovered] = useState(false);
+  const baseTint = isDestructive
+    ? 'var(--studio-status-error, #B91C1C)'
+    : 'var(--studio-icon-base, #334155)';
+  const hoverTint = isDestructive
+    ? 'var(--studio-status-error, #B91C1C)'
+    : 'var(--studio-icon-hover, #0284C7)';
+
+  return (
+    <StudioTooltip text={tooltip}>
+      <button
+        type="button"
+        disabled={!enabled}
+        onClick={onClick}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 ${
+          enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-45'
+        }`}
+        style={{ color: hovered && enabled ? hoverTint : baseTint }}
+      >
+        <span className={rotating ? 'animate-spin' : undefined}>{icon}</span>
+      </button>
+    </StudioTooltip>
+  );
+};
+
+// ============================================================================
+// 主卡片
+// ============================================================================
+
+export interface AccountCardProps {
+  account: AccountCardUiModel;
+  quotaSnapshot?: AccountQuotaSnapshot | null;
+  state: AccountCardState;
+  actions: AccountCardActions;
+  anomaly: AccountAnomaly | null;
+  onOpenAnomaly: () => void;
+  isDark: boolean;
+}
+
+/**
+ * Antigravity Studio 现代化账号卡片（1:1 对齐 CMP `components/StudioAccountCard.kt`）
+ *
+ * 结构：身份行（邮箱 + 备注 + 订阅徽章）→ 环形配额矩阵（含运行时状态徽章）→ 底部时间戳与操作栏。
+ * 活跃服务时叠加跑马灯流光边框与呼吸光晕。
+ */
+const AccountCardComponent: React.FC<AccountCardProps> = ({
+  account,
+  quotaSnapshot,
+  state,
+  actions,
+  anomaly,
+  onOpenAnomaly,
+  isDark,
+}) => {
+  const { t, s } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const isPrivacyMode = state.isPrivacyMode ?? false;
+  const isIdeActive = state.isIdeActive ?? false;
+  const isAppCliActive = state.isAppCliActive ?? false;
+  const isAppActive = state.isAppActive ?? false;
+  const isSwitching = state.isSwitching ?? false;
+  const isRelayServing = state.isRelayServing ?? false;
+  const isHostSuspended = state.isHostSuspended ?? false;
+  const strategy = state.strategy ?? null;
+  const isInPool = state.isInPool ?? false;
+  const isRefreshing = state.isRefreshing ?? false;
+
+  const refreshFeedback: AccountOperationFeedback | null = state.refreshFeedback ?? null;
+  const switchFeedback: AccountOperationFeedback | null = state.switchFeedback ?? null;
+
+  const effectiveAppCliActive = isAppCliActive || isAppActive;
+  const isDualActive = isIdeActive && effectiveAppCliActive;
+  const isAnyActive = isIdeActive || effectiveAppCliActive;
+
+  const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
+  const isServingNow = isServingInCurrentTab(state);
+  const isRealFailoverServing = isRelayServing && isEffectiveFailover;
+  const isEffectiveExpiring = strategy === 'RESET_FIRST' && isInPool;
+  const effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring);
+  const isExpiringServing = isRelayServing && isEffectiveExpiring;
+  const isEffectiveRoundRobin = strategy === 'ROUND_ROBIN';
+  const isEffectiveSticky = strategy === 'STICKY_SESSION';
+
+  const boundSessions = state.boundSessions ?? [];
+  const effectiveBoundCount = boundSessions.length > 0 ? boundSessions.length : (state.boundSessionCount ?? 0);
+
+  const activeHostLabel = isDualActive
+    ? t('accountsHostBadgeDual')
+    : isIdeActive
+      ? t('accountsHostBadgeIde')
+      : effectiveAppCliActive
+        ? t('accountsHostBadgeAppCli')
+        : null;
+
+  // 订阅等级：快照权威优先
+  const tier = useMemo(() => {
+    const snapshotTier = String(quotaSnapshot?.tier || '').toUpperCase();
+    const tierName = (quotaSnapshot?.tierName || '').toLowerCase();
+    if (snapshotTier === 'ULTRA' || tierName.includes('ultra') || account.tier === 'ULTRA') return 'ULTRA';
+    if (
+      snapshotTier === 'ENTERPRISE' ||
+      tierName.includes('enterprise') ||
+      account.tier === 'ENTERPRISE'
+    )
+      return 'ENTERPRISE';
+    if (snapshotTier === 'PRO' || quotaSnapshot?.isPro || tierName.includes('pro') || account.tier === 'PRO')
+      return 'PRO';
+    return 'FREE';
+  }, [account.tier, quotaSnapshot]);
+
+  const isRestricted = anomaly?.badgeLabel === s.accountsBadgeRestricted;
+  const isAnomaly = anomaly != null;
+  const isSelected = isServingNow || (isRelayServing && (isRealFailoverServing || isExpiringServing));
+
+  const proxy = account.proxyConfig;
+  const hasRuntimeBadges =
+    activeHostLabel != null ||
+    (isServingNow && isEffectiveRoundRobin && isInPool) ||
+    (isServingNow && isEffectiveSticky && effectiveBoundCount > 0) ||
+    (isRealFailoverServing && activeHostLabel == null) ||
+    (isExpiringServing && !effectiveHostSuspended) ||
+    isProxyValid(proxy) ||
+    anomaly != null;
+
+  const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
+  const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
+
+  const diagnosis = useMemo(
+    () =>
+      calculateAccountDiagnosis(
+        { id: account.id, profile: { email: account.email } } as any,
+        quotaSnapshot
+      ),
+    [account.id, account.email, quotaSnapshot]
+  );
+
+  const primaryColor =
+    state.modelTab === 'CLAUDE'
+      ? 'var(--studio-brand-claude, #C2410C)'
+      : 'var(--md-sys-color-primary, #0284C7)';
+
+  // 认证失败时隐藏订阅徽章（无法准确获取真实订阅状态）
+  const isAuthFailed =
+    account.status === 'EXPIRED' ||
+    (quotaSnapshot != null && isSnapshotCredentialExpired(quotaSnapshot)) ||
+    anomaly?.badgeLabel === s.accountsBadgeExpired;
+
+  const channelTier = effectiveProChannelTier(quotaSnapshot) ?? account.proChannelTier;
+
+  const tierLabelMap: Record<string, string> = {
+    ULTRA: t('accountsTierUltra'),
+    PRO: t('accountsTierPro'),
+    ENTERPRISE: t('accountsTierEnterprise'),
+    FREE: t('accountsTierFree'),
+  };
+
+  const tierStyle = (() => {
+    if (tier === 'PRO') {
+      const isGeminiOnly = channelTier === 'PROMO_GEMINI_ONLY';
+      return isGeminiOnly ? proStandardBadgeStyle(isDark) : proPaidBadgeStyle(isDark);
+    }
+    return tierBadgeStyle(tier, isDark);
+  })();
+
+  const tierTooltip =
+    tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
+      ? t('accountsTierProGeminiOnlyTooltip')
+      : null;
+
+  const operationFeedback =
+    [switchFeedback, refreshFeedback]
+      .filter((f): f is AccountOperationFeedback => f != null)
+      .sort((a, b) => b.id - a.id)[0] ?? null;
+
+  const isRefreshingNow = isRefreshing || refreshFeedback?.kind == null;
+  const lastUpdated = quotaSnapshot?.fetchedAt || account.lastUpdated;
+  const timeStr = formatAccountCardDate(lastUpdated);
+
+  const feedbackColor = (() => {
+    switch (operationFeedback?.kind) {
+      case 'SUCCESS':
+        return 'var(--studio-status-success, #047857)';
+      case 'WARNING':
+        return 'var(--studio-status-warning, #92400E)';
+      case 'ERROR':
+        return 'var(--studio-status-error, #B91C1C)';
+      default:
+        return 'var(--md-sys-color-on-surface-variant, #475569)';
+    }
+  })();
+
+  const feedbackIcon = (fb: AccountOperationFeedback | null): React.ReactNode => {
+    if (!fb) return null;
+    switch (fb.kind) {
+      case 'SUCCESS':
+        return <Check size={16} />;
+      case 'WARNING':
+        return <TriangleAlert size={16} />;
+      case 'ERROR':
+        return <CircleAlert size={16} />;
+      default:
+        return <RefreshIcon size={16} />;
+    }
+  };
+
+  const cardContent = (
+    <div className="flex w-full flex-col gap-3 px-4 py-5">
+      {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
+      <div className="flex h-6 w-full items-center justify-between">
+        <div className="flex min-w-0 flex-1 items-center pr-1.5">
+          <StudioTooltip text={t('accountsEmailTooltip', { email: account.email })} position="below">
+            <button
+              type="button"
+              onClick={() => actions.onCopyEmail?.()}
+              className="flex max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span
+                className="truncate text-[14px] font-semibold"
+                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+              >
+                {displayEmail}
+              </span>
+              {account.customNote && account.customNote.trim() !== '' && (
+                <span
+                  className="truncate text-[12px] font-medium"
+                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
+                >
+                  ({account.customNote.trim()})
+                </span>
+              )}
+            </button>
+          </StudioTooltip>
+        </div>
+
+        {!isAuthFailed && (
+          <div className="flex shrink-0 items-center">
+            {tierTooltip ? (
+              <StudioTooltip text={tierTooltip} position="below">
+                <span
+                  className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                  style={{
+                    backgroundColor: tierStyle.bg,
+                    color: tierStyle.text,
+                    borderColor: tierStyle.border,
+                  }}
+                >
+                  {tierLabelMap[tier]}
+                </span>
+              </StudioTooltip>
+            ) : (
+              <span
+                className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                style={{
+                  backgroundColor: tierStyle.bg,
+                  color: tierStyle.text,
+                  borderColor: tierStyle.border,
+                }}
+              >
+                {tierLabelMap[tier]}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2. 环形配额矩阵 + 运行时状态徽章 */}
+      <RingQuotaMatrixBlock
+        groups={groups}
+        isDark={isDark}
+        modelTab={state.modelTab}
+        isRefreshing={isRefreshing}
+        geminiStatus={account.geminiStatus}
+        claudeStatus={account.claudeStatus}
+        isForbidden={isRestricted}
+        isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
+        onScreenClaude={actions.onScreenClaude}
+        headerTrailing={
+          hasRuntimeBadges ? (
+            <>
+              {activeHostLabel != null && (
+                <>
+                  <HostBadge
+                    label={activeHostLabel}
+                    tooltip={
+                      isDualActive
+                        ? t('accountsHostTooltipAll')
+                        : isIdeActive
+                          ? t('accountsHostTooltipIde')
+                          : t('accountsHostTooltipAppCli')
+                    }
+                    isDualActive={isDualActive}
+                    isIdeActive={isIdeActive}
+                    isDark={isDark}
+                  />
+                  {effectiveHostSuspended && (
+                    <SuspendedBadge
+                      label={state.suspendedBadgeLabel ?? s.accountsBadgeSuspended}
+                      tooltip={state.suspendedTooltip ?? s.accountsBadgeSuspendedQuotaLow}
+                      isDark={isDark}
+                    />
+                  )}
+                </>
+              )}
+              {isServingNow && isEffectiveRoundRobin && isInPool && (
+                <RoundRobinPoolBadge isDark={isDark} />
+              )}
+              {isServingNow && isEffectiveSticky && effectiveBoundCount > 0 && (
+                <SessionBoundBadge
+                  boundSessions={boundSessions}
+                  boundSessionCount={effectiveBoundCount}
+                  isDark={isDark}
+                  onNavigateToSession={actions.onNavigateToSession}
+                />
+              )}
+              {isRealFailoverServing && activeHostLabel == null ? (
+                <RelayServingBadge isDark={isDark} />
+              ) : isExpiringServing && !effectiveHostSuspended ? (
+                <ExpiringServingBadge isDark={isDark} />
+              ) : null}
+              {isProxyValid(proxy) && proxy && (
+                <ProxyConfigBadge
+                  protocol={proxy.protocol}
+                  host={proxy.host}
+                  port={proxy.port}
+                  isDark={isDark}
+                  onConfigureProxy={actions.onConfigureProxy}
+                />
+              )}
+              {anomaly != null && (
+                <AccountAnomalyBadge anomaly={anomaly} isDark={isDark} onClick={onOpenAnomaly} />
+              )}
+            </>
+          ) : null
+        }
+      />
+
+      {/* 2.5 调度顺位与权重遥测行（1:1 对齐 CMP DebugTelemetrySlot） */}
+      <div
+        className="flex w-full flex-col gap-1 border-t pt-1.5"
+        style={{
+          borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(226,232,240,0.7)',
+        }}
+      >
+        <div className="flex h-4 w-full items-center justify-between text-[10px] font-mono select-none">
+          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+            <span>周顺位分</span>
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              {diagnosis.formattedWeeklyScore}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+            <span>5h 权重</span>
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              {diagnosis.formattedFiveHourScore}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. 底部元数据与操作栏 */}
+      <div className="flex h-[34px] w-full items-center justify-between">
+        <div className="min-w-0 flex-1">
+          <StudioTooltip
+            text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
+          >
+            <span
+              className="block truncate font-mono text-[11px] font-medium"
+              style={{ color: feedbackColor }}
+            >
+              {operationFeedback?.message ?? timeStr}
+            </span>
+          </StudioTooltip>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {(!isDualActive || switchFeedback != null) && (
+            <CardActionButton
+              icon={
+                switchFeedback ? (
+                  feedbackIcon(switchFeedback)
+                ) : (
+                  <SwitchAccountIcon size={16} />
+                )
+              }
+              rotating={switchFeedback?.kind == null && switchFeedback != null}
+              tooltip={
+                switchFeedback?.message ??
+                (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+              }
+              enabled={!isSwitching}
+              onClick={actions.onSetActive}
+            />
+          )}
+
+          <CardActionButton
+            icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={16} />}
+            tooltip={
+              refreshFeedback?.message ??
+              (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
+            }
+            enabled={!isRefreshingNow}
+            rotating={isRefreshingNow}
+            onClick={() => {
+              if (!isRefreshingNow) actions.onRefresh();
+            }}
+          />
+
+          <div className="relative">
+            <CardActionButton
+              icon={<MoreVertIcon size={16} />}
+              tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+              onClick={() => setMenuOpen(true)}
+            />
+            <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} align="right" minWidth={200}>
+              {actions.onTogglePin && (
+                <StudioDropdownMenuItem
+                  text={state.isPinned ? '取消置顶' : '置顶账号'}
+                  leadingIcon={<Pin size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onTogglePin?.();
+                  }}
+                />
+              )}
+              {actions.onManageTags && (
+                <StudioDropdownMenuItem
+                  text={s.accountsTagManage}
+                  leadingIcon={<Tags size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onManageTags?.();
+                  }}
+                />
+              )}
+              <StudioDropdownMenuItem
+                text={s.accountsCopyToken}
+                leadingIcon={<Key size={16} />}
+                onClick={() => {
+                  setMenuOpen(false);
+                  actions.onCopyToken();
+                }}
+              />
+              {actions.onWake && (
+                <StudioDropdownMenuItem
+                  text={s.accountsWakeMenuLabel}
+                  leadingIcon={<Zap size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onWake?.();
+                  }}
+                />
+              )}
+              {actions.onConfigureProxy && (
+                <StudioDropdownMenuItem
+                  text={s.accountsProxyConfigTitle}
+                  leadingIcon={<Network size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onConfigureProxy?.();
+                  }}
+                />
+              )}
+              {(isRealFailoverServing || isExpiringServing) && actions.onResetToHost && (
+                <StudioDropdownMenuItem
+                  text={s.accountsRelaySwitchToHost}
+                  leadingIcon={<Unlock size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onResetToHost?.();
+                  }}
+                />
+              )}
+              <StudioMenuDivider />
+              <StudioDropdownMenuItem
+                text={s.accountsDeleteThisTooltip}
+                isDestructive
+                leadingIcon={<Trash2 size={16} />}
+                onClick={() => {
+                  setMenuOpen(false);
+                  actions.onDelete();
+                }}
+              />
+            </StudioDropdownMenu>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <StudioMarqueeBorder
+      enabled={isServingNow}
+      cornerRadius={16}
+      primaryColor={primaryColor}
+      className={`group/card relative flex w-full flex-col rounded-2xl border transition-all duration-200 select-none ${
+        menuOpen ? 'z-30' : 'z-0'
+      } ${
+        isServingNow || isSelected
+          ? 'hover:-translate-y-0.5'
+          : 'border-slate-200/90 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:-translate-y-0.5'
+      }`}
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',
+        borderColor: isServingNow || isSelected
+          ? `color-mix(in srgb, ${primaryColor} 45%, transparent)`
+          : undefined,
+        boxShadow: isServingNow || isSelected
+          ? `0 4px 16px color-mix(in srgb, ${primaryColor} 18%, transparent)`
+          : undefined,
+      }}
+    >
+      {isServingNow && (
+        <div
+          className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity"
+          style={{
+            background: `linear-gradient(to bottom, color-mix(in srgb, ${primaryColor} ${
+              isDark ? 8 : 5
+            }%, transparent), transparent 60%)`,
+          }}
+        />
+      )}
+      {isSelected && !isServingNow && (
+        <div
+          className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity"
+          style={{
+            background: `linear-gradient(to bottom, color-mix(in srgb, ${primaryColor} ${
+              isDark ? 6 : 4
+            }%, transparent), transparent 65%)`,
+          }}
+        />
+      )}
+      <div className="relative">{cardContent}</div>
+    </StudioMarqueeBorder>
+  );
+};
+
+export const AccountCard = React.memo(AccountCardComponent);

@@ -1,0 +1,640 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from '../../../i18n';
+import { StudioTooltip } from '../../../components/StudioTooltip';
+import { formatGroupedInt, splitLatencyText } from '../types';
+import { themePrimary } from './hostTheme';
+import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
+
+export interface StudioGatewayHubProps {
+  gatewayPort: number;
+  isGatewayRunning: boolean;
+  totalRequestsToday: number;
+  avgLatencyText: string;
+  activeChannelsCount: number;
+  activeSessionCount: number;
+  routingStrategyName: string;
+  isDark: boolean;
+  /** 中枢容器挂载/尺寸变化时回传真实 DOM 元素（用于连线锚点） */
+  onHubPositioned: (element: HTMLElement) => void;
+  /** 中枢中心图标挂载/尺寸变化时回传真实 DOM 元素 */
+  onCenterIconPositioned?: (element: HTMLElement) => void;
+  onCopyAddress?: () => void;
+  motionEnabled?: boolean;
+  className?: string;
+}
+
+/** 本地调度中枢：稳定卡片、CMP 图标光效、可复制地址与 2x2 指标。 */
+export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
+  gatewayPort,
+  isGatewayRunning,
+  totalRequestsToday,
+  avgLatencyText,
+  activeChannelsCount,
+  activeSessionCount,
+  routingStrategyName,
+  isDark,
+  onHubPositioned,
+  onCenterIconPositioned,
+  onCopyAddress,
+  motionEnabled = true,
+  className,
+}) => {
+  const { s } = useTranslation();
+  const hubRef = useRef<HTMLDivElement | null>(null);
+  const iconRef = useRef<HTMLDivElement | null>(null);
+  const [isAddressHovered, setIsAddressHovered] = useState(false);
+  const isWorking = activeChannelsCount > 0 || activeSessionCount > 0;
+  const primary = themePrimary();
+  const strategyName = useMemo(() => formatStrategyName(routingStrategyName, s), [routingStrategyName, s]);
+  const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
+  const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday), [totalRequestsToday]);
+
+  // 真实 DOM 边界测量：中枢外框 + 中心图标
+  useEffect(() => {
+    const element = hubRef.current;
+    if (!element) return undefined;
+    const report = () => onHubPositioned(element);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener('resize', report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [onHubPositioned]);
+
+  useEffect(() => {
+    const element = iconRef.current;
+    if (!element || !onCenterIconPositioned) return undefined;
+    const report = () => onCenterIconPositioned(element);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener('resize', report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [onCenterIconPositioned]);
+
+  const cardBorderColor = isGatewayRunning
+    ? `color-mix(in srgb, ${primary} ${isDark ? 30 : 25}%, ${isDark ? '#334155' : '#CBD5E1'})`
+    : isDark
+      ? 'rgba(51, 65, 85, 0.5)'
+      : '#E2E8F0';
+
+  return (
+    <div
+      ref={hubRef}
+      data-topo-hub="true"
+      className={`relative ${className ?? 'shrink-0'}`}
+      style={{
+        width: 192,
+        height: 268,
+        borderRadius: 20,
+        backgroundColor: isDark ? 'rgba(13, 21, 39, 0.94)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
+        border: `1.2px solid ${cardBorderColor}`,
+        boxShadow: isDark
+          ? '0 8px 20px -12px rgba(0, 0, 0, 0.3)'
+          : '0 6px 16px -10px rgba(15, 23, 42, 0.14)',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <div className="flex h-full w-full flex-col items-center justify-between px-3 py-3">
+        <HubCenterVisual
+          iconRef={iconRef}
+          primary={primary}
+          isDark={isDark}
+          isGatewayRunning={isGatewayRunning}
+          isWorking={isWorking}
+          totalRequestsToday={totalRequestsToday}
+          motionEnabled={motionEnabled}
+          contentDescription={s.topologyGatewayHubContentDesc}
+        />
+
+        {/* 网关地址：常亮状态点、悬停提示与点击复制 */}
+        <StudioTooltip
+          text={
+            isGatewayRunning
+              ? interpolatePort(s.overviewGatewayRunningTooltip, gatewayPort)
+              : s.overviewGatewayStoppedTooltip
+          }
+        >
+          <button
+            type="button"
+            onClick={onCopyAddress}
+            onMouseEnter={() => setIsAddressHovered(true)}
+            onMouseLeave={() => setIsAddressHovered(false)}
+            disabled={!onCopyAddress}
+            className="flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition-colors disabled:cursor-default"
+            style={{
+              backgroundColor: isAddressHovered && onCopyAddress
+                ? isDark ? '#1E293B' : '#E2E8F0'
+                : isDark ? '#080D1A' : '#F1F5F9',
+              borderColor: isDark ? '#1E293B' : '#E2E8F0',
+              borderWidth: 0.8,
+              cursor: onCopyAddress ? 'pointer' : 'default',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor: isGatewayRunning
+                  ? isDark ? '#4ADE80' : '#16A34A'
+                  : isDark ? '#64748B' : '#94A3B8',
+              }}
+            />
+            <span
+              className="whitespace-nowrap font-mono text-[11px] font-semibold"
+              style={{
+                color: isGatewayRunning
+                  ? 'var(--studio-text-primary)'
+                  : 'var(--studio-text-tertiary)',
+              }}
+            >
+              127.0.0.1:{gatewayPort}
+            </span>
+          </button>
+        </StudioTooltip>
+
+        {/* 3. 底部：2x2 指标看板 */}
+        <div className="flex w-full flex-col gap-2">
+          {/* 细分割线 */}
+          <div
+            className="h-px w-full"
+            style={{
+              background: `linear-gradient(to right, transparent, ${isDark ? '#1E293B' : '#E2E8F0'}, transparent)`,
+            }}
+          />
+
+          <div className="relative flex w-full flex-col gap-2.5">
+            {/* 纵向分隔线：两列之间的极淡渐变轴线，强化看板结构 */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2"
+              style={{
+                background: `linear-gradient(to bottom, transparent, ${isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.18)'}, transparent)`,
+              }}
+            />
+
+            {/* 第一行：活跃会话 & 账号池策略 */}
+            <div className="flex w-full gap-3.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                  {s.topologyGatewayActiveSessions}
+                </div>
+                <div
+                  className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums"
+                  style={{ color: activeSessionCount > 0 ? primary : 'var(--studio-text-primary)' }}
+                >
+                  {activeSessionCount}
+                  {s.topologyGatewayActiveUnit.trim() !== '' && (
+                    <span
+                      className="ml-1 text-[11px] font-normal leading-none"
+                      style={{ color: 'var(--studio-text-tertiary)' }}
+                    >
+                      {s.topologyGatewayActiveUnit}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                  {s.topologyGatewayPoolStrategy}
+                </div>
+                <div
+                  className="mt-0.5 truncate text-[15px] font-semibold leading-5.5"
+                  style={{ color: 'var(--studio-text-primary)' }}
+                  title={strategyName}
+                >
+                  {strategyName}
+                </div>
+              </div>
+            </div>
+
+            {/* 第二行：近期采样 & 平均耗时 */}
+            <div className="flex w-full gap-3.5">
+              <div className="min-w-0 flex-1">
+                <StudioTooltip text={s.topologyGatewayRecentSampleTooltip} className="w-full">
+                  <div className="w-full">
+                    <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                      {s.topologyGatewayRecentRequests}
+                    </div>
+                    <div className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
+                      {formattedCount}
+                      {s.topologyGatewayRecentUnit.trim() !== '' && (
+                        <span
+                          className="ml-1 text-[11px] font-normal leading-none"
+                          style={{ color: 'var(--studio-text-tertiary)' }}
+                        >
+                          {s.topologyGatewayRecentUnit}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </StudioTooltip>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                  {s.topologyGatewayAvgLatency}
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums">
+                  <span className="font-mono" style={{ color: isDark ? '#4ADE80' : '#15803D' }}>
+                    {latency.value}
+                  </span>
+                  <span
+                    className="ml-1 text-[11px] font-normal leading-none"
+                    style={{ color: 'var(--studio-text-secondary)' }}
+                  >
+                    {latency.unit}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// CMP HubCenterVisual: 1:1 照抄 Compose Multiplatform 原生 Canvas 动效
+// 参考源: com/yuzhiqiang/antigravity/ui/screens/routing/components/StudioGatewayHub.kt
+// 采用原生 Canvas (cx=40, cy=40) 绘制，彻底杜绝 WebKit SVG 偏心甩飞与图层错位问题。
+// =============================================================================
+
+interface HubTailSpec {
+  degOffset: number;
+  alphaFactor: number;
+  radiusDp: number;
+}
+
+const IDLE_TAIL_SPECS: HubTailSpec[] = [
+  { degOffset: -8.0, alphaFactor: 0.45, radiusDp: 1.4 },
+  { degOffset: -16.0, alphaFactor: 0.25, radiusDp: 1.1 },
+  { degOffset: -24.0, alphaFactor: 0.10, radiusDp: 0.8 },
+];
+
+/** FastOutSlowInEasing (Cubic-Bezier 0.4, 0, 0.2, 1) 精确求解器（对齐 CMP） */
+function fastOutSlowIn(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  let u = clamped;
+  for (let i = 0; i < 4; i += 1) {
+    const f = (3 * (1 - u) * (1 - u) * u * 0.4) + (3 * (1 - u) * u * u * 0.2) + (u * u * u) - clamped;
+    const df = (3 * (1 - u) * (1 - u) * 0.4) + (6 * (1 - u) * u * -0.2) + (3 * u * u * 0.8);
+    if (Math.abs(df) < 1e-5) break;
+    u -= f / df;
+    u = Math.max(0, Math.min(1, u));
+  }
+  return (3 * (1 - u) * u * u) + (u * u * u);
+}
+
+function parseHexColor(color: string): [number, number, number] {
+  if (color.startsWith('#')) {
+    const hex = color.replace('#', '');
+    const num = Number.parseInt(hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex, 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+  return [2, 132, 199];
+}
+
+function toRgba(rgb: [number, number, number], alpha: number): string {
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.max(0, Math.min(1, alpha))})`;
+}
+
+interface HubCenterVisualProps {
+  iconRef: React.RefObject<HTMLDivElement | null>;
+  primary: string;
+  isDark: boolean;
+  isGatewayRunning: boolean;
+  isWorking: boolean;
+  totalRequestsToday: number;
+  motionEnabled: boolean;
+  contentDescription: string;
+}
+
+function HubCenterVisual({
+  iconRef,
+  primary,
+  isDark,
+  isGatewayRunning,
+  isWorking,
+  totalRequestsToday,
+  motionEnabled,
+  contentDescription,
+}: HubCenterVisualProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isHovered, setIsHovered] = useState(false);
+
+  // 状态与激波引用（保持时钟连续）
+  const stateRef = useRef({
+    primary,
+    isDark,
+    isGatewayRunning,
+    isWorking,
+    motionEnabled,
+    isHovered,
+    workingAlpha: isGatewayRunning && isWorking ? 1 : 0,
+    idleAlpha: isGatewayRunning && !isWorking ? 1 : 0,
+    hoverScale: 1.0,
+    blastStartTime: 0,
+  });
+
+  // 更新瞬态输入
+  stateRef.current.primary = primary;
+  stateRef.current.isDark = isDark;
+  stateRef.current.isGatewayRunning = isGatewayRunning;
+  stateRef.current.isWorking = isWorking;
+  stateRef.current.motionEnabled = motionEnabled;
+  stateRef.current.isHovered = isHovered;
+
+  // 激波触发（当今日请求递增时触发 650ms 扩散，1:1 对齐 CMP LaunchedEffect）
+  const previousRequests = useRef(totalRequestsToday);
+  useEffect(() => {
+    if (totalRequestsToday > previousRequests.current && isGatewayRunning && motionEnabled) {
+      stateRef.current.blastStartTime = performance.now();
+    }
+    previousRequests.current = totalRequestsToday;
+  }, [totalRequestsToday, isGatewayRunning, motionEnabled]);
+
+  // 动画主循环（1:1 照抄 CMP DrawScope 阶段绘制）
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const render = (now: number) => {
+      const dt = Math.min(100, now - lastTime);
+      lastTime = now;
+      const state = stateRef.current;
+
+      // 1. 平滑状态过渡（400ms 丝滑过渡，1:1 对齐 CMP animateFloatAsState tween 400ms）
+      const targetWorking = state.isGatewayRunning && state.isWorking ? 1 : 0;
+      const targetIdle = state.isGatewayRunning && !state.isWorking ? 1 : 0;
+      const alphaStep = dt / 400;
+      if (state.workingAlpha < targetWorking) {
+        state.workingAlpha = Math.min(targetWorking, state.workingAlpha + alphaStep);
+      } else if (state.workingAlpha > targetWorking) {
+        state.workingAlpha = Math.max(targetWorking, state.workingAlpha - alphaStep);
+      }
+      if (state.idleAlpha < targetIdle) {
+        state.idleAlpha = Math.min(targetIdle, state.idleAlpha + alphaStep);
+      } else if (state.idleAlpha > targetIdle) {
+        state.idleAlpha = Math.max(targetIdle, state.idleAlpha - alphaStep);
+      }
+
+      // 悬停缩放（1.0 -> 1.04）
+      const targetHoverScale = state.isHovered ? 1.04 : 1.0;
+      state.hoverScale += (targetHoverScale - state.hoverScale) * Math.min(1, dt * 0.015);
+
+      // DPR 适配
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== 80 * dpr || canvas.height !== 80 * dpr) {
+        canvas.width = 80 * dpr;
+        canvas.height = 80 * dpr;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, 80, 80);
+
+      const cx = 40;
+      const cy = 40;
+      const themeRgb = parseHexColor(state.primary);
+      const allowMotion = state.motionEnabled && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (allowMotion) {
+        // ========================================================
+        // 1. 【工作状态】：高能雷达声波双层扩散 + 从容流转能量光弧
+        // ========================================================
+        if (state.workingAlpha > 0.01) {
+          const wAlpha = state.workingAlpha;
+          // CMP: p1 1800ms restart, p2 1800ms restart with 900ms delay
+          const t1 = (now % 1800) / 1800;
+          const t2 = ((now + 900) % 1800) / 1800;
+          const p1 = fastOutSlowIn(t1);
+          const p2 = fastOutSlowIn(t2);
+          const rot = ((now % 2700) / 2700) * 360; // 2700ms linear
+
+          const pulseBaseRadius = 26;
+          const pulseMaxSpread = 16;
+
+          // 雷达波 1（舒缓向外延展）
+          const r1 = pulseBaseRadius + pulseMaxSpread * p1;
+          const a1 = (1 - p1) * 0.35 * wAlpha;
+          if (a1 > 0.005) {
+            ctx.save();
+            ctx.strokeStyle = toRgba(themeRgb, a1);
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 雷达波 2
+          const r2 = pulseBaseRadius + pulseMaxSpread * p2;
+          const a2 = (1 - p2) * 0.35 * wAlpha;
+          if (a2 > 0.005) {
+            ctx.save();
+            ctx.strokeStyle = toRgba(themeRgb, a2);
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r2, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 反应堆外层能量光弧（主弧 75 度，辅弧 30 度，从容平稳旋转）
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((rot * Math.PI) / 180);
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = 'round';
+
+          // 主弧 0° 到 75°
+          ctx.strokeStyle = toRgba(themeRgb, 0.80 * wAlpha);
+          ctx.beginPath();
+          ctx.arc(0, 0, 35, 0, (75 * Math.PI) / 180);
+          ctx.stroke();
+
+          // 辅弧 180° 到 210° (30 度)
+          ctx.strokeStyle = toRgba(themeRgb, 0.30 * wAlpha);
+          ctx.beginPath();
+          ctx.arc(0, 0, 35, Math.PI, (210 * Math.PI) / 180);
+          ctx.stroke();
+
+          ctx.restore();
+        }
+
+        // ========================================================
+        // 2. 【空闲状态】：待机柔和光学径向羽化辉光 + 虚线轨道与彗星流光尾迹微粒
+        // ========================================================
+        if (state.idleAlpha > 0.01) {
+          const iAlpha = state.idleAlpha;
+          // CMP: breath 2100ms reverse, rotation 6000ms restart
+          const breathT = (now % 4200) / 2100;
+          const breathProg = breathT <= 1 ? breathT : 2 - breathT;
+          const idleBreath = fastOutSlowIn(breathProg);
+          const idleRotation = ((now % 6000) / 6000) * 360;
+
+          // 光学径向羽化辉光
+          const haloRadius = 30 + 5 * idleBreath + (state.isHovered ? 4 : 0);
+          const peakAlpha = (0.24 + 0.12 * idleBreath + (state.isHovered ? 0.08 : 0)) * iAlpha;
+          const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloRadius);
+          grad.addColorStop(0, toRgba(themeRgb, peakAlpha));
+          grad.addColorStop(0.5, toRgba(themeRgb, peakAlpha * 0.40));
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+          ctx.save();
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 极简虚线待机轨道（r=35, dash 4 8）
+          const orbitRadius = 35;
+          ctx.save();
+          ctx.strokeStyle = toRgba(themeRgb, (state.isDark ? 0.18 : 0.12) * iAlpha);
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 8]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, orbitRadius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // 彗星流光尾迹微粒
+          for (const spec of IDLE_TAIL_SPECS) {
+            const tailRad = ((idleRotation + spec.degOffset) * Math.PI) / 180;
+            const tx = cx + orbitRadius * Math.cos(tailRad);
+            const ty = cy + orbitRadius * Math.sin(tailRad);
+            ctx.save();
+            ctx.fillStyle = toRgba(themeRgb, spec.alphaFactor * iAlpha);
+            ctx.beginPath();
+            ctx.arc(tx, ty, spec.radiusDp, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 主巡航微粒（粒子外圈柔光 + 实心能量核）
+          const rad = (idleRotation * Math.PI) / 180;
+          const px = cx + orbitRadius * Math.cos(rad);
+          const py = cy + orbitRadius * Math.sin(rad);
+
+          // 粒子外圈柔光
+          ctx.save();
+          ctx.fillStyle = toRgba(themeRgb, (0.35 + (state.isHovered ? 0.15 : 0)) * iAlpha);
+          ctx.beginPath();
+          ctx.arc(px, py, 3.5 + (state.isHovered ? 1 : 0), 0, Math.PI * 2);
+          ctx.fill();
+
+          // 实心能量核
+          ctx.fillStyle = toRgba(themeRgb, 0.95 * iAlpha);
+          ctx.beginPath();
+          ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // ========================================================
+        // 3. 【数据激波 (Blast Wave)】：新请求通过中枢时的瞬态扩散能量激波环
+        // ========================================================
+        const blastElapsed = now - state.blastStartTime;
+        if (blastElapsed >= 0 && blastElapsed < 650) {
+          const blastT = blastElapsed / 650;
+          const currentBlastProgress = fastOutSlowIn(blastT);
+          const currentBlastAlpha = 0.65 * (1 - blastT);
+          const blastRadius = 24 + 24 * currentBlastProgress;
+          ctx.save();
+          ctx.strokeStyle = toRgba(themeRgb, currentBlastAlpha * (state.isDark ? 0.85 : 0.65));
+          ctx.lineWidth = Math.max(0.5, 2.2 - 1.2 * currentBlastProgress);
+          ctx.beginPath();
+          ctx.arc(cx, cy, blastRadius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 4. Logo 弹性心跳共振（1.0 ~ 1.03）
+      const resT = (now % 2400) / 1200;
+      const resProg = resT <= 1 ? resT : 2 - resT;
+      const resonance = allowMotion ? 1.0 + 0.03 * fastOutSlowIn(resProg) : 1.0;
+      const finalScale = (1.0 + (resonance - 1.0) * state.workingAlpha) * state.hoverScale;
+
+      const iconElem = iconRef.current;
+      if (iconElem) {
+        iconElem.style.transform = `scale(${finalScale.toFixed(4)})`;
+      }
+
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [iconRef]);
+
+  return (
+    <div
+      className="relative flex h-20 w-20 items-center justify-center pt-0.5"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={{ userSelect: 'none' }}
+    >
+      {/* CMP 原生 Canvas 动画层 (80dp x 80dp) */}
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none absolute inset-0 h-20 w-20"
+        style={{ width: 80, height: 80 }}
+      />
+
+      {/* 中心 Logo 容器（54dp x 54dp，内嵌 52dp 品牌图标，跟随 hoverScale 与 resonance 缩放） */}
+      <div
+        ref={iconRef}
+        className="relative flex h-[54px] w-[54px] cursor-pointer items-center justify-center transition-transform duration-75"
+        style={{ willChange: 'transform' }}
+      >
+        <span
+          role="img"
+          aria-label={contentDescription}
+          className="h-[52px] w-[52px]"
+          style={{
+            backgroundColor: primary,
+            WebkitMask: "url('/ic_logo_transparent.svg') center / contain no-repeat",
+            mask: "url('/ic_logo_transparent.svg') center / contain no-repeat",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 工具
+// =============================================================================
+
+/** 调度策略展示名（1:1 对齐 CMP `formatStrategyName`） */
+function formatStrategyName(rawName: string, s: Record<string, string>): string {
+  const raw = String(rawName ?? '').toUpperCase();
+  const pick = (key: string, fallback: string) => (s[key] as string) ?? fallback;
+  if (raw.includes('未启用') || raw.includes('DISABLED') || raw.includes('OFF') || raw.includes('关闭')) {
+    return pick('accountsPoolDisabledStatus', rawName);
+  }
+  return accountPoolStrategyLabel(rawName || undefined, (key) => s[key]);
+}
+
+/** 网关 Tooltip 端口插值（兼容 `$port` 与 `{{port}}`） */
+function interpolatePort(template: string, port: number): string {
+  return String(template ?? '')
+    .split('{{port}}')
+    .join(String(port))
+    .replace(/\$port\b/g, String(port));
+}

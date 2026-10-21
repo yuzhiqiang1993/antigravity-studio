@@ -1,0 +1,185 @@
+package proxy
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// Gemini GenerateContent 请求体构造。
+//
+// 1:1 对齐 CMP `proxy/adapters/GeminiAdapter.buildRequestBody`：
+// contents 角色映射（assistant → model）、functionCall/functionResponse、
+// inlineData、systemInstruction 与 generationConfig（含 thinkingConfig）。
+
+// geminiProtectedKeys 不允许被 extra_body 覆盖的字段。
+var geminiProtectedKeys = map[string]struct{}{
+	"model":              {},
+	"contents":           {},
+	"systemInstruction":  {},
+	"system_instruction": {},
+	"tools":              {},
+	"generationConfig":   {},
+	"generation_config":  {},
+}
+
+// BuildGeminiRequestBody 构造 Gemini GenerateContent 上游请求体。
+func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byte, error) {
+	contents := make([]any, 0, len(req.Messages))
+	for _, message := range req.Messages {
+		encoded, err := encodeGeminiMessage(message)
+		if err != nil {
+			return nil, err
+		}
+		if encoded != nil {
+			contents = append(contents, encoded)
+		}
+	}
+
+	body := map[string]any{"contents": contents}
+	if req.SystemPrompt != "" {
+		body["systemInstruction"] = map[string]any{
+			"parts": []any{map[string]any{"text": req.SystemPrompt}},
+		}
+	}
+	if tools := buildGeminiTools(req.Tools); len(tools) > 0 {
+		body["tools"] = tools
+	}
+
+	generation := map[string]any{}
+	if exec != nil {
+		if exec.Temperature != nil {
+			generation["temperature"] = *exec.Temperature
+		}
+		if exec.MaxTokens != nil {
+			generation["maxOutputTokens"] = *exec.MaxTokens
+		}
+		if exec.TopP != nil {
+			generation["topP"] = *exec.TopP
+		}
+		if exec.TopK != nil {
+			generation["topK"] = *exec.TopK
+		}
+		if exec.ReasoningMapping != nil && exec.ReasoningMapping.Kind == "budget_tokens" {
+			if budget, ok := exec.ReasoningMapping.Value.(float64); ok && budget > 0 {
+				generation["thinkingConfig"] = map[string]any{"thinkingBudget": int(budget)}
+			}
+		}
+		if exec.IncludeThoughts != nil {
+			config, _ := generation["thinkingConfig"].(map[string]any)
+			if config == nil {
+				config = map[string]any{}
+			}
+			config["includeThoughts"] = *exec.IncludeThoughts
+			generation["thinkingConfig"] = config
+		}
+	} else {
+		if req.Temperature != nil {
+			generation["temperature"] = *req.Temperature
+		}
+		if req.MaxTokens != nil {
+			generation["maxOutputTokens"] = *req.MaxTokens
+		}
+		if req.TopP != nil {
+			generation["topP"] = *req.TopP
+		}
+		if req.TopK != nil {
+			generation["topK"] = *req.TopK
+		}
+	}
+	if len(generation) > 0 {
+		body["generationConfig"] = generation
+	}
+
+	mergeExtraBodyWithProtection(body, req.ExtraBody, geminiProtectedKeys)
+
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 Gemini 请求失败: %w", err)
+	}
+	return raw, nil
+}
+
+// encodeGeminiMessage 编码单条消息为 Gemini contents 元素。
+func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
+	// 工具结果：Gemini 用 user 角色的 functionResponse 表达
+	if result := firstToolResult(message.Contents); result != nil {
+		response := map[string]any{}
+		if result.Text != "" {
+			if err := json.Unmarshal([]byte(result.Text), &response); err != nil {
+				response = map[string]any{"result": result.Text}
+			}
+		}
+		functionResponse := map[string]any{"name": result.ToolName, "response": response}
+		if result.ToolCallID != "" {
+			functionResponse["id"] = result.ToolCallID
+		}
+		return map[string]any{
+			"role":  "user",
+			"parts": []any{map[string]any{"functionResponse": functionResponse}},
+		}, nil
+	}
+
+	role := "user"
+	if message.Role == NeutralRoleAssistant {
+		role = "model"
+	}
+
+	parts := make([]any, 0, len(message.Contents))
+	for _, content := range message.Contents {
+		switch content.Kind {
+		case NeutralContentText:
+			if content.Text != "" {
+				parts = append(parts, map[string]any{"text": content.Text})
+			}
+		case NeutralContentThinking:
+			part := map[string]any{"text": content.Text, "thought": true}
+			if content.Signature != nil && *content.Signature != "" {
+				part["thoughtSignature"] = *content.Signature
+			}
+			parts = append(parts, part)
+		case NeutralContentImage:
+			parts = append(parts, map[string]any{
+				"inlineData": map[string]any{"mimeType": content.MimeType, "data": content.Data},
+			})
+		case NeutralContentToolCall:
+			args := map[string]any{}
+			if content.Arguments != "" {
+				if err := json.Unmarshal([]byte(content.Arguments), &args); err != nil {
+					return nil, fmt.Errorf("Gemini 工具 %s 参数不是合法 JSON: %w", content.ToolName, err)
+				}
+			}
+			functionCall := map[string]any{"name": content.ToolName, "args": args}
+			if content.ToolCallID != "" {
+				functionCall["id"] = content.ToolCallID
+			}
+			parts = append(parts, map[string]any{"functionCall": functionCall})
+		}
+	}
+
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"role": role, "parts": parts}, nil
+}
+
+func buildGeminiTools(tools []NeutralToolDefinition) []any {
+	declarations := make([]any, 0, len(tools))
+	for _, tool := range tools {
+		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
+			continue
+		}
+		schema := tool.Parameters
+		if schema == nil {
+			schema = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		declarations = append(declarations, map[string]any{
+			"name":        tool.Name,
+			"description": tool.Description,
+			"parameters":  schema,
+		})
+	}
+	if len(declarations) == 0 {
+		return nil
+	}
+	return []any{map[string]any{"functionDeclarations": declarations}}
+}

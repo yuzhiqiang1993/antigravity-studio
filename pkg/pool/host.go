@@ -1,0 +1,68 @@
+package pool
+
+import (
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// ResolveHostAccount 在给定账号集合中定位宿主主号（effective host）。
+// 优先使用显式 HostAccountID，其次按 HostAccountEmail 大小写不敏感匹配。
+func ResolveHostAccount(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) *model.AccountInfo {
+	if dCtx.HostAccountID != "" {
+		for i := range accounts {
+			if accounts[i].ID == dCtx.HostAccountID {
+				return &accounts[i]
+			}
+		}
+	}
+	if email := strings.TrimSpace(dCtx.HostAccountEmail); email != "" {
+		for i := range accounts {
+			if strings.EqualFold(accounts[i].Profile.Email, email) {
+				return &accounts[i]
+			}
+		}
+	}
+	return nil
+}
+
+// IsRelayedAccount 判定选中账号是否偏离宿主主号（即需要代跑）。
+func IsRelayedAccount(chosen *model.AccountInfo, host *model.AccountInfo) bool {
+	if chosen == nil {
+		return false
+	}
+	if host == nil {
+		return true
+	}
+	return chosen.ID != host.ID
+}
+
+// ResolveHostKey 返回用于宿主代跑映射的稳定 Key。
+func ResolveHostKey(host *model.AccountInfo, dCtx model.AccountDecisionContext) string {
+	if host != nil {
+		return host.ID
+	}
+	if dCtx.HostAccountID != "" {
+		return dCtx.HostAccountID
+	}
+	return strings.TrimSpace(dCtx.HostAccountEmail)
+}
+
+// InferHostAccount 在未显式传入宿主主号时推断 effective host（对齐 CMP getEffectiveHostAccount）：
+// 优先当前激活账号，其次首个可用账号，最后首个账号。
+func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
+	for i := range accounts {
+		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
+			return &accounts[i]
+		}
+	}
+	for i := range accounts {
+		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
+			return &accounts[i]
+		}
+	}
+	if len(accounts) > 0 {
+		return &accounts[0]
+	}
+	return nil
+}

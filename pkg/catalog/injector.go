@@ -1,0 +1,144 @@
+// Package catalog — 官方目录注入改写器。
+//
+// 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/CatalogInjector.kt`
+// 的 `prepare_model_catalog_response` 最终注入报文生成链路。
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// officialHosts 需要在注入报文里被重写为本地代理端口的官方地址。
+var officialHosts = []string{
+	"https://daily-cloudcode-pa.googleapis.com",
+	"https://cloudcode-pa.googleapis.com",
+}
+
+// BuildModifiedCatalog 生成经本地注入处理后的官方目录 JSON 报文。
+//
+// 处理链路（1:1 对齐 Kotlin `getFormattedModifiedJson`）：
+//  1. 剔除用户已禁用的官方模型（`config.disabledOfficialCatalogModelIds`）；
+//  2. 注入官方模型压缩策略（`config.compressionPolicyAssignments`）；
+//  3. 注入自定义虚拟模型与上游（`config.providerModelBindings`）；
+//  4. 把官方 URL 重写为本地代理端口；
+//  5. 格式化输出（2 空格缩进）。
+func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int) (string, error) {
+	rawBody = strings.TrimSpace(rawBody)
+	if rawBody == "" {
+		return "", fmt.Errorf("原始官方目录报文为空")
+	}
+
+	var root map[string]any
+	if err := json.Unmarshal([]byte(rawBody), &root); err != nil {
+		return "", fmt.Errorf("解析官方目录报文失败: %w", err)
+	}
+
+	// 去掉 error 字段（1:1 对齐 Kotlin `JsonObject(parsedRoot - "error")`）
+	delete(root, "error")
+
+	if cfg == nil {
+		return marshalIndent(root)
+	}
+
+	// 1. 剔除已禁用官方模型
+	removeDisabledOfficialModels(root, cfg.DisabledOfficialCatalogModelIDs)
+
+	// 2. 注入官方模型压缩策略
+	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
+
+	// 3. 注入自定义虚拟模型与上游
+	InjectCustomModels(root, cfg)
+
+	// 4. 重写官方 URL 为本地代理端口
+	proxyTarget := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
+	rewritten, err := marshalIndent(root)
+	if err != nil {
+		return "", err
+	}
+	for _, host := range officialHosts {
+		rewritten = strings.ReplaceAll(rewritten, host, proxyTarget)
+	}
+
+	// 重新格式化，确保替换后仍是合法 JSON
+	var final map[string]any
+	if err := json.Unmarshal([]byte(rewritten), &final); err != nil {
+		return rewritten, nil
+	}
+	return marshalIndent(final)
+}
+
+// removeDisabledOfficialModels 从目录报文中剔除用户已禁用的官方模型。
+//
+// 1:1 对齐 Kotlin `CatalogInjector.removeDisabledOfficialModels(root, disabledIds)`。
+func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
+	if len(disabledIDs) == 0 {
+		return
+	}
+	disabled := make(map[string]struct{}, len(disabledIDs))
+	for _, id := range disabledIDs {
+		disabled[model.NormalizeModelID(id)] = struct{}{}
+	}
+
+	response := responseRoot(root)
+	models, ok := response["models"].(map[string]any)
+	if !ok {
+		return
+	}
+	for id := range models {
+		if _, isDisabled := disabled[model.NormalizeModelID(id)]; isDisabled {
+			delete(models, id)
+		}
+	}
+}
+
+// applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。
+//
+// 1:1 对齐 Kotlin `CatalogInjector.applyOfficialCompressionPolicies(root, assignments)`。
+func applyCompressionPolicies(root map[string]any, assignments []model.ModelCompressionPolicyAssignment) {
+	if len(assignments) == 0 {
+		return
+	}
+	response := responseRoot(root)
+	models, ok := response["models"].(map[string]any)
+	if !ok {
+		return
+	}
+
+	for _, assignment := range assignments {
+		if assignment.TargetType != model.CompressionTargetOfficialCatalog {
+			continue
+		}
+		normID := model.NormalizeModelID(assignment.TargetID)
+		for id, value := range models {
+			if model.NormalizeModelID(id) != normID {
+				continue
+			}
+			item, ok := value.(map[string]any)
+			if !ok {
+				continue
+			}
+			item["compressionPolicy"] = assignment.Policy
+			models[id] = item
+		}
+	}
+}
+
+// responseRoot 返回报文的内容根：优先 `response` 子对象，否则根对象本身。
+func responseRoot(root map[string]any) map[string]any {
+	if nested, ok := root["response"].(map[string]any); ok {
+		return nested
+	}
+	return root
+}
+
+func marshalIndent(v any) (string, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}

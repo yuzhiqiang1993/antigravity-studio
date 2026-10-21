@@ -1,0 +1,36 @@
+{
+  "name": "react-ts-latest",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:dev": "tsc && vite build --minify false --mode development",
+    "build": "tsc && vite build --mode production",
+    "preview": "vite preview",
+    "verify": "node --experimental-strip-types scripts/verify-pure-logic.mjs",
+    "check:bindings": "node scripts/check-bindings.mjs",
+    "prebuild": "node scripts/check-bindings.mjs"
+  },
+  "dependencies": {
+    "@wailsio/runtime": "latest",
+    "clsx": "^2.1.1",
+    "gsap": "^3.15.0",
+    "lucide-react": "^1.57.0",
+    "mygo-runtime": "0.5.5",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwind-merge": "^3.7.0",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "mygo-cli": "0.5.5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.2.2",
+    "vite": "^8.0.5"
+  }
+}

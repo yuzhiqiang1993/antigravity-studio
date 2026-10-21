@@ -1,0 +1,127 @@
+package host
+
+import (
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// HostWatcher 宿主状态监视器。
+//
+// CMP 用 HostFileWatcher + HostProcessWatcher 做事件推送；Go 版先用
+// 固定间隔轮询 + 状态指纹比对实现同等语义（跨平台、零额外依赖）：
+// 只有宿主安装/运行/接管状态真正变化时才向上层广播，避免事件风暴。
+type HostWatcher struct {
+	detect   func() []model.HostDetailedStatus
+	interval time.Duration
+	onChange func([]model.HostDetailedStatus)
+
+	mu       sync.Mutex
+	last     map[string]model.HostDetailedStatus
+	stopOnce sync.Once
+	stopCh   chan struct{}
+	doneCh   chan struct{}
+}
+
+// NewHostWatcher 创建监视器。
+func NewHostWatcher(
+	detect func() []model.HostDetailedStatus,
+	interval time.Duration,
+	onChange func([]model.HostDetailedStatus),
+) *HostWatcher {
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	return &HostWatcher{
+		detect:   detect,
+		interval: interval,
+		onChange: onChange,
+		last:     make(map[string]model.HostDetailedStatus),
+		stopCh:   make(chan struct{}),
+		doneCh:   make(chan struct{}),
+	}
+}
+
+// Start 启动轮询。重复调用无副作用。
+func (w *HostWatcher) Start() {
+	go func() {
+		defer close(w.doneCh)
+		// 首次立即采样，建立基线（不触发事件）
+		w.sample(false)
+		ticker := time.NewTicker(w.interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-w.stopCh:
+				return
+			case <-ticker.C:
+				w.sample(true)
+			}
+		}
+	}()
+}
+
+// Stop 停止轮询并等待退出。
+func (w *HostWatcher) Stop() {
+	w.stopOnce.Do(func() {
+		close(w.stopCh)
+		<-w.doneCh
+	})
+}
+
+func (w *HostWatcher) sample(emit bool) {
+	hosts := w.detect()
+	next := make(map[string]model.HostDetailedStatus, len(hosts))
+	for _, host := range hosts {
+		next[string(host.Type)] = host
+	}
+
+	w.mu.Lock()
+	changed := DiffHosts(w.last, next)
+	w.last = next
+	w.mu.Unlock()
+
+	if emit && len(changed) > 0 && w.onChange != nil {
+		w.onChange(changed)
+	}
+}
+
+// DiffHosts 返回状态指纹发生变化的宿主（新增宿主也视为变化）。
+func DiffHosts(prev, next map[string]model.HostDetailedStatus) []model.HostDetailedStatus {
+	changed := make([]model.HostDetailedStatus, 0, len(next))
+	for key, host := range next {
+		previous, existed := prev[key]
+		if !existed || hostStatusSignature(previous) != hostStatusSignature(host) {
+			changed = append(changed, host)
+		}
+	}
+	return changed
+}
+
+// hostStatusSignature 状态指纹：只包含会影响 UI 呈现的字段。
+func hostStatusSignature(host model.HostDetailedStatus) string {
+	configuredEndpoint := ""
+	if host.ConfiguredEndpoint != nil {
+		configuredEndpoint = *host.ConfiguredEndpoint
+	}
+	configPath := ""
+	if host.ConfigPath != nil {
+		configPath = *host.ConfigPath
+	}
+	return string(host.Type) + "|" +
+		boolMark(host.IsInstalled) + "|" +
+		boolMark(host.IsRunning) + "|" +
+		string(host.IntegrationState) + "|" +
+		string(host.ConfigurationState) + "|" +
+		configuredEndpoint + "|" +
+		configPath + "|" +
+		host.Version
+}
+
+func boolMark(value bool) string {
+	if value {
+		return "1"
+	}
+	return "0"
+}

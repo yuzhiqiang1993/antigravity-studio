@@ -1,0 +1,98 @@
+package model
+
+// StreamMetrics 流式响应性能指标（由 SSE 字节流观测器生成并写入日志库）
+type StreamMetrics struct {
+	FirstTokenMs                int64    `json:"first_token_ms"`
+	LastTokenMs                 int64    `json:"last_token_ms"`
+	GenerationDurationMs        int64    `json:"generation_duration_ms"`
+	TokensPerSecond             *float64 `json:"tokens_per_second"`
+	TimePerOutputTokenMs        *float64 `json:"time_per_output_token_ms"`
+	PerformanceOutputTokens     int      `json:"performance_output_tokens"`
+	FirstChunkPerformanceTokens int      `json:"first_chunk_performance_tokens"`
+	SpeedMetricsVersion         int      `json:"speed_metrics_version"`
+	SpeedUnmeasurableReason     *string  `json:"speed_unmeasurable_reason,omitempty"`
+	MaxChunkGapMs               int64    `json:"max_chunk_gap_ms"`
+	StallCount                  int      `json:"stall_count"`
+	StallDurationMs             int64    `json:"stall_duration_ms"`
+	InputTokens                 int      `json:"input_tokens"`
+	OutputTokens                int      `json:"output_tokens"`
+	TotalTokens                 int      `json:"total_tokens"`
+}
+
+// CircuitBreakerState 三态断路器状态
+type CircuitBreakerState = string
+
+const (
+	CircuitBreakerClosed   CircuitBreakerState = "CLOSED"
+	CircuitBreakerOpen     CircuitBreakerState = "OPEN"
+	CircuitBreakerHalfOpen CircuitBreakerState = "HALF_OPEN"
+)
+
+// AccountSelectionStrategy 账号池调度策略
+type AccountSelectionStrategy = string
+
+const (
+	StrategyFailoverRelay AccountSelectionStrategy = "FAILOVER_RELAY"
+	StrategyResetFirst    AccountSelectionStrategy = "RESET_FIRST"
+	StrategyStickySession AccountSelectionStrategy = "STICKY_SESSION"
+	StrategyRoundRobin    AccountSelectionStrategy = "ROUND_ROBIN"
+)
+
+// AccountDecisionContext 调度决策输入上下文
+type AccountDecisionContext struct {
+	ModelID          string   `json:"model_id"`
+	SessionID        string   `json:"session_id"`
+	IsSubagent       bool     `json:"is_subagent"`
+	ParentSessionID  string   `json:"parent_session_id,omitempty"`
+	HostAccountEmail string   `json:"host_account_email"`
+	HostAccountID    string   `json:"host_account_id,omitempty"`
+	ActiveHostIDs    []string `json:"active_host_ids,omitempty"`
+	IsAuxiliaryTask  bool     `json:"is_auxiliary_task,omitempty"`
+	ClientSource     string   `json:"client_source,omitempty"`
+}
+
+// RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
+type RelayServingAssignment struct {
+	HostAccountID    string `json:"host_account_id"`
+	ServingAccountID string `json:"serving_account_id"`
+	Family           string `json:"family"`
+}
+
+// 预检无可用账号原因类别（1:1 对齐 CMP PreflightNoAccountReason）
+const (
+	PreflightNoAccountReasonNone              = "NONE"
+	PreflightNoAccountReasonNoAccounts        = "NO_ACCOUNTS"
+	PreflightNoAccountReasonClaudeRestricted  = "CLAUDE_RESTRICTED"
+	PreflightNoAccountReasonAllTrulyExhausted = "ALL_TRULY_EXHAUSTED"
+	PreflightNoAccountReasonAllRateLimited    = "ALL_RATE_LIMITED"
+	PreflightNoAccountReasonAllBelowThreshold = "ALL_BELOW_THRESHOLD"
+	PreflightNoAccountReasonGeneric           = "GENERIC_UNQUALIFIED"
+)
+
+// AccountSelectionDecision 调度决策结果
+type AccountSelectionDecision struct {
+	SelectedAccount *AccountInfo             `json:"selected_account"`
+	Strategy        AccountSelectionStrategy `json:"strategy"`
+	IsRelayed       bool                     `json:"is_relayed"`
+	Reason          string                   `json:"reason"`
+}
+
+// RelayResult 中继执行结果回调
+type RelayResult struct {
+	AccountID  string `json:"account_id"`
+	StatusCode int    `json:"status_code"`
+	DurationMs int64  `json:"duration_ms"`
+	IsSuccess  bool   `json:"is_success"`
+	Error      string `json:"error,omitempty"`
+	ModelName  string `json:"model_name,omitempty"`
+	ModelID    string `json:"model_id,omitempty"`
+}
+
+// ProxyRequest 代理转发请求模型
+type ProxyRequest struct {
+	ModelID          string `json:"model_id"`
+	SessionID        string `json:"session_id"`
+	IsSubagent       bool   `json:"is_subagent"`
+	HostAccountEmail string `json:"host_account_email"`
+	ClientSource     string `json:"client_source"`
+}

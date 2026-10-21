@@ -1,0 +1,501 @@
+import { createBindingId } from './providerUtils';
+import { defaultForCustomModel, normalizeLimitSource } from './policyUtils';
+import { encodeReasoningLevels, parseReasoningLevels } from './reasoningSupport';
+import type {
+  CatalogModelConfig,
+  ModelModality,
+  ProviderModelBinding,
+  ProviderProtocol,
+  ReasoningConfigDraft,
+  ReasoningLevel,
+  TokenLimitSourceId,
+} from './types';
+import type { ReasoningCapability } from '../../mygo';
+
+/**
+ * Provider 模型目录与配置项的双向转换映射器（1:1 对齐 CMP `ProviderModelConfigMapper.kt`）。
+ */
+
+/** 从绑定推导草稿（1:1 对齐 CMP `ReasoningConfigDraft.fromCapabilities`）。 */
+export function draftFromCapabilities(model: ProviderModelBinding): ReasoningConfigDraft {
+  const reasoning = model.capabilities?.reasoning ?? {};
+  const mappings = parseReasoningLevels(reasoning.levels);
+  const levels = (Object.keys(mappings) as ReasoningLevel[])
+    .filter((level) => level !== 'OFF' && level !== 'AUTO')
+    .sort();
+
+  const autoMapping = mappings.AUTO;
+  const customValue =
+    autoMapping?.value !== undefined && autoMapping.value !== null
+      ? String(autoMapping.value)
+      : null;
+
+  return {
+    enabled: reasoning.supported ?? false,
+    levels,
+    customValue,
+    thinkingBudget: reasoning.thinking_budget ?? null,
+    minThinkingBudget: reasoning.min_thinking_budget ?? null,
+    mappings,
+    configuredSupported: reasoning.supported ?? null,
+    type: reasoning.type ?? null,
+  };
+}
+
+/** 绑定 → 编辑器配置项（1:1 对齐 CMP `toCatalogModelConfig`）。 */
+export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelConfig {
+  const roles = model.capabilities?.roles ?? [];
+  const isImageGeneration = roles.includes('image_generation') && !roles.includes('agent');
+
+  const contextWindow = model.token_limits?.context_window ?? null;
+  const inputTokenLimit = model.token_limits?.input_token_limit ?? null;
+  const inputLimit = contextWindow ?? inputTokenLimit;
+  const inputLimitSource: TokenLimitSourceId = contextWindow !== null
+    ? normalizeLimitSource(model.token_limits?.context_window_source)
+    : inputTokenLimit !== null
+      ? normalizeLimitSource(model.token_limits?.input_token_limit_source)
+      : 'unknown';
+
+  return {
+    id: model.provider_model_id,
+    name: model.display_name?.trim() ? model.display_name : model.provider_model_id,
+    vendor: model.provider_vendor ?? null,
+    inputTokenLimit: inputLimit,
+    inputTokenLimitSource: inputLimitSource,
+    outputTokenLimit: model.token_limits?.output_token_limit ?? null,
+    outputTokenLimitSource: normalizeLimitSource(model.token_limits?.output_token_limit_source),
+    isVision: model.capabilities?.input_modalities?.includes('image') ?? false,
+    inputModalities: model.capabilities?.input_modalities ?? [],
+    outputModalities: model.capabilities?.output_modalities ?? [],
+    inputMimeTypes: model.capabilities?.input_mime_types ?? [],
+    roles,
+    isImageGeneration,
+    compressionPolicy: model.compression_policy ?? null,
+    reasoningMappings: parseReasoningLevels(model.capabilities?.reasoning?.levels),
+    isReasoning: model.capabilities?.reasoning?.supported ?? false,
+    reasoningDraft: draftFromCapabilities(model),
+    isTools: model.capabilities?.tools ?? false,
+    isUnavailable: false,
+  };
+}
+
+/** 依据已有绑定生成手工配置列表（1:1 对齐 CMP `createManualCatalogConfigs`）。 */
+export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]): CatalogModelConfig[] {
+  const seen = new Set<string>();
+  const result: CatalogModelConfig[] = [];
+  initialModels.forEach((model) => {
+    if (seen.has(model.provider_model_id)) return;
+    seen.add(model.provider_model_id);
+    result.push(toCatalogModelConfig(model));
+  });
+  return result;
+}
+
+/** 远端探测到的模型信息（对齐 CMP `DiscoveredModelInfo` 的消费子集）。 */
+export interface DiscoveredModelInfo {
+  id: string;
+  displayName?: string | null;
+  vendor?: string | null;
+  inputTokenLimit?: number | null;
+  inputTokenLimitSource?: TokenLimitSourceId | null;
+  outputTokenLimit?: number | null;
+  outputTokenLimitSource?: TokenLimitSourceId | null;
+  supportsVision?: boolean | null;
+  supportsTools?: boolean | null;
+  supportsReasoning?: boolean | null;
+  supportedReasoningLevels?: string[] | null;
+  thinkingBudget?: number | null;
+  minThinkingBudget?: number | null;
+  inputModalities?: string[] | null;
+  outputModalities?: string[] | null;
+  inputMimeTypes?: string[] | null;
+  roles?: string[] | null;
+  isImageGeneration?: boolean | null;
+  compressionPolicy?: ProviderModelBinding['compression_policy'];
+}
+
+/** 合并远端探测结果与既有配置（1:1 对齐 CMP `mergeDiscoveredCatalogConfigs`）。 */
+export function mergeDiscoveredCatalogConfigs(
+  discoveredList: DiscoveredModelInfo[],
+  initialModels: ProviderModelBinding[],
+): CatalogModelConfig[] {
+  const discoveredMap = new Map(discoveredList.map((item) => [item.id, item]));
+  const existingMap = new Map(initialModels.map((item) => [item.provider_model_id, item]));
+  const modelIds = Array.from(
+    new Set([...discoveredList.map((item) => item.id), ...initialModels.map((item) => item.provider_model_id)]),
+  );
+
+  return modelIds.map((modelId) => {
+    const existing = existingMap.get(modelId);
+    const discovered = discoveredMap.get(modelId);
+    const isUnavailable = !discoveredMap.has(modelId);
+
+    const inputLimit =
+      existing?.token_limits?.context_window ??
+      existing?.token_limits?.input_token_limit ??
+      discovered?.inputTokenLimit ??
+      null;
+    const inputSource: TokenLimitSourceId = existing?.token_limits?.context_window !== undefined &&
+      existing?.token_limits?.context_window !== null
+      ? normalizeLimitSource(existing.token_limits.context_window_source)
+      : existing?.token_limits?.input_token_limit !== undefined && existing?.token_limits?.input_token_limit !== null
+        ? normalizeLimitSource(existing.token_limits.input_token_limit_source)
+        : discovered?.inputTokenLimitSource ?? 'unknown';
+
+    const outputLimit = existing?.token_limits?.output_token_limit ?? discovered?.outputTokenLimit ?? null;
+    const outputSource: TokenLimitSourceId = existing?.token_limits?.output_token_limit !== undefined &&
+      existing?.token_limits?.output_token_limit !== null
+      ? normalizeLimitSource(existing.token_limits.output_token_limit_source)
+      : discovered?.outputTokenLimitSource ?? 'unknown';
+
+    const existingRoles = existing?.capabilities?.roles ?? [];
+    const isImageGeneration = existing
+      ? existingRoles.includes('image_generation') && !existingRoles.includes('agent')
+      : discovered?.isImageGeneration ?? false;
+
+    const isVision = existing
+      ? existing.capabilities?.input_modalities?.includes('image') ?? false
+      : discovered?.supportsVision ?? !isImageGeneration;
+
+    const baseInputModalities =
+      existing?.capabilities?.input_modalities?.length
+        ? existing.capabilities.input_modalities
+        : discovered?.inputModalities ?? [];
+    const inputModalities = Array.from(
+      new Set([
+        ...(isVision && !isImageGeneration && !baseInputModalities.includes('image')
+          ? [...baseInputModalities, 'image' as ModelModality]
+          : baseInputModalities),
+        'text' as ModelModality,
+      ]),
+    );
+
+    const baseMimeTypes = existing?.capabilities?.input_mime_types?.length
+      ? existing.capabilities.input_mime_types
+      : discovered?.inputMimeTypes ?? [];
+    const inputMimeTypes =
+      isVision && !isImageGeneration && !baseMimeTypes.some((mime) => mime.toLowerCase().startsWith('image/'))
+        ? [...baseMimeTypes, 'image/png', 'image/jpeg', 'image/webp']
+        : baseMimeTypes;
+
+    const outputModalities = existing?.capabilities?.output_modalities?.length
+      ? existing.capabilities.output_modalities
+      : discovered?.outputModalities ?? [];
+    const roles = existingRoles.length ? existingRoles : discovered?.roles ?? [];
+
+    const compressionPolicy = existing?.compression_policy
+      ? existing.compression_policy
+      : discovered?.compressionPolicy &&
+          (inputLimit === null || discovered.compressionPolicy.max_token_limit <= inputLimit) &&
+          (outputLimit === null || discovered.compressionPolicy.max_output_tokens <= outputLimit)
+        ? discovered.compressionPolicy
+        : null;
+
+    const isTools = existing ? existing.capabilities?.tools ?? false : discovered?.supportsTools ?? true;
+    const reasoningMappings = existing
+      ? parseReasoningLevels(existing.capabilities?.reasoning?.levels)
+      : {};
+
+    let reasoningDraft: ReasoningConfigDraft;
+    if (existing) {
+      reasoningDraft = draftFromCapabilities(existing);
+    } else if (discovered?.supportsReasoning && !isImageGeneration) {
+      const levelMap: Record<string, ReasoningLevel> = {
+        low: 'LOW',
+        medium: 'MEDIUM',
+        high: 'HIGH',
+        x_high: 'X_HIGH',
+        xhigh: 'X_HIGH',
+        max: 'MAX',
+      };
+      const levels = (discovered.supportedReasoningLevels ?? [])
+        .map((raw) => levelMap[raw.toLowerCase()])
+        .filter((level): level is ReasoningLevel => Boolean(level));
+      reasoningDraft = {
+        enabled: true,
+        levels: levels.length > 0 ? Array.from(new Set(levels)) : ['LOW', 'MEDIUM', 'HIGH'],
+        customValue: null,
+        thinkingBudget: discovered.thinkingBudget ?? null,
+        minThinkingBudget: discovered.minThinkingBudget ?? null,
+        mappings: reasoningMappings,
+      };
+    } else {
+      reasoningDraft = {
+        enabled: false,
+        levels: [],
+        customValue: null,
+        thinkingBudget: null,
+        minThinkingBudget: null,
+        mappings: {},
+      };
+    }
+
+    return {
+      id: modelId,
+      name: existing?.display_name?.trim() ? existing.display_name : discovered?.displayName?.trim() || modelId,
+      vendor: existing?.provider_vendor ?? discovered?.vendor ?? null,
+      inputTokenLimit: inputLimit,
+      inputTokenLimitSource: inputSource,
+      outputTokenLimit: outputLimit,
+      outputTokenLimitSource: outputSource,
+      isVision,
+      inputModalities,
+      outputModalities,
+      inputMimeTypes,
+      roles,
+      isImageGeneration,
+      compressionPolicy,
+      reasoningMappings,
+      isReasoning: reasoningDraft.enabled,
+      reasoningDraft,
+      isTools,
+      isUnavailable,
+    };
+  });
+}
+
+/** 草稿 → 后端 capabilities.reasoning（1:1 对齐 CMP `ReasoningConfigDraft.toCapability`）。 */
+export function draftToReasoningCapability(
+  draft: ReasoningConfigDraft,
+  protocol: ProviderProtocol,
+  outputTokenLimit: number | null,
+): ReasoningCapability {
+  if (!draft.enabled) {
+    const hasExplicitConfiguration =
+      draft.levels.length > 0 ||
+      draft.customValue !== null && draft.customValue !== undefined ||
+      draft.thinkingBudget !== null && draft.thinkingBudget !== undefined ||
+      draft.minThinkingBudget !== null && draft.minThinkingBudget !== undefined ||
+      draft.configuredSupported !== null && draft.configuredSupported !== undefined;
+    return {
+      supported: hasExplicitConfiguration ? false : undefined,
+      type: draft.type ?? undefined,
+    };
+  }
+
+  const effectiveMappings: Partial<Record<ReasoningLevel, { kind: string; value?: unknown }>> = {};
+  (Object.keys(draft.mappings) as ReasoningLevel[]).forEach((level) => {
+    if (level === 'OFF' || draft.levels.includes(level)) {
+      const mapping = draft.mappings[level];
+      if (mapping) effectiveMappings[level] = mapping;
+    }
+  });
+
+  draft.levels.forEach((level) => {
+    const existing = effectiveMappings[level];
+    if (existing) return;
+    // 无显式配置时由上层 resolveMapping 兜底，此处仅在草稿已带映射时保留
+  });
+
+  const autoMapping = draft.mappings.AUTO;
+  if (draft.customValue !== null && draft.customValue !== undefined && draft.customValue.trim() !== '') {
+    effectiveMappings.AUTO = { kind: 'effort', value: draft.customValue.trim() };
+  } else if (autoMapping) {
+    effectiveMappings.AUTO = autoMapping;
+  }
+
+  const encoded = encodeReasoningLevels(effectiveMappings);
+
+  return {
+    supported: true,
+    thinking_budget: protocol === 'gemini_generate_content' ? draft.thinkingBudget ?? undefined : undefined,
+    min_thinking_budget: protocol === 'gemini_generate_content' ? draft.minThinkingBudget ?? undefined : undefined,
+    levels: Object.keys(encoded).length > 0 ? encoded : undefined,
+    type: draft.type ?? undefined,
+  };
+}
+
+/** 输入 MIME 与模态对齐（1:1 对齐 CMP `normalizeAlignedInputMimeTypes`）。 */
+export function normalizeAlignedInputMimeTypes(
+  declaredMimeTypes: string[],
+  inputModalities: string[],
+): string[] {
+  const sanitized = Array.from(
+    new Set(
+      declaredMimeTypes
+        .map((mime) => mime.trim().toLowerCase())
+        .filter((mime) => mime !== '' && mime.includes('/') && !mime.startsWith('text/')),
+    ),
+  );
+
+  const aligned = new Set(
+    sanitized.filter((mime) => {
+      if (mime.startsWith('image/')) return inputModalities.includes('image');
+      if (mime.startsWith('audio/') || mime.startsWith('video/audio/')) return inputModalities.includes('audio');
+      if (mime.startsWith('video/')) return inputModalities.includes('video');
+      return inputModalities.includes('document');
+    }),
+  );
+
+  const hasImage = Array.from(aligned).some((mime) => mime.startsWith('image/'));
+  if (inputModalities.includes('image') && !hasImage) {
+    ['image/png', 'image/jpeg', 'image/webp'].forEach((mime) => aligned.add(mime));
+  }
+  const hasAudio = Array.from(aligned).some(
+    (mime) => mime.startsWith('audio/') || mime.startsWith('video/audio/'),
+  );
+  if (inputModalities.includes('audio') && !hasAudio) aligned.add('audio/wav');
+  const hasVideo = Array.from(aligned).some((mime) => mime.startsWith('video/'));
+  if (inputModalities.includes('video') && !hasVideo) {
+    ['video/mp4', 'video/webm'].forEach((mime) => aligned.add(mime));
+  }
+  const hasDocument = Array.from(aligned).some(
+    (mime) => !mime.startsWith('image/') && !mime.startsWith('audio/') && !mime.startsWith('video/'),
+  );
+  if (inputModalities.includes('document') && !hasDocument) aligned.add('application/pdf');
+
+  return Array.from(aligned);
+}
+
+/** 全量编辑按选择替换；单模型编辑只替换目标，兄弟绑定原样交给后端同步以保留路由和策略。 */
+export function resolveProviderBindingsForSave(
+  providerId: string,
+  submittedBindings: ProviderModelBinding[],
+  currentBindings: ProviderModelBinding[],
+  editingSingleModel: ProviderModelBinding | null,
+): ProviderModelBinding[] {
+  if (!editingSingleModel) return submittedBindings;
+
+  const providerBindings = currentBindings.filter((binding) => binding.provider_config_id === providerId);
+  const updated = submittedBindings.find((binding) =>
+    binding.binding_id === editingSingleModel.binding_id &&
+    binding.provider_config_id === providerId &&
+    binding.provider_model_id === editingSingleModel.provider_model_id,
+  );
+  if (editingSingleModel.provider_config_id !== providerId || !updated ||
+    !providerBindings.some((binding) => binding.binding_id === editingSingleModel.binding_id)) {
+    throw new Error('待编辑模型不存在或编辑结果不匹配，请关闭编辑器后重试');
+  }
+
+  return providerBindings.map((binding) =>
+    binding.binding_id === editingSingleModel.binding_id ? updated : binding,
+  );
+}
+
+/** 编辑器配置项 → 最终绑定（1:1 对齐 CMP `buildFinalProviderModelBindings`）。 */
+export function buildFinalProviderModelBindings(
+  fetchedModelConfigs: CatalogModelConfig[],
+  selectedModelIds: string[],
+  initialModels: ProviderModelBinding[],
+  providerId: string,
+  protocol: ProviderProtocol,
+): ProviderModelBinding[] {
+  const selectedSet = new Set(selectedModelIds);
+
+  return fetchedModelConfigs
+    .filter((config) => selectedSet.has(config.id))
+    .map((config) => {
+      const existing = initialModels.find(
+        (model) => model.provider_config_id === providerId && model.provider_model_id === config.id,
+      );
+      const bindingId = existing?.binding_id ?? createBindingId();
+      const useDefaultImageCapabilities = config.isImageGeneration && !existing;
+
+      const inputModalities = useDefaultImageCapabilities
+        ? ['text']
+        : Array.from(
+            new Set([
+              ...config.inputModalities,
+              'text',
+              ...(config.isVision ? ['image'] : []),
+            ]),
+          ).filter((modality) => (modality === 'image' ? config.isVision : true));
+
+      const inputMimeTypes = useDefaultImageCapabilities
+        ? []
+        : normalizeAlignedInputMimeTypes(config.inputMimeTypes, inputModalities);
+
+      const effectiveRoles = useDefaultImageCapabilities
+        ? ['image_generation']
+        : config.roles.filter((role) => role === 'agent' || role === 'image_generation').length > 0
+          ? config.roles.filter((role) => role === 'agent' || role === 'image_generation')
+          : [config.isImageGeneration ? 'image_generation' : 'agent'];
+
+      const effectiveOutputModalities: string[] = [];
+      if (effectiveRoles.includes('agent')) effectiveOutputModalities.push('text');
+      if (effectiveRoles.includes('image_generation')) effectiveOutputModalities.push('image');
+
+      return {
+        binding_id: bindingId,
+        provider_config_id: providerId,
+        provider_model_id: config.id,
+        canonical_model_id: existing?.canonical_model_id ?? null,
+        provider_vendor: config.vendor ?? existing?.provider_vendor ?? '',
+        display_name: config.name,
+        identity_resolution: existing?.identity_resolution ?? {
+          status: 'unresolved',
+          source: 'user_configured',
+          confidence: 'unknown',
+        },
+        source: 'byok',
+        capabilities: {
+          roles: effectiveRoles,
+          input_modalities: inputModalities,
+          output_modalities: effectiveOutputModalities,
+          tools: useDefaultImageCapabilities ? false : config.isTools,
+          input_mime_types: inputMimeTypes,
+          reasoning: useDefaultImageCapabilities
+            ? { supported: false }
+            : draftToReasoningCapability(config.reasoningDraft, protocol, config.outputTokenLimit ?? null),
+        },
+        token_limits: {
+          context_window: useDefaultImageCapabilities ? undefined : config.inputTokenLimit ?? undefined,
+          context_window_source: useDefaultImageCapabilities
+            ? 'unknown'
+            : config.inputTokenLimitSource,
+          input_token_limit: useDefaultImageCapabilities ? undefined : config.inputTokenLimit ?? undefined,
+          input_token_limit_source: useDefaultImageCapabilities
+            ? 'unknown'
+            : config.inputTokenLimitSource,
+          output_token_limit: useDefaultImageCapabilities ? undefined : config.outputTokenLimit ?? undefined,
+          output_token_limit_source: useDefaultImageCapabilities
+            ? 'unknown'
+            : config.outputTokenLimitSource,
+        },
+        compression_policy: useDefaultImageCapabilities
+          ? undefined
+          : config.compressionPolicy ?? existing?.compression_policy ?? undefined,
+        tokenizer: existing?.tokenizer ?? null,
+        enabled: existing?.enabled ?? true,
+      } satisfies ProviderModelBinding;
+    });
+}
+
+/** 新建手工模型的默认配置（1:1 对齐 CMP `ManualAddModelDialog` 的 onConfirm 分支）。 */
+export function createManualCatalogModel(
+  id: string,
+  name: string,
+  vendor: string,
+): CatalogModelConfig {
+  return {
+    id,
+    name: name.trim() !== '' ? name.trim() : id,
+    vendor: vendor.trim() !== '' ? vendor.trim() : null,
+    inputTokenLimit: 131_072,
+    inputTokenLimitSource: 'configured',
+    outputTokenLimit: 4_096,
+    outputTokenLimitSource: 'configured',
+    isVision: true,
+    inputModalities: ['text', 'image'],
+    outputModalities: ['text'],
+    inputMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    roles: [],
+    isImageGeneration: false,
+    compressionPolicy: null,
+    reasoningMappings: {},
+    isReasoning: false,
+    reasoningDraft: {
+      enabled: false,
+      levels: [],
+      customValue: null,
+      thinkingBudget: null,
+      minThinkingBudget: null,
+      mappings: {},
+    },
+    isTools: true,
+    isUnavailable: false,
+  };
+}
+
+/** 供外部复用的默认策略构造（避免重复实现）。 */
+export const defaultCatalogPolicy = defaultForCustomModel;

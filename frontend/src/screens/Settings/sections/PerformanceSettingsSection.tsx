@@ -1,0 +1,169 @@
+import React, { useEffect, useState } from 'react';
+import { Activity, Cpu, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
+import type { RuntimePerformanceSnapshot } from '../../../mygo';
+import { StudioApi } from '../../../ipc/bindings';
+import { useTranslation } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
+import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
+
+export interface PerformanceSettingsSectionProps {
+  enabled: boolean;
+}
+
+/** 性能与资源分区（对齐 CMP PerformanceSettingsSection 的双资源面板与内存整理）。 */
+export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProps> = ({ enabled }) => {
+  const { s } = useTranslation();
+  const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);
+  const [isTrimming, setIsTrimming] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await StudioApi.getRuntimePerformanceSnapshot();
+        if (!cancelled) setSnapshot(next);
+      } catch {
+        // 保持最后一帧真实数据，避免用伪造值填充。
+      }
+    };
+    void load();
+    const timer = setInterval(load, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [enabled]);
+
+  const handleTrim = async () => {
+    setIsTrimming(true);
+    try {
+      const stats = await StudioApi.triggerGC();
+      const next = await StudioApi.getRuntimePerformanceSnapshot();
+      setSnapshot(next);
+      notify.success(
+        stats && stats.freed_alloc_bytes > 0
+          ? s.settingsMemoryTrimSuccessWithFreed.replace('$freedMb', formatMB(stats.freed_alloc_bytes))
+          : s.settingsMemoryTrimSuccess,
+      );
+    } catch (err: any) {
+      notify.error(err?.message || s.commonError);
+    } finally {
+      setIsTrimming(false);
+    }
+  };
+
+  const processCPU = snapshot?.normalized_cpu_percent ?? 0;
+  const isCpuIdle = processCPU < 1;
+  const rssMB = bytesToMB(snapshot?.physical_rss_bytes ?? 0);
+  const goHeapMB = bytesToMB(snapshot?.heap_alloc_bytes ?? 0);
+  const goHeapSysMB = bytesToMB(snapshot?.heap_sys_bytes ?? 0);
+  const goRuntimeSysMB = bytesToMB(snapshot?.sys_bytes ?? 0);
+
+  return (
+    <SettingsCard title={s.settingsPerfRealtimeTitle} icon={<Activity size={18} />}>
+      <div className="grid grid-cols-1 gap-3 py-1 md:grid-cols-2">
+        <ResourcePanel
+          icon={<Cpu size={16} />}
+          title={s.settingsProcessCpuLabel}
+          subtitle={s.settingsProcessCpuDesc}
+          value={snapshot ? `${processCPU.toFixed(1)}%` : '--'}
+          detail={`${s.settingsSystemCpuLabel}: ${snapshot ? snapshot.system_cpu_percent.toFixed(1) : '--'}%`}
+          meta={`${s.settingsProcessCpuPerCoreLabel}: ${snapshot ? snapshot.process_cpu_percent.toFixed(1) : '--'}% · ${snapshot?.available_processors ?? '--'} ${s.settingsPerfCoreCountLabel}`}
+          progress={Math.min(1, processCPU / 100)}
+          badge={isCpuIdle ? s.settingsCpuStatusIdle : s.settingsCpuStatusActive}
+          badgeTone={isCpuIdle ? 'success' : 'info'}
+        />
+        <ResourcePanel
+          icon={<MemoryStick size={16} />}
+          title={s.settingsProcessRssLabel}
+          subtitle={s.settingsProcessRssGoDesc}
+          value={snapshot ? `${rssMB} MB` : '--'}
+          detail={`${s.settingsGoHeapLabel}: ${snapshot ? goHeapMB : '--'} MB`}
+          meta={`${s.settingsGoHeapReservedLabel}: ${snapshot ? goHeapSysMB : '--'} MB · ${s.settingsGoRuntimeSysLabel}: ${snapshot ? goRuntimeSysMB : '--'} MB`}
+          progress={snapshot && snapshot.sys_bytes > 0 ? Math.min(1, snapshot.heap_alloc_bytes / snapshot.sys_bytes) : 0}
+        />
+      </div>
+
+      <SettingsDivider />
+      <div className="py-1">
+        <SettingRow
+          icon={<Settings2 size={18} />}
+          title={s.settingsMemoryStrategyLabel}
+          description={s.settingsMemoryStrategyDesc}
+        >
+          <button
+            type="button"
+            onClick={() => void handleTrim()}
+            disabled={isTrimming}
+            className="flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:opacity-60"
+            style={{
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              color: 'var(--md-sys-color-on-surface)',
+            }}
+          >
+            <RefreshCw size={13} className={isTrimming ? 'animate-spin' : ''} />
+            {isTrimming ? s.settingsPerfGcRunning : s.settingsMemoryTrimBtn}
+          </button>
+        </SettingRow>
+      </div>
+    </SettingsCard>
+  );
+};
+
+const ResourcePanel: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  value: string;
+  detail: string;
+  meta: string;
+  progress: number;
+  badge?: string;
+  badgeTone?: 'success' | 'info';
+}> = ({ icon, title, subtitle, value, detail, meta, progress, badge, badgeTone }) => (
+  <div
+    className="rounded-xl border p-3.5"
+    style={{
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)',
+    }}
+  >
+    <div className="flex items-start justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--md-sys-color-primary)]/10 text-[var(--md-sys-color-primary)]">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-xs font-semibold">{title}</div>
+          <div className="truncate text-[10px] text-[var(--md-sys-color-on-surface-variant)]">{subtitle}</div>
+        </div>
+      </div>
+      {badge && (
+        <span
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+            badgeTone === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'
+          }`}
+        >
+          {badge}
+        </span>
+      )}
+    </div>
+    <div className="mt-3 flex items-baseline gap-2">
+      <span className="font-mono text-2xl font-bold">{value}</span>
+      <span className="text-[10px] text-[var(--md-sys-color-on-surface-variant)]">{detail}</span>
+    </div>
+    <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-variant)]">
+      <div className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-300" style={{ width: `${Math.max(0, Math.min(1, progress)) * 100}%` }} />
+    </div>
+    <div className="mt-2 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">{meta}</div>
+  </div>
+);
+
+function bytesToMB(bytes: number): number {
+  return Math.round(bytes / 1024 / 1024);
+}
+
+function formatMB(bytes: number): string {
+  return String(Math.max(0, Math.round(bytes / 1024 / 1024)));
+}

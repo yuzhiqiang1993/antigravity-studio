@@ -1,0 +1,307 @@
+package session
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// AgyHubSummaryItem App 端 `agyhub_summaries_proto.pb` 索引中的单条会话摘要。
+//
+// 1:1 对齐 CMP `AgyHubSummariesDecoder.kt`：
+// 该索引由 Antigravity 2.0 官方维护，是标题、步数、工作区与子代理标记的权威真源。
+type AgyHubSummaryItem struct {
+	ID              string
+	Title           string
+	StepCount       int
+	WorkspacePath   string
+	WorkspacePaths  []string
+	TimestampMillis int64
+	IsSubagent      bool
+}
+
+const (
+	// agyHubMaxFileBytes 超大文件安全阈值（对齐 CMP 的 30MB 防护）。
+	agyHubMaxFileBytes = 30 * 1024 * 1024
+	// agyHubSubagentField 官方真源：只要存在 Field 23（无论 0/1）即视为子代理/子轨迹。
+	agyHubSubagentField = 23
+)
+
+var (
+	workspaceURIRegex = regexp.MustCompile(`(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+`)
+	agyHubTimeFields  = []int{3, 10, 7}
+)
+
+// DecodeAgyHubSummaries 解析 App 端会话汇总索引；文件缺失或损坏时返回空集合。
+func DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
+	result := make(map[string]AgyHubSummaryItem)
+	if strings.TrimSpace(file) == "" {
+		return result
+	}
+	fi, err := os.Stat(file)
+	if err != nil || fi.IsDir() || fi.Size() <= 0 || fi.Size() > agyHubMaxFileBytes {
+		return result
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return result
+	}
+	return decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
+}
+
+func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSummaryItem {
+	result := make(map[string]AgyHubSummaryItem)
+	for _, field := range readProtoFields(raw) {
+		if field.wire != 2 || field.bytes == nil {
+			continue
+		}
+		entryFields := readProtoFields(field.bytes)
+		idField := findProtoField(entryFields, 1, 2)
+		summaryField := findProtoField(entryFields, 2, 2)
+		if idField == nil || summaryField == nil || summaryField.bytes == nil {
+			continue
+		}
+		id := strings.TrimSpace(string(idField.bytes))
+		if id == "" {
+			continue
+		}
+
+		sumFields := readProtoFields(summaryField.bytes)
+		var item AgyHubSummaryItem
+		item.ID = id
+		if f := findProtoField(sumFields, 1, 2); f != nil {
+			item.Title = SanitizeUTF8(string(f.bytes))
+		}
+		if f := findProtoField(sumFields, 2, 0); f != nil {
+			item.StepCount = int(f.varint)
+		}
+		item.IsSubagent = findProtoField(sumFields, agyHubSubagentField, 0) != nil
+
+		var workspaces []string
+		for _, sf := range sumFields {
+			if sf.wire != 2 || sf.bytes == nil {
+				continue
+			}
+			switch sf.number {
+			case 9:
+				for _, sub := range readProtoFields(sf.bytes) {
+					if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+						continue
+					}
+					if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+						workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+					}
+				}
+			case 17:
+				for _, f17 := range readProtoFields(sf.bytes) {
+					if f17.wire != 2 || f17.bytes == nil {
+						continue
+					}
+					switch f17.number {
+					case 7:
+						if uri := strings.TrimSpace(string(f17.bytes)); isValidWorkspaceURI(uri) {
+							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+						}
+					case 1:
+						for _, sub := range readProtoFields(f17.bytes) {
+							if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+								continue
+							}
+							if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+								workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// 兜底：规范字段未命中时，从其它字节字段里正则捞取合规 URI（跳过标题/快照/子代理标记）。
+		if len(workspaces) == 0 {
+			for _, sf := range sumFields {
+				if sf.wire != 2 || sf.bytes == nil {
+					continue
+				}
+				if sf.number == 1 || sf.number == 15 || sf.number == agyHubSubagentField {
+					continue
+				}
+				text := strings.TrimSpace(string(sf.bytes))
+				if match := workspaceURIRegex.FindString(text); match != "" {
+					workspaces = append(workspaces, SanitizeWorkspacePath(match))
+				} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
+					workspaces = append(workspaces, SanitizeWorkspacePath(text))
+				}
+			}
+		}
+
+		item.WorkspacePaths = dedupePaths(workspaces)
+		if len(item.WorkspacePaths) > 0 {
+			item.WorkspacePath = item.WorkspacePaths[0]
+		}
+
+		var timestamp int64
+		for _, num := range agyHubTimeFields {
+			tf := findProtoField(sumFields, num, 2)
+			if tf == nil || tf.bytes == nil {
+				continue
+			}
+			tfFields := readProtoFields(tf.bytes)
+			sec := uint64(0)
+			nano := uint64(0)
+			if f := findProtoField(tfFields, 1, 0); f != nil {
+				sec = f.varint
+			}
+			if f := findProtoField(tfFields, 2, 0); f != nil {
+				nano = f.varint
+			}
+			if sec > 0 {
+				timestamp = int64(sec)*1000 + int64(nano/1_000_000)
+				break
+			}
+		}
+		if timestamp <= 0 {
+			timestamp = fallbackMtime
+		}
+		item.TimestampMillis = timestamp
+
+		result[id] = item
+	}
+	return result
+}
+
+// SanitizeUTF8 丢弃非法 UTF-8 字节。
+//
+// protobuf 与本地文本快照都可能夹带二进制碎片；一旦原样进到 JSON 响应，
+// 严格编码器（如 mygo 的 jsontext）会拒绝整个响应，导致前端拿到空列表。
+func SanitizeUTF8(value string) string {
+	if utf8.ValidString(value) {
+		return value
+	}
+	return strings.ToValidUTF8(value, "")
+}
+
+// isValidWorkspaceURI 判定候选字符串是否像真实工作区 URI（对齐 CMP isValidWorkspaceUri）。
+func isValidWorkspaceURI(uri string) bool {
+	if uri == "" {
+		return false
+	}
+	for _, r := range uri {
+		if r < ' ' || r == 127 {
+			return false
+		}
+	}
+	if strings.HasSuffix(uri, ":") {
+		return false
+	}
+	if strings.HasPrefix(uri, "file://") ||
+		strings.HasPrefix(uri, "vscode-remote://") ||
+		strings.HasPrefix(uri, "ssh://") ||
+		strings.HasPrefix(uri, "/") {
+		return true
+	}
+	// Windows 盘符路径：C:/foo 或 C:\foo
+	return len(uri) >= 3 && uri[1] == ':' && (uri[2] == '/' || uri[2] == '\\')
+}
+
+func dedupePaths(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// ──────────────────────────────────────────────
+// 极简 Protobuf wire-format 读取（对齐 CMP ProtobufLite）
+// ──────────────────────────────────────────────
+
+type protoField struct {
+	number int
+	wire   int
+	varint uint64
+	bytes  []byte
+}
+
+func readProtoFields(buffer []byte) []protoField {
+	var fields []protoField
+	offset := 0
+	for offset < len(buffer) {
+		tag, next, ok := readProtoVarint(buffer, offset)
+		if !ok {
+			return fields
+		}
+		offset = next
+		field := protoField{number: int(tag >> 3), wire: int(tag & 0x7)}
+		switch field.wire {
+		case 0:
+			value, nextOffset, ok := readProtoVarint(buffer, offset)
+			if !ok {
+				return fields
+			}
+			field.varint = value
+			offset = nextOffset
+		case 1:
+			if offset+8 > len(buffer) {
+				return fields
+			}
+			offset += 8
+		case 2:
+			length, nextOffset, ok := readProtoVarint(buffer, offset)
+			if !ok {
+				return fields
+			}
+			end := nextOffset + int(length)
+			if end > len(buffer) || end < nextOffset {
+				return fields
+			}
+			field.bytes = buffer[nextOffset:end]
+			offset = end
+		case 5:
+			if offset+4 > len(buffer) {
+				return fields
+			}
+			offset += 4
+		default:
+			return fields
+		}
+		fields = append(fields, field)
+	}
+	return fields
+}
+
+func readProtoVarint(buffer []byte, offset int) (uint64, int, bool) {
+	var result uint64
+	var shift uint
+	pos := offset
+	for pos < len(buffer) {
+		b := buffer[pos]
+		pos++
+		result |= uint64(b&0x7F) << shift
+		if b&0x80 == 0 {
+			return result, pos, true
+		}
+		shift += 7
+		if shift >= 64 {
+			return 0, pos, false
+		}
+	}
+	return 0, pos, false
+}
+
+func findProtoField(fields []protoField, number, wire int) *protoField {
+	for i := range fields {
+		if fields[i].number == number && fields[i].wire == wire {
+			return &fields[i]
+		}
+	}
+	return nil
+}

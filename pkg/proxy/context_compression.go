@@ -1,0 +1,127 @@
+package proxy
+
+import (
+	"regexp"
+	"strings"
+)
+
+// ContextCompressionState 与 CMP ContextCompressionState 对齐的上下文压缩/辅助请求状态。
+type ContextCompressionState string
+
+const (
+	CompressionStateNone               ContextCompressionState = "none"
+	CompressionStateCompressed         ContextCompressionState = "compressed"
+	CompressionStateCompressionTask    ContextCompressionState = "compression_task"
+	CompressionStateTitleGeneration    ContextCompressionState = "title_generation"
+	CompressionStateTerminalClassifier ContextCompressionState = "terminal_classifier"
+	CompressionStateWebSearch          ContextCompressionState = "web_search"
+)
+
+const maxCompressionScanChars = 16384
+
+var (
+	// 与 CMP ContextCompressionDetector 对齐的请求前缀正则。
+	agentRequestRegex      = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']agent/`)
+	checkpointRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']checkpoint[/"']`)
+	chatPrefixRegex        = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']chat/`)
+	searchPrefixRegex      = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']search[/"']`)
+)
+
+// DetectContextCompressionState 识别请求是否属于宿主后台的上下文压缩/辅助任务。
+//
+// 对齐 CMP 的核心规则：
+//  1. `requestId: agent/...` 是主交互请求，拥有最高优先级，绝不被正文中的提示词误判；
+//  2. `chat/...` + 终端等待分类器指令 → TERMINAL_CLASSIFIER；
+//  3. `search/...` / `chat/...` / `checkpoint/...` + 搜索引擎指令 → WEB_SEARCH；
+//  4. `checkpoint/...` + 标题生成指令 → TITLE_GENERATION；
+//  5. 其余 `checkpoint/...` → COMPRESSION_TASK。
+func DetectContextCompressionState(rawBody []byte) ContextCompressionState {
+	if len(rawBody) == 0 {
+		return CompressionStateNone
+	}
+
+	snippetLen := len(rawBody)
+	if snippetLen > maxCompressionScanChars {
+		snippetLen = maxCompressionScanChars
+	}
+	snippet := string(rawBody[:snippetLen])
+
+	// 主交互请求铁律：agent/... 永远视为正常对话。
+	if agentRequestRegex.MatchString(snippet) {
+		return CompressionStateNone
+	}
+
+	if isTerminalClassifierRequest(snippet) {
+		return CompressionStateTerminalClassifier
+	}
+	if isWebSearchRequest(snippet) {
+		return CompressionStateWebSearch
+	}
+	if isTitleGenerationRequest(snippet) {
+		return CompressionStateTitleGeneration
+	}
+	if checkpointRequestRegex.MatchString(snippet) {
+		return CompressionStateCompressionTask
+	}
+	return CompressionStateNone
+}
+
+// IsAuxiliaryTask 判定该状态是否属于账号池意义上的辅助任务。
+// 与 CMP OfficialPassthroughPreflight 一致：标题生成、联网搜索、终端分类器、
+// 上下文压缩任务都属于后台辅助请求，不得占用新的粘性会话账号。
+func IsAuxiliaryTask(state ContextCompressionState) bool {
+	switch state {
+	case CompressionStateTitleGeneration,
+		CompressionStateWebSearch,
+		CompressionStateTerminalClassifier,
+		CompressionStateCompressionTask:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTerminalClassifierRequest(snippet string) bool {
+	if !chatPrefixRegex.MatchString(snippet) {
+		return false
+	}
+	return containsInSystemInstructionOrWhole(
+		snippet,
+		"actively waiting for the user to type something into stdin",
+	)
+}
+
+func isTitleGenerationRequest(snippet string) bool {
+	if !checkpointRequestRegex.MatchString(snippet) {
+		return false
+	}
+	return containsInSystemInstructionOrWhole(snippet, "conversation title generator")
+}
+
+func isWebSearchRequest(snippet string) bool {
+	hasPrefix := searchPrefixRegex.MatchString(snippet) ||
+		chatPrefixRegex.MatchString(snippet) ||
+		checkpointRequestRegex.MatchString(snippet)
+	if !hasPrefix {
+		return false
+	}
+	return containsInSystemInstructionOrWhole(snippet, "search engine bot")
+}
+
+// containsInSystemInstructionOrWhole 优先在 systemInstruction 后 1024 字符内查找，
+// 找不到时回退到全文查找（对齐 CMP）。
+func containsInSystemInstructionOrWhole(snippet, needle string) bool {
+	lowerNeedle := strings.ToLower(needle)
+	lowerSnippet := strings.ToLower(snippet)
+
+	if idx := strings.Index(lowerSnippet, "systeminstruction"); idx != -1 {
+		end := idx + 1024
+		if end > len(lowerSnippet) {
+			end = len(lowerSnippet)
+		}
+		if strings.Contains(lowerSnippet[idx:end], lowerNeedle) {
+			return true
+		}
+	}
+	return strings.Contains(lowerSnippet, lowerNeedle)
+}

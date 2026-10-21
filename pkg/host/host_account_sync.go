@@ -1,0 +1,589 @@
+package host
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// 宿主活跃态防抖宽限期，对齐 Kotlin DefaultHostAccountService。
+const hostActiveGracePeriod = 60 * time.Second
+
+// HostAccountSyncService 宿主账号同步与活跃态感知。
+//
+// 对齐 Kotlin DefaultHostAccountService：
+//   - 周期探测 IDE / App / CLI 的真实登录账号；
+//   - 活跃态带 60s 宽限期，避免系统命令或网络抖动导致 UI 掉标闪烁；
+//   - 自动把宿主已登录账号导入 Studio 账号池（含 refresh_token 补齐）；
+//   - 切号前可通过 PrepareForSwitch 失效旧证据。
+type HostAccountSyncService struct {
+	mu              sync.Mutex
+	syncMu          sync.Mutex
+	accountStore    *store.AccountStore
+	hostManager     *HostManager
+	onQuotaRefresh  func(accountID string)
+	onActiveChanged func(ideEmail, appCliEmail string)
+
+	ideActiveEmail    string
+	ideActiveAt       time.Time
+	appCliActiveEmail string
+	appCliActiveAt    time.Time
+	generation        int64
+
+	running bool
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+// NewHostAccountSyncService 创建宿主账号同步服务。
+func NewHostAccountSyncService(
+	accountStore *store.AccountStore,
+	hostManager *HostManager,
+	onQuotaRefresh func(accountID string),
+	onActiveChanged ...func(ideEmail, appCliEmail string),
+) *HostAccountSyncService {
+	service := &HostAccountSyncService{
+		accountStore:   accountStore,
+		hostManager:    hostManager,
+		onQuotaRefresh: onQuotaRefresh,
+	}
+	if len(onActiveChanged) > 0 {
+		service.onActiveChanged = onActiveChanged[0]
+	}
+	return service
+}
+
+// Start 启动后台周期同步。
+func (s *HostAccountSyncService) Start(interval time.Duration) {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.done = make(chan struct{})
+	s.running = true
+	s.mu.Unlock()
+
+	go func() {
+		defer close(s.done)
+		// 启动即同步一次
+		s.Sync()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.Sync()
+			}
+		}
+	}()
+}
+
+// Stop 停止后台同步。
+func (s *HostAccountSyncService) Stop() {
+	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return
+	}
+	cancel := s.cancel
+	done := s.done
+	s.running = false
+	s.cancel = nil
+	s.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
+// PrepareForSwitch 在切号前失效旧探测证据（对齐 KMP prepareForSwitch）。
+func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
+	if !appCli && !ide {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.generation++
+	clearLanguageServerPortCache()
+	if appCli {
+		s.appCliActiveEmail = ""
+		s.appCliActiveAt = time.Time{}
+	}
+	if ide {
+		s.ideActiveEmail = ""
+		s.ideActiveAt = time.Time{}
+	}
+}
+
+// ActiveEmails 返回当前（含宽限期）的宿主活跃邮箱。
+func (s *HostAccountSyncService) ActiveEmails() (ideEmail, appCliEmail string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	ideEmail = s.ideActiveEmail
+	appCliEmail = s.appCliActiveEmail
+	if ideEmail != "" && !s.ideActiveAt.IsZero() && now.Sub(s.ideActiveAt) > hostActiveGracePeriod {
+		ideEmail = ""
+	}
+	if appCliEmail != "" && !s.appCliActiveAt.IsZero() && now.Sub(s.appCliActiveAt) > hostActiveGracePeriod {
+		appCliEmail = ""
+	}
+	return ideEmail, appCliEmail
+}
+
+// Sync 执行一次宿主账号同步。
+func (s *HostAccountSyncService) Sync() {
+	if s.accountStore == nil {
+		return
+	}
+
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
+	// 历史版本把毫秒写进 IDE OAuthTokenInfo.expiry（秒），会导致 IDE 永不刷新 Token。
+	// 这里做一次自愈修复，只在检测到异常值时写盘。
+	if repaired, err := RepairLegacyIdeCredentialExpiry(context.Background()); err == nil && repaired {
+		log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
+	}
+
+	s.mu.Lock()
+	generation := s.generation
+	s.mu.Unlock()
+
+	ideEvidence := s.detectIdeEvidence()
+	appCliEvidence := s.detectAppCliEvidence()
+
+	now := time.Now()
+	s.mu.Lock()
+	if generation != s.generation {
+		s.mu.Unlock()
+		return
+	}
+	wasIDEWithinGrace := s.ideActiveEmail != "" &&
+		(s.ideActiveAt.IsZero() || now.Sub(s.ideActiveAt) <= hostActiveGracePeriod)
+	wasAppCliWithinGrace := s.appCliActiveEmail != "" &&
+		(s.appCliActiveAt.IsZero() || now.Sub(s.appCliActiveAt) <= hostActiveGracePeriod)
+	// 活跃态更新（带 60s 宽限期防抖）
+	previousIDE, previousAppCli := s.ideActiveEmail, s.appCliActiveEmail
+	if !s.ideActiveAt.IsZero() && now.Sub(s.ideActiveAt) > hostActiveGracePeriod {
+		previousIDE = ""
+	}
+	if !s.appCliActiveAt.IsZero() && now.Sub(s.appCliActiveAt) > hostActiveGracePeriod {
+		previousAppCli = ""
+	}
+	if ideEvidence.RuntimeProfile != nil {
+		s.ideActiveAt = now
+		s.ideActiveEmail = strings.TrimSpace(ideEvidence.RuntimeProfile.Email)
+	} else if !wasIDEWithinGrace &&
+		(s.ideActiveAt.IsZero() || now.Sub(s.ideActiveAt) > hostActiveGracePeriod) {
+		s.ideActiveEmail = ""
+	}
+	if appCliEvidence.RuntimeProfile != nil {
+		s.appCliActiveAt = now
+		s.appCliActiveEmail = strings.TrimSpace(appCliEvidence.RuntimeProfile.Email)
+	} else if !wasAppCliWithinGrace &&
+		(s.appCliActiveAt.IsZero() || now.Sub(s.appCliActiveAt) > hostActiveGracePeriod) {
+		s.appCliActiveEmail = ""
+	}
+	nextIDE, nextAppCli := s.ideActiveEmail, s.appCliActiveEmail
+	s.mu.Unlock()
+	activeChanged := previousIDE != nextIDE || previousAppCli != nextAppCli
+
+	// 自动导入宿主账号（对齐 KMP syncHostAccounts）
+	if profile := ideEvidence.Profile(); profile != nil {
+		s.importHostProfile(*profile, ideEvidence.RuntimeProfile != nil)
+	}
+	if profile := appCliEvidence.Profile(); profile != nil {
+		// App 与 CLI 共用一份凭据；优先采用能确认运行态的 App，其次 CLI。
+		s.importHostProfile(*profile, appCliEvidence.RuntimeProfile != nil)
+	}
+	if activeChanged && s.onActiveChanged != nil {
+		s.onActiveChanged(nextIDE, nextAppCli)
+	}
+}
+
+// HostAccountEvidence 保存单个宿主生态的账号证据。
+// RuntimeProfile 只来自运行态接口；Profile 为运行态优先、静态配置兜底的导入来源。
+type HostAccountEvidence struct {
+	RuntimeProfile    *model.AccountProfile
+	ConfiguredProfile *model.AccountProfile
+}
+
+// Profile 返回用于导入账号池的证据，运行态优先。
+func (e HostAccountEvidence) Profile() *model.AccountProfile {
+	if e.RuntimeProfile != nil {
+		return e.RuntimeProfile
+	}
+	return e.ConfiguredProfile
+}
+
+func (s *HostAccountSyncService) detectIdeEvidence() HostAccountEvidence {
+	evidence := HostAccountEvidence{}
+	if s.hostManager != nil {
+		for _, h := range s.hostManager.DetectAll(0) {
+			if h.Type != model.HostTypeIDE || !h.IsRunning || h.ActiveEmail == nil {
+				continue
+			}
+			email := strings.TrimSpace(*h.ActiveEmail)
+			if model.IsValidAccountEmail(email) {
+				evidence.RuntimeProfile = &model.AccountProfile{
+					Email: email,
+					Name:  hostDisplayName(email),
+					Tier:  model.TierPro,
+				}
+			}
+			break
+		}
+	}
+	if profile := readStateDbProfile(model.HostTypeIDE); profile != nil {
+		evidence.ConfiguredProfile = profile
+	}
+	return evidence
+}
+
+func (s *HostAccountSyncService) detectAppCliEvidence() HostAccountEvidence {
+	evidence := HostAccountEvidence{}
+	if s.hostManager != nil {
+		var cliProfile *model.AccountProfile
+		for _, h := range s.hostManager.DetectAll(0) {
+			if (h.Type != model.HostTypeApp && h.Type != model.HostTypeCLI) ||
+				!h.IsRunning || h.ActiveEmail == nil {
+				continue
+			}
+			email := strings.TrimSpace(*h.ActiveEmail)
+			if !model.IsValidAccountEmail(email) {
+				continue
+			}
+			profile := &model.AccountProfile{
+				Email: email,
+				Name:  hostDisplayName(email),
+				Tier:  model.TierPro,
+			}
+			if h.Type == model.HostTypeApp {
+				evidence.RuntimeProfile = profile
+				break
+			}
+			if cliProfile == nil {
+				cliProfile = profile
+			}
+		}
+		if evidence.RuntimeProfile == nil {
+			evidence.RuntimeProfile = cliProfile
+		}
+	}
+	if profile := readAppCliCredentialProfile(); profile != nil {
+		evidence.ConfiguredProfile = profile
+	} else if home, err := os.UserHomeDir(); err == nil {
+		if profile := readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home)); profile != nil {
+			evidence.ConfiguredProfile = profile
+		}
+	}
+	return evidence
+}
+
+// readStateDbProfile 读取 IDE state.vscdb 中的静态账号配置。
+func readStateDbProfile(hostType model.HostType) *model.AccountProfile {
+	dbPath, err := ResolveStateDbPath(hostType)
+	if err != nil || !fileExists(dbPath) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	profile, err := NewSQLiteStateDbInjector().ReadProfile(ctx, dbPath)
+	if err != nil || profile == nil || !model.IsValidAccountEmail(profile.Email) {
+		return nil
+	}
+	profile.Email = strings.TrimSpace(profile.Email)
+	return profile
+}
+
+// readAppCliCredentialProfile 读取 App/CLI 共享凭据中的静态账号配置。
+func readAppCliCredentialProfile() *model.AccountProfile {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	for _, path := range appCliCredentialFiles(home) {
+		if profile := readAppCliCredentialProfileFromPath(path); profile != nil {
+			return profile
+		}
+	}
+	return nil
+}
+
+// readAppCliCredentialProfileFromPath 读取指定共享凭据文件（测试与自定义数据目录使用）。
+func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var root map[string]any
+	if json.Unmarshal(raw, &root) != nil {
+		return nil
+	}
+	tokenObj, _ := root["token"].(map[string]any)
+	email := stringField(root, "email", "user_email", "antigravity_cockpit_active_email")
+	if email == "" && tokenObj != nil {
+		email = stringField(tokenObj, "email", "user_email")
+	}
+	accessToken := stringField(root, "access_token")
+	if accessToken == "" && tokenObj != nil {
+		accessToken = stringField(tokenObj, "access_token")
+	}
+	idToken := stringField(root, "id_token")
+	if idToken == "" && tokenObj != nil {
+		idToken = stringField(tokenObj, "id_token")
+	}
+	if !model.IsValidAccountEmail(email) {
+		if profile := profileFromCredentialToken(accessToken); profile != nil {
+			email = profile.Email
+		} else if profile := profileFromCredentialToken(idToken); profile != nil {
+			email = profile.Email
+		} else {
+			return nil
+		}
+	}
+	name := stringField(root, "name")
+	if name == "" && tokenObj != nil {
+		name = stringField(tokenObj, "name")
+	}
+	if name == "" {
+		if profile := profileFromCredentialToken(idToken); profile != nil {
+			name = profile.Name
+		}
+	}
+	if name == "" {
+		name = hostDisplayName(email)
+	}
+	tier := model.TierPro
+	if rawTier, ok := root["tier"].(string); ok {
+		tier = normalizeAccountTier(rawTier, model.TierPro)
+	}
+	return &model.AccountProfile{Email: email, Name: name, Tier: tier}
+}
+
+// importHostProfile 将宿主账号资料导入 Studio 账号池。
+func (s *HostAccountSyncService) importHostProfile(profile model.AccountProfile, isActive bool) {
+	email := strings.TrimSpace(profile.Email)
+	if !model.IsValidAccountEmail(email) {
+		return
+	}
+	if strings.TrimSpace(profile.Name) == "" {
+		profile.Name = hostDisplayName(email)
+	}
+	if profile.Tier == "" {
+		profile.Tier = model.TierPro
+	}
+	s.importHostAccount(email, profile.Name, profile.AvatarURL, profile.Tier, isActive)
+}
+
+// importHostAccount 将宿主登录账号导入 Studio 账号池。
+// 已存在时补齐缺失凭据；资料字段由 SaveAccount 的认证导入合并规则统一处理。
+func (s *HostAccountSyncService) importHostAccount(
+	email string,
+	name string,
+	avatarURL string,
+	tier model.AccountTier,
+	isActive bool,
+) {
+	email = strings.TrimSpace(email)
+	if !model.IsValidAccountEmail(email) {
+		return
+	}
+
+	accounts := s.accountStore.GetAccounts()
+	var existing *model.AccountInfo
+	for i := range accounts {
+		if strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), email) {
+			existing = &accounts[i]
+			break
+		}
+	}
+
+	refreshToken := ""
+	if existing != nil {
+		refreshToken = strings.TrimSpace(existing.Tokens.RefreshToken)
+	}
+	if refreshToken == "" {
+		refreshToken = findAvailableRefreshToken(email)
+	}
+
+	accessToken := ""
+	expiryTimestamp := time.Now().Unix() + 3600
+	if existing != nil {
+		existingAccess := strings.TrimSpace(existing.Tokens.AccessToken)
+		if existingAccess != "" && !strings.HasPrefix(existingAccess, "host:") {
+			accessToken = existing.Tokens.AccessToken
+			expiryTimestamp = existing.Tokens.ExpiryTimestamp
+		}
+	}
+	if refreshToken == "" {
+		accessToken = "host:" + auth.NewAccountID(email)
+	} else if accessToken == "" {
+		expiryTimestamp = 0
+	}
+
+	needsQuotaRefresh := existing == nil || (strings.TrimSpace(existing.Tokens.RefreshToken) == "" && refreshToken != "")
+
+	incoming := model.AccountInfo{
+		ID:      auth.NewAccountID(email),
+		Profile: model.AccountProfile{Email: email, Name: name, AvatarURL: avatarURL, Tier: tier},
+		Tokens: model.OAuthTokens{
+			AccessToken:     accessToken,
+			RefreshToken:    refreshToken,
+			ExpiryTimestamp: expiryTimestamp,
+			TokenType:       "Bearer",
+		},
+		IsActive: isActive,
+		Status:   model.AccountStatusActive,
+	}
+	if err := s.accountStore.ImportAuthenticatedAccount(incoming); err == nil && needsQuotaRefresh && refreshToken != "" && s.onQuotaRefresh != nil {
+		stored, lookupErr := s.accountStore.GetAccount(context.Background(), email)
+		id := incoming.ID
+		if lookupErr == nil {
+			id = stored.ID
+		}
+		go s.onQuotaRefresh(id)
+	}
+}
+
+// hostDisplayName 宿主未提供姓名时用邮箱前缀兜底。
+func hostDisplayName(email string) string {
+	if idx := strings.Index(email, "@"); idx > 0 {
+		return email[:idx]
+	}
+	return email
+}
+
+// findAvailableRefreshToken 在 App/CLI 共享凭据文件中查找指定邮箱的 refresh_token。
+// 对齐 Kotlin HostAccountDetector.findAvailableRefreshToken。
+func findAvailableRefreshToken(email string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	target := strings.ToLower(strings.TrimSpace(email))
+	dataDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DATA_DIR"))
+	if dataDir == "" {
+		dataDir = strings.TrimSpace(os.Getenv("GEMINI_DATA_DIR"))
+	}
+
+	for _, path := range appCliCredentialFiles(home) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var root map[string]any
+		if err := json.Unmarshal(raw, &root); err != nil {
+			continue
+		}
+		fileEmail := stringField(root, "email", "user_email", "antigravity_cockpit_active_email")
+		tokenObj, _ := root["token"].(map[string]any)
+		refresh := stringField(root, "refresh_token")
+		if refresh == "" && tokenObj != nil {
+			refresh = stringField(tokenObj, "refresh_token")
+		}
+		if refresh == "" {
+			continue
+		}
+		if strings.EqualFold(fileEmail, target) {
+			return refresh
+		}
+		if fileEmail == "" {
+			if profile := profileFromCredentialToken(stringField(root, "access_token")); profile != nil &&
+				strings.EqualFold(profile.Email, target) {
+				return refresh
+			}
+			if tokenObj != nil {
+				if profile := profileFromCredentialToken(stringField(tokenObj, "access_token")); profile != nil &&
+					strings.EqualFold(profile.Email, target) {
+					return refresh
+				}
+			}
+		}
+		// 凭据文件可能内嵌多账号文本，交给解析器识别
+		for _, entry := range auth.Parse(refresh) {
+			if strings.EqualFold(entry.Email, target) {
+				return refresh
+			}
+		}
+	}
+
+	// 回退到 App/CLI 的 jetski 独立凭据
+	jetski := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
+	if dataDir != "" {
+		jetski = filepath.Join(dataDir, "jetski-standalone-oauth-token")
+	}
+	if raw, err := os.ReadFile(jetski); err == nil {
+		var root map[string]any
+		if json.Unmarshal(raw, &root) == nil {
+			fileEmail := stringField(root, "email", "user_email")
+			tokenObj, _ := root["token"].(map[string]any)
+			refresh := stringField(root, "refresh_token")
+			if refresh == "" && tokenObj != nil {
+				refresh = stringField(tokenObj, "refresh_token")
+			}
+			if refresh != "" && (fileEmail == "" || strings.EqualFold(fileEmail, target)) {
+				return refresh
+			}
+		}
+	}
+	return ""
+}
+
+// profileFromCredentialToken 从 JWT access/id token 中解析邮箱，用于缺少显式 email 的凭据文件。
+func profileFromCredentialToken(token string) *model.AccountProfile {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	payload := parts[1]
+	switch len(payload) % 4 {
+	case 2:
+		payload += "=="
+	case 3:
+		payload += "="
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(payload, "="))
+	if err != nil {
+		return nil
+	}
+	var claims map[string]any
+	if json.Unmarshal(decoded, &claims) != nil {
+		return nil
+	}
+	email, _ := claims["email"].(string)
+	if !model.IsValidAccountEmail(email) {
+		return nil
+	}
+	name, _ := claims["name"].(string)
+	return &model.AccountProfile{Email: strings.TrimSpace(email), Name: strings.TrimSpace(name)}
+}
+
+// stringField 按顺序取第一个非空字符串字段。
+func stringField(obj map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}

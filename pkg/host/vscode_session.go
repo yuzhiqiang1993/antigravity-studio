@@ -1,0 +1,127 @@
+package host
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var uuidRegex = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+const vsCodeScanThrottle = 3 * time.Second
+
+// VsCodeSessionStorageHelper 1:1 对齐 CMP IdeSessionStorageHelper.kt:
+// 通过读取 VS Code canonical 状态数据库 (state.vscdb) 的 'google.google-antigravity' 状态键，
+// 0ms 内存极速判定任意 session_id 是否发自 VS Code 官方扩展。
+type VsCodeSessionStorageHelper struct {
+	mu            sync.RWMutex
+	lastScan      time.Time
+	cachedSession map[string]bool
+}
+
+var defaultVsCodeSessionHelper = &VsCodeSessionStorageHelper{
+	cachedSession: make(map[string]bool),
+}
+
+// GetDefaultVsCodeSessionHelper 获取全局单例
+func GetDefaultVsCodeSessionHelper() *VsCodeSessionStorageHelper {
+	return defaultVsCodeSessionHelper
+}
+
+// IsKnownVsCodeSession 判定指定会话 ID 是否属于 VS Code 扩展
+func (h *VsCodeSessionStorageHelper) IsKnownVsCodeSession(sessionID string) bool {
+	cleanID := strings.ToLower(strings.TrimSpace(sessionID))
+	if cleanID == "" {
+		return false
+	}
+
+	h.mu.RLock()
+	if time.Since(h.lastScan) < vsCodeScanThrottle && len(h.cachedSession) > 0 {
+		known := h.cachedSession[cleanID]
+		h.mu.RUnlock()
+		return known
+	}
+	h.mu.RUnlock()
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	// 双重检查锁定
+	if time.Since(h.lastScan) < vsCodeScanThrottle && len(h.cachedSession) > 0 {
+		return h.cachedSession[cleanID]
+	}
+
+	h.scanVsCodeSessionsLocked()
+	h.lastScan = time.Now()
+	return h.cachedSession[cleanID]
+}
+
+func (h *VsCodeSessionStorageHelper) scanVsCodeSessionsLocked() {
+	dbFiles := getCandidateVsCodeStateDbFiles()
+	newMap := make(map[string]bool)
+
+	for _, dbPath := range dbFiles {
+		if fi, err := os.Stat(dbPath); err != nil || fi.IsDir() {
+			continue
+		}
+
+		dsn := "file:" + dbPath + "?mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			continue
+		}
+
+		var rawValue string
+		row := db.QueryRow("SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'")
+		if err := row.Scan(&rawValue); err == nil && rawValue != "" {
+			matches := uuidRegex.FindAllString(rawValue, -1)
+			for _, m := range matches {
+				newMap[strings.ToLower(m)] = true
+			}
+		}
+		_ = db.Close()
+	}
+
+	h.cachedSession = newMap
+}
+
+func getCandidateVsCodeStateDbFiles() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+
+	var candidates []string
+	switch runtime.GOOS {
+	case "darwin":
+		candidates = []string{
+			filepath.Join(home, "Library/Application Support/Code/User/globalStorage/state.vscdb"),
+			filepath.Join(home, "Library/Application Support/Code - Insiders/User/globalStorage/state.vscdb"),
+			filepath.Join(home, "Library/Application Support/VSCodium/User/globalStorage/state.vscdb"),
+		}
+	case "windows":
+		appData := os.Getenv("APPDATA")
+		if appData == "" {
+			appData = filepath.Join(home, "AppData/Roaming")
+		}
+		candidates = []string{
+			filepath.Join(appData, "Code/User/globalStorage/state.vscdb"),
+			filepath.Join(appData, "Code - Insiders/User/globalStorage/state.vscdb"),
+			filepath.Join(appData, "VSCodium/User/globalStorage/state.vscdb"),
+		}
+	default:
+		candidates = []string{
+			filepath.Join(home, ".config/Code/User/globalStorage/state.vscdb"),
+			filepath.Join(home, ".config/Code - Insiders/User/globalStorage/state.vscdb"),
+			filepath.Join(home, ".config/VSCodium/User/globalStorage/state.vscdb"),
+		}
+	}
+	return candidates
+}

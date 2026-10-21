@@ -1,0 +1,89 @@
+package proxy
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+const StudioProductID = "antigravity-studio"
+
+// IsStudioProxyServing 探测指定本地端口上是否已有同产品的 Studio 代理正在运行
+func IsStudioProxyServing(port int) bool {
+	client := &http.Client{
+		Timeout: 1 * time.Second,
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/health", port)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return false
+	}
+
+	var data map[string]any
+	if err := json.Unmarshal(bodyBytes, &data); err != nil {
+		return false
+	}
+	prod, ok := data["product"].(string)
+	return ok && prod == StudioProductID
+}
+
+// HealthResponse /health 端点返回数据契约
+type HealthResponse struct {
+	Status       string          `json:"status"`
+	Product      string          `json:"product"`
+	Version      string          `json:"version"`
+	Port         int             `json:"port"`
+	Accounts     int             `json:"accounts"`
+	ActiveReqs   int64           `json:"active_reqs"`
+	Capabilities map[string]bool `json:"capabilities"`
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	cleanPath := r.URL.Path
+	if cleanPath != "/" && cleanPath != "/health" && cleanPath != "/healthz" {
+		s.handleFallback(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if r.Method == http.MethodHead {
+		return
+	}
+
+	accountsCount := 0
+	if s.accountStore != nil {
+		accountsCount = len(s.accountStore.GetAccounts())
+	}
+
+	resp := HealthResponse{
+		Status:     "ok",
+		Product:    StudioProductID,
+		Version:    "2.0.0",
+		Port:       s.actualPort,
+		Accounts:   accountsCount,
+		ActiveReqs: s.activeReqs.Load(),
+		Capabilities: map[string]bool{
+			"models":   true,
+			"generate": true,
+			"stream":   true,
+		},
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
