@@ -35,6 +35,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// hostReconcileInterval 接管对账间隔。
+//
+// 每次对账都要枚举进程，代价不低；只用于抢住 Language Server 自行重启后的漏网场景。
+const hostReconcileInterval = 30 * time.Second
+
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
 type StudioService struct {
 	mu                  sync.RWMutex
@@ -62,6 +67,7 @@ type StudioService struct {
 	updateArtifact      *model.DownloadedUpdateArtifact
 	updateDownloadState model.UpdateDownloadState
 	hostWatcher         *host.HostWatcher
+	hostReconcilerStop  chan struct{}
 	usageRepo           *store.UsageRepository
 	prunerStopCh        chan struct{}
 
@@ -104,12 +110,23 @@ func NewStudioService(
 	clientRegistry := network.NewRegistry()
 	var hostManager *host.HostManager
 	hostManager = host.NewHostManager(func(hostKey string, info model.HostVersionInfo) {
-		if eventBus != nil {
-			eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-				HostType: model.HostType(hostKey),
-				Name:     hostKey,
-			})
+		if eventBus == nil || hostManager == nil {
+			return
 		}
+		// 后台版本检查完成后推送的仍是“宿主状态变更”：必须带真实接管状态，
+		// 否则前端会把缺少状态的载荷当成已切回直连，导致已开启的代理显示为关闭。
+		port := 0
+		if proxyServer != nil {
+			port = proxyServer.GetActualPort()
+		}
+		status := hostManager.DetectHost(model.HostType(hostKey), port)
+		eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+			HostType:         status.Type,
+			Name:             status.Name,
+			IsRunning:        status.IsRunning,
+			IntegrationState: status.IntegrationState,
+			Port:             port,
+		})
 	})
 
 	var hostAccountSync *host.HostAccountSyncService
@@ -3625,6 +3642,12 @@ func (s *StudioService) StartHostWatcher() {
 			}
 			port := s.proxyServer.GetActualPort()
 			for _, item := range changed {
+				log.Printf("[Host] watch host=%s state=%s config=%s running=%v", item.Type, item.IntegrationState, item.ConfigurationState, item.IsRunning)
+				// 宿主（及其 Language Server）重新启动后，接管必须重新下发，
+				// 否则界面显示已接管、请求实际仍直连官方。
+				if item.IsRunning && item.IntegrationState == "MANAGED" && port > 0 {
+					go s.hostManager.RebroadcastActiveIntegrations(port)
+				}
 				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 					HostType:         item.Type,
 					Name:             item.Name,
@@ -3636,6 +3659,80 @@ func (s *StudioService) StartHostWatcher() {
 		},
 	)
 	s.hostWatcher.Start()
+
+	// 启动后按已有接管收据重新下发端点，并开启周期性对账：
+	// 接管是运行时状态，重启后只剩收据，必须主动补齐，否则界面显示已接管、实际直连。
+	go s.reapplyHostIntegrations()
+	s.startHostReconciler()
+}
+
+// startHostReconciler 启动接管的周期性对账。
+//
+// 接管是运行时状态，Language Server 可能在你不知情时重启（崩溃恢复、客户端更新）：
+// 此时配置层仍然“已接管”，但实际已退回直连。定期重发端点让二者保持一致。
+// 仅在存在已接管的运行中宿主时才扫描，避免无意义的进程枚举。
+func (s *StudioService) startHostReconciler() {
+	if s.hostWatcher == nil || s.hostReconcilerStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	s.hostReconcilerStop = stop
+
+	go func() {
+		ticker := time.NewTicker(hostReconcileInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				port := s.gatewayPort()
+				if port <= 0 {
+					continue
+				}
+				managed := false
+				for _, h := range s.GetHosts() {
+					if h.IsRunning && h.IntegrationState == "MANAGED" {
+						managed = true
+						break
+					}
+				}
+				if managed {
+					s.hostManager.RebroadcastActiveIntegrations(port)
+				}
+			}
+		}
+	}()
+}
+
+// stopHostReconciler 停止接管对账。
+func (s *StudioService) stopHostReconciler() {
+	if s.hostReconcilerStop != nil {
+		close(s.hostReconcilerStop)
+		s.hostReconcilerStop = nil
+	}
+}
+
+// reapplyHostIntegrations 在启动后按已有接管收据重新下发端点。
+//
+// 接管依靠向运行中的 Language Server 广播实现，属于运行时状态：
+// Studio 重启后必须重新下发，否则界面显示已接管、请求实际仍直连官方。
+func (s *StudioService) reapplyHostIntegrations() {
+	if s.hostManager == nil || s.proxyServer == nil {
+		return
+	}
+	port := s.gatewayPort()
+
+	// 首次先确保配置层落在当前端口（兼容端口变更后留下的旧收据）。
+	s.hostManager.ReapplyActiveIntegrations(port)
+
+	// 再重试广播，等 Language Server 完成启动与端口监听。
+	for i := 0; i < 20; i++ {
+		if s.hostManager.RebroadcastActiveIntegrations(port) > 0 {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // StopHostWatcher 停止宿主状态监视。
@@ -3644,12 +3741,14 @@ func (s *StudioService) StopHostWatcher() {
 		s.hostWatcher.Stop()
 		s.hostWatcher = nil
 	}
+	s.stopHostReconciler()
 }
 
 // InjectHostProxy 自动注入宿主代理配置并广播事件
 func (s *StudioService) InjectHostProxy(hostType string) error {
 	port := s.proxyServer.GetActualPort()
 	err := s.hostManager.InjectProxy(model.HostType(hostType), port)
+	log.Printf("[Host] inject host=%s port=%d err=%v", hostType, port, err)
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         model.HostType(hostType),
@@ -3663,6 +3762,7 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 // RestoreHostProxy 恢复宿主为直连并广播事件
 func (s *StudioService) RestoreHostProxy(hostType string) error {
 	err := s.hostManager.RestoreProxy(model.HostType(hostType))
+	log.Printf("[Host] restore host=%s port=%d err=%v", hostType, s.proxyServer.GetActualPort(), err)
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         model.HostType(hostType),
