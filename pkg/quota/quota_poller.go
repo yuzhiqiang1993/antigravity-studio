@@ -105,18 +105,68 @@ func CalculateConcurrency(accountsCount int) int {
 	return dynamic
 }
 
-func (qp *QuotaPoller) runLoop(ctx context.Context) {
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
+const (
+	// maxIdleWait 单次最长休眠。账号列表/活跃账号变化不会触发 Restart，
+	// 用它兜住这类输入的响应延迟。
+	maxIdleWait = 60 * time.Second
+	// disabledIdleWait 自动刷新关闭时的休眠时长。配置变更会 Restart 轮询器，
+	// 因此无需靠高频自检来感知开关变化。
+	disabledIdleWait = 5 * time.Minute
+)
 
+func (qp *QuotaPoller) runLoop(ctx context.Context) {
 	for {
+		timer := time.NewTimer(qp.nextWait())
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			qp.checkAndTrigger(ctx)
 		}
 	}
+}
+
+// nextWait 计算距离下一次到期检查的等待时长。
+// 原实现固定 1s ticker，空闲时每分钟空转 60 次。
+func (qp *QuotaPoller) nextWait() time.Duration {
+	if qp.configStore == nil {
+		return maxIdleWait
+	}
+	cfg := qp.configStore.Get()
+	if !cfg.QuotaAutoRefreshEnabled {
+		return disabledIdleWait
+	}
+
+	activeSec := cfg.QuotaActiveIntervalSeconds
+	if activeSec <= 0 {
+		activeSec = 60
+	}
+	bgSec := cfg.QuotaBackgroundIntervalSeconds
+	if bgSec <= 0 {
+		bgSec = 600
+	}
+
+	// lastActiveFetchTime / lastBackgroundFetchTime 只由本循环的 checkAndTrigger 写入，
+	// 与 nextWait 同属一个 goroutine，无需额外加锁。
+	return computeIdleWait(time.Now().UnixMilli(), qp.lastActiveFetchTime, qp.lastBackgroundFetchTime, activeSec, bgSec)
+}
+
+// computeIdleWait 根据两个到期时间取最小等待，并夹在 [1s, maxIdleWait] 之间。
+func computeIdleWait(nowMs, lastActiveMs, lastBgMs int64, activeSec, bgSec int) time.Duration {
+	waitActive := time.Duration(lastActiveMs+int64(activeSec)*1000-nowMs) * time.Millisecond
+	waitBg := time.Duration(lastBgMs+int64(bgSec)*1000-nowMs) * time.Millisecond
+	wait := waitActive
+	if waitBg < wait {
+		wait = waitBg
+	}
+	if wait < time.Second {
+		wait = time.Second
+	}
+	if wait > maxIdleWait {
+		wait = maxIdleWait
+	}
+	return wait
 }
 
 func (qp *QuotaPoller) checkAndTrigger(ctx context.Context) {

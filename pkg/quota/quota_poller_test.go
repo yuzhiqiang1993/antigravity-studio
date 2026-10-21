@@ -262,3 +262,33 @@ func TestFetcherIncompleteQuotaSummaryRetainsModels(t *testing.T) {
 		})
 	}
 }
+
+// TestComputeIdleWait 断言配额轮询按到期时间等待，而不是固定 1s 空转。
+func TestComputeIdleWait(t *testing.T) {
+	const now int64 = 1_700_000_000_000
+
+	// 刚抓取过：距下次活跃刷新还有 60s，被 maxIdleWait 夹住。
+	if got := computeIdleWait(now, now, now, 60, 600); got != maxIdleWait {
+		t.Fatalf("刚抓取过应等待 %v，实际 %v", maxIdleWait, got)
+	}
+
+	// 距活跃到期还有 5s：按真实剩余时间等待。
+	if got := computeIdleWait(now, now-55_000, now, 60, 600); got != 5*time.Second {
+		t.Fatalf("应等待 5s，实际 %v", got)
+	}
+
+	// 已过期：至少 1s，避免忙循环。
+	if got := computeIdleWait(now, now-120_000, now-700_000, 60, 600); got != time.Second {
+		t.Fatalf("已过期应至少等待 1s，实际 %v", got)
+	}
+
+	// 后台到期更早时取后台。
+	if got := computeIdleWait(now, now, now-595_000, 60, 600); got != 5*time.Second {
+		t.Fatalf("应取更早到期的后台刷新 5s，实际 %v", got)
+	}
+
+	// 首次启动（从未抓取）：立即触发。
+	if got := computeIdleWait(now, 0, 0, 60, 600); got != time.Second {
+		t.Fatalf("首次启动应立即触发，实际 %v", got)
+	}
+}
