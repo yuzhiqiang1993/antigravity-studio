@@ -379,9 +379,13 @@ func (r *InFlightRegistry) ActiveAccountEmails() []string {
 func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState {
 	result := make([]model.ActiveSessionNodeState, 0, len(r.sessions))
 	for _, e := range r.sessions {
+		// 这里只读 entry：snapshotLocked 可能被多个 goroutine 同时以读锁调用，
+		// 回写 e.quotaBadgeText 会造成数据竞争（历史 race）。
+		// 动态解析结果直接写入本次快照，缓存由 SetQuotaBadge / RefreshAccountQuotas 在写锁下维护。
+		badge := e.quotaBadgeText
 		if r.quotaResolver != nil && e.isOfficial {
 			if latest := r.quotaResolver(e.accountID, e.accountEmail, e.modelName); latest != "" {
-				e.quotaBadgeText = latest
+				badge = latest
 			}
 		}
 		alpha := e.exitAlpha
@@ -406,7 +410,7 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 			AccountID:          e.accountID,
 			IsOfficial:         e.isOfficial,
 			ModelName:          e.modelName,
-			QuotaBadgeText:     e.quotaBadgeText,
+			QuotaBadgeText:     badge,
 			TokensPerSecond:    e.tokensPerSecond,
 			TimeToFirstTokenMs: e.timeToFirstTokenMs,
 			ElapsedSeconds:     e.elapsedSeconds,
@@ -464,11 +468,22 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 				return
 			}
 			now := time.Now()
+			// 只有内容真正变化时才广播：
+			// 1) 整秒 elapsedSeconds 跳变；
+			// 2) 存在退场动画中的会话（需 60ms 步进渐变）；
+			// 3) 有会话被清理（数量变化）。
+			// 其余 tick 的 payload 与上一次完全相同，广播只会白烧 IPC 与前端渲染。
+			dirty := false
 			var toDelete []string
 			for reqID, e := range r.sessions {
 				if !e.isRetiring {
-					e.elapsedSeconds = int(now.Sub(e.startTime).Seconds())
+					elapsed := int(now.Sub(e.startTime).Seconds())
+					if elapsed != e.elapsedSeconds {
+						e.elapsedSeconds = elapsed
+						dirty = true
+					}
 				} else {
+					dirty = true
 					elapsed := now.Sub(e.completedAt)
 					if elapsed >= 300*time.Millisecond {
 						toDelete = append(toDelete, reqID)
@@ -488,12 +503,15 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 					if r.bySessionID[e.sessionID] == reqID {
 						delete(r.bySessionID, e.sessionID)
 					}
+					dirty = true
 				}
 			}
 			r.checkTickerStopLocked()
 			r.mu.Unlock()
 
-			r.triggerBroadcast()
+			if dirty {
+				r.triggerBroadcast()
+			}
 		}
 	}
 }

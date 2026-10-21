@@ -232,3 +232,31 @@ func TestInFlightRegistry_DynamicQuotaResolution(t *testing.T) {
 		t.Fatalf("expected refreshed 5h 67%%, got %s", sessionsAfterRefresh[0].QuotaBadgeText)
 	}
 }
+
+// TestInFlightRegistry_TickerBroadcastThrottled 断言 30ms ticker 只在内容变化时广播。
+// 回归点：历史实现每个 tick 无条件广播，有请求在途时产生 33 次/秒 IPC 与前端渲染，
+// 而 elapsedSeconds 只有整秒粒度，绝大多数 payload 完全相同。
+func TestInFlightRegistry_TickerBroadcastThrottled(t *testing.T) {
+	var count atomic.Int32
+	registry := NewInFlightRegistry(func([]model.ActiveSessionNodeState) {
+		count.Add(1)
+	})
+	defer registry.Close()
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	registry.RegisterSession(req, "sess-throttle", "app", "dev@example.com", "gemini-flash", false)
+
+	// 等待注册时的初始广播落地。
+	time.Sleep(100 * time.Millisecond)
+	count.Store(0)
+
+	// 1.1 秒内 elapsedSeconds 只会跳变 1~2 次，广播次数应远低于 30ms ticker 的 36 次。
+	time.Sleep(1100 * time.Millisecond)
+
+	if got := count.Load(); got > 4 {
+		t.Fatalf("1.1s 内广播次数应 <= 4（仅整秒变化），实际 %d 次", got)
+	}
+	if got := count.Load(); got == 0 {
+		t.Fatal("整秒 elapsedSeconds 变化仍应触发广播，实际 0 次")
+	}
+}
