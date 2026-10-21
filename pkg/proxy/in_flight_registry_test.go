@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"net/http/httptest"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -165,6 +167,32 @@ func TestDominantFlowPhase(t *testing.T) {
 		if got != tc.expected {
 			t.Errorf("case %d: expected %s, got %s", i, tc.expected, got)
 		}
+	}
+}
+
+func TestInFlightRegistry_RefreshAccountQuotasDoesNotDeadlock(t *testing.T) {
+	registry := NewInFlightRegistry(func([]model.ActiveSessionNodeState) {})
+	defer registry.Close()
+
+	// 每次解析都返回新值，保证刷新时必然发生徽章变更并触发广播。
+	var reads atomic.Int64
+	registry.SetQuotaResolver(func(string, string, string) string {
+		return strconv.FormatInt(reads.Add(1), 10) + "%"
+	})
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	registry.RegisterSession(req, "sess-quota", "app", "dev@example.com", "gemini-flash", false, true, "acc_1")
+
+	done := make(chan struct{})
+	go func() {
+		registry.RefreshAccountQuotas("acc_1")
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("RefreshAccountQuotas deadlocked while holding the registry lock")
 	}
 }
 
