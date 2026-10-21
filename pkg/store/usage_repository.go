@@ -196,6 +196,8 @@ type UsageRepository struct {
 	mu             sync.RWMutex
 	paths          *AppDataPaths
 	pricingCatalog *PricingCatalog
+	sharedDB       *sql.DB
+	roDB           *sql.DB
 
 	// Summary 缓存
 	summaryFileModTime time.Time
@@ -225,6 +227,70 @@ func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepo
 		paths:          paths,
 		pricingCatalog: pricing,
 	}
+}
+
+// SetDB 注入共享数据库连接句柄（如与 ActivityStore 共享连接池），消除重复连接
+func (r *UsageRepository) SetDB(db *sql.DB) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sharedDB = db
+}
+
+// Close 释放持有的只读持久数据库连接
+func (r *UsageRepository) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.roDB != nil {
+		err := r.roDB.Close()
+		r.roDB = nil
+		return err
+	}
+	return nil
+}
+
+// getDB 获取可复用的数据库连接池句柄（优先使用 sharedDB，其次单例复用 roDB；库文件不存在时返回 nil, nil）
+func (r *UsageRepository) getDB() (*sql.DB, error) {
+	r.mu.RLock()
+	if r.sharedDB != nil {
+		db := r.sharedDB
+		r.mu.RUnlock()
+		return db, nil
+	}
+	if r.roDB != nil {
+		db := r.roDB
+		r.mu.RUnlock()
+		return db, nil
+	}
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sharedDB != nil {
+		return r.sharedDB, nil
+	}
+	if r.roDB != nil {
+		return r.roDB, nil
+	}
+
+	dbPath := r.paths.ActivityDBPath()
+	if strings.TrimSpace(dbPath) == "" {
+		return nil, nil
+	}
+	fi, err := os.Stat(dbPath)
+	if err != nil || fi.Size() == 0 {
+		return nil, nil
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open activity_logs.db: %w", err)
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(time.Hour)
+	r.roDB = db
+	return db, nil
 }
 
 // GetExchangeRate 获取最新汇率
@@ -851,21 +917,10 @@ func (r *UsageRepository) mergeActivityLogs(stats *model.UsageStats, checkpointM
 	if checkpointMs <= 0 || checkpointMs >= endMs {
 		return
 	}
-	dbPath := r.paths.ActivityDBPath()
-	if strings.TrimSpace(dbPath) == "" {
+	db, err := r.getDB()
+	if err != nil || db == nil {
 		return
 	}
-	fi, err := os.Stat(dbPath)
-	if err != nil || fi.Size() == 0 {
-		return
-	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode=ro", dbPath)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return
-	}
-	defer db.Close()
 
 	// 检查点为开区间，所选范围的起点为闭区间，两者不能合并为同一个严格下界。
 	query := `SELECT timestamp, coalesce(model_id, ''), coalesce(total_tokens, 0), coalesce(input_tokens, 0),
@@ -1034,21 +1089,13 @@ func (r *UsageRepository) aggregateFromSQLiteOnly(startMs, endMs int64, cnyRate 
 		DailyBuckets: []model.DailyUsageBucket{},
 		CnyRate:      cnyRate,
 	}
-	dbPath := r.paths.ActivityDBPath()
-	if strings.TrimSpace(dbPath) == "" {
-		return stats, nil
-	}
-	fi, err := os.Stat(dbPath)
-	if err != nil || fi.Size() == 0 {
-		return stats, nil
-	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode=ro", dbPath)
-	db, err := sql.Open("sqlite", dsn)
+	db, err := r.getDB()
 	if err != nil {
 		return nil, fmt.Errorf("failed to open activity_logs.db: %w", err)
 	}
-	defer db.Close()
+	if db == nil {
+		return stats, nil
+	}
 
 	// 筛选条件下推 SQL（对齐 Kotlin 聚合前的过滤语义）
 	conds := []string{"timestamp >= ?", "timestamp <= ?"}

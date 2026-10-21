@@ -40,6 +40,11 @@ func (s *ActivityStore) SetRecordListener(handler func(*model.ActivityLog)) {
 	s.recordHandler = handler
 }
 
+// DB 暴露底层数据库连接句柄，供同进程模块复用连接池
+func (s *ActivityStore) DB() *sql.DB {
+	return s.db
+}
+
 // NewActivityStore 初始化 SQLite 日志存储引擎
 func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	p := NewAppDataPaths()
@@ -139,6 +144,8 @@ func (s *ActivityStore) initTables() error {
 	CREATE INDEX IF NOT EXISTS index_activity_logs_first_token_ms ON activity_logs (first_token_ms);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_model_id ON activity_logs (model_id);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
 
 	CREATE TABLE IF NOT EXISTS activity_payloads (
 		log_id TEXT NOT NULL PRIMARY KEY,
