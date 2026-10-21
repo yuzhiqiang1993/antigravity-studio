@@ -1,0 +1,37 @@
+name: dependency-age
+
+on:
+  pull_request:
+    paths:
+      - 'bun.lock'
+      - 'frontend/bun.lock'
+      - 'package.json'
+      - 'frontend/package.json'
+      - 'scripts/check-dep-age.mjs'
+      - '.github/workflows/dependency-age.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fetch base branch lockfiles
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          for f in bun.lock frontend/bun.lock; do
+            mkdir -p "$(dirname "/tmp/base/$f")"
+            git show "FETCH_HEAD:$f" > "/tmp/base/$f" 2>/dev/null || : > "/tmp/base/$f"
+          done
+
+      - name: Check root lockfile
+        run: node scripts/check-dep-age.mjs --head bun.lock --base /tmp/base/bun.lock --days 7
+
+      - name: Check frontend lockfile
+        run: node scripts/check-dep-age.mjs --head frontend/bun.lock --base /tmp/base/frontend/bun.lock --days 7
