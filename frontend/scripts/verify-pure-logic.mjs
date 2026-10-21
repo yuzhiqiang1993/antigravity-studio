@@ -1064,6 +1064,13 @@ async function main() {
     hooks.deregister();
   }
 
+  // ---------- 宿主接管状态事件解析 ----------
+  const hostState = await loadModule('src/utils/hostIntegrationState.ts');
+  check('host state reads value', hostState.resolveHostIntegrationState({ integration_state: 'MANAGED' }), 'MANAGED');
+  check('host state missing stays null', hostState.resolveHostIntegrationState({ host_type: 'ide' }), null);
+  check('host state empty stays null', hostState.resolveHostIntegrationState({ integration_state: '' }), null);
+  check('host state null event stays null', hostState.resolveHostIntegrationState(null), null);
+
   // ---------- gatewayPort（端口口径唯一权威来源） ----------
   const gw = await loadModule('src/utils/gatewayPort.ts');
   check('gateway default port', gw.DEFAULT_GATEWAY_PORT, 8321);
