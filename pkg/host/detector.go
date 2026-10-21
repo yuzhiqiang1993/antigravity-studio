@@ -264,11 +264,7 @@ func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
 	return results
 }
 
-// DetectAllWithVariants 扫描官方宿主（严格限定 4 大官方宿主生态）
-func (m *HostManager) DetectAllWithVariants(actualPort int) []model.HostDetailedStatus {
-	return m.DetectAll(actualPort)
-}
-
+// hostScan 是一次进程表快照的探测上下文。
 // DetectHost 探测指定宿主。
 // 单宿主调用没有共享快照，仍按需扫描进程表；批量场景请用 DetectAll。
 func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.HostDetailedStatus {

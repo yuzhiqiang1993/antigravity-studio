@@ -16,7 +16,6 @@ import { AppSnackbarHost } from './components/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useAppKeyboardShortcuts } from './hooks/useAppKeyboardShortcuts';
-import { useNotificationStore } from './stores/useNotificationStore';
 import { useUpdateStore } from './stores/useUpdateStore';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
 
@@ -38,7 +37,6 @@ export default function App() {
   const initTheme = useThemeStore((state) => state.initTheme);
 
   // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话或配额波动产生全局雪崩 Re-render
-  const globalRefreshTick = useNotificationStore((s) => s.globalRefreshTick);
   const updateBadge = useUpdateStore((s) => s.hasNewVersionBadge);
   const autoCheckUpdate = useModelStore((s) => s.config?.auto_check_update);
 
@@ -179,11 +177,6 @@ export default function App() {
       void useUpdateStore.getState().checkForUpdatesOnStartup();
     }
   }, [autoCheckUpdate]);
-
-  // 全局刷新广播（1:1 对齐 CMP UiNotificationCenter.globalRefreshEvents）
-  useEffect(() => {
-    if (globalRefreshTick > 0) loadData();
-  }, [globalRefreshTick, loadData]);
 
   return (
     <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] antialiased select-none font-sans">

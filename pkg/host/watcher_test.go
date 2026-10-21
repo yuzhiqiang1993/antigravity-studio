@@ -25,8 +25,8 @@ func TestDiffHosts(t *testing.T) {
 		"cli": testHost(model.HostTypeCLI, true, model.IntegrationManaged),
 	}
 	next := map[string]model.HostDetailedStatus{
-		"ide": testHost(model.HostTypeIDE, true, model.IntegrationManaged), // 运行 + 接管变化
-		"cli": testHost(model.HostTypeCLI, true, model.IntegrationManaged), // 无变化
+		"ide": testHost(model.HostTypeIDE, true, model.IntegrationManaged),   // 运行 + 接管变化
+		"cli": testHost(model.HostTypeCLI, true, model.IntegrationManaged),   // 无变化
 		"app": testHost(model.HostTypeApp, false, model.IntegrationOfficial), // 新增
 	}
 

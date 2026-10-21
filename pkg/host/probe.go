@@ -29,12 +29,6 @@ type ProcessSnapshot struct {
 	CommandLine string
 }
 
-// HostInspector 宿主探测核心接口（对齐 Backend Spec 6.1.4 契约）
-type HostInspector interface {
-	DetectHosts(ctx context.Context) ([]model.HostInfo, error)
-	IsHostAlive(ctx context.Context, hostType model.HostType) bool
-}
-
 // ProcessProbe 跨平台进程探针实现
 type ProcessProbe struct{}
 
@@ -303,7 +297,7 @@ func ClassifyHost(s ProcessSnapshot) (model.HostType, bool) {
 	return "", false
 }
 
-// DetectHosts 实现 HostInspector 契约
+// DetectHosts 按进程特征归类出运行中的宿主
 func (p *ProcessProbe) DetectHosts(ctx context.Context) ([]model.HostInfo, error) {
 	snapshots, err := p.ScanProcesses(ctx)
 	if err != nil {
@@ -328,20 +322,6 @@ func (p *ProcessProbe) DetectHosts(ctx context.Context) ([]model.HostInfo, error
 		}
 	}
 	return results, nil
-}
-
-// IsHostAlive 实现 HostInspector 契约
-func (p *ProcessProbe) IsHostAlive(ctx context.Context, hostType model.HostType) bool {
-	hosts, err := p.DetectHosts(ctx)
-	if err != nil {
-		return false
-	}
-	for _, h := range hosts {
-		if h.Type == hostType {
-			return true
-		}
-	}
-	return false
 }
 
 // CheckHostInstallPath 检查宿主安装路径与版本
