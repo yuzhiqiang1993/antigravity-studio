@@ -6,6 +6,7 @@ frontend/.bindings-tmp*
 build/linux/appimage/build
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 .DS_Store
+.idea/
 .agents/
 .ai-local/
 .workbuddy-ai/
@@ -24,3 +25,8 @@ build/linux/
 .mygo/
 
 build/.staging*
+
+# 包管理器统一用 bun，其它锁文件不再入库（避免多份锁文件互相覆盖）
+pnpm-lock.yaml
+yarn.lock
+package-lock.json
