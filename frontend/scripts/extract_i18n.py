@@ -5,7 +5,7 @@
 Parses `override val x = "..."` and `override fun x(a: T, ...) = "..."` from
 core/i18n/src/main/kotlin/.../sections/*.kt and converts Kotlin interpolation
 ($name / ${expr}) into the JS `{name}` placeholder convention used by the
-Go/Wails frontend dictionary.
+Go/MyGo frontend dictionary.
 """
 import json
 import re

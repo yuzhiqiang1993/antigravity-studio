@@ -11,8 +11,8 @@ import (
 
 // AppVersion 当前应用版本（唯一事实源）。
 //
-// 与 build/config.yml 的 info.version 保持一致，避免多处硬编码漂移。
-const AppVersion = "1.0.0"
+// 与 mygo.config.ts 中的应用版本保持一致。
+const AppVersion = "1.12.0"
 
 const (
 	// UpdateGithubOwner / UpdateGithubRepo 发布仓库。

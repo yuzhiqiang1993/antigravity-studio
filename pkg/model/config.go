@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// DefaultGoProxyPort Go 版默认代理端口。
-//
-// 刻意与 CMP 版（8321 起）错开，便于两版同时运行、各自被 IDE 指向。
-const DefaultGoProxyPort = 8345
+// DefaultGoProxyPort Go 版默认代理端口，与 CMP 版保持一致，便于版本替换。
+const DefaultGoProxyPort = 8321
 
 // EffectiveGoProxyPort 返回 Go 版实际使用的代理端口。
 func (c AppConfig) EffectiveGoProxyPort() int {
@@ -24,7 +22,7 @@ func (c AppConfig) EffectiveGoProxyPort() int {
 type AppConfig struct {
 	SchemaVersion                   int                                `json:"schema_version"` // 固定为 2
 	ProxyPort                       int                                `json:"proxy_port"`     // CMP 版端口，默认 8321
-	GoProxyPort                     int                                `json:"go_proxy_port"`  // Go 版端口，默认 8345（与 CMP 并存）
+	GoProxyPort                     int                                `json:"go_proxy_port"`  // Go 版端口，默认 8321
 	OutboundProxy                   OutboundProxyConfig                `json:"outbound_proxy"`
 	Providers                       []Provider                         `json:"providers"`
 	CanonicalModels                 []CanonicalModel                   `json:"canonical_models"`

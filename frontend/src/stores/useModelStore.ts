@@ -94,7 +94,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     set((state) => ({ isTesting: { ...state.isTesting, [modelId]: true } }));
     const startTime = performance.now();
     try {
-      // 真实调用后端 Wails RPC 测试模型连通性与往返延迟
+      // 真实调用 MyGo RPC 测试模型连通性与往返延迟
       const res = await StudioApi.testModelConnection({ binding_id: modelId, BindingID: modelId } as any);
       const elapsed = Math.round(performance.now() - startTime);
       const latency =

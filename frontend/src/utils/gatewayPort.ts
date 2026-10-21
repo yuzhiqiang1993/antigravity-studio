@@ -1,11 +1,10 @@
 /**
  * 网关端口口径（前端唯一权威来源）。
  *
- * Go 版默认端口必须与后端 `model.DefaultGoProxyPort` 保持一致（8345）。
- * CMP 版使用 8321/8323，两版共享数据目录但端口不同；
- * 前端任何位置都不得再出现 8321/8323 的兜底值，否则会展示错误端点。
+ * 默认值与后端 `model.DefaultGoProxyPort` 保持一致（8321）。
+ * 自定义端口由后端实际监听值或配置值覆盖。
  */
-export const DEFAULT_GATEWAY_PORT = 8345;
+export const DEFAULT_GATEWAY_PORT = 8321;
 
 /**
  * 解析当前生效的网关端口。

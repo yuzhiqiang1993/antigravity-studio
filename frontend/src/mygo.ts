@@ -336,7 +336,7 @@ export interface AppConfig {
   schema_version: number;
   /** CMP 版端口，默认 8321 */
   proxy_port: number;
-  /** Go 版端口，默认 8345（与 CMP 并存） */
+  /** Go 版端口，默认 8321 */
   go_proxy_port: number;
   outbound_proxy: OutboundProxyConfig;
   providers: Provider[];
