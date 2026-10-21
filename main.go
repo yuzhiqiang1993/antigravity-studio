@@ -40,9 +40,20 @@ const (
 //go:embed assets/tray-icon-solid.png
 var trayIconSolidMac []byte
 
+// trimMemory 主动触发一次全量 GC 并把空闲内存归还操作系统。
+// 仅用于窗口隐藏到托盘、用户手动修剪等场景；窗口可见时不得调用。
+func trimMemory() {
+	runtime.GC()
+	debug.FreeOSMemory()
+}
+
 func init() {
-	// 运行时 GC 激进化调优（将默认 100 降至 50，大幅降低堆内存积压与驻留 RSS）
-	debug.SetGCPercent(50)
+	// 运行时内存控制与 GC 协同调优：
+	// 1. 设置 80MB 堆内存软上限（GOMEMLIMIT），防止大请求或突发长上下文导致内存无界膨胀；
+	// 2. 将 GCPercent 设为前台档位，减少频繁打字机流式分配下的过度 GC 损耗。
+	// 可见性切换时的 GOGC 口径统一由 service.ApplyGCProfile 维护。
+	debug.SetMemoryLimit(80 * 1024 * 1024)
+	debug.SetGCPercent(service.GCPercentForeground)
 }
 
 // initFileLogging 把日志同时写入数据目录，便于 GUI 启动（open）时排查问题。
@@ -194,12 +205,9 @@ func main() {
 			mainWindow.Hide()
 			isWindowVisible.Store(false)
 
-			// 窗口收起后深度释放内存
-			go func() {
-				debug.SetGCPercent(20)
-				runtime.GC()
-				debug.FreeOSMemory()
-			}()
+			// 窗口收起后切到后台 GC 口径并深度释放内存
+			service.ApplyGCProfile(true)
+			go trimMemory()
 		})
 
 		// 7. 配置系统托盘 (Tray / Menubar)
@@ -285,7 +293,7 @@ func main() {
 							mainWindow.Show()
 							mainWindow.Focus()
 							isWindowVisible.Store(true)
-							debug.SetGCPercent(50)
+							service.ApplyGCProfile(false)
 						},
 					},
 					&mygo.MenuItem{
@@ -293,11 +301,8 @@ func main() {
 						Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 							mainWindow.Hide()
 							isWindowVisible.Store(false)
-							go func() {
-								debug.SetGCPercent(20)
-								runtime.GC()
-								debug.FreeOSMemory()
-							}()
+							service.ApplyGCProfile(true)
+							go trimMemory()
 						},
 					},
 					mygo.Separator(),
@@ -323,13 +328,15 @@ func main() {
 				mainWindow.Show()
 				mainWindow.Focus()
 				isWindowVisible.Store(true)
-				debug.SetGCPercent(50)
+				service.ApplyGCProfile(false)
 				rebuildTrayMenu()
 			})
 		}
 	})
 
-	// 8. 后台周期性内存修剪协程 (常驻托盘时深度压降内存至 25~35MB)
+	// 8. 后台周期性内存修剪协程（仅在窗口隐藏时生效）
+	// 可见时不做任何主动修剪：GOMEMLIMIT 已兜住上限，周期性 FreeOSMemory
+	// 只会在用户操作过程中制造无意义的 GC 停顿。
 	ctx, cancelMemoryTrim := context.WithCancel(context.Background())
 	defer cancelMemoryTrim()
 
@@ -337,18 +344,26 @@ func main() {
 		trimTicker := time.NewTicker(45 * time.Second)
 		defer trimTicker.Stop()
 
+		// lastTrimHeap 记录上一次修剪后的堆占用，托盘驻留期间堆没有明显增长就跳过，
+		// 避免“定时唤醒 → 全量 GC → 无内存可回收”的空转。
+		var lastTrimHeap uint64
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-trimTicker.C:
-				if !isWindowVisible.Load() {
-					debug.SetGCPercent(20)
-					runtime.GC()
-					debug.FreeOSMemory()
-				} else {
-					debug.FreeOSMemory()
+				if isWindowVisible.Load() {
+					lastTrimHeap = 0
+					continue
 				}
+				var stats runtime.MemStats
+				runtime.ReadMemStats(&stats)
+				if lastTrimHeap > 0 && stats.HeapAlloc+8*1024*1024 >= lastTrimHeap {
+					continue
+				}
+				trimMemory()
+				runtime.ReadMemStats(&stats)
+				lastTrimHeap = stats.HeapAlloc
 			}
 		}
 	}()
