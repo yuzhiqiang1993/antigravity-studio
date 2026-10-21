@@ -166,6 +166,9 @@ func NewStudioService(
 
 	pricingCatalog := store.NewPricingCatalog(p)
 	usageRepo := store.NewUsageRepository(p, pricingCatalog)
+	if activityStore != nil && activityStore.DB() != nil {
+		usageRepo.SetDB(activityStore.DB())
+	}
 
 	if accountPool != nil {
 		if configStore != nil {
@@ -706,6 +709,8 @@ func (s *StudioService) ShowWindow() {
 		win.Show()
 		win.Focus()
 	}
+	// 恢复前台 GC 口径（隐藏时被压到后台档位）
+	ApplyGCProfile(false)
 }
 
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
@@ -715,8 +720,8 @@ func (s *StudioService) HideWindow() {
 	s.mu.RUnlock()
 	if win != nil {
 		win.Hide()
+		ApplyGCProfile(true)
 		go func() {
-			debug.SetGCPercent(20)
 			runtime.GC()
 			debug.FreeOSMemory()
 		}()
@@ -1576,6 +1581,11 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		}
 	})
 	if s.hostAccountSync != nil {
+		// 切号改写了宿主凭据与配置，必须丢弃探测缓存，
+		// 否则紧接着的 Sync 会读到切换前的旧登录态。
+		if s.hostManager != nil {
+			s.hostManager.InvalidateDetectCache()
+		}
 		s.hostAccountSync.Sync()
 	}
 	if s.accountPool != nil {
@@ -3588,16 +3598,26 @@ func (s *StudioService) ClearLogs() error {
 
 // GetHosts 扫描并返回宿主环境探测状态
 func (s *StudioService) GetHosts() []model.HostDetailedStatus {
+	return s.getHosts(false)
+}
+
+// getHosts 探测宿主状态；fresh 为 true 时绕过探测缓存（强一致场景）。
+func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
 	if s.configStore != nil {
 		cfg := s.configStore.Get()
 		s.hostManager.SetCustomPaths(cfg.CustomHostPaths)
 	}
-	return s.hostManager.DetectAll(s.proxyServer.GetActualPort())
+	port := s.proxyServer.GetActualPort()
+	if fresh {
+		return s.hostManager.DetectAllFresh(port)
+	}
+	return s.hostManager.DetectAll(port)
 }
 
 // CheckHostVersions 强制或非强制检测所有宿主组件最新版本
 func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus {
-	hosts := s.GetHosts()
+	// 强制刷新时绕过探测缓存，避免拿到上一次采样的版本号做比较。
+	hosts := s.getHosts(force)
 	if s.hostManager != nil && s.hostManager.GetVersionChecker() != nil {
 		versions := make(map[string]string, len(hosts))
 		for _, h := range hosts {
