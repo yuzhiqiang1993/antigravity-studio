@@ -7,6 +7,7 @@ import type {
   ActiveSessionTrack,
 } from '../types';
 import { StudioApi } from '../ipc/bindings';
+import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 
 function mapSessionToTrack(s: any): ActiveSessionTrack {
   let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
@@ -116,7 +117,13 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   handleHostStatusChanged: (event: any) => {
     if (!event || !event.host_type) return;
     const targetType = String(event.host_type).toLowerCase();
-    const nextState = event.integration_state || 'DIRECT';
+    // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
+    // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
+    const nextState = resolveHostIntegrationState(event);
+    if (!nextState) {
+      void get().fetchHosts();
+      return;
+    }
     set((state) => ({
       hosts: state.hosts.map((h) => {
         const matches =
