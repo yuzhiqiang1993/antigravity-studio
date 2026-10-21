@@ -267,25 +267,6 @@ func main() {
 					mygo.Separator(),
 				}
 
-				// 快捷切换账号列表（对齐 CMP 托盘快捷切号）
-				if len(accs) > 1 {
-					for _, a := range accs {
-						accCopy := a
-						prefix := "  "
-						if activeAcc != nil && (accCopy.ID == activeAcc.ID || accCopy.Profile.Email == email) {
-							prefix = "✓ "
-						}
-						menuItems = append(menuItems, &mygo.MenuItem{
-							Label: prefix + accCopy.Profile.Email,
-							Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-								_ = accountStore.CommitSwitchedAccount(accCopy)
-								rebuildTrayMenu()
-							},
-						})
-					}
-					menuItems = append(menuItems, mygo.Separator())
-				}
-
 				menuItems = append(menuItems,
 					&mygo.MenuItem{
 						Label: "打开主面板",
