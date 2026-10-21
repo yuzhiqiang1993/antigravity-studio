@@ -32,8 +32,14 @@ export default defineConfig({
           if (id.includes('/screens/Overview/')) {
             return 'screen-overview';
           }
+          if (id.includes('/screens/Accounts/dialogs/AccountWake')) {
+            return 'dialog-account-wake';
+          }
+          if (id.includes('/screens/Accounts/dialogs/ClaudeScreening')) {
+            return 'dialog-claude-screening';
+          }
           if (id.includes('/screens/Accounts/dialogs/')) {
-            return 'dialogs-accounts';
+            return 'dialogs-accounts-general';
           }
           if (id.includes('/screens/Accounts/')) {
             return 'screen-accounts';

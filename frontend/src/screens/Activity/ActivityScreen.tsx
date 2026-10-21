@@ -887,9 +887,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   ? 'border-[var(--md-sys-color-primary)]'
                   : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_60%,transparent)]'
               }`}
-              style={{ backgroundColor: isSelected
-                ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
-                : 'var(--md-sys-color-surface)' }}
+              style={{
+                contentVisibility: 'auto',
+                containIntrinsicSize: '96px',
+                backgroundColor: isSelected
+                  ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
+                  : 'var(--md-sys-color-surface)',
+              }}
             >
               <span
                 className="absolute left-0 top-0 bottom-0 w-1"
