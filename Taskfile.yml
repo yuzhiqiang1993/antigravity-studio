@@ -42,6 +42,12 @@ tasks:
     cmds:
       - task: windows:install:msix:tools
 
+  deps:check-age:
+    summary: 校验 bun.lock 中新增依赖的最小发布年龄（默认 7 天）
+    cmds:
+      - node scripts/check-dep-age.mjs --head bun.lock --days {{.DAYS | default 7}}
+      - node scripts/check-dep-age.mjs --head frontend/bun.lock --days {{.DAYS | default 7}}
+
   setup:docker:
     summary: Builds Docker image for cross-compilation (~800MB download)
     cmds:

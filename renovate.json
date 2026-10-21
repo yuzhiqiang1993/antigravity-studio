@@ -1,0 +1,30 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Asia/Shanghai",
+
+  "minimumReleaseAge": "7 days",
+
+  "packageRules": [
+    {
+      "description": "开发依赖允许更快跟进，但仍保留 3 天冷却",
+      "matchDepTypes": ["devDependencies"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "大版本升级需要先在 Dependency Dashboard 勾选",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "自研 CLI / runtime 跟随发布即时升级，不设冷却",
+      "matchPackageNames": ["mygo-cli", "mygo-runtime", "@egoist/mygo-cli-*"],
+      "minimumReleaseAge": "0 days"
+    }
+  ],
+
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  }
+}
