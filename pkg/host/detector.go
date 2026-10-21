@@ -446,7 +446,11 @@ func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
 		}
 		_ = store.DisableEnvironment(model.HostTypeApp)
 		// 2. 运行时 ConnectRPC 广播热注入（对运行中 App 实例秒级生效，无需重启且零权限依赖）
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), port, model.HostTypeApp)
+		// 宿主正在运行时必须确认下发成功，否则会出现界面已接管、实际直连的不一致。
+		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, port, 10) == 0 {
+			_ = store.DisableLaunchIntegration(model.HostTypeApp)
+			return fmt.Errorf("Antigravity 2.0 代理端点下发失败，请重启客户端后重试")
+		}
 		return nil
 
 	case model.HostTypeExtension, model.HostTypeVSCode:
@@ -463,7 +467,12 @@ func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
 		if err := store.EnableExtension(port, settingsFile); err != nil {
 			return err
 		}
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), port, model.HostTypeExtension)
+		// 宿主正在运行时必须确认下发成功，否则会出现界面已接管、实际直连的不一致。
+		if m.hasDeliveryTarget(model.HostTypeExtension) && m.applyEndpoint(model.HostTypeExtension, port, 10) == 0 {
+			// 下发失败必须回滚收据，不能让状态声称已接管。
+			_ = store.DisableExtension(settingsFile)
+			return fmt.Errorf("VS Code 插件代理端点下发失败，请重启 VS Code 后重试")
+		}
 		return nil
 
 	case model.HostTypeCursor:
@@ -531,13 +540,112 @@ func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
 		if err := store.EnableLaunchIntegration(model.HostTypeIDE, port); err != nil {
 			return err
 		}
-		// 运行时 ConnectRPC 广播热注入（对运行中 IDE 实例秒级生效）
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), port, model.HostTypeIDE)
+		// 运行时 ConnectRPC 广播热注入（对运行中 IDE 实例秒级生效）；
+		// 宿主正在运行时必须确认下发成功，settings.json 写入与运行时路由不能脱节。
+		if m.hasDeliveryTarget(model.HostTypeIDE) && m.applyEndpoint(model.HostTypeIDE, port, 10) == 0 {
+			_ = store.DisableIde(settingsFile)
+			_ = store.DisableLaunchIntegration(model.HostTypeIDE)
+			return fmt.Errorf("Antigravity IDE 代理端点下发失败，请重启 IDE 后重试")
+		}
 		return nil
 
 	default:
 		return nil
 	}
+}
+
+// ReapplyActiveIntegrations 按已有接管收据重新下发端点。
+//
+// App / 扩展 / IDE 的接管是向运行中的 Language Server 广播 SetCloudCodeURL，属于运行时状态：
+// Studio 或宿主任意一方重启后都必须重新下发，否则界面显示已接管、请求实际仍直连官方。
+// 仅在收据存在（用户主动开启过）时执行，不会把直连改回接管。
+func (m *HostManager) ReapplyActiveIntegrations(port int) {
+	store := GetDefaultOwnershipStore()
+	launch, _ := store.ReadLaunchReceipt()
+	ext, _ := store.ReadExtensionReceipt()
+	ide, _ := store.ReadIdeReceipt()
+
+	if launch != nil && launch.AppEndpoint != "" {
+		_ = m.InjectProxy(model.HostTypeApp, port)
+	}
+	if ext != nil && ext.ManagedEndpoint != "" {
+		_ = m.InjectProxy(model.HostTypeExtension, port)
+	}
+	if ide != nil && ide.ManagedEndpoint != "" {
+		_ = m.InjectProxy(model.HostTypeIDE, port)
+	}
+	if launch != nil && launch.CliEndpoint != "" {
+		_ = m.InjectProxy(model.HostTypeCLI, port)
+	}
+}
+
+// isHostRunning 判断宿主进程当前是否在运行。
+func (m *HostManager) isHostRunning(hostType model.HostType) bool {
+	return len(m.findHostPIDs(hostType)) > 0
+}
+
+// hasDeliveryTarget 判断指定宿主当前是否存在可下发的 Language Server。
+//
+// 宿主进程存在不等于接管能生效：VS Code 开着但插件未激活、客户端正在启动，都会导致下发失败。
+// 只有“进程在跑且确实有可下发目标”才要求注入必成功，否则会把正常场景误判为失败。
+func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
+	if !m.isHostRunning(hostType) {
+		return false
+	}
+	candidates, err := m.connectRPCHandler.DiscoverLanguageServers(context.Background())
+	if err != nil {
+		return false
+	}
+	for _, c := range candidates {
+		if matchesCandidateHost(hostType, c.CommandLine) {
+			return true
+		}
+	}
+	return false
+}
+
+// applyEndpoint 向指定宿主下发端点，并在其后台重试。
+//
+// 接管靠向运行中的 Language Server 广播 SetCloudCodeURL，服务启动有先后：
+// 宿主刚启动时可能暂时连不上，必须重试，否则会出现「界面显示已接管、实际仍直连」或反向的不一致。
+func (m *HostManager) applyEndpoint(hostType model.HostType, port int, attempts int) int {
+	for i := 0; i < attempts; i++ {
+		count, _ := m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), port, hostType)
+		if count > 0 {
+			return count
+		}
+		if i < attempts-1 {
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+	return 0
+}
+
+// RebroadcastActiveIntegrations 只重新广播已有接管端点，不改写配置与收据。
+// 供宿主或运行中的 Language Server 重启后多次重试，返回成功下发的宿主数量。
+func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
+	store := GetDefaultOwnershipStore()
+	launch, _ := store.ReadLaunchReceipt()
+	ext, _ := store.ReadExtensionReceipt()
+	ide, _ := store.ReadIdeReceipt()
+
+	total := 0
+	broadcast := func(hostType model.HostType) {
+		total += m.applyEndpoint(hostType, port, 1)
+	}
+	if launch != nil && launch.AppEndpoint != "" {
+		broadcast(model.HostTypeApp)
+	}
+	if ext != nil && ext.ManagedEndpoint != "" {
+		broadcast(model.HostTypeExtension)
+	}
+	if ide != nil && ide.ManagedEndpoint != "" {
+		broadcast(model.HostTypeIDE)
+	}
+	if launch != nil && launch.CliEndpoint != "" {
+		broadcast(model.HostTypeCLI)
+	}
+	return total
 }
 
 // RestoreProxy 恢复宿主为直接连接（原子回滚收据与还原原始环境）
@@ -549,8 +657,11 @@ func (m *HostManager) RestoreProxy(hostType model.HostType) error {
 	case model.HostTypeApp:
 		_ = store.DisableLaunchIntegration(model.HostTypeApp)
 		_ = store.DisableEnvironment(model.HostTypeApp)
-		// 运行时 ConnectRPC 热重置为空以恢复直连
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 0, model.HostTypeApp)
+		// 运行时 ConnectRPC 热重置为空以恢复直连；运行中的客户端必须确认接收，
+		// 否则会出现界面已还原、实际仍在走本地代理的不一致。
+		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, 0, 10) == 0 {
+			return fmt.Errorf("Antigravity 2.0 恢复直连未生效，请重启客户端后重试")
+		}
 		return nil
 
 	case model.HostTypeExtension, model.HostTypeVSCode:
@@ -564,7 +675,9 @@ func (m *HostManager) RestoreProxy(hostType model.HostType) error {
 		}
 		_ = store.DisableExtension(settingsFile)
 		_ = store.DisableEnvironment(model.HostTypeExtension)
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 0, model.HostTypeExtension)
+		if m.hasDeliveryTarget(model.HostTypeExtension) && m.applyEndpoint(model.HostTypeExtension, 0, 10) == 0 {
+			return fmt.Errorf("VS Code 插件恢复直连未生效，请重启 VS Code 后重试")
+		}
 		return nil
 
 	case model.HostTypeCursor:
@@ -623,7 +736,9 @@ func (m *HostManager) RestoreProxy(hostType model.HostType) error {
 		_ = store.DisableLaunchIntegration(model.HostTypeIDE)
 		_ = store.DisableEnvironment(model.HostTypeIDE)
 		// 运行时 ConnectRPC 广播热重置（对运行中 IDE 实例秒级恢复直连）
-		_, _ = m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 0, model.HostTypeIDE)
+		if m.hasDeliveryTarget(model.HostTypeIDE) && m.applyEndpoint(model.HostTypeIDE, 0, 10) == 0 {
+			return fmt.Errorf("Antigravity IDE 恢复直连未生效，请重启 IDE 后重试")
+		}
 		return nil
 
 	default:

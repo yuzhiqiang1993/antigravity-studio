@@ -408,15 +408,21 @@ func matchesCandidateHost(targetHost model.HostType, command string) bool {
 		strings.Contains(lower, "antigravity_ide") ||
 		extractCommandFlag(command, "--app_data_dir") == "antigravity-ide" ||
 		extractCommandFlag(command, "--subclient_type") == "ide"
-	isVSCode := strings.Contains(lower, ".vscode") || strings.Contains(lower, "visual studio code")
+	// CLI 的 agy 同样是 Language Server 形态，必须单独排除，
+	// 否则会被当成 VS Code 扩展候选，接管打到错误的宿主上。
+	isCLI := strings.Contains(lower, "agy") &&
+		(strings.Contains(lower, "--hub") || strings.Contains(lower, "--app_data_dir=antigravity"))
+	isVSCode := !isCLI && (strings.Contains(lower, ".vscode") || strings.Contains(lower, "visual studio code"))
 
 	switch targetHost {
 	case model.HostTypeIDE:
 		return isIDE
 	case model.HostTypeExtension, model.HostTypeVSCode:
-		return isVSCode || (!isIDE && !strings.Contains(lower, "antigravity.app"))
-	case model.HostTypeApp, model.HostTypeCLI:
-		return !isIDE && !isVSCode
+		return isVSCode || (!isIDE && !isCLI && !strings.Contains(lower, "antigravity.app"))
+	case model.HostTypeCLI:
+		return isCLI
+	case model.HostTypeApp:
+		return !isIDE && !isVSCode && !isCLI
 	default:
 		return true
 	}
