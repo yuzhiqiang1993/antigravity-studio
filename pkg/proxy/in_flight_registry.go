@@ -83,8 +83,8 @@ func (r *InFlightRegistry) SetQuotaResolver(resolver QuotaResolverFunc) {
 // RefreshAccountQuotas 显式刷新指定账号（或全部账号）的在途请求配额徽章并触发广播。
 func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.quotaResolver == nil {
+		r.mu.Unlock()
 		return
 	}
 	changed := false
@@ -96,6 +96,9 @@ func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 			}
 		}
 	}
+	r.mu.Unlock()
+
+	// triggerBroadcast 会再次获取读锁；RWMutex 不支持重入，必须在释放写锁后调用。
 	if changed {
 		r.triggerBroadcast()
 	}
