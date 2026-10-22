@@ -818,13 +818,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
 
-  const diagnosis = useMemo(
-    () =>
-      calculateAccountDiagnosis(
-        { id: account.id, profile: { email: account.email } } as any,
-        quotaSnapshot
-      ),
-    [account.id, account.email, quotaSnapshot]
+  const diagnosis = calculateAccountDiagnosis(
+    quotaSnapshot,
+    state.modelTab === 'CLAUDE' ? 'claude' : 'gemini'
   );
 
   const primaryColor =
@@ -1029,22 +1025,23 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         }
       />
 
-      {/* 2.5 调度顺位与权重遥测行（1:1 对齐 CMP DebugTelemetrySlot） */}
+      {/* 紧迫分与 Go 配额公式同口径，但不代表实际 SWRR 权重。 */}
       <div
         className="flex w-full flex-col gap-1 border-t pt-1.5"
+        title={t('accountsQuotaUrgencyHint')}
         style={{
           borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(226,232,240,0.7)',
         }}
       >
         <div className="flex h-4 w-full items-center justify-between text-[10px] font-mono select-none">
           <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <span>周顺位分</span>
+            <span>{t('accountsWeeklyUrgencyScore')}</span>
             <span className="font-bold text-slate-700 dark:text-slate-200">
               {diagnosis.formattedWeeklyScore}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <span>5h 权重</span>
+            <span>{t('accountsFiveHourUrgencyScore')}</span>
             <span className="font-bold text-slate-700 dark:text-slate-200">
               {diagnosis.formattedFiveHourScore}
             </span>

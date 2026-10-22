@@ -204,7 +204,7 @@ async function main() {
     isForbidden: false,
     isError: false,
   });
-  const { calculateDisplayAccounts } = accountsSorter;
+  const { calculateDisplayAccounts, calculateAccountDiagnosis } = accountsSorter;
   const now = 1_800_000_000;
 
   check(
@@ -287,8 +287,34 @@ async function main() {
     ['b', 'a']
   );
 
+  // 同一周重置时间下，5h 更紧迫（重置更近）的账号必须排前面；升降序不得反转紧迫度。
+  const urgencyQuotas = () => {
+    const near = weeklyQuota('near', now + 100000);
+    near.groups[0].buckets[0].resetTimeEpochSeconds = now + 3600;
+    const far = weeklyQuota('far', now + 100000);
+    far.groups[0].buckets[0].resetTimeEpochSeconds = now + 100000;
+    return { near, far };
+  };
+  for (const direction of ['ASC', 'DESC']) {
+    check(
+      `sorter higher urgency first (${direction})`,
+      calculateDisplayAccounts(
+        [account('far', 'far@test.com'), account('near', 'near@test.com')],
+        '',
+        'DEFAULT',
+        direction,
+        urgencyQuotas(),
+        null,
+        'GEMINI',
+        now,
+        { isRelayEnabled: false, pinActive: true, candidateMinPercent: 5 }
+      ).map((acc) => acc.id),
+      ['near', 'far']
+    );
+  }
+
   check(
-    'sorter restricted claude skips priority while field order remains stable',
+    'sorter restricted claude always sinks even in descending order',
     calculateDisplayAccounts(
       [
         account('a', 'a@test.com', { claude_status: 'RESTRICTED' }),
@@ -310,8 +336,41 @@ async function main() {
         topRelayAccounts: [],
       }
     ).map((acc) => acc.id),
-    ['a', 'b']
+    ['b', 'a']
   );
+
+  const priorityAccounts = [
+    account('normal-a', 'a@test.com', { is_active: true, is_pinned: true }),
+    account('normal-b', 'b@test.com'), account('active', 'y@test.com'),
+    account('host', ' Z@test.com '), account('bad-host', 'bad@test.com', { status: 'EXPIRED' }),
+    account('bad-active', 'empty@test.com'),
+  ];
+  for (const direction of ['ASC', 'DESC']) {
+    check(`sorter fixed priorities survive ${direction}`, calculateDisplayAccounts(
+      priorityAccounts, '', 'EMAIL_ASC', direction,
+      { 'bad-active': weeklyQuota('bad-active', now + 5000, 0) }, null, 'GEMINI', now,
+      { ideActiveEmail: 'z@test.com', appCliActiveEmail: 'bad@test.com',
+        currentlyActiveAccountIds: new Set(['active', 'bad-active']) }
+    ).map((acc) => acc.id), ['host', 'active',
+      ...(direction === 'ASC' ? ['normal-a', 'normal-b'] : ['normal-b', 'normal-a']), 'bad-host', 'bad-active']);
+  }
+  check('sorter primary without host login is ordinary', calculateDisplayAccounts(
+    [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
+    '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now
+  ).map((acc) => acc.id), ['idle', 'primary']);
+
+  const scoredQuota = weeklyQuota('score', now + 86400);
+  scoredQuota.groups[0].buckets[0].resetTimeEpochSeconds = now + 7200;
+  scoredQuota.models = [{ ...scoredQuota.groups[0].buckets[0], remainingFraction: 0.1 }];
+  const claudeQuota = weeklyQuota('score', now + 172800, 50, 'claude');
+  scoredQuota.groups.push(...claudeQuota.groups);
+  const geminiScore = calculateAccountDiagnosis(scoredQuota, 'gemini', now);
+  const claudeScore = calculateAccountDiagnosis(scoredQuota, 'claude', now);
+  check('urgency uses real group windows and Go formulas', [geminiScore.weeklyScore, geminiScore.fiveHourScore], [100, 40]);
+  check('urgency is scoped to model family', [claudeScore.weeklyScore, claudeScore.fiveHourScore], [50, 80 * 3600 / 172800]);
+  check('urgency without evidence is unknown', calculateAccountDiagnosis(null, 'gemini', now).formattedWeeklyScore, '—');
+  check('urgency does not score forbidden snapshots', calculateAccountDiagnosis({ ...scoredQuota, isForbidden: true }, 'gemini', now).formattedFiveHourScore, '—');
+  check('urgency does not rank expired windows as urgent', calculateAccountDiagnosis(scoredQuota, 'gemini', now + 172800).formattedWeeklyScore, '—');
 
   // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）
   close('connect default', prov.resolveTimeoutMs('', 30, 1), 30000);
