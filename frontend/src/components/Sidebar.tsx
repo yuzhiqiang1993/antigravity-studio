@@ -9,6 +9,7 @@ import barChart from 'react-useanimations/lib/barChart';
 import fileText from 'react-useanimations/lib/fileText';
 import settings from 'react-useanimations/lib/settings';
 import { StudioAnimatedIcon } from './StudioAnimatedIcon';
+import { StudioBrandMark } from './StudioBrandMark';
 import type { NavTab } from '../types';
 import { useTranslation } from '../i18n';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../utils/windowControls';
@@ -157,23 +158,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 150ms ease-out',
             }}
           >
-            <div
-              style={{
-                width: isCollapsed ? '44px' : '64px',
-                height: isCollapsed ? '44px' : '64px',
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                WebkitMaskImage: 'url(/ic_logo_transparent.svg)',
-                WebkitMaskRepeat: 'no-repeat',
-                WebkitMaskPosition: 'center',
-                WebkitMaskSize: 'contain',
-                maskImage: 'url(/ic_logo_transparent.svg)',
-                maskRepeat: 'no-repeat',
-                maskPosition: 'center',
-                maskSize: 'contain',
-                transition:
-                  'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
-              }}
-              aria-label="Antigravity Logo"
+            <StudioBrandMark
+              ariaLabel="Antigravity Logo"
+              className="h-full w-full"
             />
           </div>
 

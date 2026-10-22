@@ -632,6 +632,63 @@ html.dark {
   }
 }
 
+/* ==========================================================================
+   Brand Mark — 品牌图标遮罩与流光
+   ========================================================================== */
+.studio-brand-mark {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background-color: var(--md-sys-color-primary, #0284C7);
+  -webkit-mask: url('/ic_logo_transparent.svg') center / contain no-repeat;
+  mask: url('/ic_logo_transparent.svg') center / contain no-repeat;
+}
+
+/* 流光位于遮罩内部，只会扫过电路纹路本身，不改变图标轮廓与配色 */
+.studio-brand-mark__sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.92) 50%,
+    transparent 62%
+  );
+  transform: translateX(-140%);
+}
+
+.studio-brand-mark--motion .studio-brand-mark__sheen {
+  animation: studio-brand-sheen 1080ms cubic-bezier(0.4, 0, 0.2, 1) 260ms 1 both;
+}
+
+.studio-brand-mark--motion:hover .studio-brand-mark__sheen {
+  animation: studio-brand-sheen-hover 760ms cubic-bezier(0.4, 0, 0.2, 1) 0ms 1 both;
+}
+
+@keyframes studio-brand-sheen {
+  0% { opacity: 0; transform: translateX(-140%); }
+  16% { opacity: 0.9; }
+  72% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(140%); }
+}
+
+/* 独立的动画名，让悬停能重新触发已播放完的流光 */
+@keyframes studio-brand-sheen-hover {
+  0% { opacity: 0; transform: translateX(-140%); }
+  16% { opacity: 0.9; }
+  72% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(140%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-brand-mark__sheen {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [style*="hub-radar-pulse"],
   [style*="hub-orbit-spin"],
