@@ -1,99 +1,94 @@
 package service
 
 import (
-	"os"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func TestStudioService(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "studio_service_test")
+func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(tmpDir)
-
-	configStore, err := store.NewConfigStore()
+	accountStore, err := store.NewAccountStore(paths)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	accountStore, err := store.NewAccountStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	activityStore, err := store.NewActivityStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer activityStore.Close()
-
 	accountPool := pool.NewAccountPool(accountStore)
-	proxyServer := proxy.NewServer(configStore, accountStore, activityStore, accountPool, nil)
+	accountPool.SetConfigStore(configStore)
+	svc := &StudioService{
+		configStore:  configStore,
+		accountStore: accountStore,
+		accountPool:  accountPool,
+		eventBus:     NewEventBus(),
+		paths:        paths,
+	}
 
-	svc := NewStudioService(configStore, accountStore, activityStore, accountPool, proxyServer)
-
-	// 1. 测试配置获取
 	cfg := svc.GetConfig()
-	if cfg.ProxyPort <= 0 {
-		t.Errorf("expected positive proxy port, got %d", cfg.ProxyPort)
+	cfg.Language = "zh-CN"
+	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
+		Enabled:                  true,
+		Strategy:                 model.StrategyResetFirst,
+		RateLimitCooldownSeconds: 45,
+	}
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
 	}
 
-	// 2. 测试账号存储
-	accounts := svc.GetAccounts()
-	initialLen := len(accounts)
-
-	testAcc := model.AccountInfo{
-		ID: "test_acc_999",
-		Profile: model.AccountProfile{
-			Email: "test@example.com",
-			Tier:  "PRO",
+	accounts := []model.AccountInfo{
+		{
+			ID:       "primary",
+			Profile:  model.AccountProfile{Email: "primary@example.com", Tier: "PRO"},
+			Tokens:   model.OAuthTokens{AccessToken: "primary-at", RefreshToken: "primary-rt"},
+			Status:   model.AccountStatusActive,
+			IsActive: true,
 		},
-		Tokens:   model.OAuthTokens{AccessToken: "test-at", RefreshToken: "test-rt"},
-		Status:   "ACTIVE",
-		IsActive: true,
+		{
+			ID:      "backup",
+			Profile: model.AccountProfile{Email: "backup@example.com", Tier: "FREE"},
+			Tokens:  model.OAuthTokens{AccessToken: "backup-at", RefreshToken: "backup-rt"},
+			Status:  model.AccountStatusStandby,
+		},
+	}
+	for _, account := range accounts {
+		if err := svc.SaveAccount(account); err != nil {
+			t.Fatalf("SaveAccount(%s): %v", account.ID, err)
+		}
+	}
+	if err := svc.SetPrimaryAccount("backup"); err != nil {
+		t.Fatalf("SetPrimaryAccount: %v", err)
+	}
+	if err := svc.UpdateAccountTags("backup", []string{" work ", "work", "fallback"}, "standby"); err != nil {
+		t.Fatalf("UpdateAccountTags: %v", err)
+	}
+	if err := svc.DeleteAccount("primary"); err != nil {
+		t.Fatalf("DeleteAccount: %v", err)
 	}
 
-	if err := svc.SaveAccount(testAcc); err != nil {
-		t.Fatalf("SaveAccount failed: %v", err)
+	got := svc.GetAccounts()
+	if len(got) != 1 || got[0].ID != "backup" || !got[0].IsActive || !got[0].IsPinned {
+		t.Fatalf("unexpected active account: %+v", got)
+	}
+	if len(got[0].Tags) != 2 || got[0].CustomNote == nil || *got[0].CustomNote != "standby" {
+		t.Fatalf("unexpected account metadata: %+v", got[0])
 	}
 
-	afterAccs := svc.GetAccounts()
-	if len(afterAccs) != initialLen+1 {
-		t.Errorf("expected %d accounts, got %d", initialLen+1, len(afterAccs))
+	reloadedConfig, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// 3. 测试设置主账号
-	if err := svc.SetPrimaryAccount("test_acc_999"); err != nil {
-		t.Fatalf("SetPrimaryAccount failed: %v", err)
+	if persisted := reloadedConfig.Get(); persisted.Language != "zh-CN" || persisted.AccountPoolRelayConfig.Strategy != model.StrategyResetFirst {
+		t.Fatalf("config was not persisted: %+v", persisted)
 	}
-	first := svc.GetAccounts()[0]
-	if first.ID != "test_acc_999" {
-		t.Errorf("expected first account to be test_acc_999, got %s", first.ID)
+	reloadedAccounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// 4. 清理删除测试账号
-	if err := svc.DeleteAccount("test_acc_999"); err != nil {
-		t.Fatalf("DeleteAccount failed: %v", err)
-	}
-	if len(svc.GetAccounts()) != initialLen {
-		t.Errorf("expected %d accounts after delete, got %d", initialLen, len(svc.GetAccounts()))
-	}
-
-	// 5. 宿主探测
-	hosts := svc.GetHosts()
-	if len(hosts) == 0 {
-		t.Errorf("expected at least 1 host detected")
-	}
-
-	// 6. 用量与汇总
-	summary := svc.GetSummary()
-	if summary == nil {
-		t.Errorf("expected summary not nil")
+	if persisted := reloadedAccounts.GetAccounts(); len(persisted) != 1 || persisted[0].ID != "backup" || !persisted[0].IsActive {
+		t.Fatalf("accounts were not persisted: %+v", persisted)
 	}
 }
