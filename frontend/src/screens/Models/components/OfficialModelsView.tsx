@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn } from 'lucide-react';
+import refresh from 'react-useanimations/lib/refresh';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
@@ -154,6 +155,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
           />
           <ModernToolButton
             icon={<RefreshCw size={14} />}
+            animation={refresh}
             text={s.commonRefresh}
             onClick={onRefresh}
             enabled={!isFetching}

@@ -1,9 +1,13 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
+import type { Animation, EventProps } from 'react-useanimations';
+import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
 
 export interface ModernToolButtonProps {
   /** 左侧图标元素 */
   icon: React.ReactNode;
+  /** Optional micro-interaction; the static icon remains the reduced-motion fallback. */
+  animation?: Animation;
   /** 按钮文案 */
   text: string;
   onClick: () => void;
@@ -26,6 +30,7 @@ export interface ModernToolButtonProps {
  */
 export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
   icon,
+  animation,
   text,
   onClick,
   enabled = true,
@@ -57,8 +62,9 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
           color: 'var(--md-sys-color-on-surface, #0F172A)',
         };
 
-  return (
+  const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => (
     <button
+      {...events}
       type="button"
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
@@ -74,9 +80,20 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
       style={style}
     >
       <span className="flex shrink-0 items-center justify-center">
-        {isLoading ? <Loader2 size={14} className="animate-spin" /> : icon}
+        {animatedIcon ?? (isLoading ? <Loader2 size={14} className="animate-spin" /> : icon)}
       </span>
       <span>{text}</span>
     </button>
   );
+
+  return animation ? (
+    <StudioAnimatedIcon
+      animation={animation}
+      fallback={icon}
+      size={14}
+      disabled={disabled}
+      playing={isLoading}
+      render={renderButton}
+    />
+  ) : renderButton();
 };

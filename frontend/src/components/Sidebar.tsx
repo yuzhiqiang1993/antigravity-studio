@@ -1,14 +1,14 @@
 import React from 'react';
-import { ChevronLeft } from 'lucide-react';
-import {
-  DashboardIcon,
-  AccountCircleIcon,
-  MemoryIcon,
-  ForumIcon,
-  BarChartIcon,
-  DescriptionIcon,
-  SettingsIcon,
-} from './icons/StudioIcons';
+import { ChevronLeft, LayoutGrid, Users, Cpu, MessageCircle, ChartColumn, FileText, Settings } from 'lucide-react';
+import type { Animation } from 'react-useanimations';
+import grid from 'react-useanimations/lib/grid';
+import users from 'react-useanimations/lib/users';
+import cpu from 'react-useanimations/lib/cpu';
+import messageCircle from 'react-useanimations/lib/messageCircle';
+import barChart from 'react-useanimations/lib/barChart';
+import fileText from 'react-useanimations/lib/fileText';
+import settings from 'react-useanimations/lib/settings';
+import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 import type { NavTab } from '../types';
 import { useTranslation } from '../i18n';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../utils/windowControls';
@@ -48,13 +48,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
 
-  const mainNavItems: { tab: NavTab; label: string; icon: React.ReactNode }[] = [
-    { tab: 'overview', label: t('navOverview'), icon: <DashboardIcon size={22} /> },
-    { tab: 'accounts', label: t('navAccounts'), icon: <AccountCircleIcon size={22} /> },
-    { tab: 'models', label: t('navModels'), icon: <MemoryIcon size={22} /> },
-    { tab: 'sessions', label: t('navSessions'), icon: <ForumIcon size={22} /> },
-    { tab: 'usage', label: t('navUsage'), icon: <BarChartIcon size={22} /> },
-    { tab: 'activity', label: t('navActivity'), icon: <DescriptionIcon size={22} /> },
+  const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
+    { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
+    { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
+    { tab: 'models', label: t('navModels'), animation: cpu, icon: <Cpu size={22} /> },
+    { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
+    { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
+    { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },
   ];
 
   const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);
@@ -227,37 +227,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {mainNavItems.map((item) => {
             const isActive = currentTab === item.tab;
             const buttonElement = (
-              <button
+              <StudioAnimatedIcon
                 key={item.tab}
-                ref={(node) => {
-                  if (node) itemRefs.current.set(item.tab, node);
-                  else itemRefs.current.delete(item.tab);
-                }}
-                onClick={() => onSelectTab(item.tab)}
-                data-app-region="no-drag"
-                style={noDragStyle}
-                className={`relative z-10 flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150 ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
-                } ${
-                  isActive
-                    ? 'text-[var(--md-sys-color-primary)] font-semibold'
-                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
-                }`}
-                aria-label={item.label}
-              >
-                <span
-                  className={`flex items-center justify-center shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-[var(--md-sys-color-primary)]'
-                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                  }`}
-                >
-                  {item.icon}
-                </span>
-                {!isCollapsed && (
-                  <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
+                animation={item.animation}
+                fallback={item.icon}
+                render={(events, icon) => (
+                  <button
+                    {...events}
+                    type="button"
+                    ref={(node) => {
+                      if (node) itemRefs.current.set(item.tab, node);
+                      else itemRefs.current.delete(item.tab);
+                    }}
+                    onClick={() => onSelectTab(item.tab)}
+                    data-app-region="no-drag"
+                    style={noDragStyle}
+                    className={`relative z-10 flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150 ${
+                      isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
+                    } ${
+                      isActive
+                        ? 'text-[var(--md-sys-color-primary)] font-semibold'
+                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
+                    }`}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    <span
+                      className={`flex items-center justify-center shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-[var(--md-sys-color-primary)]'
+                          : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                      }`}
+                    >
+                      {icon}
+                    </span>
+                    {!isCollapsed && (
+                      <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
+                    )}
+                  </button>
                 )}
-              </button>
+              />
             );
 
             if (isCollapsed) {
@@ -278,60 +287,76 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
         {isCollapsed ? (
           <StudioTooltip text={t('navSettings')} position="right" className="w-full">
-            <button
-              onClick={() => onSelectTab('settings')}
-              data-app-region="no-drag"
-              style={noDragStyle}
-              className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
-                isSettingsActive
-                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
-                  : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
-              }`}
-              aria-label={t('navSettings')}
-            >
-              <div className="relative flex items-center justify-center">
-                <span
-                  className={`flex items-center justify-center shrink-0 transition-colors ${
+            <StudioAnimatedIcon
+              animation={settings}
+              fallback={<Settings size={22} />}
+              render={(events, icon) => (
+                <button
+                  {...events}
+                  type="button"
+                  onClick={() => onSelectTab('settings')}
+                  data-app-region="no-drag"
+                  style={noDragStyle}
+                  className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
                     isSettingsActive
-                      ? 'text-[var(--md-sys-color-primary)]'
-                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                   }`}
+                  aria-label={t('navSettings')}
                 >
-                  <SettingsIcon size={22} />
-                </span>
-                {showUpdateBadge && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--md-sys-color-error)]" />
-                )}
-              </div>
-            </button>
+                  <div className="relative flex items-center justify-center">
+                    <span
+                      className={`flex items-center justify-center shrink-0 transition-colors ${
+                        isSettingsActive
+                          ? 'text-[var(--md-sys-color-primary)]'
+                          : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                      }`}
+                    >
+                      {icon}
+                    </span>
+                    {showUpdateBadge && (
+                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--md-sys-color-error)]" />
+                    )}
+                  </div>
+                </button>
+              )}
+            />
           </StudioTooltip>
         ) : (
-          <button
-            onClick={() => onSelectTab('settings')}
-            data-app-region="no-drag"
-            style={noDragStyle}
-            className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
-              isSettingsActive
-                ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
-                : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
-            }`}
-          >
-            <div className="relative flex items-center justify-center">
-              <span
-                className={`flex items-center justify-center shrink-0 transition-colors ${
+          <StudioAnimatedIcon
+            animation={settings}
+            fallback={<Settings size={22} />}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                onClick={() => onSelectTab('settings')}
+                data-app-region="no-drag"
+                style={noDragStyle}
+                className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
                   isSettingsActive
-                    ? 'text-[var(--md-sys-color-primary)]'
-                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
               >
-                <SettingsIcon size={22} />
-              </span>
-              {showUpdateBadge && (
-                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--md-sys-color-error)]" />
-              )}
-            </div>
-            <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
-          </button>
+                <div className="relative flex items-center justify-center">
+                  <span
+                    className={`flex items-center justify-center shrink-0 transition-colors ${
+                      isSettingsActive
+                        ? 'text-[var(--md-sys-color-primary)]'
+                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                    }`}
+                  >
+                    {icon}
+                  </span>
+                  {showUpdateBadge && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--md-sys-color-error)]" />
+                  )}
+                </div>
+                <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
+              </button>
+            )}
+          />
         )}
       </div>
     </aside>
