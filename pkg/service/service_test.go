@@ -85,12 +85,12 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 		},
 	)
 
-	svc.Start()
+	StartStudioService(svc)
 	firstCtx := svc.lifecycleCtx
 	if !svc.started || firstCtx == nil {
 		t.Fatal("Start did not initialize lifecycle")
 	}
-	svc.Start()
+	StartStudioService(svc)
 	if svc.lifecycleCtx != firstCtx {
 		t.Fatal("second Start replaced lifecycle context")
 	}
@@ -120,7 +120,7 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 		t.Fatal("Close did not close pruner stop channel")
 	}
 
-	svc.Start()
+	StartStudioService(svc)
 	if svc.lifecycleCtx != firstCtx {
 		t.Fatal("Start after Close restarted service")
 	}

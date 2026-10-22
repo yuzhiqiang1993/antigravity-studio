@@ -351,8 +351,14 @@ func NewStudioServiceWithDependencies(
 	return svc
 }
 
-// Start 幂等启动服务后台任务；构造函数本身只完成依赖装配。
-func (s *StudioService) Start() {
+// StartStudioService 由应用组合根显式启动后台任务，不暴露为 MyGo RPC。
+func StartStudioService(s *StudioService) {
+	if s != nil {
+		s.start()
+	}
+}
+
+func (s *StudioService) start() {
 	if s == nil {
 		return
 	}
