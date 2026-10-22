@@ -67,3 +67,58 @@ export function resolveAccountTier(snapshot?: TierEvidence | null): ResolvedTier
 export function isPaidTier(tier: ResolvedTier | null | undefined): boolean {
   return tier === 'PRO' || tier === 'ULTRA' || tier === 'ENTERPRISE';
 }
+
+/** 账号筛选分组：三档订阅 + 不可用 + 未拉取。 */
+export type TierGroup = 'ULTRA' | 'PRO' | 'FREE' | 'UNAVAILABLE' | 'UNKNOWN';
+
+/** 界面筛选值：分组或全部。 */
+export type TierFilterValue = TierGroup | 'ALL';
+
+/** 分组所需的额外证据字段（still 结构兼容 AccountQuotaSnapshot）。 */
+export interface TierGroupEvidence extends TierEvidence {
+  isForbidden?: boolean | null;
+  errorMessage?: string | null;
+  groups?: unknown[] | null;
+  models?: unknown[] | null;
+}
+
+/**
+ * 把账号归入「Ultra / Pro / Free / 不可用 / 未拉取」。
+ *
+ * 不可用的判定范围（任一命中）：
+ * 1. 凭据失效（401 / EXPIRED）；
+ * 2. 快照被标记 forbidden（403：无许可、地区不支持、安全验证等）；
+ * 3. 既没有层级字段、也没有任何配额数据——上游没给出可用的层级。
+ *
+ * 还没有配额快照的新账号返回 UNKNOWN，与「不可用」区分开。
+ */
+export function resolveTierGroup(
+  snapshot?: TierGroupEvidence | null,
+  accountStatus?: string | null
+): TierGroup {
+  if (String(accountStatus || '').trim().toUpperCase() === 'EXPIRED') return 'UNAVAILABLE';
+  if (!snapshot) return 'UNKNOWN';
+
+  const message = String(snapshot.errorMessage || '');
+  if (/401|unauthorized|invalid_grant|token expired|token revoked|token 已失效/i.test(message)) {
+    return 'UNAVAILABLE';
+  }
+  if (snapshot.isForbidden) return 'UNAVAILABLE';
+
+  const legacyTier = String(snapshot.tier || '').trim().toUpperCase();
+  const hasTierEvidence = Boolean(
+    String(snapshot.paidTierId || '').trim() ||
+      String(snapshot.currentTierId || '').trim() ||
+      legacyTier === 'PRO' ||
+      legacyTier === 'ULTRA' ||
+      legacyTier === 'ENTERPRISE' ||
+      snapshot.isPro === true
+  );
+  const hasQuotaData = (snapshot.groups?.length ?? 0) > 0 || (snapshot.models?.length ?? 0) > 0;
+  if (!hasTierEvidence && !hasQuotaData) return 'UNAVAILABLE';
+
+  const tier = resolveAccountTier(snapshot);
+  // 企业版同属付费档，筛选时归入 Pro。
+  if (tier === 'ENTERPRISE') return 'PRO';
+  return tier ?? 'UNAVAILABLE';
+}

@@ -21,8 +21,6 @@ import {
   type AccountCardState,
   type AccountOperationFeedback,
   isClaudeEligibleAccount,
-  calculateExpiredAccountsCount,
-  calculateAccountsBadge,
   isCredentialExpired,
   toUiModel,
   resolveAccountAnomaly,
@@ -32,6 +30,10 @@ import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
 } from './types';
 import { calculateDisplayAccounts } from './displaySorter';
+import { resolveTierGroup, type TierGroup } from './tierResolver';
+import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
+import { TierOverviewCards } from './TierOverviewCards';
+import { summarizeTierGroups } from './tierOverview';
 import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
@@ -85,6 +87,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 2. 搜索与筛选
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
 
   // 3. 排序模式与升降序
   const [sortMode, setSortMode] = useState<AccountsSortMode>('DEFAULT');
@@ -313,10 +316,49 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [modelTab, claudeEligibleAccounts, accounts]
   );
 
-  const expiredCount = useMemo(
-    () => calculateExpiredAccountsCount(targetScopeAccounts, quotas),
-    [targetScopeAccounts, quotas]
-  );
+  // 订阅层级分布：按当前模型族标签页统计
+  const tierCounts = useMemo(() => {
+    const counts: Record<TierGroup, number> = {
+      ULTRA: 0,
+      PRO: 0,
+      FREE: 0,
+      UNAVAILABLE: 0,
+      UNKNOWN: 0,
+    };
+    for (const account of targetScopeAccounts) {
+      counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
+    }
+    return counts;
+  }, [targetScopeAccounts, quotas]);
+
+  const tierSummaries = useMemo(() => {
+    const nowEpochSeconds = Math.floor(Date.now() / 1000);
+    return summarizeTierGroups(
+      targetScopeAccounts.map((account) => {
+        const snapshot = quotas[account.id];
+        return {
+          group: resolveTierGroup(snapshot, account.status),
+          groups: snapshot?.groups,
+          models: snapshot?.models,
+        };
+      }),
+      nowEpochSeconds
+    );
+  }, [targetScopeAccounts, quotas]);
+
+  const tierFilterOptions = useMemo<TierFilterOption[]>(() => {
+    const options: TierFilterOption[] = [
+      { value: 'ALL', label: t('accountsTierFilterAll'), count: targetScopeAccounts.length },
+      { value: 'ULTRA', label: t('accountsTierGroupUltra'), count: tierCounts.ULTRA },
+      { value: 'PRO', label: t('accountsTierGroupPro'), count: tierCounts.PRO },
+      { value: 'FREE', label: t('accountsTierGroupFree'), count: tierCounts.FREE },
+      { value: 'UNAVAILABLE', label: t('accountsTierGroupUnavailable'), count: tierCounts.UNAVAILABLE },
+    ];
+    if (tierCounts.UNKNOWN > 0) {
+      options.push({ value: 'UNKNOWN', label: t('accountsTierGroupUnknown'), count: tierCounts.UNKNOWN });
+    }
+    return options;
+  }, [t, targetScopeAccounts.length, tierCounts]);
 
   const dashboardHostAccount = useMemo(
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
@@ -513,19 +555,23 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   void searchTerm;
   void filteredAccounts;
 
+  // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义
+  const visibleAccounts = useMemo(
+    () =>
+      tierFilter === 'ALL'
+        ? displayAccounts
+        : displayAccounts.filter(
+            (account) => resolveTierGroup(quotas[account.id], account.status) === tierFilter
+          ),
+    [displayAccounts, tierFilter, quotas]
+  );
+
   // 1:1 对齐 CMP animateItem(placementSpec = motion.spatial()) 网格重排动画
-  const gridContainerRef = useFlipGridAnimation(displayAccounts, {
+  const gridContainerRef = useFlipGridAnimation(visibleAccounts, {
     animate: true,
     skipPlacement: searchQuery.trim() !== '',
     durationMs: 380,
   });
-
-  const badgeText = calculateAccountsBadge(
-    targetScopeAccounts.length,
-    displayAccounts.length,
-    searchQuery,
-    selectedTag
-  );
 
   // ── 真实操作函数 ──
 
@@ -727,44 +773,21 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           style={dragRegionStyle}
           onDoubleClick={handleTitleBarDoubleClick}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <h1
-              className="text-2xl font-bold tracking-tight"
+              className="shrink-0 text-2xl font-bold tracking-tight"
               style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
             >
               {s.navAccounts || '账号'}
             </h1>
 
-            {/* 状态药丸（有效数 + 失效数联体微胶囊） */}
-            <div
-              className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold font-mono transition-all"
-              style={{
-                backgroundColor: isDark
-                  ? 'rgba(255,255,255,0.06)'
-                  : 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
-                borderColor: isDark
-                  ? 'rgba(255,255,255,0.12)'
-                  : 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-              }}
-            >
-              <span style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
-                {badgeText}
-              </span>
-              {expiredCount > 0 && (
-                <>
-                  <span
-                    className="mx-1.5 h-2.5 w-px"
-                    style={{
-                      backgroundColor: isDark
-                        ? 'rgba(255,255,255,0.2)'
-                        : 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
-                    }}
-                  />
-                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                    {t('accountsHeaderExpiredBadge' as never, { count: expiredCount }) || `${expiredCount} 失效`}
-                  </span>
-                </>
-              )}
+            {/* 订阅层级筛选条（点击只看该层级，再点回到全部） */}
+            <div className="min-w-0" style={noDragStyle}>
+              <TierFilterChips
+                options={tierFilterOptions}
+                value={tierFilter}
+                onChange={setTierFilter}
+              />
             </div>
           </div>
 
@@ -843,18 +866,29 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
       {/* 3. 独立内部滚动区域 (只滚动卡片列表，下滑时卡片穿入吸顶栏下方) */}
       <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0">
-        {displayAccounts.length === 0 ? (
+        {accounts.length > 0 && (
+          <TierOverviewCards
+            summaries={tierSummaries}
+            value={tierFilter}
+            onSelect={setTierFilter}
+            isDark={isDark}
+          />
+        )}
+        {visibleAccounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-            <p className="text-sm">没有匹配的账号</p>
+            <p className="text-sm">
+              {tierFilter === 'ALL' ? '没有匹配的账号' : t('accountsTierFilteredEmpty')}
+            </p>
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setSelectedTag(null);
+                setTierFilter('ALL');
               }}
               className="mt-3 text-xs text-sky-600 dark:text-sky-400 underline cursor-pointer"
             >
-              清除搜索与标签过滤
+              {t('accountsTierClearFilters')}
             </button>
           </div>
         ) : (
@@ -862,7 +896,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             ref={gridContainerRef}
             className="grid grid-cols-1 min-[640px]:grid-cols-2 min-[1000px]:grid-cols-3 min-[1480px]:grid-cols-4 gap-4 pb-12"
           >
-          {displayAccounts.map((acc) => {
+          {visibleAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
             const isSingleRefreshing = refreshingAccountIds.has(acc.id) || isRefreshingAll;
             const isPrimary = !!acc.is_active;
