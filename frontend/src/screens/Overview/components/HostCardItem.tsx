@@ -95,15 +95,9 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
   const updateBadgeText = (() => {
     const vText = latestVersion.startsWith('v') ? latestVersion : `v${latestVersion}`;
     if (isStagedRollout) {
-      return (
-        (s.hostVersionUpdateAvailable || '发现新版本 {{version}}')
-          .replace('{{version}}', vText)
-          .replace('$version', vText) + ` (灰度 ${rolloutPercent}%)`
-      );
+      return `可更新至 ${vText} (灰度 ${rolloutPercent}%)`;
     }
-    return (s.hostVersionUpdateAvailable || '发现新版本 {{version}}')
-      .replace('{{version}}', vText)
-      .replace('$version', vText);
+    return `可更新至 ${vText}`;
   })();
 
   const updateTooltip = isStagedRollout
@@ -243,10 +237,9 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                     href={updateUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-all border shrink-0 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border-sky-500/30 hover:border-sky-500/50 cursor-pointer"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all border shrink-0 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border-sky-200 dark:border-sky-800/60 hover:bg-sky-100 cursor-pointer"
                   >
                     <span>{updateBadgeText}</span>
-                    <ExternalLink size={9} />
                   </a>
                 </StudioTooltip>
               )}
@@ -356,11 +349,12 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
           onClick={() => onRefreshHost(hostKey)}
           disabled={isRefreshing || isLoading}
           title="刷新宿主状态与版本"
-          className={`p-2 rounded-xl border text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shadow-2xs ${
-            isDark ? 'border-slate-800' : 'border-slate-200'
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs text-xs font-semibold ${
+            isDark ? 'border-slate-700' : 'border-slate-200'
           }`}
         >
-          <RotateCw size={13} className={isRefreshing ? 'animate-spin text-sky-500' : ''} />
+          <RotateCw size={13} className={isRefreshing ? 'animate-spin text-sky-500' : 'text-slate-500 dark:text-slate-400'} />
+          <span>刷新</span>
         </button>
 
         {isRunning && (
@@ -381,11 +375,13 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
             disabled={!isProxyActive || isLoading}
             onClick={handleCopyCliCommand}
             title={!isProxyActive ? (s.hostCliLaunchCommandRequiresIntegration || '请先开启 CLI 代理接管') : undefined}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors ${
-              !isProxyActive || isLoading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+              !isProxyActive || isLoading
+                ? 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 cursor-pointer shadow-2xs'
+                : 'bg-sky-500 hover:bg-sky-600 text-white shadow-xs cursor-pointer'
             }`}
           >
-            {copiedCmd ? <Check size={13} /> : <Copy size={13} />}
+            {copiedCmd ? <Check size={13} /> : <Copy size={13} className="text-slate-500 dark:text-slate-400" />}
             <span>{copiedCmd ? s.hostCopiedCliCommand || '已复制命令' : s.hostCopyCliLaunchCommand || '复制启动命令'}</span>
           </button>
         ) : isRunning ? (

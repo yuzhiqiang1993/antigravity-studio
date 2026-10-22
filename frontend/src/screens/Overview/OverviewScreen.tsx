@@ -276,7 +276,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         onDoubleClick={handleTitleBarDoubleClick}
       >
         <div className="flex items-center justify-between min-h-[36px]">
-          <h1 className="text-2xl font-bold text-[var(--md-sys-color-primary)] tracking-tight select-none">概览</h1>
+          <h1 className="text-2xl font-bold text-sky-600 dark:text-sky-400 tracking-tight select-none">概览</h1>
         </div>
       </div>
 
