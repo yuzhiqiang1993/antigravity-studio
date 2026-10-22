@@ -1,102 +1,396 @@
 package proxy_test
 
 import (
+	"bufio"
+	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-// 本地代理安全拦截：Host 白名单、Origin 校验、hop 计数。
-func TestSecurityMiddleware(t *testing.T) {
-	_, _, _, srv := newSandboxServer(t)
-	port, err := srv.Start(8421)
-	if err != nil {
-		t.Fatalf("start proxy: %v", err)
+func TestStreamingCompletionAndCancellation(t *testing.T) {
+	t.Run("completed stream emits terminal event and usage", func(t *testing.T) {
+		upstream := strings.NewReader("data: {\"model\":\"upstream-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}\n\n" +
+			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"total_tokens\":5}}\n\n" +
+			"data: [DONE]\n\n")
+		recorder := httptest.NewRecorder()
+		metrics, err := proxy.ConvertStream(recorder, upstream, model.ProtocolOpenAIChatCompletions, proxy.DownstreamOpenAIResponses, false, "client-model", nil)
+		if err != nil {
+			t.Fatalf("convert stream: %v", err)
+		}
+		body := recorder.Body.String()
+		if !strings.Contains(body, "response.output_text.delta") || !strings.Contains(body, "response.completed") || !strings.Contains(body, "hello") {
+			t.Fatalf("incomplete downstream stream: %s", body)
+		}
+		if metrics == nil || metrics.TotalTokens != 5 {
+			t.Fatalf("metrics = %+v, want total tokens 5", metrics)
+		}
+	})
+
+	t.Run("stream completion follows upstream protocol semantics", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			protocol model.ProviderProtocol
+			stream   string
+			wantErr  bool
+		}{
+			{
+				name:     "OpenAI finish reason permits EOF",
+				protocol: model.ProtocolOpenAIChatCompletions,
+				stream: "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+					"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			},
+			{
+				name:     "Gemini finish reason permits EOF",
+				protocol: model.ProtocolGeminiGenerateContent,
+				stream:   "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+			},
+			{
+				name:     "Anthropic message stop permits EOF",
+				protocol: model.ProtocolAnthropicMessages,
+				stream: "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n" +
+					"data: {\"type\":\"message_stop\"}\n\n",
+			},
+			{
+				name:     "Responses completed permits EOF",
+				protocol: model.ProtocolOpenAIResponses,
+				stream: "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n" +
+					"data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n",
+			},
+			{
+				name:     "bare EOF after OpenAI delta is truncated",
+				protocol: model.ProtocolOpenAIChatCompletions,
+				stream:   "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+				wantErr:  true,
+			},
+			{
+				name:     "Anthropic stop reason still requires message stop",
+				protocol: model.ProtocolAnthropicMessages,
+				stream: "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n" +
+					"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
+				wantErr: true,
+			},
+			{
+				name:     "bare EOF after Responses delta is truncated",
+				protocol: model.ProtocolOpenAIResponses,
+				stream:   "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
+				wantErr:  true,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				_, err := proxy.ConvertStream(
+					recorder,
+					strings.NewReader(tc.stream),
+					tc.protocol,
+					proxy.DownstreamOpenAIResponses,
+					false,
+					"client-model",
+					nil,
+				)
+				if tc.wantErr {
+					if err == nil || !strings.Contains(err.Error(), "协议终止事件前结束") {
+						t.Fatalf("truncated stream error = %v", err)
+					}
+					if strings.Contains(recorder.Body.String(), `"type":"response.completed"`) {
+						t.Fatalf("truncated stream synthesized success: %s", recorder.Body.String())
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("complete stream error: %v", err)
+				}
+				if !strings.Contains(recorder.Body.String(), `"type":"response.completed"`) {
+					t.Fatalf("complete stream missing terminal event: %s", recorder.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("client cancellation reaches upstream and activity attribution", func(t *testing.T) {
+		started := make(chan struct{})
+		cancelled := make(chan struct{})
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"model\":\"provider-model\",\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			close(started)
+			select {
+			case <-r.Context().Done():
+				close(cancelled)
+			case <-time.After(5 * time.Second):
+			}
+		}))
+		defer upstream.Close()
+
+		cfgStore, _, activityStore, server := newSandboxServer(t)
+		configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+		port := startProxy(t, server)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+			strings.NewReader(`{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("start streaming request: %v", err)
+		}
+		line, readErr := bufio.NewReader(resp.Body).ReadString('\n')
+		if readErr != nil || !strings.Contains(line, "first") {
+			t.Fatalf("first frame = %q, err=%v", line, readErr)
+		}
+		<-started
+		cancel()
+		_ = resp.Body.Close()
+		select {
+		case <-cancelled:
+		case <-time.After(3 * time.Second):
+			t.Fatal("upstream request was not cancelled")
+		}
+
+		activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+			return item.ErrorSource != nil && *item.ErrorSource == "REQUEST_CANCELLED"
+		})
+		if activity.ErrorMessage == nil || *activity.ErrorMessage == "" {
+			t.Fatalf("cancellation activity = %+v", activity)
+		}
+	})
+}
+
+type countingFlushingWriter struct {
+	header  http.Header
+	written int
+}
+
+func (w *countingFlushingWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
 	}
-	defer srv.Stop()
+	return w.header
+}
 
-	base := fmt.Sprintf("http://127.0.0.1:%d/health", port)
+func (w *countingFlushingWriter) Write(data []byte) (int, error) {
+	w.written += len(data)
+	return len(data), nil
+}
 
-	t.Run("环回 Host 放行", func(t *testing.T) {
-		resp, err := http.Get(base)
+func (*countingFlushingWriter) WriteHeader(int) {}
+func (*countingFlushingWriter) Flush()          {}
+
+type repeatingXReader struct{}
+
+func (repeatingXReader) Read(buffer []byte) (int, error) {
+	for index := range buffer {
+		buffer[index] = 'x'
+	}
+	return len(buffer), nil
+}
+
+func TestSSEObservationAndConversionBounds(t *testing.T) {
+	t.Run("observer drops oversized event statistics without interrupting passthrough", func(t *testing.T) {
+		const oversized = (16 << 20) + 1
+		prefix := `data: {"choices":[{"delta":{"content":"`
+		suffix := "\"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+			"data: [DONE]\n\n"
+		writer := &countingFlushingWriter{}
+		observedChunks := 0
+		metrics, err := proxy.StreamSSEThrough(
+			writer,
+			io.MultiReader(
+				strings.NewReader(prefix),
+				io.LimitReader(repeatingXReader{}, oversized),
+				strings.NewReader(suffix),
+			),
+			func(_ int, _ bool) { observedChunks++ },
+		)
 		if err != nil {
-			t.Fatalf("request: %v", err)
+			t.Fatalf("passthrough: %v", err)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("status = %d, want 200", resp.StatusCode)
+		if writer.written != len(prefix)+oversized+len(suffix) {
+			t.Fatalf("forwarded bytes = %d, want %d", writer.written, len(prefix)+oversized+len(suffix))
+		}
+		if observedChunks != 1 || metrics == nil || metrics.PerformanceOutputTokens < 1 {
+			t.Fatalf("observer counted oversized event: chunks=%d metrics=%+v", observedChunks, metrics)
 		}
 	})
 
-	t.Run("非法 Host 拒绝", func(t *testing.T) {
-		req, _ := http.NewRequest(http.MethodGet, base, nil)
-		req.Host = "evil.example.com"
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("request: %v", err)
+	t.Run("conversion rejects oversized SSE line as upstream protocol", func(t *testing.T) {
+		const oversized = (8 << 20) + 1
+		writer := &countingFlushingWriter{}
+		_, err := proxy.ConvertStream(
+			writer,
+			io.MultiReader(
+				strings.NewReader("data: "),
+				io.LimitReader(repeatingXReader{}, oversized),
+				strings.NewReader("\n\n"),
+			),
+			model.ProtocolOpenAIChatCompletions,
+			proxy.DownstreamOpenAIResponses,
+			false,
+			"client-model",
+			nil,
+		)
+		if err == nil || !strings.Contains(err.Error(), "SSE 单行超过") {
+			t.Fatalf("oversized line error = %v", err)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", resp.StatusCode)
-		}
-	})
-
-	t.Run("不可信 Origin 拒绝", func(t *testing.T) {
-		req, _ := http.NewRequest(http.MethodGet, base, nil)
-		req.Header.Set("Origin", "https://evil.example.com")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("request: %v", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", resp.StatusCode)
+		if strings.Contains(fmt.Sprint(err), "DOWNSTREAM_TRANSPORT") {
+			t.Fatalf("oversized line misclassified as downstream transport: %v", err)
 		}
 	})
 
-	t.Run("本地 Origin 回显", func(t *testing.T) {
-		req, _ := http.NewRequest(http.MethodGet, base, nil)
-		req.Header.Set("Origin", "http://localhost:5173")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("request: %v", err)
+	t.Run("conversion rejects oversized SSE event as upstream protocol", func(t *testing.T) {
+		const linePayload = 6 << 20
+		writer := &countingFlushingWriter{}
+		_, err := proxy.ConvertStream(
+			writer,
+			io.MultiReader(
+				strings.NewReader("data: "), io.LimitReader(repeatingXReader{}, linePayload), strings.NewReader("\n"),
+				strings.NewReader("data: "), io.LimitReader(repeatingXReader{}, linePayload), strings.NewReader("\n"),
+				strings.NewReader("data: "), io.LimitReader(repeatingXReader{}, linePayload), strings.NewReader("\n\n"),
+			),
+			model.ProtocolOpenAIChatCompletions,
+			proxy.DownstreamOpenAIResponses,
+			false,
+			"client-model",
+			nil,
+		)
+		if err == nil || !strings.Contains(err.Error(), "SSE 单事件超过") {
+			t.Fatalf("oversized event error = %v", err)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status = %d, want 200", resp.StatusCode)
+	})
+}
+
+func TestCriticalInputRejections(t *testing.T) {
+	t.Run("input token budget rejects before upstream", func(t *testing.T) {
+		var upstreamHit atomic.Bool
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstreamHit.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer upstream.Close()
+		cfgStore, _, _, server := newSandboxServer(t)
+		configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+		limit := int64(64)
+		cfg := cfgStore.Get()
+		cfg.ProviderModelBindings[0].TokenLimits.InputTokenLimit = &limit
+		cfg.ProviderModelBindings[0].TokenLimits.InputTokenLimitSource = model.TokenLimitSourceCatalog
+		cfg.ProviderModelBindings[0].Tokenizer = map[string]any{"encoding": "cl100k_base"}
+		if err := cfgStore.Save(cfg); err != nil {
+			t.Fatalf("save token limit: %v", err)
 		}
-		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
-			t.Errorf("ACAO = %q, 应回显可信 Origin", got)
+		port := startProxy(t, server)
+		body := `{"model":"studio-custom-model","messages":[{"role":"user","content":"` + strings.Repeat("x", 4000) + `"}]}`
+		resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), body, nil)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "Token") {
+			t.Fatalf("response = %d %s", resp.StatusCode, raw)
+		}
+		if upstreamHit.Load() {
+			t.Fatal("token-overflow request reached upstream")
 		}
 	})
 
-	t.Run("hop 超限拒绝", func(t *testing.T) {
-		req, _ := http.NewRequest(http.MethodGet, base, nil)
-		req.Header.Set("X-Antigravity-Proxy-Hop", "2")
-		resp, err := http.DefaultClient.Do(req)
+	t.Run("request body exceeds explicit 64 MiB limit", func(t *testing.T) {
+		_, _, _, server := newSandboxServer(t)
+		port := startProxy(t, server)
+		const oversized = (64 << 20) + 1
+		req, err := http.NewRequest(http.MethodPost, proxyURL(port, "/v1/chat/completions"), io.LimitReader(repeatingXReader{}, oversized))
 		if err != nil {
-			t.Fatalf("request: %v", err)
+			t.Fatalf("new request: %v", err)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusTooManyRequests {
-			t.Errorf("status = %d, want 429", resp.StatusCode)
+		req.ContentLength = oversized
+		resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatalf("send oversized request: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want 413", resp.StatusCode)
 		}
 	})
 
-	t.Run("预检请求放行", func(t *testing.T) {
-		req, _ := http.NewRequest(http.MethodOptions, base, nil)
-		req.Header.Set("Origin", "http://127.0.0.1:5173")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("request: %v", err)
+	t.Run("strict conversion-loss policy rejects before upstream", func(t *testing.T) {
+		var upstreamHit atomic.Bool
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstreamHit.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer upstream.Close()
+		cfgStore, _, _, server := newSandboxServer(t)
+		configureProvider(t, cfgStore, model.ProtocolAnthropicMessages, upstream.URL, "claude-upstream")
+		port := startProxy(t, server)
+		resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+			`{"model":"studio-custom-model","temperature":0.7,"reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`,
+			map[string]string{"X-Antigravity-Tool-Loss-Policy": "strict"})
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "ANTHROPIC_SAMPLING_STRIPPED") {
+			t.Fatalf("response = %d %s", resp.StatusCode, raw)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("status = %d, want 200", resp.StatusCode)
-		}
-		if !strings.Contains(resp.Header.Get("Access-Control-Allow-Methods"), "POST") {
-			t.Errorf("预检缺少 Allow-Methods")
+		if upstreamHit.Load() {
+			t.Fatal("strictly rejected request reached upstream")
 		}
 	})
+}
+
+func TestSecurityMiddleware(t *testing.T) {
+	_, _, _, server := newSandboxServer(t)
+	port := startProxy(t, server)
+	url := proxyURL(port, "/health")
+
+	for _, tc := range []struct {
+		name, method, host, origin, hop string
+		wantStatus                      int
+		wantOrigin                      string
+	}{
+		{"local client", http.MethodGet, "", "", "", http.StatusOK, "*"},
+		{"foreign host", http.MethodGet, "evil.example.com", "", "", http.StatusForbidden, ""},
+		{"foreign origin", http.MethodGet, "", "https://evil.example.com", "", http.StatusForbidden, ""},
+		{"loop detected", http.MethodGet, "", "", "2", http.StatusTooManyRequests, ""},
+		{"trusted origin", http.MethodGet, "", "http://localhost:5173", "", http.StatusOK, "http://localhost:5173"},
+		{"trusted preflight", http.MethodOptions, "", "http://127.0.0.1:5173", "", http.StatusOK, "http://127.0.0.1:5173"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(tc.method, url, nil)
+			if err != nil {
+				t.Fatalf("new request: %v", err)
+			}
+			if tc.host != "" {
+				req.Host = tc.host
+			}
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.hop != "" {
+				req.Header.Set("X-Antigravity-Proxy-Hop", tc.hop)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+			if got := resp.Header.Get("Access-Control-Allow-Origin"); got != tc.wantOrigin {
+				t.Fatalf("allow origin = %q, want %q", got, tc.wantOrigin)
+			}
+			if tc.method == http.MethodOptions && !strings.Contains(resp.Header.Get("Access-Control-Allow-Methods"), "POST") {
+				t.Fatal("preflight response does not allow POST")
+			}
+		})
+	}
 }

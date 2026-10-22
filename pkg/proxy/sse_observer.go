@@ -12,6 +12,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+const (
+	maxSSELineBytes  = 8 << 20
+	maxSSEEventBytes = 16 << 20
+)
+
 // StreamObserver 字节流观测器接口
 type StreamObserver interface {
 	FeedBytes(chunk []byte) error
@@ -44,6 +49,7 @@ type SSEMetrics struct {
 type DefaultStreamObserver struct {
 	requestStartTime   time.Time
 	eventBuffer        bytes.Buffer
+	eventOverflow      bool
 	previousByte       byte
 	beforePreviousByte byte
 	thirdPreviousByte  byte
@@ -105,16 +111,40 @@ func (o *DefaultStreamObserver) FeedBytes(chunk []byte) error {
 
 		if boundary {
 			writeLen := idx - chunkStart + 1
-			o.eventBuffer.Write(chunk[chunkStart : chunkStart+writeLen])
+			o.appendEventBytes(chunk[chunkStart : chunkStart+writeLen])
 			chunkStart = idx + 1
-			o.processEvent(now)
+			if o.eventOverflow {
+				o.dropEvent()
+			} else {
+				o.processEvent(now)
+			}
 		}
 	}
 
 	if chunkStart < chunkLen {
-		o.eventBuffer.Write(chunk[chunkStart:])
+		o.appendEventBytes(chunk[chunkStart:])
 	}
 	return nil
+}
+
+func (o *DefaultStreamObserver) appendEventBytes(data []byte) {
+	if o.eventOverflow {
+		return
+	}
+	if len(data) > maxSSEEventBytes-o.eventBuffer.Len() {
+		o.eventBuffer = bytes.Buffer{}
+		o.eventOverflow = true
+		return
+	}
+	_, _ = o.eventBuffer.Write(data)
+}
+
+func (o *DefaultStreamObserver) dropEvent() {
+	o.eventBuffer = bytes.Buffer{}
+	o.eventOverflow = false
+	o.previousByte = 0
+	o.beforePreviousByte = 0
+	o.thirdPreviousByte = 0
 }
 
 var sseBufferPool = sync.Pool{
@@ -384,7 +414,9 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 
 // Finalize 最终计算流式指标，生成 model.StreamMetrics
 func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
-	if o.eventBuffer.Len() > 0 {
+	if o.eventOverflow {
+		o.dropEvent()
+	} else if o.eventBuffer.Len() > 0 {
 		o.processEvent(time.Now())
 	}
 
