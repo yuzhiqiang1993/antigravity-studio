@@ -16,7 +16,7 @@ import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
-import { parseRefreshTokens } from '../refreshTokenParser';
+import { parseRefreshTokenInput } from '../refreshTokenParser';
 
 type AddAccountMode = 'BROWSER_OAUTH' | 'MANUAL_TOKEN';
 
@@ -45,7 +45,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const parsedEntries = useMemo(() => parseRefreshTokens(tokenInput), [tokenInput]);
+  const { entries: parsedEntries, error: tokenInputError } = useMemo(() => parseRefreshTokenInput(tokenInput), [tokenInput]);
   const recognizedCount = parsedEntries.length;
 
   const resetAll = () => {
@@ -121,7 +121,13 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             }
           })
           .catch((waitErr: any) => {
-            if (waitErr && !String(waitErr?.message || '').includes('取消')) {
+            const msg = typeof waitErr === 'string' ? waitErr : String(waitErr?.message || '');
+            // 用户主动取消或重新打开浏览器时旧流程会以“已取消”结束，无需提示
+            if (msg.includes('取消')) return;
+            setIsAuthorizing(false);
+            if (msg) {
+              notify.error(`授权未完成: ${msg}`);
+            } else {
               console.warn('[AddAccountModal] waitForOAuthResult error:', waitErr);
             }
           });
@@ -474,7 +480,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                 ) : (
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-status-error)]">
                     <AlertTriangle size={15} />
-                    <span>{t('accountsAddUnrecognizedTokens') || '未能识别出有效的 Refresh Token'}</span>
+                    <span>{tokenInputError || t('accountsAddUnrecognizedTokens') || '未能识别出有效的 Refresh Token'}</span>
                   </div>
                 )}
               </div>

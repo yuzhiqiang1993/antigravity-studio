@@ -107,6 +107,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/app-icon.png", handleAppIcon)
 	mux.HandleFunc("/oauth2callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		callbackState := q.Get("state")
@@ -114,8 +115,10 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 		authErr := q.Get("error")
 
 		if authErr != "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte("<h1>授权失败</h1><p>" + authErr + "</p>"))
+			writeOAuthCallbackPage(w, http.StatusBadRequest, false,
+				"授权失败",
+				"Google 返回错误："+authErr,
+				"关掉这个标签页，回到客户端重新发起授权。")
 			select {
 			case flow.errChan <- fmt.Errorf("google auth error: %s", authErr):
 			default:
@@ -124,8 +127,10 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 		}
 
 		if callbackState != state || code == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte("<h1>状态校验失败</h1><p>非法请求或 Code 为空</p>"))
+			writeOAuthCallbackPage(w, http.StatusBadRequest, false,
+				"授权校验未通过",
+				"回调状态校验失败，授权链接可能已失效或来自其他窗口。",
+				"关掉这个标签页，回到客户端重新发起授权。")
 			select {
 			case flow.errChan <- fmt.Errorf("state mismatch or missing code"):
 			default:
@@ -133,15 +138,10 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 			return
 		}
 
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!DOCTYPE html>
-<html>
-<head><title>授权成功</title><style>body{font-family:sans-serif;text-align:center;padding:50px;background:#f8fafc;color:#1e293b;}</style></head>
-<body>
-  <h2>🎉 Antigravity Studio 授权成功</h2>
-  <p>您已成功完成 Google 账号关联，本页面可安全关闭并返回客户端。</p>
-</body>
-</html>`))
+		writeOAuthCallbackPage(w, http.StatusOK, true,
+			"授权成功",
+			"Google 账号已成功关联，额度数据正在同步。",
+			"可以关掉这个标签页了，回到客户端即可继续使用。")
 
 		select {
 		case flow.codeChan <- code:
@@ -167,12 +167,16 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 				case flow.errChan <- err:
 				default:
 				}
+				// 换票失败时保留回调监听，等待用户手动粘贴回调地址重试
 				return
 			}
 			select {
 			case flow.accountChan <- acc:
 			default:
 			}
+			// 必须先投递结果再关闭流程：否则等待方会被 ctx 取消抢先唤醒，
+			// 换到的账号被静默丢弃（浏览器已授权成功，但 Studio 无响应）。
+			m.finishFlow(flow)
 		case <-flow.ctx.Done():
 			return
 		}
@@ -240,34 +244,72 @@ func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.Acc
 	case <-time.After(timeout):
 		return nil, fmt.Errorf("OAuth 授权等待超时")
 	case <-flow.ctx.Done():
+		// 换票成功后流程会被立即关闭，结果通道与 ctx 可能同时就绪；
+		// 这里先复查结果通道，避免把已经换到的账号当成“已取消”丢掉。
+		select {
+		case acc := <-flow.accountChan:
+			return acc, nil
+		case err := <-flow.errChan:
+			return nil, err
+		default:
+		}
 		return nil, fmt.Errorf("OAuth 授权已被取消")
 	}
 }
 
-// SubmitManualCode 支持手动粘贴完整回调 URL 或 code
-func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
+// finishFlow 结束指定流程；若它已被新流程取代则保持不动
+func (m *OAuthFlowManager) finishFlow(flow *activeOAuthFlow) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activeFlow == flow {
+		m.stopActiveFlowUnlocked()
+	}
+}
+
+// ExtractAuthCode 从完整回调 URL、查询串或纯授权码中提取 code。
+//
+// 浏览器回调页的地址原样粘贴进来时，直接把它当作 code 提交会被 Google 判为
+// invalid_grant / Malformed auth code，因此所有入口都必须先走这里。
+func ExtractAuthCode(rawInput string) (string, error) {
 	trimmed := strings.TrimSpace(rawInput)
 	if trimmed == "" {
 		return "", fmt.Errorf("授权代码或回调 URL 不能为空")
 	}
 
-	code := trimmed
-	if strings.Contains(trimmed, "code=") {
-		u, err := url.Parse(trimmed)
-		if err == nil {
-			code = u.Query().Get("code")
-		} else {
-			// 纯文本截取
-			parts := strings.Split(trimmed, "code=")
-			if len(parts) > 1 {
-				code = strings.Split(parts[1], "&")[0]
-				code, _ = url.QueryUnescape(code)
-			}
+	if u, err := url.Parse(trimmed); err == nil {
+		if code := u.Query().Get("code"); code != "" {
+			return code, nil
 		}
 	}
 
-	if code == "" {
+	// 退化为文本截取，兼容只粘贴了 ?code=... 或带额外空白的输入
+	if idx := strings.Index(trimmed, "code="); idx >= 0 {
+		code := trimmed[idx+len("code="):]
+		if end := strings.IndexAny(code, "&#\n\r\t "); end >= 0 {
+			code = code[:end]
+		}
+		if unescaped, err := url.QueryUnescape(code); err == nil {
+			code = unescaped
+		}
+		if code != "" {
+			return code, nil
+		}
 		return "", fmt.Errorf("无法从输入中提取有效的授权码 code")
+	}
+
+	// 纯授权码本身不含空白与查询分隔符
+	if !strings.ContainsAny(trimmed, " \n\r\t&") {
+		return trimmed, nil
+	}
+
+	return "", fmt.Errorf("无法从输入中提取有效的授权码 code")
+}
+
+// SubmitManualCode 支持手动粘贴完整回调 URL 或 code
+func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
+	code, err := ExtractAuthCode(rawInput)
+	if err != nil {
+		return "", err
 	}
 
 	m.mu.Lock()
@@ -388,11 +430,8 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 		ClaudeStatus:    "AVAILABLE",
 	}
 
-	// 流程完成，停止回调服务器
-	m.mu.Lock()
-	m.stopActiveFlowUnlocked()
-	m.mu.Unlock()
-
+	// 流程生命周期由调用方管理：必须等账号投递给等待方之后才能关闭回调监听，
+	// 否则等待方会先收到“已取消”而丢掉刚换到的账号。
 	return account, nil
 }
 
@@ -433,7 +472,7 @@ func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndReg
 
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("Token 续期错误 (HTTP %d): %s", resp.StatusCode, string(body))
+		return "", 0, tokenRefreshError(resp.StatusCode, body)
 	}
 
 	var tokenResp struct {
@@ -449,6 +488,22 @@ func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndReg
 
 	expiresAt := time.Now().UnixMilli() + tokenResp.ExpiresIn*1000
 	return tokenResp.AccessToken, expiresAt, nil
+}
+
+// tokenRefreshError 把 Google token 端点的错误翻译成用户能照做的提示。
+//
+// invalid_grant 保留原文：上游还有按这个标记判定凭据失效的逻辑，不能吞掉。
+func tokenRefreshError(status int, body []byte) error {
+	var payload struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &payload)
+
+	if payload.Error == "invalid_grant" {
+		return fmt.Errorf("Refresh Token 无效或已失效：可能已被撤销、过期，或复制时被换行截断，请重新导出完整 Token (HTTP %d): %s", status, string(body))
+	}
+
+	return fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body))
 }
 
 func (m *OAuthFlowManager) stopActiveFlowUnlocked() {
@@ -621,7 +676,10 @@ func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concu
 
 // ImportBatchRawText 解析并并发批量导入原始文本
 func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResult, error) {
-	entries := Parse(rawText)
+	entries, err := parseRefreshTokenInput(rawText)
+	if err != nil {
+		return nil, err
+	}
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
 	}
