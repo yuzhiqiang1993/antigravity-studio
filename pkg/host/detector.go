@@ -237,11 +237,12 @@ func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
 	// 扫描失败时 scan 为 nil，各分支退回逐宿主 pgrep，保持既有降级行为。
 	scan, _ := m.scanHosts()
 
-	results := []model.HostDetailedStatus{
-		m.detectHostWithPIDs(model.HostTypeApp, actualPort, scan),
-		m.detectHostWithPIDs(model.HostTypeExtension, actualPort, scan),
-		m.detectHostWithPIDs(model.HostTypeCLI, actualPort, scan),
-		m.detectHostWithPIDs(model.HostTypeIDE, actualPort, scan),
+	results := make([]model.HostDetailedStatus, 0, len(hostAdapters))
+	for i := range hostAdapters {
+		adapter := &hostAdapters[i]
+		if adapter.detectAll && adapter.detect != nil {
+			results = append(results, adapter.detect(m, actualPort, scan))
+		}
 	}
 
 	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）
@@ -264,11 +265,23 @@ func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
 	return results
 }
 
-// hostScan 是一次进程表快照的探测上下文。
-// DetectHost 探测指定宿主。
-// 单宿主调用没有共享快照，仍按需扫描进程表；批量场景请用 DetectAll。
+// DetectHost 探测指定宿主。为兼容既有调用方，错误会转换为 UNAVAILABLE 状态；
+// 需要区分未知宿主与不支持探测时使用 DetectHostChecked。
 func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.HostDetailedStatus {
-	return m.detectHostWithPIDs(hostType, actualPort, nil)
+	status, err := m.DetectHostChecked(hostType, actualPort)
+	if err != nil {
+		return unavailableHostStatus(hostType, actualPort, err)
+	}
+	return status
+}
+
+// DetectHostChecked 探测已注册且支持检测的宿主。
+func (m *HostManager) DetectHostChecked(hostType model.HostType, actualPort int) (model.HostDetailedStatus, error) {
+	adapter, registered := registeredHostAdapter(hostType)
+	if !registered || adapter.detect == nil {
+		return model.HostDetailedStatus{}, unsupportedHostAction("detection", hostType, registered)
+	}
+	return adapter.detect(m, actualPort, nil), nil
 }
 
 // detectHostWithPIDs 在给定的进程快照上探测指定宿主。
@@ -588,17 +601,21 @@ func (m *HostManager) findHostPIDs(hostType model.HostType) []int {
 	return pids
 }
 
-// InjectProxy 注入代理配置到对应宿主（严格按 4 大官方宿主生态 + HostOwnershipStore 事务收据）
+// InjectProxy 注入代理配置到对应宿主（严格按已注册能力路由）。
 func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
-	err := m.injectProxy(hostType, port)
-	if err == nil {
-		// 接管状态已变化，丢弃探测缓存让界面立即回显。
-		m.InvalidateDetectCache()
+	adapter, registered := registeredHostAdapter(hostType)
+	if !registered || adapter.inject == nil {
+		return unsupportedHostAction("proxy injection", hostType, registered)
 	}
-	return err
+	if err := adapter.inject(m, port); err != nil {
+		return err
+	}
+	// 接管状态已变化，丢弃探测缓存让界面立即回显。
+	m.InvalidateDetectCache()
+	return nil
 }
 
-func (m *HostManager) injectProxy(hostType model.HostType, port int) error {
+func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error {
 	home, _ := os.UserHomeDir()
 	store := GetDefaultOwnershipStore()
 
@@ -715,7 +732,7 @@ func (m *HostManager) injectProxy(hostType model.HostType, port int) error {
 		return nil
 
 	default:
-		return nil
+		return unsupportedHostAction("proxy injection", hostType, false)
 	}
 }
 
@@ -815,15 +832,19 @@ func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
 
 // RestoreProxy 恢复宿主为直接连接（原子回滚收据与还原原始环境）
 func (m *HostManager) RestoreProxy(hostType model.HostType) error {
-	err := m.restoreProxy(hostType)
-	if err == nil {
-		// 接管状态已变化，丢弃探测缓存让界面立即回显。
-		m.InvalidateDetectCache()
+	adapter, registered := registeredHostAdapter(hostType)
+	if !registered || adapter.restore == nil {
+		return unsupportedHostAction("proxy restore", hostType, registered)
 	}
-	return err
+	if err := adapter.restore(m); err != nil {
+		return err
+	}
+	// 接管状态已变化，丢弃探测缓存让界面立即回显。
+	m.InvalidateDetectCache()
+	return nil
 }
 
-func (m *HostManager) restoreProxy(hostType model.HostType) error {
+func (m *HostManager) restoreProxyByType(hostType model.HostType) error {
 	home, _ := os.UserHomeDir()
 	store := GetDefaultOwnershipStore()
 
@@ -916,7 +937,7 @@ func (m *HostManager) restoreProxy(hostType model.HostType) error {
 		return nil
 
 	default:
-		return nil
+		return unsupportedHostAction("proxy restore", hostType, false)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	_ "modernc.org/sqlite"
 )
@@ -403,7 +404,7 @@ func updateCLIHistoryLine(home string, sessionID string, field string, value str
 			continue
 		}
 		var object map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(trimmed), &object); err != nil {
+		if !session.DecodeCLIHistoryLine(trimmed, &object) {
 			continue
 		}
 		var lineID string
@@ -441,7 +442,7 @@ func deleteCLIHistoryEntry(sessionID string, home string) bool {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" && strings.Contains(trimmed, sessionID) {
 			var object map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(trimmed), &object); err == nil {
+			if session.DecodeCLIHistoryLine(trimmed, &object) {
 				var lineID string
 				if err := json.Unmarshal(object["conversationId"], &lineID); err == nil && lineID == sessionID {
 					changed = true

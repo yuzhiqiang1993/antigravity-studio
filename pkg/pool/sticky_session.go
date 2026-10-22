@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -27,19 +26,21 @@ type lruItem struct {
 // 与 CMP 对齐：会话绑定长期保留（仅受容量 LRU 淘汰），不设置空闲 TTL，
 // 以最大化守护上游 Prompt Cache；子代理统一穿透到父会话 Key。
 type StickySessionAccountSelector struct {
-	mu               sync.Mutex
-	evictMap         map[string]*list.Element
-	lruList          *list.List
-	capacity         int
-	thresholdPercent int
+	mu                    sync.Mutex
+	evictMap              map[string]*list.Element
+	lruList               *list.List
+	capacity              int
+	thresholdPercent      int
+	parentSessionResolver func(string) string
 }
 
 func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 	return &StickySessionAccountSelector{
-		evictMap:         make(map[string]*list.Element),
-		lruList:          list.New(),
-		capacity:         StickySessionMaxCapacity,
-		thresholdPercent: 5,
+		evictMap:              make(map[string]*list.Element),
+		lruList:               list.New(),
+		capacity:              StickySessionMaxCapacity,
+		thresholdPercent:      5,
+		parentSessionResolver: defaultParentSessionResolver,
 	}
 }
 
@@ -216,23 +217,27 @@ func (s *StickySessionAccountSelector) countBindingsLocked(now time.Time) map[st
 	return counts
 }
 
-// resolveParentSessionID 子代理透明穿透继承父会话（1:1 对齐 CMP ParentSessionResolver 3级通道）
-func resolveParentSessionID(sessionID string) string {
-	if parent := host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID); parent != "" {
-		return parent
+// defaultParentSessionResolver 仅解析 pool 自身约定的 parent::child 格式。
+func defaultParentSessionResolver(sessionID string) string {
+	parent, _, found := strings.Cut(strings.TrimSpace(sessionID), "::")
+	if !found {
+		return ""
 	}
-	if strings.Contains(sessionID, "::") {
-		parts := strings.Split(sessionID, "::")
-		return parts[0]
+	return strings.TrimSpace(parent)
+}
+
+func (s *StickySessionAccountSelector) setParentSessionResolver(resolve func(string) string) {
+	if resolve == nil {
+		resolve = defaultParentSessionResolver
 	}
-	if strings.Contains(sessionID, "/") {
-		parts := strings.Split(sessionID, "/")
-		return parts[0]
+	s.parentSessionResolver = resolve
+}
+
+func (s *StickySessionAccountSelector) resolveParentSessionID(sessionID string) string {
+	if s.parentSessionResolver == nil {
+		return defaultParentSessionResolver(sessionID)
 	}
-	if strings.HasPrefix(sessionID, "sub_") {
-		return strings.TrimPrefix(sessionID, "sub_")
-	}
-	return ""
+	return strings.TrimSpace(s.parentSessionResolver(sessionID))
 }
 
 // FindBoundAccountBySessionPrefix 查找同一会话（任意模型族）的现有绑定。
@@ -269,7 +274,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 
 	parentID := dCtx.ParentSessionID
 	if parentID == "" && sessionID != "" {
-		parentID = resolveParentSessionID(sessionID)
+		parentID = s.resolveParentSessionID(sessionID)
 	}
 	isSubagent := dCtx.IsSubagent || parentID != ""
 	effectiveSessionID := sessionID

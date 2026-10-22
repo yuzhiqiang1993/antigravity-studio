@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -17,11 +18,12 @@ type HostWatcher struct {
 	interval time.Duration
 	onChange func([]model.HostDetailedStatus)
 
-	mu       sync.Mutex
-	last     map[string]model.HostDetailedStatus
-	stopOnce sync.Once
-	stopCh   chan struct{}
-	doneCh   chan struct{}
+	mu      sync.Mutex
+	last    map[string]model.HostDetailedStatus
+	started bool
+	stopped bool
+	cancel  context.CancelFunc
+	doneCh  chan struct{}
 }
 
 // NewHostWatcher 创建监视器。
@@ -38,13 +40,31 @@ func NewHostWatcher(
 		interval: interval,
 		onChange: onChange,
 		last:     make(map[string]model.HostDetailedStatus),
-		stopCh:   make(chan struct{}),
 		doneCh:   make(chan struct{}),
 	}
 }
 
-// Start 启动轮询。重复调用无副作用。
+// Start 启动轮询。重复调用或 Stop 之后调用均无副作用。
 func (w *HostWatcher) Start() {
+	w.StartContext(context.Background())
+}
+
+// StartContext 启动可随上下文取消的轮询。
+func (w *HostWatcher) StartContext(parent context.Context) {
+	if parent == nil {
+		parent = context.Background()
+	}
+
+	w.mu.Lock()
+	if w.started || w.stopped {
+		w.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	w.started = true
+	w.cancel = cancel
+	w.mu.Unlock()
+
 	go func() {
 		defer close(w.doneCh)
 		// 首次立即采样，建立基线（不触发事件）
@@ -53,7 +73,7 @@ func (w *HostWatcher) Start() {
 		defer ticker.Stop()
 		for {
 			select {
-			case <-w.stopCh:
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				w.sample(true)
@@ -62,12 +82,22 @@ func (w *HostWatcher) Start() {
 	}()
 }
 
-// Stop 停止轮询并等待退出。
+// Stop 停止轮询并等待退出；未启动时调用也会立即返回。
 func (w *HostWatcher) Stop() {
-	w.stopOnce.Do(func() {
-		close(w.stopCh)
-		<-w.doneCh
-	})
+	w.mu.Lock()
+	started := w.started
+	if !w.stopped {
+		w.stopped = true
+		if w.cancel != nil {
+			w.cancel()
+		}
+	}
+	done := w.doneCh
+	w.mu.Unlock()
+
+	if started {
+		<-done
+	}
 }
 
 func (w *HostWatcher) sample(emit bool) {
