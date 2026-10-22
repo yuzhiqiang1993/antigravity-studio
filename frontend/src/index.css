@@ -633,6 +633,19 @@ html.dark {
 }
 
 /* ==========================================================================
+   Version Chip — 宿主卡片版本号胶囊
+   ========================================================================== */
+.studio-version-chip {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.studio-version-chip:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+  color: var(--md-sys-color-primary);
+}
+
+/* ==========================================================================
    Brand Mark — 品牌图标遮罩与流光
    ========================================================================== */
 .studio-brand-mark {

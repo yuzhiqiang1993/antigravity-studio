@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  ExternalLink,
+  ArrowUpRight,
   RotateCw,
   Power,
   Folder,
@@ -210,7 +210,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
           </div>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 truncate">
                 {meta.title}
               </h3>
@@ -220,18 +220,20 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                   target="_blank"
                   rel="noreferrer"
                   title="查看官方页面"
-                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium transition-colors border cursor-pointer group ${
-                    isDark
-                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 hover:text-sky-400'
-                      : 'bg-slate-100/80 border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-sky-700'
+                  className={`studio-version-chip group inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono font-medium leading-none cursor-pointer ${
+                    isDark ? 'text-slate-300' : 'text-slate-600'
                   }`}
                 >
-                  <span>{version.startsWith('v') ? version : `v${version}`}</span>
-                  <ExternalLink size={10} className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                  <span className="tabular-nums">{version.startsWith('v') ? version : `v${version}`}</span>
+                  <ArrowUpRight
+                    size={12}
+                    strokeWidth={2.2}
+                    className="opacity-55 transition-all duration-150 group-hover:-translate-y-px group-hover:translate-x-px group-hover:opacity-100"
+                  />
                 </a>
               )}
             </div>
-            <div className="flex items-center gap-2 mt-0.5 min-w-0">
+            <div className="mt-1 flex min-w-0 items-center gap-2">
               <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
                 {meta.subtitle}
               </p>
@@ -241,9 +243,18 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                     href={updateUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all border shrink-0 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border-sky-200 dark:border-sky-800/60 hover:bg-sky-100 cursor-pointer"
+                    className={`group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
+                        : 'bg-sky-50 text-sky-700 hover:bg-sky-100'
+                    }`}
                   >
                     <span>{updateBadgeText}</span>
+                    <ArrowUpRight
+                      size={11}
+                      strokeWidth={2.2}
+                      className="opacity-60 transition-all duration-150 group-hover:-translate-y-px group-hover:translate-x-px group-hover:opacity-100"
+                    />
                   </a>
                 </StudioTooltip>
               )}
