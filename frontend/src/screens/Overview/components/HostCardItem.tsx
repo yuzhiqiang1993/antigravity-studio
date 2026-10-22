@@ -9,7 +9,11 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
+import rotateCw from 'react-useanimations/lib/rotateCw';
+import rotateCcw from 'react-useanimations/lib/rotateCcw';
+import power from 'react-useanimations/lib/power';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
 import { useTranslation } from '../../../i18n';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../types';
@@ -342,31 +346,53 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
         </div>
       )}
 
-      {/* 4. 底部统一右对齐的操作按钮组 */}
+      {/* 4. 底部统一右对齐的操作按钮组：图标只在真实点击后播放一次 */}
       <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/60">
-        <button
-          type="button"
-          onClick={() => onRefreshHost(hostKey)}
+        <StudioAnimatedIcon
+          animation={rotateCw}
+          fallback={<RotateCw size={13} className="text-slate-500 dark:text-slate-400" />}
+          size={13}
+          interaction="click-replay"
           disabled={isRefreshing || isLoading}
-          title="刷新宿主状态与版本"
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs text-xs font-semibold ${
-            isDark ? 'border-slate-700' : 'border-slate-200'
-          }`}
-        >
-          <RotateCw size={13} className={isRefreshing ? 'animate-spin text-sky-500' : 'text-slate-500 dark:text-slate-400'} />
-          <span>刷新</span>
-        </button>
+          playing={isRefreshing}
+          onActivate={() => onRefreshHost(hostKey)}
+          render={(events, icon) => (
+            <button
+              {...events}
+              type="button"
+              disabled={isRefreshing || isLoading}
+              title="刷新宿主状态与版本"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs text-xs font-semibold ${
+                isDark ? 'border-slate-700' : 'border-slate-200'
+              }`}
+            >
+              <span className={`inline-flex shrink-0 ${isRefreshing ? 'text-sky-500' : 'text-slate-500 dark:text-slate-400'}`}>{icon}</span>
+              <span>刷新</span>
+            </button>
+          )}
+        />
 
         {isRunning && (
-          <button
-            type="button"
-            onClick={() => onControlHost(hostKey, 'terminate')}
-            title="强制退出该宿主进程"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shadow-2xs"
-          >
-            <Power size={13} />
-            <span>{s.hostQuitTooltip || '关闭'}</span>
-          </button>
+          <StudioAnimatedIcon
+            animation={power}
+            fallback={<Power size={13} />}
+            size={13}
+            interaction="click-replay"
+            disabled={isLoading}
+            onActivate={() => onControlHost(hostKey, 'terminate')}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                disabled={isLoading}
+                title="强制退出该宿主进程"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shadow-2xs"
+              >
+                {icon}
+                <span>{s.hostQuitTooltip || '关闭'}</span>
+              </button>
+            )}
+          />
         )}
 
         {hostKey === 'cli' ? (
@@ -385,14 +411,25 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
             <span>{copiedCmd ? s.hostCopiedCliCommand || '已复制命令' : s.hostCopyCliLaunchCommand || '复制启动命令'}</span>
           </button>
         ) : isRunning ? (
-          <button
-            type="button"
-            onClick={() => onControlHost(hostKey, 'restart')}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-          >
-            <RotateCcw size={13} />
-            <span>{s.hostRestart || '重启'}</span>
-          </button>
+          <StudioAnimatedIcon
+            animation={rotateCcw}
+            fallback={<RotateCcw size={13} />}
+            size={13}
+            interaction="click-replay"
+            disabled={isLoading}
+            onActivate={() => onControlHost(hostKey, 'restart')}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                disabled={isLoading}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                {icon}
+                <span>{s.hostRestart || '重启'}</span>
+              </button>
+            )}
+          />
         ) : isInstalled ? (
           <button
             type="button"
