@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, ArrowLeft, Loader2, Sparkles, Server, Check } from 'lucide-react';
+import { X, Loader2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -72,7 +72,6 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   onViewModelCatalog,
 }) => {
   const { s } = useTranslation();
-  void s;
   const isSingleModelMode = editingSingleModel !== null;
   const [reasoningModelId, setReasoningModelId] = useState<string | null>(null);
 
@@ -136,6 +135,13 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // 已选但未完整配置 Token 上限的模型数量（对齐 CMP hasIncomplete 拦截：存在时禁止保存）
+  const hasIncompleteSelected = fetchedModelConfigs.some(
+    (config) =>
+      selectedModelIds.includes(config.id) &&
+      (!config.inputTokenLimit || config.inputTokenLimit <= 0 || !config.outputTokenLimit || config.outputTokenLimit <= 0),
+  );
+
   // 加载预设列表
   useEffect(() => {
     StudioApi.getProviderPresets()
@@ -187,16 +193,14 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     [protocol, modelsEndpoint, generateEndpoint]
   );
 
-  // 跳过拉取，直接进入模型配置
+  // 跳过拉取，直接进入模型配置（对齐 CMP：仅基于已有绑定，不注入任何默认模型）
   const handleSkipFetch = useCallback(() => {
-    if (fetchedModelConfigs.length === 0) {
-      // 生成一个默认基础模型
-      const defaultModel = createManualCatalogModel('gpt-4o', 'GPT-4o', 'OpenAI');
-      setFetchedModelConfigs([defaultModel]);
-      setSelectedModelIds([defaultModel.id]);
-    }
+    const configs = createManualCatalogConfigs(initialModels);
+    setFetchedModelConfigs(configs);
+    setSelectedModelIds(initialModels.map((m) => m.provider_model_id));
+    setFetchError(null);
     setCurrentStep('SELECT_MODELS');
-  }, [fetchedModelConfigs.length]);
+  }, [initialModels]);
 
   // 当前表单对应的草稿 Provider（未保存，用于只读探测）
   const buildDraftProvider = useCallback((): Provider => ({
@@ -300,6 +304,26 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     }
   }, [baseUrl, buildDraftProvider, initialModels, protocol, selectedModelIds]);
 
+  // Debug：拉取上游模型列表原始报文并交由父级查看（对齐 CMP requestModelCatalogDebug）
+  const [isDebugFetching, setIsDebugFetching] = useState(false);
+  const handleDebugCatalog = useCallback(async () => {
+    if (!onViewModelCatalog) return;
+    setIsDebugFetching(true);
+    try {
+      const result = await StudioApi.fetchProviderModels(buildDraftProvider());
+      const raw = (result as any)?.raw_body;
+      onViewModelCatalog(
+        raw && String(raw).trim() !== ''
+          ? String(raw)
+          : `无法获取模型列表原始响应：${result?.error_message || '未知错误'}`,
+      );
+    } catch (err: any) {
+      onViewModelCatalog(`无法获取模型列表原始响应：${err?.message || '未知错误'}`);
+    } finally {
+      setIsDebugFetching(false);
+    }
+  }, [buildDraftProvider, onViewModelCatalog]);
+
   // 单模型测试回调
   const handleTestModel = useCallback(
     async (modelId: string) => {
@@ -342,6 +366,11 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     }
     if (selectedModelIds.length === 0) {
       setSaveError('请至少选择或配置一个模型');
+      return;
+    }
+    // 对齐 CMP handleSave：选中模型缺上下文/输出上限时直接拦截
+    if (hasIncompleteSelected) {
+      setSaveError(s.providerTokenLimitRequiredPrompt);
       return;
     }
     const unknownModels = selectedModelIds.filter(
@@ -407,88 +436,84 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     maxRetriesText,
     initialProvider,
     fetchedModelConfigs,
+    hasIncompleteSelected,
+    s,
     onSave,
     onDismiss,
   ]);
 
   return (
     <StudioModalBackdrop onDismiss={onDismiss} disableBackdropClose={isFetching || isSaving}>
-      <div className="flex h-[88vh] w-[980px] max-w-full flex-col overflow-hidden rounded-3xl bg-[var(--md-sys-color-surface-container-high,#FFFFFF)] shadow-2xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] select-none">
-        {/* 顶部标题栏 + 步骤指示器 */}
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--md-sys-color-outline-variant,#E2E8F0)] px-6 bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]">
-          <div className="flex items-center gap-3">
-            {currentStep !== 'SELECT_PRESET' && !isSingleModelMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentStep === 'SELECT_MODELS') setCurrentStep('CONFIG_CONNECTION');
-                  else if (currentStep === 'CONFIG_CONNECTION') setCurrentStep('SELECT_PRESET');
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition-colors"
-                title="返回上一步"
-              >
-                <ArrowLeft size={16} />
-              </button>
-            )}
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 font-bold">
-                <Server size={18} />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-800">
-                  {initialProvider ? '编辑模型服务商' : '添加模型服务商 (35 款平台预设)'}
-                </h2>
-                <p className="text-xs text-slate-400">
-                  {currentStep === 'SELECT_PRESET' && '第 1 步：选择服务商预设模板或自定义接入'}
-                  {currentStep === 'CONFIG_CONNECTION' && '第 2 步：配置协议、Base URL 与认证凭据'}
-                  {currentStep === 'SELECT_MODELS' && '第 3 步：勾选接入模型、配置上下文上限与连通性'}
-                </p>
-              </div>
-            </div>
+      <div className="flex h-[650px] w-[880px] max-w-full flex-col overflow-hidden rounded-[20px] bg-[var(--md-sys-color-surface-container-high,#FFFFFF)] shadow-2xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] select-none">
+        {/* 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader） */}
+        <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-slate-200/60 dark:border-slate-800/60 px-[22px] py-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 truncate">
+              {initialProvider ? `编辑模型服务商 · ${initialProvider.name}` : '添加模型服务商'}
+            </h2>
           </div>
 
-          {/* 步骤胶囊指示 */}
+          {/* 步骤指示器：小圆数字 + 标签 + 细连接线 */}
           {!isSingleModelMode && (
-            <div className="flex items-center gap-2">
-              <span
-                className={`flex h-6 items-center px-2.5 rounded-full text-[11px] font-bold ${
-                  currentStep === 'SELECT_PRESET'
-                    ? 'bg-sky-500 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                1. 预设
-              </span>
-              <span className="text-slate-300">→</span>
-              <span
-                className={`flex h-6 items-center px-2.5 rounded-full text-[11px] font-bold ${
-                  currentStep === 'CONFIG_CONNECTION'
-                    ? 'bg-sky-500 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                2. 连接
-              </span>
-              <span className="text-slate-300">→</span>
-              <span
-                className={`flex h-6 items-center px-2.5 rounded-full text-[11px] font-bold ${
-                  currentStep === 'SELECT_MODELS'
-                    ? 'bg-sky-500 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                3. 模型
-              </span>
+            <div className="flex items-center gap-1.5">
+              {(['SELECT_PRESET', 'CONFIG_CONNECTION', 'SELECT_MODELS'] as const).map((step, index) => {
+                const isActive = currentStep === step;
+                const isPast = ['SELECT_PRESET', 'CONFIG_CONNECTION', 'SELECT_MODELS'].indexOf(currentStep) > index;
+                const labels = ['预设', '连接', '模型'];
+                return (
+                  <React.Fragment key={step}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isFetching && (isPast || isActive)) {
+                          if (step === 'SELECT_PRESET' && initialProvider) return;
+                          setCurrentStep(step);
+                        }
+                      }}
+                      disabled={isFetching || (!isPast && !isActive)}
+                      className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors ${
+                        isPast || isActive ? 'cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                          isActive
+                            ? 'bg-sky-500 text-white'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {index + 1}
+                      </span>
+                      <span
+                        className={`text-xs font-medium ${
+                          isActive
+                            ? 'text-sky-600 dark:text-sky-400 font-semibold'
+                            : isPast
+                              ? 'text-slate-500 dark:text-slate-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {labels[index]}
+                      </span>
+                    </button>
+                    {index < 2 && (
+                      <span className="h-px w-3 bg-slate-200 dark:bg-slate-700" />
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer transition-colors"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex min-w-0 flex-1 justify-end">
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* 中间步骤视图区 */}
@@ -554,60 +579,119 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 setFetchedModelConfigs((prev) => [...prev, newCfg]);
                 setSelectedModelIds((prev) => [...prev, newCfg.id]);
               }}
+              onRemoveModel={(modelId) => {
+                setFetchedModelConfigs((prev) => prev.filter((item) => item.id !== modelId));
+                setSelectedModelIds((prev) => prev.filter((id) => id !== modelId));
+              }}
+              defaultVendor={vendorLabelOf(protocol)}
               onTestModel={handleTestModel}
             />
           )}
         </div>
 
-        {/* 底部保存与导航控制条 */}
-        <div className="flex h-16 shrink-0 items-center justify-between border-t border-slate-100 px-6 bg-slate-50/50">
+        {/* 底部保存与导航控制条（1:1 对齐 CMP ProviderEditorFooter：透明背景、仅顶部分隔线） */}
+        <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-slate-200/60 dark:border-slate-800/60 px-[22px]">
+          {/* 左侧：上一步 */}
           <div className="flex items-center gap-2">
-            {saveError && (
-              <span className="text-xs text-rose-600 font-medium">
+            {saveError ? (
+              <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
                 {saveError}
               </span>
+            ) : (
+              <>
+                {!isSingleModelMode && currentStep === 'CONFIG_CONNECTION' && initialProvider == null && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep('SELECT_PRESET')}
+                    disabled={isFetching || isSaving}
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                  >
+                    {s.providerPrevStep}
+                  </button>
+                )}
+                {!isSingleModelMode && currentStep === 'SELECT_MODELS' && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep('CONFIG_CONNECTION')}
+                    disabled={isFetching || isSaving}
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                  >
+                    {s.providerPrevStep}
+                  </button>
+                )}
+              </>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          {/* 右侧：已选数量 / debug / 跳过 / 取消 / 主按钮 */}
+          <div className="flex items-center gap-2.5">
+            {currentStep === 'SELECT_MODELS' && !isSingleModelMode && (
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {selectedModelIds.length > 0
+                  ? s.providerFilterSelected.replace('$count', String(selectedModelIds.length))
+                  : s.providerNoModelsEmpty}
+              </span>
+            )}
+
+            {isDebugMode && currentStep !== 'SELECT_PRESET' && (
+              <button
+                type="button"
+                onClick={handleDebugCatalog}
+                disabled={isFetching || isDebugFetching || isSaving || !name.trim() || !baseUrl.trim()}
+                className="flex h-[38px] items-center gap-1.5 px-3 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+              >
+                {isDebugFetching ? <Loader2 size={14} className="animate-spin" /> : null}
+                {s.providerViewModelsResponse}
+              </button>
+            )}
+
+            {currentStep === 'CONFIG_CONNECTION' && (
+              <button
+                type="button"
+                onClick={handleSkipFetch}
+                disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
+                className="h-[38px] px-4 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+              >
+                {s.providerSkipFetchManualAdd}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onDismiss}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              disabled={isFetching || isSaving}
+              className="h-[38px] px-4 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
             >
-              取消
+              {s.commonCancel}
             </button>
 
             {currentStep === 'CONFIG_CONNECTION' && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleSkipFetch}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs cursor-pointer transition-colors"
-                >
-                  跳过并配置模型
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFetchModels}
-                  disabled={isFetching || !baseUrl.trim()}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-50 shadow-xs cursor-pointer transition-colors"
-                >
-                  {isFetching ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  <span>测试并继续</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={handleFetchModels}
+                disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
+                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-40 cursor-pointer transition-colors"
+              >
+                {isFetching ? <Loader2 size={14} className="animate-spin" /> : null}
+                <span>{isFetching ? s.modelsFetchingModels : s.modelsFetchModels}</span>
+              </button>
+            )}
+
+            {currentStep === 'SELECT_MODELS' && hasIncompleteSelected && (
+              <span className="text-xs text-amber-600 dark:text-amber-400">
+                {s.providerTokenLimitRequiredPrompt}
+              </span>
             )}
 
             {currentStep === 'SELECT_MODELS' && (
               <button
                 type="button"
                 onClick={handleFinalSave}
-                disabled={isSaving || selectedModelIds.length === 0}
-                className="flex items-center gap-1.5 px-6 py-2 rounded-xl text-xs font-bold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-50 shadow-sm cursor-pointer transition-colors"
+                disabled={isSaving || selectedModelIds.length === 0 || hasIncompleteSelected}
+                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-40 cursor-pointer transition-colors"
               >
-                {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                <span>保存并完成</span>
+                {isSaving ? <Loader2 size={14} className="animate-spin" /> : null}
+                <span>{s.commonSave}</span>
               </button>
             )}
           </div>

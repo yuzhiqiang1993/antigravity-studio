@@ -54,15 +54,9 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
 
   return (
     <div className={`flex w-full flex-col gap-3 overflow-hidden px-6 py-4 ${className ?? ''}`}>
-      {/* 分类 Tab + 搜索 */}
+      {/* 分类 Tab + 搜索（1:1 对齐 CMP ProviderPresetStep） */}
       <div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <div
-          className="flex items-center gap-0.5 rounded-lg border p-0.5"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 5%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-          }}
-        >
+        <div className="flex items-center gap-0.5 rounded-lg bg-slate-100/60 dark:bg-slate-800/50 p-0.5 border border-slate-200/50 dark:border-slate-700/50">
           {CATEGORY_TABS.map((tab) => {
             const selected = category === tab.category;
             return (
@@ -70,15 +64,11 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
                 key={tab.category}
                 type="button"
                 onClick={() => setCategory(tab.category)}
-                className={`cursor-pointer rounded-md px-3 py-1.5 text-[12px] transition-all duration-150 ${
-                  selected ? 'font-semibold shadow-sm' : 'font-medium'
+                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-all duration-150 ${
+                  selected
+                    ? 'bg-white dark:bg-slate-700 text-sky-600 dark:text-sky-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
-                style={{
-                  backgroundColor: selected ? 'var(--md-sys-color-surface, #FFFFFF)' : 'transparent',
-                  color: selected
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--md-sys-color-on-surface-variant, #475569)',
-                }}
               >
                 {s[tab.labelKey]}
               </button>
@@ -86,27 +76,19 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
           })}
         </div>
 
-        <div
-          className="flex h-8 w-[220px] items-center gap-2 rounded-lg border px-2.5"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          }}
-        >
-          <Search size={14} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+        <div className="flex h-9 w-[220px] items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80 px-2.5">
+          <Search size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={s.providerSearchPlaceholder}
-            className="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
           />
           {query !== '' && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
             >
               <X size={12} />
             </button>
@@ -114,9 +96,9 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
         </div>
       </div>
 
-      {/* 预设网格 */}
+      {/* 预设网格（5 列固定，对齐 CMP LazyVerticalGrid） */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="grid grid-cols-5 gap-2.5">
           {filteredPresets.map((preset) => {
             const isSelected = selectedPresetId === preset.id;
             const isCustomCard = preset.is_custom_card || preset.id === 'custom_openai';
@@ -133,34 +115,33 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
                 type="button"
                 title={isZh ? preset.description : preset.description_en || preset.description}
                 onClick={() => (isCustomCard ? onSelectCustom() : onSelectPreset(preset))}
-                className="flex h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-left transition-all duration-150 hover:brightness-[1.02] active:scale-[0.99]"
-                style={{
-                  backgroundColor: isCustomCard
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)'
+                className={`flex h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-left transition-all duration-150 group ${
+                  isCustomCard
+                    ? 'border-2 border-dashed border-sky-400/70 dark:border-sky-500/60 bg-gradient-to-r from-sky-50/40 to-indigo-50/30 dark:from-sky-950/30 dark:to-indigo-950/20 hover:from-sky-50/60 hover:to-indigo-50/40 dark:hover:from-sky-950/40 dark:hover:to-indigo-950/30'
                     : isSelected
-                      ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)'
-                      : 'var(--md-sys-color-surface, #FFFFFF)',
-                  borderStyle: isCustomCard || !isSelected ? 'dashed' : 'solid',
-                  borderWidth: 2,
-                  borderColor: isCustomCard
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 75%, transparent)'
-                    : isSelected
-                      ? 'var(--md-sys-color-primary, #0284C7)'
-                      : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 65%, transparent)',
-                }}
+                      ? 'border-2 border-sky-500 bg-sky-50/60 dark:bg-sky-950/40 shadow-xs'
+                      : 'border border-slate-200/80 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
               >
                 <span
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[12px] font-bold"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold"
                   style={{
-                    backgroundColor: `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 12%, transparent)`,
-                    color: preset.icon_color || '#0284C7',
+                    backgroundColor: isCustomCard
+                      ? 'rgba(14, 165, 233, 0.15)'
+                      : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 16%, transparent)`,
+                    color: isCustomCard ? '#0284C7' : preset.icon_color || '#0284C7',
                   }}
                 >
                   {iconChar}
                 </span>
                 <span
-                  className="min-w-0 flex-1 truncate text-[14px] font-semibold"
-                  style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                  className={`min-w-0 flex-1 truncate text-sm font-semibold ${
+                    isCustomCard
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : isSelected
+                        ? 'text-sky-600 dark:text-sky-400'
+                        : 'text-slate-800 dark:text-slate-100 group-hover:text-slate-900 dark:group-hover:text-white'
+                  }`}
                 >
                   {displayName}
                 </span>

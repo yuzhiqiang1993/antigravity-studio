@@ -178,7 +178,7 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
   }, [onDismiss]);
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9200}>
+    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
       <div
         className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
         style={{
