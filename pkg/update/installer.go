@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -48,16 +49,36 @@ func LaunchInstaller(path string) error {
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 		return errors.New("更新包不存在或为空")
 	}
+	if !canLaunchInstaller(runtime.GOOS, path) {
+		return fmt.Errorf("更新包 %s 不支持自动安装，请手动安装", filepath.Base(path))
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		return exec.Command("open", path).Start()
 	case "windows":
 		return exec.Command("cmd", "/c", "start", "", path).Start()
-	default:
+	case "linux":
 		if err := os.Chmod(path, 0o755); err != nil {
 			return fmt.Errorf("设置安装包执行权限失败: %w", err)
 		}
 		return exec.Command(path).Start()
+	default:
+		return fmt.Errorf("当前平台 %s 不支持自动安装，请手动安装", runtime.GOOS)
+	}
+}
+
+func canLaunchInstaller(goos, name string) bool {
+	goos = strings.ToLower(goos)
+	name = strings.ToLower(name)
+	switch {
+	case strings.Contains(goos, "darwin"):
+		return strings.HasSuffix(name, ".dmg") || strings.HasSuffix(name, ".pkg")
+	case strings.Contains(goos, "windows"):
+		return strings.HasSuffix(name, ".exe") || strings.HasSuffix(name, ".msi")
+	case strings.Contains(goos, "linux"):
+		return strings.HasSuffix(name, ".appimage")
+	default:
+		return false
 	}
 }
 

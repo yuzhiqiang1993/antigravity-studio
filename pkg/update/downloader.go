@@ -43,16 +43,32 @@ MCowBQYDK2VwAyEAps0aaDA34bQeYuQ1uEnTOu6GfL40rYyGZPW8vKwwbX0=
 
 var releaseSigningPublicKeyOverride string
 
+// SignaturePolicy controls whether releases without a manifest may be downloaded.
+type SignaturePolicy uint8
+
+const (
+	// SignatureRequired rejects releases without a valid signed manifest.
+	SignatureRequired SignaturePolicy = iota
+	// UnsignedAllowed accepts a release only when its manifest explicitly does not exist.
+	UnsignedAllowed
+)
+
 // Downloader streams a signed GitHub release asset with bounded redirects.
 type Downloader struct {
-	client      *http.Client
-	downloadDir string
-	allowTest   bool
-	signingKey  string
+	client          *http.Client
+	downloadDir     string
+	allowTest       bool
+	signingKey      string
+	signaturePolicy SignaturePolicy
 }
 
-// NewDownloader creates a downloader rooted at downloadsDir (empty -> ~/Downloads or temp).
+// NewDownloader creates a strict downloader rooted at downloadsDir (empty -> ~/Downloads or temp).
 func NewDownloader(downloadsDir string) *Downloader {
+	return NewDownloaderWithSignaturePolicy(downloadsDir, SignatureRequired)
+}
+
+// NewDownloaderWithSignaturePolicy creates a downloader with an explicit signature policy.
+func NewDownloaderWithSignaturePolicy(downloadsDir string, policy SignaturePolicy) *Downloader {
 	return &Downloader{
 		client: &http.Client{
 			Timeout: 0,
@@ -63,8 +79,9 @@ func NewDownloader(downloadsDir string) *Downloader {
 				return nil
 			},
 		},
-		downloadDir: downloadsDir,
-		signingKey:  releaseSigningPublicKeyPEM,
+		downloadDir:     downloadsDir,
+		signingKey:      releaseSigningPublicKeyPEM,
+		signaturePolicy: policy,
 	}
 }
 
@@ -276,7 +293,11 @@ func (d *Downloader) fetchManifest(
 ) (*model.UpdateManifest, []byte, []byte, error) {
 	manifestBytes, err := d.fetchSidecar(ctx, asset, manifestSuffix)
 	if err != nil {
-		return nil, nil, nil, nil
+		var statusErr *httpStatusError
+		if d.signaturePolicy == UnsignedAllowed && errors.As(err, &statusErr) && statusErr.code == http.StatusNotFound {
+			return nil, nil, nil, nil
+		}
+		return nil, nil, nil, fmt.Errorf("获取更新清单失败: %w", err)
 	}
 	manifest, err := model.DecodeUpdateManifest(manifestBytes)
 	if err != nil {
@@ -287,7 +308,7 @@ func (d *Downloader) fetchManifest(
 	}
 	signature, err := d.fetchSidecar(ctx, asset, signatureSuffix)
 	if err != nil {
-		return nil, nil, nil, nil
+		return nil, nil, nil, fmt.Errorf("获取更新清单签名失败: %w", err)
 	}
 	signature = decodeSignature(signature)
 	publicKey := d.signingKey
@@ -317,6 +338,14 @@ func (d *Downloader) fetchSidecar(ctx context.Context, asset model.ReleaseAsset,
 	return raw, nil
 }
 
+type httpStatusError struct {
+	code int
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("更新下载返回 HTTP %d", e.code)
+}
+
 func (d *Downloader) open(ctx context.Context, target string) (*http.Response, error) {
 	if err := d.validateURL(target); err != nil {
 		return nil, err
@@ -332,7 +361,7 @@ func (d *Downloader) open(ctx context.Context, target string) (*http.Response, e
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("更新下载返回 HTTP %d", resp.StatusCode)
+		return nil, &httpStatusError{code: resp.StatusCode}
 	}
 	return resp, nil
 }

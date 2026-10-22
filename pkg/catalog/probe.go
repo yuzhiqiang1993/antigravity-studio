@@ -7,7 +7,9 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,7 +37,15 @@ const (
 
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
+
+	// maxCatalogResponseBytes 限制单个上游响应，避免异常响应耗尽内存。
+	maxCatalogResponseBytes = 8 << 20
 )
+
+// HTTPDoer 执行目录探针的上游 HTTP 请求。
+type HTTPDoer interface {
+	Do(*http.Request) (*http.Response, error)
+}
 
 // Probe 官方模型目录探针。
 //
@@ -53,14 +63,20 @@ type Probe struct {
 	snapshot model.OfficialCatalogSnapshot
 
 	// httpClient 上游 HTTP 客户端
-	httpClient *http.Client
+	httpClient HTTPDoer
 }
 
-// NewProbe 创建官方模型目录探针实例。
+// NewProbe 创建使用默认 HTTP 客户端的官方模型目录探针实例。
 func NewProbe() *Probe {
-	return &Probe{
-		httpClient: &http.Client{Timeout: fetchTimeout},
+	return NewProbeWithHTTPDoer(&http.Client{Timeout: fetchTimeout})
+}
+
+// NewProbeWithHTTPDoer 创建可注入上游 HTTP 实现的官方模型目录探针实例。
+func NewProbeWithHTTPDoer(doer HTTPDoer) *Probe {
+	if doer == nil {
+		doer = &http.Client{Timeout: fetchTimeout}
 	}
+	return &Probe{httpClient: doer}
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
@@ -213,13 +229,16 @@ type FetchResult struct {
 	RefreshedIn bool
 }
 
-// FetchOfficialModels 基于账号凭据真实拉取官方模型列表。
-//
-// 1:1 对齐 Kotlin `fetchOfficialModels(...)`：
-//  1. 自动检查 Token 状态，若过期或遇到 401 自动触发 TokenRefresh 换取最新 Token；
-//  2. 依次请求 `/v1internal:loadCodeAssist`（提取精准 projectId）与 `/v1internal:fetchAvailableModels`；
-//  3. 结果写入探针缓存，供 UI 与代理注入链路消费。
+// FetchOfficialModels 保留原有无 context 调用方式。
 func (p *Probe) FetchOfficialModels(opts FetchOptions) (*FetchResult, error) {
+	return p.Fetch(context.Background(), opts)
+}
+
+// Fetch 基于账号凭据拉取官方模型列表，并将 context 绑定到全部上游请求。
+func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(opts.AccessToken) == "" && strings.TrimSpace(opts.RefreshToken) == "" {
 		return nil, fmt.Errorf("当前账号暂无可用认证凭据")
 	}
@@ -245,14 +264,13 @@ func (p *Probe) FetchOfficialModels(opts FetchOptions) (*FetchResult, error) {
 	}
 
 	for {
-		result, err := p.executeFetch(token, opts.ExcludedModelIDs)
+		result, err := p.executeFetch(ctx, token, opts.ExcludedModelIDs)
 		if err == nil {
 			result.RefreshedIn = refreshedIn
 			return result, nil
 		}
 
-		isUnauthorized := strings.Contains(err.Error(), "401") ||
-			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
+		isUnauthorized := errors.Is(err, errUnauthorized)
 
 		// 遇到 401 且未刷新过时，自动刷新一次重试
 		if isUnauthorized && !attemptedRefresh && opts.TokenRefresh != nil && opts.RefreshToken != "" {
@@ -272,7 +290,7 @@ func (p *Probe) FetchOfficialModels(opts FetchOptions) (*FetchResult, error) {
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
 //
 // 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
-func (p *Probe) executeFetch(token string, excludedModelIDs []string) (*FetchResult, error) {
+func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
 	projectID := defaultProjectID
 	hosts := cloudCodeHosts()
 	var lastErr error
@@ -280,13 +298,13 @@ func (p *Probe) executeFetch(token string, excludedModelIDs []string) (*FetchRes
 	// 1. 尝试 loadCodeAssist 获取精准 projectId
 	for _, host := range hosts {
 		url := host + "/v1internal:loadCodeAssist"
-		body, status, err := p.postJSON(url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
 			lastErr = err
 			continue
 		}
 		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return nil, errUnauthorized
 		}
 		if status >= 200 && status < 300 {
 			if pid := extractProjectID(body); pid != "" {
@@ -300,13 +318,13 @@ func (p *Probe) executeFetch(token string, excludedModelIDs []string) (*FetchRes
 	for _, host := range hosts {
 		url := host + "/v1internal:fetchAvailableModels"
 		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
-		body, status, err := p.postJSON(url, token, reqBody)
+		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
 			lastErr = err
 			continue
 		}
 		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return nil, errUnauthorized
 		}
 		if status < 200 || status >= 300 {
 			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
@@ -341,9 +359,11 @@ func (p *Probe) executeFetch(token string, excludedModelIDs []string) (*FetchRes
 	return nil, lastErr
 }
 
+var errUnauthorized = errors.New("HTTP 401 Unauthorized: Access Token 已失效")
+
 // postJSON 向上游发送一次 JSON POST 请求，返回响应体、状态码与错误。
-func (p *Probe) postJSON(url, token, body string) (string, int, error) {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
 	if err != nil {
 		return "", 0, err
 	}
@@ -357,9 +377,12 @@ func (p *Probe) postJSON(url, token, body string) (string, int, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogResponseBytes+1))
 	if err != nil {
 		return "", resp.StatusCode, err
+	}
+	if len(data) > maxCatalogResponseBytes {
+		return "", resp.StatusCode, fmt.Errorf("官方接口响应超过 %d 字节限制", maxCatalogResponseBytes)
 	}
 	return string(data), resp.StatusCode, nil
 }
