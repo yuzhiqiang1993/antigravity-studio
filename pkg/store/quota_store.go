@@ -20,6 +20,82 @@ type QuotaStore interface {
 	GetAllSnapshots(ctx context.Context) (map[string]model.AccountQuotaSnapshot, error)
 }
 
+type accountQuotaStore struct {
+	accountStore *AccountStore
+}
+
+// NewAccountQuotaStore 基于同一个 AccountStore 内存状态创建配额仓储适配器。
+func NewAccountQuotaStore(accountStore *AccountStore) QuotaStore {
+	return &accountQuotaStore{accountStore: accountStore}
+}
+
+func (s *accountQuotaStore) Load(ctx context.Context) (*model.QuotaSnapshotStoreFile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.accountStore == nil {
+		return nil, fmt.Errorf("account store is nil")
+	}
+
+	s.accountStore.mu.RLock()
+	defer s.accountStore.mu.RUnlock()
+	result := &model.QuotaSnapshotStoreFile{
+		Version:   s.accountStore.quotaVersion,
+		Snapshots: make(map[string]model.AccountQuotaSnapshot, len(s.accountStore.quotas)),
+	}
+	for k, v := range s.accountStore.quotas {
+		result.Snapshots[k] = v
+	}
+	return result, nil
+}
+
+func (s *accountQuotaStore) Save(ctx context.Context, quotaFile *model.QuotaSnapshotStoreFile) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.accountStore == nil {
+		return fmt.Errorf("account store is nil")
+	}
+	if quotaFile == nil {
+		return fmt.Errorf("cannot save nil quota store file")
+	}
+	return s.accountStore.replaceQuotaSnapshots(quotaFile.Version, quotaFile.Snapshots)
+}
+
+func (s *accountQuotaStore) GetSnapshot(ctx context.Context, accountID string) (*model.AccountQuotaSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.accountStore == nil {
+		return nil, fmt.Errorf("account store is nil")
+	}
+	snapshot, ok := s.accountStore.GetQuotaSnapshot(accountID)
+	if !ok {
+		return nil, fmt.Errorf("quota snapshot not found for account: %s", accountID)
+	}
+	return &snapshot, nil
+}
+
+func (s *accountQuotaStore) UpsertSnapshot(ctx context.Context, snapshot model.AccountQuotaSnapshot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.accountStore == nil {
+		return fmt.Errorf("account store is nil")
+	}
+	return s.accountStore.SaveQuotaSnapshot(snapshot.AccountID, snapshot)
+}
+
+func (s *accountQuotaStore) GetAllSnapshots(ctx context.Context) (map[string]model.AccountQuotaSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.accountStore == nil {
+		return nil, fmt.Errorf("account store is nil")
+	}
+	return s.accountStore.GetQuotas(), nil
+}
+
 type quotaStoreImpl struct {
 	mu       sync.RWMutex
 	reloadMu sync.Mutex

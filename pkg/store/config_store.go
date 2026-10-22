@@ -40,8 +40,7 @@ func NewConfigStore(paths ...*AppDataPaths) (*ConfigStore, error) {
 	if err := cs.load(); err != nil {
 		// 如果文件不存在，初始化默认配置并原子落盘
 		if os.IsNotExist(err) {
-			cs.config = DefaultAppConfig()
-			if err := cs.Save(cs.config); err != nil {
+			if err := cs.Save(DefaultAppConfig()); err != nil {
 				return nil, fmt.Errorf("failed to save default config: %w", err)
 			}
 		} else {
@@ -110,6 +109,9 @@ func DefaultAppConfig() model.AppConfig {
 }
 
 func (s *ConfigStore) load() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	data, err := os.ReadFile(s.filePath)
 	if err != nil {
 		return err
@@ -118,17 +120,12 @@ func (s *ConfigStore) load() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
-	migratedPort := cfg.GoProxyPort == previousDefaultGoProxyPort
-	if migratedPort {
+	if cfg.GoProxyPort == previousDefaultGoProxyPort {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
+		return s.saveLocked(cfg)
 	}
 
-	s.mu.Lock()
 	s.config = cfg
-	s.mu.Unlock()
-	if migratedPort {
-		return s.Save(cfg)
-	}
 	return nil
 }
 
@@ -139,15 +136,22 @@ func (s *ConfigStore) Load(ctx context.Context) (*model.AppConfig, error) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cfg := s.config
+	cfg, err := cloneAppConfig(s.config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to clone config: %w", err)
+	}
 	return &cfg, nil
 }
 
-// Get 获取当前内存配置副本
+// Get 获取当前内存配置的独立副本。
 func (s *ConfigStore) Get() model.AppConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.config
+	cfg, err := cloneAppConfig(s.config)
+	if err != nil {
+		panic(fmt.Sprintf("invalid in-memory config: %v", err))
+	}
+	return cfg
 }
 
 // SaveConfig Clean Architecture 上下文保存
@@ -158,20 +162,58 @@ func (s *ConfigStore) SaveConfig(ctx context.Context, config *model.AppConfig) e
 	return s.Save(*config)
 }
 
-// Save 原子落盘配置
+// Save 原子落盘配置，并仅在持久化成功后发布独立副本。
 func (s *ConfigStore) Save(cfg model.AppConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveLocked(cfg)
+}
 
+// Update 在独立草稿上执行修改，持久化成功后一次性发布。
+func (s *ConfigStore) Update(mutator func(*model.AppConfig) error) error {
+	if mutator == nil {
+		return fmt.Errorf("config mutator cannot be nil")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	draft, err := cloneAppConfig(s.config)
+	if err != nil {
+		return fmt.Errorf("failed to clone config: %w", err)
+	}
+	if err := mutator(&draft); err != nil {
+		return err
+	}
+	return s.saveLocked(draft)
+}
+
+func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 	data, err := json.MarshalIndent(cfg, "", "    ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
+	var stored model.AppConfig
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return fmt.Errorf("failed to clone config: %w", err)
+	}
 	if err := WriteFileAtomically(s.filePath, data, true); err != nil {
 		return fmt.Errorf("failed to atomically write config: %w", err)
 	}
 
-	s.config = cfg
+	s.config = stored
 	return nil
+}
+
+func cloneAppConfig(cfg model.AppConfig) (model.AppConfig, error) {
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return model.AppConfig{}, err
+	}
+	var clone model.AppConfig
+	if err := json.Unmarshal(data, &clone); err != nil {
+		return model.AppConfig{}, err
+	}
+	return clone, nil
 }
