@@ -32,6 +32,7 @@ type QuotaPoller struct {
 	activeAccountsProvider  func() []model.AccountInfo
 	ctx                     context.Context
 	cancel                  context.CancelFunc
+	done                    chan struct{}
 	isRunning               bool
 	lastActiveFetchTime     int64
 	lastBackgroundFetchTime int64
@@ -66,10 +67,17 @@ func (qp *QuotaPoller) Start() {
 		return
 	}
 
-	qp.ctx, qp.cancel = context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	qp.ctx = ctx
+	qp.cancel = cancel
+	qp.done = done
 	qp.isRunning = true
 
-	go qp.runLoop(qp.ctx)
+	go func() {
+		defer close(done)
+		qp.runLoop(ctx)
+	}()
 }
 
 // Stop 优雅停止定时器
@@ -84,6 +92,12 @@ func (qp *QuotaPoller) Stop() {
 	if qp.cancel != nil {
 		qp.cancel()
 	}
+	if qp.done != nil {
+		<-qp.done
+	}
+	qp.ctx = nil
+	qp.cancel = nil
+	qp.done = nil
 	qp.isRunning = false
 }
 
@@ -115,6 +129,9 @@ const (
 )
 
 func (qp *QuotaPoller) runLoop(ctx context.Context) {
+	var tasks sync.WaitGroup
+	defer tasks.Wait()
+
 	for {
 		timer := time.NewTimer(qp.nextWait())
 		select {
@@ -122,7 +139,7 @@ func (qp *QuotaPoller) runLoop(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-timer.C:
-			qp.checkAndTrigger(ctx)
+			qp.checkAndTrigger(ctx, &tasks)
 		}
 	}
 }
@@ -169,7 +186,7 @@ func computeIdleWait(nowMs, lastActiveMs, lastBgMs int64, activeSec, bgSec int) 
 	return wait
 }
 
-func (qp *QuotaPoller) checkAndTrigger(ctx context.Context) {
+func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGroup) {
 	if qp.configStore == nil || qp.accountStore == nil || qp.fetcher == nil {
 		return
 	}
@@ -213,7 +230,11 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context) {
 	if shouldFetchActive {
 		qp.lastActiveFetchTime = now
 		if len(activeAccounts) > 0 {
-			go qp.refreshBatch(ctx, activeAccounts, 8)
+			tasks.Add(1)
+			go func() {
+				defer tasks.Done()
+				qp.refreshBatch(ctx, activeAccounts, 8)
+			}()
 		}
 	}
 
@@ -234,7 +255,11 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context) {
 
 		if len(bgAccounts) > 0 {
 			concurrency := CalculateConcurrency(len(bgAccounts))
-			go qp.refreshBatch(ctx, bgAccounts, concurrency)
+			tasks.Add(1)
+			go func() {
+				defer tasks.Done()
+				qp.refreshBatch(ctx, bgAccounts, concurrency)
+			}()
 		}
 	}
 }
@@ -248,10 +273,8 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 	var wg sync.WaitGroup
 
 	for _, acc := range accounts {
-		select {
-		case <-ctx.Done():
-			return
-		default:
+		if ctx.Err() != nil {
+			break
 		}
 
 		qp.refreshingMu.Lock()
@@ -271,11 +294,15 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				qp.refreshingMu.Unlock()
 			}()
 
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
 
-			snapshot, err := qp.fetcher.FetchAccountQuota(target)
-			if err != nil || snapshot == nil {
+			snapshot, err := qp.fetcher.FetchAccountQuotaContext(ctx, target)
+			if err != nil || snapshot == nil || ctx.Err() != nil {
 				return
 			}
 

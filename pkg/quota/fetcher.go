@@ -9,6 +9,7 @@ package quota
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -91,6 +92,14 @@ func cloudCodeHosts() []string {
 //   - 执行一次完整抓取；
 //   - 遇到 401 且未续期过时，续期后重试一次。
 func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+	return f.FetchAccountQuotaContext(context.Background(), account)
+}
+
+// FetchAccountQuotaContext 拉取单个账号配额，并允许取消完整 HTTP 请求链路。
+func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(account.Tokens.AccessToken) == "" && strings.TrimSpace(account.Tokens.RefreshToken) == "" {
 		return nil, fmt.Errorf("账号暂无可用凭据")
 	}
@@ -110,6 +119,9 @@ func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQu
 		if newToken, err := f.tokenRefresh(account.Tokens.RefreshToken); err == nil && newToken != "" {
 			token = newToken
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	if strings.TrimSpace(token) == "" {
@@ -117,7 +129,7 @@ func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQu
 	}
 
 	for {
-		snapshot, err := f.executeQuotaFetch(account, token)
+		snapshot, err := f.executeQuotaFetch(ctx, account, token)
 		if err == nil {
 			return snapshot, nil
 		}
@@ -130,6 +142,9 @@ func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQu
 			attemptedRefresh = true
 			if newToken, refreshErr := f.tokenRefresh(account.Tokens.RefreshToken); refreshErr == nil && newToken != "" {
 				token = newToken
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
 				continue
 			}
 		}
@@ -139,7 +154,10 @@ func (f *Fetcher) FetchAccountQuota(account model.AccountInfo) (*model.AccountQu
 }
 
 // executeQuotaFetch 执行一次完整的三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
-func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
+func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	client := f.clientFor(&account)
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("缺少有效的 Access Token")
@@ -154,8 +172,11 @@ func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*m
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
 	for _, host := range cloudCodeHosts() {
-		body, status, err := f.postJSON(client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		body, status, err := f.postJSON(ctx, client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			lastErr = err
 			continue
 		}
@@ -185,8 +206,11 @@ func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*m
 	var quotaGroups []model.QuotaGroup
 	for _, host := range cloudCodeHosts() {
 		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
-		body, status, err := f.postJSON(client, host+"/v1internal:retrieveUserQuotaSummary", token, reqBody)
+		body, status, err := f.postJSON(ctx, client, host+"/v1internal:retrieveUserQuotaSummary", token, reqBody)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			lastErr = err
 			continue
 		}
@@ -229,8 +253,11 @@ func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*m
 	var modelQuotas []model.ModelQuotaInfo
 	for _, host := range cloudCodeHosts() {
 		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
-		body, status, err := f.postJSON(client, host+"/v1internal:fetchAvailableModels", token, reqBody)
+		body, status, err := f.postJSON(ctx, client, host+"/v1internal:fetchAvailableModels", token, reqBody)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			lastErr = err
 			continue
 		}
@@ -312,8 +339,8 @@ func (f *Fetcher) executeQuotaFetch(account model.AccountInfo, token string) (*m
 // postJSON 向上游发送一次 JSON POST 请求，返回响应体与状态码。
 //
 // `client` 由 clientFor(account) 提供，使账号级专属代理真实生效。
-func (f *Fetcher) postJSON(client *http.Client, url, token, body string) (string, int, error) {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token, body string) (string, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
 	if err != nil {
 		return "", 0, err
 	}

@@ -15,13 +15,14 @@ import (
 )
 
 type AccountStore struct {
-	mu                    sync.RWMutex
+	mu sync.RWMutex
 	// quotaWriteMu 串行化配额快照落盘：并发刷新（如 QuotaPoller 多协程）时
 	// 避免多个 goroutine 同时写 quotas.v1.json 造成内容互相覆盖。
 	quotaWriteMu          sync.Mutex
 	paths                 *AppDataPaths
 	accountPath           string
 	quotaPath             string
+	quotaVersion          int
 	accounts              []model.AccountInfo
 	activeAccountID       string
 	customTags            []string
@@ -42,11 +43,12 @@ func NewAccountStore(paths ...*AppDataPaths) (*AccountStore, error) {
 	}
 
 	as := &AccountStore{
-		paths:       p,
-		accountPath: p.AccountsFile(),
-		quotaPath:   p.QuotasFile(),
-		quotas:      make(map[string]model.AccountQuotaSnapshot),
-		customTags:  []string{},
+		paths:        p,
+		accountPath:  p.AccountsFile(),
+		quotaPath:    p.QuotasFile(),
+		quotaVersion: 1,
+		quotas:       make(map[string]model.AccountQuotaSnapshot),
+		customTags:   []string{},
 	}
 
 	// 尝试加载账号，若解析损坏则自动执行容灾备份，严禁空覆盖
@@ -128,6 +130,9 @@ func (s *AccountStore) loadAccounts() error {
 }
 
 func (s *AccountStore) loadQuotas() error {
+	s.quotaWriteMu.Lock()
+	defer s.quotaWriteMu.Unlock()
+
 	if _, err := os.Lstat(s.quotaPath); os.IsNotExist(err) {
 		return nil
 	}
@@ -142,6 +147,7 @@ func (s *AccountStore) loadQuotas() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.quotaVersion = qData.Version
 	s.quotas = qData.Snapshots
 	if s.quotas == nil {
 		s.quotas = make(map[string]model.AccountQuotaSnapshot)
@@ -646,32 +652,60 @@ func (s *AccountStore) ReloadQuotas() error {
 //
 // 用于 `RefreshQuotas` 从上游真实拉取后的持久化。
 func (s *AccountStore) SaveQuotaSnapshot(accountID string, snapshot model.AccountQuotaSnapshot) error {
-	// 落盘串行化，避免并发刷新时多个 goroutine 同时写同一个文件
+	// 落盘串行化，避免并发刷新时多个 goroutine 同时写 quotas.v1.json。
 	s.quotaWriteMu.Lock()
 	defer s.quotaWriteMu.Unlock()
 
-	s.mu.Lock()
-	if s.quotas == nil {
-		s.quotas = make(map[string]model.AccountQuotaSnapshot)
-	}
-	s.quotas[accountID] = snapshot
-	// 必须在锁内做浅拷贝：直接持有 s.quotas 引用后解锁，
-	// 序列化期间其它 goroutine 写入会触发 concurrent map read and map write。
-	snapshotCopy := make(map[string]model.AccountQuotaSnapshot, len(s.quotas))
+	s.mu.RLock()
+	version := s.quotaVersion
+	draft := make(map[string]model.AccountQuotaSnapshot, len(s.quotas)+1)
 	for k, v := range s.quotas {
-		snapshotCopy[k] = v
+		draft[k] = v
 	}
-	s.mu.Unlock()
+	s.mu.RUnlock()
+	draft[accountID] = snapshot
 
-	qData := model.QuotasData{Snapshots: snapshotCopy}
+	return s.persistQuotaSnapshots(version, draft)
+}
+
+// replaceQuotaSnapshots 用于同进程 QuotaStore 适配器的全量事务提交。
+func (s *AccountStore) replaceQuotaSnapshots(version int, snapshots map[string]model.AccountQuotaSnapshot) error {
+	s.quotaWriteMu.Lock()
+	defer s.quotaWriteMu.Unlock()
+	return s.persistQuotaSnapshots(version, snapshots)
+}
+
+// persistQuotaSnapshots 先原子落盘，再发布由序列化结果重建的独立内存状态。
+// 调用方必须持有 quotaWriteMu。
+func (s *AccountStore) persistQuotaSnapshots(version int, snapshots map[string]model.AccountQuotaSnapshot) error {
+	if snapshots == nil {
+		snapshots = make(map[string]model.AccountQuotaSnapshot)
+	}
+	qData := model.QuotasData{Version: version, Snapshots: snapshots}
 	data, err := json.MarshalIndent(qData, "", "  ")
 	if err != nil {
 		return fmt.Errorf("序列化配额数据失败: %w", err)
 	}
+
+	var stored model.QuotasData
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return fmt.Errorf("复制配额数据失败: %w", err)
+	}
+	if stored.Snapshots == nil {
+		stored.Snapshots = make(map[string]model.AccountQuotaSnapshot)
+	}
 	if err := os.MkdirAll(filepath.Dir(s.quotaPath), 0o755); err != nil {
 		return err
 	}
-	return WriteFileAtomically(s.quotaPath, data, true)
+	if err := WriteFileAtomically(s.quotaPath, data, true); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	s.quotaVersion = stored.Version
+	s.quotas = stored.Snapshots
+	s.mu.Unlock()
+	return nil
 }
 
 // Load Clean Architecture 标准上下文读取接口
