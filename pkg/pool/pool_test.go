@@ -118,6 +118,64 @@ func TestAccountSelectors_CoreStrategies(t *testing.T) {
 		}
 	})
 
+	t.Run("failure switches relay and healthy host restores", func(t *testing.T) {
+		reserve := testAccount("reserve", false)
+		allAccounts := []model.AccountInfo{host, backup, reserve}
+		accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := accountStore.SaveAccounts(allAccounts); err != nil {
+			t.Fatal(err)
+		}
+		quotaByID := map[string]model.AccountQuotaSnapshot{
+			host.ID:    testQuota(host.ID, 24*time.Hour, 0.8, 0.8),
+			backup.ID:  testQuota(backup.ID, 2*time.Hour, 0.8, 0.8),
+			reserve.ID: testQuota(reserve.ID, 4*time.Hour, 0.8, 0.8),
+		}
+		for id, quota := range quotaByID {
+			if err := accountStore.SaveQuotaSnapshot(id, quota); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		accountPool := pool.NewAccountPool(accountStore)
+		accountPool.MarkCooldown(host.ID, time.Minute, "gemini")
+		if !accountPool.GetCooldownTracker().IsCoolingDown(host.ID, "gemini") {
+			t.Fatal("gemini cooldown was not recorded")
+		}
+		if accountPool.GetCooldownTracker().IsCoolingDown(host.ID, "claude") {
+			t.Fatal("gemini cooldown leaked into claude family")
+		}
+
+		accountPool.CheckAndRestoreHostRelay()
+		servingID := ""
+		for _, assignment := range accountPool.GetActiveRelayAssignments() {
+			if assignment.HostAccountID == host.ID && assignment.Family == "gemini" {
+				servingID = assignment.ServingAccountID
+			}
+		}
+		if servingID == "" || servingID == host.ID {
+			t.Fatalf("relay assignment did not leave cooling host: %+v", accountPool.GetActiveRelayAssignments())
+		}
+
+		next, err := accountPool.SelectNextAfterFailure(ctx, servingID, model.AccountDecisionContext{
+			ModelID:       "gemini-2.5-pro",
+			HostAccountID: host.ID,
+		})
+		if err != nil || next == nil || next.SelectedAccount == nil || next.SelectedAccount.ID == servingID || next.SelectedAccount.ID == host.ID {
+			t.Fatalf("selection after %s failure = %+v, err=%v", servingID, next, err)
+		}
+
+		accountPool.ClearCooldown(host.ID)
+		accountPool.CheckAndRestoreHostRelay()
+		for _, assignment := range accountPool.GetActiveRelayAssignments() {
+			if assignment.HostAccountID == host.ID && assignment.Family == "gemini" {
+				t.Fatalf("healthy host retained relay assignment: %+v", assignment)
+			}
+		}
+	})
+
 	t.Run("reset first", func(t *testing.T) {
 		selector := pool.NewResetFirstAccountSelector()
 		quotas := map[string]model.AccountQuotaSnapshot{
@@ -234,6 +292,52 @@ func TestAccountSelectors_CoreStrategies(t *testing.T) {
 		})
 		if err != nil || injectedChild == nil || injectedChild.SelectedAccount == nil || injectedChild.SelectedAccount.ID != injectedParent.SelectedAccount.ID {
 			t.Fatalf("injected child selection = %+v, parent=%+v, err=%v", injectedChild, injectedParent, err)
+		}
+	})
+
+	t.Run("replacement sticky stays connected to round robin", func(t *testing.T) {
+		accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := accountStore.SaveAccounts(accounts); err != nil {
+			t.Fatal(err)
+		}
+		for _, account := range accounts {
+			if err := accountStore.SaveQuotaSnapshot(account.ID, testQuota(account.ID, 24*time.Hour, 0.8, 0.8)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		replacement := pool.NewStickySessionAccountSelector()
+		accountPool := pool.NewAccountPool(
+			accountStore,
+			pool.WithSelector(replacement),
+			pool.WithStrategy(model.StrategyRoundRobin),
+			pool.WithParentSessionResolver(func(sessionID string) string {
+				if sessionID == "replacement-child" {
+					return "replacement-parent"
+				}
+				return ""
+			}),
+		)
+		if accountPool.GetStickySelector() != replacement {
+			t.Fatal("registered sticky selector was not retained")
+		}
+
+		parent, err := accountPool.SelectAccountWithContext(ctx, model.AccountDecisionContext{
+			ModelID:   "gemini-2.5-pro",
+			SessionID: "replacement-parent",
+		})
+		if err != nil || parent == nil || parent.SelectedAccount == nil {
+			t.Fatalf("round-robin parent selection = %+v, err=%v", parent, err)
+		}
+		child, err := accountPool.SelectAccountWithContext(ctx, model.AccountDecisionContext{
+			ModelID:   "gemini-2.5-pro",
+			SessionID: "replacement-child",
+		})
+		if err != nil || child == nil || child.SelectedAccount == nil || child.SelectedAccount.ID != parent.SelectedAccount.ID {
+			t.Fatalf("round-robin child selection = %+v, parent=%+v, err=%v", child, parent, err)
 		}
 	})
 

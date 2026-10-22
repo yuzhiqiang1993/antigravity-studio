@@ -52,7 +52,15 @@ func (s *SWRRAccountSelector) Strategy() model.AccountSelectionStrategy {
 }
 
 func (s *SWRRAccountSelector) SetStickySelector(sticky *StickySessionAccountSelector) {
+	s.mu.Lock()
 	s.sticky = sticky
+	s.mu.Unlock()
+}
+
+func (s *SWRRAccountSelector) stickySelector() *StickySessionAccountSelector {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sticky
 }
 
 func (s *SWRRAccountSelector) computeEffectiveWeights(
@@ -160,8 +168,8 @@ func (s *SWRRAccountSelector) SelectAccount(
 	chosen := s.step(accounts, weights)
 
 	// 记录主会话本次分配到的账号，供后续子代理透明跟随（对齐 CMP RoundRobin）。
-	if s.sticky != nil && dCtx.SessionID != "" && !dCtx.IsSubagent && dCtx.ParentSessionID == "" {
-		s.sticky.BindSession(dCtx.SessionID, family, chosen.ID)
+	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsSubagent && dCtx.ParentSessionID == "" {
+		sticky.BindSession(dCtx.SessionID, family, chosen.ID)
 	}
 
 	host := ResolveHostAccount(accounts, dCtx)
