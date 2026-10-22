@@ -1,7 +1,9 @@
 import React, { useState, useLayoutEffect, useMemo, useRef } from 'react';
 import { ChevronDown, GitBranch, Clock } from 'lucide-react';
+import chevronDown from 'react-useanimations/lib/chevronDown';
 import type { ActivityLog, TopologyEvent } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 
 import { isPhaseInFlight, maskOverviewEmail, type TopologySession } from './types';
 import { useTickerQueue } from './useTickerQueue';
@@ -96,11 +98,22 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
         : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300';
   const collapseButton = onCollapseClick && (
-    <button type="button" onClick={onCollapseClick}
-      className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-      title={en ? 'Collapse dispatch details' : '折叠调度信息'}>
-      <ChevronDown size={14} />
-    </button>
+    <StudioAnimatedIcon
+      animation={chevronDown}
+      fallback={<ChevronDown size={14} className={isCollapsed ? 'rotate-180' : ''} />}
+      size={14}
+      interaction="click-toggle"
+      active={isCollapsed}
+      render={(events, icon) => (
+        <button type="button" {...events} onClick={onCollapseClick}
+          className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          title={isCollapsed
+            ? (en ? 'Expand dispatch details' : '展开调度信息')
+            : (en ? 'Collapse dispatch details' : '折叠调度信息')}>
+          {icon}
+        </button>
+      )}
+    />
   );
 
   return (
@@ -173,7 +186,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   </span>
                 )}
                 <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] ${statusClass}`}>
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" />{currentItem.statusText}
+                  <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'animate-pulse' : ''}`} />{currentItem.statusText}
                 </span>
                 {currentItem.timeStr !== '--:--:--' && (
                   <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
