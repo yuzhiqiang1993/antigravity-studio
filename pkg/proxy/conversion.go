@@ -74,60 +74,17 @@ func IsCloudCodeEnvelope(path string) bool {
 	return strings.Contains(strings.ToLower(path), "v1internal")
 }
 
-// NeedsConversion 判定上下游协议是否不同（相同协议无需转换）。
-func NeedsConversion(downstream DownstreamProtocol, providerProtocol string) bool {
-	switch downstream {
-	case DownstreamGemini:
-		return providerProtocol != model.ProtocolGeminiGenerateContent
-	case DownstreamOpenAIChat:
-		return providerProtocol != model.ProtocolOpenAIChatCompletions && providerProtocol != model.ProtocolOpenAIResponses
-	case DownstreamOpenAIResponses:
-		return providerProtocol != model.ProtocolOpenAIResponses
-	case DownstreamAnthropic:
-		return providerProtocol != model.ProtocolAnthropicMessages
-	default:
-		return false
-	}
-}
-
-// CanConvert 判定当前是否已具备该方向的转换实现。
-//
-// 已实现：OpenAI Chat / Anthropic Messages / Gemini GenerateContent 三种上游协议，
-// 与 Gemini / OpenAI Chat / Anthropic 三种下游协议的两两组合。
-func CanConvert(downstream DownstreamProtocol, providerProtocol string) bool {
-	switch providerProtocol {
-	case model.ProtocolOpenAIChatCompletions, model.ProtocolAnthropicMessages,
-		model.ProtocolGeminiGenerateContent, model.ProtocolOpenAIResponses:
-	default:
-		return false
-	}
-	switch downstream {
-	case DownstreamGemini, DownstreamOpenAIChat, DownstreamAnthropic, DownstreamOpenAIResponses:
-		return true
-	default:
-		return false
-	}
-}
-
-// BuildUpstreamBody 按上游协议构造请求体。
-func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
-	switch protocol {
-	case model.ProtocolOpenAIChatCompletions:
-		return BuildOpenAIChatRequestBody(req, exec, diag)
-	case model.ProtocolAnthropicMessages:
-		return BuildAnthropicRequestBody(req, exec, diag)
-	case model.ProtocolGeminiGenerateContent:
-		return BuildGeminiRequestBody(req, exec)
-	case model.ProtocolOpenAIResponses:
-		return BuildOpenAIResponsesRequestBody(req, exec, diag)
-	default:
-		return nil, fmt.Errorf("暂不支持的 Provider 协议: %s", protocol)
-	}
-}
-
-// upstreamDecoder 上游分片解码器。
 type upstreamDecoder interface {
 	Decode(data []byte) ([]NeutralChunk, error)
+}
+
+type protocolAdapter struct {
+	nativeDownstream    DownstreamProtocol
+	buildUpstreamBody   func(*NeutralRequest, *ResolvedExecution, *model.DiagnosticCollector) ([]byte, error)
+	newDecoder          func() upstreamDecoder
+	decodeResponse      func([]byte) ([]NeutralChunk, error)
+	streamCompleted     func([]byte, []NeutralChunk) bool
+	doneMarkerCompletes bool
 }
 
 type openAIChunkDecoder struct{}
@@ -142,18 +99,105 @@ func (geminiChunkDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	return DecodeGeminiChunk(data)
 }
 
-// NewUpstreamDecoder 按上游协议创建解码器。
-func NewUpstreamDecoder(protocol string) upstreamDecoder {
-	switch protocol {
-	case model.ProtocolAnthropicMessages:
-		return NewAnthropicStreamDecoder()
-	case model.ProtocolGeminiGenerateContent:
-		return geminiChunkDecoder{}
-	case model.ProtocolOpenAIResponses:
-		return NewResponsesStreamDecoder()
-	default:
-		return openAIChunkDecoder{}
+// protocolAdapters 是静态协议能力表；新增协议只需在此登记适配能力。
+var protocolAdapters = map[string]protocolAdapter{
+	model.ProtocolOpenAIChatCompletions: {
+		nativeDownstream:    DownstreamOpenAIChat,
+		buildUpstreamBody:   BuildOpenAIChatRequestBody,
+		newDecoder:          func() upstreamDecoder { return openAIChunkDecoder{} },
+		decodeResponse:      DecodeOpenAIChatResponse,
+		streamCompleted:     completedWithFinishReason,
+		doneMarkerCompletes: true,
+	},
+	model.ProtocolAnthropicMessages: {
+		nativeDownstream:  DownstreamAnthropic,
+		buildUpstreamBody: BuildAnthropicRequestBody,
+		newDecoder:        func() upstreamDecoder { return NewAnthropicStreamDecoder() },
+		decodeResponse:    DecodeAnthropicResponse,
+		streamCompleted:   completedByEventType("message_stop"),
+	},
+	model.ProtocolGeminiGenerateContent: {
+		nativeDownstream: DownstreamGemini,
+		buildUpstreamBody: func(req *NeutralRequest, exec *ResolvedExecution, _ *model.DiagnosticCollector) ([]byte, error) {
+			return BuildGeminiRequestBody(req, exec)
+		},
+		newDecoder:          func() upstreamDecoder { return geminiChunkDecoder{} },
+		decodeResponse:      DecodeGeminiResponse,
+		streamCompleted:     completedWithFinishReason,
+		doneMarkerCompletes: true,
+	},
+	model.ProtocolOpenAIResponses: {
+		nativeDownstream:  DownstreamOpenAIResponses,
+		buildUpstreamBody: BuildOpenAIResponsesRequestBody,
+		newDecoder:        func() upstreamDecoder { return NewResponsesStreamDecoder() },
+		decodeResponse:    DecodeResponsesResponse,
+		streamCompleted:   completedByEventType("response.completed", "response.done"),
+	},
+}
+
+func completedWithFinishReason(_ []byte, chunks []NeutralChunk) bool {
+	for _, chunk := range chunks {
+		if chunk.Kind == NeutralChunkCompleted && chunk.FinishReason != nil {
+			return true
+		}
 	}
+	return false
+}
+
+func completedByEventType(types ...string) func([]byte, []NeutralChunk) bool {
+	return func(payload []byte, _ []NeutralChunk) bool {
+		var event struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(payload, &event) != nil {
+			return false
+		}
+		for _, eventType := range types {
+			if event.Type == eventType {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func supportsDownstream(downstream DownstreamProtocol) bool {
+	switch downstream {
+	case DownstreamGemini, DownstreamOpenAIChat, DownstreamAnthropic, DownstreamOpenAIResponses:
+		return true
+	default:
+		return false
+	}
+}
+
+// NeedsConversion 判定上下游协议是否不同（相同协议无需转换）。
+func NeedsConversion(downstream DownstreamProtocol, providerProtocol string) bool {
+	adapter, ok := protocolAdapters[providerProtocol]
+	return ok && supportsDownstream(downstream) && downstream != adapter.nativeDownstream
+}
+
+// CanConvert 判定当前是否已具备该方向的转换实现。
+func CanConvert(downstream DownstreamProtocol, providerProtocol string) bool {
+	_, ok := protocolAdapters[providerProtocol]
+	return ok && supportsDownstream(downstream)
+}
+
+// BuildUpstreamBody 按上游协议构造请求体。
+func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
+	adapter, ok := protocolAdapters[protocol]
+	if !ok {
+		return nil, fmt.Errorf("暂不支持的 Provider 协议: %s", protocol)
+	}
+	return adapter.buildUpstreamBody(req, exec, diag)
+}
+
+// NewUpstreamDecoder 按上游协议创建解码器；未知协议不再回退为 OpenAI Chat。
+func NewUpstreamDecoder(protocol string) upstreamDecoder {
+	adapter, ok := protocolAdapters[protocol]
+	if !ok {
+		return nil
+	}
+	return adapter.newDecoder()
 }
 
 // NeutralEncoder 下游编码器统一接口。
@@ -191,14 +235,14 @@ func ConvertStream(
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
-	flusher, ok := w.(http.Flusher)
+	adapter, ok := protocolAdapters[providerProtocol]
 	if !ok {
-		_, err := io.Copy(w, body)
-		if err != nil {
-			return nil, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: err}
-		}
-		return nil, nil
+		return nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol)}
 	}
+	if !supportsDownstream(downstream) {
+		return nil, &conversionFailure{source: "STUDIO_ADAPTER", err: fmt.Errorf("暂不支持的下游协议: %s", downstream)}
+	}
+	flusher, _ := w.(http.Flusher)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -207,7 +251,7 @@ func ConvertStream(
 
 	start := time.Now()
 	encoder := NewDownstreamEncoder(downstream, cloudCode, modelID)
-	decoder := NewUpstreamDecoder(providerProtocol)
+	decoder := adapter.newDecoder()
 	reader := bufio.NewReaderSize(body, 16*1024)
 
 	metrics := &SSEMetrics{SpeedMetricsVersion: 5}
@@ -225,33 +269,45 @@ func ConvertStream(
 			}
 			_, downstreamWriteErr = io.WriteString(w, frame)
 		}
-		if downstreamWriteErr == nil {
+		if downstreamWriteErr == nil && flusher != nil {
 			flusher.Flush()
 		}
 	}
 
+	completed := false
+	failed := false
 	for {
 		payload, done, err := readSSEData(reader)
 		if err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break
+			}
+			var protocolErr *sseProtocolError
+			if errors.As(err, &protocolErr) {
+				return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: protocolErr}
 			}
 			return metrics, &conversionFailure{source: "UPSTREAM_TRANSPORT", err: err}
 		}
 		if done {
+			completed = completed || adapter.doneMarkerCompletes
 			break
 		}
 		if payload == "" {
 			continue
 		}
 
-		chunks, decodeErr := decoder.Decode([]byte(payload))
+		payloadBytes := []byte(payload)
+		chunks, decodeErr := decoder.Decode(payloadBytes)
 		if decodeErr != nil {
 			return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: decodeErr}
+		}
+		if adapter.streamCompleted(payloadBytes, chunks) {
+			completed = true
 		}
 		for _, chunk := range chunks {
 			if chunk.Kind == NeutralChunkError {
 				metrics.ResponseError = true
+				failed = true
 			}
 			if chunk.Kind == NeutralChunkMetadata && responseModelID == "" && chunk.ModelID != "" {
 				responseModelID = chunk.ModelID
@@ -278,9 +334,17 @@ func ConvertStream(
 		}
 	}
 
-	writeFrames(encoder.Finish())
-	if downstreamWriteErr != nil {
-		return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
+	if !completed && !failed {
+		return metrics, &conversionFailure{
+			source: "UPSTREAM_PROTOCOL",
+			err:    fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束", providerProtocol),
+		}
+	}
+	if completed {
+		writeFrames(encoder.Finish())
+		if downstreamWriteErr != nil {
+			return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
+		}
 	}
 
 	totalDuration := time.Since(start).Milliseconds()
@@ -300,18 +364,11 @@ func ConvertNonStream(
 	modelID string,
 	onModel ...func(string),
 ) ([]byte, *SSEMetrics, error) {
-	var chunks []NeutralChunk
-	var err error
-	switch providerProtocol {
-	case model.ProtocolAnthropicMessages:
-		chunks, err = DecodeAnthropicResponse(body)
-	case model.ProtocolGeminiGenerateContent:
-		chunks, err = DecodeGeminiResponse(body)
-	case model.ProtocolOpenAIResponses:
-		chunks, err = DecodeResponsesResponse(body)
-	default:
-		chunks, err = DecodeOpenAIChatResponse(body)
+	adapter, ok := protocolAdapters[providerProtocol]
+	if !ok {
+		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol)}
 	}
+	chunks, err := adapter.decodeResponse(body)
 	if err != nil {
 		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: err}
 	}
@@ -681,29 +738,71 @@ func sortedToolIndexes(tools map[int]*geminiPendingTool) []int {
 // 辅助
 // ---------------------------------------------------------------------------
 
-// readSSEData 读取一个 SSE 事件的数据负载。
+type sseProtocolError struct {
+	message string
+}
+
+func (e *sseProtocolError) Error() string { return e.message }
+
+// readSSEData 读取一个有界 SSE 事件的数据负载。
 //
 // done=true 表示收到 `[DONE]` 终止标记。
 func readSSEData(reader *bufio.Reader) (payload string, done bool, err error) {
-	var lines []string
+	var eventBytes int
+	var data strings.Builder
+	hasData := false
 	for {
-		line, readErr := reader.ReadString('\n')
+		line, readErr := readBoundedSSELine(reader)
 		if readErr != nil {
-			if len(lines) > 0 {
-				return strings.Join(lines, "\n"), false, nil
+			if errors.Is(readErr, io.EOF) && hasData {
+				payload = data.String()
+				return payload, payload == "[DONE]", nil
 			}
 			return "", false, readErr
 		}
-		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
-			if len(lines) > 0 {
-				joined := strings.Join(lines, "\n")
-				return joined, joined == "[DONE]", nil
+			if hasData {
+				payload = data.String()
+				return payload, payload == "[DONE]", nil
 			}
+			eventBytes = 0
 			continue
 		}
-		if strings.HasPrefix(line, "data:") {
-			lines = append(lines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		if len(line)+1 > maxSSEEventBytes-eventBytes {
+			return "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
+		}
+		eventBytes += len(line) + 1
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		if hasData {
+			data.WriteByte('\n')
+		}
+		data.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		hasData = true
+	}
+}
+
+func readBoundedSSELine(reader *bufio.Reader) (string, error) {
+	var line strings.Builder
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if len(fragment) > maxSSELineBytes-line.Len() {
+			return "", &sseProtocolError{message: fmt.Sprintf("SSE 单行超过 %d 字节上限", maxSSELineBytes)}
+		}
+		line.Write(fragment)
+		switch {
+		case err == nil:
+			return strings.TrimRight(line.String(), "\r\n"), nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF):
+			if line.Len() == 0 {
+				return "", io.EOF
+			}
+			return strings.TrimRight(line.String(), "\r\n"), nil
+		default:
+			return "", err
 		}
 	}
 }

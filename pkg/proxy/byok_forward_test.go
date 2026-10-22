@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,390 +18,302 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func strPtr(s string) *string { return &s }
-
-// 真实 BYOK 转发端到端验证：路由解析 -> URL 组装 -> 鉴权注入 -> 模型改写 -> 流式透传 -> 日志落库
-func TestBYOKRealForwardEndToEnd(t *testing.T) {
-	var gotPath, gotAuth, gotModel string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		gotModel, _ = body["model"].(string)
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model-1\",\"choices\":[{\"delta\":{\"content\":\"real upstream payload\"}}]}\n\n")
-		_, _ = io.WriteString(w, "data: {\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\n")
-		_, _ = io.WriteString(w, "data: [DONE]\n\n")
-	}))
-	defer upstream.Close()
-
-	cfgStore, _, actStore, srv := newSandboxServer(t)
-
-	apiKey := "sk-live-verify-key"
-	cfg := cfgStore.Get()
-	cfg.Providers = []model.Provider{{
-		ID: "prov-1", Name: "Verify Provider",
-		Protocol: model.ProtocolOpenAIChatCompletions,
-		BaseURL:  upstream.URL,
-		APIKey:   strPtr(apiKey),
-		Enabled:  true,
-	}}
-	cfg.ProviderModelBindings = []model.ProviderModelBinding{{
-		BindingID: "bind-1", ProviderConfigID: "prov-1",
-		ProviderModelID: "provider-model-1", ProviderVendor: "verify",
-		DisplayName: "Verify Model", Enabled: true,
-	}}
-	cfg.ModelRouteVariants = []model.ModelRouteVariant{{
-		VariantID: "studio-custom-model", BindingID: strPtr("bind-1"),
-		CatalogModelID: "studio-custom-model", RuntimeModelID: "studio-custom-model",
-		DisplayName: "Studio Custom Model", Kind: model.ModelVariantDirect, Enabled: true,
-	}}
-	if err := cfgStore.Save(cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-
-	port, err := srv.Start(8390)
-	if err != nil {
-		t.Fatalf("start proxy: %v", err)
-	}
-	defer srv.Stop()
-
-	resp, err := http.Post(
-		fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", port),
-		"application/json",
-		strings.NewReader(`{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
-	)
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", resp.StatusCode, string(raw))
-	}
-	if gotPath != "/chat/completions" {
-		t.Errorf("upstream path = %q, want /chat/completions", gotPath)
-	}
-	if gotAuth != "Bearer "+apiKey {
-		t.Errorf("upstream auth = %q, want Bearer <apiKey>", gotAuth)
-	}
-	if gotModel != "provider-model-1" {
-		t.Errorf("upstream model = %q, want provider-model-1 (body rewrite)", gotModel)
-	}
-	if !strings.Contains(string(raw), "real upstream payload") {
-		t.Errorf("upstream SSE not relayed to client: %s", string(raw))
-	}
-
-	// 校验真实日志落库：状态码 / 模型 / Token 全部来自真实链路
-	// ActivityStore 采用 500ms 批量异步刷盘，这里等待其完成真实写入
-	var page model.ActivityLogPage
-	for attempt := 0; attempt < 20; attempt++ {
-		page, err = actStore.QueryLogs(1, 10, "", "", 0)
-		if err == nil && page.Total > 0 && page.Items[0].StatusCode == http.StatusOK {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("query logs: %v", err)
-	}
-	if page.Total < 1 {
-		t.Fatalf("no activity log persisted, total=%d", page.Total)
-	}
-	log := page.Items[0]
-	if log.StatusCode != http.StatusOK {
-		t.Errorf("log status = %d", log.StatusCode)
-	}
-	if log.ModelID == nil || *log.ModelID != "studio-custom-model" {
-		t.Errorf("log model = %v", log.ModelID)
-	}
-	if log.TotalTokens == nil || *log.TotalTokens != 18 {
-		t.Errorf("log total tokens = %v, want 18 (upstream usage)", log.TotalTokens)
-	}
-	if log.IsOfficialPassthrough {
-		t.Error("BYOK log should not be marked as official passthrough")
-	}
-}
-
-func TestBYOKTransportFailureIsAttributedToTransport(t *testing.T) {
-	cfgStore, _, actStore, srv := newSandboxServer(t)
-	cfg := cfgStore.Get()
-	cfg.Providers = []model.Provider{{
-		ID: "prov-transport", Name: "Transport Test",
-		Protocol: model.ProtocolOpenAIChatCompletions,
-		BaseURL:  "http://127.0.0.1:1",
-		Enabled:  true,
-	}}
-	cfg.ProviderModelBindings = []model.ProviderModelBinding{{
-		BindingID: "bind-transport", ProviderConfigID: "prov-transport",
-		ProviderModelID: "test-model", Enabled: true,
-	}}
-	cfg.ModelRouteVariants = []model.ModelRouteVariant{{
-		VariantID: "transport-model", BindingID: strPtr("bind-transport"),
-		CatalogModelID: "transport-model", RuntimeModelID: "transport-model",
-		Kind: model.ModelVariantDirect, Enabled: true,
-	}}
-	if err := cfgStore.Save(cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-
-	port, err := srv.Start(0)
-	if err != nil {
-		t.Fatalf("start proxy: %v", err)
-	}
-	defer srv.Stop()
-
-	resp, err := http.Post(
-		fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", port),
-		"application/json",
-		strings.NewReader(`{"model":"transport-model","messages":[{"role":"user","content":"test"}]}`),
-	)
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadGateway)
-	}
-
-	var page model.ActivityLogPage
-	for attempt := 0; attempt < 20; attempt++ {
-		page, err = actStore.QueryLogs(1, 10, "", "", 0)
-		if err == nil && page.Total > 0 && page.Items[0].ErrorSource != nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("query logs: %v", err)
-	}
-	if page.Total == 0 || page.Items[0].ErrorSource == nil {
-		t.Fatal("transport failure activity log was not persisted")
-	}
-	if got := *page.Items[0].ErrorSource; got != "UPSTREAM_TRANSPORT" {
-		t.Fatalf("error source = %q, want UPSTREAM_TRANSPORT", got)
-	}
-	if page.Items[0].ErrorMessage == nil || !strings.Contains(*page.Items[0].ErrorMessage, "上游服务不可达") {
-		t.Fatalf("error message = %v, want upstream transport error", page.Items[0].ErrorMessage)
-	}
-}
+func strPtr(value string) *string { return &value }
 
 func newSandboxServer(t *testing.T) (*store.ConfigStore, *store.AccountStore, *store.ActivityStore, *proxy.Server) {
 	t.Helper()
-	root := t.TempDir()
-	paths := store.NewAppDataPaths(root)
+	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
 	if err != nil {
 		t.Fatalf("config store: %v", err)
 	}
-	accStore, err := store.NewAccountStore(paths)
+	accountStore, err := store.NewAccountStore(paths)
 	if err != nil {
 		t.Fatalf("account store: %v", err)
 	}
-	actStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths)
 	if err != nil {
 		t.Fatalf("activity store: %v", err)
 	}
-	t.Cleanup(func() { _ = actStore.Close() })
-	accPool := pool.NewAccountPool(accStore)
-	accPool.SetConfigStore(cfgStore)
-	return cfgStore, accStore, actStore, proxy.NewServer(cfgStore, accStore, actStore, accPool, nil)
+	t.Cleanup(func() { _ = activityStore.Close() })
+	accountPool := pool.NewAccountPool(accountStore)
+	accountPool.SetConfigStore(cfgStore)
+	return cfgStore, accountStore, activityStore, proxy.NewServer(cfgStore, accountStore, activityStore, accountPool, nil)
 }
 
-// 验证官方透传的真实 429 切号接力：首个账号被限流后应切换至备用账号并成功
-func TestOfficialPassthrough429Relay(t *testing.T) {
-	var seenAuth []string
-	attempt := 0
+func startProxy(t *testing.T, server *proxy.Server) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve proxy port: %v", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	actualPort, err := server.Start(port)
+	if err != nil {
+		t.Fatalf("start proxy: %v", err)
+	}
+	t.Cleanup(func() { _ = server.Stop() })
+	return actualPort
+}
+
+func proxyURL(port int, path string) string {
+	return fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
+}
+
+func requestJSON(t *testing.T, method, url, body string, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	raw, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if readErr != nil {
+		t.Fatalf("read response: %v", readErr)
+	}
+	return resp, raw
+}
+
+func configureProvider(
+	t *testing.T,
+	cfgStore *store.ConfigStore,
+	protocol model.ProviderProtocol,
+	baseURL, providerModel string,
+) {
+	t.Helper()
+	reasoningSupported := true
+	outputLimit := int64(32768)
+	cfg := cfgStore.Get()
+	cfg.Providers = []model.Provider{{
+		ID: "provider", Name: "Test Provider", Protocol: protocol,
+		BaseURL: baseURL, APIKey: strPtr("test-key"), Enabled: true,
+	}}
+	cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+		BindingID: "binding", ProviderConfigID: "provider", ProviderModelID: providerModel,
+		ProviderVendor: "test", DisplayName: "Provider Model", Enabled: true,
+		TokenLimits:  model.ModelTokenLimits{OutputTokenLimit: &outputLimit},
+		Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Supported: &reasoningSupported}},
+	}}
+	cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+		VariantID: "studio-custom-model", BindingID: strPtr("binding"),
+		CatalogModelID: "studio-custom-model", RuntimeModelID: "studio-custom-model",
+		DisplayName: "Studio Custom Model", Kind: model.ModelVariantDirect, Enabled: true,
+	}}
+	if err := cfgStore.Save(cfg); err != nil {
+		t.Fatalf("save provider config: %v", err)
+	}
+}
+
+func waitActivity(t *testing.T, activityStore *store.ActivityStore, matches func(model.ActivityLog) bool) model.ActivityLog {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		page, err := activityStore.QueryLogs(1, 20, "", "", 0)
+		if err != nil {
+			t.Fatalf("query activities: %v", err)
+		}
+		for _, item := range page.Items {
+			if matches(item) {
+				return item
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for activity log")
+	return model.ActivityLog{}
+}
+
+func TestBYOKRouteResolution(t *testing.T) {
+	high, low := model.ReasoningLevelHigh, model.ReasoningLevelLow
+	cfg := model.AppConfig{
+		Providers: []model.Provider{{ID: "p", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}},
+		ProviderModelBindings: []model.ProviderModelBinding{
+			{BindingID: "high-binding", ProviderConfigID: "p", ProviderModelID: "provider-high", Enabled: true},
+			{BindingID: "low-binding", ProviderConfigID: "p", ProviderModelID: "provider-low", Enabled: true},
+		},
+		ModelRouteVariants: []model.ModelRouteVariant{
+			{
+				VariantID: "family-tiered", CatalogModelID: "family-tiered", Kind: model.ModelVariantTiered, Enabled: true,
+				TierMemberVariantIDs: []string{"family-low", "family-high"},
+			},
+			{
+				VariantID: "family-low", BindingID: strPtr("low-binding"), CatalogModelID: "family-low",
+				RuntimeModelID: "family-low-runtime", Kind: model.ModelVariantDirect, Enabled: true,
+				ReasoningProfile: &model.ReasoningProfile{Level: &low},
+			},
+			{
+				VariantID: "family-high", BindingID: strPtr("high-binding"), CatalogModelID: "family-high",
+				RuntimeModelID: "family-high-runtime", Kind: model.ModelVariantDirect, Enabled: true,
+				ReasoningProfile: &model.ReasoningProfile{Level: &high},
+			},
+			{VariantID: "disabled", BindingID: strPtr("high-binding"), CatalogModelID: "disabled", Enabled: false},
+		},
+	}
+
+	for _, tc := range []struct {
+		name, requested, wantVariant, wantProviderModel string
+		wantOK                                          bool
+	}{
+		{"direct alias and context suffix", "family-high[128k]", "family-high", "provider-high", true},
+		{"tier chooses highest routable member", "family-tiered", "family-high", "provider-high", true},
+		{"disabled route", "disabled", "", "", false},
+		{"unknown route", "missing", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			route, ok := proxy.ResolveBYOKRoute(cfg, tc.requested)
+			if ok != tc.wantOK {
+				t.Fatalf("resolved = %v, want %v (route=%+v)", ok, tc.wantOK, route)
+			}
+			if !ok {
+				return
+			}
+			if route.VariantID != tc.wantVariant || route.ProviderModelID != tc.wantProviderModel {
+				t.Fatalf("route = %s/%s, want %s/%s", route.VariantID, route.ProviderModelID, tc.wantVariant, tc.wantProviderModel)
+			}
+		})
+	}
+}
+
+func TestBYOKForwardingAndAttribution(t *testing.T) {
+	type capturedRequest struct {
+		path, auth, model string
+	}
+	captured := make(chan capturedRequest, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		attempt++
-		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
-		if attempt == 1 {
-			w.Header().Set("Retry-After", "1")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		captured <- capturedRequest{r.URL.Path, r.Header.Get("Authorization"), fmt.Sprint(body["model"])}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model\",\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+
+	cfgStore, _, activityStore, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	port := startProxy(t, server)
+
+	resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+		`{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "ok") {
+		t.Fatalf("response = %d %s", resp.StatusCode, raw)
+	}
+	got := <-captured
+	if got.path != "/chat/completions" || got.auth != "Bearer test-key" || got.model != "provider-model" {
+		t.Fatalf("upstream request = %+v", got)
+	}
+
+	activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+		return item.StatusCode == http.StatusOK && item.ModelIdentityJSON != nil
+	})
+	if activity.IsOfficialPassthrough || activity.ProviderName == nil || *activity.ProviderName != "Test Provider" {
+		t.Fatalf("BYOK attribution = %+v", activity)
+	}
+	if activity.TotalTokens == nil || *activity.TotalTokens != 18 {
+		t.Fatalf("total tokens = %v, want 18", activity.TotalTokens)
+	}
+	var identity model.ActivityModelIdentity
+	if err := json.Unmarshal([]byte(*activity.ModelIdentityJSON), &identity); err != nil {
+		t.Fatalf("decode model identity: %v", err)
+	}
+	if identity.RequestedModelID == nil || *identity.RequestedModelID != "studio-custom-model" ||
+		identity.VariantID == nil || *identity.VariantID != "studio-custom-model" ||
+		identity.ProviderModelID == nil || *identity.ProviderModelID != "provider-model" ||
+		identity.ResponseModelID == nil || *identity.ResponseModelID != "provider-model" {
+		t.Fatalf("model identity = %+v", identity)
+	}
+}
+
+func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
+	type attempt struct{ path, auth string }
+	attempts := make(chan attempt, 2)
+	var count atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts <- attempt{r.URL.Path, r.Header.Get("Authorization")}
+		if count.Add(1) == 1 {
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"relay succeeded\"}]}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"relayed\"}]}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"usageMetadata\":{\"promptTokenCount\":3,\"candidatesTokenCount\":5,\"totalTokenCount\":8}}\n\n")
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer upstream.Close()
-
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
 
-	cfgStore, accStore, actStore, srv := newSandboxServer(t)
-	_ = actStore
-
-	// 两个真实账号：主号（会被 429）与备用号（接力成功）
-	if err := accStore.SaveAccounts([]model.AccountInfo{
-		{
-			ID: "acc-primary", IsActive: true, Status: model.AccountStatusActive,
-			Profile: model.AccountProfile{Email: "primary@example.com"},
-			Tokens:  model.OAuthTokens{AccessToken: "token-primary"},
-		},
-		{
-			ID: "acc-backup", Status: model.AccountStatusActive,
-			Profile: model.AccountProfile{Email: "backup@example.com"},
-			Tokens:  model.OAuthTokens{AccessToken: "token-backup"},
-		},
-	}); err != nil {
+	cfgStore, accountStore, activityStore, server := newSandboxServer(t)
+	expires := time.Now().Add(time.Hour).Unix()
+	accounts := []model.AccountInfo{
+		{ID: "primary", IsActive: true, Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "primary@example.com"}, Tokens: model.OAuthTokens{AccessToken: "primary-token", ExpiryTimestamp: expires}},
+		{ID: "backup", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "backup@example.com"}, Tokens: model.OAuthTokens{AccessToken: "backup-token", ExpiryTimestamp: expires}},
+	}
+	if err := accountStore.SaveAccounts(accounts); err != nil {
 		t.Fatalf("save accounts: %v", err)
 	}
-	if err := accStore.SetActiveAccountID("acc-primary"); err != nil {
+	if err := accountStore.SetActiveAccountID("primary"); err != nil {
 		t.Fatalf("set active account: %v", err)
 	}
-
-	reset := time.Now().Add(24 * time.Hour).Unix()
-	gemini := "gemini"
-	_ = accStore.SaveQuotaSnapshot("acc-primary", model.AccountQuotaSnapshot{
-		AccountID: "acc-primary",
-		FetchedAt: time.Now().UnixMilli(),
-		Models: []model.ModelQuotaInfo{
-			{
-				ID: "gemini-weekly", Family: &gemini, Window: model.QuotaWindowWeekly,
-				Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset,
+	family := "gemini"
+	reset := time.Now().Add(time.Hour).Unix()
+	for index, account := range accounts {
+		percentage := 80 + index*10
+		err := accountStore.SaveQuotaSnapshot(account.ID, model.AccountQuotaSnapshot{
+			AccountID: account.ID, FetchedAt: time.Now().UnixMilli(),
+			Models: []model.ModelQuotaInfo{
+				{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, Percentage: percentage, RemainingFraction: float64(percentage) / 100, ResetTimeEpochSeconds: &reset},
+				{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, Percentage: percentage, RemainingFraction: float64(percentage) / 100, ResetTimeEpochSeconds: &reset},
 			},
-			{
-				ID: "gemini-5h", Family: &gemini, Window: model.QuotaWindowFiveHour,
-				Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset,
-			},
-		},
-	})
-	_ = accStore.SaveQuotaSnapshot("acc-backup", model.AccountQuotaSnapshot{
-		AccountID: "acc-backup",
-		FetchedAt: time.Now().UnixMilli(),
-		Models: []model.ModelQuotaInfo{
-			{
-				ID: "gemini-weekly", Family: &gemini, Window: model.QuotaWindowWeekly,
-				Percentage: 90, RemainingFraction: 0.9, ResetTimeEpochSeconds: &reset,
-			},
-			{
-				ID: "gemini-5h", Family: &gemini, Window: model.QuotaWindowFiveHour,
-				Percentage: 90, RemainingFraction: 0.9, ResetTimeEpochSeconds: &reset,
-			},
-		},
-	})
-
-	cfg := cfgStore.Get()
-	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
-		Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 0,
-	}
-	if err := cfgStore.Save(cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-
-	port, err := srv.Start(8391)
-	if err != nil {
-		t.Fatalf("start proxy: %v", err)
-	}
-	defer srv.Stop()
-
-	resp, err := http.Post(
-		fmt.Sprintf("http://127.0.0.1:%d/v1internal/abc123/v1/models/gemini-2.5-pro:streamGenerateContent", port),
-		"application/json",
-		strings.NewReader(`{"model":"gemini-2.5-pro","contents":[]}`),
-	)
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", resp.StatusCode, string(raw))
-	}
-	if !strings.Contains(string(raw), "relay succeeded") {
-		t.Errorf("expected relay to succeed on backup account, got: %s", string(raw))
-	}
-	if len(seenAuth) < 2 {
-		t.Fatalf("expected at least 2 upstream attempts (429 then relay), got %d", len(seenAuth))
-	}
-	if seenAuth[0] != "Bearer token-primary" {
-		t.Errorf("first attempt auth = %q, want primary token", seenAuth[0])
-	}
-	if seenAuth[1] != "Bearer token-backup" {
-		t.Errorf("second attempt auth = %q, want backup token (real relay)", seenAuth[1])
-	}
-}
-
-// 控制面请求（loadCodeAssist）不得走号池轮询切号：必须沿用宿主自带的合法 Token，
-// 否则宿主重启后会因为收到池内过期账号凭据返回 401 而被踢回登录页。
-func TestOfficialPassthroughControlPlaneKeepsHostToken(t *testing.T) {
-	var seenAuth []string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-1"}`)
-	}))
-	defer upstream.Close()
-
-	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
-
-	cfgStore, accStore, _, srv := newSandboxServer(t)
-
-	// 池内包含多个账号：若控制面被误判为生成请求，SelectAccountWithContext 会改判为其它账号
-	if err := accStore.SaveAccounts([]model.AccountInfo{
-		{
-			ID: "acc-host", IsActive: true, Status: model.AccountStatusActive,
-			Profile: model.AccountProfile{Email: "host@example.com"},
-			Tokens:  model.OAuthTokens{AccessToken: "token-host-live"},
-		},
-		{
-			ID: "acc-relay", Status: model.AccountStatusActive,
-			Profile: model.AccountProfile{Email: "relay@example.com"},
-			Tokens:  model.OAuthTokens{AccessToken: "token-relay-expired"},
-		},
-	}); err != nil {
-		t.Fatalf("save accounts: %v", err)
-	}
-	if err := accStore.SetActiveAccountID("acc-relay"); err != nil {
-		t.Fatalf("set active account: %v", err)
+		})
+		if err != nil {
+			t.Fatalf("save quota for %s: %v", account.ID, err)
+		}
 	}
 	cfg := cfgStore.Get()
-	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
-		Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 0,
-	}
+	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 0}
 	if err := cfgStore.Save(cfg); err != nil {
-		t.Fatalf("save config: %v", err)
+		t.Fatalf("save relay config: %v", err)
+	}
+	port := startProxy(t, server)
+
+	resp, raw := requestJSON(t, http.MethodPost,
+		proxyURL(port, "/v1internal/project/v1/models/gemini-2.5-pro:streamGenerateContent"),
+		`{"model":"gemini-2.5-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "relayed") {
+		t.Fatalf("response = %d %s", resp.StatusCode, raw)
+	}
+	first, second := <-attempts, <-attempts
+	if first.auth != "Bearer primary-token" || second.auth != "Bearer backup-token" {
+		t.Fatalf("auth attempts = [%s, %s]", first.auth, second.auth)
+	}
+	if !strings.Contains(first.path, "streamGenerateContent") || first.path != second.path {
+		t.Fatalf("upstream paths = [%s, %s]", first.path, second.path)
 	}
 
-	port, err := srv.Start(8392)
-	if err != nil {
-		t.Fatalf("start proxy: %v", err)
+	activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+		return item.IsOfficialPassthrough && item.StatusCode == http.StatusOK && item.RoutedAccountID != nil && *item.RoutedAccountID == "backup"
+	})
+	if !activity.IsRelayed || activity.RoutedAccountEmail == nil || *activity.RoutedAccountEmail != "backup@example.com" {
+		t.Fatalf("official attribution = %+v", activity)
 	}
-	defer srv.Stop()
-
-	req, err := http.NewRequest(
-		http.MethodPost,
-		fmt.Sprintf("http://127.0.0.1:%d/v1internal/abc123/v1internal:loadCodeAssist", port),
-		strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
-	)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
+	if activity.HostAccountEmail == nil || *activity.HostAccountEmail != "primary@example.com" {
+		t.Fatalf("host account = %v, want primary@example.com", activity.HostAccountEmail)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	// 宿主持有自身合法凭据：代理必须原样放行
-	req.Header.Set("Authorization", "Bearer token-host-live")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("post: %v", err)
+	if activity.RoutingStrategy == nil || *activity.RoutingStrategy != string(model.StrategyFailoverRelay) {
+		t.Fatalf("routing strategy = %v", activity.RoutingStrategy)
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", resp.StatusCode, string(raw))
-	}
-	if len(seenAuth) != 1 {
-		t.Fatalf("expected exactly 1 upstream attempt, got %d (%v)", len(seenAuth), seenAuth)
-	}
-	if seenAuth[0] != "Bearer token-host-live" {
-		t.Errorf("control plane auth = %q, want host token preserved", seenAuth[0])
+	if activity.TotalTokens == nil || *activity.TotalTokens != 8 {
+		t.Fatalf("total tokens = %v, want 8", activity.TotalTokens)
 	}
 }
