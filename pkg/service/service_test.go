@@ -2,11 +2,149 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestNewStudioServiceConstructionIsInert(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountPool := pool.NewAccountPool(
+		accountStore,
+		pool.WithConfigStore(configStore),
+		pool.WithQuotaStore(store.NewAccountQuotaStore(accountStore)),
+	)
+	bus := NewEventBus()
+	pricing := store.NewPricingCatalogFromJSON(nil)
+
+	svc := NewStudioServiceWithDependencies(
+		configStore,
+		accountStore,
+		nil,
+		accountPool,
+		nil,
+		StudioServiceDependencies{Paths: paths, EventBus: bus, PricingCatalog: pricing},
+	)
+	if svc.started || svc.closed || svc.lifecycleCtx != nil || svc.lifecycleCancel != nil {
+		t.Fatalf("constructor changed lifecycle state: started=%v closed=%v ctx=%v", svc.started, svc.closed, svc.lifecycleCtx)
+	}
+	if svc.hostWatcher != nil || svc.hostReconcilerStop != nil {
+		t.Fatal("constructor started host background work")
+	}
+	if svc.prunerStopCh == nil {
+		t.Fatal("constructor did not initialize pruner stop channel")
+	}
+	select {
+	case <-svc.prunerStopCh:
+		t.Fatal("constructor closed pruner stop channel")
+	default:
+	}
+	if svc.paths != paths || svc.eventBus != bus || svc.pricingCatalog != pricing {
+		t.Fatal("constructor did not retain injected process dependencies")
+	}
+	bus.mu.RLock()
+	quotaHookCount := len(bus.quotaHooks)
+	bus.mu.RUnlock()
+	if quotaHookCount != 1 {
+		t.Fatalf("expected one quota hook, got %d", quotaHookCount)
+	}
+
+	svc.Close()
+
+	legacy := NewStudioService(configStore, nil, nil, nil, nil, paths)
+	if legacy.paths != paths || legacy.usageRepo != nil {
+		t.Fatal("legacy constructor compatibility or inert construction regressed")
+	}
+	legacy.Close()
+}
+
+func TestStudioServiceStartCloseIdempotent(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewStudioServiceWithDependencies(
+		configStore,
+		nil,
+		nil,
+		nil,
+		nil,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       NewEventBus(),
+			PricingCatalog: store.NewPricingCatalogFromJSON(nil),
+		},
+	)
+
+	svc.Start()
+	firstCtx := svc.lifecycleCtx
+	if !svc.started || firstCtx == nil {
+		t.Fatal("Start did not initialize lifecycle")
+	}
+	svc.Start()
+	if svc.lifecycleCtx != firstCtx {
+		t.Fatal("second Start replaced lifecycle context")
+	}
+
+	closed := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			svc.Close()
+			closed <- struct{}{}
+		}()
+	}
+	for range 2 {
+		select {
+		case <-closed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Close did not complete")
+		}
+	}
+	select {
+	case <-firstCtx.Done():
+	default:
+		t.Fatal("Close did not cancel lifecycle context")
+	}
+	select {
+	case <-svc.prunerStopCh:
+	default:
+		t.Fatal("Close did not close pruner stop channel")
+	}
+
+	svc.Start()
+	if svc.lifecycleCtx != firstCtx {
+		t.Fatal("Start after Close restarted service")
+	}
+}
+
+func TestSessionBroadcasterLifecycleIsIdempotent(t *testing.T) {
+	broadcaster := NewSessionBroadcaster(proxy.NewInFlightRegistry(), NewEventBus())
+	broadcaster.Stop()
+	broadcaster.Start()
+	broadcaster.Start()
+	broadcaster.Stop()
+	broadcaster.Stop()
+	broadcaster.Start()
+	broadcaster.Stop()
+
+	broadcaster.mu.Lock()
+	defer broadcaster.mu.Unlock()
+	if broadcaster.stopCh != nil || broadcaster.doneCh != nil || broadcaster.stopping {
+		t.Fatalf("broadcaster did not fully stop: %+v", broadcaster)
+	}
+}
 
 func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())

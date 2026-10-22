@@ -43,6 +43,14 @@ const hostReconcileInterval = 30 * time.Second
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
 type StudioService struct {
 	mu                  sync.RWMutex
+	lifecycleMu         sync.Mutex
+	lifecycleCtx        context.Context
+	lifecycleCancel     context.CancelFunc
+	started             bool
+	closed              bool
+	closeDone           chan struct{}
+	backgroundWG        sync.WaitGroup
+	updateWG            sync.WaitGroup
 	configStore         *store.ConfigStore
 	accountStore        *store.AccountStore
 	activityStore       *store.ActivityStore
@@ -59,6 +67,7 @@ type StudioService struct {
 	claudeScreening     *auth.ClaudeScreeningService
 	accountWake         *accountWakeRunner
 	quotaPoller         *quota.QuotaPoller
+	pricingCatalog      *store.PricingCatalog
 	updateChecker       *update.Checker
 	updateDownloader    *update.Downloader
 	updateRelease       *model.ReleaseInfo
@@ -67,7 +76,10 @@ type StudioService struct {
 	updateArtifact      *model.DownloadedUpdateArtifact
 	updateDownloadState model.UpdateDownloadState
 	hostWatcher         *host.HostWatcher
+	hostWatcherCancel   context.CancelFunc
+	hostReapplyDone     chan struct{}
 	hostReconcilerStop  chan struct{}
+	hostReconcilerDone  chan struct{}
 	usageRepo           *store.UsageRepository
 	prunerStopCh        chan struct{}
 
@@ -75,7 +87,15 @@ type StudioService struct {
 	sessionRootsOverride []sessionRoot
 }
 
-// NewStudioService 创建 StudioService 统一外观实例
+// StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
+type StudioServiceDependencies struct {
+	Paths          *store.AppDataPaths
+	EventBus       *EventBus
+	PricingCatalog *store.PricingCatalog
+}
+
+// NewStudioService 创建 StudioService 统一外观实例。
+// paths 保留用于兼容已有调用；新代码应使用 NewStudioServiceWithDependencies 注入共享依赖。
 func NewStudioService(
 	configStore *store.ConfigStore,
 	accountStore *store.AccountStore,
@@ -84,12 +104,30 @@ func NewStudioService(
 	proxyServer *proxy.Server,
 	paths ...*store.AppDataPaths,
 ) *StudioService {
-	p := store.NewAppDataPaths()
-	if len(paths) > 0 && paths[0] != nil {
-		p = paths[0]
+	deps := StudioServiceDependencies{}
+	if len(paths) > 0 {
+		deps.Paths = paths[0]
 	}
+	return NewStudioServiceWithDependencies(configStore, accountStore, activityStore, accountPool, proxyServer, deps)
+}
 
-	eventBus := NewEventBus()
+// NewStudioServiceWithDependencies 创建仅完成依赖装配、不启动后台任务的服务。
+func NewStudioServiceWithDependencies(
+	configStore *store.ConfigStore,
+	accountStore *store.AccountStore,
+	activityStore *store.ActivityStore,
+	accountPool *pool.AccountPool,
+	proxyServer *proxy.Server,
+	deps StudioServiceDependencies,
+) *StudioService {
+	p := deps.Paths
+	if p == nil {
+		p = store.NewAppDataPaths()
+	}
+	eventBus := deps.EventBus
+	if eventBus == nil {
+		eventBus = NewEventBus()
+	}
 
 	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
 		reg := proxyServer.GetInFlightRegistry()
@@ -164,24 +202,18 @@ func NewStudioService(
 		})
 	}
 
-	pricingCatalog := store.NewPricingCatalog(p)
-	usageRepo := store.NewUsageRepository(p, pricingCatalog)
-	if activityStore != nil && activityStore.DB() != nil {
-		usageRepo.SetDB(activityStore.DB())
+	var usageRepo *store.UsageRepository
+	if deps.PricingCatalog != nil {
+		usageRepo = store.NewUsageRepository(p, deps.PricingCatalog)
+		if activityStore != nil && activityStore.DB() != nil {
+			usageRepo.SetDB(activityStore.DB())
+		}
 	}
 
-	if accountPool != nil {
-		if configStore != nil {
-			accountPool.SetConfigStore(configStore)
-			if strategy := configStore.Get().AccountPoolRelayConfig.Strategy; strategy != "" {
-				accountPool.SetStrategy(strategy)
-			}
-		}
-		accountPool.SetQuotaStore(store.NewQuotaStore(p))
-		if eventBus != nil {
-			eventBus.RegisterQuotaUpdatedHook(func(event model.QuotaUpdateEvent) {
-				accountPool.CheckAndRestoreHostRelay()
-			})
+	if accountPool != nil && configStore != nil {
+		accountPool.SetConfigStore(configStore)
+		if strategy := configStore.Get().AccountPoolRelayConfig.Strategy; strategy != "" {
+			accountPool.SetStrategy(strategy)
 		}
 	}
 
@@ -254,7 +286,6 @@ func NewStudioService(
 				return actives
 			},
 		)
-		quotaPoller.Start()
 	}
 
 	if proxyServer != nil && clientRegistry != nil {
@@ -262,14 +293,6 @@ func NewStudioService(
 	}
 
 	catalogProbe := catalog.NewProbe()
-	if p != nil {
-		cachePath := p.OfficialCatalogCacheFile()
-		if data, err := os.ReadFile(cachePath); err == nil && len(data) > 0 {
-			// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里，
-			// 模型管理页只对它们做灰显；仅在 `GetOfficialCatalogModified` 下发 IDE 时剔除。
-			_ = catalogProbe.SetRawCatalog(string(data), nil)
-		}
-	}
 	if proxyServer != nil {
 		proxyServer.SetCatalogProbe(catalogProbe)
 	}
@@ -289,8 +312,11 @@ func NewStudioService(
 		hostAccountSync:  hostAccountSync,
 		claudeScreening:  claudeScreening,
 		quotaPoller:      quotaPoller,
+		pricingCatalog:   deps.PricingCatalog,
 		usageRepo:        usageRepo,
 		updateDownloader: update.NewDownloader(""),
+		prunerStopCh:     make(chan struct{}),
+		closeDone:        make(chan struct{}),
 	}
 	if accountStore != nil {
 		svc.accountWake = newAccountWakeRunner(
@@ -313,16 +339,6 @@ func NewStudioService(
 		)
 	}
 
-	if svc.hostAccountSync != nil {
-		svc.hostAccountSync.Start(5 * time.Second)
-	}
-
-	// 活动日志保留策略：每小时清理一次过期记录，并在启动时立即执行一轮
-	// （1:1 对齐 CMP DefaultActivityRepository 的 hourly prune + 启动清理）
-	if svc.activityStore != nil {
-		svc.startActivityLogPruner()
-	}
-
 	if proxyServer != nil && hostAccountSync != nil {
 		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
 			ide, appCli := hostAccountSync.ActiveEmails()
@@ -341,42 +357,121 @@ func NewStudioService(
 		})
 	}
 
-	// 启动后异步自动拉取最新官方模型目录（非单元测试环境）
-	if flag.Lookup("test.v") == nil {
-		go func() {
-			time.Sleep(1 * time.Second)
-			_ = svc.SyncOfficialModels()
-		}()
-	}
-
-	// 启动后异步自动扫描本地宿主所有会话数据库，还原真实用量（1:1 对齐 CMP UsageRuntime，非单元测试环境）
-	if svc.usageRepo != nil && flag.Lookup("test.v") == nil {
-		svc.usageRepo.StartBackgroundScan()
-	}
-
 	return svc
 }
 
-// startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
-func (s *StudioService) startActivityLogPruner() {
-	if s.activityStore == nil {
+// Start 幂等启动服务后台任务；构造函数本身只完成依赖装配。
+func (s *StudioService) Start() {
+	if s == nil {
 		return
 	}
-	s.pruneActivityLogsNow()
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.started || s.closed {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s.lifecycleCtx = ctx
+	s.lifecycleCancel = cancel
+	s.started = true
+
+	if s.usageRepo == nil {
+		pricingCatalog := s.pricingCatalog
+		if pricingCatalog == nil {
+			pricingCatalog = store.NewPricingCatalog(s.paths)
+			s.pricingCatalog = pricingCatalog
+		}
+		s.usageRepo = store.NewUsageRepository(s.paths, pricingCatalog)
+		if s.activityStore != nil && s.activityStore.DB() != nil {
+			s.usageRepo.SetDB(s.activityStore.DB())
+		}
+	}
+	s.loadOfficialCatalogCache()
+	if s.hostAccountSync != nil {
+		s.hostAccountSync.Start(5 * time.Second)
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Start()
+	}
+	s.startActivityLogPruner(ctx)
+	s.startHostWatcherLocked(ctx)
 	if flag.Lookup("test.v") == nil {
+		s.startAutomaticTasks(ctx)
+	}
+}
+
+func (s *StudioService) loadOfficialCatalogCache() {
+	if s.paths == nil || s.catalogProbe == nil {
+		return
+	}
+	if data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile()); err == nil && len(data) > 0 {
+		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
+		_ = s.catalogProbe.SetRawCatalog(string(data), nil)
+	}
+}
+
+// startAutomaticTasks 延时执行启动扫描；取消发生在延时结束前时不会触发扫描。
+func (s *StudioService) startAutomaticTasks(ctx context.Context) {
+	s.backgroundWG.Add(1)
+	go func() {
+		defer s.backgroundWG.Done()
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			_ = s.syncOfficialModels(ctx)
+		}
+	}()
+
+	if s.usageRepo != nil {
+		s.backgroundWG.Add(1)
 		go func() {
-			ticker := time.NewTicker(time.Hour)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-s.prunerStopCh:
-					return
-				case <-ticker.C:
-					s.pruneActivityLogsNow()
-				}
+			defer s.backgroundWG.Done()
+			timer := time.NewTimer(2 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if _, _, err := s.usageRepo.ScanHostConversations(); err != nil {
+				log.Printf("[UsageScanner] 后台扫描失败: %v", err)
 			}
 		}()
 	}
+}
+
+// startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
+func (s *StudioService) startActivityLogPruner(ctx context.Context) {
+	if s.activityStore == nil {
+		return
+	}
+	s.backgroundWG.Add(1)
+	go func() {
+		defer s.backgroundWG.Done()
+		s.pruneActivityLogsNowContext(ctx)
+		if flag.Lookup("test.v") != nil {
+			return
+		}
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.prunerStopCh:
+				return
+			case <-ticker.C:
+				s.pruneActivityLogsNowContext(ctx)
+			}
+		}
+	}()
 }
 
 func (s *StudioService) activityRetentionDays() int {
@@ -390,11 +485,15 @@ func (s *StudioService) activityRetentionDays() int {
 
 // pruneActivityLogsNow 使用当前配置立即清理一次，保证保留周期修改无需重启即可生效。
 func (s *StudioService) pruneActivityLogsNow() {
+	s.pruneActivityLogsNowContext(context.Background())
+}
+
+func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
 	retentionDays := s.activityRetentionDays()
-	removed, err := s.activityStore.PruneLogs(context.Background(), retentionDays)
+	removed, err := s.activityStore.PruneLogs(ctx, retentionDays)
 	if err != nil {
 		log.Printf("[ActivityStore] 日志清理失败: %v", err)
 		return
@@ -404,20 +503,50 @@ func (s *StudioService) pruneActivityLogsNow() {
 	}
 }
 
-// Close 释放并关闭后台常驻轮询协程
+// Close 幂等停止后台任务并等待服务自有协程退出。
 func (s *StudioService) Close() {
+	if s == nil {
+		return
+	}
+	s.lifecycleMu.Lock()
+	if s.closeDone == nil {
+		s.closeDone = make(chan struct{})
+	}
+	done := s.closeDone
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		<-done
+		return
+	}
+	s.closed = true
+	cancel := s.lifecycleCancel
 	if s.prunerStopCh != nil {
 		close(s.prunerStopCh)
-		s.prunerStopCh = nil
 	}
-	if s.hostWatcher != nil {
-		s.hostWatcher.Stop()
+	s.lifecycleMu.Unlock()
+	defer close(done)
+
+	if cancel != nil {
+		cancel()
 	}
+	s.StopHostWatcher()
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Stop()
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Stop()
+	}
+	if s.accountWake != nil {
+		s.accountWake.Stop()
+	}
+	if s.claudeScreening != nil {
+		s.claudeScreening.StopScreening()
+	}
+	s.CancelUpdateDownload()
+	s.updateWG.Wait()
+	s.backgroundWG.Wait()
+	if s.usageRepo != nil {
+		_ = s.usageRepo.Close()
 	}
 }
 
@@ -505,8 +634,12 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 	}
 	result := update.BuildResult(release, model.AppVersion)
 
-	cfg.LastCheckUpdateTimestamp = time.Now().UnixMilli()
-	_ = s.configStore.Save(cfg)
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.LastCheckUpdateTimestamp = time.Now().UnixMilli()
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 
 	s.mu.Lock()
 	s.updateRelease = release
@@ -541,6 +674,11 @@ func (s *StudioService) GetUpdateDownloadState() model.UpdateDownloadState {
 // 后端只信任 CheckForUpdate 缓存的 release/asset；前端仅提供版本号用于复核，
 // 不允许直接传 URL，避免把安装器变成任意文件下载入口。
 func (s *StudioService) StartUpdateDownload(version string) error {
+	s.lifecycleMu.Lock()
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		return errors.New("服务已关闭")
+	}
 	s.mu.Lock()
 	if s.updateDownloader == nil {
 		s.updateDownloader = update.NewDownloader("")
@@ -549,22 +687,28 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 	asset := s.updateAsset
 	if s.updateCancel != nil {
 		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
 		return errors.New("更新包正在下载")
 	}
 	if release == nil || asset == nil {
 		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
 		return errors.New("未找到可下载的更新包，请先检查更新")
 	}
 	if strings.TrimSpace(version) != "" && release.CleanVersion() != strings.TrimSpace(strings.TrimPrefix(version, "v")) {
 		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
 		return errors.New("更新版本已变化，请重新检查更新")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.updateCancel = cancel
 	s.updateDownloadState = model.UpdateDownloadState{Status: "downloading"}
+	s.updateWG.Add(1)
 	s.mu.Unlock()
+	s.lifecycleMu.Unlock()
 
 	go func() {
+		defer s.updateWG.Done()
 		defer cancel()
 		artifact, err := s.updateDownloader.Download(ctx, *asset, release.CleanVersion(), func(progress model.UpdateDownloadProgress) {
 			state := model.UpdateDownloadState{
@@ -662,15 +806,11 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	if version == "" {
 		return errors.New("版本号不能为空")
 	}
-	cfg := s.configStore.Get()
-	cfg.IgnoredVersion = &version
-	if err := s.configStore.Save(cfg); err != nil {
-		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
-	}
-	return nil
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.IgnoredVersion = &version
+		return nil
+	})
+	return err
 }
 
 func (s *StudioService) setUpdateDownloadState(state model.UpdateDownloadState) {
@@ -807,13 +947,24 @@ func (s *StudioService) GetAppConfig() model.AppConfig {
 	return s.GetConfig()
 }
 
+func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (model.AppConfig, error) {
+	if err := s.configStore.Update(mutator); err != nil {
+		return model.AppConfig{}, err
+	}
+	committed := s.configStore.Get()
+	if s.eventBus != nil {
+		s.eventBus.EmitConfigChanged(committed)
+	}
+	return committed, nil
+}
+
 // SaveConfig 保存系统配置
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
-	if err := s.configStore.Save(cfg); err != nil {
+	if _, err := s.updateConfig(func(current *model.AppConfig) error {
+		*current = cfg
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	s.pruneActivityLogsNow()
 	return nil
@@ -827,15 +978,11 @@ func (s *StudioService) UpdateAppConfig(cfg model.AppConfig) error {
 // SetActivityAutoScroll 持久化日志页自动滚动开关
 // （1:1 对齐 CMP DefaultActivityService.configureAutoScroll）。
 func (s *StudioService) SetActivityAutoScroll(enabled bool) error {
-	cfg := s.configStore.Get()
-	cfg.ActivityAutoScroll = enabled
-	if err := s.configStore.Save(cfg); err != nil {
-		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
-	}
-	return nil
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.ActivityAutoScroll = enabled
+		return nil
+	})
+	return err
 }
 
 // UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。
@@ -843,15 +990,11 @@ func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
 	if seconds < 0 {
 		return fmt.Errorf("session auto refresh interval must be non-negative")
 	}
-	cfg := s.configStore.Get()
-	cfg.SessionAutoRefreshSeconds = seconds
-	if err := s.configStore.Save(cfg); err != nil {
-		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
-	}
-	return nil
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.SessionAutoRefreshSeconds = seconds
+		return nil
+	})
+	return err
 }
 
 // GetAiTitleModelOptions 返回 AI 标题可选的模型。
@@ -883,23 +1026,20 @@ func (s *StudioService) UpdateAiTitleModel(modelID string) error {
 	if !available {
 		return fmt.Errorf("模型 %s 当前不可用于标题生成", trimmed)
 	}
-	cfg := s.configStore.Get()
-	cfg.AITitleModel = trimmed
-	if err := s.configStore.Save(cfg); err != nil {
-		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
-	}
-	return nil
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.AITitleModel = trimmed
+		return nil
+	})
+	return err
 }
 
 // UpdateProxyPort 动态更新反向代理目标端口，热重启代理服务并广播事件
 func (s *StudioService) UpdateProxyPort(desiredPort int) (int, error) {
-	cfg := s.configStore.Get()
-	// 只改 Go 版端口，避免踩踏 CMP 版的 proxy_port
-	cfg.GoProxyPort = desiredPort
-	if err := s.configStore.Save(cfg); err != nil {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		// 只改 Go 版端口，避免踩踏 CMP 版的 proxy_port
+		cfg.GoProxyPort = desiredPort
+		return nil
+	}); err != nil {
 		return 0, fmt.Errorf("failed to save config: %w", err)
 	}
 
@@ -921,22 +1061,22 @@ func (s *StudioService) UpdateProxyPort(desiredPort int) (int, error) {
 
 // UpdateLanguage 更新界面语言偏好
 func (s *StudioService) UpdateLanguage(lang string) error {
-	cfg := s.configStore.Get()
-	cfg.Language = lang
-	return s.configStore.Save(cfg)
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.Language = lang
+		return nil
+	})
+	return err
 }
 
 // UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
 func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
-	cfg := s.configStore.Get()
-	cfg.QuotaAutoRefreshEnabled = enabled
-	cfg.QuotaActiveIntervalSeconds = activeSec
-	cfg.QuotaBackgroundIntervalSeconds = bgSec
-	if err := s.configStore.Save(cfg); err != nil {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.QuotaAutoRefreshEnabled = enabled
+		cfg.QuotaActiveIntervalSeconds = activeSec
+		cfg.QuotaBackgroundIntervalSeconds = bgSec
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -946,21 +1086,24 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 
 // UpdateTheme 更新外观模式与 M3 配色方案
 func (s *StudioService) UpdateTheme(theme string, palette string) error {
-	cfg := s.configStore.Get()
-	if theme != "" {
-		cfg.ThemeMode = theme
-	}
-	if palette != "" {
-		cfg.ThemePalette = palette
-	}
-	return s.configStore.Save(cfg)
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		if theme != "" {
+			cfg.ThemeMode = theme
+		}
+		if palette != "" {
+			cfg.ThemePalette = palette
+		}
+		return nil
+	})
+	return err
 }
 
 // SetRelayConfig 更新调度池中继策略配置
 func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig) error {
-	cfg := s.configStore.Get()
-	cfg.AccountPoolRelayConfig = config
-	if err := s.configStore.Save(cfg); err != nil {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig = config
+		return nil
+	}); err != nil {
 		return err
 	}
 	if s.accountPool != nil && config.Strategy != "" {
@@ -1424,6 +1567,11 @@ func (s *StudioService) SetAccountWakeSelection(accountIDs []string, selected bo
 
 // StartAccountWake 启动后端托管的批量账号唤醒任务。
 func (s *StudioService) StartAccountWake(req model.AccountWakeRequest) error {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.closed {
+		return fmt.Errorf("服务已关闭")
+	}
 	if s.accountWake == nil {
 		return fmt.Errorf("账号唤醒服务未初始化")
 	}
@@ -1486,6 +1634,11 @@ func (s *StudioService) SetAllClaudeScreeningSelected(selected bool) {
 
 // StartClaudeScreening 启动 Claude 批量发信筛查
 func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurrency int) error {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.closed {
+		return fmt.Errorf("服务已关闭")
+	}
 	if s.claudeScreening == nil {
 		return fmt.Errorf("筛查服务未初始化")
 	}
@@ -1511,7 +1664,11 @@ func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurre
 		Concurrency: concurrency,
 	}
 
-	return s.claudeScreening.StartScreening(context.Background(), s.accountStore.GetAccounts(), opts)
+	ctx := s.lifecycleCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return s.claudeScreening.StartScreening(ctx, s.accountStore.GetAccounts(), opts)
 }
 
 // StopClaudeScreening 中止正在进行的 Claude 筛查
@@ -1913,65 +2070,60 @@ func (s *StudioService) GetProviderPresets() []model.ProviderPresetTemplate {
 
 // SaveProviderConfig 保存或更新用户自定义 Provider 配置至 config.v2.json
 func (s *StudioService) SaveProviderConfig(provider model.ProviderConfig) error {
-	cfg := s.configStore.Get()
-	found := false
-	for i, p := range cfg.Providers {
-		if p.ID == provider.ID {
-			cfg.Providers[i] = provider
-			found = true
-			break
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		for i, p := range cfg.Providers {
+			if p.ID == provider.ID {
+				cfg.Providers[i] = provider
+				return nil
+			}
 		}
-	}
-	if !found {
 		cfg.Providers = append(cfg.Providers, provider)
-	}
-	return s.configStore.Save(cfg)
+		return nil
+	})
+	return err
 }
 
 // DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置
 func (s *StudioService) DeleteProviderConfig(providerID string) error {
-	cfg := s.configStore.Get()
-	var newProviders []model.ProviderConfig
-	for _, p := range cfg.Providers {
-		if p.ID != providerID {
-			newProviders = append(newProviders, p)
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		var newProviders []model.ProviderConfig
+		for _, p := range cfg.Providers {
+			if p.ID != providerID {
+				newProviders = append(newProviders, p)
+			}
 		}
-	}
-	cfg.Providers = newProviders
+		cfg.Providers = newProviders
 
-	// 级联清理绑定该 Provider 的模型与路由
-	var removedBindingIDs = make(map[string]bool)
-	var newBindings []model.ProviderModelBinding
-	for _, b := range cfg.ProviderModelBindings {
-		if b.ProviderConfigID == providerID {
-			removedBindingIDs[b.BindingID] = true
-		} else {
-			newBindings = append(newBindings, b)
+		// 级联清理绑定该 Provider 的模型与路由
+		removedBindingIDs := make(map[string]bool)
+		var newBindings []model.ProviderModelBinding
+		for _, b := range cfg.ProviderModelBindings {
+			if b.ProviderConfigID == providerID {
+				removedBindingIDs[b.BindingID] = true
+			} else {
+				newBindings = append(newBindings, b)
+			}
 		}
-	}
-	cfg.ProviderModelBindings = newBindings
+		cfg.ProviderModelBindings = newBindings
 
-	var newVariants []model.ModelRouteVariant
-	for _, v := range cfg.ModelRouteVariants {
-		if v.BindingID == nil || !removedBindingIDs[*v.BindingID] {
-			newVariants = append(newVariants, v)
+		var newVariants []model.ModelRouteVariant
+		for _, v := range cfg.ModelRouteVariants {
+			if v.BindingID == nil || !removedBindingIDs[*v.BindingID] {
+				newVariants = append(newVariants, v)
+			}
 		}
-	}
-	cfg.ModelRouteVariants = newVariants
+		cfg.ModelRouteVariants = newVariants
 
-	var newAssignments []model.ModelCompressionPolicyAssignment
-	for _, a := range cfg.CompressionPolicyAssignments {
-		if !removedBindingIDs[a.TargetID] {
-			newAssignments = append(newAssignments, a)
+		var newAssignments []model.ModelCompressionPolicyAssignment
+		for _, a := range cfg.CompressionPolicyAssignments {
+			if !removedBindingIDs[a.TargetID] {
+				newAssignments = append(newAssignments, a)
+			}
 		}
-	}
-	cfg.CompressionPolicyAssignments = newAssignments
-
-	if err := s.configStore.Save(cfg); err != nil {
+		cfg.CompressionPolicyAssignments = newAssignments
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2091,65 +2243,57 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
-	cfg := s.configStore.Get()
-
-	// 1. 更新或添加 Provider
-	foundP := false
-	for i, p := range cfg.Providers {
-		if p.ID == provider.ID {
-			cfg.Providers[i] = provider
-			foundP = true
-			break
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		// 1. 更新或添加 Provider
+		foundProvider := false
+		for i, current := range cfg.Providers {
+			if current.ID == provider.ID {
+				cfg.Providers[i] = provider
+				foundProvider = true
+				break
+			}
 		}
-	}
-	if !foundP {
-		cfg.Providers = append(cfg.Providers, provider)
-	}
+		if !foundProvider {
+			cfg.Providers = append(cfg.Providers, provider)
+		}
 
-	// 2. 同步 Provider 与其绑定：重建路由变体，使 BYOK 模型可被
-	// 目录注入与代理路由解析真实消费
-	// （1:1 对齐 Kotlin DefaultModelService.saveProvider -> ProviderModelSynchronizer）。
-	syncResult, err := model.SynchronizeProviderModels(&cfg, provider, bindings)
-	if err != nil {
+		// 2. 同步 Provider 与其绑定：重建路由变体，使 BYOK 模型可被
+		// 目录注入与代理路由解析真实消费。
+		syncResult, err := model.SynchronizeProviderModels(cfg, provider, bindings)
+		if err != nil {
+			return err
+		}
+
+		// 3. 压缩策略指派：保留仍有效的，删除的绑定不再残留指派。
+		retained := retainValidCompressionPolicyAssignments(cfg.CompressionPolicyAssignments, syncResult.ProviderModelBindings, syncResult.ModelRouteVariants)
+		existingBindingTargets := make(map[string]bool, len(retained))
+		for _, assignment := range retained {
+			if assignment.TargetType == model.CompressionTargetProviderBinding {
+				existingBindingTargets[assignment.TargetID] = true
+			}
+		}
+		var newAssignments []model.ModelCompressionPolicyAssignment
+		for _, binding := range syncResult.ProviderModelBindings {
+			if existingBindingTargets[binding.BindingID] {
+				continue
+			}
+			policy := binding.CompressionPolicy
+			if policy == nil {
+				policy = defaultCompressionPolicyFor(binding)
+			}
+			newAssignments = append(newAssignments, model.ModelCompressionPolicyAssignment{
+				TargetType: model.CompressionTargetProviderBinding,
+				TargetID:   binding.BindingID,
+				Policy:     *policy,
+			})
+		}
+
+		cfg.ProviderModelBindings = syncResult.ProviderModelBindings
+		cfg.ModelRouteVariants = syncResult.ModelRouteVariants
+		cfg.CompressionPolicyAssignments = append(retained, newAssignments...)
+		return nil
+	}); err != nil {
 		return err
-	}
-
-	// 3. 压缩策略指派：保留仍有效的，删除的绑定不再残留指派
-	retained := retainValidCompressionPolicyAssignments(cfg.CompressionPolicyAssignments, syncResult.ProviderModelBindings, syncResult.ModelRouteVariants)
-	existingBindingTargets := make(map[string]bool, len(retained))
-	for _, a := range retained {
-		if a.TargetType == model.CompressionTargetProviderBinding {
-			existingBindingTargets[a.TargetID] = true
-		}
-	}
-	// 新绑定自动补默认压缩策略（1:1 对齐 Kotlin newAssignments）
-	var newAssignments []model.ModelCompressionPolicyAssignment
-	nowCfg := cfg
-	for _, b := range syncResult.ProviderModelBindings {
-		if existingBindingTargets[b.BindingID] {
-			continue
-		}
-		policy := b.CompressionPolicy
-		if policy == nil {
-			policy = defaultCompressionPolicyFor(b)
-		}
-		newAssignments = append(newAssignments, model.ModelCompressionPolicyAssignment{
-			TargetType: model.CompressionTargetProviderBinding,
-			TargetID:   b.BindingID,
-			Policy:     *policy,
-		})
-	}
-
-	cfg.ProviderModelBindings = syncResult.ProviderModelBindings
-	cfg.ModelRouteVariants = syncResult.ModelRouteVariants
-	cfg.CompressionPolicyAssignments = append(retained, newAssignments...)
-	_ = nowCfg
-
-	if err := s.configStore.Save(cfg); err != nil {
-		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2159,28 +2303,26 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 
 // ToggleOfficialModelGroup 批量切换官方模型分组的禁用状态
 func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
-	cfg := s.configStore.Get()
-	disabledMap := make(map[string]bool)
-	for _, id := range cfg.DisabledOfficialCatalogModelIDs {
-		disabledMap[id] = true
-	}
-	for _, id := range modelIDs {
-		if enable {
-			delete(disabledMap, id)
-		} else {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		disabledMap := make(map[string]bool)
+		for _, id := range cfg.DisabledOfficialCatalogModelIDs {
 			disabledMap[id] = true
 		}
-	}
-	var newDisabled []string
-	for id := range disabledMap {
-		newDisabled = append(newDisabled, id)
-	}
-	cfg.DisabledOfficialCatalogModelIDs = newDisabled
-	if err := s.configStore.Save(cfg); err != nil {
+		for _, id := range modelIDs {
+			if enable {
+				delete(disabledMap, id)
+			} else {
+				disabledMap[id] = true
+			}
+		}
+		var newDisabled []string
+		for id := range disabledMap {
+			newDisabled = append(newDisabled, id)
+		}
+		cfg.DisabledOfficialCatalogModelIDs = newDisabled
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2190,30 +2332,28 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 
 // ToggleCustomModel 切换单个自定义模型的启用状态
 func (s *StudioService) ToggleCustomModel(bindingID string) error {
-	cfg := s.configStore.Get()
-	var targetEnabled bool
-	found := false
-	for i := range cfg.ProviderModelBindings {
-		if cfg.ProviderModelBindings[i].BindingID == bindingID {
-			cfg.ProviderModelBindings[i].Enabled = !cfg.ProviderModelBindings[i].Enabled
-			targetEnabled = cfg.ProviderModelBindings[i].Enabled
-			found = true
-			break
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		var targetEnabled bool
+		found := false
+		for i := range cfg.ProviderModelBindings {
+			if cfg.ProviderModelBindings[i].BindingID == bindingID {
+				cfg.ProviderModelBindings[i].Enabled = !cfg.ProviderModelBindings[i].Enabled
+				targetEnabled = cfg.ProviderModelBindings[i].Enabled
+				found = true
+				break
+			}
 		}
-	}
-	if !found {
-		return fmt.Errorf("binding not found: %s", bindingID)
-	}
-	for i := range cfg.ModelRouteVariants {
-		if cfg.ModelRouteVariants[i].BindingID != nil && *cfg.ModelRouteVariants[i].BindingID == bindingID {
-			cfg.ModelRouteVariants[i].Enabled = targetEnabled
+		if !found {
+			return fmt.Errorf("binding not found: %s", bindingID)
 		}
-	}
-	if err := s.configStore.Save(cfg); err != nil {
+		for i := range cfg.ModelRouteVariants {
+			if cfg.ModelRouteVariants[i].BindingID != nil && *cfg.ModelRouteVariants[i].BindingID == bindingID {
+				cfg.ModelRouteVariants[i].Enabled = targetEnabled
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2223,42 +2363,33 @@ func (s *StudioService) ToggleCustomModel(bindingID string) error {
 
 // DeleteSingleModel 删除单个自定义模型及其关联路由与压缩策略
 func (s *StudioService) DeleteSingleModel(bindingID string) error {
-	cfg := s.configStore.Get()
-	var newBindings []model.ProviderModelBinding
-	found := false
-	for _, b := range cfg.ProviderModelBindings {
-		if b.BindingID == bindingID {
-			found = true
-		} else {
-			newBindings = append(newBindings, b)
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		var newBindings []model.ProviderModelBinding
+		for _, binding := range cfg.ProviderModelBindings {
+			if binding.BindingID != bindingID {
+				newBindings = append(newBindings, binding)
+			}
 		}
-	}
-	if !found {
+		cfg.ProviderModelBindings = newBindings
+
+		var newVariants []model.ModelRouteVariant
+		for _, variant := range cfg.ModelRouteVariants {
+			if variant.BindingID == nil || *variant.BindingID != bindingID {
+				newVariants = append(newVariants, variant)
+			}
+		}
+		cfg.ModelRouteVariants = newVariants
+
+		var newAssignments []model.ModelCompressionPolicyAssignment
+		for _, assignment := range cfg.CompressionPolicyAssignments {
+			if assignment.TargetID != bindingID {
+				newAssignments = append(newAssignments, assignment)
+			}
+		}
+		cfg.CompressionPolicyAssignments = newAssignments
 		return nil
-	}
-	cfg.ProviderModelBindings = newBindings
-
-	var newVariants []model.ModelRouteVariant
-	for _, v := range cfg.ModelRouteVariants {
-		if v.BindingID == nil || *v.BindingID != bindingID {
-			newVariants = append(newVariants, v)
-		}
-	}
-	cfg.ModelRouteVariants = newVariants
-
-	var newAssignments []model.ModelCompressionPolicyAssignment
-	for _, a := range cfg.CompressionPolicyAssignments {
-		if a.TargetID != bindingID {
-			newAssignments = append(newAssignments, a)
-		}
-	}
-	cfg.CompressionPolicyAssignments = newAssignments
-
-	if err := s.configStore.Save(cfg); err != nil {
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2268,23 +2399,17 @@ func (s *StudioService) DeleteSingleModel(bindingID string) error {
 
 // UpdateSingleModel 更新单个自定义模型的属性与配置
 func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) error {
-	cfg := s.configStore.Get()
-	found := false
-	for i, b := range cfg.ProviderModelBindings {
-		if b.BindingID == binding.BindingID {
-			cfg.ProviderModelBindings[i] = binding
-			found = true
-			break
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		for i, current := range cfg.ProviderModelBindings {
+			if current.BindingID == binding.BindingID {
+				cfg.ProviderModelBindings[i] = binding
+				return nil
+			}
 		}
-	}
-	if !found {
 		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, binding)
-	}
-	if err := s.configStore.Save(cfg); err != nil {
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2294,27 +2419,25 @@ func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) er
 
 // SaveCompressionPolicy 保存或移除模型的上下文压缩/截断策略
 func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error {
-	cfg := s.configStore.Get()
-	var retained []model.ModelCompressionPolicyAssignment
-	for _, a := range cfg.CompressionPolicyAssignments {
-		if a.TargetType == targetType && a.TargetID == targetID {
-			continue
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		var retained []model.ModelCompressionPolicyAssignment
+		for _, assignment := range cfg.CompressionPolicyAssignments {
+			if assignment.TargetType == targetType && assignment.TargetID == targetID {
+				continue
+			}
+			retained = append(retained, assignment)
 		}
-		retained = append(retained, a)
-	}
-	if policy != nil {
-		retained = append(retained, model.ModelCompressionPolicyAssignment{
-			TargetType: targetType,
-			TargetID:   targetID,
-			Policy:     *policy,
-		})
-	}
-	cfg.CompressionPolicyAssignments = retained
-	if err := s.configStore.Save(cfg); err != nil {
+		if policy != nil {
+			retained = append(retained, model.ModelCompressionPolicyAssignment{
+				TargetType: targetType,
+				TargetID:   targetID,
+				Policy:     *policy,
+			})
+		}
+		cfg.CompressionPolicyAssignments = retained
+		return nil
+	}); err != nil {
 		return err
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(cfg)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Restart()
@@ -2474,6 +2597,10 @@ func environmentMap() map[string]string {
 //   - 调用 `/v1internal:fetchAvailableModels` 拉取并解析官方模型；
 //   - 成功后广播事件，让前端刷新模型矩阵并持久化到本地磁盘快照缓存。
 func (s *StudioService) SyncOfficialModels() error {
+	return s.syncOfficialModels(context.Background())
+}
+
+func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	if s.catalogProbe == nil {
 		return fmt.Errorf("官方模型探针未初始化")
 	}
@@ -2506,7 +2633,7 @@ func (s *StudioService) SyncOfficialModels() error {
 		}
 	}
 
-	result, err := s.catalogProbe.FetchOfficialModels(catalog.FetchOptions{
+	result, err := s.catalogProbe.Fetch(ctx, catalog.FetchOptions{
 		AccessToken:      active.Tokens.AccessToken,
 		RefreshToken:     active.Tokens.RefreshToken,
 		ExpiryTimestamp:  active.Tokens.ExpiryTimestamp,
@@ -3650,9 +3777,24 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 //
 // 对齐 CMP HostEventHub 的实时推送语义；Go 版以轮询 + 指纹比对实现。
 func (s *StudioService) StartHostWatcher() {
-	if s.hostWatcher != nil || s.proxyServer == nil {
+	if s == nil {
 		return
 	}
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	parent := s.lifecycleCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	s.startHostWatcherLocked(parent)
+}
+
+func (s *StudioService) startHostWatcherLocked(parent context.Context) {
+	if s.closed || s.hostWatcher != nil || s.proxyServer == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.hostWatcherCancel = cancel
 	s.hostWatcher = host.NewHostWatcher(
 		func() []model.HostDetailedStatus { return s.GetHosts() },
 		3*time.Second,
@@ -3666,7 +3808,7 @@ func (s *StudioService) StartHostWatcher() {
 				// 宿主（及其 Language Server）重新启动后，接管必须重新下发，
 				// 否则界面显示已接管、请求实际仍直连官方。
 				if item.IsRunning && item.IntegrationState == "MANAGED" && port > 0 {
-					go s.hostManager.RebroadcastActiveIntegrations(port)
+					s.hostManager.RebroadcastActiveIntegrations(port)
 				}
 				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 					HostType:         item.Type,
@@ -3678,31 +3820,40 @@ func (s *StudioService) StartHostWatcher() {
 			}
 		},
 	)
-	s.hostWatcher.Start()
+	s.hostWatcher.StartContext(ctx)
 
 	// 启动后按已有接管收据重新下发端点，并开启周期性对账：
 	// 接管是运行时状态，重启后只剩收据，必须主动补齐，否则界面显示已接管、实际直连。
-	go s.reapplyHostIntegrations()
-	s.startHostReconciler()
+	reapplyDone := make(chan struct{})
+	s.hostReapplyDone = reapplyDone
+	s.backgroundWG.Add(1)
+	go func() {
+		defer s.backgroundWG.Done()
+		defer close(reapplyDone)
+		s.reapplyHostIntegrations(ctx)
+	}()
+	s.startHostReconcilerLocked(ctx)
 }
 
-// startHostReconciler 启动接管的周期性对账。
-//
-// 接管是运行时状态，Language Server 可能在你不知情时重启（崩溃恢复、客户端更新）：
-// 此时配置层仍然“已接管”，但实际已退回直连。定期重发端点让二者保持一致。
-// 仅在存在已接管的运行中宿主时才扫描，避免无意义的进程枚举。
-func (s *StudioService) startHostReconciler() {
+// startHostReconcilerLocked 启动接管的周期性对账；调用方持有 lifecycleMu。
+func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
 	if s.hostWatcher == nil || s.hostReconcilerStop != nil {
 		return
 	}
 	stop := make(chan struct{})
+	done := make(chan struct{})
 	s.hostReconcilerStop = stop
-
+	s.hostReconcilerDone = done
+	s.backgroundWG.Add(1)
 	go func() {
+		defer s.backgroundWG.Done()
+		defer close(done)
 		ticker := time.NewTicker(hostReconcileInterval)
 		defer ticker.Stop()
 		for {
 			select {
+			case <-ctx.Done():
+				return
 			case <-stop:
 				return
 			case <-ticker.C:
@@ -3725,43 +3876,61 @@ func (s *StudioService) startHostReconciler() {
 	}()
 }
 
-// stopHostReconciler 停止接管对账。
-func (s *StudioService) stopHostReconciler() {
-	if s.hostReconcilerStop != nil {
-		close(s.hostReconcilerStop)
-		s.hostReconcilerStop = nil
-	}
-}
-
 // reapplyHostIntegrations 在启动后按已有接管收据重新下发端点。
-//
-// 接管依靠向运行中的 Language Server 广播实现，属于运行时状态：
-// Studio 重启后必须重新下发，否则界面显示已接管、请求实际仍直连官方。
-func (s *StudioService) reapplyHostIntegrations() {
+func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 	if s.hostManager == nil || s.proxyServer == nil {
 		return
 	}
 	port := s.gatewayPort()
-
-	// 首次先确保配置层落在当前端口（兼容端口变更后留下的旧收据）。
 	s.hostManager.ReapplyActiveIntegrations(port)
 
-	// 再重试广播，等 Language Server 完成启动与端口监听。
 	for i := 0; i < 20; i++ {
-		if s.hostManager.RebroadcastActiveIntegrations(port) > 0 {
+		if ctx.Err() != nil || s.hostManager.RebroadcastActiveIntegrations(port) > 0 {
 			return
 		}
-		time.Sleep(500 * time.Millisecond)
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
 	}
 }
 
-// StopHostWatcher 停止宿主状态监视。
+// StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。
 func (s *StudioService) StopHostWatcher() {
-	if s.hostWatcher != nil {
-		s.hostWatcher.Stop()
-		s.hostWatcher = nil
+	if s == nil {
+		return
 	}
-	s.stopHostReconciler()
+	s.lifecycleMu.Lock()
+	cancel := s.hostWatcherCancel
+	watcher := s.hostWatcher
+	reapplyDone := s.hostReapplyDone
+	reconcilerStop := s.hostReconcilerStop
+	reconcilerDone := s.hostReconcilerDone
+	s.hostWatcherCancel = nil
+	s.hostWatcher = nil
+	s.hostReapplyDone = nil
+	s.hostReconcilerStop = nil
+	s.hostReconcilerDone = nil
+	if reconcilerStop != nil {
+		close(reconcilerStop)
+	}
+	s.lifecycleMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if watcher != nil {
+		watcher.Stop()
+	}
+	if reapplyDone != nil {
+		<-reapplyDone
+	}
+	if reconcilerDone != nil {
+		<-reconcilerDone
+	}
 }
 
 // InjectHostProxy 自动注入宿主代理配置并广播事件

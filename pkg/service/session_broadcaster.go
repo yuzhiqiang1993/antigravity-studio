@@ -1,6 +1,7 @@
 package service
 
 import (
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -15,7 +16,11 @@ type SessionBroadcaster struct {
 	registry *proxy.InFlightRegistry
 	bus      *EventBus
 	interval time.Duration
+
+	mu       sync.Mutex
 	stopCh   chan struct{}
+	doneCh   chan struct{}
+	stopping bool
 }
 
 // NewSessionBroadcaster 创建广播器。
@@ -29,13 +34,22 @@ func NewSessionBroadcaster(registry *proxy.InFlightRegistry, bus *EventBus) *Ses
 
 // Start 启动广播。
 func (b *SessionBroadcaster) Start() {
-	if b == nil || b.registry == nil || b.bus == nil || b.stopCh != nil {
+	if b == nil || b.registry == nil || b.bus == nil {
+		return
+	}
+	b.mu.Lock()
+	if b.stopCh != nil || b.stopping {
+		b.mu.Unlock()
 		return
 	}
 	stop := make(chan struct{})
+	done := make(chan struct{})
 	b.stopCh = stop
+	b.doneCh = done
+	b.mu.Unlock()
 
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(b.interval)
 		defer ticker.Stop()
 		lastCount := 0
@@ -58,9 +72,30 @@ func (b *SessionBroadcaster) Start() {
 
 // Stop 停止广播。
 func (b *SessionBroadcaster) Stop() {
-	if b == nil || b.stopCh == nil {
+	if b == nil {
 		return
 	}
-	close(b.stopCh)
+	b.mu.Lock()
+	if b.stopCh == nil {
+		done := b.doneCh
+		b.mu.Unlock()
+		if done != nil {
+			<-done
+		}
+		return
+	}
+	stop := b.stopCh
+	done := b.doneCh
 	b.stopCh = nil
+	b.stopping = true
+	close(stop)
+	b.mu.Unlock()
+
+	<-done
+	b.mu.Lock()
+	if b.doneCh == done {
+		b.doneCh = nil
+		b.stopping = false
+	}
+	b.mu.Unlock()
 }

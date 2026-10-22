@@ -87,28 +87,29 @@ func main() {
 	defer instanceLock.Release()
 
 	// 1. 初始化持久存储与账号调度池
-	configStore, err := store.NewConfigStore()
+	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
 		log.Fatalf("初始化配置存储失败: %v", err)
 	}
 
-	accountStore, err := store.NewAccountStore()
+	accountStore, err := store.NewAccountStore(paths)
 	if err != nil {
 		log.Fatalf("初始化账号存储失败: %v", err)
 	}
 
-	activityStore, err := store.NewActivityStore()
+	activityStore, err := store.NewActivityStore(paths)
 	if err != nil {
 		log.Fatalf("初始化活动存储失败: %v", err)
 	}
-	defer activityStore.Close()
-
 	// 初始化真实计价字典
-	_ = store.NewPricingCatalog()
+	pricingCatalog := store.NewPricingCatalog(paths)
 
-	accountPool := pool.NewAccountPool(accountStore)
-	accountPool.SetConfigStore(configStore)
-	accountPool.SetQuotaStore(store.NewQuotaStore())
+	accountPool := pool.NewAccountPool(
+		accountStore,
+		pool.WithConfigStore(configStore),
+		pool.WithQuotaStore(store.NewAccountQuotaStore(accountStore)),
+		pool.WithParentSessionResolver(host.GetDefaultParentSessionResolver().ResolveParentSessionID),
+	)
 
 	var isWindowVisible atomic.Bool
 	isWindowVisible.Store(true)
@@ -128,8 +129,21 @@ func main() {
 		eventBus.EmitActivityLogRecord(*log)
 	})
 
-	// 3. 初始化并启动本地反向代理服务器
+	// 3. 先完成代理与 RPC 服务的依赖装配，再启动网络和后台任务。
 	proxyServer := proxy.NewServer(configStore, accountStore, activityStore, accountPool, onTopologyEvent)
+	studioService := service.NewStudioServiceWithDependencies(
+		configStore,
+		accountStore,
+		activityStore,
+		accountPool,
+		proxyServer,
+		service.StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       eventBus,
+			PricingCatalog: pricingCatalog,
+		},
+	)
+
 	// Go 版默认端口与 CMP 版本兼容，升级时继续使用 8321
 	desiredPort := configStore.Get().EffectiveGoProxyPort()
 	actualPort, err := proxyServer.Start(desiredPort)
@@ -138,24 +152,24 @@ func main() {
 	} else {
 		log.Printf("✅ Antigravity Studio 代理服务已就绪，端口: %d", actualPort)
 	}
-	defer proxyServer.Stop()
+	studioService.Start()
 
-	// 4. 初始化应用 RPC 服务
-	studioService := service.NewStudioService(configStore, accountStore, activityStore, accountPool, proxyServer)
-
-	// 5. 绑定服务供前端 Typed RPC 访问
+	// 4. 绑定服务供前端 Typed RPC 访问
 	mygo.Bind(studioService)
 	service.SetQuitHookForMain(func() {
 		isQuitting.Store(true)
 	})
-	// 宿主状态监视：变化时推送 host_status_changed（托盘与概览页据此刷新）
-	studioService.StartHostWatcher()
 	// 在途会话实时广播：驱动中枢拓扑的请求/响应光球与阶段动画
 	sessionBroadcaster := service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), eventBus)
 	sessionBroadcaster.Start()
-	defer sessionBroadcaster.Stop()
+	defer func() {
+		sessionBroadcaster.Stop()
+		studioService.Close()
+		_ = proxyServer.Stop()
+		_ = activityStore.Close()
+	}()
 
-	// 6. 配置桌面应用生命周期
+	// 5. 配置桌面应用生命周期
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		isQuitting.Store(true)
 	})
@@ -195,12 +209,15 @@ func main() {
 
 			// 持久化保存窗口尺寸与位置
 			b := mainWindow.Bounds()
-			latestCfg := configStore.Get()
-			latestCfg.WindowState.Width = b.Width
-			latestCfg.WindowState.Height = b.Height
-			latestCfg.WindowState.X = &b.X
-			latestCfg.WindowState.Y = &b.Y
-			_ = configStore.Save(latestCfg)
+			if err := configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.WindowState.Width = b.Width
+				cfg.WindowState.Height = b.Height
+				cfg.WindowState.X = &b.X
+				cfg.WindowState.Y = &b.Y
+				return nil
+			}); err == nil {
+				eventBus.EmitConfigChanged(configStore.Get())
+			}
 
 			mainWindow.Hide()
 			isWindowVisible.Store(false)
@@ -210,7 +227,7 @@ func main() {
 			go trimMemory()
 		})
 
-		// 7. 配置系统托盘 (Tray / Menubar)
+		// 6. 配置系统托盘 (Tray / Menubar)
 		trayOpts := mygo.TrayOptions{
 			ToolTip: "Antigravity Studio",
 		}
@@ -315,7 +332,7 @@ func main() {
 		}
 	})
 
-	// 8. 后台周期性内存修剪协程（仅在窗口隐藏时生效）
+	// 7. 后台周期性内存修剪协程（仅在窗口隐藏时生效）
 	// 可见时不做任何主动修剪：GOMEMLIMIT 已兜住上限，周期性 FreeOSMemory
 	// 只会在用户操作过程中制造无意义的 GC 停顿。
 	ctx, cancelMemoryTrim := context.WithCancel(context.Background())
@@ -349,7 +366,7 @@ func main() {
 		}
 	}()
 
-	// 9. 启动 MyGo 桌面事件循环
+	// 8. 启动 MyGo 桌面事件循环
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
