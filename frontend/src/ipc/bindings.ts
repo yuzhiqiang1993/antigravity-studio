@@ -3,7 +3,6 @@ import { isMyGo } from 'mygo-runtime';
 import type {
   AppInfo,
   AccountAPIDebugResult,
-  AccountDebugEndpoint,
   ProviderModelCatalogResult,
   QuotaRefreshResult,
   UpdateCheckResult,
@@ -25,6 +24,8 @@ import type {
   SessionItem,
   SystemSummary,
 } from '../types';
+
+export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels';
 
 /**
  * 会话查询过滤参数（snake_case，与 Go 端 `model.SessionFilter` 的 json tag 严格对齐）。
@@ -139,8 +140,11 @@ export const StudioApi = {
     }
   },
 
-  debugAccountAPI: (accountId: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> =>
-    StudioService.debugAccountAPI(accountId, endpoint),
+  debugAccountAPI: async (accountId: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> => {
+    const result = await StudioService.debugAccountAPI(accountId, endpoint);
+    if (!result) throw new Error('账号接口调试未返回结果');
+    return result;
+  },
 
   getQuotas: async (): Promise<Record<string, AccountQuotaSnapshot>> => {
     const quotas = await StudioService.getQuotas();

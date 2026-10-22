@@ -4,6 +4,26 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AccountAPIDebugAttempt {
+  endpoint: string;
+  url: string;
+  method: string;
+  requestBody: string;
+  statusCode: number;
+  durationMs: number;
+  body: string;
+  truncated: boolean;
+  error: string;
+}
+
+/** AccountAPIDebugResult 仅包含调试请求记录，不参与账号套餐或配额更新。 */
+export interface AccountAPIDebugResult {
+  accountId: string;
+  endpoint: string;
+  attempts: AccountAPIDebugAttempt[];
+  error: string;
+}
+
 /** AccountClaudeScreeningState 单账号筛查进度。 */
 export interface AccountClaudeScreeningState {
   account_id: string;
@@ -66,27 +86,6 @@ export interface AccountProxyConfig {
   password?: string;
 }
 
-export type AccountDebugEndpoint = "loadCodeAssist" | "retrieveUserQuotaSummary" | "fetchAvailableModels";
-
-export interface AccountAPIDebugAttempt {
-  endpoint: string;
-  url: string;
-  method: string;
-  requestBody: string;
-  statusCode: number;
-  durationMs: number;
-  body: string;
-  truncated: boolean;
-  error: string;
-}
-
-export interface AccountAPIDebugResult {
-  accountId: string;
-  endpoint: string;
-  attempts: AccountAPIDebugAttempt[];
-  error: string;
-}
-
 /** AccountQuotaSnapshot 账号配额全量快照 */
 export interface AccountQuotaSnapshot {
   accountId: string;
@@ -95,12 +94,18 @@ export interface AccountQuotaSnapshot {
   tierName?: string;
   tier: string;
   isPro: boolean;
-  /** 产品当前层级 id（free-tier / standard-tier）；付费用户也可能仍是 free-tier */
+  /**
+   * CurrentTierID 产品当前层级 id（free-tier / standard-tier）。
+   * 注意：付费用户也可能仍是 free-tier，不能作为订阅判据。
+   */
   currentTierId?: string;
-  /** 当前生效的付费计划 id（g1-pro-tier = Google AI Pro），订阅判据 */
+  /**
+   * PaidTierID/PaidTierName 当前生效的付费计划（如 g1-pro-tier / Google AI Pro），
+   * 这是订阅层级的权威判据。
+   */
   paidTierId?: string;
   paidTierName?: string;
-  /** 无可用层级时的上游原因（如 UNSUPPORTED_LOCATION） */
+  /** IneligibleTiers 无可用层级时上游给出的原因（如 UNSUPPORTED_LOCATION）。 */
   ineligibleTierId?: string;
   ineligibleReason?: string;
   ineligibleMessage?: string;
@@ -1253,7 +1258,7 @@ export const StudioService = {
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");
   },
-  /** Close 释放并关闭后台常驻轮询协程 */
+  /** Close 幂等停止后台任务并等待服务自有协程退出。 */
   close(): Promise<void> {
     return call("StudioService.Close");
   },
@@ -1264,6 +1269,10 @@ export const StudioService = {
   /** CreateCustomTag 创建全局自定义分类标签 */
   createCustomTag(tag: string): Promise<void> {
     return call("StudioService.CreateCustomTag", tag);
+  },
+  /** DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。 */
+  debugAccountAPI(accountID: string, endpoint: string): Promise<AccountAPIDebugResult | null> {
+    return call("StudioService.DebugAccountAPI", accountID, endpoint);
   },
   /** DeleteAccount 删除指定账号 */
   deleteAccount(id: string): Promise<void> {
@@ -1444,10 +1453,6 @@ export const StudioService = {
   getProviderPresets(): Promise<ProviderPresetTemplate[]> {
     return call("StudioService.GetProviderPresets");
   },
-  /** DebugAccountAPI 开发者模式下查看指定账号的实时接口响应，不更新配额。 */
-  debugAccountAPI(accountID: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> {
-    return call("StudioService.DebugAccountAPI", accountID, endpoint);
-  },
   /** GetQuotas 获取所有账号配额快照 */
   getQuotas(): Promise<Record<string, AccountQuotaSnapshot>> {
     return call("StudioService.GetQuotas");
@@ -1578,19 +1583,11 @@ export const StudioService = {
   quitApp(): Promise<void> {
     return call("StudioService.QuitApp");
   },
-  /** RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额 */
+  /** RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。 */
   refreshAccountQuota(accountID: string): Promise<QuotaRefreshResult | null> {
     return call("StudioService.RefreshAccountQuota", accountID);
   },
-  /**
-   * RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额
-   *
-   * 1:1 对齐 Kotlin `AccountDelegate.refreshAllQuotas()`：
-   *   - 并发向每个账号的 `retrieveUserQuotaSummary` / `fetchAvailableModels` 发起真实查询；
-   *   - 成功结果写入 `quotas.v1.json` 并广播 `account_quota_updated` 事件；
-   *   - 单个账号失败不影响其他账号；
-   *   - 返回每个账号的成功/失败明细，供前端提示。
-   */
+  /** RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。 */
   refreshQuotas(): Promise<Record<string, QuotaRefreshResult>> {
     return call("StudioService.RefreshQuotas");
   },
@@ -1723,7 +1720,7 @@ export const StudioService = {
   stopClaudeScreening(): Promise<void> {
     return call("StudioService.StopClaudeScreening");
   },
-  /** StopHostWatcher 停止宿主状态监视。 */
+  /** StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。 */
   stopHostWatcher(): Promise<void> {
     return call("StudioService.StopHostWatcher");
   },
