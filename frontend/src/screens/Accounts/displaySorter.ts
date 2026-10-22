@@ -1,81 +1,72 @@
-import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
+import { resolveTierGroup } from './tierResolver.ts';
 import type {
   AccountsSortDirection,
   AccountsSortMode,
   AccountModelTab,
-  AccountPoolRelayStrategy,
 } from './types';
 
 export interface AccountUrgencyDiagnosis {
-  weeklyScore: number;
-  fiveHourScore: number;
+  weeklyScore: number | null;
+  fiveHourScore: number | null;
   formattedWeeklyScore: string;
   formattedFiveHourScore: string;
-  tierLabel: string;
-  isNearDeath: boolean;
 }
 
-/**
- * 计算账号的调试遥测指标（1:1 对齐 CMP AccountUrgencyDiagnosis）
- */
+/** 与 Go pool.WeeklyUrgencyScore / FiveHourUrgencyScore 同口径，不是 SWRR 最终权重。 */
+interface QuotaUrgencyScores {
+  weekly: number | null;
+  fiveHour: number | null;
+  combined: number | null;
+}
+
+function quotaUrgencyScores(
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  family: 'gemini' | 'claude',
+  nowEpochSeconds: number
+): QuotaUrgencyScores {
+  const score = (window: 'weekly' | '5h'): number | null => {
+    if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
+    const quota = lowestQuota(quotaSlotsForFamily(snapshot, family, window));
+    const seconds = (quota?.resetTimeEpochSeconds ?? 0) - nowEpochSeconds;
+    if (!quota || !Number.isFinite(seconds) || seconds <= 0) return null;
+    const exhausted = quota.isExhausted || quota.percentage <= 0 || quota.remainingFraction <= 0;
+    if (window === 'weekly') return exhausted ? 0 : 100 * 86400 / Math.max(seconds, 60);
+    const fraction = quota.isExhausted ? 0 : quota.remainingFraction;
+    if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return null;
+    return fraction * 100 * 3600 / Math.max(seconds, 60);
+  };
+  const weekly = score('weekly');
+  const fiveHour = score('5h');
+  return {
+    weekly,
+    fiveHour,
+    // Go CombinedUrgencyScore：5h 分 + 周分 * 1.5；两者都无有效证据时不可比较。
+    combined: weekly === null && fiveHour === null ? null : (fiveHour ?? 0) + (weekly ?? 0) * 1.5,
+  };
+}
+
 export function calculateAccountDiagnosis(
-  account: AccountInfo,
-  snapshot?: AccountQuotaSnapshot | null,
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  family: 'gemini' | 'claude',
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): AccountUrgencyDiagnosis {
-  if (!snapshot) {
-    return {
-      weeklyScore: 99.0,
-      fiveHourScore: 99.0,
-      formattedWeeklyScore: '99.0',
-      formattedFiveHourScore: '99.0',
-      tierLabel: '待测',
-      isNearDeath: false,
-    };
-  }
-
-  const models = snapshot.models || [];
-  const fiveHour = models.find((m) => m.window === '5h') || models[0];
-  const weekly = models.find((m) => m.window === 'weekly') || models[1];
-
-  const fivePct = fiveHour?.percentage ?? 100;
-
-  // 1. 周重置顺位分：剩余秒数 / 3600 / 24 计算剩余天数 + 基础分
-  let weeklyScore = 12.5;
-  if (weekly?.resetTimeEpochSeconds && weekly.resetTimeEpochSeconds > nowEpochSeconds) {
-    const diffHours = (weekly.resetTimeEpochSeconds - nowEpochSeconds) / 3600;
-    weeklyScore = parseFloat((12.0 + (diffHours / 168) * 2.0).toFixed(1));
-  }
-
-  // 2. 5小时衰减分 / 权重：综合考虑剩余配额与重置时间
-  let fiveHourScore = 20.0;
-  if (fiveHour?.resetTimeEpochSeconds && fiveHour.resetTimeEpochSeconds > nowEpochSeconds) {
-    const remMinutes = (fiveHour.resetTimeEpochSeconds - nowEpochSeconds) / 60;
-    // 权重计算：配额越少、重置时间越近，权重打分越高（如 30.3, 57.8）
-    const urgencyFactor = Math.max(0, (300 - remMinutes) / 300);
-    const quotaFactor = (100 - fivePct) / 100;
-    fiveHourScore = parseFloat((20.0 + urgencyFactor * 25.0 + quotaFactor * 20.0).toFixed(1));
-  }
-
-  const isNearDeath = fivePct < 5;
-
+  const scores = quotaUrgencyScores(snapshot, family, nowEpochSeconds);
   return {
-    weeklyScore,
-    fiveHourScore,
-    formattedWeeklyScore: weeklyScore.toFixed(1),
-    formattedFiveHourScore: fiveHourScore.toFixed(1),
-    tierLabel: snapshot.tier || '',
-    isNearDeath,
+    weeklyScore: scores.weekly,
+    fiveHourScore: scores.fiveHour,
+    formattedWeeklyScore: scores.weekly?.toFixed(1) ?? '—',
+    formattedFiveHourScore: scores.fiveHour?.toFixed(1) ?? '—',
   };
 }
 
 /**
- * 账号展示排序纯函数（1:1 对齐 CMP AccountDisplaySorter.calculateDisplayAccounts）
+ * 账号展示排序：先区分可用性和真实运行态，再按所选字段比较。
  *
  * 排序层级：
- * 1. 失效/风控账号一律沉底；
- * 2. activityRank 多级优先（宿主真实登录 0-3 > 在途服务 10 > 粘性绑定 18 > 池内顺位 20/30 > 普通 50）；
- * 3. 同级内按所选排序字段；
+ * 1. 不可用账号一律沉底，不受宿主登录、活跃状态和升降序影响；
+ * 2. 宿主真实登录 > 有活跃会话 > 普通账号，不将主号或历史绑定当作真实运行态；
+ * 3. 普通账号按选号顺位排列：先有候选资格，再按紧迫度从高到低；
  * 4. 最后按 addedAt、id 稳定兜底。
  */
 export function calculateDisplayAccounts(
@@ -91,26 +82,8 @@ export function calculateDisplayAccounts(
     /** 宿主真实登录邮箱（来自 HostDetailedStatus.active_email） */
     ideActiveEmail?: string | null;
     appCliActiveEmail?: string | null;
-    /** 池内主账号 ID（后端 activeAccountId） */
-    effectiveHostAccountId?: string | null;
-    /** 当前调度策略 */
-    strategy?: AccountPoolRelayStrategy;
-    isRelayEnabled?: boolean;
-    /** 正在服务请求的账号 */
-    servingAccountIds?: Set<string>;
-    /** 粘性会话绑定数量 */
-    boundAccountCounts?: Map<string, number> | Record<string, number>;
-    /** 池内候选账号 ID 集合 */
-    poolAccountIds?: Set<string>;
-    /** 调度引擎给出的优先接力顺序 */
-    topRelayAccounts?: AccountInfo[];
     /** 当前 Tab 正在执行请求的账号 ID 集合 */
     currentlyActiveAccountIds?: Set<string>;
-    /** 粘性绑定账号 ID 集合（无计数时回退为 1） */
-    boundAccountIds?: Set<string>;
-    /** 在途会话起始时间（用于 rank 10 内部排序） */
-    activeAccountStartTimes?: Map<string, number> | Record<string, number>;
-    accountLastActiveTime?: Map<string, number> | Record<string, number>;
     /** 候选阈值百分比 */
     candidateMinPercent?: number;
     /** 是否将活跃账号置顶 */
@@ -118,32 +91,9 @@ export function calculateDisplayAccounts(
   }
 ): AccountInfo[] {
   const targetFamily = modelTab === 'CLAUDE' ? 'claude' : 'gemini';
-  const isClaudeTab = targetFamily === 'claude';
-  const strategy = options?.strategy ?? 'FAILOVER_RELAY';
-  const isRelayEnabled = options?.isRelayEnabled ?? true;
-  const servingAccountIds = options?.servingAccountIds ?? new Set<string>();
   const currentlyActiveAccountIds = options?.currentlyActiveAccountIds ?? new Set<string>();
-  const poolAccountIds = options?.poolAccountIds ?? new Set<string>();
   const candidateMinPercent = options?.candidateMinPercent ?? 5;
-  const isRoundRobinActive = isRelayEnabled && strategy === 'ROUND_ROBIN';
   const pinActive = options?.pinActive ?? true;
-  const topRelayAccounts = options?.topRelayAccounts ?? [];
-  const boundAccountIds = options?.boundAccountIds ?? new Set<string>();
-  const topRelayRank = new Map<string, number>();
-  if (isRelayEnabled && !isRoundRobinActive) {
-    topRelayAccounts.forEach((account, index) => topRelayRank.set(account.id, index));
-  }
-
-  const countOf = (map: Map<string, number> | Record<string, number> | undefined, id: string): number => {
-    if (!map) return 0;
-    if (map instanceof Map) return map.get(id) ?? 0;
-    return (map as Record<string, number>)[id] ?? 0;
-  };
-  const timeOf = (map: Map<string, number> | Record<string, number> | undefined, id: string): number => {
-    if (!map) return Number.MAX_SAFE_INTEGER;
-    if (map instanceof Map) return map.get(id) ?? Number.MAX_SAFE_INTEGER;
-    return (map as Record<string, number>)[id] ?? Number.MAX_SAFE_INTEGER;
-  };
 
   // ── 1. 过滤 ──
   const query = searchQuery.trim().toLowerCase();
@@ -163,75 +113,35 @@ export function calculateDisplayAccounts(
     return email.includes(query) || name.includes(query) || note.includes(query) || tags.includes(query);
   });
 
-  // ── 2. 失效判定：凭据过期 / 风控受限一律沉底 ──
-  const isExpiredOrForbidden = (acc: AccountInfo): boolean => {
+  // ── 2. 不可用账号沉底；未拉取额度不等于不可用 ──
+  const isUnavailable = (acc: AccountInfo): boolean => {
     const snap = quotas[acc.id];
-    if (snap?.isForbidden) return true;
-    if (isCredentialExpired(acc, snap)) return true;
-    // access_token 与 refresh_token 同时为空视为凭据缺失
+    if (resolveTierGroup(snap, acc.status) === 'UNAVAILABLE' || snap?.isError) return true;
+    if (String(acc.status || '').trim().toUpperCase() === 'ERROR') return true;
+    if (targetFamily === 'claude' && acc.claude_status === 'RESTRICTED') return true;
     const at = (acc.tokens?.access_token || '').trim();
     const rt = (acc.tokens?.refresh_token || '').trim();
-    return at === '' && rt === '';
+    if (at === '' && rt === '') return true;
+    return (['weekly', '5h'] as const).some((window) => {
+      const slots = quotaSlotsForFamily(snap, targetFamily, window);
+      return slots.length > 0 && slots.every((slot) => slot.isExhausted || slot.percentage <= 0 || slot.remainingFraction <= 0);
+    });
   };
 
   const ideActiveEmail = (options?.ideActiveEmail || '').trim().toLowerCase();
   const appCliActiveEmail = (options?.appCliActiveEmail || '').trim().toLowerCase();
-  const hasExplicitHostLogin = ideActiveEmail !== '' || appCliActiveEmail !== '';
 
-  // ── 3. activityRank（0-3 宿主登录 / 10 在途 / 18 粘性 / 20-30 池内 / 50 普通） ──
+  // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
   const activityRank = (acc: AccountInfo): number => {
-    if (!pinActive || isPendingVerification(quotas[acc.id])) return 50;
-    const email = (acc.profile?.email || '').toLowerCase();
-    const isIde = ideActiveEmail !== '' && email === ideActiveEmail;
-    const isAppCli = appCliActiveEmail !== '' && email === appCliActiveEmail;
-
-    if (isIde && isAppCli) return 0;
-    if (isIde) return 1;
-    if (isAppCli) return 2;
-    if (!hasExplicitHostLogin && (acc.id === options?.effectiveHostAccountId || acc.is_active)) return 3;
-
-    const isServingInTab =
-      !isRoundRobinActive &&
-      (currentlyActiveAccountIds.has(acc.id) ||
-        (isRelayEnabled &&
-          (strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST') &&
-          servingAccountIds.has(acc.id)));
-    if (isServingInTab) return 10;
-
-    const boundCount = countOf(options?.boundAccountCounts, acc.id) || (boundAccountIds.has(acc.id) ? 1 : 0);
-    if (isRelayEnabled && strategy === 'STICKY_SESSION' && boundCount > 0) {
-      return 18;
-    }
-    if ((sortMode === 'DEFAULT' || (isClaudeTab && sortMode === 'CLAUDE_PRIORITY')) && isRelayEnabled) {
-      const inPool = poolAccountIds.size === 0 || poolAccountIds.has(acc.id);
-      if (inPool && topRelayRank.has(acc.id)) return 20;
-      if (poolAccountIds.size > 0 && poolAccountIds.has(acc.id)) return 30;
-    }
-    return 50;
+    if (!pinActive) return 2;
+    const email = (acc.profile?.email || '').trim().toLowerCase();
+    if (email && (email === ideActiveEmail || email === appCliActiveEmail)) return 0;
+    return currentlyActiveAccountIds.has(acc.id) ? 1 : 2;
   };
 
   // ── 4. 字段排序 ──
-  const quotaSlot = (acc: AccountInfo, window: '5h' | 'weekly') => {
-    const snap = quotas[acc.id];
-    if (!snap) return null;
-    // 优先分组桶（真实窗口），回退 models
-    const groups = (snap.groups || []).filter(
-      (g) => (g.family || '').toLowerCase() === targetFamily
-    );
-    for (const g of groups) {
-      for (const b of g.buckets || []) {
-        if (b.window === window) return b;
-      }
-    }
-    return (
-      (snap.models || []).find(
-        (m) =>
-          m.window === window &&
-          ((m.family || '').toLowerCase() === targetFamily ||
-            (!m.family && (m.id || '').toLowerCase().includes(targetFamily)))
-      ) || null
-    );
-  };
+  const quotaSlot = (acc: AccountInfo, window: '5h' | 'weekly') =>
+    lowestQuota(quotaSlotsForFamily(quotas[acc.id], targetFamily, window));
 
   const resetOf = (acc: AccountInfo, window: '5h' | 'weekly'): number => {
     const slot = quotaSlot(acc, window);
@@ -261,24 +171,8 @@ export function calculateDisplayAccounts(
   };
 
   const compareWeeklyPriority = (a: AccountInfo, b: AccountInfo): number => {
-    const weeklyA = quotaSlotsForFamily(quotas[a.id], targetFamily, 'weekly').sort(
-      (left, right) => {
-        const leftExhausted = left.isExhausted ? 0 : left.remainingFraction;
-        const rightExhausted = right.isExhausted ? 0 : right.remainingFraction;
-        return leftExhausted - rightExhausted ||
-          (left.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER) -
-            (right.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER);
-      }
-    )[0];
-    const weeklyB = quotaSlotsForFamily(quotas[b.id], targetFamily, 'weekly').sort(
-      (left, right) => {
-        const leftExhausted = left.isExhausted ? 0 : left.remainingFraction;
-        const rightExhausted = right.isExhausted ? 0 : right.remainingFraction;
-        return leftExhausted - rightExhausted ||
-          (left.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER) -
-            (right.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER);
-      }
-    )[0];
+    const weeklyA = quotaSlot(a, 'weekly');
+    const weeklyB = quotaSlot(b, 'weekly');
     const fiveHourA = quotaSlotsForFamily(quotas[a.id], targetFamily, '5h');
     const fiveHourB = quotaSlotsForFamily(quotas[b.id], targetFamily, '5h');
 
@@ -315,18 +209,12 @@ export function calculateDisplayAccounts(
     }
     if (resetA !== resetB) return resetA - resetB;
 
-    const remainingA =
-      weeklyA?.remainingFraction ??
-      fiveHourA.map((slot) => slot.remainingFraction).sort((left, right) => left - right)[0] ??
-      0;
-    const remainingB =
-      weeklyB?.remainingFraction ??
-      fiveHourB.map((slot) => slot.remainingFraction).sort((left, right) => left - right)[0] ??
-      0;
+    const fiveA = lowestQuota(fiveHourA)?.remainingFraction ?? 0;
+    const fiveB = lowestQuota(fiveHourB)?.remainingFraction ?? 0;
+    const remainingA = weeklyA?.remainingFraction ?? fiveA;
+    const remainingB = weeklyB?.remainingFraction ?? fiveB;
     if (remainingA !== remainingB) return remainingB - remainingA;
 
-    const fiveA = fiveHourA.map((slot) => slot.remainingFraction).sort((left, right) => left - right)[0] ?? 0;
-    const fiveB = fiveHourB.map((slot) => slot.remainingFraction).sort((left, right) => left - right)[0] ?? 0;
     return fiveB - fiveA;
   };
 
@@ -348,7 +236,7 @@ export function calculateDisplayAccounts(
       case 'CLAUDE_PRIORITY':
       case 'DEFAULT':
       default: {
-        // KMP 在降序方向下使用 priorityComparator.compare(b, a)。
+        // 紧迫度已在前一步决定主次序；方向只影响紧迫度相同时的重置顺位打平。
         const priority = compareWeeklyPriority(a, b);
         return direction === 'DESC' ? -priority : priority;
       }
@@ -388,39 +276,30 @@ export function calculateDisplayAccounts(
 
   // ── 5. 多级排序 ──
   list.sort((a, b) => {
-    // 沉底：凭据失效 / 风控
-    const sinkA = isExpiredOrForbidden(a) ? 1 : 0;
-    const sinkB = isExpiredOrForbidden(b) ? 1 : 0;
+    const sinkA = isUnavailable(a) ? 1 : 0;
+    const sinkB = isUnavailable(b) ? 1 : 0;
     if (sinkA !== sinkB) return sinkA - sinkB;
 
     const rankA = activityRank(a);
     const rankB = activityRank(b);
     if (rankA !== rankB) return rankA - rankB;
 
-    // 同级内部：rank 10 按在途起始时间，rank 18 按绑定数，其余按字段
-    if (rankA === 10) {
-      const tA = timeOf(options?.activeAccountStartTimes, a.id) !== Number.MAX_SAFE_INTEGER
-        ? timeOf(options?.activeAccountStartTimes, a.id)
-        : timeOf(options?.accountLastActiveTime, a.id);
-      const tB = timeOf(options?.activeAccountStartTimes, b.id) !== Number.MAX_SAFE_INTEGER
-        ? timeOf(options?.activeAccountStartTimes, b.id)
-        : timeOf(options?.accountLastActiveTime, b.id);
-      if (tA !== tB) return tA - tB;
-    } else if (rankA === 18) {
-      const cA = countOf(options?.boundAccountCounts, a.id) || (boundAccountIds.has(a.id) ? 1 : 0);
-      const cB = countOf(options?.boundAccountCounts, b.id) || (boundAccountIds.has(b.id) ? 1 : 0);
-      if (cA !== cB) return cB - cA;
-    } else if (rankA === 20) {
-      const orderA = topRelayRank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
-      const orderB = topRelayRank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
-      if (orderA !== orderB) return orderA - orderB;
-    }
-
     const knownA = hasKnownField(a);
     const knownB = hasKnownField(b);
     if (knownA !== knownB) return knownA ? -1 : 1;
 
-    let field = compareField(a, b);
+    // 选号顺位：紧迫度越高越靠前，缺有效窗口的账号排在同层末尾。
+    if (sortMode === 'DEFAULT' || sortMode === 'CLAUDE_PRIORITY') {
+      const urgencyA = quotaUrgencyScores(quotas[a.id], targetFamily, nowEpochSeconds).combined;
+      const urgencyB = quotaUrgencyScores(quotas[b.id], targetFamily, nowEpochSeconds).combined;
+      if (urgencyA !== urgencyB) {
+        if (urgencyA === null) return 1;
+        if (urgencyB === null) return -1;
+        return urgencyB - urgencyA;
+      }
+    }
+
+    const field = compareField(a, b);
     if (field !== 0) return field;
 
     const addedA = a.added_at ?? 0;
@@ -436,55 +315,37 @@ function quotaSlotsForFamily(
   snapshot: AccountQuotaSnapshot | null | undefined,
   family: string,
   window: '5h' | 'weekly'
-): any[] {
+): ModelQuotaInfo[] {
   if (!snapshot) return [];
   const groups = (snapshot.groups || [])
     .filter((group) => (group.family || '').toLowerCase() === family)
     .flatMap((group) => group.buckets || [])
     .filter((bucket) => bucket.window === window);
-  if (groups.length > 0) return groups;
-  return (snapshot.models || []).filter(
+  const slots = groups.length > 0 ? groups : (snapshot.models || []).filter(
     (model) =>
       model.window === window &&
       ((model.family || '').toLowerCase() === family ||
         (!model.family && (model.id || '').toLowerCase().includes(family)))
   );
+  if (window === 'weekly') return slots;
+  const seen = new Set<string>();
+  return slots.filter((slot) => {
+    if (seen.has(slot.id)) return false;
+    seen.add(slot.id);
+    return true;
+  });
 }
 
-function isPendingVerification(snapshot?: AccountQuotaSnapshot | null): boolean {
-  if (!snapshot?.isForbidden) return false;
-  const message = (snapshot.errorMessage || '').toLowerCase();
-  const networkError =
-    message.includes('timed out') ||
-    message.includes('timeout') ||
-    message.includes('connectexception') ||
-    message.includes('unknownhost') ||
-    message.includes('connection refused');
-  const credentialExpired =
-    message.includes('401') ||
-    message.includes('unauthorized') ||
-    message.includes('invalid_grant') ||
-    message.includes('token expired') ||
-    message.includes('token 已失效') ||
-    message.includes('token revoked');
-  return !networkError && !credentialExpired;
-}
-
-function isCredentialExpired(
-  account: AccountInfo,
-  snapshot?: AccountQuotaSnapshot | null
-): boolean {
-  if (String(account.status || '').toUpperCase() === 'EXPIRED') return true;
-  if (!snapshot) return false;
-  const message = (snapshot.errorMessage || '').toLowerCase();
-  return (
-    message.includes('401') ||
-    message.includes('unauthorized') ||
-    message.includes('invalid_grant') ||
-    message.includes('token expired') ||
-    message.includes('token 已失效') ||
-    message.includes('token revoked')
-  );
+/** 与 Go pickLowestQuota 一致：最低余量优先，平局取更早重置的桶。 */
+function lowestQuota(slots: ModelQuotaInfo[]): ModelQuotaInfo | null {
+  return slots.reduce<ModelQuotaInfo | null>((best, slot) => {
+    if (!best) return slot;
+    const fraction = slot.isExhausted ? 0 : slot.remainingFraction;
+    const bestFraction = best.isExhausted ? 0 : best.remainingFraction;
+    return fraction < bestFraction || (fraction === bestFraction &&
+      (slot.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER) < (best.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER))
+      ? slot : best;
+  }, null);
 }
 
 function isEligibleForDisplayPriority(
@@ -494,29 +355,15 @@ function isEligibleForDisplayPriority(
   nowEpochSeconds: number
 ): boolean {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return false;
-  const weeklySlots = quotaSlotsForFamily(snapshot, family, 'weekly');
-  const fiveHourSlots = quotaSlotsForFamily(snapshot, family, '5h');
-  const allSlots = [...weeklySlots, ...fiveHourSlots];
-  if (allSlots.length === 0) return false;
-  if (allSlots.some((slot) => typeof slot.resetTimeEpochSeconds === 'number' && slot.resetTimeEpochSeconds <= nowEpochSeconds)) {
-    return false;
-  }
-  if (!allSlots.some((slot) => typeof slot.resetTimeEpochSeconds === 'number' && slot.resetTimeEpochSeconds > nowEpochSeconds)) {
-    return false;
-  }
-  if (!allSlots.some((slot) => Number.isFinite(slot.remainingFraction) && slot.remainingFraction > 0 && slot.remainingFraction <= 1 && slot.percentage > 0)) {
-    return false;
-  }
-  if (weeklySlots.length === 0) {
-    const threshold = Math.max(0, thresholdPercent) / 100;
-    return fiveHourSlots.every(
-      (slot) =>
-        !slot.isExhausted &&
-        slot.percentage > thresholdPercent &&
-        Number.isFinite(slot.remainingFraction) &&
-        slot.remainingFraction > threshold &&
-        slot.remainingFraction <= 1
-    );
-  }
-  return true;
+  // 与 Go IsEligibleForWeeklyResetSelection 的配额证据条件一致；不推测冷却或熔断状态。
+  const weekly = lowestQuota(quotaSlotsForFamily(snapshot, family, 'weekly'));
+  if (!weekly || weekly.isExhausted || !Number.isFinite(weekly.remainingFraction) ||
+    weekly.remainingFraction <= 0 || weekly.remainingFraction > 1 ||
+    !weekly.resetTimeEpochSeconds || weekly.resetTimeEpochSeconds <= nowEpochSeconds) return false;
+  const fiveHours = quotaSlotsForFamily(snapshot, family, '5h');
+  const threshold = (thresholdPercent < 3 ? 5 : thresholdPercent) / 100;
+  return fiveHours.length > 0 && fiveHours.every((slot) =>
+    !slot.isExhausted && Number.isFinite(slot.remainingFraction) &&
+    slot.remainingFraction > threshold && slot.remainingFraction <= 1
+  );
 }

@@ -207,7 +207,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     const refreshHostsAndSessions = async () => {
       const data = await StudioApi.getOverviewData().catch(() => null);
       if (data?.hosts) setHosts(data.hosts);
-      if (data?.active_sessions) setActiveSessions(data.active_sessions);
+      if (data?.topology_sessions) setActiveSessions(data.topology_sessions);
       const activeEmails = await StudioApi.getHostActiveEmails().catch(() => null);
       if (activeEmails) setHostActiveEmails(activeEmails);
     };
@@ -358,20 +358,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
     [accounts]
   );
-  const poolAccountIds = useMemo(
-    () =>
-      new Set(
-        accounts
-          .filter(
-            (account) =>
-              relayConfig.enabled &&
-              !relayConfig.excluded_account_ids.includes(account.id) &&
-              !isCredentialExpired(account, quotas[account.id])
-          )
-          .map((account) => account.id)
-      ),
-    [accounts, quotas, relayConfig.enabled, relayConfig.excluded_account_ids]
-  );
 
   useEffect(() => {
     if (!relayConfig.enabled || !dashboardHostAccount) {
@@ -451,7 +437,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
   const displayAccounts = useMemo(() => {
-    // 宿主真实登录邮箱（后端 active_email），驱动 activityRank 0-3 置顶
+    // 宿主真实登录邮箱优先于活跃会话；主号、备用号与历史绑定不代表当前登录。
     const ideEmail =
       hostActiveEmails.ide || hosts.find((h) => h.type === 'ide')?.active_email || null;
     const appCliEmail =
@@ -460,7 +446,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       hosts.find((h) => h.type === 'cli')?.active_email ||
       null;
     const servingAccountIds = new Set<string>();
-    const boundAccountCounts: Record<string, number> = {};
     for (const session of activeSessions) {
       // 第三方自备模型 (BYOK) 不消耗账号池额度，绝不占用 Google 账号，坚决不进入账号池活跃服务判定
       const isOfficial =
@@ -470,12 +455,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       if (!isOfficial) continue;
 
       const sessionEmail = String(
-        session.host_detail || session.account_email || session.email || ''
+        session.account_email || session.host_detail || session.email || ''
       )
         .trim()
         .toLowerCase();
-      const account = accounts.find(
-        (candidate) => (candidate.profile?.email || '').trim().toLowerCase() === sessionEmail
+      const sessionAccountId = session.account_id || session.accountId;
+      const account = accounts.find((candidate) => candidate.id === sessionAccountId) ?? accounts.find(
+        (candidate) => sessionEmail && (candidate.profile?.email || '').trim().toLowerCase() === sessionEmail
       );
       if (!account) continue;
 
@@ -488,13 +474,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       if (isFlight && !isRetiring && alpha >= 0.8) {
         servingAccountIds.add(account.id);
       }
-      boundAccountCounts[account.id] = (boundAccountCounts[account.id] || 0) + 1;
-    }
-
-    // 整合在途活跃会话账号与当前模型族下的接力服务账号（对齐 CMP servingAccountIds = currentTabServingAccountIds）
-    const combinedServingIds = new Set<string>(servingAccountIds);
-    for (const sid of currentTabServingAccountIds) {
-      combinedServingIds.add(sid);
     }
 
     return calculateDisplayAccounts(
@@ -509,15 +488,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       {
         ideActiveEmail: ideEmail,
         appCliActiveEmail: appCliEmail,
-        effectiveHostAccountId: accounts.find((a) => a.is_active)?.id ?? null,
-        strategy: relayConfig.strategy,
-        isRelayEnabled: relayConfig.enabled,
-        servingAccountIds: combinedServingIds,
-        boundAccountIds: new Set(Object.keys(boundAccountCounts)),
-        boundAccountCounts,
         currentlyActiveAccountIds: servingAccountIds,
-        topRelayAccounts,
-        poolAccountIds,
         candidateMinPercent: relayConfig.candidate_min_percent,
         pinActive: true,
       }
@@ -533,11 +504,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     hosts,
     hostActiveEmails,
     accounts,
-    relayConfig,
+    relayConfig.candidate_min_percent,
     activeSessions,
-    topRelayAccounts,
-    poolAccountIds,
-    currentTabServingAccountIds,
   ]);
 
   // E2E 契约别名
@@ -981,25 +949,18 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 Object.values(hostServingAccounts).includes(acc.id) ||
                 allServingAccountIds.includes(acc.id));
 
-            const isHostAccount = isIdeActive || isAppCliActive || isFallbackHost;
+            const isHostAccount = isIdeActive || isAppCliActive;
 
-            let activeSuspendedServingAccountId: string | null = null;
             const targetRelay = activeRelayAssignments.find(
               (a: any) =>
                 (a.host_account_id || a.hostAccountId) === acc.id &&
+                String(a.family || a.model_family || '').toLowerCase() === targetFamily &&
+                (a.serving_account_id || a.servingAccountId) &&
                 (a.serving_account_id || a.servingAccountId) !== acc.id
             );
-            if (targetRelay) {
-              activeSuspendedServingAccountId = targetRelay.serving_account_id || targetRelay.servingAccountId;
-            } else {
-              for (const [key, servingId] of Object.entries(hostServingAccounts)) {
-                const hostId = key.includes(':') ? key.split(':')[0] : key;
-                if (hostId === acc.id && servingId !== acc.id) {
-                  activeSuspendedServingAccountId = servingId;
-                  break;
-                }
-              }
-            }
+            const activeSuspendedServingAccountId = targetRelay
+              ? targetRelay.serving_account_id || targetRelay.servingAccountId
+              : null;
 
             const isHostSuspended =
               isRelayEnabled &&
@@ -1014,42 +975,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               const servingEmail = servingAccount?.profile?.email || activeSuspendedServingAccountId || '';
               const displayServingEmail = (isPrivacyMode ? maskEmail(servingEmail) : servingEmail) || '';
 
-              if (isExpiringRelay) {
-                suspendedBadgeLabel = t('accountsBadgeSuspendedPreemptiveLabel' as never) || '待命中';
-                suspendedTooltip =
-                  t('accountsBadgeSuspendedPreemptiveTooltip' as never, { servingEmail: displayServingEmail }) ||
-                  `重置优先让位待命中：当前由临期账号 (${displayServingEmail}) 优先抢跑消耗即将清零的周配额，主号暂时待命`;
-              } else {
-                const threshold = relayConfig.candidate_min_percent ?? 20;
-                const isRateLimited = Boolean(
-                  snap?.isForbidden || (snap?.errorMessage && snap.errorMessage.includes('429'))
-                );
-                const isBelowThreshold = Boolean(
-                  snap?.groups?.some((g: any) => (g.remainingPercent ?? 100) <= threshold)
-                );
-                if (isRateLimited) {
-                  suspendedBadgeLabel = t('accountsBadgeSuspendedRateLimitedLabel' as never) || '官方限流';
-                  suspendedTooltip =
-                    t('accountsBadgeSuspendedRateLimitedTooltip' as never, { servingEmail: displayServingEmail }) ||
-                    `遭遇 429 限流冷却，已触发故障转移：主号遭遇官方限流正在冷却，由备用号 (${displayServingEmail}) 临时接管；冷却结束后自动切回`;
-                } else if (isBelowThreshold) {
-                  suspendedBadgeLabel = t('accountsBadgeSuspendedQuotaLowLabel' as never) || '额度告急';
-                  suspendedTooltip =
-                    t('accountsBadgeSuspendedQuotaLowTooltip' as never, {
-                      threshold,
-                      servingEmail: displayServingEmail,
-                    }) ||
-                    `配额跌破安全线，已触发故障转移：当前 5 小时额度小于等于 ${threshold}% 安全线或周额度已耗尽，由备用号 (${displayServingEmail}) 接管服务；主号额度重置后自动切回`;
-                } else {
-                  suspendedBadgeLabel = t('accountsBadgeSuspendedQuotaLowLabel' as never) || '额度告急';
-                  suspendedTooltip =
-                    t('accountsBadgeSuspendedQuotaLowTooltip' as never, {
-                      threshold,
-                      servingEmail: displayServingEmail,
-                    }) ||
-                    `配额跌破安全线，已触发故障转移：当前 5 小时额度小于等于 ${threshold}% 安全线或周额度已耗尽，由备用号 (${displayServingEmail}) 接管服务；主号额度重置后自动切回`;
-                }
-              }
+              suspendedBadgeLabel = t('accountsBadgeBackupRelay');
+              suspendedTooltip = t('accountsBadgeBackupRelayTooltip', { servingEmail: displayServingEmail });
             }
 
             const cardState: AccountCardState = {
