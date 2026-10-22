@@ -305,16 +305,27 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
         </div>
 
         {needsUpdate ? (
-          <button
-            type="button"
+          <StudioAnimatedIcon
+            animation={rotateCw}
+            fallback={<RotateCw size={13} />}
+            size={13}
+            interaction="click-replay"
             disabled={isLoading || !isInstalled}
-            onClick={() => onToggleProxy(hostKey, isProxyActive)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-            title="更新代理端口配置"
-          >
-            <RotateCw size={13} className={isLoading ? 'animate-spin' : ''} />
-            <span>{s.hostUpdateAction || '更新配置'}</span>
-          </button>
+            playing={isLoading}
+            onActivate={() => onToggleProxy(hostKey, isProxyActive)}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                disabled={isLoading || !isInstalled}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="更新代理端口配置"
+              >
+                {icon}
+                <span>{s.hostUpdateAction || '更新配置'}</span>
+              </button>
+            )}
+          />
         ) : (
           <button
             type="button"
