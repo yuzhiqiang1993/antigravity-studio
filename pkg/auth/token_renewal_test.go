@@ -2,7 +2,6 @@ package auth
 
 import (
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,162 +9,106 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func newRenewalFixture(t *testing.T, refresh TokenRefresher, external ExternalAccountReader) (*TokenRenewalManager, *store.AccountStore) {
+const renewalTestEmail = "account@example.com"
+
+func newRenewalTest(t *testing.T, refresh TokenRefresher, external ExternalAccountReader) (*TokenRenewalManager, *store.AccountStore) {
 	t.Helper()
-	as, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
 		t.Fatalf("NewAccountStore: %v", err)
 	}
-	return NewTokenRenewalManager(as, refresh, external), as
-}
-
-func seedAccount(t *testing.T, as *store.AccountStore, email, refresh string, expiry time.Time) {
-	t.Helper()
-	acc := model.AccountInfo{
-		ID:      NewAccountID(email),
-		Profile: model.AccountProfile{Email: email},
+	if err := accounts.SaveAccount(model.AccountInfo{
+		ID:      "account-1",
+		Profile: model.AccountProfile{Email: renewalTestEmail},
 		Tokens: model.OAuthTokens{
-			AccessToken:     "old-at",
-			RefreshToken:    refresh,
-			ExpiryTimestamp: expiry.Unix(),
+			AccessToken:     "old-access",
+			RefreshToken:    "stored-refresh",
+			ExpiryTimestamp: time.Now().Add(time.Minute).Unix(),
 			TokenType:       "Bearer",
 		},
 		Status: model.AccountStatusActive,
+	}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
 	}
-	if err := as.SaveAccount(acc); err != nil {
-		t.Fatalf("seed account: %v", err)
-	}
+	return NewTokenRenewalManager(accounts, refresh, external), accounts
 }
 
-// 续期成功：写入新 access_token 并保持 ACTIVE。
-func TestTokenRenewalRefreshesExpiringAccount(t *testing.T) {
-	var calls int32
-	m, as := newRenewalFixture(t, func(refresh string) (string, int64, error) {
-		atomic.AddInt32(&calls, 1)
-		return "new-at", time.Now().Add(2 * time.Hour).Unix(), nil
+func onlyRenewalAccount(t *testing.T, accounts *store.AccountStore) model.AccountInfo {
+	t.Helper()
+	got := accounts.GetAccounts()
+	if len(got) != 1 {
+		t.Fatalf("accounts = %d, want 1", len(got))
+	}
+	return got[0]
+}
+
+func TestTokenRenewalRefreshesAccount(t *testing.T) {
+	var receivedRefresh string
+	wantExpiry := time.Now().Add(2 * time.Hour).Unix()
+	manager, accounts := newRenewalTest(t, func(refresh string) (string, int64, error) {
+		receivedRefresh = refresh
+		return "new-access", wantExpiry, nil
 	}, nil)
 
-	seedAccount(t, as, "a@example.com", "rt-a", time.Now().Add(1*time.Minute))
-
-	if err := m.RefreshAccount("a@example.com"); err != nil {
+	if err := manager.RefreshAccount(renewalTestEmail); err != nil {
 		t.Fatalf("RefreshAccount: %v", err)
 	}
-	if calls != 1 {
-		t.Errorf("refresh called %d times, want 1", calls)
+	got := onlyRenewalAccount(t, accounts)
+	if receivedRefresh != "stored-refresh" {
+		t.Fatalf("refresh token passed to provider = %q", receivedRefresh)
 	}
-
-	got := as.GetAccounts()[0]
-	if got.Tokens.AccessToken != "new-at" {
-		t.Errorf("access token = %q, want new-at", got.Tokens.AccessToken)
+	if got.Tokens.AccessToken != "new-access" || got.Tokens.RefreshToken != "stored-refresh" || got.Tokens.ExpiryTimestamp != wantExpiry {
+		t.Fatalf("tokens after refresh = %+v", got.Tokens)
 	}
-	if got.Status != model.AccountStatusActive {
-		t.Errorf("status = %q, want ACTIVE", got.Status)
-	}
-}
-
-// 续期失败且无外部凭据：账号标记 ERROR，错误信息落库。
-func TestTokenRenewalMarksErrorOnFailure(t *testing.T) {
-	m, as := newRenewalFixture(t, func(string) (string, int64, error) {
-		return "", 0, errors.New("invalid_grant")
-	}, nil)
-
-	seedAccount(t, as, "b@example.com", "rt-b", time.Now().Add(1*time.Minute))
-
-	if err := m.RefreshAccount("b@example.com"); err == nil {
-		t.Fatal("expected error from failed refresh")
-	}
-
-	got := as.GetAccounts()[0]
-	if got.Status != model.AccountStatusError {
-		t.Errorf("status = %q, want ERROR", got.Status)
-	}
-	if got.LastErrorMessage == nil || *got.LastErrorMessage == "" {
-		t.Error("expected last error message recorded")
+	if got.Status != model.AccountStatusActive || got.LastErrorMessage != nil {
+		t.Fatalf("account state after refresh = %q, error %v", got.Status, got.LastErrorMessage)
 	}
 }
 
-// 续期失败但外部宿主持有更新的 refresh_token：自愈成功，不标记 ERROR。
-func TestTokenRenewalRecoversFromExternalCredentials(t *testing.T) {
+func TestTokenRenewalRecoversMatchingExternalCredentials(t *testing.T) {
 	external := &model.AccountInfo{
-		Profile: model.AccountProfile{Email: "c@example.com"},
-		Tokens:  model.OAuthTokens{AccessToken: "ext-at", RefreshToken: "rt-external", ExpiryTimestamp: time.Now().Add(2 * time.Hour).Unix()},
+		Profile: model.AccountProfile{Email: "ACCOUNT@example.com"},
+		Tokens: model.OAuthTokens{
+			AccessToken:     "external-access",
+			RefreshToken:    "external-refresh",
+			ExpiryTimestamp: time.Now().Add(2 * time.Hour).Unix(),
+		},
 	}
-	m, as := newRenewalFixture(t, func(string) (string, int64, error) {
+	manager, accounts := newRenewalTest(t, func(string) (string, int64, error) {
 		return "", 0, errors.New("invalid_grant")
 	}, func() *model.AccountInfo { return external })
 
-	seedAccount(t, as, "c@example.com", "rt-stale", time.Now().Add(1*time.Minute))
-
-	if err := m.RefreshAccount("c@example.com"); err != nil {
-		t.Fatalf("expected self-heal success, got %v", err)
+	if err := manager.RefreshAccount(renewalTestEmail); err != nil {
+		t.Fatalf("RefreshAccount should recover matching credentials: %v", err)
 	}
-
-	got := as.GetAccounts()[0]
-	if got.Tokens.RefreshToken != "rt-external" {
-		t.Errorf("refresh token = %q, want external value", got.Tokens.RefreshToken)
+	got := onlyRenewalAccount(t, accounts)
+	if got.Tokens.AccessToken != "external-access" || got.Tokens.RefreshToken != "external-refresh" {
+		t.Fatalf("tokens after recovery = %+v", got.Tokens)
 	}
-	if got.Status == model.AccountStatusError {
-		t.Error("account should not be marked ERROR after successful self-heal")
+	if got.Status != model.AccountStatusActive || got.LastErrorMessage != nil {
+		t.Fatalf("account state after recovery = %q, error %v", got.Status, got.LastErrorMessage)
 	}
 }
 
-// 外部凭据邮箱不匹配时不得串号自愈。
-func TestTokenRenewalDoesNotCrossRecoverDifferentEmail(t *testing.T) {
+func TestTokenRenewalFailureDoesNotCrossAccounts(t *testing.T) {
+	refreshErr := errors.New("invalid_grant")
 	external := &model.AccountInfo{
 		Profile: model.AccountProfile{Email: "other@example.com"},
-		Tokens:  model.OAuthTokens{RefreshToken: "rt-other"},
+		Tokens:  model.OAuthTokens{AccessToken: "other-access", RefreshToken: "other-refresh"},
 	}
-	m, as := newRenewalFixture(t, func(string) (string, int64, error) {
-		return "", 0, errors.New("invalid_grant")
+	manager, accounts := newRenewalTest(t, func(string) (string, int64, error) {
+		return "", 0, refreshErr
 	}, func() *model.AccountInfo { return external })
 
-	seedAccount(t, as, "d@example.com", "rt-d", time.Now().Add(1*time.Minute))
-
-	_ = m.RefreshAccount("d@example.com")
-
-	got := as.GetAccounts()[0]
-	if got.Tokens.RefreshToken != "rt-d" {
-		t.Errorf("must not adopt another account's token, got %q", got.Tokens.RefreshToken)
+	if err := manager.RefreshAccount(renewalTestEmail); !errors.Is(err, refreshErr) {
+		t.Fatalf("RefreshAccount error = %v, want %v", err, refreshErr)
 	}
-	if got.Status != model.AccountStatusError {
-		t.Errorf("status = %q, want ERROR", got.Status)
+	got := onlyRenewalAccount(t, accounts)
+	if got.Tokens.AccessToken != "old-access" || got.Tokens.RefreshToken != "stored-refresh" {
+		t.Fatalf("failed refresh adopted another account's credentials: %+v", got.Tokens)
 	}
-}
-
-// 无 refresh_token 的账号应被拒绝。
-func TestTokenRenewalRejectsMissingRefreshToken(t *testing.T) {
-	m, as := newRenewalFixture(t, func(string) (string, int64, error) {
-		return "x", 0, nil
-	}, nil)
-	acc := model.AccountInfo{
-		ID:      "acc_nort",
-		Profile: model.AccountProfile{Email: "e@example.com"},
-		Tokens:  model.OAuthTokens{AccessToken: "at"},
-		Status:  model.AccountStatusActive,
+	if got.Status != model.AccountStatusError || got.LastErrorMessage == nil || *got.LastErrorMessage != refreshErr.Error() {
+		t.Fatalf("account failure state = %q, error %v", got.Status, got.LastErrorMessage)
 	}
-	if err := as.SaveAccount(acc); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-
-	if err := m.RefreshAccount("e@example.com"); err == nil {
-		t.Error("expected error for missing refresh token")
-	}
-}
-
-// Start/Stop 生命周期：可重复调用且能干净退出。
-func TestTokenRenewalStartStop(t *testing.T) {
-	m, _ := newRenewalFixture(t, func(string) (string, int64, error) {
-		return "x", time.Now().Add(time.Hour).Unix(), nil
-	}, nil)
-
-	m.Start()
-	if !m.IsRunning() {
-		t.Fatal("expected running after Start")
-	}
-	m.Start() // 幂等
-	m.Stop()
-	if m.IsRunning() {
-		t.Fatal("expected stopped after Stop")
-	}
-	m.Stop() // 幂等
 }

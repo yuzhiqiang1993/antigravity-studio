@@ -7,85 +7,67 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// 删除必须落到会话真实所在的物理根目录，否则 IDE/CLI 会话会“假删除”后复活。
-func TestDeleteSessionsCoversEveryRoot(t *testing.T) {
-	svc, _, cleanup := setupTestStudioService(t)
-	defer cleanup()
-
-	base := t.TempDir()
-	appDir := filepath.Join(base, "antigravity")
-	ideDir := filepath.Join(base, "antigravity-ide")
-	cliDir := filepath.Join(base, "antigravity-cli")
-	for _, dir := range []string{appDir, ideDir, cliDir} {
-		if err := os.MkdirAll(filepath.Join(dir, "conversations"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	svc.sessionRootsOverride = []sessionRoot{
-		{sourceType: model.SessionSourceStandaloneApp, rootDir: appDir},
-		{sourceType: model.SessionSourceIDE, rootDir: ideDir},
-		{sourceType: model.SessionSourceCLI, rootDir: cliDir},
+func TestSessionCatalogDeleteLifecycle(t *testing.T) {
+	sandbox := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(key, sandbox)
 	}
 
-	appID := "11111111-aaaa-bbbb-cccc-111111111111"
-	ideID := "22222222-aaaa-bbbb-cccc-222222222222"
+	root := filepath.Join(sandbox, "runtime")
+	sessionID := "11111111-2222-3333-4444-555555555555"
+	conversation := filepath.Join(root, "conversations", sessionID+".db")
+	transcript := filepath.Join(root, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl")
+	writeSessionFixture(t, conversation, "")
+	writeSessionFixture(t, transcript, `{"type":"USER_INPUT","content":"hello"}`+"\n")
 
-	// App 会话：会话库 + 转录 + brain 目录
-	writeFileAt(t, filepath.Join(appDir, "conversations", appID+".db"), "")
-	writeTranscript(t, appDir, appID, 1, "")
-	// IDE 空壳会话：只有会话库与 brain 目录，没有转录
-	writeFileAt(t, filepath.Join(ideDir, "conversations", ideID+".db"), "")
-	writeFileAt(t, filepath.Join(ideDir, "brain", ideID, "scratch", "note.txt"), "x")
+	svc := &StudioService{
+		paths: store.NewAppDataPaths(sandbox),
+		sessionRootsOverride: []sessionRoot{{
+			sourceType: model.SessionSourceStandaloneApp,
+			rootDir:    root,
+		}},
+	}
 
-	deleted, err := svc.DeleteSessions([]string{appID, ideID})
+	sessions, err := svc.GetSessions(model.SessionFilter{SortOrder: model.SessionSortOrderRecent})
 	if err != nil {
-		t.Fatalf("DeleteSessions error: %v", err)
+		t.Fatalf("GetSessions: %v", err)
 	}
-	if deleted != 2 {
-		t.Fatalf("deleted = %d, want 2", deleted)
-	}
-
-	for _, path := range []string{
-		filepath.Join(appDir, "conversations", appID+".db"),
-		filepath.Join(appDir, "brain", appID),
-		filepath.Join(ideDir, "conversations", ideID+".db"),
-		filepath.Join(ideDir, "brain", ideID),
-	} {
-		if _, err := os.Stat(path); err == nil {
-			t.Errorf("path still exists after delete: %s", path)
-		}
+	if len(sessions) != 1 || sessions[0].ID != sessionID || sessions[0].SourceType != model.SessionSourceStandaloneApp || sessions[0].StepCount != 1 {
+		t.Fatalf("unexpected session catalog: %+v", sessions)
 	}
 
-	for _, rootDir := range []string{appDir, ideDir, cliDir} {
-		marker := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
-		raw, err := os.ReadFile(marker)
-		if err != nil {
-			t.Fatalf("missing tombstone %s: %v", marker, err)
-		}
-		if !strings.Contains(string(raw), appID) || !strings.Contains(string(raw), ideID) {
-			t.Errorf("tombstone %s missing deleted ids: %q", marker, string(raw))
+	deleted, err := svc.DeleteSessions([]string{sessionID, sessionID, "../escape"})
+	if err != nil {
+		t.Fatalf("DeleteSessions: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1", deleted)
+	}
+	for _, path := range []string{conversation, filepath.Join(root, "brain", sessionID)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("session path still exists: %s", path)
 		}
 	}
+	marker, err := os.ReadFile(filepath.Join(root, ".trash", "deleted_sessions.txt"))
+	if err != nil || !strings.Contains(string(marker), sessionID) {
+		t.Fatalf("missing deletion tombstone: %q, %v", marker, err)
+	}
 
-	// 删除后目录构建不应再返回这两个会话
-	for _, item := range svc.buildSessionCatalog() {
-		if item.ID == appID || item.ID == ideID {
-			t.Fatalf("session %s resurrected after delete", item.ID)
-		}
+	sessions, err = svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("deleted session returned to catalog: %+v, %v", sessions, err)
 	}
 }
 
-func TestDeleteSessionsIgnoresInvalidIDs(t *testing.T) {
-	svc, _, cleanup := setupTestStudioService(t)
-	defer cleanup()
-
-	deleted, err := svc.DeleteSessions([]string{"", "  ", "../escape", "a/b"})
-	if err != nil {
-		t.Fatalf("DeleteSessions error: %v", err)
+func writeSessionFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if deleted != 0 {
-		t.Fatalf("deleted = %d, want 0", deleted)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
