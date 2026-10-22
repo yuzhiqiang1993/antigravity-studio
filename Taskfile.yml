@@ -1,74 +1,72 @@
 version: '3'
 
 vars:
-  APP_NAME: "antigravity-studio"
-  BIN_DIR: "bin"
-  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "bun"}}'
-  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
-  # Target OS for build/package/run. Defaults to the host OS, and is overridden
-  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
-  # tasks below dispatch to the matching platform Taskfile via this variable.
-  GOOS: '{{.GOOS | default OS}}'
-
-includes:
-  common: ./build/Taskfile.yml
-  windows: ./build/windows/Taskfile.yml
-  darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
+  PLATFORM: '{{.PLATFORM | default ""}}'
 
 tasks:
-  build:
-    summary: Builds the application
+  setup:
+    summary: Installs root and frontend dependencies
     cmds:
-      - task: "{{.GOOS}}:build"
-
-  package:
-    summary: Packages a production build of the application
-    cmds:
-      - task: "{{.GOOS}}:package"
-
-  run:
-    summary: Runs the application
-    cmds:
-      - task: "{{.GOOS}}:run"
+      - bun install
+      - bun install --cwd frontend
 
   dev:
-    summary: Runs the application in development mode
+    summary: Runs the MyGo desktop app with live reload
     cmds:
-      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+      - bunx mygo dev
 
-  install:msix:tools:
-    summary: Installs tools required for Windows MSIX packaging
+  run:
+    summary: Alias for the MyGo development runtime
     cmds:
-      - task: windows:install:msix:tools
+      - task: dev
+
+  build:
+    summary: Builds production installers with MyGo
+    cmds:
+      - 'bunx mygo build{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
+
+  package:
+    summary: Alias for the MyGo production build
+    cmds:
+      - task: build
+        vars:
+          PLATFORM: '{{.PLATFORM}}'
+
+  test:
+    summary: Runs the core Go business tests
+    cmds:
+      - go test ./... -count=1 -timeout=180s
+
+  test:race:
+    summary: Runs race detection for concurrent core packages
+    cmds:
+      - go test -race ./pkg/pool ./pkg/proxy ./pkg/quota ./pkg/service ./pkg/store -count=1 -timeout=180s
+
+  vet:
+    summary: Runs MyGo and Go static checks
+    cmds:
+      - bunx mygo vet .
+      - go vet ./...
+
+  bindings:
+    summary: Regenerates and checks MyGo TypeScript bindings
+    cmds:
+      - bunx mygo generate
+      - bun run --cwd frontend check:bindings
+
+  frontend:verify:
+    summary: Runs frontend pure-logic and binding checks
+    cmds:
+      - bun run --cwd frontend verify
+      - bun run --cwd frontend check:bindings
+
+  frontend:build:
+    summary: Builds the React frontend
+    cmds:
+      - bun run --cwd frontend build
 
   deps:check-age:
-    summary: 校验 bun.lock 中新增依赖的最小发布年龄（默认 7 天）
+    summary: Checks newly added dependencies against the minimum release age
     cmds:
       - node scripts/check-dep-age.mjs --head bun.lock --days {{.DAYS | default 7}}
       - node scripts/check-dep-age.mjs --head frontend/bun.lock --days {{.DAYS | default 7}}
-
-  setup:docker:
-    summary: Builds Docker image for cross-compilation (~800MB download)
-    cmds:
-      - task: common:setup:docker
-
-  build:server:
-    summary: Builds the application in server mode (no GUI, HTTP server only)
-    cmds:
-      - task: common:build:server
-
-  run:server:
-    summary: Runs the application in server mode
-    cmds:
-      - task: common:run:server
-
-  build:docker:
-    summary: Builds a Docker image for server mode deployment
-    cmds:
-      - task: common:build:docker
-
-  run:docker:
-    summary: Builds and runs the Docker image
-    cmds:
-      - task: common:run:docker

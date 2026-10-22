@@ -1,6 +1,6 @@
 # Antigravity Studio
 
-简体中文 · [English](README.en.md) · [更新日志](CHANGELOG.md) · [工程设计文档](docs/文档总览.md)
+简体中文 · [架构与扩展](docs/架构与扩展.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS | Windows](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](#安装与下载)
@@ -166,20 +166,29 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 
 ### 3. 从源码构建
 
-环境要求：JDK 25（Azul Zulu，Gradle 工具链会自动解析）。
-
-详细的架构分层与工程约定可以参考 [架构设计与工程规范](docs/架构设计与工程规范.md) 和 [文档总览](docs/文档总览.md)。
+环境要求：Go 1.27.1、Bun 1.3+。桌面运行时使用 MyGo，不需要 JDK、Gradle 或 CGO。
 
 ```bash
-# 本地运行
-./app_build.sh run
+# 安装根目录和前端依赖
+bun install
+bun install --cwd frontend
 
-# 运行测试
-./app_build.sh test
+# MyGo 桌面开发与热重载
+bunx mygo dev
 
-# 打包 macOS DMG
-./app_build.sh build --formats dmg
+# 运行精简后的核心 Go 测试
+go test ./... -count=1 -timeout=180s
+
+# 校验前端纯逻辑及 Go/TypeScript RPC 绑定
+bun run --cwd frontend verify
+bun run --cwd frontend check:bindings
+
+# 构建当前平台安装包；也可用 -platform 指定目标
+bunx mygo build
+bunx mygo build -platform darwin/universal
 ```
+
+可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。模块职责、启动关闭顺序和扩展协议见 [架构与扩展](docs/架构与扩展.md)。
 
 ---
 
