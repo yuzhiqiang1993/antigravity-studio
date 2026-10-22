@@ -10,8 +10,7 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 .agents/
 .ai-local/
 .workbuddy-ai/
-# Local design / handoff docs
-/docs/
+# Local handoff documents
 /HANDOFF.md
 /ALIGNMENT_PLAN.md
 /PLAN.md
