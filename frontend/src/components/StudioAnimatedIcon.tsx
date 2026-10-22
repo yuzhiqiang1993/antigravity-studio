@@ -22,6 +22,11 @@ interface StudioAnimatedIconProps {
   interaction?: Interaction;
   /** For click-toggle icons: true shows the end state. */
   active?: boolean;
+  /**
+   * Runs after the player's own click handler, so click-driven animations are
+   * not swallowed by the caller's onClick.
+   */
+  onActivate?: (event: React.MouseEvent<HTMLElement>) => void;
   render: (events: Partial<EventProps>, icon: React.ReactNode) => React.ReactElement;
 }
 
@@ -34,6 +39,7 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
   playing = false,
   interaction = 'hover-replay',
   active,
+  onActivate,
   render,
 }) => {
   const appReducedMotion = useThemeStore((state) => state.reduceMotion);
@@ -53,7 +59,17 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
       autoplay={playing && !staticIcon}
       loop={playing && !staticIcon}
       render={(events, iconProps) => render(
-        staticIcon ? {} : events,
+        staticIcon
+          ? {}
+          : onActivate
+            ? {
+                ...events,
+                onClick: (event: React.MouseEvent<HTMLElement>) => {
+                  events.onClick?.(event);
+                  onActivate(event);
+                },
+              }
+            : events,
         staticIcon ? (
           <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
             {fallback}
