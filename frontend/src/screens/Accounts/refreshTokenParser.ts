@@ -122,23 +122,40 @@ function parseLines(input: string): RefreshTokenEntry[] {
   return results;
 }
 
-/** 解析输入文本，返回去重后的凭据条目列表 */
-export function parseRefreshTokens(input: string): RefreshTokenEntry[] {
+/** 解析输入文本；无法区分 Token 续行与备注时，返回错误而不是猜测凭据。 */
+export function parseRefreshTokenInput(input: string): { entries: RefreshTokenEntry[]; error: string | null } {
   const trimmed = (input || '').trim();
-  if (trimmed === '') return [];
+  if (trimmed === '') return { entries: [], error: null };
 
   const jsonEntries = tryParseJson(trimmed);
   if (jsonEntries.length > 0) {
-    return dedupeByToken(jsonEntries);
+    return { entries: dedupeByToken(jsonEntries), error: null };
+  }
+
+  const lines = trimmed.split('\n');
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const line = lines[i].trim().replace(/^[-*]/, '').trim();
+    if (line.startsWith('#') || line.startsWith('//') || !TOKEN_REGEX.test(line)) continue;
+    if (/^[A-Za-z0-9_-]+$/.test(lines[i + 1].trim())) {
+      return {
+        entries: [],
+        error: `第 ${i + 2} 行可能是 Token 续行或备注，无法安全识别。请将同一条 Token 放在一行；如果是备注，请在行首加 #`,
+      };
+    }
   }
 
   const lineEntries = parseLines(trimmed);
   if (lineEntries.length > 0) {
-    return dedupeByToken(lineEntries);
+    return { entries: dedupeByToken(lineEntries), error: null };
   }
 
   const matches = trimmed.match(TOKEN_REGEX_GLOBAL) || [];
-  return dedupeByToken(matches.map((token) => ({ token })));
+  return { entries: dedupeByToken(matches.map((token) => ({ token }))), error: null };
+}
+
+/** 兼容只需要凭据列表的调用方；歧义输入不返回部分结果。 */
+export function parseRefreshTokens(input: string): RefreshTokenEntry[] {
+  return parseRefreshTokenInput(input).entries;
 }
 
 function dedupeByToken(entries: RefreshTokenEntry[]): RefreshTokenEntry[] {

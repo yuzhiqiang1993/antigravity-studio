@@ -31,25 +31,36 @@ var (
 	tokenRegex = regexp.MustCompile(`1//[a-zA-Z0-9_\-]+`)
 	emailRegex = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
 	separators = []string{"----", "---", "::", ":", ",", "\t", " "}
+
+	// 无法仅凭字符判断这是 Token 续行还是备注，不允许静默拼接或丢弃。
+	tokenContinuationRegex = regexp.MustCompile(`^[A-Za-z0-9_\-]+$`)
 )
 
 // Parse 解析原始多格式输入文本，智能识别纯 Token、按行 email:token、JSON 数组或备份 accounts.json
 func Parse(input string) []RefreshTokenEntry {
+	entries, _ := parseRefreshTokenInput(input)
+	return entries
+}
+
+func parseRefreshTokenInput(input string) ([]RefreshTokenEntry, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
-		return nil
+		return nil, nil
 	}
 
 	// 1. 尝试作为 JSON 解析
 	jsonEntries := tryParseJSON(trimmed)
 	if len(jsonEntries) > 0 {
-		return dedupeByToken(jsonEntries)
+		return dedupeByToken(jsonEntries), nil
 	}
 
 	// 2. 尝试作为按行文本解析
-	lineEntries := parseLines(trimmed)
+	lineEntries, err := parseLines(trimmed)
+	if err != nil {
+		return nil, err
+	}
 	if len(lineEntries) > 0 {
-		return dedupeByToken(lineEntries)
+		return dedupeByToken(lineEntries), nil
 	}
 
 	// 3. 兜底正则全局提取所有的 1//... Refresh Token
@@ -59,10 +70,10 @@ func Parse(input string) []RefreshTokenEntry {
 		for _, m := range matches {
 			entries = append(entries, RefreshTokenEntry{Token: m})
 		}
-		return dedupeByToken(entries)
+		return dedupeByToken(entries), nil
 	}
 
-	return nil
+	return nil, nil
 }
 
 func tryParseJSON(input string) []RefreshTokenEntry {
@@ -180,12 +191,12 @@ func extractEntryFromMap(item any) *RefreshTokenEntry {
 	}
 }
 
-func parseLines(input string) []RefreshTokenEntry {
+func parseLines(input string) ([]RefreshTokenEntry, error) {
 	var results []RefreshTokenEntry
 	lines := strings.Split(input, "\n")
 
-	for _, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
 		line = strings.TrimPrefix(line, "-")
 		line = strings.TrimPrefix(line, "*")
 		line = strings.TrimSpace(line)
@@ -194,44 +205,44 @@ func parseLines(input string) []RefreshTokenEntry {
 			continue
 		}
 
-		matched := false
-		for _, sep := range separators {
-			if strings.Contains(line, sep) {
-				parts := strings.Split(line, sep)
-				if len(parts) >= 2 {
-					first := strings.Trim(strings.TrimSpace(parts[0]), `"'`)
-					second := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
-
-					if emailRegex.MatchString(first) && tokenRegex.MatchString(second) {
-						token := tokenRegex.FindString(second)
-						if token == "" {
-							token = second
-						}
-						results = append(results, RefreshTokenEntry{Token: token, Email: first})
-						matched = true
-						break
-					} else if tokenRegex.MatchString(first) && emailRegex.MatchString(second) {
-						token := tokenRegex.FindString(first)
-						if token == "" {
-							token = first
-						}
-						results = append(results, RefreshTokenEntry{Token: token, Email: second})
-						matched = true
-						break
-					}
-				}
-			}
+		email, token := splitLineEntry(line)
+		if token == "" {
+			continue
 		}
 
-		if !matched {
-			tokenMatch := tokenRegex.FindString(line)
-			if tokenMatch != "" {
-				results = append(results, RefreshTokenEntry{Token: tokenMatch})
-			}
+		if i+1 < len(lines) && tokenContinuationRegex.MatchString(strings.TrimSpace(lines[i+1])) {
+			return nil, fmt.Errorf("第 %d 行可能是 Token 续行或备注，无法安全识别。请将同一条 Token 放在一行；如果是备注，请在行首加 #", i+2)
+		}
+
+		results = append(results, RefreshTokenEntry{Token: token, Email: email})
+	}
+
+	return results, nil
+}
+
+// splitLineEntry 从单行中提取 email 与 token，兼容 email:token、token:email 与纯 token。
+func splitLineEntry(line string) (email, token string) {
+	for _, sep := range separators {
+		if !strings.Contains(line, sep) {
+			continue
+		}
+		parts := strings.Split(line, sep)
+		if len(parts) < 2 {
+			continue
+		}
+
+		first := strings.Trim(strings.TrimSpace(parts[0]), `"'`)
+		second := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
+
+		if emailRegex.MatchString(first) && tokenRegex.MatchString(second) {
+			return first, tokenRegex.FindString(second)
+		}
+		if tokenRegex.MatchString(first) && emailRegex.MatchString(second) {
+			return second, tokenRegex.FindString(first)
 		}
 	}
 
-	return results
+	return "", tokenRegex.FindString(line)
 }
 
 func dedupeByToken(entries []RefreshTokenEntry) []RefreshTokenEntry {

@@ -1340,17 +1340,54 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 		}
 		if s.eventBus != nil {
 			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+			s.eventBus.EmitAccountPoolServingChanged()
 		}
+		s.refreshQuotaAfterSignIn(acc)
 	}
 	return acc, nil
 }
 
+// refreshQuotaAfterSignIn 新账号入池后主动拉取一次额度，
+// 避免账号卡片停留在“配额未知”直到下一次定时轮询。
+// 异步执行：不拖慢登录返回；失败只记日志，不影响账号入池。
+func (s *StudioService) refreshQuotaAfterSignIn(acc *model.AccountInfo) {
+	if acc == nil || s.quotaService == nil {
+		return
+	}
+	s.lifecycleMu.Lock()
+	if s.closed || s.lifecycleCtx == nil {
+		s.lifecycleMu.Unlock()
+		return
+	}
+	ctx := s.lifecycleCtx
+	s.backgroundWG.Add(1)
+	s.lifecycleMu.Unlock()
+
+	accountID := acc.ID
+	go func() {
+		defer s.backgroundWG.Done()
+		if _, err := s.quotaService.RefreshAccount(ctx, accountID); err != nil {
+			log.Printf("[Quota] 账号 %s 登录后首次额度刷新失败: %v", accountID, err)
+		}
+	}()
+}
+
 // SubmitOAuthCode 提交授权码换取 Token 并保存新账号
-func (s *StudioService) SubmitOAuthCode(code string) (*model.AccountInfo, error) {
-	acc, err := auth.GetDefaultOAuthManager().ExchangeTokenAndFetchProfile(code)
+//
+// 入参既可能是纯 code，也可能是浏览器地址栏里的完整回调 URL，
+// 必须统一提取后再向 Google 换票。
+func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, error) {
+	code, err := auth.ExtractAuthCode(rawInput)
 	if err != nil {
 		return nil, err
 	}
+	manager := auth.GetDefaultOAuthManager()
+	acc, err := manager.ExchangeTokenAndFetchProfile(code)
+	if err != nil {
+		return nil, err
+	}
+	// 手动换票已成功，关闭本次授权启动的本地回调监听
+	manager.CancelAuthorization()
 	if err := s.accountStore.SaveAccount(*acc); err != nil {
 		return nil, fmt.Errorf("保存新账号失败: %w", err)
 	}
@@ -1358,6 +1395,7 @@ func (s *StudioService) SubmitOAuthCode(code string) (*model.AccountInfo, error)
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
+	s.refreshQuotaAfterSignIn(acc)
 	return acc, nil
 }
 
