@@ -12,12 +12,12 @@ export function tierGroupTone(value: TierFilterValue): string {
     case 'PRO':
       return 'var(--md-sys-color-primary, #0284C7)';
     case 'FREE':
-      return 'var(--studio-text-tertiary, #475569)';
+      return 'var(--studio-text-secondary, #334155)';
     case 'UNAVAILABLE':
       return 'var(--studio-status-error, #B91C1C)';
     case 'UNKNOWN':
       return 'var(--studio-text-muted, #64748B)';
     default:
-      return 'var(--studio-text-secondary, #334155)';
+      return 'var(--md-sys-color-primary, #0284C7)';
   }
 }

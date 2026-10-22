@@ -17,14 +17,20 @@ export interface TierFilterChipsProps {
 }
 
 /**
- * 顶部层级筛选条：点击只看该层级，再点一次回到「全部」。
+ * 顶部订阅层级筛选（分段控件）。
  *
- * 计数始终按当前模型族标签页统计，等于一个常驻的分布概览。
+ * 与右侧 Gemini / Claude 切换保持同一套视觉：单一容器 + 选中段浮起，
+ * 数量放在段内的小徽章里。点击当前段回到「全部」。
  */
 export const TierFilterChips: React.FC<TierFilterChipsProps> = ({ options, value, onChange }) => (
   <div
     role="group"
-    className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-0.5"
+    className="flex h-9 min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-xl border p-1"
+    style={{
+      backgroundColor:
+        'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 85%, transparent)',
+      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+    }}
   >
     {options.map((option) => {
       const active = option.value === value;
@@ -36,26 +42,25 @@ export const TierFilterChips: React.FC<TierFilterChipsProps> = ({ options, value
           aria-pressed={active}
           title={`${option.label} ${option.count}`}
           onClick={() => onChange(active && option.value !== 'ALL' ? 'ALL' : option.value)}
-          className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors"
+          className={`flex h-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs transition-all ${
+            active
+              ? 'bg-(--md-sys-color-surface) shadow-xs font-semibold'
+              : 'font-medium hover:bg-(--md-sys-color-surface-container-lowest)/50'
+          }`}
           style={{
-            backgroundColor: active
-              ? `color-mix(in srgb, ${tone} 12%, transparent)`
-              : 'transparent',
-            borderColor: active
-              ? `color-mix(in srgb, ${tone} 45%, transparent)`
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 70%, transparent)',
             color: active ? tone : 'var(--studio-text-secondary, #334155)',
-            fontWeight: active ? 600 : 500,
           }}
         >
-          {option.value !== 'ALL' && (
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: tone, opacity: active ? 1 : 0.55 }}
-            />
-          )}
           <span className="whitespace-nowrap">{option.label}</span>
-          <span className="font-mono text-[10px]" style={{ opacity: active ? 0.9 : 0.6 }}>
+          <span
+            className="rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold leading-none"
+            style={{
+              backgroundColor: active
+                ? `color-mix(in srgb, ${tone} 14%, transparent)`
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+              color: active ? tone : 'var(--studio-text-muted, #64748B)',
+            }}
+          >
             {option.count}
           </span>
         </button>
