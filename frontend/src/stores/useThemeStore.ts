@@ -28,7 +28,7 @@ export interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
-      themeMode: 'system',
+      themeMode: 'dark',
       palette: 'purple', // 默认对齐 CMP 核心默认/dawn 配色
       language: 'zh-CN',
       reduceMotion: false,

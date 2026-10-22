@@ -81,7 +81,7 @@ func DefaultAppConfig() model.AppConfig {
 		},
 		DefaultSwitchTarget:            "all",
 		Language:                       "zh-CN",
-		ThemeMode:                      "system",
+		ThemeMode:                      "dark",
 		ReduceMotion:                   false,
 		ThemePalette:                   "purple",
 		AutoCheckUpdate:                true,

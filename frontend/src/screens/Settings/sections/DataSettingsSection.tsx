@@ -66,14 +66,14 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
               <button
                 type="button"
                 onClick={handleOpenDir}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer shadow-xs"
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shadow-xs transition-colors"
               >
                 {s.settingsOpenDirectory || '打开目录'}
               </button>
               <button
                 type="button"
                 onClick={handleClearLogs}
-                className="px-3.5 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-bold text-rose-600 cursor-pointer shadow-xs flex items-center gap-1"
+                className="px-3.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold text-rose-600 dark:text-rose-400 cursor-pointer shadow-xs flex items-center gap-1 transition-colors"
               >
                 <Trash2 size={13} />
                 <span>{s.commonClear || '清空日志'}</span>
@@ -124,7 +124,7 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
                 title={s.settingsActivityRetentionTitle || '历史日志保留周期'}
                 description="超出保留天数的历史报文将在应用启动时自动归档清理"
               >
-                <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-transparent dark:border-slate-700/60">
                   {[3, 7, 14, 30].map((days) => {
                     const isSelected = retentionDays === days;
                     return (
@@ -134,8 +134,8 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
                         onClick={() => onUpdateConfig({ activity_retention_days: days })}
                         className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-white text-sky-600 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800'
+                            ? 'bg-white dark:bg-slate-700 text-sky-600 dark:text-sky-400 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         {days} 天

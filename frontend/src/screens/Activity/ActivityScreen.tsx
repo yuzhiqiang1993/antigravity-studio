@@ -95,19 +95,19 @@ function resolveStrategyBadge(
   if (strategy) {
     switch (strategy) {
       case 'FAILOVER_RELAY':
-        return { label: relay, className: 'bg-amber-50 text-amber-600 border-amber-100' };
+        return { label: relay, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' };
       case 'STICKY_SESSION':
-        return { label: sticky, className: 'bg-sky-50 text-sky-600 border-sky-100' };
+        return { label: sticky, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60' };
       case 'ROUND_ROBIN':
-        return { label: roundRobin, className: 'bg-indigo-50 text-indigo-600 border-indigo-100' };
+        return { label: roundRobin, className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/60' };
       case 'RESET_FIRST':
-        return { label: resetFirst, className: 'bg-teal-50 text-teal-600 border-teal-100' };
+        return { label: resetFirst, className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800/60' };
       default:
-        return { label: strategy, className: 'bg-slate-50 text-slate-600 border-slate-200' };
+        return { label: strategy, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' };
     }
   }
   if (isRelayed) {
-    return { label: relay, className: 'bg-amber-50 text-amber-600 border-amber-100' };
+    return { label: relay, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' };
   }
   return null;
 }
@@ -148,18 +148,18 @@ const ENDPOINT_VISUAL_STYLES: Record<
   ActivityEndpointVisualCategory,
   { icon: LucideIcon; className: string; bold?: boolean }
 > = {
-  compression_task: { icon: Minimize2, className: 'bg-teal-50 text-teal-700 border-teal-200', bold: true },
-  title_generation: { icon: Wand2, className: 'bg-violet-50 text-violet-700 border-violet-200', bold: true },
-  terminal_classifier: { icon: Braces, className: 'bg-slate-100 text-slate-600 border-slate-200', bold: true },
-  web_search: { icon: Globe, className: 'bg-indigo-50 text-indigo-600 border-indigo-200', bold: true },
-  command_exec: { icon: Terminal, className: 'bg-amber-50 text-amber-700 border-amber-200' },
-  code_edit: { icon: Pencil, className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  code_search: { icon: Search, className: 'bg-sky-50 text-sky-700 border-sky-200' },
-  file_read: { icon: FileText, className: 'bg-slate-100 text-slate-600 border-slate-200' },
-  subagent: { icon: Bot, className: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200' },
-  custom_tool: { icon: Puzzle, className: 'bg-violet-50 text-violet-700 border-violet-200' },
-  ai_chat: { icon: MessageSquare, className: 'bg-sky-50 text-sky-700 border-sky-200', bold: true },
-  default: { icon: Globe, className: 'bg-slate-100 text-slate-600 border-slate-200' },
+  compression_task: { icon: Minimize2, className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800/60', bold: true },
+  title_generation: { icon: Wand2, className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/60', bold: true },
+  terminal_classifier: { icon: Braces, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700', bold: true },
+  web_search: { icon: Globe, className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/60', bold: true },
+  command_exec: { icon: Terminal, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' },
+  code_edit: { icon: Pencil, className: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60' },
+  code_search: { icon: Search, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60' },
+  file_read: { icon: FileText, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' },
+  subagent: { icon: Bot, className: 'bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-400 border-fuchsia-200 dark:border-fuchsia-800/60' },
+  custom_tool: { icon: Puzzle, className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/60' },
+  ai_chat: { icon: MessageSquare, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60', bold: true },
+  default: { icon: Globe, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' },
 };
 
 function EndpointBadge({
@@ -849,14 +849,14 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 ? '#10B981'
                 : '#F43F5E';
           const statusClass = isCancelled
-            ? 'bg-[var(--md-sys-color-surface-variant)] text-[var(--md-sys-color-on-surface-variant)] border-[var(--md-sys-color-outline-variant)]'
+            ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
             : isZero
-              ? 'bg-[var(--md-sys-color-surface-variant)] text-[var(--md-sys-color-on-surface-variant)] border-[var(--md-sys-color-outline-variant)]'
+              ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
               : code < 300
-                ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
                 : code < 500
-                  ? 'bg-amber-50 text-amber-600 border-amber-200'
-                  : 'bg-rose-50 text-rose-600 border-rose-200';
+                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
           const statusText = isCancelled ? '已取消' : String(code);
 
           const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
@@ -947,7 +947,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
                     {log.is_subagent && (
                       <span
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-fuchsia-200 bg-fuchsia-50 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700 dark:text-fuchsia-300"
                         title={(s as any).activityBadgeSubagentTitle || '该请求来自子代理（Subagent）会话'}
                       >
                         <Bot size={11} />
