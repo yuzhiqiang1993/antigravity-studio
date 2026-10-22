@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
-import type { AccountAPIDebugAttempt, AccountAPIDebugResult, AccountDebugEndpoint } from '../../../mygo';
+import type { AccountAPIDebugAttempt, AccountAPIDebugResult } from '../../../mygo';
+import type { AccountDebugEndpoint } from '../../../ipc/bindings';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
