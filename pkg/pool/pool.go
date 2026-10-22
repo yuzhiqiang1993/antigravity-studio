@@ -97,7 +97,13 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		}
 	}
 
-	sticky.setParentSessionResolver(p.parentSessionResolver)
+	registeredSticky := p.stickySelector()
+	if registeredSticky != nil {
+		registeredSticky.setParentSessionResolver(p.parentSessionResolver)
+	}
+	if registeredSWRR, ok := p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector); ok {
+		registeredSWRR.SetStickySelector(registeredSticky)
+	}
 	p.bindingStrategy = p.currentStrategy
 
 	return p
