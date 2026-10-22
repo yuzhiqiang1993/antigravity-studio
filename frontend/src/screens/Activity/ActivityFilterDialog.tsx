@@ -139,9 +139,9 @@ const FacetGroup: React.FC<FacetGroupProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-700">{title}</span>
+        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{title}</span>
         {selected.length > 0 && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-600 border border-sky-200/60 font-bold">
+          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border border-sky-200/60 dark:border-sky-800/60 font-bold">
             {selected.length}
           </span>
         )}
@@ -149,38 +149,38 @@ const FacetGroup: React.FC<FacetGroupProps> = ({
 
       {items.length > 8 && (
         <div className="relative">
-          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`${searchLabel}${title}...`}
-            className="w-full pl-7 pr-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-sky-400"
+            className="w-full pl-7 pr-2 py-1 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:border-sky-400"
           />
         </div>
       )}
 
       <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
         {filtered.length === 0 && (
-          <div className="text-[11px] text-slate-400 py-2 text-center">{noMatchLabel}</div>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 py-2 text-center">{noMatchLabel}</div>
         )}
         {filtered.map((it) => {
           const checked = selected.includes(it.key);
           return (
             <label
               key={it.key}
-              className="flex items-center space-x-2 px-2 py-1 rounded-lg hover:bg-slate-50 cursor-pointer"
+              className="flex items-center space-x-2 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/60 cursor-pointer"
             >
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => onToggle(it.key)}
-                className="w-3.5 h-3.5 rounded border-slate-300 text-sky-500 cursor-pointer shrink-0"
+                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-sky-500 cursor-pointer shrink-0"
               />
-              <span className="text-xs text-slate-700 truncate flex-1" title={it.key}>
+              <span className="text-xs text-slate-700 dark:text-slate-200 truncate flex-1" title={it.key}>
                 {it.label}
               </span>
-              <span className="text-[10px] text-slate-400 font-mono shrink-0">{it.count}</span>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">{it.count}</span>
             </label>
           );
         })}

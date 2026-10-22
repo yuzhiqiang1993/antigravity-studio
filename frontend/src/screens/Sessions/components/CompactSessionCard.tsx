@@ -145,7 +145,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
         );
       case 'STANDALONE_APP':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25">
+          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
             <Sparkles size={11} />
             <span>{sourceLabel}</span>
           </div>

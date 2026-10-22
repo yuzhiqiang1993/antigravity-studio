@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/*
+ * Tailwind v4 规范：启用类名式暗色模式（跟随 html.dark，而不是仅依赖系统媒体查询）
+ * 解决应用手动切换深色模式时，所有 `dark:*` 类名因系统处于浅色模式而失效的致命对比度 Bug
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @font-face {
   font-family: 'Inter';
   src: url('/Inter-Medium.ttf') format('truetype');
