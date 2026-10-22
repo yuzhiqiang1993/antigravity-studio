@@ -4,6 +4,7 @@ import { StudioApi } from '../../ipc/bindings';
 import type { AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import { useAccountStore } from '../../stores/useAccountStore';
+import { useModelStore } from '../../stores/useModelStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
@@ -25,6 +26,7 @@ import {
   isCredentialExpired,
   toUiModel,
   resolveAccountAnomaly,
+  resolveAccountTier,
   maskEmail,
   SORT_MODE_DEFAULT_DIRECTION,
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -39,6 +41,7 @@ import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../u
 const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
 const AccountSwitchDialog = React.lazy(() => import('./dialogs/AccountSwitchDialog').then(m => ({ default: m.AccountSwitchDialog })));
 const AccountWakeDialog = React.lazy(() => import('./dialogs/AccountWakeDialog').then(m => ({ default: m.AccountWakeDialog })));
+const AccountAPIDebugDialog = React.lazy(() => import('./dialogs/AccountAPIDebugDialog').then(m => ({ default: m.AccountAPIDebugDialog })));
 const AccountAnomalyDialog = React.lazy(() => import('./dialogs/AccountAnomalyDialog').then(m => ({ default: m.AccountAnomalyDialog })));
 const AccountTagsDialog = React.lazy(() => import('./dialogs/AccountTagsDialog').then(m => ({ default: m.AccountTagsDialog })));
 const ManageAccountTagsDialog = React.lazy(() => import('./dialogs/ManageAccountTagsDialog').then(m => ({ default: m.ManageAccountTagsDialog })));
@@ -69,6 +72,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const accounts = propAccounts ?? storeAccounts;
   const quotas = propQuotas ?? storeQuotas;
   const { t, s } = useTranslation();
+  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
+  const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
+
+  useEffect(() => {
+    if (!isDebugMode) setDebugAccount(null);
+  }, [isDebugMode]);
 
   // 1. 模型族分段选项 (Gemini / Claude)
   const [modelTab, setModelTab] = useState<AccountModelTab>('GEMINI');
@@ -1035,6 +1044,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               isGeminiActive,
               isClaudeActive,
               isPinned: acc.is_pinned,
+              isDebugMode,
               modelTab,
             };
 
@@ -1088,6 +1098,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setShowClaudeScreeningModal(true);
               },
               onNavigateToSession: onNavigateToSession ?? null,
+              onDebugAPI: isDebugMode
+                ? () => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id })
+                : null,
             };
 
             return (
@@ -1145,6 +1158,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         return (
           <AccountSwitchDialog
             targetAccount={accountToSwitch}
+            tier={resolveAccountTier(quotas[accountToSwitch.id])}
             defaultSwitchTarget={switchDefaults.target}
             lastSwitchApplyToIde={switchDefaults.lastApplyToIde}
             lastSwitchApplyToAppCli={switchDefaults.lastApplyToAppCli}
@@ -1252,6 +1266,15 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           />
         );
       })()}
+
+      {isDebugMode && debugAccount && accounts.some((acc) => acc.id === debugAccount.id) && (
+        <AccountAPIDebugDialog
+          key={debugAccount.id}
+          accountId={debugAccount.id}
+          accountEmail={isPrivacyMode ? maskEmail(debugAccount.email) : debugAccount.email}
+          onDismiss={() => setDebugAccount(null)}
+        />
+      )}
 
       {/* 异常诊断弹窗 */}
       {showAnomalyModal && accountForAnomaly && (

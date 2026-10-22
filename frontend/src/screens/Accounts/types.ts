@@ -13,6 +13,9 @@
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
+import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+export { resolveAccountTier } from './tierResolver.ts';
+export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -261,8 +264,8 @@ export function effectiveProChannelTier(
     .toUpperCase();
   if (raw === 'PROMO_GEMINI_ONLY') return 'PROMO_GEMINI_ONLY';
   if (raw === 'COMMERCIAL_PAID' || raw === 'PROMO_EXPIRING') return 'COMMERCIAL_PAID';
-  const tier = normalizeTier(snapshot.tier);
-  if (!snapshot.isPro && tier !== 'PRO') return 'FREE';
+  // 快照未携带渠道层级时，用付费计划证据兜底（paidTier 才是订阅判据）。
+  if (!isPaidTier(resolveAccountTier(snapshot))) return 'FREE';
   const groups = snapshot.groups || [];
   if (groups.length > 0 && !groups.some((g) => (g.family || '').toLowerCase() === 'claude')) {
     return 'PROMO_GEMINI_ONLY';
@@ -608,12 +611,26 @@ export function resolveAccountAnomaly(
     };
   }
 
-  // 2. Google 403 Forbidden（安全验证 / 待验证）
+  // 2. Google 403：优先区分「无可用层级许可 / 地区不支持」与真正的安全验证挑战
   if (snapshot?.isForbidden) {
     const specificError =
       snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
         ? snapshot.errorMessage
         : 'HTTP 403 Forbidden';
+
+    const ineligibleReason = String(snapshot.ineligibleReason || '').toUpperCase();
+    const licenseRejected = /SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError);
+    if (ineligibleReason === 'UNSUPPORTED_LOCATION' || licenseRejected) {
+      const isRegion = ineligibleReason === 'UNSUPPORTED_LOCATION';
+      return {
+        badgeLabel: s.accountsBadgeNoLicense,
+        title: isRegion ? s.accountsAnomalyRegionTitle : s.accountsAnomalyNoLicenseTitle,
+        rawError: specificError,
+        suggestion: isRegion
+          ? s.accountsAnomalyRegionSuggestion
+          : s.accountsAnomalyNoLicenseSuggestion,
+      };
+    }
 
     if (isSnapshotNetworkError(snapshot)) {
       return {
@@ -1197,6 +1214,7 @@ export interface AccountCardActions {
   onManageTags?: (() => void) | null;
   onWake?: (() => void) | null;
   onScreenClaude?: (() => void) | null;
+  onDebugAPI?: (() => void) | null;
 }
 
 /** 卡片状态派生：有效 Gemini / Claude 活跃与双模型服务判定 */

@@ -12,6 +12,7 @@ import {
   CircleAlert,
   Unlock,
   Pin,
+  Braces,
 } from 'lucide-react';
 import type { AccountQuotaSnapshot, QuotaGroup } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
@@ -34,6 +35,7 @@ import {
   isServingInCurrentTab,
   maskEmail,
   normalizedDisplayGroups,
+  resolveAccountTier,
   quotaColorVar,
   resetDisplayText,
   type AccountModelTab,
@@ -508,6 +510,8 @@ const RingQuotaMatrixBlock: React.FC<{
   claudeStatus: string;
   isForbidden: boolean;
   isError: boolean;
+  /** 配额区状态文案覆盖（优先使用异常徽章文案，如「无可用许可」） */
+  statusLabel?: string | null;
   headerTrailing?: React.ReactNode;
   onScreenClaude?: (() => void) | null;
 }> = ({
@@ -519,6 +523,7 @@ const RingQuotaMatrixBlock: React.FC<{
   claudeStatus,
   isForbidden,
   isError,
+  statusLabel,
   headerTrailing,
   onScreenClaude,
 }) => {
@@ -575,11 +580,11 @@ const RingQuotaMatrixBlock: React.FC<{
   );
 
   if (!group) {
-    const statusText = isForbidden
+    const statusText = statusLabel || (isForbidden
       ? t('accountsQuotaRestricted')
       : isError
         ? t('accountsQuotaFetchFailed')
-        : t('accountsNoQuotaData');
+        : t('accountsNoQuotaData'));
     return (
       <div className="flex w-full flex-col gap-2 py-1.5">
         {header}
@@ -793,23 +798,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         ? t('accountsHostBadgeAppCli')
         : null;
 
-  // 订阅等级：快照权威优先
-  const tier = useMemo(() => {
-    const snapshotTier = String(quotaSnapshot?.tier || '').toUpperCase();
-    const tierName = (quotaSnapshot?.tierName || '').toLowerCase();
-    if (snapshotTier === 'ULTRA' || tierName.includes('ultra') || account.tier === 'ULTRA') return 'ULTRA';
-    if (
-      snapshotTier === 'ENTERPRISE' ||
-      tierName.includes('enterprise') ||
-      account.tier === 'ENTERPRISE'
-    )
-      return 'ENTERPRISE';
-    if (snapshotTier === 'PRO' || quotaSnapshot?.isPro || tierName.includes('pro') || account.tier === 'PRO')
-      return 'PRO';
-    return 'FREE';
-  }, [account.tier, quotaSnapshot]);
+  // 订阅层级：以配额快照的付费计划 (paidTier) 为准；无快照时不显示徽章。
+  const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
 
-  const isRestricted = anomaly?.badgeLabel === s.accountsBadgeRestricted;
+  const isRestricted = quotaSnapshot?.isForbidden === true;
   const isAnomaly = anomaly != null;
   const isSelected = isServingNow || (isRelayServing && (isRealFailoverServing || isExpiringServing));
 
@@ -856,6 +848,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   };
 
   const tierStyle = (() => {
+    if (tier == null) return null;
     if (tier === 'PRO') {
       const isGeminiOnly = channelTier === 'PROMO_GEMINI_ONLY';
       return isGeminiOnly ? proStandardBadgeStyle(isDark) : proPaidBadgeStyle(isDark);
@@ -933,7 +926,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           </StudioTooltip>
         </div>
 
-        {!isAuthFailed && (
+        {!isAuthFailed && tier != null && tierStyle && (
           <div className="flex shrink-0 items-center">
             {tierTooltip ? (
               <StudioTooltip text={tierTooltip} position="below">
@@ -974,6 +967,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         claudeStatus={account.claudeStatus}
         isForbidden={isRestricted}
         isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
+        statusLabel={anomaly?.badgeLabel ?? null}
         onScreenClaude={actions.onScreenClaude}
         headerTrailing={
           hasRuntimeBadges ? (
@@ -1168,6 +1162,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
                   onClick={() => {
                     setMenuOpen(false);
                     actions.onResetToHost?.();
+                  }}
+                />
+              )}
+              {state.isDebugMode && actions.onDebugAPI && (
+                <StudioDropdownMenuItem
+                  text={t('accountsDebugApiMenu')}
+                  leadingIcon={<Braces size={16} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.onDebugAPI?.();
                   }}
                 />
               )}

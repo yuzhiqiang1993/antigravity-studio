@@ -31,19 +31,30 @@ type QuotasData = QuotaSnapshotStoreFile
 
 // AccountQuotaSnapshot 账号配额全量快照
 type AccountQuotaSnapshot struct {
-	AccountID      string           `json:"accountId"`
-	Email          string           `json:"email"`
-	FetchedAt      int64            `json:"fetchedAt"`
-	TierName       *string          `json:"tierName,omitempty"`
-	Tier           AccountTier      `json:"tier"`
-	IsPro          bool             `json:"isPro"`
-	ProChannelTier ProChannelTier   `json:"proChannelTier"`
-	AICredits      *float64         `json:"aiCredits,omitempty"`
-	Models         []ModelQuotaInfo `json:"models"`
-	Groups         []QuotaGroup     `json:"groups"`
-	IsForbidden    bool             `json:"isForbidden"`
-	IsError        bool             `json:"isError"`
-	ErrorMessage   *string          `json:"errorMessage,omitempty"`
+	AccountID string      `json:"accountId"`
+	Email     string      `json:"email"`
+	FetchedAt int64       `json:"fetchedAt"`
+	TierName  *string     `json:"tierName,omitempty"`
+	Tier      AccountTier `json:"tier"`
+	IsPro     bool        `json:"isPro"`
+	// CurrentTierID 产品当前层级 id（free-tier / standard-tier）。
+	// 注意：付费用户也可能仍是 free-tier，不能作为订阅判据。
+	CurrentTierID string `json:"currentTierId,omitempty"`
+	// PaidTierID/PaidTierName 当前生效的付费计划（如 g1-pro-tier / Google AI Pro），
+	// 这是订阅层级的权威判据。
+	PaidTierID   string `json:"paidTierId,omitempty"`
+	PaidTierName string `json:"paidTierName,omitempty"`
+	// IneligibleTiers 无可用层级时上游给出的原因（如 UNSUPPORTED_LOCATION）。
+	IneligibleTierID  string           `json:"ineligibleTierId,omitempty"`
+	IneligibleReason  string           `json:"ineligibleReason,omitempty"`
+	IneligibleMessage string           `json:"ineligibleMessage,omitempty"`
+	ProChannelTier    ProChannelTier   `json:"proChannelTier"`
+	AICredits         *float64         `json:"aiCredits,omitempty"`
+	Models            []ModelQuotaInfo `json:"models"`
+	Groups            []QuotaGroup     `json:"groups"`
+	IsForbidden       bool             `json:"isForbidden"`
+	IsError           bool             `json:"isError"`
+	ErrorMessage      *string          `json:"errorMessage,omitempty"`
 }
 
 // QuotaGroup 配额分组（模型族）

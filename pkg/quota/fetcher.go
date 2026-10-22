@@ -169,6 +169,8 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 	isPro := false
 	var aiCredits *float64
 	var lastErr error
+	// lead 保存 loadCodeAssist 的完整解析结果，供 403 快照携带层级证据。
+	var lead loadCodeAssistResult
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
 	for _, host := range cloudCodeHosts() {
@@ -189,6 +191,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		}
 
 		parsed := parseLoadCodeAssist(body)
+		lead = parsed
 		if parsed.ProjectID != "" {
 			projectID = parsed.ProjectID
 		}
@@ -219,22 +222,26 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		}
 		if status == http.StatusForbidden {
 			if isGoogleValidationChallenge(body) {
-				// 403 权限不足/需安全验证：返回待验证标记与原始错误响应体
+				// 403 权限不足/需安全验证：返回 forbidden 标记与原始错误响应体，
+				// 同时保留层级证据，供前端区分「地区不支持/无许可」与真实验证挑战。
 				raw := formatRawErrorResponse(body)
-				return &model.AccountQuotaSnapshot{
-					AccountID:    account.ID,
-					Email:        account.Profile.Email,
-					FetchedAt:    time.Now().UnixMilli(),
-					TierName:     tierName,
-					Tier:         detectedTier,
-					IsPro:        isPro,
-					AICredits:    aiCredits,
-					Models:       []model.ModelQuotaInfo{},
-					Groups:       []model.QuotaGroup{},
-					IsForbidden:  true,
-					IsError:      false,
-					ErrorMessage: &raw,
-				}, nil
+				snapshot := &model.AccountQuotaSnapshot{
+					AccountID:      account.ID,
+					Email:          account.Profile.Email,
+					FetchedAt:      time.Now().UnixMilli(),
+					TierName:       tierName,
+					Tier:           detectedTier,
+					IsPro:          isPro,
+					ProChannelTier: proChannelTierOf(isPro),
+					AICredits:      aiCredits,
+					Models:         []model.ModelQuotaInfo{},
+					Groups:         []model.QuotaGroup{},
+					IsForbidden:    true,
+					IsError:        false,
+					ErrorMessage:   &raw,
+				}
+				applyTierEvidence(snapshot, lead)
+				return snapshot, nil
 			}
 			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
 			continue
@@ -268,20 +275,23 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			// 局部非核心端点 403 隔离：阶段 2 已成功时不把整个快照标记为 forbidden
 			if len(quotaGroups) == 0 && isGoogleValidationChallenge(body) {
 				raw := formatRawErrorResponse(body)
-				return &model.AccountQuotaSnapshot{
-					AccountID:    account.ID,
-					Email:        account.Profile.Email,
-					FetchedAt:    time.Now().UnixMilli(),
-					TierName:     tierName,
-					Tier:         detectedTier,
-					IsPro:        isPro,
-					AICredits:    aiCredits,
-					Models:       []model.ModelQuotaInfo{},
-					Groups:       []model.QuotaGroup{},
-					IsForbidden:  true,
-					IsError:      false,
-					ErrorMessage: &raw,
-				}, nil
+				snapshot := &model.AccountQuotaSnapshot{
+					AccountID:      account.ID,
+					Email:          account.Profile.Email,
+					FetchedAt:      time.Now().UnixMilli(),
+					TierName:       tierName,
+					Tier:           detectedTier,
+					IsPro:          isPro,
+					ProChannelTier: proChannelTierOf(isPro),
+					AICredits:      aiCredits,
+					Models:         []model.ModelQuotaInfo{},
+					Groups:         []model.QuotaGroup{},
+					IsForbidden:    true,
+					IsError:        false,
+					ErrorMessage:   &raw,
+				}
+				applyTierEvidence(snapshot, lead)
+				return snapshot, nil
 			}
 			lastErr = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
 			continue
@@ -317,23 +327,28 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 	sortQuotaBuckets(quotaGroups)
 	sortModelQuotaWindows(modelQuotas)
 
-	proChannelTier := model.ProChannelFree
-	if isPro {
-		proChannelTier = model.ProChannelCommercialPaid
-	}
-
-	return &model.AccountQuotaSnapshot{
+	snapshot := &model.AccountQuotaSnapshot{
 		AccountID:      account.ID,
 		Email:          account.Profile.Email,
 		FetchedAt:      time.Now().UnixMilli(),
 		TierName:       tierName,
 		Tier:           detectedTier,
 		IsPro:          isPro,
-		ProChannelTier: proChannelTier,
+		ProChannelTier: proChannelTierOf(isPro),
 		AICredits:      aiCredits,
 		Models:         modelQuotas,
 		Groups:         quotaGroups,
-	}, nil
+	}
+	applyTierEvidence(snapshot, lead)
+	return snapshot, nil
+}
+
+// proChannelTierOf 根据是否存在付费计划选择渠道层级。
+func proChannelTierOf(isPro bool) model.ProChannelTier {
+	if isPro {
+		return model.ProChannelCommercialPaid
+	}
+	return model.ProChannelFree
 }
 
 // postJSON 向上游发送一次 JSON POST 请求，返回响应体与状态码。
@@ -365,16 +380,36 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 // 解析辅助
 // =========================================================================
 
+// ineligibleTier 上游给出的不可用层级及原因（如地区不支持免费层级）。
+type ineligibleTier struct {
+	TierID        string
+	ReasonCode    string
+	ReasonMessage string
+}
+
 // loadCodeAssistResult loadCodeAssist 的解析结果。
 type loadCodeAssistResult struct {
 	ProjectID string
 	TierName  string
-	Tier      model.AccountTier
-	IsPro     bool
-	AICredits *float64
+	// CurrentTierID 产品当前层级 id（free-tier / standard-tier）。
+	CurrentTierID string
+	// PaidTierID/PaidTierName 当前生效的付费计划（g1-pro-tier = Google AI Pro）。
+	PaidTierID   string
+	PaidTierName string
+	// IneligibleTiers 无可用层级时的原因列表。
+	IneligibleTiers []ineligibleTier
+	Tier            model.AccountTier
+	IsPro           bool
+	AICredits       *float64
 }
 
 // parseLoadCodeAssist 解析 loadCodeAssist 响应，提取项目 ID、订阅层级与 AI 积分。
+//
+// 层级判据要点：
+//   - currentTier.id 是产品层级（free-tier / standard-tier），付费用户也可能仍是 free-tier；
+//   - paidTier.id 才是订阅判据（g1-pro-tier = Google AI Pro）；
+//   - 上游所有层级的 name 都可能叫 "Antigravity"，不能用名称判断套餐；
+//   - allowedTiers 只是可用层级集合，不能当作当前层级。
 func parseLoadCodeAssist(body string) loadCodeAssistResult {
 	out := loadCodeAssistResult{Tier: model.TierFree}
 
@@ -386,30 +421,37 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 	if v, ok := root["cloudaicompanionProject"].(string); ok {
 		out.ProjectID = strings.TrimSpace(v)
 	}
+	if id := projectIDOf(root["cloudaicompanionProject"]); out.ProjectID == "" && id != "" {
+		out.ProjectID = id
+	}
 
-	// 订阅层级：支持 currentTier / allowedTiers 两种结构
 	if tierObj, ok := root["currentTier"].(map[string]any); ok {
-		if name, ok := tierObj["name"].(string); ok {
-			out.TierName = name
-		}
-		if id, ok := tierObj["id"].(string); ok && out.TierName == "" {
-			out.TierName = id
+		out.CurrentTierID = jsonStringField(tierObj, "id")
+		out.TierName = jsonStringField(tierObj, "name")
+		if out.TierName == "" {
+			out.TierName = out.CurrentTierID
 		}
 	}
-	if out.TierName == "" {
-		if tiers, ok := root["allowedTiers"].([]any); ok && len(tiers) > 0 {
-			if tierObj, ok := tiers[0].(map[string]any); ok {
-				if name, ok := tierObj["name"].(string); ok {
-					out.TierName = name
-				} else if id, ok := tierObj["id"].(string); ok {
-					out.TierName = id
-				}
+	if tierObj, ok := root["paidTier"].(map[string]any); ok {
+		out.PaidTierID = jsonStringField(tierObj, "id")
+		out.PaidTierName = jsonStringField(tierObj, "name")
+	}
+	if tiers, ok := root["ineligibleTiers"].([]any); ok {
+		for _, raw := range tiers {
+			tierObj, ok := raw.(map[string]any)
+			if !ok {
+				continue
 			}
+			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
+				TierID:        jsonStringField(tierObj, "tierId"),
+				ReasonCode:    jsonStringField(tierObj, "reasonCode"),
+				ReasonMessage: jsonStringField(tierObj, "reasonMessage"),
+			})
 		}
 	}
 
-	out.Tier = classifyTier(out.TierName)
-	out.IsPro = out.Tier != model.TierFree
+	out.Tier = classifyAccountTier(out)
+	out.IsPro = out.Tier == model.TierPro || out.Tier == model.TierUltra || out.Tier == model.TierEnterprise
 
 	// Google One AI 积分
 	if credits, ok := root["g1Credits"].(map[string]any); ok {
@@ -423,23 +465,71 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 	return out
 }
 
-// classifyTier 根据层级名分类账号等级。
-//
-// 1:1 对齐 Kotlin 的层级判定逻辑。
-func classifyTier(tierName string) model.AccountTier {
-	lower := strings.ToLower(tierName)
-	switch {
-	case lower == "":
-		return model.TierFree
-	case strings.Contains(lower, "ultra"):
-		return model.TierUltra
-	case strings.Contains(lower, "pro"):
-		return model.TierPro
-	case strings.Contains(lower, "standard"), strings.Contains(lower, "basic"):
-		return model.TierPro
-	default:
-		return model.TierFree
+// jsonStringField 读取字符串字段（去空白）。
+func jsonStringField(obj map[string]any, key string) string {
+	value, ok := obj[key].(string)
+	if !ok {
+		return ""
 	}
+	return strings.TrimSpace(value)
+}
+
+// projectIDOf 兼容 project 的字符串与 {id} 两种形态。
+func projectIDOf(raw any) string {
+	switch value := raw.(type) {
+	case string:
+		return strings.TrimSpace(value)
+	case map[string]any:
+		return jsonStringField(value, "id")
+	default:
+		return ""
+	}
+}
+
+// classifyAccountTier 先看付费计划，再看产品当前层级；两者都没有有效证据时为 FREE。
+func classifyAccountTier(result loadCodeAssistResult) model.AccountTier {
+	if tier, known := tierFromEvidence(result.PaidTierID, result.PaidTierName); known {
+		return tier
+	}
+	if tier, known := tierFromEvidence(result.CurrentTierID, result.TierName); known {
+		return tier
+	}
+	return model.TierFree
+}
+
+// tierFromEvidence 根据层级 id / name 判定套餐；known=false 表示无法识别。
+func tierFromEvidence(id, name string) (model.AccountTier, bool) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case strings.Contains(id, "ultra"), strings.Contains(name, "ultra"):
+		return model.TierUltra, true
+	case strings.Contains(id, "enterprise"), strings.Contains(name, "enterprise"):
+		return model.TierEnterprise, true
+	case id == "g1-pro-tier", strings.Contains(id, "pro"), strings.Contains(name, "google ai pro"):
+		return model.TierPro, true
+	case id == "free-tier", strings.Contains(name, "starter"), strings.Contains(name, "free"):
+		return model.TierFree, true
+	case strings.Contains(id, "standard"), strings.Contains(id, "basic"):
+		// 需要付费许可的 standard/basic 层级。
+		return model.TierPro, true
+	default:
+		return model.TierFree, false
+	}
+}
+
+// applyTierEvidence 把层级证据写入快照（含 403 快照，便于前端解释无可用层级的原因）。
+func applyTierEvidence(snapshot *model.AccountQuotaSnapshot, parsed loadCodeAssistResult) {
+	snapshot.CurrentTierID = parsed.CurrentTierID
+	snapshot.PaidTierID = parsed.PaidTierID
+	snapshot.PaidTierName = parsed.PaidTierName
+	if len(parsed.IneligibleTiers) == 0 {
+		return
+	}
+	tier := parsed.IneligibleTiers[0]
+	snapshot.IneligibleTierID = tier.TierID
+	snapshot.IneligibleReason = tier.ReasonCode
+	snapshot.IneligibleMessage = tier.ReasonMessage
 }
 
 // parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。

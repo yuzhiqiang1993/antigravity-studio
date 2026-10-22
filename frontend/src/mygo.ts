@@ -66,6 +66,27 @@ export interface AccountProxyConfig {
   password?: string;
 }
 
+export type AccountDebugEndpoint = "loadCodeAssist" | "retrieveUserQuotaSummary" | "fetchAvailableModels";
+
+export interface AccountAPIDebugAttempt {
+  endpoint: string;
+  url: string;
+  method: string;
+  requestBody: string;
+  statusCode: number;
+  durationMs: number;
+  body: string;
+  truncated: boolean;
+  error: string;
+}
+
+export interface AccountAPIDebugResult {
+  accountId: string;
+  endpoint: string;
+  attempts: AccountAPIDebugAttempt[];
+  error: string;
+}
+
 /** AccountQuotaSnapshot 账号配额全量快照 */
 export interface AccountQuotaSnapshot {
   accountId: string;
@@ -74,6 +95,15 @@ export interface AccountQuotaSnapshot {
   tierName?: string;
   tier: string;
   isPro: boolean;
+  /** 产品当前层级 id（free-tier / standard-tier）；付费用户也可能仍是 free-tier */
+  currentTierId?: string;
+  /** 当前生效的付费计划 id（g1-pro-tier = Google AI Pro），订阅判据 */
+  paidTierId?: string;
+  paidTierName?: string;
+  /** 无可用层级时的上游原因（如 UNSUPPORTED_LOCATION） */
+  ineligibleTierId?: string;
+  ineligibleReason?: string;
+  ineligibleMessage?: string;
   proChannelTier: string;
   aiCredits?: number;
   models: ModelQuotaInfo[];
@@ -1413,6 +1443,10 @@ export const StudioService = {
   /** GetProviderPresets 获取详细的 35 个服务商全元数据模板（含协议、基地址与标签） */
   getProviderPresets(): Promise<ProviderPresetTemplate[]> {
     return call("StudioService.GetProviderPresets");
+  },
+  /** DebugAccountAPI 开发者模式下查看指定账号的实时接口响应，不更新配额。 */
+  debugAccountAPI(accountID: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> {
+    return call("StudioService.DebugAccountAPI", accountID, endpoint);
   },
   /** GetQuotas 获取所有账号配额快照 */
   getQuotas(): Promise<Record<string, AccountQuotaSnapshot>> {

@@ -64,7 +64,7 @@ export function calculateAccountDiagnosis(
     fiveHourScore,
     formattedWeeklyScore: weeklyScore.toFixed(1),
     formattedFiveHourScore: fiveHourScore.toFixed(1),
-    tierLabel: snapshot.tier || 'PRO',
+    tierLabel: snapshot.tier || '',
     isNearDeath,
   };
 }
