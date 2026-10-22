@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build:dev": "tsc && vite build --minify false --mode development",
-    "build": "tsc && vite build --mode production",
+    "build": "tsc && vite build --mode production && node scripts/check-release-assets.mjs",
+    "check:release-assets": "node scripts/check-release-assets.mjs",
+    "test:release-assets": "node --test scripts/check-release-assets.test.mjs",
+
     "preview": "vite preview",
     "verify": "node --experimental-strip-types scripts/verify-pure-logic.mjs && node --experimental-strip-types scripts/verify-account-tier.mjs && node scripts/verify-account-api-debug.mjs",
     "check:bindings": "node scripts/check-bindings.mjs",
@@ -29,6 +32,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "javascript-obfuscator": "5.9.0",
     "mygo-cli": "0.5.5",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.2.2",

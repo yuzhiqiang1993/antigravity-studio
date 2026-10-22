@@ -1,0 +1,12 @@
+#!/bin/sh
+# MyGo 通过 PATH 查找 go。正式发布时把本脚本放到 PATH 最前面，
+# 只把最终的应用编译交给 garble，其它 go 子命令原样转发给真实工具链。
+set -eu
+
+if [ "${STUDIO_GARBLE:-0}" != "1" ] || [ "${STUDIO_GARBLE_INNER:-0}" = "1" ] || [ "${1:-}" != "build" ]; then
+	exec "${STUDIO_REAL_GO:?STUDIO_REAL_GO must point at the real go binary}" "$@"
+fi
+
+shift
+# -literals 让字符串常量也以运行时还原的形式存在，提高直接读常量的成本。
+STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -literals build "$@"

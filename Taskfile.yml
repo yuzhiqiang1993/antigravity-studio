@@ -2,6 +2,7 @@ version: '3'
 
 vars:
   PLATFORM: '{{.PLATFORM | default ""}}'
+  GARBLE_VERSION: v0.18.0
 
 tasks:
   setup:
@@ -31,6 +32,17 @@ tasks:
       - task: build
         vars:
           PLATFORM: '{{.PLATFORM}}'
+
+  tools:garble:
+    summary: Installs the pinned garble used by release builds
+    cmds:
+      - GOBIN={{.TASKFILE_DIR}}/.mygo/tools/bin go install mvdan.cc/garble@{{.GARBLE_VERSION}}
+
+  release:
+    summary: Builds an obfuscated installer for distribution
+    deps: [tools:garble]
+    cmds:
+      - scripts/release-build.sh {{.PLATFORM | default "darwin/arm64"}}
 
   test:
     summary: Runs the core Go business tests
