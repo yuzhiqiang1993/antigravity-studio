@@ -1,9 +1,9 @@
 import React from 'react';
-import { ChevronLeft, LayoutGrid, Users, Cpu, MessageCircle, ChartColumn, FileText, Settings } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, Settings } from 'lucide-react';
 import type { Animation } from 'react-useanimations';
 import grid from 'react-useanimations/lib/grid';
 import users from 'react-useanimations/lib/users';
-import cpu from 'react-useanimations/lib/cpu';
+import layers from 'react-useanimations/lib/layers';
 import messageCircle from 'react-useanimations/lib/messageCircle';
 import barChart from 'react-useanimations/lib/barChart';
 import fileText from 'react-useanimations/lib/fileText';
@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
     { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
     { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
-    { tab: 'models', label: t('navModels'), animation: cpu, icon: <Cpu size={22} /> },
+    { tab: 'models', label: t('navModels'), animation: layers, icon: <Layers size={22} /> },
     { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
     { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
     { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },

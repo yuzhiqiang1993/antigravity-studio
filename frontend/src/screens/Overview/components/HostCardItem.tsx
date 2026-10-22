@@ -216,14 +216,14 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                   target="_blank"
                   rel="noreferrer"
                   title="查看官方页面"
-                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium transition-colors border cursor-pointer ${
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium transition-colors border cursor-pointer group ${
                     isDark
                       ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 hover:text-sky-400'
                       : 'bg-slate-100/80 border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-sky-700'
                   }`}
                 >
                   <span>{version.startsWith('v') ? version : `v${version}`}</span>
-                  <ExternalLink size={10} />
+                  <ExternalLink size={10} className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                 </a>
               )}
             </div>

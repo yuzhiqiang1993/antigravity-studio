@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react';
-import UseAnimations, { type Animation, type EventProps } from 'react-useanimations';
+import UseAnimations, { type Animation, type EventProps, type Interaction } from 'react-useanimations';
 import { useThemeStore } from '../stores/useThemeStore';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -18,6 +18,10 @@ interface StudioAnimatedIconProps {
   disabled?: boolean;
   /** Only real in-progress work should keep an icon playing. */
   playing?: boolean;
+  /** Defaults to hover replay; stateful icons should switch to click-toggle. */
+  interaction?: Interaction;
+  /** For click-toggle icons: true shows the end state. */
+  active?: boolean;
   render: (events: Partial<EventProps>, icon: React.ReactNode) => React.ReactElement;
 }
 
@@ -28,6 +32,8 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
   size = 22,
   disabled = false,
   playing = false,
+  interaction = 'hover-replay',
+  active,
   render,
 }) => {
   const appReducedMotion = useThemeStore((state) => state.reduceMotion);
@@ -42,7 +48,8 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
       animation={animation}
       size={size}
       style={{ transform: 'scale(1.25)' }}
-      interaction="hover-replay"
+      interaction={interaction}
+      active={active}
       autoplay={playing && !staticIcon}
       loop={playing && !staticIcon}
       render={(events, iconProps) => render(
