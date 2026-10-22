@@ -34,22 +34,41 @@ func WithStrategy(strategy model.AccountSelectionStrategy) Option {
 	}
 }
 
+// WithSelector 注册或替换一个策略实现。
+func WithSelector(selector AccountSelector) Option {
+	return func(p *AccountPool) {
+		p.selectors.Register(selector)
+	}
+}
+
+// WithParentSessionResolver 注入宿主层父会话解析器；默认只识别 parent::child。
+func WithParentSessionResolver(resolve func(string) string) Option {
+	return func(p *AccountPool) {
+		if resolve == nil {
+			return
+		}
+		p.parentSessionResolver = func(sessionID string) string {
+			if parentID := strings.TrimSpace(resolve(sessionID)); parentID != "" {
+				return parentID
+			}
+			return defaultParentSessionResolver(sessionID)
+		}
+	}
+}
+
 // AccountPool 账号池调度引擎统一外观门面类
 type AccountPool struct {
-	mu                 sync.RWMutex
-	accountStore       *store.AccountStore
-	configStore        *store.ConfigStore
-	quotaStore         store.QuotaStore
-	cooldownTracker    *CooldownTracker
-	circuitBreaker     *AccountCircuitBreaker
-	telemetryTracker   *AccountTelemetryTracker
-	stickySelector     *StickySessionAccountSelector
-	failoverSelector   *FailoverRelayAccountSelector
-	resetFirstSelector *ResetFirstAccountSelector
-	swrrSelector       *SWRRAccountSelector
-	selectors          map[model.AccountSelectionStrategy]AccountSelector
-	currentStrategy    model.AccountSelectionStrategy
-	bindingStrategy    model.AccountSelectionStrategy
+	mu                    sync.RWMutex
+	accountStore          *store.AccountStore
+	configStore           *store.ConfigStore
+	quotaStore            store.QuotaStore
+	cooldownTracker       *CooldownTracker
+	circuitBreaker        *AccountCircuitBreaker
+	telemetryTracker      *AccountTelemetryTracker
+	selectors             *selectorRegistry
+	parentSessionResolver func(string) string
+	currentStrategy       model.AccountSelectionStrategy
+	bindingStrategy       model.AccountSelectionStrategy
 }
 
 // NewAccountPool 创建并初始化统一账号池实例
@@ -61,21 +80,13 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 	swrr := NewSWRRAccountSelector(telemetry, sticky)
 
 	p := &AccountPool{
-		accountStore:       accountStore,
-		cooldownTracker:    NewCooldownTracker(),
-		circuitBreaker:     NewAccountCircuitBreaker(),
-		telemetryTracker:   telemetry,
-		stickySelector:     sticky,
-		failoverSelector:   failover,
-		resetFirstSelector: resetFirst,
-		swrrSelector:       swrr,
-		selectors: map[model.AccountSelectionStrategy]AccountSelector{
-			model.StrategyFailoverRelay: failover,
-			model.StrategyResetFirst:    resetFirst,
-			model.StrategyStickySession: sticky,
-			model.StrategyRoundRobin:    swrr,
-		},
-		currentStrategy: model.StrategyFailoverRelay,
+		accountStore:          accountStore,
+		cooldownTracker:       NewCooldownTracker(),
+		circuitBreaker:        NewAccountCircuitBreaker(),
+		telemetryTracker:      telemetry,
+		selectors:             newSelectorRegistry(model.StrategyFailoverRelay, failover, resetFirst, sticky, swrr),
+		parentSessionResolver: defaultParentSessionResolver,
+		currentStrategy:       model.StrategyFailoverRelay,
 	}
 
 	p.cooldownTracker.SetCircuitBreaker(p.circuitBreaker)
@@ -86,6 +97,7 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		}
 	}
 
+	sticky.setParentSessionResolver(p.parentSessionResolver)
 	p.bindingStrategy = p.currentStrategy
 
 	return p
@@ -124,9 +136,7 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	}
 
 	if changed {
-		p.failoverSelector.Clear()
-		p.resetFirstSelector.Clear()
-		p.stickySelector.Clear()
+		p.selectors.ClearAll()
 		p.CheckAndRestoreHostRelay()
 	}
 }
@@ -142,9 +152,7 @@ func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrateg
 	p.bindingStrategy = strategy
 	p.mu.Unlock()
 
-	p.failoverSelector.Clear()
-	p.resetFirstSelector.Clear()
-	p.stickySelector.Clear()
+	p.selectors.ClearAll()
 }
 
 // GetStrategy 获取当前生效的账号调度策略
@@ -257,16 +265,23 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 	return eligible
 }
 
+func (p *AccountPool) stickySelector() *StickySessionAccountSelector {
+	selector, _ := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
+	return selector
+}
+
 // GetStickySelector 获取粘性会话选择器组件
 func (p *AccountPool) GetStickySelector() *StickySessionAccountSelector {
-	return p.stickySelector
+	return p.stickySelector()
 }
 
 // MarkCooldown 遇到 429 限流或网络异常时，将账号置入冷却队列（支持模型族隔离）
 func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, family ...string) {
 	p.cooldownTracker.MarkCooldown(accountID, duration, family...)
 	if duration > 0 {
-		p.stickySelector.InvalidateAccount(accountID)
+		if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {
+			bindings.InvalidateAccount(accountID)
+		}
 	}
 }
 
@@ -446,11 +461,20 @@ func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
 func (p *AccountPool) activeSelector(strategy model.AccountSelectionStrategy) AccountSelector {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	selector, ok := p.selectors[strategy]
-	if !ok {
-		return p.selectors[model.StrategyFailoverRelay]
+	return p.selectors.Get(strategy)
+}
+
+func (p *AccountPool) setSelectorThreshold(strategy model.AccountSelectionStrategy, threshold int) {
+	if selector, ok := p.selectors.Get(strategy).(selectorThresholdSetter); ok {
+		selector.SetThresholdPercent(threshold)
 	}
-	return selector
+}
+
+func (p *AccountPool) resolveParentSessionID(sessionID string) string {
+	if p.parentSessionResolver == nil {
+		return defaultParentSessionResolver(sessionID)
+	}
+	return strings.TrimSpace(p.parentSessionResolver(sessionID))
 }
 
 // SelectAccount 兼容既有调用方方法签名 (sessionID, modelID) -> (*model.AccountInfo, isRelayed)
@@ -511,9 +535,7 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	// 对齐 CMP isRelayEnabled：开关关闭或仅有一个账号时，直接由宿主主号/唯一账号服务，绝不切号。
 	if !relayCfg.Enabled || len(allAccounts) < 2 {
-		p.failoverSelector.Clear()
-		p.resetFirstSelector.Clear()
-		p.stickySelector.Clear()
+		p.selectors.ClearAll()
 		chosen := host
 		if chosen == nil {
 			chosen = &allAccounts[0]
@@ -582,7 +604,7 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	parentID := dCtx.ParentSessionID
 	if parentID == "" && dCtx.SessionID != "" {
-		parentID = resolveParentSessionID(dCtx.SessionID)
+		parentID = p.resolveParentSessionID(dCtx.SessionID)
 	}
 	isSubagent := dCtx.IsSubagent || parentID != ""
 	effectiveSessionID := dCtx.SessionID
@@ -596,17 +618,18 @@ func (p *AccountPool) SelectAccountWithContext(
 	followParentForRoundRobin := activeStrategy == model.StrategyRoundRobin && isSubagent
 
 	// 2. 粘性会话复用检测（含子代理继承父绑定）
-	if effectiveSessionID != "" && (useStickyAffinity || followParentForRoundRobin) {
+	bindings, _ := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings)
+	if bindings != nil && effectiveSessionID != "" && (useStickyAffinity || followParentForRoundRobin) {
 		lookupID := effectiveSessionID
 		isInherited := false
 		if isSubagent && parentID != "" {
-			if _, ok := p.stickySelector.GetBoundAccount(parentID, family); ok {
+			if _, ok := bindings.GetBoundAccount(parentID, family); ok {
 				lookupID = parentID
 				isInherited = true
 			}
 		}
 
-		if boundID, ok := p.stickySelector.GetBoundAccount(lookupID, family); ok {
+		if boundID, ok := bindings.GetBoundAccount(lookupID, family); ok {
 			for _, c := range candidates {
 				if c.ID == boundID {
 					if acquireLeaseIfHalfOpen(c.ID) {
@@ -629,10 +652,8 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	// 3. 策略决策与 HALF_OPEN 单探针租约原子抢占
 	selector := p.activeSelector(activeStrategy)
-	p.stickySelector.SetThresholdPercent(minPercent)
-	if activeStrategy == model.StrategyRoundRobin {
-		p.swrrSelector.SetThresholdPercent(minPercent)
-	}
+	p.setSelectorThreshold(model.StrategyStickySession, minPercent)
+	p.setSelectorThreshold(activeStrategy, minPercent)
 
 	var finalDecision *model.AccountSelectionDecision
 	for len(candidates) > 0 {
@@ -730,23 +751,8 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 	}
 	p.syncBindingStrategy(strategy)
 
-	var servingID string
-	if strategy == model.StrategyResetFirst {
-		servingID = p.resetFirstSelector.GetServingAccount(host.ID, family)
-	} else {
-		servingID = p.failoverSelector.GetServingAccount(host.ID, family)
-	}
-	if servingID == "" {
-		// 控制面模型可能未指定，依次尝试常见模型族 Key，并兼容另一策略的映射。
-		for _, f := range []string{"gemini", "claude", "default"} {
-			if servingID = p.failoverSelector.GetServingAccount(host.ID, f); servingID != "" {
-				break
-			}
-			if servingID = p.resetFirstSelector.GetServingAccount(host.ID, f); servingID != "" {
-				break
-			}
-		}
-	}
+	// 控制面模型可能未指定，按当前策略优先，再按注册顺序尝试其它 serving 能力。
+	servingID := p.selectors.FindServingAccount(strategy, host.ID, family, "gemini", "claude", "default")
 	if servingID != "" {
 		for i := range allAccounts {
 			if allAccounts[i].ID == servingID {
@@ -961,10 +967,8 @@ func (p *AccountPool) SelectNextAfterFailure(
 	}
 
 	selector := p.activeSelector(activeStrategy)
-	p.stickySelector.SetThresholdPercent(minPercent)
-	if activeStrategy == model.StrategyRoundRobin {
-		p.swrrSelector.SetThresholdPercent(minPercent)
-	}
+	p.setSelectorThreshold(model.StrategyStickySession, minPercent)
+	p.setSelectorThreshold(activeStrategy, minPercent)
 
 	decision, err := selector.SelectNextAfterFailure(ctx, failedAccountID, candidates, quotas, dCtx)
 	if err != nil || decision == nil || decision.SelectedAccount == nil {
@@ -978,26 +982,15 @@ func (p *AccountPool) SelectNextAfterFailure(
 
 // ResetToHostActive 清空全部冷却、断路器、接力代跑与会话绑定，恢复由主账号原生服务（1:1 对齐 CMP AccountPoolManager.resetToHostActive）
 func (p *AccountPool) ResetToHostActive() {
-	p.mu.Lock()
+	p.mu.RLock()
 	cooldown := p.cooldownTracker
-	failover := p.failoverSelector
-	resetFirst := p.resetFirstSelector
-	sticky := p.stickySelector
 	telemetry := p.telemetryTracker
-	p.mu.Unlock()
+	p.mu.RUnlock()
 
 	if cooldown != nil {
 		cooldown.Clear()
 	}
-	if failover != nil {
-		failover.Clear()
-	}
-	if resetFirst != nil {
-		resetFirst.Clear()
-	}
-	if sticky != nil {
-		sticky.Clear()
-	}
+	p.selectors.ClearAll()
 	if telemetry != nil {
 		telemetry.ResetAll()
 	}
@@ -1009,15 +1002,8 @@ func (p *AccountPool) GetHostServingAccounts() map[string]string {
 	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
 		strategy = cfg.Strategy
 	}
-	switch strategy {
-	case model.StrategyResetFirst:
-		if p.resetFirstSelector != nil {
-			return p.resetFirstSelector.GetHostServingAccounts()
-		}
-	case model.StrategyFailoverRelay:
-		if p.failoverSelector != nil {
-			return p.failoverSelector.GetHostServingAccounts()
-		}
+	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
+		return state.GetHostServingAccounts()
 	}
 	return make(map[string]string)
 }
@@ -1028,15 +1014,8 @@ func (p *AccountPool) GetAllServingAccountIDs() []string {
 	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
 		strategy = cfg.Strategy
 	}
-	switch strategy {
-	case model.StrategyResetFirst:
-		if p.resetFirstSelector != nil {
-			return p.resetFirstSelector.GetAllServingAccountIDs()
-		}
-	case model.StrategyFailoverRelay:
-		if p.failoverSelector != nil {
-			return p.failoverSelector.GetAllServingAccountIDs()
-		}
+	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
+		return state.GetAllServingAccountIDs()
 	}
 	return nil
 }
@@ -1047,23 +1026,16 @@ func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment
 	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
 		strategy = cfg.Strategy
 	}
-	switch strategy {
-	case model.StrategyResetFirst:
-		if p.resetFirstSelector != nil {
-			return p.resetFirstSelector.GetActiveRelayAssignments()
-		}
-	case model.StrategyFailoverRelay:
-		if p.failoverSelector != nil {
-			return p.failoverSelector.GetActiveRelayAssignments()
-		}
+	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
+		return state.GetActiveRelayAssignments()
 	}
 	return nil
 }
 
 // GetSessionServingAccounts 返回会话隔离模式下各会话绑定的服务账号（对齐 CMP sessionServingAccounts）
 func (p *AccountPool) GetSessionServingAccounts() map[string]string {
-	if p.stickySelector != nil {
-		return p.stickySelector.CurrentBindings()
+	if state, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {
+		return state.CurrentBindings()
 	}
 	return make(map[string]string)
 }
@@ -1097,12 +1069,9 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 		strategy = p.GetStrategy()
 	}
 
-	var servingID string
+	servingID := p.selectors.FindServingAccount(strategy, effectiveHostID, family)
 	switch strategy {
 	case model.StrategyResetFirst:
-		if p.resetFirstSelector != nil && effectiveHostID != "" {
-			servingID = p.resetFirstSelector.GetServingAccount(effectiveHostID, family)
-		}
 		quotas := p.getQuotas()
 		dCtx := model.AccountDecisionContext{
 			HostAccountID: effectiveHostID,
@@ -1140,9 +1109,6 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 		return nil
 
 	default:
-		if p.failoverSelector != nil && effectiveHostID != "" {
-			servingID = p.failoverSelector.GetServingAccount(effectiveHostID, family)
-		}
 		candidates := p.GetRankedBackupCandidates(effectiveHostID, modelID)
 		for _, c := range candidates {
 			if c.ID != servingID {
@@ -1181,19 +1147,15 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	}
 
 	nowSec := time.Now().Unix()
+	p.selectors.ClearExcept(strategy)
+	servingState, hasServingState := p.selectors.Get(strategy).(selectorServingEditor)
 
 	switch strategy {
 	case model.StrategyFailoverRelay:
-		if p.resetFirstSelector != nil {
-			p.resetFirstSelector.Clear()
-		}
-		if p.stickySelector != nil {
-			p.stickySelector.Clear()
-		}
-		if p.failoverSelector == nil {
+		if !hasServingState {
 			return
 		}
-		servingMap := p.failoverSelector.GetServingMap()
+		servingMap := servingState.GetServingMap()
 		type targetKey struct {
 			hostID string
 			family string
@@ -1231,7 +1193,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 				}
 			}
 			if hostAccount == nil {
-				p.failoverSelector.SetServingAccount(hostID, family, "")
+				servingState.SetServingAccount(hostID, family, "")
 				continue
 			}
 
@@ -1246,7 +1208,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 
 			if canRestoreHost {
 				if servingID != "" {
-					p.failoverSelector.SetServingAccount(hostID, family, "")
+					servingState.SetServingAccount(hostID, family, "")
 				}
 				continue
 			}
@@ -1280,21 +1242,15 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 						break
 					}
 				}
-				p.failoverSelector.SetServingAccount(hostID, family, nextServingID)
+				servingState.SetServingAccount(hostID, family, nextServingID)
 			}
 		}
 
 	case model.StrategyResetFirst:
-		if p.failoverSelector != nil {
-			p.failoverSelector.Clear()
-		}
-		if p.stickySelector != nil {
-			p.stickySelector.Clear()
-		}
-		if p.resetFirstSelector == nil {
+		if !hasServingState {
 			return
 		}
-		servingMap := p.resetFirstSelector.GetServingMap()
+		servingMap := servingState.GetServingMap()
 		type targetKey struct {
 			hostID string
 			family string
@@ -1342,22 +1298,16 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 				sorted := SortAccountsByResetPriority(candidates, quotas, family)
 				optimal := sorted[0]
 				if optimal.ID == hostID {
-					p.resetFirstSelector.SetServingAccount(hostID, family, "")
+					servingState.SetServingAccount(hostID, family, "")
 				} else if optimal.ID != servingID {
-					p.resetFirstSelector.SetServingAccount(hostID, family, optimal.ID)
+					servingState.SetServingAccount(hostID, family, optimal.ID)
 				}
 			} else if servingID != "" {
-				p.resetFirstSelector.SetServingAccount(hostID, family, "")
+				servingState.SetServingAccount(hostID, family, "")
 			}
 		}
 
 	case model.StrategyRoundRobin, model.StrategyStickySession:
-		if p.failoverSelector != nil {
-			p.failoverSelector.Clear()
-		}
-		if p.resetFirstSelector != nil {
-			p.resetFirstSelector.Clear()
-		}
 	}
 }
 

@@ -29,6 +29,13 @@ func CliHistoryPath(sharedRuntimeDir string) string {
 	return filepath.Join(filepath.Dir(sharedRuntimeDir), "antigravity-cli", "history.jsonl")
 }
 
+// DecodeCLIHistoryLine 统一解析 CLI JSONL 行，并兼容文件首行 UTF-8 BOM。
+func DecodeCLIHistoryLine(line string, target any) bool {
+	line = strings.TrimSpace(line)
+	line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
+	return line != "" && json.Unmarshal([]byte(line), target) == nil
+}
+
 // ReadCliHistory 解析 CLI 历史文件；文件不存在或损坏时返回空集合。
 func ReadCliHistory(historyFile string) map[string]CliConversation {
 	result := make(map[string]CliConversation)
@@ -47,12 +54,8 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if line == "" {
-			continue
-		}
 		var entry map[string]any
-		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+		if !DecodeCLIHistoryLine(scanner.Text(), &entry) {
 			continue
 		}
 		cid := strings.TrimSpace(stringValueOf(entry["conversationId"]))

@@ -380,16 +380,12 @@ func readCLIHistoryForTitle(path, sessionID string, onUserInput func(string)) {
 
 	scanner := newTranscriptScanner(file)
 	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if line == "" {
-			continue
-		}
 		var entry struct {
 			ConversationID string `json:"conversationId"`
 			SessionID      string `json:"sessionId"`
 			Display        string `json:"display"`
 		}
-		if json.Unmarshal([]byte(line), &entry) != nil {
+		if !DecodeCLIHistoryLine(scanner.Text(), &entry) {
 			continue
 		}
 		id := entry.ConversationID
