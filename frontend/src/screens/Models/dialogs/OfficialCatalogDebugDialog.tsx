@@ -48,7 +48,7 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
   }, [onDismiss]);
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9100}>
+    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10110}>
       <div
         className="flex max-h-[78vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
         style={{

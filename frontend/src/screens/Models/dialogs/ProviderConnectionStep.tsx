@@ -190,7 +190,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
     PROTOCOL_OPTIONS.find((option) => option.protocol === protocol)?.label ?? '';
 
   return (
-    <div className={`flex w-full flex-col gap-4 overflow-y-auto px-6 py-4 ${className ?? ''}`}>
+    <div className={`flex w-full flex-col gap-4 overflow-y-auto px-[24px] py-[16px] ${className ?? ''}`}>
       {/* 行 1：名称 + 协议 */}
       <div className="flex flex-col gap-4 sm:flex-row">
         <div className="flex flex-1 flex-col gap-1.5">

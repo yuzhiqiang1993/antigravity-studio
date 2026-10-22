@@ -798,6 +798,10 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             setEditingSingleModel(null);
           }}
           onSave={handleSaveProvider}
+          onViewModelCatalog={(rawBody) => {
+            setJsonCopied(false);
+            setDebugJsonState({ title: s.providerViewModelsResponse, json: rawBody });
+          }}
         />
       )}
 

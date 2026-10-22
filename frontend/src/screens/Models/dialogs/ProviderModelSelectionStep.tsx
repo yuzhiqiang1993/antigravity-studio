@@ -23,6 +23,10 @@ export interface ProviderModelSelectionStepProps {
   onUpdateModelConfig: (config: CatalogModelConfig) => void;
   onBatchUpdateModelConfigs: (configs: CatalogModelConfig[]) => void;
   onAddNewModel: (config: CatalogModelConfig) => void;
+  /** 从列表中彻底移除一个模型（并取消选中） */
+  onRemoveModel: (modelId: string) => void;
+  /** 手动添加弹窗的厂商预填值（来自预设/协议推断） */
+  defaultVendor?: string;
   /** 单个模型连通性测试；返回错误文案表示失败，null 表示成功 */
   onTestModel: (modelId: string) => Promise<{ success: boolean; latencyMs: number; error?: string | null; statusCode?: number | null }>;
   className?: string;
@@ -46,6 +50,8 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
   onUpdateModelConfig,
   onBatchUpdateModelConfigs,
   onAddNewModel,
+  onRemoveModel,
+  defaultVendor,
   onTestModel,
   className,
 }) => {
@@ -489,6 +495,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               }
               onConfigureReasoning={() => onConfigureReasoning(model.id)}
               onUpdateModelConfig={onUpdateModelConfig}
+              onRemoveModel={() => onRemoveModel(model.id)}
               onTestModel={() => runModelTest(model)}
             />
           ))}
@@ -499,6 +506,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
       {showAddDialog && (
         <ManualAddModelDialog
           existingIds={fetchedModelConfigs.map((model) => model.id)}
+          defaultVendor={defaultVendor}
           onDismiss={() => setShowAddDialog(false)}
           onConfirm={(id, name, vendor) => {
             const created = createManualCatalogModel(id, name, vendor);
@@ -532,7 +540,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
   );
 };
 
-/** 模型目录行卡片（1:1 对齐 CMP `CatalogModelRowCard.kt`）。 */
+/** 模型目录行卡片（对齐 CMP `CatalogModelRowCard.kt`，额外提供删除操作）。 */
 const CatalogModelRowCard: React.FC<{
   config: CatalogModelConfig;
   isChecked: boolean;
@@ -541,6 +549,7 @@ const CatalogModelRowCard: React.FC<{
   onToggleCheck: () => void;
   onConfigureReasoning: () => void;
   onUpdateModelConfig: (config: CatalogModelConfig) => void;
+  onRemoveModel: () => void;
   onTestModel: () => void;
 }> = ({
   config,
@@ -550,6 +559,7 @@ const CatalogModelRowCard: React.FC<{
   onToggleCheck,
   onConfigureReasoning,
   onUpdateModelConfig,
+  onRemoveModel,
   onTestModel,
 }) => {
   const { s } = useTranslation();
@@ -655,8 +665,18 @@ const CatalogModelRowCard: React.FC<{
           </div>
         </div>
 
-        {/* 测试状态 / 测试按钮 */}
+        {/* 测试状态 / 测试按钮 / 删除 */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {!isSingleMode && (
+            <button
+              type="button"
+              onClick={onRemoveModel}
+              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+              title={s.commonDelete}
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
           {config.isTesting ? (
             <span
               className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-[10px]"
@@ -1010,7 +1030,7 @@ const CustomTokenInputDialog: React.FC<{
   const currentValue = value !== '' ? value : text;
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9300}>
+    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
       <div
         className="flex w-[420px] max-w-[92vw] flex-col gap-4 rounded-3xl border p-6 shadow-2xl transition-all duration-200 ease-out"
         style={{
@@ -1083,16 +1103,17 @@ const CustomTokenInputDialog: React.FC<{
   );
 };
 
-/** 手动添加模型弹窗（1:1 对齐 CMP `ManualAddModelDialog`）。 */
+/** 手动添加模型弹窗（对齐 CMP `ManualAddModelDialog`，厂商名称支持从上一阶段预填）。 */
 const ManualAddModelDialog: React.FC<{
   existingIds: string[];
+  defaultVendor?: string;
   onDismiss: () => void;
   onConfirm: (id: string, name: string, vendor: string) => void;
-}> = ({ existingIds, onDismiss, onConfirm }) => {
+}> = ({ existingIds, defaultVendor, onDismiss, onConfirm }) => {
   const { s } = useTranslation();
   const [inputId, setInputId] = useState('');
   const [inputName, setInputName] = useState('');
-  const [inputVendor, setInputVendor] = useState('');
+  const [inputVendor, setInputVendor] = useState(defaultVendor ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const trySubmit = () => {
@@ -1112,7 +1133,7 @@ const ManualAddModelDialog: React.FC<{
     'h-10 w-full rounded-lg border px-3 text-[13px] outline-none';
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9300}>
+    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
       <div
         className="flex w-[420px] max-w-[92vw] flex-col gap-3.5 rounded-3xl border p-6 shadow-2xl transition-all duration-200 ease-out"
         style={{
