@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -15,11 +17,28 @@ import (
 // QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
 type QuotaService struct {
 	eventMu      sync.Mutex
+	refreshMu    sync.Mutex
+	refreshAll   *quotaRefreshBatch
+	refreshCalls map[string]*quotaRefreshCall
+	manualSlots  chan struct{}
 	accountStore *store.AccountStore
 	refresher    *quota.Refresher
 	proxyServer  *proxy.Server
 	accountPool  *pool.AccountPool
 	eventBus     *EventBus
+}
+
+type quotaRefreshCall struct {
+	done        chan struct{}
+	snapshot    *model.AccountQuotaSnapshot
+	err         error
+	requestedAt time.Time
+}
+
+type quotaRefreshBatch struct {
+	done    chan struct{}
+	calls   map[string]*quotaRefreshCall
+	results map[string]model.QuotaRefreshResult
 }
 
 func NewQuotaService(
@@ -30,6 +49,7 @@ func NewQuotaService(
 	eventBus *EventBus,
 ) *QuotaService {
 	service := &QuotaService{
+		manualSlots:  make(chan struct{}, 4),
 		accountStore: accountStore,
 		proxyServer:  proxyServer,
 		accountPool:  accountPool,
@@ -40,49 +60,114 @@ func NewQuotaService(
 }
 
 func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRefreshResult, error) {
-	if s == nil || s.accountStore == nil {
+	if s == nil || s.accountStore == nil || s.refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
-	accounts := s.accountStore.GetAccounts()
-	results := make(map[string]model.QuotaRefreshResult, len(accounts))
-	if len(accounts) == 0 {
-		return results, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	s.refreshMu.Lock()
+	batch := s.refreshAll
+	if batch == nil {
+		accounts := s.accountStore.GetAccounts()
+		batch = &quotaRefreshBatch{
+			done:    make(chan struct{}),
+			calls:   make(map[string]*quotaRefreshCall, len(accounts)),
+			results: make(map[string]model.QuotaRefreshResult, len(accounts)),
+		}
+		s.refreshAll = batch
+		calls := make([]*quotaRefreshCall, len(accounts))
+		owned := make([]bool, len(accounts))
+		// 入队前预留全部账号；单刷可以复用排队中及本批次已完成的账号任务。
+		for i, account := range accounts {
+			calls[i], owned[i] = s.quotaCallLocked(account.ID)
+			batch.calls[account.ID] = calls[i]
+		}
+		go s.runQuotaBatch(ctx, batch, accounts, calls, owned)
+	}
+	s.refreshMu.Unlock()
 
+	select {
+	case <-batch.done:
+		return maps.Clone(batch.results), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// quotaCallLocked 要求持有 refreshMu。已完成任务仅保留至本次全刷结束，不是时间缓存。
+func (s *QuotaService) quotaCallLocked(accountID string) (*quotaRefreshCall, bool) {
+	if call := s.refreshCalls[accountID]; call != nil {
+		return call, false
+	}
+	if s.refreshCalls == nil {
+		s.refreshCalls = make(map[string]*quotaRefreshCall)
+	}
+	call := &quotaRefreshCall{done: make(chan struct{}), requestedAt: time.Now()}
+	s.refreshCalls[accountID] = call
+	return call, true
+}
+
+func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall) {
+	select {
+	case s.manualSlots <- struct{}{}:
+		call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, account, call.requestedAt)
+		<-s.manualSlots
+	case <-ctx.Done():
+		call.err = ctx.Err()
+	}
+	s.refreshMu.Lock()
+	close(call.done)
+	if s.refreshAll == nil || s.refreshAll.calls[account.ID] != call {
+		delete(s.refreshCalls, account.ID)
+	}
+	s.refreshMu.Unlock()
+}
+
+func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBatch, accounts []model.AccountInfo, calls []*quotaRefreshCall, owned []bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
-	for i := range accounts {
-		account := accounts[i]
+	for i, account := range accounts {
+		call := calls[i]
+		owner := owned[i]
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if owner {
+				s.runQuotaCall(ctx, account, call)
+			}
+			var result model.QuotaRefreshResult
 			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
+			case <-call.done:
+				if call.err != nil {
+					result = failedQuotaRefresh(account, call.snapshot, call.err)
+				} else {
+					result = successfulQuotaRefresh(account, call.snapshot)
+				}
 			case <-ctx.Done():
-				mu.Lock()
-				results[account.ID] = failedQuotaRefresh(account, nil, ctx.Err())
-				mu.Unlock()
-				return
+				result = failedQuotaRefresh(account, nil, ctx.Err())
 			}
-
-			snapshot, err := s.refresher.RefreshAccount(ctx, account)
 			mu.Lock()
-			if err != nil {
-				results[account.ID] = failedQuotaRefresh(account, snapshot, err)
-			} else {
-				results[account.ID] = successfulQuotaRefresh(account, snapshot)
-			}
+			batch.results[account.ID] = result
 			mu.Unlock()
 		}()
 	}
 	wg.Wait()
-	return results, nil
+	s.refreshMu.Lock()
+	s.refreshAll = nil
+	for id, call := range s.refreshCalls {
+		select {
+		case <-call.done:
+			delete(s.refreshCalls, id)
+		default:
+		}
+	}
+	close(batch.done)
+	s.refreshMu.Unlock()
 }
 
 func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
-	if s == nil || s.accountStore == nil {
+	if s == nil || s.accountStore == nil || s.refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
 	accounts := s.accountStore.GetAccounts()
@@ -91,7 +176,23 @@ func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*m
 			continue
 		}
 		account := accounts[i]
-		snapshot, err := s.refresher.RefreshAccount(ctx, account)
+		if err := ctx.Err(); err != nil {
+			result := failedQuotaRefresh(account, nil, err)
+			return &result, err
+		}
+		s.refreshMu.Lock()
+		call, owner := s.quotaCallLocked(account.ID)
+		s.refreshMu.Unlock()
+		if owner {
+			go s.runQuotaCall(ctx, account, call)
+		}
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			result := failedQuotaRefresh(account, nil, ctx.Err())
+			return &result, ctx.Err()
+		}
+		snapshot, err := call.snapshot, call.err
 		if err != nil {
 			if snapshot != nil {
 				return nil, fmt.Errorf("保存配额失败: %w", err)

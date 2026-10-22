@@ -1,6 +1,6 @@
 import { events } from '../mygo';
 import type { TopologyEvent, ActivityLog, AccountInfo } from '../types';
-import type { AccountWakeProgress, UpdateInfo } from '../mygo';
+import type { AccountWakeProgress, QuotaUpdateEvent, UpdateInfo } from '../mygo';
 
 export type EventCallback<T = any> = (data: T) => void;
 
@@ -47,11 +47,11 @@ export const StudioEvents = {
   /**
    * 监听配额刷新更新事件
    */
-  onQuotaUpdated: (callback: () => void): (() => void) => {
+  onQuotaUpdated: (callback: EventCallback<QuotaUpdateEvent>): (() => void) => {
     try {
       if (events?.accountQuotaUpdated?.on) {
-        return events.accountQuotaUpdated.on(() => {
-          callback();
+        return events.accountQuotaUpdated.on((event) => {
+          callback(event);
         });
       }
       return () => {};

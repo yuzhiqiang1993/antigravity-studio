@@ -866,7 +866,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       .filter((f): f is AccountOperationFeedback => f != null)
       .sort((a, b) => b.id - a.id)[0] ?? null;
 
-  const isRefreshingNow = isRefreshing || refreshFeedback?.kind == null;
+  const isRefreshingNow = isRefreshing || (refreshFeedback != null && refreshFeedback.kind == null);
   const lastUpdated = quotaSnapshot?.fetchedAt || account.lastUpdated;
   const timeStr = formatAccountCardDate(lastUpdated);
 

@@ -3,6 +3,8 @@ package quota
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -13,22 +15,120 @@ type EventBroadcaster interface {
 	EmitQuotaUpdated(event model.QuotaUpdateEvent)
 }
 
-// Refresher 统一执行单账号配额拉取、提交与广播。
+type refreshCall struct {
+	done       chan struct{}
+	snapshot   *model.AccountQuotaSnapshot
+	err        error
+	finishedAt time.Time
+}
+
+// Refresher 统一单账号抓取、提交与广播，手动和自动入口共享在途任务及完成时间。
 type Refresher struct {
 	fetcher      *Fetcher
 	accountStore *store.AccountStore
 	broadcaster  EventBroadcaster
+	mu           sync.Mutex
+	inFlight     map[string]*refreshCall
+	completed    map[string]*refreshCall
 }
 
 func NewRefresher(fetcher *Fetcher, accountStore *store.AccountStore, broadcaster EventBroadcaster) *Refresher {
-	return &Refresher{fetcher: fetcher, accountStore: accountStore, broadcaster: broadcaster}
+	return &Refresher{
+		fetcher: fetcher, accountStore: accountStore, broadcaster: broadcaster,
+		inFlight: make(map[string]*refreshCall), completed: make(map[string]*refreshCall),
+	}
 }
 
 func (r *Refresher) RefreshAccount(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+	return r.refresh(ctx, account, 0, time.Time{})
+}
+
+// RefreshAccountSince 复用手动任务入队之后已完成的抓取，避免排队期间自动刷新后再补刷。
+func (r *Refresher) RefreshAccountSince(ctx context.Context, account model.AccountInfo, since time.Time) (*model.AccountQuotaSnapshot, error) {
+	return r.refresh(ctx, account, 0, since)
+}
+
+// RefreshAccountIfDue 在同一把锁内检查到期并占用任务，防止排队期间的手动刷新被重复执行。
+// 未到期或已有在途任务时返回 (nil, nil)。
+func (r *Refresher) RefreshAccountIfDue(ctx context.Context, account model.AccountInfo, interval time.Duration) (*model.AccountQuotaSnapshot, error) {
+	if interval <= 0 {
+		return nil, nil
+	}
+	return r.refresh(ctx, account, interval, time.Time{})
+}
+
+func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time) (*model.AccountQuotaSnapshot, error) {
 	if r == nil || r.fetcher == nil {
 		return nil, fmt.Errorf("quota fetcher not initialized")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
+	r.mu.Lock()
+	if call := r.inFlight[account.ID]; call != nil {
+		r.mu.Unlock()
+		if interval > 0 {
+			return nil, nil
+		}
+		// 等待者只取消自己的等待；实际请求仍由发起者的生命周期控制。
+		select {
+		case <-call.done:
+			return call.snapshot, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if last := r.completed[account.ID]; last != nil && !since.IsZero() && !last.finishedAt.Before(since) {
+		r.mu.Unlock()
+		return last.snapshot, last.err
+	}
+	if interval > 0 && r.refreshDelayLocked(account.ID, interval, time.Now()) > 0 {
+		r.mu.Unlock()
+		return nil, nil
+	}
+	call := &refreshCall{done: make(chan struct{})}
+	r.inFlight[account.ID] = call
+	r.mu.Unlock()
+
+	call.snapshot, call.err = r.fetchAndCommit(ctx, account)
+	r.mu.Lock()
+	// 失败同样计时，不能因快照未更新而在下一次检查时立即重试。
+	call.finishedAt = time.Now()
+	r.completed[account.ID] = call
+	delete(r.inFlight, account.ID)
+	close(call.done)
+	r.mu.Unlock()
+	return call.snapshot, call.err
+}
+
+// NextRefreshDelay 以最近完成的尝试为准；进程首次启动时参考持久化快照。
+func (r *Refresher) NextRefreshDelay(accountID string, interval time.Duration, now time.Time) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inFlight[accountID] != nil {
+		return maxIdleWait
+	}
+	return r.refreshDelayLocked(accountID, interval, now)
+}
+
+func (r *Refresher) refreshDelayLocked(accountID string, interval time.Duration, now time.Time) time.Duration {
+	var last time.Time
+	if call := r.completed[accountID]; call != nil {
+		last = call.finishedAt
+	}
+	if last.IsZero() && r.accountStore != nil {
+		if snapshot, ok := r.accountStore.GetQuotaSnapshot(accountID); ok && snapshot.FetchedAt > 0 {
+			last = time.UnixMilli(snapshot.FetchedAt)
+		}
+	}
+	if last.IsZero() {
+		return 0
+	}
+	return last.Add(interval).Sub(now)
+}
+
+func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
 	snapshot, err := r.fetcher.FetchAccountQuotaContext(ctx, account)
 	if err != nil {
 		return nil, err

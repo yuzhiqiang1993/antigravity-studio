@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
+import type { QuotaRefreshResult } from '../mygo';
 
 export interface AccountState {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   loading: boolean;
+  isRefreshingAll: boolean;
+  refreshingAccountIds: Set<string>;
   activeTab: 'gemini' | 'claude';
   searchQuery: string;
   sortOrder: 'priority' | 'quota_desc' | 'reset_asc';
@@ -19,7 +22,9 @@ export interface AccountState {
   fetchQuotas: () => Promise<void>;
   /** 用后端推送的最新列表直接替换本地状态，避免额外一次全量拉取 */
   applyAccountList: (accounts: AccountInfo[]) => void;
-  refreshQuotas: () => Promise<void>;
+  applyQuotaSnapshot: (accountId: string, snapshot: AccountQuotaSnapshot) => void;
+  refreshQuotas: () => Promise<Record<string, QuotaRefreshResult>>;
+  refreshAccountQuota: (accountId: string) => Promise<QuotaRefreshResult>;
   setPrimaryAccount: (id: string) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   saveAccount: (account: AccountInfo) => Promise<void>;
@@ -32,73 +37,169 @@ export interface AccountState {
   setAnomalyModalOpen: (open: boolean, account?: AccountInfo | null) => void;
 }
 
-export const useAccountStore = create<AccountState>()((set, get) => ({
-  accounts: [],
-  quotas: {},
-  loading: false,
-  activeTab: 'gemini',
-  searchQuery: '',
-  sortOrder: 'priority',
+export const useAccountStore = create<AccountState>()((set, get) => {
+  let quotaReadTask: Promise<void> | null = null;
+  let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
+  const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
 
-  isRelayModalOpen: false,
-  isSwitchModalOpen: false,
-  isAnomalyModalOpen: false,
-  anomalyAccount: null,
+  const requireResult = (accountId: string, result: QuotaRefreshResult | null | undefined) => {
+    if (!result || result.accountId !== accountId) {
+      throw new Error(`Missing quota refresh result: ${accountId}`);
+    }
+    return result;
+  };
+  const failedResult = (accountId: string, error: unknown): QuotaRefreshResult => ({
+    accountId,
+    email: get().accounts.find((account) => account.id === accountId)?.profile?.email ?? '',
+    success: false,
+    message: error instanceof Error ? error.message : String(error),
+    fetchedAt: 0,
+    groupCount: 0,
+    modelCount: 0,
+    isForbidden: false,
+  });
+  const mergeQuotas = (
+    incoming: Record<string, AccountQuotaSnapshot>,
+    quotasAtRead?: Record<string, AccountQuotaSnapshot>,
+  ) => {
+    set((state) => {
+      const quotas = { ...state.quotas };
+      for (const [id, snapshot] of Object.entries(incoming)) {
+        const current = quotas[id];
+        if (!snapshot) continue;
+        // Millisecond timestamps can tie: a snapshot changed during this read wins ties.
+        if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
+        if (!current || snapshot.fetchedAt >= current.fetchedAt) {
+          quotas[id] = snapshot;
+        }
+      }
+      return { quotas };
+    });
+  };
+  const trackAccount = (id: string, request: () => Promise<QuotaRefreshResult | null>) => {
+    const existing = accountTasks.get(id);
+    if (existing) return existing;
+    // Register before invoking IPC, so same-tick clicks and batch members share one task.
+    const task = Promise.resolve().then(request).then((result) => requireResult(id, result)).finally(() => {
+      accountTasks.delete(id);
+      set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+    });
+    accountTasks.set(id, task);
+    set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+    return task;
+  };
 
-  fetchAccounts: async () => {
-    set({ loading: true });
-    try {
-      const accounts = await StudioApi.getAccounts();
+  return {
+    accounts: [],
+    quotas: {},
+    loading: false,
+    isRefreshingAll: false,
+    refreshingAccountIds: new Set<string>(),
+    activeTab: 'gemini',
+    searchQuery: '',
+    sortOrder: 'priority',
+
+    isRelayModalOpen: false,
+    isSwitchModalOpen: false,
+    isAnomalyModalOpen: false,
+    anomalyAccount: null,
+
+    fetchAccounts: async () => {
+      set({ loading: true });
+      try {
+        const accounts = await StudioApi.getAccounts();
+        set({ accounts });
+      } finally {
+        set({ loading: false });
+      }
+    },
+
+    fetchQuotas: () => {
+      if (quotaReadTask) return quotaReadTask;
+      const quotasAtRead = get().quotas;
+      quotaReadTask = Promise.resolve().then(() => StudioApi.getQuotas()).then((quotas) => mergeQuotas(quotas, quotasAtRead)).catch((error) => {
+        // Cache reads are best-effort; transport failure must never erase the last snapshot.
+        console.error('[useAccountStore] fetchQuotas error:', error);
+      }).finally(() => { quotaReadTask = null; });
+      return quotaReadTask;
+    },
+
+    applyQuotaSnapshot: (accountId, snapshot) => {
+      if (typeof accountId === 'string' && accountId.trim() && snapshot?.accountId === accountId) {
+        mergeQuotas({ [accountId]: snapshot });
+      }
+    },
+
+    applyAccountList: (accounts) => {
       set({ accounts });
-    } finally {
-      set({ loading: false });
-    }
-  },
+    },
 
-  fetchQuotas: async () => {
-    try {
-      const quotas = await StudioApi.getQuotas();
-      set({ quotas });
-    } catch (e) {
-      console.error('[useAccountStore] fetchQuotas error:', e);
-    }
-  },
+    refreshQuotas: () => {
+      if (refreshAllTask) return refreshAllTask;
+      const ids = get().accounts.map((account) => account.id);
+      const existingTasks = new Map(accountTasks);
+      const batch = existingTasks.size === 0
+        ? Promise.resolve().then(() => StudioApi.refreshQuotas())
+        : null;
+      // A batch RPC cannot exclude an account. Reuse existing singles and send all
+      // remaining IPCs without a frontend queue; the backend owns HTTP concurrency and reuse.
+      const tasks = ids.map((id) => {
+        if (existingTasks.has(id)) return existingTasks.get(id)!;
+        if (batch) return trackAccount(id, () => batch.then((results) => results[id]));
+        return trackAccount(id, () => StudioApi.refreshAccountQuota(id));
+      });
+      refreshAllTask = Promise.allSettled(tasks).then(async (settled) => {
+        // Preserve a batch transport rejection rather than reporting an empty success.
+        const results = batch ? { ...await batch } : {};
+        settled.forEach((result, index) => {
+          results[ids[index]] = result.status === 'fulfilled'
+            ? result.value : failedResult(ids[index], result.reason);
+        });
+        await get().fetchQuotas();
+        return results;
+      }).finally(() => {
+        refreshAllTask = null;
+        set({ isRefreshingAll: false });
+      });
+      set({ isRefreshingAll: true });
+      return refreshAllTask;
+    },
 
-  applyAccountList: (accounts) => {
-    set({ accounts });
-  },
+    refreshAccountQuota: (accountId) => {
+      const existing = accountTasks.get(accountId);
+      if (existing) return existing;
+      if (refreshAllTask) {
+        const batch = refreshAllTask;
+        return trackAccount(accountId, () => batch.then((results) => requireResult(accountId, results[accountId])));
+      }
+      return trackAccount(accountId, async () => {
+        const result = requireResult(accountId, await StudioApi.refreshAccountQuota(accountId));
+        if (result.success && !refreshAllTask) await get().fetchQuotas();
+        return result;
+      });
+    },
 
-  refreshQuotas: async () => {
-    set({ loading: true });
-    try {
-      await StudioApi.refreshQuotas();
-      const quotas = await StudioApi.getQuotas();
-      set({ quotas });
-    } finally {
-      set({ loading: false });
-    }
-  },
+    setPrimaryAccount: async (id: string) => {
+      await StudioApi.setPrimaryAccount(id);
+      await get().fetchAccounts();
+    },
 
-  setPrimaryAccount: async (id: string) => {
-    await StudioApi.setPrimaryAccount(id);
-    await get().fetchAccounts();
-  },
+    deleteAccount: async (id: string) => {
+      await StudioApi.deleteAccount(id);
+      await get().fetchAccounts();
+    },
 
-  deleteAccount: async (id: string) => {
-    await StudioApi.deleteAccount(id);
-    await get().fetchAccounts();
-  },
+    saveAccount: async (account: AccountInfo) => {
+      await StudioApi.saveAccount(account);
+      await get().fetchAccounts();
+    },
 
-  saveAccount: async (account: AccountInfo) => {
-    await StudioApi.saveAccount(account);
-    await get().fetchAccounts();
-  },
-
-  setActiveTab: (activeTab) => set({ activeTab }),
-  setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setSortOrder: (sortOrder) => set({ sortOrder }),
-  setRelayModalOpen: (isRelayModalOpen) => set({ isRelayModalOpen }),
-  setSwitchModalOpen: (isSwitchModalOpen) => set({ isSwitchModalOpen }),
-  setAnomalyModalOpen: (isAnomalyModalOpen, anomalyAccount = null) =>
-    set({ isAnomalyModalOpen, anomalyAccount }),
-}));
+    setActiveTab: (activeTab) => set({ activeTab }),
+    setSearchQuery: (searchQuery) => set({ searchQuery }),
+    setSortOrder: (sortOrder) => set({ sortOrder }),
+    setRelayModalOpen: (isRelayModalOpen) => set({ isRelayModalOpen }),
+    setSwitchModalOpen: (isSwitchModalOpen) => set({ isSwitchModalOpen }),
+    setAnomalyModalOpen: (isAnomalyModalOpen, anomalyAccount = null) =>
+      set({ isAnomalyModalOpen, anomalyAccount }),
+  };
+});

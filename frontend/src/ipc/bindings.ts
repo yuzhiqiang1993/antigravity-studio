@@ -5,6 +5,7 @@ import type {
   AccountAPIDebugResult,
   AccountDebugEndpoint,
   ProviderModelCatalogResult,
+  QuotaRefreshResult,
   UpdateCheckResult,
   UpdateDownloadState,
   OutboundProxyInspection,
@@ -142,13 +143,8 @@ export const StudioApi = {
     StudioService.debugAccountAPI(accountId, endpoint),
 
   getQuotas: async (): Promise<Record<string, AccountQuotaSnapshot>> => {
-    try {
-      const quotas = await StudioService.getQuotas();
-      return (quotas || {}) as unknown as Record<string, AccountQuotaSnapshot>;
-    } catch (err) {
-      console.warn('[IPC] getQuotas fallback:', err);
-      return {};
-    }
+    const quotas = await StudioService.getQuotas();
+    return (quotas || {}) as unknown as Record<string, AccountQuotaSnapshot>;
   },
 
   syncHostAccounts: async (): Promise<AccountInfo[]> => {
@@ -172,13 +168,7 @@ export const StudioApi = {
     }
   },
 
-  refreshQuotas: async (): Promise<void> => {
-    try {
-      await StudioService.refreshQuotas();
-    } catch (err) {
-      console.warn('[IPC] refreshQuotas fallback:', err);
-    }
-  },
+  refreshQuotas: (): Promise<Record<string, QuotaRefreshResult>> => StudioService.refreshQuotas(),
 
   updateQuotaRefreshConfig: async (
     enabled: boolean,
@@ -221,17 +211,8 @@ export const StudioApi = {
     }
   },
 
-  refreshAccountQuota: async (accountId: string): Promise<any> => {
-    try {
-      if (typeof (StudioService as any).refreshAccountQuota === 'function') {
-        return await (StudioService as any).refreshAccountQuota(accountId);
-      }
-      return await StudioService.refreshQuotas();
-    } catch (err) {
-      console.warn('[IPC] refreshAccountQuota fallback:', err);
-      throw err;
-    }
-  },
+  refreshAccountQuota: (accountId: string): Promise<QuotaRefreshResult | null> =>
+    StudioService.refreshAccountQuota(accountId),
 
   updateAccountTags: async (id: string, tags: string[], note: string): Promise<void> => {
     try {

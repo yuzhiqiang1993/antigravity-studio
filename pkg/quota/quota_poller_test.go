@@ -78,6 +78,10 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		Tokens:  model.OAuthTokens{AccessToken: "token"},
 	}
 
+	if err := accountStore.SaveAccounts([]model.AccountInfo{account}); err != nil {
+		t.Fatal(err)
+	}
+	requestedAt := time.Now()
 	done := make(chan struct{})
 	go func() {
 		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, 1)
@@ -91,6 +95,11 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	}
 
 	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, 1)
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancelWait()
+	if _, err := refresher.RefreshAccount(waitCtx, account); err != context.DeadlineExceeded {
+		t.Fatalf("manual waiter did not share the automatic request: %v", err)
+	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("overlapping duplicate made %d requests, want 1 in-flight request", got)
 	}
@@ -112,6 +121,21 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if got := recorder.count(); got != 1 {
 		t.Fatalf("broadcast count = %d, want 1", got)
 	}
+	completed := refresher.completed[account.ID].finishedAt
+	for _, interval := range []time.Duration{time.Minute, 10 * time.Minute} {
+		if delay := refresher.NextRefreshDelay(account.ID, interval, completed.Add(interval-time.Nanosecond)); delay != time.Nanosecond {
+			t.Fatalf("interval %s refreshed early: delay=%s", interval, delay)
+		}
+		if delay := refresher.NextRefreshDelay(account.ID, interval, completed.Add(interval)); delay != 0 {
+			t.Fatalf("interval %s did not become due: delay=%s", interval, delay)
+		}
+	}
+	if _, err := refresher.RefreshAccountSince(context.Background(), account, requestedAt); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot, err := refresher.RefreshAccountIfDue(context.Background(), account, time.Minute); snapshot != nil || err != nil || calls.Load() != 3 {
+		t.Fatalf("completion was followed by a duplicate refresh: snapshot=%+v err=%v calls=%d", snapshot, err, calls.Load())
+	}
 
 	if err := os.Remove(paths.QuotasFile()); err != nil {
 		t.Fatalf("remove quotas file: %v", err)
@@ -123,6 +147,9 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		ID:      "failed-commit",
 		Profile: model.AccountProfile{Email: "failed-commit@example.com"},
 		Tokens:  model.OAuthTokens{AccessToken: "token"},
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit}); err != nil {
+		t.Fatal(err)
 	}
 	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, 1)
 	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
@@ -227,7 +254,8 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 		t.Fatal("stop did not wait for the cancelled generation")
 	}
 	waitFor(cancelled, 8, "second generation cancellations")
-	if got := calls.Load(); got != 16 {
-		t.Fatalf("semaphore waiters started HTTP requests after cancellation: calls=%d, want 16", got)
+	// 逐账号计时后，首轮未尝试的第九个账号可先于另外八个到期；它不是取消后的补刷。
+	if got := calls.Load(); got < 16 || got > 17 {
+		t.Fatalf("unexpected requests across two generations: calls=%d, want 16 or 17", got)
 	}
 }
