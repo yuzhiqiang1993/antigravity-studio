@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+// Execute the actual TSX handlers with controlled IPC promises, without a browser or live credentials.
+const source = ts.createSourceFile('AccountAPIDebugDialog.tsx', readFileSync(
+  new URL('../src/screens/Accounts/dialogs/AccountAPIDebugDialog.tsx', import.meta.url), 'utf8',
+), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function initializer(name) {
+  let expression;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) expression = node.initializer.getText(source);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(expression, `${name} exists`);
+  return expression;
+}
+function compile(expression, context) {
+  const code = ts.transpileModule(`const fn = ${expression};`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  return new Function(...Object.keys(context), `${code}\nreturn fn;`)(...Object.values(context));
+}
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+function harness(accountId = 'target-id', endpoint = 'loadCodeAssist') {
+  const pending = deferred();
+  const calls = [];
+  const state = { loading: false, failure: '', result: null, attemptIndex: 0, copied: null };
+  const context = {
+    accountId, endpoint, busy: { current: false }, requestSequence: { current: 0 },
+    t: (key) => key,
+    StudioApi: { debugAccountAPI: (...args) => { calls.push(args); return pending.promise; } },
+    ...Object.fromEntries(Object.keys(state).map((key) => [
+      `set${key[0].toUpperCase()}${key.slice(1)}`, (value) => { state[key] = value; },
+    ])),
+  };
+  return { pending, calls, state, context, send: compile(initializer('sendRequest'), context) };
+}
+const response = (accountId = 'target-id', endpoint = 'loadCodeAssist', attempts = []) => ({ accountId, endpoint, attempts, error: '' });
+
+test('debug is manual, targets the selected account, and deduplicates in-flight sends', async () => {
+  const h = harness();
+  assert.deepEqual(h.calls, []);
+  const first = h.send();
+  const second = h.send();
+  assert.deepEqual(h.calls, [['target-id', 'loadCodeAssist']]);
+  assert.equal(h.state.loading, true);
+  h.pending.resolve(response());
+  await Promise.all([first, second]);
+  assert.equal(h.context.busy.current, false);
+  assert.equal(h.state.loading, false);
+  assert.deepEqual(h.state.result, response());
+});
+
+test('preserves prerequisite, 401 and non-JSON 403 bodies; selects the last attempt', async () => {
+  const h = harness('account-b', 'retrieveUserQuotaSummary');
+  const attempts = [
+    { endpoint: 'loadCodeAssist', statusCode: 200, body: '{"cloudaicompanionProject":"b"}' },
+    { endpoint: 'retrieveUserQuotaSummary', statusCode: 401, body: 'first unauthorized response' },
+    { endpoint: 'retrieveUserQuotaSummary', statusCode: 403, body: '<html>Permission denied</html>' },
+  ];
+  const run = h.send();
+  const result = { ...response('account-b', 'retrieveUserQuotaSummary', attempts), error: 'HTTP 403' };
+  h.pending.resolve(result);
+  await run;
+  assert.deepEqual(h.calls, [['account-b', 'retrieveUserQuotaSummary']]);
+  assert.equal(h.state.result, result);
+  assert.equal(h.state.attemptIndex, 2);
+});
+
+test('mismatched account or endpoint response is discarded', async () => {
+  for (const result of [response('wrong-account'), response('target-id', 'fetchAvailableModels')]) {
+    const h = harness();
+    const run = h.send();
+    h.pending.resolve(result);
+    await run;
+    assert.equal(h.state.result, null);
+    assert.equal(h.state.failure, 'accountsDebugApiAccountMismatch');
+    assert.equal(h.state.loading, false);
+  }
+});
+
+test('transport rejection displays a safe message rather than the exception', async () => {
+  const h = harness();
+  const run = h.send();
+  h.pending.reject(new Error('transport reflected access_token=secret'));
+  await run;
+  assert.equal(h.state.failure, 'accountsDebugApiFailed');
+  assert.equal(h.state.loading, false);
+  assert.equal(h.context.busy.current, false);
+});
+
+test('actual unmount cleanup invalidates late replies; reopening has independent state', async () => {
+  const h = harness();
+  const run = h.send();
+  let effect;
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect') {
+      const body = node.arguments[0]?.getText(source) ?? '';
+      // 生命周期清理 effect 是唯一递增 requestSequence 并清理复制定时器的那个。
+      if (body.includes('requestSequence.current += 1')) effect = body;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(effect, 'lifecycle effect exists');
+  const cleanup = compile(effect, {
+    document: { activeElement: null }, HTMLElement: class {},
+    contentRef: { current: null }, copyTimer: { current: null }, requestSequence: h.context.requestSequence,
+  })();
+  cleanup();
+  const afterUnmount = { ...h.state };
+  const reopened = harness();
+  h.pending.resolve(response());
+  await run;
+  assert.deepEqual(h.state, afterUnmount);
+  assert.equal(reopened.state.result, null);
+  assert.deepEqual(reopened.calls, []);
+});
+
+test('late clipboard completion cannot set feedback for another request', async () => {
+  const clipboard = deferred();
+  const sequence = { current: 1 };
+  const feedback = [];
+  let copiedText;
+  const copy = compile(initializer('copyResult'), {
+    result: response(), detailBody: '{"ok":true}', requestSequence: sequence,
+    copyTextToClipboard: (text) => { copiedText = text; return clipboard.promise; },
+    setCopied: (value) => feedback.push(value), copyTimer: { current: null },
+  });
+  const run = copy('trace');
+  sequence.current += 1;
+  clipboard.resolve(true);
+  await run;
+  assert.deepEqual(JSON.parse(copiedText), response());
+  assert.deepEqual(feedback, []);
+});
+
+test('formatting indents JSON and preserves non-JSON, partial and empty bodies', () => {
+  const declaration = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'formatBody');
+  const format = compile(declaration.getText(source), {});
+  assert.equal(format('{"a":1}'), '{\n  "a": 1\n}');
+  assert.equal(format('<html>403</html>'), '<html>403</html>');
+  assert.equal(format('partial {'), 'partial {');
+  assert.equal(format(''), '');
+});
+
+test('menu, parent and IPC wiring retain developer gates and no global refresh fallback', () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+  const card = read('../src/screens/Accounts/AccountCard.tsx');
+  assert.match(card, /state\.isDebugMode && actions\.onDebugAPI/);
+  assert.ok(card.indexOf('accountsDebugApiMenu') < card.indexOf('text={s.accountsDeleteThisTooltip}'));
+  const screen = read('../src/screens/Accounts/AccountsScreen.tsx');
+  assert.match(screen, /if \(!isDebugMode\) setDebugAccount\(null\)/);
+  assert.match(screen, /isDebugMode && debugAccount && accounts\.some/);
+  assert.match(screen, /key=\{debugAccount\.id\}/);
+  const bindings = read('../src/ipc/bindings.ts');
+  assert.match(bindings, /debugAccountAPI:[\s\S]*?StudioService\.debugAccountAPI\(accountId, endpoint\)/);
+});

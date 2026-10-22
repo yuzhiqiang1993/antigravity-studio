@@ -2,6 +2,8 @@ import { StudioService } from '../mygo';
 import { isMyGo } from 'mygo-runtime';
 import type {
   AppInfo,
+  AccountAPIDebugResult,
+  AccountDebugEndpoint,
   ProviderModelCatalogResult,
   UpdateCheckResult,
   UpdateDownloadState,
@@ -135,6 +137,9 @@ export const StudioApi = {
       return [];
     }
   },
+
+  debugAccountAPI: (accountId: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> =>
+    StudioService.debugAccountAPI(accountId, endpoint),
 
   getQuotas: async (): Promise<Record<string, AccountQuotaSnapshot>> => {
     try {

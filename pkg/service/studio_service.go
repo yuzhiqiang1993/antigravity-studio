@@ -1122,6 +1122,11 @@ func (s *StudioService) GetAccounts() []model.AccountInfo {
 	return s.accountStore.GetAccounts()
 }
 
+// DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
+func (s *StudioService) DebugAccountAPI(accountID string, endpoint string) (*model.AccountAPIDebugResult, error) {
+	return s.debugAccountAPI(accountID, endpoint)
+}
+
 // GetTopRelayBackupAccounts 返回指定模型族当前可用的接力候选预览。
 // 1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts：只做展示预览，不修改服务绑定。
 func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID string) []model.AccountInfo {

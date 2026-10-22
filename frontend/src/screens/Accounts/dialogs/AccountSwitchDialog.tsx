@@ -140,6 +140,8 @@ const HostOptionCard: React.FC<{
  */
 export interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
+  /** 目标账号的订阅层级（由配额快照解析）；为 null 时不显示徽章 */
+  tier?: AccountTier | null;
   /** 当前配置（用于读取 defaultSwitchTarget / lastSwitchApplyTo*） */
   defaultSwitchTarget?: string | null;
   lastSwitchApplyToIde?: boolean | null;
@@ -161,6 +163,7 @@ export interface AccountSwitchDialogProps {
 
 export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
+  tier = null,
   defaultSwitchTarget,
   lastSwitchApplyToIde,
   lastSwitchApplyToAppCli,
@@ -240,8 +243,7 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   }, [targetAccount.id, hasRunningTarget]);
 
   const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
-  const tier = (String(targetAccount.profile?.tier || 'FREE').toUpperCase() as AccountTier) || 'FREE';
-  const tierStyle = tierBadgeStyle(tier, isDark);
+  const tierStyle = tier ? tierBadgeStyle(tier, isDark) : null;
 
   // 共享卡片标题（根据安装组合自适应）
   const sharedCardTitle = (() => {
@@ -410,16 +412,18 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
               </StudioTooltip>
             </div>
 
-            <span
-              className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold"
-              style={{
-                backgroundColor: tierStyle.bg,
-                color: tierStyle.text,
-                borderColor: tierStyle.border,
-              }}
-            >
-              {tierLabel(tier)}
-            </span>
+            {tier !== null && tier !== undefined && tierStyle && (
+              <span
+                className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold"
+                style={{
+                  backgroundColor: tierStyle.bg,
+                  color: tierStyle.text,
+                  borderColor: tierStyle.border,
+                }}
+              >
+                {tierLabel(tier)}
+              </span>
+            )}
           </div>
 
           {/* 选择目标应用 */}
