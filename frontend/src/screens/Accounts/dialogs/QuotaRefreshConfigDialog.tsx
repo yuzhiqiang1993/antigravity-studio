@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Timer } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { useTranslation } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
 
 export interface QuotaRefreshConfigDialogProps {
   open: boolean;
@@ -39,12 +40,25 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(initialEnabled);
   const [activeSeconds, setActiveSeconds] = useState(initialActive || 60);
-  const [bgSeconds, setBgSeconds] = useState(initialBg || 300);
+  const [bgSeconds, setBgSeconds] = useState(initialBg || 600);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || savingRef.current) return;
+    setEnabled(initialEnabled);
+    setActiveSeconds(initialActive);
+    setBgSeconds(initialBg);
+  }, [open, initialEnabled, initialActive, initialBg]);
 
   if (!open) return null;
 
+  const dismiss = () => {
+    if (!savingRef.current) onClose();
+  };
   const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSave({
@@ -53,7 +67,10 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
         backgroundIntervalSeconds: bgSeconds,
       });
       onClose();
+    } catch (err: unknown) {
+      notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -64,20 +81,22 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
       subtitle={t('quotaRefreshDialogCardDesc' as never) || '分别配置活跃账号与备用账号的自动同步频率'}
       icon={<Timer size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
       maxWidth={520}
-      onDismiss={onClose}
+      onDismiss={dismiss}
       actions={
         <div className="flex items-center justify-end gap-2.5">
           <StudioButton
             type="button"
             variant="outlined"
             size="sm"
-            onClick={onClose}
+            disabled={saving}
+            onClick={dismiss}
           >
             {t('commonCancel' as never) || '取消'}
           </StudioButton>
           <StudioButton
             type="button"
             loading={saving}
+            disabled={saving}
             size="sm"
             onClick={handleSave}
           >

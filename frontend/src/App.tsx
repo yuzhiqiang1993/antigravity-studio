@@ -71,8 +71,8 @@ export default function App() {
       if (Array.isArray(sessions)) useOverviewStore.getState().setActiveSessions(sessions as any);
     });
 
-    const cancelQuota = StudioEvents.onQuotaUpdated(() => {
-      useAccountStore.getState().fetchQuotas();
+    const cancelQuota = StudioEvents.onQuotaUpdated((event) => {
+      useAccountStore.getState().applyQuotaSnapshot(event.account_id, event.quota);
     });
 
     // 系统配置变更直接采用后端推送的最新快照
@@ -89,7 +89,8 @@ export default function App() {
 
     // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
     const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged(() => {
-      loadData();
+      useOverviewStore.getState().fetchSummary();
+      useOverviewStore.getState().fetchHosts();
     });
 
     // 宿主代理接管状态变更事件

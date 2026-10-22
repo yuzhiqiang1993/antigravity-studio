@@ -159,7 +159,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         notify[mapped.successCount > 0 && mapped.failedCount === 0 ? 'success' : 'warning'](
           t('accountsWakeSuccessNotice', { count: mapped.successCount })
         );
-        StudioApi.refreshQuotas().catch(() => undefined);
       }
     });
     return () => {

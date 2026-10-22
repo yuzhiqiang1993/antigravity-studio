@@ -209,9 +209,9 @@ export const L6_SETTINGS_ZH = {
   updateDialogAvailableTitle: '发现新版本 v$version',
 
   // ── 配额刷新配置弹窗（QuotaRefreshConfigDialog） ──
-  quotaRefreshDialogCardDesc: '分别配置活跃账号与备用账号的自动同步频率',
-  quotaRefreshActiveSectionDesc: 'IDE 与代理当前正在使用的账号',
-  quotaRefreshBackgroundSectionDesc: '备用账号池，保持额度数据最新以备接力',
+  quotaRefreshDialogCardDesc: '分别配置有活跃会话的账号与其他账号的自动同步频率',
+  quotaRefreshActiveSectionDesc: '系统实际观测到有活跃会话的账号',
+  quotaRefreshBackgroundSectionDesc: '没有活跃会话的其他账号，包括主号、置顶和备用账号',
   quotaRefreshCustomPlaceholder: '输入数值',
   quotaRefreshCustomHint: '选择「自定义…」后填写数值与单位',
   quotaRefreshActiveMinHint: '活跃账号间隔过短会显著增加官方接口压力',
@@ -418,9 +418,9 @@ export const L6_SETTINGS_EN = {
   updateDialogUpToDateDesc: 'Current v$version is the latest release, no update needed',
   updateDialogAvailableTitle: 'New version v$version available',
 
-  quotaRefreshDialogCardDesc: 'Configure auto-sync frequency for the active and standby accounts',
-  quotaRefreshActiveSectionDesc: 'The account currently used by the IDE and the proxy',
-  quotaRefreshBackgroundSectionDesc: 'Standby account pool kept fresh so it can take over at any time',
+  quotaRefreshDialogCardDesc: 'Configure auto-sync frequency for accounts with active sessions and all other accounts',
+  quotaRefreshActiveSectionDesc: 'Accounts with active sessions observed by the system',
+  quotaRefreshBackgroundSectionDesc: 'All accounts without active sessions, including primary, pinned and standby accounts',
   quotaRefreshCustomPlaceholder: 'Enter a value',
   quotaRefreshCustomHint: 'Pick "Custom…" then fill in a value and unit',
   quotaRefreshActiveMinHint: 'Too short an interval for the active account adds heavy upstream pressure',

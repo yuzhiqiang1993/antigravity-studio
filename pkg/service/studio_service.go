@@ -94,6 +94,32 @@ type StudioServiceDependencies struct {
 	PricingCatalog *store.PricingCatalog
 }
 
+// activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
+func activeQuotaAccounts(accounts []model.AccountInfo, sessions []model.ActiveSessionNodeState) []model.AccountInfo {
+	ids := make(map[string]bool)
+	emails := make(map[string]bool)
+	for _, session := range sessions {
+		if !session.IsOfficial || session.IsRetiring {
+			continue
+		}
+		if session.AccountID != "" {
+			ids[session.AccountID] = true
+		}
+		if email := strings.ToLower(strings.TrimSpace(session.AccountEmail)); email != "" {
+			emails[email] = true
+		}
+	}
+	seen := make(map[string]bool)
+	var active []model.AccountInfo
+	for _, account := range accounts {
+		if !seen[account.ID] && (ids[account.ID] || emails[strings.ToLower(strings.TrimSpace(account.Profile.Email))]) {
+			seen[account.ID] = true
+			active = append(active, account)
+		}
+	}
+	return active
+}
+
 // NewStudioService 创建 StudioService 统一外观实例。
 // paths 保留用于兼容已有调用；新代码应使用 NewStudioServiceWithDependencies 注入共享依赖。
 func NewStudioService(
@@ -225,56 +251,10 @@ func NewStudioServiceWithDependencies(
 			accountStore,
 			configStore,
 			func() []model.AccountInfo {
-				activeEmails := make(map[string]bool)
-				if hostAccountSync != nil {
-					ide, appCli := hostAccountSync.ActiveEmails()
-					if ide != "" {
-						activeEmails[strings.ToLower(ide)] = true
-					}
-					if appCli != "" {
-						activeEmails[strings.ToLower(appCli)] = true
-					}
+				if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
+					return nil
 				}
-				servingIDs := make(map[string]bool)
-				if accountPool != nil {
-					for _, id := range accountPool.GetHostServingAccounts() {
-						servingIDs[id] = true
-					}
-					for _, id := range accountPool.GetSessionServingAccounts() {
-						servingIDs[id] = true
-					}
-				}
-				if proxyServer != nil {
-					if reg := proxyServer.GetInFlightRegistry(); reg != nil {
-						for _, id := range reg.ActiveAccountIDs() {
-							servingIDs[id] = true
-						}
-						for _, email := range reg.ActiveAccountEmails() {
-							activeEmails[strings.ToLower(email)] = true
-						}
-					}
-				}
-
-				backupMap := make(map[string]bool)
-				if accountPool != nil {
-					for _, b := range accountPool.GetTopRelayBackupAccounts("", "gemini") {
-						backupMap[b.ID] = true
-					}
-				}
-
-				all := accountStore.GetAccounts()
-				seen := make(map[string]bool)
-				var actives []model.AccountInfo
-				for _, a := range all {
-					isHost := activeEmails[strings.ToLower(a.Profile.Email)] || a.IsActive || a.IsPinned
-					isServing := servingIDs[a.ID]
-					isBackup := backupMap[a.ID]
-					if (isHost || isServing || isBackup) && !seen[a.ID] {
-						seen[a.ID] = true
-						actives = append(actives, a)
-					}
-				}
-				return actives
+				return activeQuotaAccounts(accountStore.GetAccounts(), proxyServer.GetInFlightRegistry().GetActiveSessions())
 			},
 		)
 	}
@@ -958,10 +938,18 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 // SaveConfig 保存系统配置
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	if _, err := s.updateConfig(func(current *model.AppConfig) error {
+		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
+			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
+				return err
+			}
+		}
 		*current = cfg
 		return nil
 	}); err != nil {
 		return err
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
 	}
 	s.pruneActivityLogsNow()
 	return nil
@@ -1065,8 +1053,23 @@ func (s *StudioService) UpdateLanguage(lang string) error {
 	return err
 }
 
+// 两档均允许 1 秒到 24 小时，拒绝无效输入而不改写用户配置。
+func validateQuotaRefreshIntervals(activeSec, bgSec int) error {
+	const maxSeconds = 24 * 60 * 60
+	if activeSec < 1 || activeSec > maxSeconds {
+		return fmt.Errorf("quota active interval must be between 1 and %d seconds", maxSeconds)
+	}
+	if bgSec < 1 || bgSec > maxSeconds {
+		return fmt.Errorf("quota background interval must be between 1 and %d seconds", maxSeconds)
+	}
+	return nil
+}
+
 // UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
 func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
+	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
+		return err
+	}
 	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
 		cfg.QuotaAutoRefreshEnabled = enabled
 		cfg.QuotaActiveIntervalSeconds = activeSec
@@ -1076,7 +1079,7 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -1998,7 +2001,7 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2168,7 +2171,7 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2197,7 +2200,7 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2228,7 +2231,7 @@ func (s *StudioService) ToggleCustomModel(bindingID string) error {
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2264,7 +2267,7 @@ func (s *StudioService) DeleteSingleModel(bindingID string) error {
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2284,7 +2287,7 @@ func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) er
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }
@@ -2312,7 +2315,7 @@ func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string
 		return err
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Restart()
+		s.quotaPoller.Wake()
 	}
 	return nil
 }

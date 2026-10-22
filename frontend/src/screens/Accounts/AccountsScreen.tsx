@@ -95,8 +95,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
 
   // 5. 正在刷新的账号 ID 集合与全局刷新状态
-  const [refreshingAccountIds, setRefreshingAccountIds] = useState<Set<string>>(new Set());
-  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
+  const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
+  const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
 
   // 6. 调度池配置
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>({
@@ -212,10 +212,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     };
 
     StudioApi.syncHostAccounts()
-      .then(() => {
-        onRefresh();
-        return refreshHostsAndSessions();
-      })
+      .then(() => refreshHostsAndSessions())
       .catch(() => refreshHostsAndSessions());
 
     // 实时监听活跃会话事件更新（加入结构性状态比对，阻断流式期间高频 token 广播引发的无意义全屏重渲染）
@@ -254,9 +251,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
       setHostActiveEmails(emails);
     });
-    const unlistenAccounts = StudioEvents.onAccountListUpdated(() => onRefresh());
+
     const unlistenConfig = StudioEvents.onConfigUpdated((cfg: any) => {
       if (!cfg) return;
+      setQuotaRefreshConfig({
+        enabled: cfg.quota_auto_refresh_enabled ?? true,
+        activeIntervalSeconds: cfg.quota_active_interval_seconds ?? 60,
+        backgroundIntervalSeconds: cfg.quota_background_interval_seconds ?? 600,
+      });
       setSwitchDefaults({
         target: cfg.default_switch_target ?? 'all',
         lastApplyToIde: cfg.last_switch_apply_to_ide ?? null,
@@ -292,7 +294,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       if (typeof unlistenSessions === 'function') unlistenSessions();
       if (typeof unlistenHosts === 'function') unlistenHosts();
       if (typeof unlistenActiveEmails === 'function') unlistenActiveEmails();
-      if (typeof unlistenAccounts === 'function') unlistenAccounts();
       if (typeof unlistenConfig === 'function') unlistenConfig();
       if (typeof unlistenScreening === 'function') unlistenScreening();
       if (typeof unlistenWake === 'function') unlistenWake();
@@ -559,35 +560,43 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 刷新所有账号配额
   const handleRefreshAllQuotas = async () => {
-    if (isRefreshingAll) return;
-    setIsRefreshingAll(true);
+    if (useAccountStore.getState().isRefreshingAll) return;
     notify.info(t('accountsRefreshingTooltip' as never) || '正在向 Google 官方上游并发查询所有账号最新额度...');
     try {
-      await StudioApi.refreshQuotas();
-      onRefresh();
-      notify.success(t('noticeQuotasUpdatedAll' as never) || '全量账号配额快照已更新并同步到本地。');
+      const results = Object.values(await useAccountStore.getState().refreshQuotas());
+      const failures = results.filter((result) => !result.success);
+      if (failures.length > 0) {
+        const message = t('noticeQuotasRefreshSummary', {
+          successCount: results.length - failures.length,
+          failedCount: failures.length,
+        });
+        const details = failures.map((result) =>
+          `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
+        ).join('\n');
+        notify[failures.length === results.length ? 'error' : 'warning'](`${message}\n${details}`);
+      } else if (results.length > 0) {
+        notify.success(t('noticeQuotasUpdatedAll'));
+      } else {
+        notify.info(t('noticeQuotasRefreshEmpty'));
+      }
     } catch (err: any) {
-      notify.error(err?.message || t('noticeQuotasUpdateFailedAll' as never) || '连接 Google 配额接口超时，请检查网络或代理设置。');
-    } finally {
-      setIsRefreshingAll(false);
+      notify.error(t('noticeQuotasUpdateFailedAll', { error: err?.message || t('commonError') }));
     }
   };
 
   // 单号立即刷新
   const handleRefreshSingleAccount = async (accountId: string) => {
-    setRefreshingAccountIds((prev) => new Set(prev).add(accountId));
+    const state = useAccountStore.getState();
+    if (state.refreshingAccountIds.has(accountId) || state.isRefreshingAll) return;
     try {
-      await StudioApi.refreshAccountQuota(accountId);
-      onRefresh();
-      notify.success(t('noticeTokenRefreshed' as never) || '已从 Google 官方上游拉取最新额度快照。');
+      const result = await state.refreshAccountQuota(accountId);
+      if (!result.success) {
+        notify.error(t('noticeQuotaRefreshFailedSingle', { error: result.message || t('commonError') }));
+        return;
+      }
+      notify.success(t('noticeQuotaRefreshedSingle'));
     } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '单账号配额拉取失败。');
-    } finally {
-      setRefreshingAccountIds((prev) => {
-        const next = new Set(prev);
-        next.delete(accountId);
-        return next;
-      });
+      notify.error(t('noticeQuotaRefreshFailedSingle', { error: err?.message || t('commonError') }));
     }
   };
 
@@ -1232,7 +1241,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                     report.appCli.status === 'CONFIRMED' ||
                     report.appCli.status === 'PENDING_RESTART')
                 ) {
-                  await StudioApi.refreshAccountQuota(report.appliedAccount.id).catch(() => null);
                   await StudioApi.syncOfficialModels().catch(() => {});
                 }
                 const freshConfig = await StudioApi.getConfig().catch(() => null);
@@ -1410,17 +1418,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           activeIntervalSeconds={quotaRefreshConfig.activeIntervalSeconds}
           backgroundIntervalSeconds={quotaRefreshConfig.backgroundIntervalSeconds}
           onSave={async (cfg) => {
-            try {
-              await StudioApi.updateQuotaRefreshConfig(
-                cfg.enabled,
-                cfg.activeIntervalSeconds,
-                cfg.backgroundIntervalSeconds
-              );
-              setQuotaRefreshConfig(cfg);
-              notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
-            } catch (err: any) {
-              notify.error(`${t('commonError' as never) || '保存失败'}: ${err?.message || '未知错误'}`);
-            }
+            await StudioApi.updateQuotaRefreshConfig(
+              cfg.enabled,
+              cfg.activeIntervalSeconds,
+              cfg.backgroundIntervalSeconds
+            );
+            setQuotaRefreshConfig(cfg);
+            notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
           }}
           isDark={isDark}
         />
