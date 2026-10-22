@@ -1,5 +1,7 @@
 import React from 'react';
 import { X, Copy, Check, Braces } from 'lucide-react';
+import copy from 'react-useanimations/lib/copy';
+import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
 import { useTranslation } from '../../../i18n';
 import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
 
@@ -74,20 +76,29 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
             <h2 className="truncate text-base font-bold leading-tight">{title}</h2>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={onCopy}
-              aria-label={s.modelsCopyJson}
-              title={s.modelsCopyJson}
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-              style={{
-                color: copied
-                  ? 'var(--studio-status-success, #047857)'
-                  : 'var(--studio-text-tertiary, #475569)',
-              }}
-            >
-              {copied ? <Check size={17} /> : <Copy size={17} />}
-            </button>
+            <StudioAnimatedIcon
+              animation={copy}
+              size={17}
+              disabled={copied}
+              fallback={copied ? <Check size={17} /> : <Copy size={17} />}
+              render={(events, icon) => (
+                <button
+                  {...events}
+                  type="button"
+                  onClick={onCopy}
+                  aria-label={s.modelsCopyJson}
+                  title={s.modelsCopyJson}
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                  style={{
+                    color: copied
+                      ? 'var(--studio-status-success, #047857)'
+                      : 'var(--studio-text-tertiary, #475569)',
+                  }}
+                >
+                  {icon}
+                </button>
+              )}
+            />
             <button
               type="button"
               onClick={onDismiss}
@@ -131,20 +142,29 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
           >
             {s.commonClose}
           </button>
-          <button
-            type="button"
-            onClick={onCopy}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
-            style={{
-              backgroundColor: copied
-                ? 'var(--studio-status-success, #047857)'
-                : 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{s.modelsCopyJson}</span>
-          </button>
+          <StudioAnimatedIcon
+            animation={copy}
+            size={14}
+            disabled={copied}
+            fallback={copied ? <Check size={14} /> : <Copy size={14} />}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                onClick={onCopy}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
+                style={{
+                  backgroundColor: copied
+                    ? 'var(--studio-status-success, #047857)'
+                    : 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                }}
+              >
+                {icon}
+                <span>{s.modelsCopyJson}</span>
+              </button>
+            )}
+          />
         </div>
       </div>
     </StudioModalBackdrop>
