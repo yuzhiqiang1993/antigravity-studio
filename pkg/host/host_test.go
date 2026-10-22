@@ -1,7 +1,9 @@
 package host
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -105,6 +107,107 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		}
 	})
 
+	t.Run("parent session resolver follows disk sources and expires negative cache", func(t *testing.T) {
+		home := t.TempDir()
+		resolver := NewParentSessionResolver(home)
+		childID := "subagent-child"
+		if got := resolver.ResolveParentSessionID(childID); got != "" {
+			t.Fatalf("initial parent = %q, want empty", got)
+		}
+
+		subagentFile := filepath.Join(home, ".gemini", "antigravity", "brain", "subagent-parent", ".system_generated", "subagents", childID+".json")
+		if err := os.MkdirAll(filepath.Dir(subagentFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(subagentFile, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := resolver.ResolveParentSessionID(childID); got != "" {
+			t.Fatalf("unexpired negative cache returned parent %q", got)
+		}
+		resolver.mu.Lock()
+		resolver.negativeCacheStamps[childID] = time.Now().Add(-time.Duration(negativeCacheTTLMs+1) * time.Millisecond).UnixMilli()
+		resolver.mu.Unlock()
+		if got := resolver.ResolveParentSessionID(childID); got != "subagent-parent" {
+			t.Fatalf("subagent metadata parent = %q", got)
+		}
+
+		messageChild := "message-child"
+		messagesDir := filepath.Join(home, ".gemini", "antigravity", "brain", messageChild, ".system_generated", "messages")
+		if err := os.MkdirAll(messagesDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		message := `{"sender":"message-parent","text":"Message from Parent Agent"}`
+		if err := os.WriteFile(filepath.Join(messagesDir, "001.json"), []byte(message), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := resolver.ResolveParentSessionID(messageChild); got != "message-parent" {
+			t.Fatalf("message parent = %q", got)
+		}
+
+		dbPath := filepath.Join(home, ".gemini", "antigravity", "conversation_summaries.db")
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT)`); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO conversation_summaries (conversation_id, parent_conversation_id) VALUES (?, ?)`, "db-child", "db-parent"); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := resolver.ResolveParentSessionID("db-child"); got != "db-parent" {
+			t.Fatalf("database parent = %q", got)
+		}
+	})
+
+	t.Run("watcher emits only deduplicated state changes", func(t *testing.T) {
+		phase := 0
+		var emitted [][]model.HostDetailedStatus
+		watcher := NewHostWatcher(func() []model.HostDetailedStatus {
+			app := model.HostDetailedStatus{Type: model.HostTypeApp, Name: "App", IsInstalled: true}
+			if phase > 0 {
+				app.IsRunning = true
+			}
+			hosts := []model.HostDetailedStatus{app}
+			if phase == 1 {
+				hosts = append([]model.HostDetailedStatus{{Type: model.HostTypeApp, Name: "stale", IsInstalled: true}}, hosts...)
+			}
+			if phase > 1 {
+				hosts = append(hosts, model.HostDetailedStatus{Type: model.HostTypeCLI, Name: "CLI", IsInstalled: true})
+			}
+			return hosts
+		}, time.Hour, func(changed []model.HostDetailedStatus) {
+			emitted = append(emitted, changed)
+		})
+
+		watcher.sample(false)
+		watcher.sample(true)
+		phase = 1
+		watcher.sample(true)
+		watcher.sample(true)
+		phase = 2
+		watcher.sample(true)
+
+		if len(emitted) != 2 {
+			t.Fatalf("change callback count = %d, want 2", len(emitted))
+		}
+		if len(emitted[0]) != 1 || emitted[0][0].Type != model.HostTypeApp || !emitted[0][0].IsRunning {
+			t.Fatalf("changed app callback = %+v", emitted[0])
+		}
+		if len(emitted[1]) != 1 || emitted[1][0].Type != model.HostTypeCLI {
+			t.Fatalf("added CLI callback = %+v", emitted[1])
+		}
+	})
+
 	t.Run("watcher lifecycle is idempotent", func(t *testing.T) {
 		var calls atomic.Int32
 		sampled := make(chan struct{})
@@ -149,6 +252,60 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		if got := stoppedCalls.Load(); got != 0 {
 			t.Fatalf("watcher started after Stop and sampled %d times", got)
+		}
+	})
+
+	t.Run("app protobuf rename and purge preserve unknown fields", func(t *testing.T) {
+		home := t.TempDir()
+		path := appPBPath(home)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		codec := &ProtobufCodec{}
+		unknownSummary := codec.EncodeStringField(99, "opaque-summary")
+		summary := append(codec.EncodeStringField(1, "old title"), unknownSummary...)
+		entry := append(codec.EncodeStringField(1, "app-session"), codec.EncodeLengthDelimited(2, summary)...)
+		unknownTop := codec.EncodeVarintField(77, 42)
+		raw := append(codec.EncodeLengthDelimited(1, entry), unknownTop...)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if !SyncHostSessionRename(model.SessionSourceStandaloneApp, "app-session", "new title", home, "") {
+			t.Fatal("app protobuf session was not renamed")
+		}
+		renamed, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(renamed, unknownSummary) || !bytes.Contains(renamed, unknownTop) {
+			t.Fatalf("rename discarded unknown protobuf fields: %x", renamed)
+		}
+		topFields, err := readSessionProtoFields(renamed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entryFields, err := readSessionProtoFields(findSessionField(topFields, 1, 2).bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		summaryFields, err := readSessionProtoFields(findSessionField(entryFields, 2, 2).bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if title := findSessionField(summaryFields, 1, 2); title == nil || string(title.bytes) != "new title" {
+			t.Fatalf("renamed protobuf title field = %+v", title)
+		}
+
+		if !PurgeHostSession("app-session", home, "") {
+			t.Fatal("app protobuf session was not purged")
+		}
+		purged, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(purged, unknownTop) {
+			t.Fatalf("purge result = %x, want preserved top-level field %x", purged, unknownTop)
 		}
 	})
 
