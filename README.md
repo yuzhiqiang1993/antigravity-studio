@@ -188,6 +188,18 @@ bunx mygo build
 bunx mygo build -platform darwin/universal
 ```
 
+对外发布请用 `task release PLATFORM=darwin/arm64`（或直接跑 `scripts/release-build.sh darwin/arm64`）。
+它会在 MyGo 打包流程里用 garble `-literals` 混淆 Go 代码，并对前端自研 JS chunk 做标识符混淆和 Base64 字符串数组编码。
+Go 的导出方法、反射或协议需要的名称仍可能保留；前端也保留属性名、模块导入及导出契约，混淆是增加分析成本，不是加密保密。
+React、GSAP 等 `vendor-*` chunk 跳过混淆，不启用控制流平坦化、反调试或属性重命名。
+普通 `bunx mygo build` 仍然是不混淆的快速本地构建，`task dev` / `build:dev` 不受影响。
+
+单独构建混淆前端可运行 `STUDIO_OBFUSCATE=1 bun run --cwd frontend build`。
+混淆在打包器计算最终文件哈希前执行，MyGo 嵌入的就是混淆后的 `frontend/dist`，不额外保留明文副本或 source map。
+
+garble 需要重建 Go 链接器，因此发布构建的 GOROOT 不能在 `GOMODCACHE` 内。
+优先用 `STUDIO_GO_ROOT` 指定，其次自动使用 `.mygo/tools/goroot`（可用 `go install golang.org/dl/go<版本>@latest` 后下载到该目录）。
+
 可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。模块职责、启动关闭顺序和扩展协议见 [架构与扩展](docs/架构与扩展.md)。
 
 ---
