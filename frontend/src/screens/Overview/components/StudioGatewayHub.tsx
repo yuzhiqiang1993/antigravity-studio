@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { useThemeStore } from '../../../stores/useThemeStore';
 import { formatGroupedInt, splitLatencyText } from '../types';
 import { themePrimary } from './hostTheme';
 import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
@@ -44,6 +45,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const iconRef = useRef<HTMLDivElement | null>(null);
   const [isAddressHovered, setIsAddressHovered] = useState(false);
   const isWorking = activeChannelsCount > 0 || activeSessionCount > 0;
+  const reduceMotion = useThemeStore((state) => state.reduceMotion);
   const primary = themePrimary();
   const strategyName = useMemo(() => formatStrategyName(routingStrategyName, s), [routingStrategyName, s]);
   const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
@@ -110,7 +112,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
           isGatewayRunning={isGatewayRunning}
           isWorking={isWorking}
           totalRequestsToday={totalRequestsToday}
-          motionEnabled={motionEnabled}
+          motionEnabled={motionEnabled && !reduceMotion}
           contentDescription={s.topologyGatewayHubContentDesc}
         />
 
@@ -319,6 +321,14 @@ interface HubCenterVisualProps {
   contentDescription: string;
 }
 
+// 分界线穿过触手之间的留白，保留原始 SVG 轮廓；x=540 是固定的接合轴。
+const HUB_TENTACLES = [
+  { points: '540,0 1024,0 1024,350 700,350 540,455', period: 2200, phase: 0, angle: 8 },
+  { points: '540,455 700,350 1024,350 1024,520 540,520', period: 1900, phase: 1.4, angle: 6 },
+  { points: '540,580 1024,580 1024,720 650,720 540,660', period: 2400, phase: 2.8, angle: 7 },
+  { points: '540,660 650,720 1024,720 1024,1024 540,1024', period: 2100, phase: 4.2, angle: 8 },
+];
+
 function HubCenterVisual({
   iconRef,
   primary,
@@ -330,6 +340,8 @@ function HubCenterVisual({
   contentDescription,
 }: HubCenterVisualProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const markRef = useRef<SVGSVGElement | null>(null);
+  const markId = useId();
   const [isHovered, setIsHovered] = useState(false);
 
   // 状态与激波引用（保持时钟连续）
@@ -370,6 +382,7 @@ function HubCenterVisual({
     const ctx = canvas.getContext('2d');
     if (!ctx) return undefined;
 
+    const tentacles = markRef.current?.querySelectorAll<SVGGElement>('[data-hub-tentacle]');
     let rafId = 0;
     let lastTime = performance.now();
 
@@ -564,11 +577,15 @@ function HubCenterVisual({
         }
       }
 
-      // 4. Logo 弹性心跳共振（1.0 ~ 1.03）
-      const resT = (now % 2400) / 1200;
-      const resProg = resT <= 1 ? resT : 2 - resT;
-      const resonance = allowMotion ? 1.0 + 0.03 * fastOutSlowIn(resProg) : 1.0;
-      const finalScale = (1.0 + (resonance - 1.0) * state.workingAlpha) * state.hoverScale;
+      // 4. 主体不再整体心跳，四根触手错峰摆动；接合轴不位移，停工时沿用 400ms 归位。
+      tentacles?.forEach((element, index) => {
+        const { period, phase, angle } = HUB_TENTACLES[index];
+        const swing = allowMotion
+          ? Math.sin(now * Math.PI * 2 / period + phase) * angle * state.workingAlpha
+          : 0;
+        element.setAttribute('transform', `translate(540 0) skewY(${swing.toFixed(3)}) translate(-540 0)`);
+      });
+      const finalScale = allowMotion ? state.hoverScale : 1;
 
       const iconElem = iconRef.current;
       if (iconElem) {
@@ -596,22 +613,39 @@ function HubCenterVisual({
         style={{ width: 80, height: 80 }}
       />
 
-      {/* 中心 Logo 容器（54dp x 54dp，内嵌 52dp 品牌图标，跟随 hoverScale 与 resonance 缩放） */}
+      {/* 中心 Logo 容器保持原尺寸与连线锚点，仅右侧触手响应工作态。 */}
       <div
         ref={iconRef}
         className="relative flex h-[54px] w-[54px] cursor-pointer items-center justify-center transition-transform duration-75"
         style={{ willChange: 'transform' }}
       >
-        <span
+        <svg
+          ref={markRef}
           role="img"
           aria-label={contentDescription}
           className="h-[52px] w-[52px]"
-          style={{
-            backgroundColor: primary,
-            WebkitMask: "url('/ic_logo_transparent.svg') center / contain no-repeat",
-            mask: "url('/ic_logo_transparent.svg') center / contain no-repeat",
-          }}
-        />
+          viewBox="0 0 1024 1024"
+          fill={primary}
+        >
+          <defs>
+            <mask id={`${markId}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" style={{ maskType: 'alpha' }}>
+              <image href="/ic_logo_transparent.svg" width="1024" height="1024" />
+            </mask>
+            {HUB_TENTACLES.map(({ points }, index) => (
+              <clipPath key={index} id={`${markId}-arm-${index}`}>
+                <polygon points={points} />
+              </clipPath>
+            ))}
+          </defs>
+          <path mask={`url(#${markId}-mask)`} d="M0 0H540V1024H0Z M540 520H1024V580H540Z" />
+          {HUB_TENTACLES.map((_, index) => (
+            <g key={index} data-hub-tentacle={index}>
+              <g clipPath={`url(#${markId}-arm-${index})`}>
+                <rect width="1024" height="1024" mask={`url(#${markId}-mask)`} />
+              </g>
+            </g>
+          ))}
+        </svg>
       </div>
     </div>
   );
