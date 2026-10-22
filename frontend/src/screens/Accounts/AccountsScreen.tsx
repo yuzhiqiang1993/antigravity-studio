@@ -32,8 +32,6 @@ import {
 import { calculateDisplayAccounts } from './displaySorter';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
-import { TierOverviewCards } from './TierOverviewCards';
-import { summarizeTierGroups } from './tierOverview';
 import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
@@ -331,34 +329,30 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     return counts;
   }, [targetScopeAccounts, quotas]);
 
-  const tierSummaries = useMemo(() => {
-    const nowEpochSeconds = Math.floor(Date.now() / 1000);
-    return summarizeTierGroups(
-      targetScopeAccounts.map((account) => {
-        const snapshot = quotas[account.id];
-        return {
-          group: resolveTierGroup(snapshot, account.status),
-          groups: snapshot?.groups,
-          models: snapshot?.models,
-        };
-      }),
-      nowEpochSeconds
-    );
-  }, [targetScopeAccounts, quotas]);
-
   const tierFilterOptions = useMemo<TierFilterOption[]>(() => {
     const options: TierFilterOption[] = [
       { value: 'ALL', label: t('accountsTierFilterAll'), count: targetScopeAccounts.length },
-      { value: 'ULTRA', label: t('accountsTierGroupUltra'), count: tierCounts.ULTRA },
-      { value: 'PRO', label: t('accountsTierGroupPro'), count: tierCounts.PRO },
-      { value: 'FREE', label: t('accountsTierGroupFree'), count: tierCounts.FREE },
-      { value: 'UNAVAILABLE', label: t('accountsTierGroupUnavailable'), count: tierCounts.UNAVAILABLE },
     ];
-    if (tierCounts.UNKNOWN > 0) {
-      options.push({ value: 'UNKNOWN', label: t('accountsTierGroupUnknown'), count: tierCounts.UNKNOWN });
+    // 数量为 0 的分类不展示，避免表头堆一排无意义的 0。
+    const groups: Array<[TierGroup, string]> = [
+      ['ULTRA', t('accountsTierGroupUltra')],
+      ['PRO', t('accountsTierGroupPro')],
+      ['FREE', t('accountsTierGroupFree')],
+      ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
+      ['UNKNOWN', t('accountsTierGroupUnknown')],
+    ];
+    for (const [group, label] of groups) {
+      if (tierCounts[group] > 0) {
+        options.push({ value: group, label, count: tierCounts[group] });
+      }
     }
     return options;
   }, [t, targetScopeAccounts.length, tierCounts]);
+
+  // 当前筛选的分类归零时（如切到 Claude 标签页）自动回到全部，避免停在空列表。
+  useEffect(() => {
+    if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) setTierFilter('ALL');
+  }, [tierFilter, tierCounts]);
 
   const dashboardHostAccount = useMemo(
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
@@ -866,14 +860,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
       {/* 3. 独立内部滚动区域 (只滚动卡片列表，下滑时卡片穿入吸顶栏下方) */}
       <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0">
-        {accounts.length > 0 && (
-          <TierOverviewCards
-            summaries={tierSummaries}
-            value={tierFilter}
-            onSelect={setTierFilter}
-            isDark={isDark}
-          />
-        )}
         {visibleAccounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <p className="text-sm">
