@@ -95,16 +95,6 @@ func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *mode
 		return nil
 	}
 
-	var suffixes []string
-	switch platform {
-	case "macos":
-		suffixes = []string{".dmg", ".pkg"}
-	case "windows":
-		suffixes = []string{".exe", ".msi"}
-	default:
-		suffixes = []string{".deb", ".rpm", ".appimage", ".tar.gz"}
-	}
-
 	match := func(wantArch string) *model.ReleaseAsset {
 		for i := range release.Assets {
 			asset := &release.Assets[i]
@@ -112,10 +102,8 @@ func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *mode
 			if asset.DownloadURL == "" || !strings.Contains(name, "-"+platform+"-"+wantArch) {
 				continue
 			}
-			for _, suffix := range suffixes {
-				if strings.HasSuffix(name, suffix) {
-					return asset
-				}
+			if canLaunchInstaller(goos, name) {
+				return asset
 			}
 		}
 		return nil
