@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -69,7 +70,8 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatalf("new account store: %v", err)
 	}
 	recorder := &quotaEventRecorder{}
-	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, nil, recorder, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, recorder)
+	poller := NewQuotaPollerWithRefresher(refresher, accountStore, nil, nil)
 	account := model.AccountInfo{
 		ID:      "account-1",
 		Profile: model.AccountProfile{Email: "account-1@example.com"},
@@ -109,6 +111,25 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	}
 	if got := recorder.count(); got != 1 {
 		t.Fatalf("broadcast count = %d, want 1", got)
+	}
+
+	if err := os.Remove(paths.QuotasFile()); err != nil {
+		t.Fatalf("remove quotas file: %v", err)
+	}
+	if err := os.Mkdir(paths.QuotasFile(), 0o700); err != nil {
+		t.Fatalf("replace quotas file with directory: %v", err)
+	}
+	failedCommit := model.AccountInfo{
+		ID:      "failed-commit",
+		Profile: model.AccountProfile{Email: "failed-commit@example.com"},
+		Tokens:  model.OAuthTokens{AccessToken: "token"},
+	}
+	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, 1)
+	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
+		t.Fatal("failed commit published an in-memory snapshot")
+	}
+	if got := recorder.count(); got != 1 {
+		t.Fatalf("failed commit broadcast an event: count=%d", got)
 	}
 
 	beforeCancel := calls.Load()
