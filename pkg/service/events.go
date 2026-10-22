@@ -1,8 +1,6 @@
 package service
 
 import (
-	"sync"
-
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -10,61 +8,48 @@ import (
 
 // 常量定义，保持兼容
 const (
-	EventTopology                = "topology_event"
-	EventAccountQuotaUpdate      = "account_quota_updated"
-	EventAccountListUpdate       = "account_list_updated"
-	EventProxyStatusChanged      = "proxy_status_changed"
-	EventHostStatusChanged       = "host_status_changed"
-	EventHostActiveEmailsChanged = "host_active_emails_changed"
-	EventActivityLogRecord       = "activity_log_recorded"
-	EventUpdateAvailable         = "update_available"
-	EventUpdateDownloadProgress  = "update_download_progress"
-	EventModelCatalogUpdate      = "model_catalog_updated"
-	EventOAuthCompleted          = "oauth_completed_event"
-	EventClaudeScreeningProgress = "claude_screening_progress"
-	EventAccountWakeProgress     = "account_wake_progress"
+	EventTopology                  = "topology_event"
+	EventAccountQuotaUpdate        = "account_quota_updated"
+	EventAccountListUpdate         = "account_list_updated"
+	EventProxyStatusChanged        = "proxy_status_changed"
+	EventHostStatusChanged         = "host_status_changed"
+	EventHostActiveEmailsChanged   = "host_active_emails_changed"
+	EventActivityLogRecord         = "activity_log_recorded"
+	EventUpdateAvailable           = "update_available"
+	EventUpdateDownloadProgress    = "update_download_progress"
+	EventModelCatalogUpdate        = "model_catalog_updated"
+	EventOAuthCompleted            = "oauth_completed_event"
+	EventClaudeScreeningProgress   = "claude_screening_progress"
+	EventAccountWakeProgress       = "account_wake_progress"
 	EventAccountPoolServingChanged = "account_pool_serving_changed"
 )
 
 // MyGo 强类型桌面事件通道声明
 var (
-	MyGoEventTopology                = mygo.NewEvent[model.TopologyEvent]("topology_event")
-	MyGoEventActiveSessions          = mygo.NewEvent[[]model.ActiveSessionNodeState]("active_sessions_event")
-	MyGoEventAccountQuotaUpdate      = mygo.NewEvent[model.QuotaUpdateEvent]("account_quota_updated")
-	MyGoEventAccountListUpdate       = mygo.NewEvent[[]model.AccountInfo]("account_list_updated")
-	MyGoEventProxyStatusChanged      = mygo.NewEvent[model.ProxyStatusEvent]("proxy_status_changed")
-	MyGoEventHostStatusChanged       = mygo.NewEvent[model.HostStatusEvent]("host_status_changed")
-	MyGoEventHostActiveEmailsChanged = mygo.NewEvent[map[string]string]("host_active_emails_changed")
-	MyGoEventActivityLogRecord       = mygo.NewEvent[model.ActivityLog]("activity_log_recorded")
-	MyGoEventUpdateAvailable         = mygo.NewEvent[model.UpdateInfo]("update_available")
-	MyGoEventUpdateDownloadProgress  = mygo.NewEvent[model.UpdateDownloadState]("update_download_progress")
-	MyGoEventModelCatalogUpdate      = mygo.NewEvent[map[string]any]("model_catalog_updated")
-	MyGoEventConfigChanged           = mygo.NewEvent[model.AppConfig]("config_updated")
-	MyGoEventOAuthCompleted          = mygo.NewEvent[model.OAuthCompletedEvent]("oauth_completed_event")
-	MyGoEventClaudeScreeningProgress = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
-	MyGoEventAccountWakeProgress     = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
+	MyGoEventTopology                  = mygo.NewEvent[model.TopologyEvent]("topology_event")
+	MyGoEventActiveSessions            = mygo.NewEvent[[]model.ActiveSessionNodeState]("active_sessions_event")
+	MyGoEventAccountQuotaUpdate        = mygo.NewEvent[model.QuotaUpdateEvent]("account_quota_updated")
+	MyGoEventAccountListUpdate         = mygo.NewEvent[[]model.AccountInfo]("account_list_updated")
+	MyGoEventProxyStatusChanged        = mygo.NewEvent[model.ProxyStatusEvent]("proxy_status_changed")
+	MyGoEventHostStatusChanged         = mygo.NewEvent[model.HostStatusEvent]("host_status_changed")
+	MyGoEventHostActiveEmailsChanged   = mygo.NewEvent[map[string]string]("host_active_emails_changed")
+	MyGoEventActivityLogRecord         = mygo.NewEvent[model.ActivityLog]("activity_log_recorded")
+	MyGoEventUpdateAvailable           = mygo.NewEvent[model.UpdateInfo]("update_available")
+	MyGoEventUpdateDownloadProgress    = mygo.NewEvent[model.UpdateDownloadState]("update_download_progress")
+	MyGoEventModelCatalogUpdate        = mygo.NewEvent[map[string]any]("model_catalog_updated")
+	MyGoEventConfigChanged             = mygo.NewEvent[model.AppConfig]("config_updated")
+	MyGoEventOAuthCompleted            = mygo.NewEvent[model.OAuthCompletedEvent]("oauth_completed_event")
+	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
+	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
 	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
 )
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
-type EventBus struct {
-	mu         sync.RWMutex
-	quotaHooks []func(event model.QuotaUpdateEvent)
-}
+type EventBus struct{}
 
 // NewEventBus 创建事件总线实例
 func NewEventBus() *EventBus {
 	return &EventBus{}
-}
-
-// RegisterQuotaUpdatedHook 注册内部配额更新回调（对齐 CMP 响应式监听）
-func (eb *EventBus) RegisterQuotaUpdatedHook(hook func(event model.QuotaUpdateEvent)) {
-	if hook == nil {
-		return
-	}
-	eb.mu.Lock()
-	defer eb.mu.Unlock()
-	eb.quotaHooks = append(eb.quotaHooks, hook)
 }
 
 // Emit 兼容动态事件派发
@@ -113,13 +98,6 @@ func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
 // EmitQuotaUpdated 广播账号配额刷新与倒计时更新事件
 func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	_ = MyGoEventAccountQuotaUpdate.Broadcast(event)
-	eb.mu.RLock()
-	hooks := make([]func(event model.QuotaUpdateEvent), len(eb.quotaHooks))
-	copy(hooks, eb.quotaHooks)
-	eb.mu.RUnlock()
-	for _, h := range hooks {
-		h(event)
-	}
 }
 
 // EmitAccountListChanged 广播账号列表更新事件

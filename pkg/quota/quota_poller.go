@@ -10,11 +10,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// EventBroadcaster 广播配额更新事件的抽象接口
-type EventBroadcaster interface {
-	EmitQuotaUpdated(event model.QuotaUpdateEvent)
-}
-
 // QuotaPoller 多线程/高并发配额智能轮询器 (1:1 对齐 CMP QuotaPoller.kt)
 //
 // 核心机制：
@@ -25,10 +20,9 @@ type EventBroadcaster interface {
 //  4. 动态配置响应：支持在配置更新后无缝热重启轮询调度。
 type QuotaPoller struct {
 	mu                      sync.Mutex
-	fetcher                 *Fetcher
+	refresher               *Refresher
 	accountStore            *store.AccountStore
 	configStore             *store.ConfigStore
-	broadcaster             EventBroadcaster
 	activeAccountsProvider  func() []model.AccountInfo
 	ctx                     context.Context
 	cancel                  context.CancelFunc
@@ -48,11 +42,25 @@ func NewQuotaPoller(
 	broadcaster EventBroadcaster,
 	activeAccountsProvider func() []model.AccountInfo,
 ) *QuotaPoller {
+	return NewQuotaPollerWithRefresher(
+		NewRefresher(fetcher, accountStore, broadcaster),
+		accountStore,
+		configStore,
+		activeAccountsProvider,
+	)
+}
+
+// NewQuotaPollerWithRefresher 使用共享 Refresher 创建轮询器。
+func NewQuotaPollerWithRefresher(
+	refresher *Refresher,
+	accountStore *store.AccountStore,
+	configStore *store.ConfigStore,
+	activeAccountsProvider func() []model.AccountInfo,
+) *QuotaPoller {
 	return &QuotaPoller{
-		fetcher:                fetcher,
+		refresher:              refresher,
 		accountStore:           accountStore,
 		configStore:            configStore,
-		broadcaster:            broadcaster,
 		activeAccountsProvider: activeAccountsProvider,
 		refreshingAccountIDs:   make(map[string]bool),
 	}
@@ -187,7 +195,7 @@ func computeIdleWait(nowMs, lastActiveMs, lastBgMs int64, activeSec, bgSec int) 
 }
 
 func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGroup) {
-	if qp.configStore == nil || qp.accountStore == nil || qp.fetcher == nil {
+	if qp.configStore == nil || qp.accountStore == nil || qp.refresher == nil {
 		return
 	}
 
@@ -301,20 +309,7 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				return
 			}
 
-			snapshot, err := qp.fetcher.FetchAccountQuotaContext(ctx, target)
-			if err != nil || snapshot == nil || ctx.Err() != nil {
-				return
-			}
-
-			// 保存快照并广播
-			_ = qp.accountStore.SaveQuotaSnapshot(target.ID, *snapshot)
-			if qp.broadcaster != nil {
-				qp.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
-					AccountID: target.ID,
-					Email:     target.Profile.Email,
-					Quota:     *snapshot,
-				})
-			}
+			_, _ = qp.refresher.RefreshAccount(ctx, target)
 		}(acc)
 	}
 
@@ -323,23 +318,8 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 
 // RefreshSingle 手动立即刷新单个账号并落盘
 func (qp *QuotaPoller) RefreshSingle(account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
-	if qp.fetcher == nil {
-		return nil, fmt.Errorf("quota fetcher not initialized")
+	if qp.refresher == nil {
+		return nil, fmt.Errorf("quota refresher not initialized")
 	}
-
-	snapshot, err := qp.fetcher.FetchAccountQuota(account)
-	if err != nil {
-		return nil, err
-	}
-	if snapshot != nil && qp.accountStore != nil {
-		_ = qp.accountStore.SaveQuotaSnapshot(account.ID, *snapshot)
-		if qp.broadcaster != nil {
-			qp.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
-				AccountID: account.ID,
-				Email:     account.Profile.Email,
-				Quota:     *snapshot,
-			})
-		}
-	}
-	return snapshot, nil
+	return qp.refresher.RefreshAccount(context.Background(), account)
 }

@@ -152,7 +152,7 @@ func main() {
 	} else {
 		log.Printf("✅ Antigravity Studio 代理服务已就绪，端口: %d", actualPort)
 	}
-	studioService.Start()
+	service.StartStudioService(studioService)
 
 	// 4. 绑定服务供前端 Typed RPC 访问
 	mygo.Bind(studioService)

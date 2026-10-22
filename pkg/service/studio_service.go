@@ -59,7 +59,7 @@ type StudioService struct {
 	hostManager         *host.HostManager
 	eventBus            *EventBus
 	catalogProbe        *catalog.Probe
-	quotaFetcher        *quota.Fetcher
+	quotaService        *QuotaService
 	clientRegistry      *network.Registry
 	paths               *store.AppDataPaths
 	mainWindow          *mygo.Window
@@ -135,15 +135,6 @@ func NewStudioServiceWithDependencies(
 			eventBus.Emit(EventTopology, sessions)
 		})
 	}
-	eventBus.RegisterQuotaUpdatedHook(func(event model.QuotaUpdateEvent) {
-		if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
-			proxyServer.GetInFlightRegistry().RefreshAccountQuotas(event.AccountID)
-		}
-		if accountPool != nil {
-			accountPool.CheckAndRestoreHostRelay()
-			eventBus.EmitAccountPoolServingChanged()
-		}
-	})
 
 	clientRegistry := network.NewRegistry()
 	var hostManager *host.HostManager
@@ -226,13 +217,13 @@ func NewStudioServiceWithDependencies(
 		return accessToken, err
 	}, clientRegistry)
 
+	quotaService := NewQuotaService(quotaFetcher, accountStore, proxyServer, accountPool, eventBus)
 	var quotaPoller *quota.QuotaPoller
 	if accountStore != nil {
-		quotaPoller = quota.NewQuotaPoller(
-			quotaFetcher,
+		quotaPoller = quota.NewQuotaPollerWithRefresher(
+			quotaService.refresher,
 			accountStore,
 			configStore,
-			eventBus,
 			func() []model.AccountInfo {
 				activeEmails := make(map[string]bool)
 				if hostAccountSync != nil {
@@ -306,7 +297,7 @@ func NewStudioServiceWithDependencies(
 		hostManager:      hostManager,
 		eventBus:         eventBus,
 		catalogProbe:     catalogProbe,
-		quotaFetcher:     quotaFetcher,
+		quotaService:     quotaService,
 		paths:            p,
 		clientRegistry:   clientRegistry,
 		hostAccountSync:  hostAccountSync,
@@ -1765,153 +1756,23 @@ func (s *StudioService) GetQuotas() map[string]model.AccountQuotaSnapshot {
 	return s.accountStore.GetQuotas()
 }
 
-// RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额
-//
-// 1:1 对齐 Kotlin `AccountDelegate.refreshAllQuotas()`：
-//   - 并发向每个账号的 `retrieveUserQuotaSummary` / `fetchAvailableModels` 发起真实查询；
-//   - 成功结果写入 `quotas.v1.json` 并广播 `account_quota_updated` 事件；
-//   - 单个账号失败不影响其他账号；
-//   - 返回每个账号的成功/失败明细，供前端提示。
-func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, error) {
-	accounts := s.accountStore.GetAccounts()
-	if len(accounts) == 0 {
-		return map[string]model.QuotaRefreshResult{}, nil
+func (s *StudioService) quotaRefreshContext() context.Context {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.lifecycleCtx != nil {
+		return s.lifecycleCtx
 	}
-
-	if s.quotaFetcher == nil {
-		s.quotaFetcher = quota.NewFetcher(s.refreshAccountToken, s.clientRegistry)
-	}
-
-	results := make(map[string]model.QuotaRefreshResult, len(accounts))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	// 并发上限：避免对上游造成瞬时压力
-	sem := make(chan struct{}, 4)
-
-	for i := range accounts {
-		acc := accounts[i]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			snapshot, err := s.quotaFetcher.FetchAccountQuota(acc)
-
-			mu.Lock()
-			defer mu.Unlock()
-
-			if err != nil {
-				results[acc.ID] = model.QuotaRefreshResult{
-					AccountID: acc.ID,
-					Email:     acc.Profile.Email,
-					Success:   false,
-					Message:   err.Error(),
-				}
-				return
-			}
-
-			// 真实写回 quotas.v1.json
-			if saveErr := s.accountStore.SaveQuotaSnapshot(acc.ID, *snapshot); saveErr != nil {
-				results[acc.ID] = model.QuotaRefreshResult{
-					AccountID: acc.ID,
-					Email:     acc.Profile.Email,
-					Success:   false,
-					Message:   fmt.Sprintf("配额已拉取但写入失败: %v", saveErr),
-				}
-				return
-			}
-
-			results[acc.ID] = model.QuotaRefreshResult{
-				AccountID:   acc.ID,
-				Email:       acc.Profile.Email,
-				Success:     true,
-				GroupCount:  len(snapshot.Groups),
-				ModelCount:  len(snapshot.Models),
-				IsForbidden: snapshot.IsForbidden,
-				TierName:    snapshot.TierName,
-				FetchedAt:   snapshot.FetchedAt,
-			}
-
-			if s.eventBus != nil {
-				s.eventBus.EmitQuotaUpdated(model.QuotaUpdateEvent{
-					AccountID: acc.ID,
-					Email:     acc.Profile.Email,
-					Quota:     *snapshot,
-				})
-			}
-		}()
-	}
-	wg.Wait()
-
-	// 重新加载一次，确保内存缓存与磁盘一致
-	_ = s.accountStore.ReloadQuotas()
-
-	if s.accountPool != nil {
-		s.accountPool.CheckAndRestoreHostRelay()
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
-
-	return results, nil
+	return context.Background()
 }
 
-// RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额
+// RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。
+func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAll(s.quotaRefreshContext())
+}
+
+// RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。
 func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error) {
-	accounts := s.accountStore.GetAccounts()
-	var target *model.AccountInfo
-	for i := range accounts {
-		if accounts[i].ID == accountID {
-			target = &accounts[i]
-			break
-		}
-	}
-	if target == nil {
-		return nil, fmt.Errorf("account not found: %s", accountID)
-	}
-
-	if s.quotaFetcher == nil {
-		s.quotaFetcher = quota.NewFetcher(s.refreshAccountToken, s.clientRegistry)
-	}
-
-	snapshot, err := s.quotaFetcher.FetchAccountQuota(*target)
-	if err != nil {
-		return &model.QuotaRefreshResult{
-			AccountID: target.ID,
-			Email:     target.Profile.Email,
-			Success:   false,
-			Message:   err.Error(),
-		}, err
-	}
-
-	if saveErr := s.accountStore.SaveQuotaSnapshot(target.ID, *snapshot); saveErr != nil {
-		return nil, fmt.Errorf("保存配额失败: %w", saveErr)
-	}
-
-	_ = s.accountStore.ReloadQuotas()
-
-	result := &model.QuotaRefreshResult{
-		AccountID:   target.ID,
-		Email:       target.Profile.Email,
-		Success:     true,
-		GroupCount:  len(snapshot.Groups),
-		ModelCount:  len(snapshot.Models),
-		IsForbidden: snapshot.IsForbidden,
-		TierName:    snapshot.TierName,
-		FetchedAt:   snapshot.FetchedAt,
-	}
-
-	if s.eventBus != nil {
-		s.eventBus.EmitQuotaUpdated(model.QuotaUpdateEvent{
-			AccountID: target.ID,
-			Email:     target.Profile.Email,
-			Quota:     *snapshot,
-		})
-	}
-
-	return result, nil
+	return s.quotaService.RefreshAccount(s.quotaRefreshContext(), accountID)
 }
 
 // =========================================================================

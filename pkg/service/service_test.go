@@ -53,11 +53,8 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	if svc.paths != paths || svc.eventBus != bus || svc.pricingCatalog != pricing {
 		t.Fatal("constructor did not retain injected process dependencies")
 	}
-	bus.mu.RLock()
-	quotaHookCount := len(bus.quotaHooks)
-	bus.mu.RUnlock()
-	if quotaHookCount != 1 {
-		t.Fatalf("expected one quota hook, got %d", quotaHookCount)
+	if svc.quotaService == nil || svc.quotaService.refresher == nil || svc.quotaPoller == nil {
+		t.Fatal("constructor did not assemble the shared quota refresh pipeline")
 	}
 
 	svc.Close()
