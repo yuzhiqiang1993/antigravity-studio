@@ -6,6 +6,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import * as marqueeGeometry from '../src/components/lib/marqueeGeometry.ts';
 
 // Execute actual component expressions with layout doubles; no browser layout is simulated.
 function compileInitializer(file, name, context) {
@@ -26,6 +27,38 @@ function compileInitializer(file, name, context) {
   });
   return new Function(...Object.keys(context), `${outputText}\nreturn fn;`)(...Object.values(context));
 }
+
+test('marquee heads and tails share a closed contour, clock and half-lap color separation', () => {
+  const Marquee = compileInitializer('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+    React, ...marqueeGeometry,
+    useRef: () => ({ current: null }), useLayoutEffect: () => {},
+    useState: () => [{ width: 390, height: 450 }, () => {}],
+  });
+  const tree = Marquee({ dualComet: true, primaryColor: 'blue', secondaryColor: 'purple', beamRatio: .36 });
+  const svg = tree.props.children[1];
+  const outline = marqueeGeometry.buildMarqueeOutline(390, 450, 12, 1.6);
+  assert.ok(outline.path.endsWith('Z'));
+  const [first, second] = svg.props.children;
+  assert.equal(first.props.style.color, 'blue');
+  assert.equal(second.props.style.color, 'purple');
+  for (const [index, group] of [first, second].entries()) {
+    const [tail, ...head] = group.props.children;
+    assert.equal(head.length, 3, 'halo, colored head and bright core');
+    assert.equal(tail.length, 32);
+    assert.ok(tail.reduce((sum, path) => sum + Number(path.props.strokeDasharray.split(' ')[0]), 0) > 450,
+      'account trail extends beyond one long edge');
+    for (const path of [...tail, ...head]) {
+      assert.equal(path.props.d, outline.path);
+      assert.match(path.props.className, /studio-marquee-slice/);
+    }
+    for (const path of head) {
+      assert.equal(Number.parseFloat(path.props.style['--marquee-start']), 8 - index * outline.perimeter / 2);
+    }
+  }
+  const idle = Marquee({ enabled: false, children: 'preserved content' });
+  assert.equal(idle.props.children[0], 'preserved content');
+  assert.equal(idle.props.children[1].props.style.opacity, 0);
+});
 
 function segmentedHarness(scale) {
   const calls = [];

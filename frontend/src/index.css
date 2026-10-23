@@ -280,6 +280,11 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
   --studio-feature-info-bg: #F1F5F9;
   --studio-feature-border: #CBD5E1;
 
+  /* 运行态分组色：保持主题的感知亮度/彩度，以等距色相区分三个调度组。 */
+  --studio-model-gemini: var(--md-sys-color-primary);
+  --studio-model-argon: oklch(from var(--md-sys-color-primary) l c calc(h + 120));
+  --studio-model-claude: oklch(from var(--md-sys-color-primary) l c calc(h + 240));
+
   /* Brand Colors (1:1 对齐 CMP AppTokens.Brand) */
   --studio-brand-gemini: #4338CA;
   --studio-brand-claude: #C2410C;
@@ -366,12 +371,13 @@ html.dark {
 }
 
 .studio-model-status-pulse {
-  animation: studio-model-status-pulse 1.6s ease-in-out infinite;
+  opacity: 0.55;
+  animation: studio-model-status-pulse 1.4s ease-out infinite;
 }
 
 @keyframes studio-model-status-pulse {
-  0%, 100% { transform: scale(0.7); opacity: 0.15; }
-  50% { transform: scale(1.15); opacity: 0.35; }
+  0% { transform: scale(0.65); opacity: 0.8; }
+  80%, 100% { transform: scale(1.35); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -383,6 +389,8 @@ html.dark {
     inset: 0;
     pointer-events: none;
     border: var(--marquee-stroke) solid var(--marquee-primary);
+    border-right-color: var(--marquee-secondary);
+    border-bottom-color: var(--marquee-secondary);
     border-radius: var(--marquee-radius);
   }
   [data-topo-card-key], [data-topo-host] { transition: none !important; }
