@@ -1,7 +1,7 @@
 import React from 'react';
-import { Loader2 } from 'lucide-react';
 import type { Animation, EventProps } from 'react-useanimations';
 import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
+import { StudioButton } from '../../../components/StudioButton';
 
 export interface ModernToolButtonProps {
   /** 左侧图标元素 */
@@ -23,10 +23,10 @@ export interface ModernToolButtonProps {
 }
 
 /**
- * 模型页统一工具按钮（1:1 对齐 CMP `ModernToolButton`）：
- * - `isDestructive` → 描边 + 错误色；
- * - 否则 `isTonal` 为真走 primary-container 填充，为假走中性描边；
- * - `isLoading` 时展示旋转指示器并锁死点击。
+ * 模型页统一工具按钮，委托给全局公共 StudioButton：
+ * - `isDestructive` → variant="destructive-outline"
+ * - `isTonal` 为真走 tonal，为假走 outlined
+ * - 紧凑尺寸 size="sm" (32px, 8px rounded-lg)
  */
 export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
   icon,
@@ -40,50 +40,21 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
   className,
 }) => {
   const disabled = !enabled || isLoading;
-
-  const base =
-    'inline-flex h-[32px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-all duration-150 select-none whitespace-nowrap';
-
-  const style: React.CSSProperties = isDestructive
-    ? {
-        backgroundColor: 'transparent',
-        border: '1px solid color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 55%, transparent)',
-        color: 'var(--md-sys-color-error, #B91C1C)',
-      }
-    : isTonal
-      ? {
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 70%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-          color: 'var(--md-sys-color-on-surface-variant, #475569)',
-        }
-      : {
-          backgroundColor: 'transparent',
-          border: '1px solid var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--md-sys-color-on-surface, #0F172A)',
-        };
+  const variant = isDestructive ? 'destructive-outline' : isTonal ? 'tonal' : 'outlined';
 
   const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => (
-    <button
-      {...events}
-      type="button"
-      onClick={disabled ? undefined : onClick}
+    <StudioButton
+      size="sm"
+      variant={variant}
       disabled={disabled}
-      className={`${base} ${
-        disabled
-          ? 'cursor-not-allowed opacity-55'
-          : isDestructive
-            ? 'cursor-pointer hover:bg-red-500/10 active:scale-[0.98]'
-            : isTonal
-              ? 'cursor-pointer hover:bg-slate-200/80 dark:hover:bg-slate-700/60 active:scale-[0.98]'
-              : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98]'
-      } ${className ?? ''}`}
-      style={style}
+      loading={isLoading}
+      icon={animatedIcon ?? icon}
+      {...(events as any)}
+      onClick={disabled ? undefined : onClick}
+      className={className}
     >
-      <span className="flex shrink-0 items-center justify-center">
-        {animatedIcon ?? (isLoading ? <Loader2 size={14} className="animate-spin" /> : icon)}
-      </span>
       <span>{text}</span>
-    </button>
+    </StudioButton>
   );
 
   return animation ? (
@@ -95,5 +66,7 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
       playing={isLoading}
       render={renderButton}
     />
-  ) : renderButton();
+  ) : (
+    renderButton()
+  );
 };

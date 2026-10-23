@@ -31,8 +31,7 @@ import {
   type SessionUiState,
 } from '../types';
 import { sanitizeWorkspacePath, workspaceFileName } from '../filterAndSorter';
-import { useFacetPill } from '../motion/useFacetPill';
-import { AnimatedCount } from '../../../components/motion/AnimatedCount';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 
 /** 来源 Tab 的完整顺序（1:1 对齐 CMP SessionMasterHeader 的 Tab 序列）。 */
 const SOURCE_TABS: Array<SessionSourceType | null> = [
@@ -137,19 +136,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
       })),
     [sourceCountOf]
   );
-  const facetLayoutKey = visibleSourceTabs.map((tab) => `${tab.source ?? 'ALL'}:${tab.count}`).join('|');
-  const {
-    rowRef: facetRowRef,
-    pillRef: facetPillRef,
-    buttonRef: facetButtonRef,
-  } = useFacetPill(state.activeSourceTab ?? 'ALL', facetLayoutKey);
 
-  // 平铺 / 分组的分段器同样用滑动胶囊；宽度恒定，切换时不挤动右侧控件
-  const {
-    rowRef: viewToggleRef,
-    pillRef: viewPillRef,
-    buttonRef: viewButtonRef,
-  } = useFacetPill(isGrouped ? 'grouped' : 'flat', 'view-toggle');
 
   // 规范工程当前选中状态
   const selectedWs = state.currentFilter.selectedWorkspace;
@@ -378,64 +365,30 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
           </div>
 
           {/* 2. 视图组织区：平铺列表 vs 目录分组（分段控件，宽度恒定） */}
-          <div
-            ref={viewToggleRef}
-            className="relative flex h-[34px] items-center gap-0.5 rounded-lg border p-0.5"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            }}
-          >
-            <span
-              ref={viewPillRef}
-              aria-hidden
-              className="pointer-events-none absolute left-0 top-0 rounded-md border opacity-0 shadow-2xs"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
+          <div className="flex items-center gap-1">
+            <StudioSegmented<'flat' | 'grouped'>
+              size="sm"
+              value={isGrouped ? 'grouped' : 'flat'}
+              onChange={(next) => {
+                onFilterChange({ ...state.currentFilter, groupByPath: next === 'grouped' });
               }}
+              options={[
+                {
+                  value: 'flat',
+                  label: t('sessionsViewFlat' as never) || '平铺列表',
+                  icon: <List size={13} />,
+                  title: t('sessionsViewFlatTooltip' as never) || '当前平铺展示，点击按工程目录分组',
+                },
+                {
+                  value: 'grouped',
+                  label: t('sessionsViewGrouped' as never) || '目录分组',
+                  icon: <ListTree size={13} />,
+                  title: t('sessionsViewGroupedTooltip' as never) || '当前按工程目录分组，点击切换平铺列表',
+                },
+              ]}
             />
 
-            <StudioTooltip text={t('sessionsViewFlatTooltip' as never) || '当前平铺展示，点击按工程目录分组'}>
-              <button
-                ref={viewButtonRef('flat')}
-                type="button"
-                aria-pressed={!isGrouped}
-                onClick={() => {
-                  if (isGrouped) onFilterChange({ ...state.currentFilter, groupByPath: false });
-                }}
-                className={`relative z-10 flex h-[28px] items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors duration-150 ${
-                  !isGrouped
-                    ? 'text-[var(--md-sys-color-primary,#0284C7)]'
-                    : 'text-[var(--studio-text-secondary,#475569)] hover:text-[var(--studio-text-primary,#0F172A)]'
-                }`}
-              >
-                <List size={13} />
-                <span>{t('sessionsViewFlat' as never) || '平铺列表'}</span>
-              </button>
-            </StudioTooltip>
-
-            <StudioTooltip text={t('sessionsViewGroupedTooltip' as never) || '当前按工程目录分组，点击切换平铺列表'}>
-              <button
-                ref={viewButtonRef('grouped')}
-                type="button"
-                aria-pressed={isGrouped}
-                onClick={() => {
-                  if (!isGrouped) onFilterChange({ ...state.currentFilter, groupByPath: true });
-                }}
-                className={`relative z-10 flex h-[28px] items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors duration-150 ${
-                  isGrouped
-                    ? 'text-[var(--md-sys-color-primary,#0284C7)]'
-                    : 'text-[var(--studio-text-secondary,#475569)] hover:text-[var(--studio-text-primary,#0F172A)]'
-                }`}
-              >
-                <ListTree size={13} />
-                <span>{t('sessionsViewGrouped' as never) || '目录分组'}</span>
-              </button>
-            </StudioTooltip>
-
-            {/* 展开/折叠全部：槽位常驻（平铺态禁用），保证切换时控件宽度不变 */}
-            <div className="mx-1 h-3.5 w-px shrink-0 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60" />
+            {/* 展开/折叠全部：仅在目录分组可用 */}
             <StudioTooltip
               text={
                 isGrouped
@@ -450,10 +403,10 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 disabled={!isGrouped}
                 onClick={onToggleAllGroups}
                 aria-label={allExpanded ? '全部折叠' : '全部展开'}
-                className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-md transition-[opacity,background-color,color] duration-150 ${
+                className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${
                   isGrouped
-                    ? 'text-[var(--md-sys-color-primary,#0284C7)] hover:bg-black/5 dark:hover:bg-white/10'
-                    : 'cursor-default text-[var(--studio-text-muted,#94A3B8)] opacity-40'
+                    ? 'text-[var(--md-sys-color-primary,#0284C7)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+                    : 'cursor-default text-[var(--studio-text-muted,#94A3B8)] border-transparent opacity-40'
                 }`}
               >
                 {isGrouped && allExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -578,53 +531,19 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
           <span>{t('sessionsDimensionSource' as never) || '来源'}</span>
         </div>
 
-        {/* 来源分面：底部分段式容器 + 滑动指示胶囊 */}
-        <div
-          ref={facetRowRef}
-          className="relative flex flex-wrap items-center gap-1 rounded-full border p-0.5 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/55 bg-[var(--md-sys-color-surface-container,#F8FAFC)]"
-        >
-          <span
-            ref={facetPillRef}
-            aria-hidden
-            className="pointer-events-none absolute left-0 top-0 rounded-full border opacity-0 shadow-[0_1px_3px_rgba(2,132,199,0.18)]"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-            }}
-          />
-
-          {visibleSourceTabs.map(({ source, count }) => {
-            const active = state.activeSourceTab === source;
-            const displayName = getSourceDisplayName(source);
-            const tabKey = source ?? 'ALL';
-
-            return (
-              <button
-                key={tabKey}
-                ref={facetButtonRef(tabKey)}
-                type="button"
-                onClick={() => onSourceTabChange(source)}
-                aria-pressed={active}
-                className="relative z-10 flex h-[26px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-150"
-                style={{
-                  color: active
-                    ? 'var(--md-sys-color-on-primary-container, #0369A1)'
-                    : 'var(--studio-text-secondary, #334155)',
-                }}
-              >
-                <span>{displayName}</span>
-                <AnimatedCount
-                  value={count}
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums transition-colors duration-150 ${
-                    active
-                      ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_20%,transparent)] text-[var(--md-sys-color-primary,#0284C7)]'
-                      : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
-                  }`}
-                />
-              </button>
-            );
-          })}
-        </div>
+        {/* 来源分面：底部分段式容器 + 滑动指示卡片 */}
+        <StudioSegmented<string>
+          size="sm"
+          value={state.activeSourceTab ?? 'ALL'}
+          onChange={(tabKey) => {
+            onSourceTabChange(tabKey === 'ALL' ? null : (tabKey as SessionSourceType));
+          }}
+          options={visibleSourceTabs.map(({ source, count }) => ({
+            value: source ?? 'ALL',
+            label: getSourceDisplayName(source),
+            count,
+          }))}
+        />
       </div>
     </StudioGlassSurface>
   );

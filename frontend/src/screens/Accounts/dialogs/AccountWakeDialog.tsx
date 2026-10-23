@@ -5,7 +5,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioSegmentedControl } from '../StudioForm';
 import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
@@ -319,48 +319,19 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     return null;
   };
 
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isRunning) {
-        e.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isRunning, onDismiss]);
-
   return (
-    <StudioModalBackdrop
+    <StudioDialogScaffold
+      bare
+      title={t('accountsWakeTitle')}
+      maxWidth={860}
+      height={660}
+      maxHeight="92vh"
+      cardStyle={{ minWidth: 640 }}
       onDismiss={onDismiss}
       disableBackdropClose={isRunning}
       disableEscapeKey={isRunning}
     >
-      <div
-        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl outline-none transition-all duration-200 ease-out"
-        style={{
-          width: 'min(860px, 94vw)',
-          minWidth: 640,
-          height: 'min(660px, 92vh)',
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          transform: visible ? 'scale(1)' : 'scale(0.96)',
-          opacity: visible ? 1 : 0,
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('accountsWakeTitle')}
-      >
-        <div className="flex h-full w-full flex-col gap-4 p-5.5">
+      <div className="flex h-full w-full flex-col gap-4 p-5.5">
           {/* Header */}
           <div className="flex w-full items-center justify-between">
             <div className="flex items-center gap-3.5">
@@ -626,8 +597,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </StudioModalBackdrop>
+      </StudioDialogScaffold>
   );
 };
 

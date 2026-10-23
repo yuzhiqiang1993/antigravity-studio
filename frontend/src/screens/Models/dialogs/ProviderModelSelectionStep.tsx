@@ -8,7 +8,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+} from '../../../components/StudioMenu';
 import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../providerUtils';
 import { createManualCatalogModel } from '../configMapper';
 import type { CatalogModelConfig, ModelSelectionFilter, ProviderProtocol } from '../types';
@@ -354,44 +360,31 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 <ChevronDown size={14} />
               </button>
 
-              {batchContextOpen && (
-                <>
-                  <div className="fixed inset-0 z-[60]" onClick={() => setBatchContextOpen(false)} />
-                  <div
-                    className="absolute left-0 top-[calc(100%+6px)] z-[70] min-w-[150px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              <StudioDropdownMenu
+                open={batchContextOpen}
+                onClose={() => setBatchContextOpen(false)}
+                minWidth={150}
+              >
+                {INPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
+                  <StudioDropdownMenuItem
+                    key={option.limit}
+                    text={option.label}
+                    onClick={() => {
+                      setBatchContextOpen(false);
+                      applyBatchTokenLimits(option.limit, undefined);
                     }}
-                  >
-                    {INPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
-                      <button
-                        key={option.limit}
-                        type="button"
-                        onClick={() => {
-                          setBatchContextOpen(false);
-                          applyBatchTokenLimits(option.limit, undefined);
-                        }}
-                        className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                    <div className="my-1 h-px" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchContextOpen(false);
-                        setCustomBatchTarget('context');
-                        setCustomBatchValue('');
-                      }}
-                      className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                    >
-                      {s.providerCustomTokenOption}
-                    </button>
-                  </div>
-                </>
-              )}
+                  />
+                ))}
+                <StudioMenuDivider />
+                <StudioDropdownMenuItem
+                  text={s.providerCustomTokenOption}
+                  onClick={() => {
+                    setBatchContextOpen(false);
+                    setCustomBatchTarget('context');
+                    setCustomBatchValue('');
+                  }}
+                />
+              </StudioDropdownMenu>
             </div>
 
             <div className="relative">
@@ -408,44 +401,31 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 <ChevronDown size={14} />
               </button>
 
-              {batchOutputOpen && (
-                <>
-                  <div className="fixed inset-0 z-[60]" onClick={() => setBatchOutputOpen(false)} />
-                  <div
-                    className="absolute left-0 top-[calc(100%+6px)] z-[70] min-w-[150px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              <StudioDropdownMenu
+                open={batchOutputOpen}
+                onClose={() => setBatchOutputOpen(false)}
+                minWidth={150}
+              >
+                {OUTPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
+                  <StudioDropdownMenuItem
+                    key={option.limit}
+                    text={option.label}
+                    onClick={() => {
+                      setBatchOutputOpen(false);
+                      applyBatchTokenLimits(undefined, option.limit);
                     }}
-                  >
-                    {OUTPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
-                      <button
-                        key={option.limit}
-                        type="button"
-                        onClick={() => {
-                          setBatchOutputOpen(false);
-                          applyBatchTokenLimits(undefined, option.limit);
-                        }}
-                        className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                    <div className="my-1 h-px" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchOutputOpen(false);
-                        setCustomBatchTarget('output');
-                        setCustomBatchValue('');
-                      }}
-                      className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                    >
-                      {s.providerCustomTokenOption}
-                    </button>
-                  </div>
-                </>
-              )}
+                  />
+                ))}
+                <StudioMenuDivider />
+                <StudioDropdownMenuItem
+                  text={s.providerCustomTokenOption}
+                  onClick={() => {
+                    setBatchOutputOpen(false);
+                    setCustomBatchTarget('output');
+                    setCustomBatchValue('');
+                  }}
+                />
+              </StudioDropdownMenu>
             </div>
           </div>
         </div>
@@ -756,66 +736,50 @@ const CatalogModelRowCard: React.FC<{
               <ChevronDown size={14} />
             </button>
 
-            {inputMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-[60]" onClick={() => setInputMenuOpen(false)} />
-                <div
-                  className="absolute left-0 top-[calc(100%+6px)] z-[70] min-w-[140px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                  style={{
-                    backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                    borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            <StudioDropdownMenu
+              open={inputMenuOpen}
+              onClose={() => setInputMenuOpen(false)}
+              minWidth={140}
+            >
+              {INPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
+                <StudioDropdownMenuItem
+                  key={option.limit}
+                  text={option.label}
+                  onClick={() => {
+                    setInputMenuOpen(false);
+                    onUpdateModelConfig({
+                      ...config,
+                      inputTokenLimit: option.limit,
+                      inputTokenLimitSource: 'configured',
+                    });
                   }}
-                >
-                  {INPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
-                    <button
-                      key={option.limit}
-                      type="button"
-                      onClick={() => {
-                        setInputMenuOpen(false);
-                        onUpdateModelConfig({
-                          ...config,
-                          inputTokenLimit: option.limit,
-                          inputTokenLimitSource: 'configured',
-                        });
-                      }}
-                      className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                  <div className="my-1 h-px" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInputMenuOpen(false);
-                      setTokenDialogTarget('input');
-                      setCustomValue('');
-                    }}
-                    className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                  >
-                    {s.providerCustomTokenOption}
-                  </button>
-                  {config.inputTokenLimit !== null && config.inputTokenLimit !== undefined && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInputMenuOpen(false);
-                        onUpdateModelConfig({
-                          ...config,
-                          inputTokenLimit: null,
-                          inputTokenLimitSource: 'unknown',
-                        });
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                    >
-                      <Trash2 size={14} />
-                      {s.providerClearTokenOption}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
+                />
+              ))}
+              <StudioMenuDivider />
+              <StudioDropdownMenuItem
+                text={s.providerCustomTokenOption}
+                onClick={() => {
+                  setInputMenuOpen(false);
+                  setTokenDialogTarget('input');
+                  setCustomValue('');
+                }}
+              />
+              {config.inputTokenLimit !== null && config.inputTokenLimit !== undefined && (
+                <StudioDropdownMenuItem
+                  isDestructive
+                  leadingIcon={<Trash2 size={14} />}
+                  text={s.providerClearTokenOption}
+                  onClick={() => {
+                    setInputMenuOpen(false);
+                    onUpdateModelConfig({
+                      ...config,
+                      inputTokenLimit: null,
+                      inputTokenLimitSource: 'unknown',
+                    });
+                  }}
+                />
+              )}
+            </StudioDropdownMenu>
           </div>
 
           {/* 输出上限 */}
@@ -839,66 +803,50 @@ const CatalogModelRowCard: React.FC<{
               <ChevronDown size={14} />
             </button>
 
-            {outputMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-[60]" onClick={() => setOutputMenuOpen(false)} />
-                <div
-                  className="absolute left-0 top-[calc(100%+6px)] z-[70] min-w-[140px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                  style={{
-                    backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                    borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            <StudioDropdownMenu
+              open={outputMenuOpen}
+              onClose={() => setOutputMenuOpen(false)}
+              minWidth={140}
+            >
+              {OUTPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
+                <StudioDropdownMenuItem
+                  key={option.limit}
+                  text={option.label}
+                  onClick={() => {
+                    setOutputMenuOpen(false);
+                    onUpdateModelConfig({
+                      ...config,
+                      outputTokenLimit: option.limit,
+                      outputTokenLimitSource: 'configured',
+                    });
                   }}
-                >
-                  {OUTPUT_TOKEN_LIMIT_OPTIONS.map((option) => (
-                    <button
-                      key={option.limit}
-                      type="button"
-                      onClick={() => {
-                        setOutputMenuOpen(false);
-                        onUpdateModelConfig({
-                          ...config,
-                          outputTokenLimit: option.limit,
-                          outputTokenLimitSource: 'configured',
-                        });
-                      }}
-                      className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                  <div className="my-1 h-px" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOutputMenuOpen(false);
-                      setTokenDialogTarget('output');
-                      setCustomValue('');
-                    }}
-                    className="flex w-full cursor-pointer items-center px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                  >
-                    {s.providerCustomTokenOption}
-                  </button>
-                  {config.outputTokenLimit !== null && config.outputTokenLimit !== undefined && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOutputMenuOpen(false);
-                        onUpdateModelConfig({
-                          ...config,
-                          outputTokenLimit: null,
-                          outputTokenLimitSource: 'unknown',
-                        });
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                    >
-                      <Trash2 size={14} />
-                      {s.providerClearTokenOption}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
+                />
+              ))}
+              <StudioMenuDivider />
+              <StudioDropdownMenuItem
+                text={s.providerCustomTokenOption}
+                onClick={() => {
+                  setOutputMenuOpen(false);
+                  setTokenDialogTarget('output');
+                  setCustomValue('');
+                }}
+              />
+              {config.outputTokenLimit !== null && config.outputTokenLimit !== undefined && (
+                <StudioDropdownMenuItem
+                  isDestructive
+                  leadingIcon={<Trash2 size={14} />}
+                  text={s.providerClearTokenOption}
+                  onClick={() => {
+                    setOutputMenuOpen(false);
+                    onUpdateModelConfig({
+                      ...config,
+                      outputTokenLimit: null,
+                      outputTokenLimitSource: 'unknown',
+                    });
+                  }}
+                />
+              )}
+            </StudioDropdownMenu>
           </div>
         </div>
 
@@ -1030,76 +978,61 @@ const CustomTokenInputDialog: React.FC<{
   const currentValue = value !== '' ? value : text;
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
-      <div
-        className="flex w-[420px] max-w-[92vw] flex-col gap-4 rounded-3xl border p-6 shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        }}
-        role="dialog"
-        aria-modal="true"
-      >
-        <span className="text-[16px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-          {title}
-        </span>
-
-        <div className="flex flex-col gap-1.5">
-          <input
-            value={currentValue}
-            onChange={(event) => {
-              setText(event.target.value);
-              onValueChange(event.target.value);
-            }}
-            placeholder={s.providerCustomTokenPlaceholder}
-            className="h-10 w-full rounded-lg border px-3 text-[13px] outline-none"
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          />
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-              {s.providerCustomTokenHint}
-            </span>
-            {parsed !== null && parsed > 0 && (
-              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
-                {fillTemplate(s.providerCustomTokenParsed, { tokens: parsed })}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex w-full items-center justify-end gap-2">
-          <button
-            type="button"
+    <StudioDialogScaffold
+      title={title}
+      maxWidth={420}
+      zIndex={10100}
+      onDismiss={onDismiss}
+      actions={
+        <>
+          <StudioButton
+            variant="outlined"
+            size="sm"
             onClick={onDismiss}
-            className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
           >
             {s.commonCancel}
-          </button>
-          <button
-            type="button"
+          </StudioButton>
+          <StudioButton
+            variant="primary"
+            size="sm"
             disabled={currentValue.trim() !== '' && (parsed === null || parsed <= 0)}
             onClick={() => {
               onConfirm(currentValue.trim() === '' ? null : parsed);
               onDismiss();
             }}
-            className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-semibold transition-all hover:brightness-[1.05] disabled:cursor-not-allowed disabled:opacity-50"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
           >
             {s.commonConfirm}
-          </button>
+          </StudioButton>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-1.5 pt-1">
+        <input
+          value={currentValue}
+          onChange={(event) => {
+            setText(event.target.value);
+            onValueChange(event.target.value);
+          }}
+          placeholder={s.providerCustomTokenPlaceholder}
+          className="h-10 w-full rounded-lg border px-3 text-[13px] outline-none"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        />
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            {s.providerCustomTokenHint}
+          </span>
+          {parsed !== null && parsed > 0 && (
+            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
+              {fillTemplate(s.providerCustomTokenParsed, { tokens: parsed })}
+            </span>
+          )}
         </div>
       </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
 
@@ -1133,105 +1066,91 @@ const ManualAddModelDialog: React.FC<{
     'h-10 w-full rounded-lg border px-3 text-[13px] outline-none';
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
-      <div
-        className="flex w-[420px] max-w-[92vw] flex-col gap-3.5 rounded-3xl border p-6 shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        }}
-        role="dialog"
-        aria-modal="true"
-      >
-        <span className="text-[16px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-          {s.providerManualAddModelTitle}
-        </span>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-            Model ID <span style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>*</span>
-          </span>
-          <input
-            value={inputId}
-            onChange={(event) => {
-              setInputId(event.target.value);
-              if (errorMessage !== null) setErrorMessage(null);
-            }}
-            placeholder={s.providerModelIdPlaceholder}
-            className={fieldClass}
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-            {s.providerModelNamePlaceholder}
-          </span>
-          <input
-            value={inputName}
-            onChange={(event) => setInputName(event.target.value)}
-            placeholder={s.providerModelNamePlaceholder}
-            className={fieldClass}
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-            {s.providerModelVendorPlaceholder}
-          </span>
-          <input
-            value={inputVendor}
-            onChange={(event) => setInputVendor(event.target.value)}
-            placeholder={s.providerModelVendorPlaceholder}
-            className={fieldClass}
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          />
-        </div>
-
-        {errorMessage && (
-          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
-            {errorMessage}
-          </span>
-        )}
-
-        <div className="flex w-full items-center justify-end gap-2">
-          <button
-            type="button"
+    <StudioDialogScaffold
+      title={s.providerManualAddModelTitle}
+      maxWidth={420}
+      zIndex={10100}
+      onDismiss={onDismiss}
+      contentClassName="flex flex-col gap-3.5 pt-1"
+      actions={
+        <>
+          <StudioButton
+            variant="outlined"
+            size="sm"
             onClick={onDismiss}
-            className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
           >
             {s.commonCancel}
-          </button>
-          <button
-            type="button"
+          </StudioButton>
+          <StudioButton
+            variant="primary"
+            size="sm"
             disabled={inputId.trim() === ''}
             onClick={trySubmit}
-            className="h-9 cursor-pointer rounded-lg px-4 text-[13px] font-semibold transition-all hover:brightness-[1.05] disabled:cursor-not-allowed disabled:opacity-50"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
           >
             {s.providerAddAndSelect}
-          </button>
-        </div>
+          </StudioButton>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          Model ID <span style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>*</span>
+        </span>
+        <input
+          value={inputId}
+          onChange={(event) => {
+            setInputId(event.target.value);
+            if (errorMessage !== null) setErrorMessage(null);
+          }}
+          placeholder={s.providerModelIdPlaceholder}
+          className={fieldClass}
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        />
       </div>
-    </StudioModalBackdrop>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          {s.providerModelNamePlaceholder}
+        </span>
+        <input
+          value={inputName}
+          onChange={(event) => setInputName(event.target.value)}
+          placeholder={s.providerModelNamePlaceholder}
+          className={fieldClass}
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          {s.providerModelVendorPlaceholder}
+        </span>
+        <input
+          value={inputVendor}
+          onChange={(event) => setInputVendor(event.target.value)}
+          placeholder={s.providerModelVendorPlaceholder}
+          className={fieldClass}
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        />
+      </div>
+
+      {errorMessage && (
+        <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+          {errorMessage}
+        </span>
+      )}
+    </StudioDialogScaffold>
   );
 };

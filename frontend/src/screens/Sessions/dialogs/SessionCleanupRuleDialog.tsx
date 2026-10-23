@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Filter, Calendar, MessageSquare, AlertTriangle, CheckSquare, Ban } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
+import { StudioSlider } from '../../../components/StudioSlider';
+import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import type { SessionCleanupRule, SessionSummary } from '../types';
 import { matchesCleanupRule } from '../filterAndSorter';
@@ -92,31 +94,31 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
       onDismiss={onDismiss}
       actions={
         <div className="flex w-full items-center justify-between">
-          <button
-            type="button"
+          <StudioButton
+            variant="text"
+            size="sm"
             onClick={handleReset}
-            className="rounded px-2 py-1 text-xs text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
           >
             {t('commonReset' as never) || '重置规则'}
-          </button>
+          </StudioButton>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <StudioButton
+              variant="outlined"
+              size="sm"
               onClick={onDismiss}
-              className="rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
             >
               {t('commonCancel' as never) || '取消'}
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyAndSelect}
+            </StudioButton>
+            <StudioButton
+              variant="outlined"
+              size="sm"
+              icon={<CheckSquare size={13} />}
               disabled={matchedSessionIds.size === 0}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--md-sys-color-primary)] px-3 py-2 text-xs font-semibold text-[var(--md-sys-color-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] disabled:opacity-40"
+              onClick={handleApplyAndSelect}
             >
-              <CheckSquare size={13} />
-              <span>全选命中的会话 ({matchedSessionIds.size})</span>
-            </button>
-            <StudioButton onClick={handleApply}>
+              全选命中的会话 ({matchedSessionIds.size})
+            </StudioButton>
+            <StudioButton size="sm" onClick={handleApply}>
               {t('commonApply' as never) || '应用规则'}
             </StudioButton>
           </div>
@@ -143,11 +145,9 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
           <div className="flex items-center justify-between">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-              <input
-                type="checkbox"
+              <StudioCheckbox
                 checked={inactiveEnabled}
-                onChange={(e) => setInactiveEnabled(e.target.checked)}
-                className="h-4 w-4 rounded accent-[var(--md-sys-color-primary)]"
+                onCheckedChange={setInactiveEnabled}
               />
               <Calendar size={14} />
               <span>长期未活动会话</span>
@@ -158,14 +158,14 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
           </div>
           {inactiveEnabled && (
             <div className="flex items-center gap-3 pt-1">
-              <input
-                type="range"
+              <StudioSlider
                 min={7}
                 max={180}
                 step={1}
                 value={inactiveDays}
-                onChange={(e) => setInactiveDays(Number(e.target.value))}
-                className="flex-1 accent-[var(--md-sys-color-primary)]"
+                onChange={setInactiveDays}
+                className="flex-1"
+                ariaLabel="长期未活动天数"
               />
               <div className="flex gap-1.5 text-[10px]">
                 {[14, 30, 60, 90].map((d) => (
@@ -173,10 +173,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                     key={d}
                     type="button"
                     onClick={() => setInactiveDays(d)}
-                    className={`rounded px-1.5 py-0.5 border ${
+                    className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
                       inactiveDays === d
                         ? 'bg-[var(--md-sys-color-primary)] text-white border-[var(--md-sys-color-primary)]'
-                        : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)]'
+                        : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                     }`}
                   >
                     {d}天
@@ -191,11 +191,9 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
           <div className="flex items-center justify-between">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-              <input
-                type="checkbox"
+              <StudioCheckbox
                 checked={lowInteractionEnabled}
-                onChange={(e) => setLowInteractionEnabled(e.target.checked)}
-                className="h-4 w-4 rounded accent-[var(--md-sys-color-primary)]"
+                onCheckedChange={setLowInteractionEnabled}
               />
               <MessageSquare size={14} />
               <span>极少交互的测试会话</span>
@@ -206,14 +204,14 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
           </div>
           {lowInteractionEnabled && (
             <div className="flex items-center gap-3 pt-1">
-              <input
-                type="range"
+              <StudioSlider
                 min={1}
                 max={20}
                 step={1}
                 value={maxInteractions}
-                onChange={(e) => setMaxInteractions(Number(e.target.value))}
-                className="flex-1 accent-[var(--md-sys-color-primary)]"
+                onChange={setMaxInteractions}
+                className="flex-1"
+                ariaLabel="最多交互步数"
               />
               <div className="flex gap-1.5 text-[10px]">
                 {[1, 3, 5, 10].map((steps) => (
@@ -221,10 +219,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                     key={steps}
                     type="button"
                     onClick={() => setMaxInteractions(steps)}
-                    className={`rounded px-1.5 py-0.5 border ${
+                    className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
                       maxInteractions === steps
                         ? 'bg-[var(--md-sys-color-primary)] text-white border-[var(--md-sys-color-primary)]'
-                        : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)]'
+                        : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                     }`}
                   >
                     ≤{steps}步
@@ -238,11 +236,9 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         {/* 规则 3：异常或无法解析的会话 */}
         <div className="flex items-center justify-between rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
           <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-            <input
-              type="checkbox"
+            <StudioCheckbox
               checked={abnormalEnabled}
-              onChange={(e) => setAbnormalEnabled(e.target.checked)}
-              className="h-4 w-4 rounded accent-[var(--md-sys-color-primary)]"
+              onCheckedChange={setAbnormalEnabled}
             />
             <AlertTriangle size={14} style={{ color: 'var(--studio-status-warning)' }} />
             <span>异常、损坏或无法打开的会话</span>
@@ -252,11 +248,9 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         {/* 规则 4：空壳会话（无对话内容） */}
         <div className="flex items-center justify-between rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
           <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-            <input
-              type="checkbox"
+            <StudioCheckbox
               checked={emptySessionsEnabled}
-              onChange={(e) => setEmptySessionsEnabled(e.target.checked)}
-              className="h-4 w-4 rounded accent-[var(--md-sys-color-primary)]"
+              onCheckedChange={setEmptySessionsEnabled}
             />
             <Ban size={14} style={{ color: 'var(--studio-text-muted)' }} />
             <span>空会话（无任何对话内容）</span>

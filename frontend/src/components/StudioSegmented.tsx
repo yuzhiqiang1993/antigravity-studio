@@ -1,77 +1,281 @@
-import React from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import gsap from 'gsap';
+import { MOTION, prefersReducedMotion } from './motion/gsapMotion';
 
-export interface StudioSegmentedOption<T extends string | number> {
+export interface StudioSegmentedOption<T extends string | number | boolean = string> {
+  value: T;
   label: React.ReactNode;
-  value: T;
   icon?: React.ReactNode;
+  trailingIcon?: React.ReactNode;
   count?: number;
+  badge?: React.ReactNode;
+  /** 激活时的特定强调色（例如 Claude: #C2410C、Tier 层级色） */
+  activeColor?: string;
+  disabled?: boolean;
+  title?: string;
 }
 
-export interface StudioSegmentedProps<T extends string | number> {
+export interface StudioSegmentedProps<T extends string | number | boolean = string> {
   options: StudioSegmentedOption<T>[];
-  value: T;
-  onChange: (value: T) => void;
-  size?: 'sm' | 'md';
+  value?: T | null;
+  onChange?: (value: T) => void;
+  size?: 'xs' | 'sm' | 'md';
+  height?: number;
+  equalWidth?: boolean;
   className?: string;
+  style?: React.CSSProperties;
+  'data-app-region'?: string;
+  role?: string;
+  'aria-label'?: string;
 }
 
-export function StudioSegmented<T extends string | number>({
+/**
+ * 全局统一圆角矩形滑动指示器分段控件 (StudioSegmented)
+ *
+ * 视觉与动效规范 (Visual & Motion Contract):
+ * 1. 外层容器：rounded-xl (12px), p-1 / p-0.5, 微透表面底色 (color-mix 85%), 1px outline-variant 边框。
+ * 2. 滑动指示卡片 (滑块)：浮动白卡 rounded-lg (8px), 细微 outline-variant 边框与微阴影，
+ *    通过 GSAP MOTION.structural (0.32s power3.out) 平滑过渡位置 (x, y) 与尺寸 (width, height)。
+ * 3. 几何自适应：ResizeObserver 监听外层与子按钮尺寸变化，在窗口缩放与重排时 0ms 瞬间归位，彻底消除抖动。
+ * 4. 激活态与未激活态：选中项字体加粗 (font-semibold)，默认 primary 蓝或单项 activeColor；
+ *    未选中项 secondary 灰字，hover 提升至 on-surface。
+ * 5. 计数与角标：数字徽标保留 rounded-full 胶囊药丸几何，文字角标采用 rounded-sm 微标牌。
+ */
+export function StudioSegmented<T extends string | number | boolean = string>({
   options,
   value,
   onChange,
   size = 'md',
+  height,
+  equalWidth = false,
   className,
+  style,
+  'data-app-region': dataAppRegion = 'no-drag',
+  role = 'tablist',
+  'aria-label': ariaLabel,
 }: StudioSegmentedProps<T>) {
-  const sizeClasses = {
-    sm: 'p-0.5 text-xs rounded-xl h-[32px]',
-    md: 'p-1 text-xs rounded-xl h-[36px]',
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const hasEverPositioned = useRef(false);
+
+  const buttonRef = useMemo(() => {
+    const cache = new Map<string, (element: HTMLButtonElement | null) => void>();
+    return (key: string) => {
+      const cached = cache.get(key);
+      if (cached) return cached;
+      const callback = (element: HTMLButtonElement | null) => {
+        if (element) buttonsRef.current.set(key, element);
+        else buttonsRef.current.delete(key);
+      };
+      cache.set(key, callback);
+      return callback;
+    };
+  }, []);
+
+  const syncPill = useCallback(
+    (animate: boolean) => {
+      const container = containerRef.current;
+      const pill = pillRef.current;
+      if (!container || !pill) return;
+
+      if (value === null || value === undefined) {
+        gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        return;
+      }
+
+      const activeKey = String(value);
+      const target = buttonsRef.current.get(activeKey);
+      if (!target) {
+        gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        return;
+      }
+
+      const width = target.offsetWidth;
+      const height = target.offsetHeight;
+
+      if (width === 0 || height === 0) {
+        return;
+      }
+
+      // 按钮与指示器共用 relative 容器；offset 布局坐标不受祖先入场 scale 影响。
+      const vars = {
+        x: target.offsetLeft,
+        y: target.offsetTop,
+        width,
+        height,
+        autoAlpha: 1,
+      };
+
+      const isHidden = gsap.getProperty(pill, 'autoAlpha') === 0;
+
+      if (!hasEverPositioned.current || isHidden || !animate || prefersReducedMotion()) {
+        gsap.set(pill, vars);
+        hasEverPositioned.current = true;
+        return;
+      }
+
+      gsap.to(pill, {
+        ...vars,
+        duration: MOTION.structural.duration,
+        ease: MOTION.structural.ease,
+        overwrite: 'auto',
+      });
+    },
+    [value]
+  );
+
+  useLayoutEffect(() => {
+    syncPill(true);
+  }, [syncPill, options]);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => syncPill(false));
+    observer.observe(container);
+    for (const btn of buttonsRef.current.values()) {
+      if (btn) observer.observe(btn);
+    }
+
+    return () => observer.disconnect();
+  }, [syncPill, options]);
+
+  useLayoutEffect(() => {
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+      let active = true;
+      document.fonts.ready.then(() => {
+        if (active) syncPill(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [syncPill]);
+
+  const sizeTrackClasses = {
+    xs: 'h-7 p-0.5 rounded-xl text-[11px]',
+    sm: 'h-8 p-1 rounded-xl text-xs',
+    md: 'h-9 p-1 rounded-xl text-xs',
   }[size];
 
   const itemSizeClasses = {
+    xs: 'px-2 py-0.5 gap-1 h-full text-[11px]',
     sm: 'px-2.5 py-1 gap-1.5 h-full text-xs',
-    md: 'px-3 py-1.5 gap-2 h-full text-xs',
+    md: 'px-3 py-1 gap-2 h-full text-xs',
   }[size];
 
   return (
     <div
+      ref={containerRef}
+      role={role}
+      aria-label={ariaLabel}
+      data-app-region={dataAppRegion}
+      style={{
+        backgroundColor:
+          'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 85%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        ...(height ? { height: `${height}px` } : {}),
+        ...style,
+      }}
       className={twMerge(
         clsx(
-          'inline-flex items-center bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant)] select-none',
-          sizeClasses,
+          'relative items-center border select-none transition-colors overflow-hidden',
+          equalWidth ? 'flex w-full' : 'inline-flex',
+          sizeTrackClasses,
           className
         )
       )}
     >
+      {/* 浮动白卡滑动指示器 */}
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 rounded-lg z-0"
+        style={{
+          opacity: 0,
+          backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+          border:
+            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.06)',
+        }}
+      />
+
       {options.map((opt) => {
-        const isSelected = opt.value === value;
+        const isSelected = value !== null && value !== undefined && opt.value === value;
+        const effectiveActiveColor = opt.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+
         return (
           <button
             key={String(opt.value)}
+            ref={buttonRef(String(opt.value))}
             type="button"
-            onClick={() => onChange(opt.value)}
+            role="tab"
+            aria-selected={isSelected}
+            title={opt.title}
+            disabled={opt.disabled}
+            onClick={() => {
+              if (!opt.disabled && onChange) {
+                onChange(opt.value);
+              }
+            }}
+            style={{
+              color: isSelected ? effectiveActiveColor : undefined,
+            }}
             className={clsx(
-              'relative flex items-center justify-center rounded-lg transition-all duration-150 cursor-pointer',
+              'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-colors duration-150',
+              equalWidth && 'flex-1',
               itemSizeClasses,
+              opt.disabled && 'opacity-40 cursor-not-allowed',
               isSelected
-                ? 'bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] shadow-xs font-semibold'
-                : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-lowest)]/50 font-medium'
+                ? 'font-semibold'
+                : 'font-medium text-[var(--studio-text-secondary,#334155)] hover:text-[var(--md-sys-color-on-surface,#0F172A)]'
             )}
           >
-            {opt.icon && <span className="shrink-0">{opt.icon}</span>}
-            <span>{opt.label}</span>
+            {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+            <span className="truncate leading-none">{opt.label}</span>
+            {opt.trailingIcon && (
+              <span className="shrink-0 flex items-center">{opt.trailingIcon}</span>
+            )}
+
             {opt.count !== undefined && (
               <span
                 className={clsx(
-                  'ml-1 text-[11px] px-1.5 py-0.2 rounded-full font-mono',
-                  isSelected
-                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold'
-                    : 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                  'ml-1 font-mono rounded-full font-semibold leading-none shrink-0 transition-colors',
+                  size === 'xs' ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
                 )}
+                style={{
+                  backgroundColor: isSelected
+                    ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
+                    : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+                  color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #64748B)',
+                }}
               >
                 {opt.count}
               </span>
+            )}
+
+            {opt.badge !== undefined && opt.badge !== null && (
+              typeof opt.badge === 'string' || typeof opt.badge === 'number' ? (
+                <span
+                  className="ml-1 rounded-sm px-1 py-px text-[10px] font-bold leading-none shrink-0 transition-colors"
+                  style={{
+                    backgroundColor: isSelected
+                      ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
+                      : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+                    color: isSelected
+                      ? effectiveActiveColor
+                      : 'var(--studio-text-secondary, #475569)',
+                  }}
+                >
+                  {opt.badge}
+                </span>
+              ) : (
+                <span className="ml-1 shrink-0">{opt.badge}</span>
+              )
             )}
           </button>
         );

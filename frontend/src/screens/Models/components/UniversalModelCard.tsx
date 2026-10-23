@@ -18,6 +18,11 @@ import {
 import { ActionSquareIcon } from './ActionSquareIcon';
 import { ModelBrandChip, MODEL_BRANDS } from './ModelBrand';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+} from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../providerUtils';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../types';
@@ -231,65 +236,47 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
                 onClick={() => setMenuOpen((open) => !open)}
               />
 
-              {menuOpen && (
-                <>
-                  <div className="fixed inset-0 z-[70]" onClick={() => setMenuOpen(false)} />
-                  <div
-                    className="absolute right-0 top-[calc(100%+6px)] z-[80] min-w-[176px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              <StudioDropdownMenu
+                open={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                align="right"
+                minWidth={176}
+              >
+                {state.onOpenInfoDetail && (
+                  <StudioDropdownMenuItem
+                    leadingIcon={<Info size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />}
+                    text={s.modelsSpecsDesc}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      state.onOpenInfoDetail!();
                     }}
-                  >
-                    {state.onOpenInfoDetail && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          state.onOpenInfoDetail!();
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      >
-                        <Info size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
-                        <span>{s.modelsSpecsDesc}</span>
-                      </button>
-                    )}
-                    {state.onEdit && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          state.onEdit!();
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      >
-                        <Pencil size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
-                        <span>{s.modelsEditModel}</span>
-                      </button>
-                    )}
-                    {state.onDelete && (
-                      <>
-                        <div
-                          className="my-1 h-px"
-                          style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            state.onDelete!();
-                          }}
-                          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                          style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                        >
-                          <Trash2 size={14} />
-                          <span>{s.modelsDeleteModel}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
+                  />
+                )}
+                {state.onEdit && (
+                  <StudioDropdownMenuItem
+                    leadingIcon={<Pencil size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />}
+                    text={s.modelsEditModel}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      state.onEdit!();
+                    }}
+                  />
+                )}
+                {state.onDelete && (
+                  <>
+                    <StudioMenuDivider />
+                    <StudioDropdownMenuItem
+                      isDestructive
+                      leadingIcon={<Trash2 size={14} />}
+                      text={s.modelsDeleteModel}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        state.onDelete!();
+                      }}
+                    />
+                  </>
+                )}
+              </StudioDropdownMenu>
             </div>
           )}
         </div>

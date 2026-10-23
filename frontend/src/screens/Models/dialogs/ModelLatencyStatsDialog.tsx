@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { X, Timer, Zap, Gauge, Clock, TimerOff } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Timer, Zap, Gauge, Clock, TimerOff } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../providerUtils';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
 import {
   averageGenerationTokensPerSecond,
   calculateModelLatencyStats,
@@ -45,23 +46,6 @@ interface OverallSummary {
  */
 export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = ({ logs, onDismiss }) => {
   const { s } = useTranslation();
-  const [visible, setVisible] = useState(false);
-
-  React.useEffect(() => {
-    const timer = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(timer);
-  }, []);
-
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onDismiss]);
 
   const summary: OverallSummary = useMemo(() => {
     const stats = calculateModelLatencyStats(logs);
@@ -110,116 +94,78 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
   const overallDurationTier = getDurationLatencyTier(summary.overallAvgDuration);
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9100}>
-      <div
-        className="flex h-[min(720px,88vh)] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          width: 'min(760px, 94vw)',
-          minHeight: 400,
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          transform: visible ? 'scale(1)' : 'scale(0.97)',
-          opacity: visible ? 1 : 0,
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={s.activityModelLatencyDialogTitle}
-      >
-        {/* 1. Header */}
-        <div className="flex shrink-0 items-start justify-between gap-3 px-6 pt-5 pb-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[16px] font-bold leading-tight">{s.activityModelLatencyDialogTitle}</span>
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-              {s.activityModelLatencyDialogSubtitle}
+    <StudioDialogScaffold
+      title={s.activityModelLatencyDialogTitle}
+      subtitle={s.activityModelLatencyDialogSubtitle}
+      icon={<Timer size={18} />}
+      maxWidth={760}
+      height="min(720px, 88vh)"
+      zIndex={9100}
+      onDismiss={onDismiss}
+      actions={
+        <StudioButton
+          variant="primary"
+          size="sm"
+          onClick={onDismiss}
+        >
+          {s.commonGotIt}
+        </StudioButton>
+      }
+      contentClassName="flex flex-col min-h-0"
+    >
+      {/* 汇总卡片行 */}
+      <div className="flex shrink-0 gap-2.5 pb-3">
+        <SummaryCard label={s.activityModelLatencyActiveModels} value={String(summary.activeModelCount)} />
+        <SummaryCard
+          label={s.activityModelLatencyOverallAvg}
+          value={formatLatencyDuration(summary.overallAvgTtft)}
+          valueColor={latencyTierColor(overallTtftTier)}
+        />
+        <SummaryCard
+          label={s.activityModelLatencyOverallAvgTps}
+          value={summary.overallAvgTps !== null ? formatLatencyTps(summary.overallAvgTps) : '--'}
+          valueColor={
+            summary.overallAvgTps !== null
+              ? 'var(--md-sys-color-secondary, #7C3AED)'
+              : undefined
+          }
+        />
+        <SummaryCard
+          label={s.activityModelLatencyOverallAvgDuration}
+          value={summary.overallAvgDuration > 0 ? formatLatencyDuration(summary.overallAvgDuration) : '--'}
+          valueColor={
+            summary.overallAvgDuration > 0 ? latencyTierColor(overallDurationTier) : undefined
+          }
+        />
+      </div>
+
+      {/* 模型指标卡片列表 */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {summary.validStats.length === 0 ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 py-12">
+            <TimerOff size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)' }} />
+            <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+              {s.activityModelLatencyEmpty}
+            </span>
+            <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              {s.activityModelLatencyEmptyDesc}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label={s.commonClose}
-            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-
-        {/* 2. 汇总卡片行 */}
-        <div className="flex shrink-0 gap-2.5 px-6 py-3">
-          <SummaryCard label={s.activityModelLatencyActiveModels} value={String(summary.activeModelCount)} />
-          <SummaryCard
-            label={s.activityModelLatencyOverallAvg}
-            value={formatLatencyDuration(summary.overallAvgTtft)}
-            valueColor={latencyTierColor(overallTtftTier)}
-          />
-          <SummaryCard
-            label={s.activityModelLatencyOverallAvgTps}
-            value={summary.overallAvgTps !== null ? formatLatencyTps(summary.overallAvgTps) : '--'}
-            valueColor={
-              summary.overallAvgTps !== null
-                ? 'var(--md-sys-color-secondary, #7C3AED)'
-                : undefined
-            }
-          />
-          <SummaryCard
-            label={s.activityModelLatencyOverallAvgDuration}
-            value={summary.overallAvgDuration > 0 ? formatLatencyDuration(summary.overallAvgDuration) : '--'}
-            valueColor={
-              summary.overallAvgDuration > 0 ? latencyTierColor(overallDurationTier) : undefined
-            }
-          />
-        </div>
-
-        {/* 3. 模型指标卡片列表 */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-3">
-          {summary.validStats.length === 0 ? (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2.5">
-              <TimerOff size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)' }} />
-              <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-                {s.activityModelLatencyEmpty}
-              </span>
-              <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-                {s.activityModelLatencyEmptyDesc}
-              </span>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              {summary.validStats.map((stat) => (
-                <MultiMetricModelCard
-                  key={stat.modelId}
-                  stat={stat}
-                  maxAvgTtft={summary.maxAvgTtft}
-                  maxAvgTps={summary.maxAvgTps}
-                  maxAvgDuration={summary.maxAvgDuration}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-
-        {/* 3. Footer */}
-        <div className="flex shrink-0 items-center justify-end px-6 pt-3 pb-5">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="h-[34px] cursor-pointer rounded-lg px-4 text-[12px] font-medium transition-all hover:brightness-[1.05] active:scale-[0.98]"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
-          >
-            {s.commonGotIt}
-          </button>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {summary.validStats.map((stat) => (
+              <MultiMetricModelCard
+                key={stat.modelId}
+                stat={stat}
+                maxAvgTtft={summary.maxAvgTtft}
+                maxAvgTps={summary.maxAvgTps}
+                maxAvgDuration={summary.maxAvgDuration}
+              />
+            ))}
+          </div>
+        )}
       </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
 

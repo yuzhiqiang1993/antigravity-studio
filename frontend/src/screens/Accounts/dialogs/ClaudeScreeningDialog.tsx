@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
 import { StudioApi, events } from '../../../ipc/bindings';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import type {
   ClaudeModelOption,
@@ -64,17 +64,6 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
   // 入场动画
 
 
-  // 监听 ESC 键关闭
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isApplying) {
-        e.preventDefault();
-        handleClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isApplying, progress.is_running]);
 
   // 加载支持的 Claude 模型选项并初始化筛查上下文
   useEffect(() => {
@@ -328,23 +317,17 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
   };
 
   return (
-    <StudioModalBackdrop
+    <StudioDialogScaffold
+      bare
+      title={t('claudeScreeningTitle')}
+      maxWidth={780}
+      height={680}
+      maxHeight="92vh"
+      cardStyle={{ minWidth: 580 }}
       onDismiss={handleClose}
       disableBackdropClose={isApplying}
       disableEscapeKey={isApplying}
     >
-      <div
-        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl outline-none transition-all duration-200 ease-out"
-        style={{
-          width: 'min(780px, 94vw)',
-          minWidth: 580,
-          height: 'min(680px, 92vh)',
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #E2E8F0)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        }}
-      >
         {/* 1. 顶栏 Header */}
         <div className="flex shrink-0 items-center justify-between border-b px-6 py-4" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
           <div className="flex items-center gap-3">
@@ -680,7 +663,6 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </StudioModalBackdrop>
+      </StudioDialogScaffold>
   );
 };

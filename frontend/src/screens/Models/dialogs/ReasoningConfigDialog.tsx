@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { X, Brain, AlertCircle, Check } from 'lucide-react';
+import { Brain, AlertCircle, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../providerUtils';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import {
   customMapping,
@@ -166,73 +167,35 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
     });
   };
 
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onDismiss]);
-
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={10100}>
-      <div
-        className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          width: 'min(480px, 94vw)',
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={s.reasoningDialogTitle}
-      >
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
-              }}
-            >
-              <Brain size={18} />
-            </div>
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[16px] font-bold leading-tight">{s.reasoningDialogTitle}</span>
-              <span
-                className="truncate text-[12px]"
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-                title={modelName}
-              >
-                {modelName}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
+    <StudioDialogScaffold
+      title={s.reasoningDialogTitle}
+      subtitle={modelName}
+      icon={<Brain size={18} />}
+      maxWidth={480}
+      zIndex={10100}
+      onDismiss={onDismiss}
+      contentClassName="flex flex-col gap-3.5"
+      actions={
+        <>
+          <StudioButton
+            variant="outlined"
+            size="sm"
             onClick={onDismiss}
-            aria-label={s.commonClose}
-            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
           >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)' }} />
-
-        {/* Body */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
-          {/* 总开关卡片 */}
+            {s.commonCancel}
+          </StudioButton>
+          <StudioButton
+            variant="primary"
+            size="sm"
+            onClick={handleConfirm}
+          >
+            {s.commonConfirm}
+          </StudioButton>
+        </>
+      }
+    >
+      {/* 总开关卡片 */}
           <div
             className="flex w-full items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5"
             style={{
@@ -394,37 +357,7 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
               )}
             </>
           )}
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)' }} />
-
-        {/* Footer */}
-        <div className="flex shrink-0 items-center justify-end gap-2.5 px-5 py-3">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="h-[34px] cursor-pointer rounded-lg border px-4 text-[12px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
-            {s.commonCancel}
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="h-[34px] cursor-pointer rounded-lg px-4 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
-          >
-            {s.commonConfirm}
-          </button>
-        </div>
-      </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
 
