@@ -6,8 +6,8 @@ export const enUS = {
   accountsNewModelsUnopened: "New models not enabled",
   accountsNewModelsPartial: "Partially enabled",
   accountsCapabilityUnknown: "Unconfirmed",
-  accountsNewModelsBadge: "Pro · New models",
-  accountsNewModelsHint: "New models means Gemini 4 Argon and Claude Opus 5.5 in this release. Capability is independent of quota and scheduling eligibility.",
+
+  accountsNewModelsHint: "Gemini 4 Argon and Opus 5.5 enabled",
   accountsSupportsArgon: "Supports Argon",
   accountsSupportsOpus55: "Supports Opus 5.5",
 

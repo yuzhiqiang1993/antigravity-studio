@@ -61,7 +61,9 @@ for (const [locale, dict] of [['zh', zhCN], ['en', enUS]]) {
     dictionary = dict;
     for (const isDark of [false, true]) {
       const html = renderCard({ isDark });
-      assert.ok(html.includes(dict.accountsNewModelsBadge));
+      assert.match(html, />Pro<\/span>/);
+      assert.doesNotMatch(html, />Pro ·/);
+      assert.ok(html.includes(dict.accountsNewModelsHint));
       assert.ok(html.includes(dict.accountsArgonWeekly));
       assert.ok(html.includes(dict.accountsQuotaWeekly));
       assert.ok(html.includes(dict.accountsQuotaFiveHour));
@@ -79,7 +81,7 @@ test('unknown/disabled card has no fake 0%, supports privacy in email and toolti
     models: [{ id: 'gemini-4-argon-disabled', disabled: true }] }]) {
     const html = renderCard({ quotaSnapshot, state: { modelTab: 'GEMINI', isPrivacyMode: true } });
     assert.doesNotMatch(html, /private-person-with-long-name|>0%</);
-    assert.ok(!html.includes(enUS.accountsNewModelsBadge));
+    assert.ok(!html.includes(enUS.accountsNewModelsHint));
     assert.match(html, /—/);
   }
 });
@@ -92,11 +94,11 @@ test('shared Argon inline row explicitly refers to the Gemini quota above', () =
   assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92, 92]);
 });
 
-test('badge requires exact Opus 5.5; one capability and Sonnet 5.5 never upgrade Pro', () => {
+test('Pro capability emphasis requires exact Opus 5.5; one capability and Sonnet 5.5 do not qualify', () => {
   dictionary = enUS;
   for (const models of [[enabledModels[0]], [enabledModels[0], bucket('claude-sonnet-5-5-high', '5h', 70)]]) {
     const html = renderCard({ quotaSnapshot: { ...independent, models } });
-    assert.ok(!html.includes(enUS.accountsNewModelsBadge));
+    assert.ok(!html.includes(enUS.accountsNewModelsHint));
   }
 });
 

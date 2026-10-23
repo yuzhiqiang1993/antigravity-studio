@@ -6,8 +6,8 @@ export const zhCN = {
   accountsNewModelsUnopened: "新模型未开放",
   accountsNewModelsPartial: "部分开放",
   accountsCapabilityUnknown: "待确认",
-  accountsNewModelsBadge: "Pro · 新模型",
-  accountsNewModelsHint: "本轮新模型固定指 Gemini 4 Argon 与 Claude Opus 5.5；能力不代表当前额度或可调度状态。",
+
+  accountsNewModelsHint: "已开放 Gemini 4 Argon 和 Opus 5.5",
   accountsSupportsArgon: "支持 Argon",
   accountsSupportsOpus55: "支持 Opus 5.5",
 
