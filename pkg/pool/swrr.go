@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,12 @@ func NewSWRRAccountSelector(telemetry *AccountTelemetryTracker, sticky ...*Stick
 		s.sticky = sticky[0]
 	}
 	return s
+}
+
+func (s *SWRRAccountSelector) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.currentWeights = make(map[string]int)
 }
 
 func (s *SWRRAccountSelector) SetThresholdPercent(thresholdPercent int) {
@@ -95,7 +102,7 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 
 		healthScore := 1.0
 		if s.telemetry != nil {
-			healthScore = clamp(s.telemetry.GetHealthScore(acc.ID), 0.01, 1.0)
+			healthScore = clamp(s.telemetry.GetHealthScore(acc.ID, family), 0.01, 1.0)
 		}
 
 		w := int(math.Round(urgencyBoost * healthScore * 10.0))
@@ -114,17 +121,17 @@ func (s *SWRRAccountSelector) getThresholdPercent() int {
 }
 
 // step 执行一次 NGINX SWRR 步进，返回本轮选中的账号。
-func (s *SWRRAccountSelector) step(accounts []model.AccountInfo, weights map[string]int) *model.AccountInfo {
+func (s *SWRRAccountSelector) step(accounts []model.AccountInfo, weights map[string]int, group string) *model.AccountInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	// 清理已下线的账号权重
 	validIDs := make(map[string]bool, len(accounts))
 	for _, a := range accounts {
-		validIDs[a.ID] = true
+		validIDs[group+":"+a.ID] = true
 	}
 	for id := range s.currentWeights {
-		if !validIDs[id] {
+		if strings.HasPrefix(id, group+":") && !validIDs[id] {
 			delete(s.currentWeights, id)
 		}
 	}
@@ -138,15 +145,15 @@ func (s *SWRRAccountSelector) step(accounts []model.AccountInfo, weights map[str
 		effW := weights[acc.ID]
 		totalEffectiveWeight += effW
 
-		s.currentWeights[acc.ID] += effW
-		if s.currentWeights[acc.ID] > maxCurrentWeight {
-			maxCurrentWeight = s.currentWeights[acc.ID]
+		s.currentWeights[group+":"+acc.ID] += effW
+		if s.currentWeights[group+":"+acc.ID] > maxCurrentWeight {
+			maxCurrentWeight = s.currentWeights[group+":"+acc.ID]
 			chosen = acc
 		}
 	}
 
 	if chosen != nil {
-		s.currentWeights[chosen.ID] -= totalEffectiveWeight
+		s.currentWeights[group+":"+chosen.ID] -= totalEffectiveWeight
 		return chosen
 	}
 	return &accounts[0]
@@ -162,13 +169,13 @@ func (s *SWRRAccountSelector) SelectAccount(
 		return nil, fmt.Errorf("no candidate accounts available")
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 	threshold := s.getThresholdPercent()
 	weights := s.computeEffectiveWeights(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID), threshold)
-	chosen := s.step(accounts, weights)
+	chosen := s.step(accounts, weights, family)
 
 	// 记录主会话本次分配到的账号，供后续子代理透明跟随（对齐 CMP RoundRobin）。
-	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsSubagent && dCtx.ParentSessionID == "" {
+	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.IsSubagent && dCtx.ParentSessionID == "" {
 		sticky.BindSession(dCtx.SessionID, family, chosen.ID)
 	}
 
@@ -190,7 +197,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 ) (*model.AccountSelectionDecision, error) {
 	// 清理失败账号的会话绑定，避免子代理继续跟随已故障账号。
 	if s.sticky != nil {
-		s.sticky.InvalidateAccount(failedAccountID)
+		s.sticky.InvalidateAccountFamily(failedAccountID, ResolveQuotaFamily(dCtx.ModelID))
 	}
 
 	remaining := make([]model.AccountInfo, 0, len(accounts))
@@ -203,7 +210,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		return nil, fmt.Errorf("no candidate accounts available after failure")
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 	quotaFamily := ResolveQuotaFamily(dCtx.ModelID)
 	threshold := s.getThresholdPercent()
 	nowSec := time.Now().Unix()
@@ -231,7 +238,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		}
 		health := 1.0
 		if s.telemetry != nil {
-			health = clamp(s.telemetry.GetHealthScore(acc.ID), 0.01, 1.0)
+			health = clamp(s.telemetry.GetHealthScore(acc.ID, family), 0.01, 1.0)
 		}
 		w := int(math.Round(baseMultiplier * health * 10.0))
 		if w < 1 {
@@ -240,10 +247,10 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		weights[acc.ID] = w
 	}
 
-	chosen := s.step(remaining, weights)
+	chosen := s.step(remaining, weights, family)
 
 	// 失败重选时把新账号绑定到父会话（若有），保证子代理后续跟随。
-	if s.sticky != nil && dCtx.SessionID != "" {
+	if s.sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask {
 		sessionID := dCtx.SessionID
 		if dCtx.ParentSessionID != "" {
 			sessionID = dCtx.ParentSessionID

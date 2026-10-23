@@ -259,7 +259,8 @@ func (s *ResetFirstAccountSelector) GetActiveRelayAssignments() []model.RelaySer
 		res = append(res, model.RelayServingAssignment{
 			HostAccountID:    hostID,
 			ServingAccountID: v,
-			Family:           family,
+			Family:           ResolveModelFamily(family),
+			SchedulingGroup:  family,
 		})
 	}
 	return res
@@ -279,7 +280,7 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 		return nil, fmt.Errorf("no candidate accounts available")
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 	sorted := SortAccountsByResetPriority(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID))
 
 	chosen := sorted[0]

@@ -2,6 +2,7 @@ package pool
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -41,7 +42,17 @@ func clamp(val, minVal, maxVal float64) float64 {
 // RecordObservation 记录一次请求执行结果（耗时与是否成功）。
 // 与 CMP 对齐：首次观测以 baseline 400ms / 100% 成功率为起点，按 alpha 平滑纳入，
 // 避免首请求直接把历史基线冲成瞬时值。
-func (t *AccountTelemetryTracker) RecordObservation(accountID string, durationMs int64, isSuccess bool) {
+func (t *AccountTelemetryTracker) RecordObservation(accountID string, durationMs int64, isSuccess bool, group ...string) {
+	if accountID == "" {
+		return
+	}
+	if len(group) > 0 && group[0] != "" {
+		t.recordObservation(accountID+":"+group[0], durationMs, isSuccess)
+	}
+	t.recordObservation(accountID, durationMs, isSuccess)
+}
+
+func (t *AccountTelemetryTracker) recordObservation(accountID string, durationMs int64, isSuccess bool) {
 	if accountID == "" {
 		return
 	}
@@ -83,7 +94,10 @@ func (t *AccountTelemetryTracker) RecordObservation(accountID string, durationMs
 }
 
 // GetHealthScore 计算动态健康分 [0.01, 1.0]
-func (t *AccountTelemetryTracker) GetHealthScore(accountID string) float64 {
+func (t *AccountTelemetryTracker) GetHealthScore(accountID string, group ...string) float64 {
+	if len(group) > 0 && group[0] != "" {
+		accountID += ":" + group[0]
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -100,7 +114,10 @@ func (t *AccountTelemetryTracker) GetHealthScore(accountID string) float64 {
 }
 
 // GetEWMA 获取指定账号当前的 EWMA 延迟与成功率
-func (t *AccountTelemetryTracker) GetEWMA(accountID string) (latencyMs float64, successRate float64) {
+func (t *AccountTelemetryTracker) GetEWMA(accountID string, group ...string) (latencyMs float64, successRate float64) {
+	if len(group) > 0 && group[0] != "" {
+		accountID += ":" + group[0]
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -115,7 +132,11 @@ func (t *AccountTelemetryTracker) GetEWMA(accountID string) (latencyMs float64, 
 func (t *AccountTelemetryTracker) Reset(accountID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	delete(t.stats, accountID)
+	for key := range t.stats {
+		if key == accountID || strings.HasPrefix(key, accountID+":") {
+			delete(t.stats, key)
+		}
+	}
 }
 
 // ResetAll 清空全部遥测数据

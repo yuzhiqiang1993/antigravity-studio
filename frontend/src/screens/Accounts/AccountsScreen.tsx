@@ -21,7 +21,8 @@ import {
   type AccountCardState,
   type AccountOperationFeedback,
   isClaudeEligibleAccount,
-  isCredentialExpired,
+  isAccountPoolMember,
+  modelTabFamilyKey,
   toUiModel,
   resolveAccountAnomaly,
   resolveAccountTier,
@@ -31,6 +32,8 @@ import {
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
 import { calculateDisplayAccounts } from './displaySorter';
+import { StudioSelect } from '../../components/StudioMenu';
+import { accountCapabilities, runtimeSchedulingGroup, type NewModelCohort } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
 import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
@@ -88,6 +91,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
+  const [proFilter, setProFilter] = useState<NewModelCohort | 'all'>('all');
 
   // 3. 排序模式与升降序
   const [sortMode, setSortMode] = useState<AccountsSortMode>('DEFAULT');
@@ -156,21 +160,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [switchFeedbackByAccountId, setSwitchFeedbackByAccountId] = useState<
     Record<string, AccountOperationFeedback>
   >({});
-  const [topRelayAccounts, setTopRelayAccounts] = useState<AccountInfo[]>([]);
+  const [relayPreview, setRelayPreview] = useState<{ tab: AccountModelTab; accounts: AccountInfo[] } | null>(null);
+  const topRelayAccounts = relayPreview?.tab === modelTab ? relayPreview.accounts : [];
   const [hostServingAccounts, setHostServingAccounts] = useState<Record<string, string>>({});
-  const [allServingAccountIds, setAllServingAccountIds] = useState<string[]>([]);
   const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
   const switchFeedbackSequence = useRef(0);
 
   const refreshServingState = React.useCallback(async () => {
     try {
-      const [servingMap, allServing, assignments] = await Promise.all([
+      const [servingMap, assignments] = await Promise.all([
         StudioApi.getHostServingAccounts(),
-        StudioApi.getAllServingAccountIDs(),
         StudioApi.getActiveRelayAssignments(),
       ]);
       setHostServingAccounts(servingMap || {});
-      setAllServingAccountIds(allServing || []);
       setActiveRelayAssignments(assignments || []);
     } catch (err) {
       console.warn('[AccountsScreen] refreshServingState error:', err);
@@ -366,19 +368,20 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   useEffect(() => {
     if (!relayConfig.enabled || !dashboardHostAccount) {
-      setTopRelayAccounts([]);
+      setRelayPreview(null);
       return;
     }
     let cancelled = false;
+    setRelayPreview(null);
     StudioApi.getTopRelayBackupAccounts(
       dashboardHostAccount.id,
-      modelTab === 'CLAUDE' ? 'claude' : 'gemini'
+      modelTabFamilyKey(modelTab)
     )
       .then((accounts) => {
-        if (!cancelled) setTopRelayAccounts(accounts);
+        if (!cancelled) setRelayPreview({ tab: modelTab, accounts });
       })
       .catch(() => {
-        if (!cancelled) setTopRelayAccounts([]);
+        if (!cancelled) setRelayPreview(null);
       });
     return () => {
       cancelled = true;
@@ -413,13 +416,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const isRelayStrategyActive =
     Boolean(relayConfig.enabled) &&
     (relayConfig.strategy === 'FAILOVER_RELAY' || relayConfig.strategy === 'RESET_FIRST');
-  const targetFamily = modelTab === 'CLAUDE' ? 'claude' : 'gemini';
+  const targetFamily = modelTabFamilyKey(modelTab);
 
   const currentTabServingAccountIds = useMemo(() => {
     if (!isRelayStrategyActive) return new Set<string>();
     const assignedServingIds = new Set<string>();
     for (const a of activeRelayAssignments) {
-      const fam = (a.family || a.model_family || '').toLowerCase();
+      const fam = runtimeSchedulingGroup(a);
       if (fam === targetFamily) {
         const sid = a.serving_account_id || a.servingAccountId;
         if (sid) assignedServingIds.add(sid);
@@ -428,16 +431,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     if (assignedServingIds.size > 0) {
       return assignedServingIds;
     }
-    if (modelTab === 'GEMINI') {
-      const sids = new Set<string>();
-      for (const [key, sid] of Object.entries(hostServingAccounts)) {
-        if (!key.includes(':') || key.endsWith(':gemini')) {
-          if (sid) sids.add(sid);
-        }
-      }
-      return sids;
+    const sids = new Set<string>();
+    for (const [key, sid] of Object.entries(hostServingAccounts)) {
+      if (key.endsWith(`:${targetFamily}`) && sid) sids.add(sid);
     }
-    return new Set<string>();
+    return sids;
   }, [isRelayStrategyActive, activeRelayAssignments, hostServingAccounts, targetFamily, modelTab]);
 
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
@@ -457,7 +455,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         session.is_official !== undefined
           ? Boolean(session.is_official)
           : String(session.quota_badge_text || session.quotaBadgeText || '').toUpperCase() !== 'BYOK';
-      if (!isOfficial) continue;
+      if (!isOfficial || runtimeSchedulingGroup(session) !== modelTabFamilyKey(modelTab)) continue;
 
       const sessionEmail = String(
         session.account_email || session.host_detail || session.email || ''
@@ -524,13 +522,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义
   const visibleAccounts = useMemo(
-    () =>
-      tierFilter === 'ALL'
-        ? displayAccounts
-        : displayAccounts.filter(
-            (account) => resolveTierGroup(quotas[account.id], account.status) === tierFilter
-          ),
-    [displayAccounts, tierFilter, quotas]
+    () => displayAccounts.filter((account) =>
+      (tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter) &&
+      (tierFilter !== 'PRO' || proFilter === 'all' || accountCapabilities(quotas[account.id]).cohort === proFilter)),
+    [displayAccounts, tierFilter, proFilter, quotas]
   );
 
   // 1:1 对齐 CMP animateItem(placementSpec = motion.spatial()) 网格重排动画
@@ -742,7 +737,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       <div className="shrink-0 px-8 pt-5 pb-2 space-y-3 z-20">
         {/* 1. 顶部 Header 行（1:1 对齐 CMP PageHeader，支持窗口拖动与双击最大化） */}
         <div
-          className="flex items-center justify-between app-region-drag cursor-default"
+          className="flex flex-wrap items-center justify-between gap-3 app-region-drag cursor-default"
           data-app-region="drag"
           style={dragRegionStyle}
           onDoubleClick={handleTitleBarDoubleClick}
@@ -776,6 +771,20 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             />
           </div>
         </div>
+
+        {tierFilter === 'PRO' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--studio-text-secondary)]">
+            <div title={t('accountsNewModelsHint')}>
+              <StudioSelect value={proFilter} onChange={setProFilter} size="sm" options={[
+                { value: 'all', label: t('accountsProAll') },
+                { value: 'enabled', label: t('accountsNewModelsEnabled') },
+                { value: 'unopened', label: t('accountsNewModelsUnopened') },
+                { value: 'partial', label: t('accountsNewModelsPartial') },
+                { value: 'unknown', label: t('accountsCapabilityUnknown') },
+              ]} />
+            </div>
+          </div>
+        )}
 
         {/* 2. 一体化合并顶栏卡片 (搜索 + 排序 + 调度池合并为单一卡片整体，1:1 对齐 CMP) */}
         <AccountsTopBar
@@ -855,6 +864,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setSearchQuery('');
                 setSelectedTag(null);
                 setTierFilter('ALL');
+                setProFilter('all');
               }}
               className="mt-3 text-xs text-sky-600 dark:text-sky-400 underline cursor-pointer"
             >
@@ -907,6 +917,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
             // 真实在途活跃会话匹配：仅匹配官方自营模型会话，第三方 BYOK 会话不计入账号卡片服务状态
             const accSessions = activeSessions.filter((s: any) => {
+              if (runtimeSchedulingGroup(s) !== targetFamily) return false;
               const isOfficial =
                 s.is_official !== undefined
                   ? Boolean(s.is_official)
@@ -936,12 +947,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             let isGeminiActive = false;
             let isClaudeActive = false;
             for (const s of workingSessions) {
-              const model = String(s.model_name || s.modelName || s.model_id || '').toLowerCase();
-              if (model.includes('claude')) isClaudeActive = true;
-              else isGeminiActive = true;
+              const group = runtimeSchedulingGroup(s);
+              if (group === 'claude') isClaudeActive = true;
+              else if (group === 'gemini') isGeminiActive = true;
             }
-            const servingModelFamily =
-              isGeminiActive && isClaudeActive ? 'mixed' : isClaudeActive ? 'claude' : 'gemini';
+            const servingModelFamily = targetFamily;
 
             const boundSessionCount = accSessions.length;
             const boundSessions = accSessions.map(
@@ -953,24 +963,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const currentStrategy = isRelayEnabled ? relayConfig.strategy : null;
             const isFailoverRelay = currentStrategy === 'FAILOVER_RELAY';
             const isExpiringRelay = currentStrategy === 'RESET_FIRST';
-            const isInPool =
-              isRelayEnabled &&
-              !relayConfig.excluded_account_ids.includes(acc.id) &&
-              !isCredentialExpired(acc, snap);
+            const isInPool = isAccountPoolMember(acc, snap ?? undefined, new Set(relayConfig.excluded_account_ids));
 
             const isServingThis =
               isRelayEnabled &&
               (isFailoverRelay || isExpiringRelay) &&
-              (currentTabServingAccountIds.has(acc.id) ||
-                Object.values(hostServingAccounts).includes(acc.id) ||
-                allServingAccountIds.includes(acc.id));
+              currentTabServingAccountIds.has(acc.id);
 
             const isHostAccount = isIdeActive || isAppCliActive;
 
             const targetRelay = activeRelayAssignments.find(
               (a: any) =>
                 (a.host_account_id || a.hostAccountId) === acc.id &&
-                String(a.family || a.model_family || '').toLowerCase() === targetFamily &&
+                runtimeSchedulingGroup(a) === targetFamily &&
                 (a.serving_account_id || a.servingAccountId) &&
                 (a.serving_account_id || a.servingAccountId) !== acc.id
             );

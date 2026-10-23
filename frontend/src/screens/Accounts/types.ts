@@ -1228,7 +1228,7 @@ export function effectiveGeminiActive(state: AccountCardState): boolean {
     state.isGeminiActive === true ||
     (isActivelyServing &&
       state.isClaudeActive !== true &&
-      (family == null || family.includes('gemini') || family === 'mixed'))
+      (family == null || family === 'gemini' || family === 'mixed'))
   );
 }
 

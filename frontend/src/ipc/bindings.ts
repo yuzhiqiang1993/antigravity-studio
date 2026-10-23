@@ -304,8 +304,8 @@ export const StudioApi = {
     try {
       return (await StudioService.getTopRelayBackupAccounts(hostAccountId, modelId)) || [];
     } catch (err) {
-      console.warn('[IPC] getTopRelayBackupAccounts fallback:', err);
-      return [];
+      console.warn('[IPC] getTopRelayBackupAccounts failed:', err);
+      throw err;
     }
   },
 

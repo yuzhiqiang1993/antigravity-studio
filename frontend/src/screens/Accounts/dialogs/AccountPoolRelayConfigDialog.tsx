@@ -29,6 +29,7 @@ import {
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
+import { matchesCapabilityFilter, type CapabilityFilter } from '../modelCapabilities';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 
 function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
@@ -50,6 +51,7 @@ export interface AccountPoolRelayConfigDialogProps {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   topRelayAccounts: AccountInfo[];
+
   ideActiveEmail?: string;
   appCliActiveEmail?: string;
   isPrivacyMode: boolean;
@@ -73,6 +75,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   accounts,
   quotas,
   topRelayAccounts,
+
   ideActiveEmail,
   appCliActiveEmail,
   isPrivacyMode,
@@ -95,7 +98,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [onlyClaudeAvailable, setOnlyClaudeAvailable] = useState(false);
+  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>('all');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
@@ -112,7 +115,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     setExcludedIDs(normalizeExcludedIDs(initialConfig.excluded_account_ids, accounts));
     setSearchQuery('');
     setSelectedTag(null);
-    setOnlyClaudeAvailable(false);
+    setCapabilityFilter('all');
     setSaveError('');
     // 每次重新打开时从权威配置重建草稿；账号列表刷新不应覆盖未保存编辑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,25 +147,15 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     () => Array.from(new Set(candidates.flatMap((account) => account.tags || []))).sort(),
     [candidates]
   );
-  const hasScreenedClaude = candidates.some(
-    (account) => String(account.claude_status || 'UNTESTED').toUpperCase() !== 'UNTESTED'
-  );
-  const availableClaudeCount = candidates.filter(
-    (account) => String(account.claude_status || '').toUpperCase() === 'AVAILABLE'
-  ).length;
+
   const filteredCandidates = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return candidates.filter((account) => {
-      if (
-        onlyClaudeAvailable &&
-        String(account.claude_status || '').toUpperCase() !== 'AVAILABLE'
-      ) {
-        return false;
-      }
+      if (!matchesCapabilityFilter(quotas[account.id], capabilityFilter)) return false;
       if (selectedTag && !(account.tags || []).includes(selectedTag)) return false;
       return query === '' || relayCandidateSearchText(account).includes(query);
     });
-  }, [candidates, onlyClaudeAvailable, searchQuery, selectedTag]);
+  }, [candidates, quotas, capabilityFilter, searchQuery, selectedTag]);
 
   const relayContext: RelayCandidateContext = {
     quotas,
@@ -179,7 +172,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   });
   const { selectedCount: selectedCandidateCount } = relayCandidateSelectionState(candidates, quotas, excludedIDs);
   const visibleSelection = relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
-  const isFiltered = onlyClaudeAvailable || selectedTag != null || searchQuery.trim() !== '';
+  const isFiltered = capabilityFilter !== 'all' || selectedTag != null || searchQuery.trim() !== '';
 
   const setCandidateSelected = (accountID: string, selected: boolean) => {
     setExcludedIDs((previous) => {
@@ -399,16 +392,13 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full">
-              {hasScreenedClaude && (
-                <FilterChip
-                  label={`${t('relayDialogFilterClaudeAvailable')}${
-                    availableClaudeCount > 0 ? ` (${availableClaudeCount})` : ''
-                  }`}
-                  selected={onlyClaudeAvailable}
-                  title={t('relayDialogFilterClaudeAvailableTooltip')}
-                  onClick={() => setOnlyClaudeAvailable((value) => !value)}
-                />
-              )}
+              <div title={t('accountsUnifiedPoolHint')}>
+                <StudioSelect value={capabilityFilter} onChange={setCapabilityFilter} size="sm" options={[
+                  { value: 'all', label: t('accountsCapabilityAll') },
+                  { value: 'argon', label: t('accountsSupportsArgon') },
+                  { value: 'opus55', label: t('accountsSupportsOpus55') },
+                ]} />
+              </div>
               <FilterChip
                 label={t('relayDialogSelectAll')}
                 selected={visibleSelection.allSelected}
@@ -443,6 +433,8 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               </label>
             </div>
           </div>
+
+          <p className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)]">{t('accountsUnifiedPoolHint')}</p>
 
           {candidateTags.length > 0 && (
             <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -499,9 +491,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
             ) : filteredCandidates.length === 0 ? (
               <EmptyCandidate
                 text={
-                  onlyClaudeAvailable && searchQuery.trim() === '' && selectedTag == null
-                    ? t('relayDialogEmptyClaudeAvailable')
-                    : selectedTag && searchQuery.trim() === ''
+                  selectedTag && searchQuery.trim() === ''
                       ? t('relayDialogEmptyTagCandidate')
                       : t('relayDialogCandidateEmptySearch')
                 }

@@ -129,7 +129,8 @@ func (s *FailoverRelayAccountSelector) GetActiveRelayAssignments() []model.Relay
 		res = append(res, model.RelayServingAssignment{
 			HostAccountID:    hostID,
 			ServingAccountID: v,
-			Family:           family,
+			Family:           ResolveModelFamily(family),
+			SchedulingGroup:  family,
 		})
 	}
 	return res
@@ -145,7 +146,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 		return nil, fmt.Errorf("no candidate accounts available")
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 	host := ResolveHostAccount(accounts, dCtx)
 	hostID := ResolveHostKey(host, dCtx)
 
@@ -200,7 +201,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 
 	remaining := make([]model.AccountInfo, 0, len(accounts))
 	for _, a := range accounts {
