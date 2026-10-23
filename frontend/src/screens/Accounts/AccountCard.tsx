@@ -20,6 +20,7 @@ import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
 import { calculateAccountDiagnosis } from './displaySorter';
+import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
 import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
 import { useTranslation } from '../../i18n';
@@ -520,6 +521,7 @@ const RingQuotaMatrixBlock: React.FC<{
   isRefreshing: boolean;
   geminiStatus: string;
   claudeStatus: string;
+  claudeVersions: string[];
   isForbidden: boolean;
   isError: boolean;
   /** 配额区状态文案覆盖（优先使用异常徽章文案，如「无可用许可」） */
@@ -533,6 +535,7 @@ const RingQuotaMatrixBlock: React.FC<{
   isRefreshing,
   geminiStatus,
   claudeStatus,
+  claudeVersions,
   isForbidden,
   isError,
   statusLabel,
@@ -563,6 +566,22 @@ const RingQuotaMatrixBlock: React.FC<{
         >
           {t('accountsModelFamily', { label: familyLabel })}
         </span>
+        {modelTab === 'CLAUDE' && claudeVersions.length > 0 && (
+          <StudioTooltip text={t('accountsClaudeVersionTooltip', { versions: claudeVersions.join(' / ') })}>
+            <span
+              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-semibold leading-none tabular-nums"
+              style={{
+                color: isDark
+                  ? 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 55%, white)'
+                  : 'var(--studio-brand-claude, #C2410C)',
+                backgroundColor: 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 8%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 22%, transparent)',
+              }}
+            >
+              {claudeVersions.join(' / ')}
+            </span>
+          </StudioTooltip>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -829,6 +848,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
+  const claudeVersions = useMemo(() => claudeModelVersions(quotaSnapshot?.models), [quotaSnapshot?.models]);
   const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
   const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
@@ -977,6 +997,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         isRefreshing={isRefreshing}
         geminiStatus={account.geminiStatus}
         claudeStatus={account.claudeStatus}
+        claudeVersions={claudeVersions}
         isForbidden={isRestricted}
         isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
         statusLabel={anomaly?.badgeLabel ?? null}

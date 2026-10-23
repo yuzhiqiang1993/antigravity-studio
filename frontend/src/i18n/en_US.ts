@@ -59,6 +59,7 @@ export const enUS = {
   accountsTierProExpiringTooltip: "Google AI Pro",
   accountsTierProGeminiOnly: "Pro",
   accountsTierProGeminiOnlyTooltip: "Pro (Gemini Only)",
+  accountsClaudeVersionTooltip: "Claude model versions last returned for this account: $versions",
   accountsClaudeRestrictedTitle: "Claude Models",
   accountsClaudeRestrictedDescription: "Channel not authorized for Claude, Gemini models only",
   accountsClaudeRestrictedTooltip: "Under Google AI policy, third-party models (Claude) are only available on paid Pro and Ultra plans. Current plan does not include Claude access.",

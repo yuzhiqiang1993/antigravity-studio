@@ -59,6 +59,7 @@ export const zhCN = {
   accountsTierProExpiringTooltip: "Google AI Pro",
   accountsTierProGeminiOnly: "Pro",
   accountsTierProGeminiOnlyTooltip: "Pro (仅限 Gemini)",
+  accountsClaudeVersionTooltip: "此账号最近一次返回的 Claude 模型版本：$versions",
   accountsClaudeRestrictedTitle: "Claude 模型族",
   accountsClaudeRestrictedDescription: "渠道未授权 Claude，仅支持 Gemini 系列模型",
   accountsClaudeRestrictedTooltip: "根据 Google 官方政策，第三方模型（Claude 等）仅向商业付费 Pro / Ultra 用户开放。当前计划未包含 Claude 访问权限。",
