@@ -866,6 +866,189 @@ async function main() {
       check('model IPC preserves original ' + name + ' rejection', caught === probeError, true);
     }
 
+    // Relay：执行真实 IPC、页面保存入口和弹窗组件；只替换 runtime、hooks 和叶子 UI。
+    {
+      const sourceFile = (path) => ts.createSourceFile(path,
+        readFileSync(join(FRONTEND, path), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const screen = sourceFile('src/screens/Accounts/AccountsScreen.tsx');
+      const dialog = sourceFile('src/screens/Accounts/dialogs/AccountPoolRelayConfigDialog.tsx');
+      const compileDeclarations = (source, names, context) => {
+        const declarations = new Map();
+        const visit = (node) => {
+          if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
+            declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
+          }
+          if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
+            declarations.set(node.name.text, node.getText(source));
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(source);
+        const code = names.map((name) => {
+          if (!declarations.has(name)) throw new Error('Relay declaration not found: ' + name);
+          return declarations.get(name);
+        }).join('\n');
+        const js = ts.transpileModule(code, { compilerOptions: {
+          module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React,
+        } }).outputText;
+        return new Function(...Object.keys(context), js + `\nreturn { ${names.join(', ')} };`)(...Object.values(context));
+      };
+      const relayTypes = await loadModule('src/screens/Accounts/types.ts');
+      const relayLogic = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
+      const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
+      const relayError = new Error('fake relay disk full');
+      const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
+        rate_limit_cooldown_seconds: 60, excluded_account_ids: ['keep'] };
+      let published = initial;
+      let saving = false;
+      let completeRPC;
+      let rejectRPC;
+      const writes = [];
+      const effects = [];
+      const notices = [];
+      const relaySavePending = { current: false };
+      let rejectRefresh = false;
+      globalThis.mygo = {
+        call: (method, ...args) => {
+          if (method !== 'StudioService.SetRelayConfig') throw new Error('Unexpected relay fake RPC: ' + method);
+          writes.push(args);
+          return new Promise((resolve, reject) => { completeRPC = resolve; rejectRPC = reject; });
+        },
+      };
+      let caught;
+      const ipcRejection = StudioApi.setRelayConfig(initial).catch((error) => { caught = error; });
+      rejectRPC(relayError);
+      await ipcRejection;
+      check('relay IPC preserves original runtime rejection', caught === relayError, true);
+      writes.length = 0;
+      const t = (key, args) => args?.error ? `${key}: ${args.error}` : key;
+      const renderScreenHandlers = () => compileDeclarations(screen, [
+        'saveRelayConfig', 'handleQuickRelaySave', 'handleSelectStrategy',
+        'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
+      ], {
+        StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, t,
+        setRelaySaving: (value) => { saving = value; },
+        setRelayConfig: (value) => { published = value; effects.push('publish'); },
+        refreshServingState: async () => { effects.push('refresh'); if (rejectRefresh) throw new Error('fake refresh failed'); },
+        notify: Object.fromEntries(['success', 'error'].map((kind) => [kind, (message) => {
+          notices.push({ kind, message }); effects.push(kind);
+        }])),
+        console: { warn: () => effects.push('refresh-warning') },
+      });
+      for (const [name, value] of [
+        ['handleSelectStrategy', 'ROUND_ROBIN'], ['handleToggleRelayEnabled', false],
+        ['handleUpdateCandidateMinPercent', 15],
+      ]) {
+        const before = writes.length;
+        const handlers = renderScreenHandlers();
+        const pending = handlers[name](value);
+        check('relay quick pending locks ' + name, [saving, relaySavePending.current], [true, true]);
+        check('relay quick pending does not publish ' + name, published === initial, true);
+        check('relay quick pending has no success/refresh ' + name, effects, []);
+        check('relay quick concurrent save rejected ' + name, await handlers.handleToggleRelayEnabled(false), false);
+        check('relay quick concurrent save sends no extra RPC ' + name, writes.length, before + 1);
+        rejectRPC(name === 'handleToggleRelayEnabled' ? 'fake permission denied' : relayError);
+        check('relay quick rejection handled ' + name, await pending, false);
+        check('relay quick failure does not publish ' + name, published === initial, true);
+        check('relay quick failure only reports error ' + name, effects, ['error']);
+        check('relay quick error is readable ' + name, notices.at(-1).message.includes('fake '), true);
+        check('relay quick failure unlocks ' + name, [saving, relaySavePending.current], [false, false]);
+        effects.length = 0;
+      }
+
+      // 小型 hooks/element harness：渲染真实组件，不创建 DOM、不启动应用。
+      const slots = [];
+      let cursor = 0;
+      const useState = (initialValue) => {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = typeof initialValue === 'function' ? initialValue() : initialValue;
+        return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+      };
+      const useRef = (value) => useState(() => ({ current: value }))[0];
+      const React = { useEffect: () => {}, createElement: (type, props, ...children) =>
+        ({ type, props: { ...props, children: children.flat(Infinity) } }) };
+      const leaves = Object.fromEntries(['Route', 'Check', 'Search', 'TriangleAlert', 'Info', 'ChevronDown',
+        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
+        .map((name) => [name, name]));
+      const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
+        ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
+          ...relayTypes, ...relayLogic, ...strategies, ...leaves, React, useState, useRef,
+          useMemo: (factory) => factory(), useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
+        });
+      let closes = 0;
+      const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined },
+        accounts: [], quotas: {}, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
+        onClose: () => { closes++; effects.push('close'); }, onSave: renderScreenHandlers().saveRelayConfig };
+      const renderDialog = () => { cursor = 0; return Dialog(props); };
+      const findElement = (root, predicate) => {
+        if (!root || typeof root !== 'object') return undefined;
+        if (predicate(root)) return root;
+        return root.props?.children?.map((child) => findElement(child, predicate)).find(Boolean);
+      };
+      const saveButton = (root) => findElement(root.props.actions, (node) => node.type === 'StudioButton' && 'loading' in node.props);
+      const cancelButton = (root) => findElement(root.props.actions, (node) => node.type === 'StudioButton' && node.props.variant === 'outlined');
+      const alert = (root) => findElement(root.props.actions, (node) => node.props?.role === 'alert');
+      let tree = renderDialog();
+      check('relay default cooldown shared with backend', relayTypes.DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS, 60);
+      const threshold = findElement(tree, (node) => node.type === 'select' && node.props.value === 5);
+      threshold.props.onChange({ target: { value: '15' } });
+      tree = renderDialog();
+      const pendingDialog = saveButton(tree).props.onClick();
+      tree.props.onDismiss(); // 同一 tick，ref 必须已阻止关闭和重复提交。
+      cancelButton(tree).props.onClick();
+      const beforeDuplicate = writes.length;
+      await saveButton(tree).props.onClick();
+      check('relay dialog duplicate submit sends no extra RPC', writes.length, beforeDuplicate);
+      check('relay dialog immediate dismiss is blocked', closes, 0);
+      tree = renderDialog();
+      check('relay dialog edits disabled during save', findElement(tree, (node) => node.type === 'fieldset').props.disabled, true);
+      check('relay dialog cancel/backdrop blocked during save',
+        [cancelButton(tree).props.disabled, tree.props.disableBackdropClose, saveButton(tree).props.loading], [true, true, true]);
+      check('relay dialog pending does not publish or close', effects, []);
+      rejectRPC(relayError);
+      await pendingDialog;
+      tree = renderDialog();
+      check('relay dialog failure preserves page config', published === initial, true);
+      check('relay dialog failure stays open', closes, 0);
+      check('relay dialog failure has no success/refresh effects', effects, []);
+      check('relay dialog failure displays readable inline error', alert(tree)?.props.children.join('').includes(relayError.message), true);
+      check('relay dialog failure preserves draft threshold', !!findElement(tree, (node) => node.type === 'select' && node.props.value === 15), true);
+      check('relay dialog failure re-enables editing', findElement(tree, (node) => node.type === 'fieldset').props.disabled, false);
+
+      rejectRefresh = true;
+      const retry = saveButton(tree).props.onClick();
+      tree = renderDialog();
+      check('relay dialog retry clears old error', alert(tree), undefined);
+      completeRPC();
+      await retry;
+      check('relay dialog success publishes edited draft and default cooldown',
+        [published.candidate_min_percent, published.rate_limit_cooldown_seconds, published.excluded_account_ids], [15, 60, ['keep']]);
+      check('relay dialog committed save closes despite refresh failure', closes, 1);
+      check('relay dialog refresh failure is not save failure', alert(renderDialog()), undefined);
+      check('relay dialog success effects occur after commit', effects, ['publish', 'success', 'refresh', 'refresh-warning', 'close']);
+      check('relay dialog success unlocks caller', [saving, relaySavePending.current], [false, false]);
+      effects.length = 0;
+      props.onSave = async () => false;
+      await saveButton(renderDialog()).props.onClick();
+      check('relay dialog honors handled false without closing or success', [closes, effects], [1, []]);
+      renderDialog().props.onDismiss();
+      check('relay dialog can dismiss once saving finishes', closes, 2);
+      for (const [name, value, field] of [
+        ['handleSelectStrategy', 'ROUND_ROBIN', 'strategy'], ['handleToggleRelayEnabled', false, 'enabled'],
+        ['handleUpdateCandidateMinPercent', 20, 'candidate_min_percent'],
+      ]) {
+        const pending = renderScreenHandlers()[name](value);
+        completeRPC();
+        check('relay quick success survives refresh failure ' + name, await pending, true);
+        check('relay quick success publishes only committed value ' + name, published[field], value);
+      }
+      // 验证 JSX caller 仍接到同一个保存入口，而非另一个提前发布的 inline handler。
+      check('relay dialog caller uses guarded save entry',
+        screen.text.includes('onSave={saveRelayConfig}'), true);
+      check('relay dashboard disables pending writes',
+        screen.text.includes('disabled={relaySaving || showRelayConfigModal}'), true);
+    }
+
     // 执行真实页面测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。
     const makeModelTestHandler = (name, context) => {
       let initializer;
@@ -1047,6 +1230,33 @@ async function main() {
     check('model store adopts saved config', useModelStore.getState().config === savedConfig, true);
     await new Promise(setImmediate);
     check('save paths leave no unhandled rejections', unhandledSaves, []);
+
+    let revisionedConfig = { config_revision: 4, theme_mode: 'light' };
+    const conflictError = new Error('configuration changed; reload before saving');
+    globalThis.mygo = {
+      call: async (method, cfg) => {
+        if (method === 'StudioService.GetConfig') return structuredClone(revisionedConfig);
+        if (method === 'StudioService.SaveConfig') {
+          if ((cfg.config_revision ?? 0) !== revisionedConfig.config_revision) throw conflictError;
+          revisionedConfig = { ...structuredClone(cfg), config_revision: revisionedConfig.config_revision + 1 };
+          return;
+        }
+        throw new Error('Unexpected revision test call: ' + method);
+      },
+    };
+    const consecutiveDraft = await StudioApi.getConfig();
+    const staleDraft = structuredClone(consecutiveDraft);
+    consecutiveDraft.theme_mode = 'dark';
+    await StudioApi.saveConfig(consecutiveDraft);
+    check('full save advances the local draft to its own committed revision', consecutiveDraft.config_revision, 5);
+    consecutiveDraft.theme_mode = 'system';
+    await StudioApi.saveConfig(consecutiveDraft);
+    check('consecutive full saves do not conflict with their own stale metadata', [consecutiveDraft.config_revision, revisionedConfig.config_revision, revisionedConfig.theme_mode], [6, 6, 'system']);
+    let staleRejected = false;
+    try { await StudioApi.saveConfig(staleDraft); } catch (error) { staleRejected = error === conflictError; }
+    check('full save still rejects a genuinely stale caller', staleRejected, true);
+    check('rejected full save does not advance draft metadata', staleDraft.config_revision, 4);
+    check('rejected full save preserves the latest committed configuration', revisionedConfig, { config_revision: 6, theme_mode: 'system' });
   // ---------- 会话清理规则（空壳会话必须被带走） ----------
   const { matchesCleanupRule } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
   const emptyRule = {
@@ -1349,6 +1559,38 @@ async function main() {
     relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { tokens: { access_token: '', refresh_token: '' } }), undefined),
     true
   );
+
+  const selectionAccounts = [
+    account('selected', 'selected@test.com'),
+    account('excluded', 'excluded@test.com'),
+    account('invalid', 'invalid@test.com', { tokens: { access_token: '', refresh_token: '' } }),
+    account('expired', 'expired@test.com', { status: 'EXPIRED' }),
+  ];
+  const selectionExclusions = new Set(['excluded']);
+  check('relay mixed selection excludes invalid credentials from selected count',
+    relay.relayCandidateSelectionState(selectionAccounts, {}, selectionExclusions),
+    { selectedCount: 1, selectableCount: 2, allSelected: false, noneSelected: false });
+  check('relay filtered selection ignores hidden excluded accounts',
+    relay.relayCandidateSelectionState([selectionAccounts[0], selectionAccounts[2]], {}, selectionExclusions),
+    { selectedCount: 1, selectableCount: 1, allSelected: true, noneSelected: false });
+  check('relay all-selected state skips invalid credentials',
+    relay.relayCandidateSelectionState(selectionAccounts, {}, new Set()),
+    { selectedCount: 2, selectableCount: 2, allSelected: true, noneSelected: false });
+  check('relay deselected state reflects all valid accounts excluded',
+    relay.relayCandidateSelectionState(selectionAccounts, {}, new Set(['selected', 'excluded'])),
+    { selectedCount: 0, selectableCount: 2, allSelected: false, noneSelected: true });
+  check('relay empty search has no active bulk-selection action',
+    relay.relayCandidateSelectionState([], {}, selectionExclusions),
+    { selectedCount: 0, selectableCount: 0, allSelected: false, noneSelected: false });
+  check('relay invalid-only results disable both bulk-selection actions',
+    relay.relayCandidateSelectionState(selectionAccounts.slice(2), {}, new Set()),
+    { selectedCount: 0, selectableCount: 0, allSelected: false, noneSelected: false });
+  check('relay failed quota credentials are not counted as selected',
+    relay.relayCandidateSelectionState([selectionAccounts[0]], {
+      selected: { ...quotaSnapshot('selected'), isError: true, errorMessage: 'invalid_grant' },
+    }, new Set()),
+    { selectedCount: 0, selectableCount: 0, allSelected: false, noneSelected: false });
+  check('relay selection calculation does not mutate exclusions', [...selectionExclusions], ['excluded']);
 
   // ---------- 会话自动刷新失败回滚 ----------
   const autoRefresh = await loadModule('src/screens/Sessions/autoRefresh.ts');

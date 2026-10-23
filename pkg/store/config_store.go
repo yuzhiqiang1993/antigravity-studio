@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -120,8 +121,17 @@ func (s *ConfigStore) load() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
+	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+	if err != nil {
+		return fmt.Errorf("invalid account pool relay config: %w", err)
+	}
+	migrated := !reflect.DeepEqual(cfg.AccountPoolRelayConfig, relay)
+	cfg.AccountPoolRelayConfig = relay
 	if cfg.GoProxyPort == previousDefaultGoProxyPort {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
+		migrated = true
+	}
+	if migrated {
 		return s.saveLocked(cfg)
 	}
 
@@ -189,6 +199,17 @@ func (s *ConfigStore) Update(mutator func(*model.AppConfig) error) error {
 }
 
 func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
+	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+	if err != nil {
+		return err
+	}
+	cfg.AccountPoolRelayConfig = relay
+	// 版本与数据一起原子落盘；失败写入不得推进内存中的版本。
+	revision := max(s.config.ConfigRevision, cfg.ConfigRevision)
+	if revision == 1<<63-1 {
+		return fmt.Errorf("config revision exhausted")
+	}
+	cfg.ConfigRevision = revision + 1
 	data, err := json.MarshalIndent(cfg, "", "    ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)

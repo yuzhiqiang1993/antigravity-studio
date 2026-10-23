@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Route, Check, Search, TriangleAlert } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Route, Check, Search, TriangleAlert, Info, ChevronDown } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSwitch } from '../../../components/StudioSwitch';
@@ -8,6 +8,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import {
   ALL_RELAY_STRATEGIES,
   DEFAULT_CANDIDATE_MIN_PERCENT,
+  DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
   PRESET_CANDIDATE_MIN_PERCENTS,
   maskEmail,
 } from '../types';
@@ -22,10 +23,12 @@ import {
   relayCandidateIDsInPriority,
   relayCandidateRank,
   relayCandidateSearchText,
+  relayCandidateSelectionState,
   splitRelayCandidates,
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
+import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 
 function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
   const byEmail = new Map(
@@ -49,19 +52,18 @@ export interface AccountPoolRelayConfigDialogProps {
   ideActiveEmail?: string;
   appCliActiveEmail?: string;
   isPrivacyMode: boolean;
-  onSave: (config: AccountPoolRelayConfig) => Promise<void>;
+  onSave: (config: AccountPoolRelayConfig) => Promise<void | boolean>;
   isDark: boolean;
 }
 
 const STRATEGY_DETAILS = {
-  FAILOVER_RELAY: { descKey: 'relayDialogStrategyFailoverDesc', badge: '默认 · 推荐' },
-  RESET_FIRST: { descKey: 'relayDialogStrategyResetFirstDesc', badge: '防浪费' },
-  STICKY_SESSION: { descKey: 'relayDialogStrategyStickyDesc', badge: '长任务' },
-  ROUND_ROBIN: { descKey: 'relayDialogStrategyRoundRobinDesc', badge: '平摊' },
+  FAILOVER_RELAY: { descKey: 'relayDialogStrategyFailoverDesc', summaryKey: 'relayDialogStrategyFailoverTooltip' },
+  RESET_FIRST: { descKey: 'relayDialogStrategyResetFirstDesc', summaryKey: 'relayDialogStrategyResetFirstTooltip' },
+  STICKY_SESSION: { descKey: 'relayDialogStrategyStickyDesc', summaryKey: 'relayDialogStrategyStickyTooltip' },
+  ROUND_ROBIN: { descKey: 'relayDialogStrategyRoundRobinDesc', summaryKey: 'relayDialogStrategyRoundRobinTooltip' },
 } as const;
 
 const COOLDOWNS = [15, 30, 60, 120, 300];
-const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
 
 export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialogProps> = ({
   open,
@@ -94,6 +96,8 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [onlyClaudeAvailable, setOnlyClaudeAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState('');
 
   React.useEffect(() => {
     setEnabled(initialConfig.enabled ?? true);
@@ -108,11 +112,10 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     setSearchQuery('');
     setSelectedTag(null);
     setOnlyClaudeAvailable(false);
+    setSaveError('');
     // 每次重新打开时从权威配置重建草稿；账号列表刷新不应覆盖未保存编辑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  if (!open) return null;
 
   const hostAccountIDs = useMemo(() => {
     const emails = new Set(
@@ -173,9 +176,9 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     const percent = relayAccountMinPercent(account, quotas[account.id]);
     return percent == null || percent > candidateMinPercent;
   });
-  const selectedCandidateCount = candidates.filter(
-    (account) => !excludedIDs.has(account.id)
-  ).length;
+  const { selectedCount: selectedCandidateCount } = relayCandidateSelectionState(candidates, quotas, excludedIDs);
+  const visibleSelection = relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
+  const isFiltered = onlyClaudeAvailable || selectedTag != null || searchQuery.trim() !== '';
 
   const setCandidateSelected = (accountID: string, selected: boolean) => {
     setExcludedIDs((previous) => {
@@ -198,173 +201,175 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     });
   };
 
+  const handleClose = () => {
+    if (!savingRef.current) onClose();
+  };
+
   const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
+    setSaveError('');
     try {
-      await onSave({
-        enabled,
-        strategy,
-        candidate_min_percent: candidateMinPercent,
-        rate_limit_cooldown_seconds: cooldownSeconds,
-        excluded_account_ids: Array.from(excludedIDs),
-      });
-      onClose();
+      await runConfigSave(
+        () => onSave({
+          enabled,
+          strategy,
+          candidate_min_percent: candidateMinPercent,
+          rate_limit_cooldown_seconds: cooldownSeconds,
+          excluded_account_ids: Array.from(excludedIDs),
+        }),
+        onClose,
+        (error) => setSaveError(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
+      );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
+  if (!open) return null;
+
+  const strategyDetails = STRATEGY_DETAILS[strategy];
+
   return (
     <StudioDialogScaffold
       title={t('accountsRelayConfigTitle' as never) || '智能切号与自动接力调度配置'}
-      subtitle={
-        t('accountsRelayConfigDesc' as never) ||
-        '多账号协同工作模式：定义遭遇限流或额度耗尽时的自动接力与调度规则'
-      }
       icon={<Route size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
-      maxWidth={880}
-      onDismiss={onClose}
+      maxWidth={1040}
+      contentClassName="flex min-h-0 flex-col !overflow-hidden max-sm:!overflow-y-auto"
+      onDismiss={handleClose}
+      disableBackdropClose={saving}
       actions={
-        <div className="flex items-center justify-end gap-2.5">
-          <StudioButton
-            type="button"
-            variant="outlined"
-            size="sm"
-            onClick={onClose}
-          >
-            {t('commonCancel' as never) || '取消'}
-          </StudioButton>
-          <StudioButton
-            type="button"
-            size="sm"
-            loading={saving}
-            onClick={handleSave}
-          >
-            {t('commonSave' as never) || '保存策略'}
-          </StudioButton>
+        <div className="flex w-full flex-col gap-2">
+          {saveError && (
+            <p role="alert" className="break-words text-xs text-[var(--md-sys-color-error)]">{saveError}</p>
+          )}
+          <div className="flex items-center justify-end gap-2.5">
+            <StudioButton
+              type="button"
+              variant="outlined"
+              size="sm"
+              onClick={handleClose}
+              disabled={saving}
+            >
+              {t('commonCancel' as never) || '取消'}
+            </StudioButton>
+            <StudioButton
+              type="button"
+              size="sm"
+              loading={saving}
+              onClick={handleSave}
+            >
+              {t('commonSave' as never) || '保存策略'}
+            </StudioButton>
+          </div>
         </div>
       }
     >
-      <div className="space-y-5 py-1">
-        {/* 调度总开关 */}
-        <div
-          className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
+      <fieldset disabled={saving} aria-busy={saving} className="m-0 flex h-[min(680px,calc(88vh-164px))] min-h-0 min-w-0 flex-col gap-3 border-0 p-0 max-sm:h-auto max-sm:shrink-0">
+        {/* 沿用 CMP 的紧凑配置区，将剩余高度全部交给账号池。 */}
+        <section
+          className="shrink-0 rounded-xl border px-3 py-2.5"
+          aria-label={t('relayDialogStrategyLabel')}
           style={{
             backgroundColor: isDark
               ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 70%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
+              : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
             borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
           }}
         >
-          <div>
-            <div className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-              {t('accountsRelayEnableSwitch' as never) || '启用自动切号接力代理'}
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+            <div title={t('accountsRelayEnableHint')}>
+              <StudioSwitch
+                checked={enabled}
+                onChange={setEnabled}
+                size="sm"
+                label={<span className="text-xs font-semibold">{t('accountsRelayEnableSwitch')}</span>}
+              />
             </div>
-            <div className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] mt-0.5">
-              {t('accountsRelayEnableHint' as never) || '关闭后将仅使用当前指定的主账号，不再进行自动候补接力'}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]" title={t('accountsRelayThresholdHint')}>
+                {t('accountsRelayThresholdLabel')}
+                <select
+                  value={candidateMinPercent}
+                  onChange={(event) => setCandidateMinPercent(Number(event.target.value))}
+                  className="h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+                >
+                  {Array.from(new Set([...PRESET_CANDIDATE_MIN_PERCENTS, candidateMinPercent])).sort((a, b) => a - b).map((value) => (
+                    <option key={value} value={value}>{value}%</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
+                {t('accountsRelayCooldownLabel')}
+                <select
+                  value={cooldownSeconds}
+                  onChange={(event) => setCooldownSeconds(Number(event.target.value))}
+                  className="h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--studio-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+                >
+                  {Array.from(new Set([...COOLDOWNS, cooldownSeconds])).sort((a, b) => a - b).map((value) => (
+                    <option key={value} value={value}>{value}s</option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
-          <StudioSwitch
-            checked={enabled}
-            onChange={setEnabled}
-          />
-        </div>
 
-        {/* 策略选择卡片网格 */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-            {t('accountsRelayStrategySelect' as never) || '选择核心调度算法'}
-          </label>
-          <div className="grid grid-cols-1 gap-2">
-            {ALL_RELAY_STRATEGIES.map((key) => {
-              const s = STRATEGY_DETAILS[key];
-              const isSel = key === strategy;
-              return (
-                <div
+          <fieldset className="mt-2.5 flex min-w-0 items-center gap-3 max-sm:flex-col max-sm:items-stretch">
+            <legend className="sr-only">{t('relayDialogStrategyLabel')}</legend>
+            <span aria-hidden="true" className="shrink-0 text-xs font-semibold text-[var(--studio-text-secondary)]">{t('relayDialogStrategyLabel')}</span>
+            <div className="grid flex-1 grid-cols-4 gap-1.5 max-sm:grid-cols-2">
+              {ALL_RELAY_STRATEGIES.map((key) => (
+                <label
                   key={key}
-                  onClick={() => setStrategy(key)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${
-                    isSel
-                      ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/30'
-                      : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)]'
+                  title={t(STRATEGY_DETAILS[key].summaryKey)}
+                  className={`relative flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none ${
+                    key === strategy
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                      : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]'
                   }`}
                 >
-                  <div
-                    className={`w-4 h-4 rounded-full border mt-0.5 flex items-center justify-center shrink-0 transition-colors ${
-                      isSel ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]' : 'border-[var(--md-sys-color-outline-variant)]'
-                    }`}
-                  >
-                    {isSel && <Check size={10} strokeWidth={3} />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">{accountPoolStrategyLabel(key, t)}</span>
-                      <span className="px-1.5 py-0.2 text-[10px] font-bold rounded bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)]">
-                        {s.badge}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] mt-1 leading-relaxed">
-                      {t(s.descKey)}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 换号阈值与退避时间 */}
-        <div className="grid grid-cols-2 gap-4 pt-1">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-              {t('accountsRelayThresholdLabel' as never) || '5小时额度换号阈值'}
-            </label>
-            <p className="text-[10px] text-[var(--studio-text-muted,#64748B)]">{t('accountsRelayThresholdHint')}</p>
-            <div className="flex items-center gap-1.5 pt-1">
-              {PRESET_CANDIDATE_MIN_PERCENTS.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setCandidateMinPercent(val)}
-                  className={`flex-1 py-1 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                    candidateMinPercent === val
-                      ? 'bg-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
-                      : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                  }`}
-                >
-                  {val}%
-                </button>
+                  <input
+                    type="radio"
+                    name="account-pool-relay-strategy"
+                    value={key}
+                    checked={key === strategy}
+                    onChange={() => setStrategy(key)}
+                    className="peer sr-only"
+                  />
+                  <span className="absolute inset-0 rounded-lg peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--md-sys-color-primary)]" />
+                  <span className="flex h-3 w-3 shrink-0 items-center justify-center">
+                    {key === strategy && <Check size={12} strokeWidth={3} />}
+                  </span>
+                  {accountPoolStrategyLabel(key, t)}
+                </label>
               ))}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-              {t('accountsRelayCooldownLabel' as never) || '429 限流冷却时间'}
-            </label>
-            <p className="text-[10px] text-[var(--studio-text-muted,#64748B)]">遭遇上游 429 时休眠退避秒数</p>
-            <div className="flex items-center gap-1.5 pt-1">
-              {COOLDOWNS.map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setCooldownSeconds(sec)}
-                  className={`flex-1 py-1 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                    cooldownSeconds === sec
-                      ? 'bg-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
-                      : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                  }`}
-                >
-                  {sec}s
-                </button>
-              ))}
-            </div>
+          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
+            <Info size={13} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+            <p className="min-w-0 flex-1 truncate" title={enabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}>
+              {enabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}
+            </p>
+            <details className="group relative shrink-0">
+              <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2">
+                {t('relayDialogStrategyRulesHelp')}
+                <ChevronDown size={12} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+              </summary>
+              <div className="absolute right-0 top-full z-10 mt-2 max-h-[min(360px,40vh)] w-[min(420px,70vw)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-4 text-xs leading-relaxed text-[var(--studio-text-secondary)] shadow-lg max-sm:max-h-[min(300px,35vh)]">
+                <p className="mb-2 font-semibold text-[var(--studio-text-primary)]">{accountPoolStrategyLabel(strategy, t)}</p>
+                <p>{t(strategyDetails.descKey)}</p>
+                <p className="mt-3 border-t border-[var(--md-sys-color-outline-variant)] pt-3">{t('accountsRelayThresholdHint')}</p>
+              </div>
+            </details>
           </div>
-        </div>
+        </section>
 
-        {/* 候补账号池：宿主账号隔离，排除名单持久化到 config.v2.json */}
-        <div className="space-y-2 border-t pt-4" style={{ borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }}>
-          <div className="flex items-center justify-between gap-3">
+        {/* 工具栏保持可见，仅账号列表独立滚动。 */}
+        <section className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none" aria-label={t('relayDialogCandidateSectionTitle')}>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
                 {t('relayDialogCandidateSectionTitle')}
@@ -374,22 +379,43 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                   selected: selectedCandidateCount,
                   total: candidates.length,
                 })}
+                {isFiltered && (
+                  <span className="ml-2 text-[var(--md-sys-color-primary)]">
+                    {t('relayDialogVisibleSelectionCount', {
+                      selected: visibleSelection.selectedCount,
+                      total: filteredCandidates.length,
+                    })}
+                  </span>
+                )}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full">
               {hasScreenedClaude && (
                 <FilterChip
                   label={`${t('relayDialogFilterClaudeAvailable')}${
                     availableClaudeCount > 0 ? ` (${availableClaudeCount})` : ''
                   }`}
                   selected={onlyClaudeAvailable}
+                  title={t('relayDialogFilterClaudeAvailableTooltip')}
                   onClick={() => setOnlyClaudeAvailable((value) => !value)}
                 />
               )}
-              <SmallButton label={t('relayDialogSelectAll')} onClick={() => setVisibleCandidatesSelected(true)} />
-              <SmallButton label={t('relayDialogDeselectAll')} onClick={() => setVisibleCandidatesSelected(false)} />
+              <FilterChip
+                label={t('relayDialogSelectAll')}
+                selected={visibleSelection.allSelected}
+                disabled={visibleSelection.selectableCount === 0}
+                title={t('relayDialogSelectionScopeHint')}
+                onClick={() => setVisibleCandidatesSelected(true)}
+              />
+              <FilterChip
+                label={t('relayDialogDeselectAll')}
+                selected={visibleSelection.noneSelected}
+                disabled={visibleSelection.selectableCount === 0}
+                title={t('relayDialogSelectionScopeHint')}
+                onClick={() => setVisibleCandidatesSelected(false)}
+              />
               <label
-                className="flex h-7 w-[190px] items-center gap-1.5 rounded-md border px-2"
+                className="flex h-7 w-[220px] items-center gap-1.5 rounded-md border px-2 transition-colors focus-within:border-[var(--md-sys-color-primary)] max-sm:w-full"
                 style={{
                   borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
                   backgroundColor:
@@ -401,6 +427,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder={t('relayDialogSearchPlaceholder')}
+                  aria-label={t('relayDialogSearchPlaceholder')}
                   className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
                   style={{ color: 'var(--studio-text-primary, #0F172A)' }}
                 />
@@ -409,7 +436,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
           </div>
 
           {candidateTags.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
               <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#64748B)]">
                 {t('accountsTagSection')}:
               </span>
@@ -431,7 +458,8 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
 
           {enabled && selectedCandidateCount === 0 && (
             <div
-              className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
+              role="status"
+              className="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
               style={{
                 backgroundColor:
                   'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)',
@@ -446,7 +474,10 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
           )}
 
           <div
-            className="max-h-[240px] overflow-y-auto rounded-lg border p-1.5"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border p-1.5 max-sm:h-[320px] max-sm:flex-none"
+            tabIndex={0}
+            role="group"
+            aria-label={t('relayDialogCandidateSectionTitle')}
             style={{
               borderColor:
                 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
@@ -482,18 +513,23 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                 return (
                   <div
                     key={account.id}
-                    className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,transparent)]"
+                    data-selected={included}
+                    className={`flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] focus-within:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] motion-reduce:transition-none ${included ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,transparent)]' : ''} ${invalidToken ? 'opacity-60' : ''}`}
                   >
                     <input
                       type="checkbox"
                       checked={included}
                       disabled={invalidToken}
+                      aria-label={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
                       onChange={(event) => setCandidateSelected(account.id, event.target.checked)}
                       className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed"
                     />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]">
+                    <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
+                          title={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
+                        >
                           {isPrivacyMode
                             ? maskEmail(account.profile?.email || '')
                             : account.profile?.email || account.id}
@@ -503,17 +539,21 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                             key={tag}
                             type="button"
                             onClick={() => setSelectedTag(tag)}
-                            className="rounded bg-[var(--md-sys-color-primary-container)] px-1 py-px text-[10px] text-[var(--md-sys-color-on-primary-container)]"
+                            title={tag}
+                            className="max-w-24 shrink-0 truncate rounded bg-[var(--md-sys-color-primary-container)] px-1 py-px text-[10px] text-[var(--md-sys-color-on-primary-container)]"
                           >
                             {tag}
                           </button>
                         ))}
+                        {account.custom_note && (
+                          <span
+                            title={account.custom_note}
+                            className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
+                          >
+                            {account.custom_note}
+                          </span>
+                        )}
                       </div>
-                      {account.custom_note && (
-                        <div className="truncate text-[10px] text-[var(--studio-text-muted,#64748B)]">
-                          {account.custom_note}
-                        </div>
-                      )}
                     </div>
                     <QuotaPill label="Gemini" percent={geminiPercent} />
                     <QuotaPill label="Claude" percent={claudePercent} />
@@ -523,47 +563,41 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               })
             )}
           </div>
-        </div>
-      </div>
+        </section>
+      </fieldset>
     </StudioDialogScaffold>
   );
 };
 
-const SmallButton: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick }) => (
+const FilterChip: React.FC<{
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+}> = ({ label, selected, onClick, disabled = false, title }) => (
   <button
     type="button"
     onClick={onClick}
-    className="h-7 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-[var(--md-sys-color-surface-container)]"
-    style={{
-      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-      color: 'var(--studio-text-secondary, #334155)',
-    }}
-  >
-    {label}
-  </button>
-);
-
-const FilterChip: React.FC<{ label: string; selected: boolean; onClick: () => void }> = ({
-  label,
-  selected,
-  onClick,
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="h-7 shrink-0 rounded-md border px-2 text-[11px] font-medium transition-colors"
+    aria-pressed={selected}
+    disabled={disabled}
+    title={title}
+    className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
     style={{
       backgroundColor: selected
-        ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
+        ? 'var(--md-sys-color-primary, #0284C7)'
         : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
       borderColor: selected
         ? 'var(--md-sys-color-primary, #0284C7)'
         : 'var(--md-sys-color-outline-variant, #CBD5E1)',
       color: selected
-        ? 'var(--md-sys-color-primary, #0284C7)'
+        ? 'var(--md-sys-color-on-primary, #FFFFFF)'
         : 'var(--studio-text-secondary, #334155)',
     }}
   >
+    <span aria-hidden="true" className="flex w-3 shrink-0 justify-center">
+      {selected && <Check size={12} strokeWidth={2.5} />}
+    </span>
     {label}
   </button>
 );
@@ -615,7 +649,7 @@ const RankBadge: React.FC<{ rank: ReturnType<typeof relayCandidateRank> }> = ({ 
         ? 'var(--studio-status-warning, #92400E)'
         : rank === 'INVALID_TOKEN'
           ? 'var(--md-sys-color-error, #B91C1C)'
-          : 'var(--studio-text-muted, #64748B)';
+          : 'var(--studio-text-secondary, #334155)';
   return (
     <span
       className="shrink-0 rounded px-1.5 py-px text-[10px] font-semibold"

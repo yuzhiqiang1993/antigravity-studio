@@ -947,7 +947,10 @@ export const StudioApi = {
   saveConfig: async (cfg: AppConfig): Promise<void> => {
     // 浏览器预览无原生运行时，保留原有 no-op；原生保存失败必须由调用方处理。
     if (!isMyGo()) return;
+    const revision = cfg.config_revision ?? 0;
     await StudioService.saveConfig(cfg as any);
+    // 后端 CAS 成功恰好推进一版；本地草稿保留该提交版本，便于连续编辑。
+    cfg.config_revision = revision + 1;
   },
 
   updateProxyPort: async (port: number): Promise<number> => {
@@ -960,11 +963,7 @@ export const StudioApi = {
   },
 
   setRelayConfig: async (config: any): Promise<void> => {
-    try {
-      await StudioService.setRelayConfig(config);
-    } catch (err) {
-      console.warn('[IPC] setRelayConfig fallback:', err);
-    }
+    await StudioService.setRelayConfig(config);
   },
 
   getAvailableClaudeModels: async () => {

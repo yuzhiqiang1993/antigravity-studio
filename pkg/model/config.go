@@ -1,10 +1,12 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // DefaultGoProxyPort Go 版默认代理端口，与 CMP 版保持一致，便于版本替换。
@@ -21,8 +23,9 @@ func (c AppConfig) EffectiveGoProxyPort() int {
 // AppConfig 对应 config.v2.json 权威规范
 type AppConfig struct {
 	SchemaVersion                   int                                `json:"schema_version"` // 固定为 2
-	ProxyPort                       int                                `json:"proxy_port"`     // CMP 版端口，默认 8321
-	GoProxyPort                     int                                `json:"go_proxy_port"`  // Go 版端口，默认 8321
+	ConfigRevision                  int64                              `json:"config_revision,omitempty"`
+	ProxyPort                       int                                `json:"proxy_port"`    // CMP 版端口，默认 8321
+	GoProxyPort                     int                                `json:"go_proxy_port"` // Go 版端口，默认 8321
 	OutboundProxy                   OutboundProxyConfig                `json:"outbound_proxy"`
 	Providers                       []Provider                         `json:"providers"`
 	CanonicalModels                 []CanonicalModel                   `json:"canonical_models"`
@@ -122,6 +125,63 @@ type AccountPoolRelayConfig struct {
 	ExcludedAccountIDs       []string                 `json:"excluded_account_ids"`
 	CandidateMinPercent      int                      `json:"candidate_min_percent"`
 	RateLimitCooldownSeconds int                      `json:"rate_limit_cooldown_seconds"`
+}
+
+// NormalizeAccountPoolRelayConfig 将旧配置的缺省值转换为运行时使用的规范值。
+func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRelayConfig, error) {
+	cfg.Strategy = AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(cfg.Strategy))))
+	if cfg.Strategy == "" {
+		cfg.Strategy = StrategyFailoverRelay
+	}
+	switch cfg.Strategy {
+	case StrategyFailoverRelay, StrategyResetFirst, StrategyStickySession, StrategyRoundRobin:
+	default:
+		return cfg, fmt.Errorf("unsupported account pool strategy: %q", cfg.Strategy)
+	}
+	if cfg.CandidateMinPercent < 3 {
+		cfg.CandidateMinPercent = 5
+	}
+	if cfg.CandidateMinPercent > 100 {
+		return cfg, fmt.Errorf("candidate quota threshold must not exceed 100%%")
+	}
+	if cfg.RateLimitCooldownSeconds <= 0 {
+		cfg.RateLimitCooldownSeconds = 60
+	}
+	if int64(cfg.RateLimitCooldownSeconds) > int64((1<<63-1)/time.Second) {
+		return cfg, fmt.Errorf("rate limit cooldown exceeds the supported duration")
+	}
+	cfg.ExcludedAccountIDs = NormalizeRelayExcludedAccountIDs(cfg.ExcludedAccountIDs, nil)
+	return cfg, nil
+}
+
+// NormalizeRelayExcludedAccountIDs 兼容旧邮箱标识，但保留未知项，防止账号暂时缺席时丢失排除设置。
+func NormalizeRelayExcludedAccountIDs(ids []string, accounts []AccountInfo) []string {
+	byEmail := make(map[string]string, len(accounts))
+	knownIDs := make(map[string]bool, len(accounts))
+	for _, account := range accounts {
+		knownIDs[account.ID] = true
+		if email := strings.ToLower(strings.TrimSpace(account.Profile.Email)); email != "" {
+			byEmail[email] = account.ID
+		}
+	}
+	result := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, value := range ids {
+		id := strings.TrimSpace(value)
+		if id == "" {
+			continue
+		}
+		if !knownIDs[id] {
+			if accountID, ok := byEmail[strings.ToLower(id)]; ok {
+				id = accountID
+			}
+		}
+		if !seen[id] {
+			seen[id] = true
+			result = append(result, id)
+		}
+	}
+	return result
 }
 
 type WindowState struct {

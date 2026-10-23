@@ -400,7 +400,10 @@ func splitCooldownKey(key string) (accountID, family string) {
 }
 
 func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
-	thresholdFraction := float64(thresholdPercent) / 100.0
+	if snap == nil {
+		return false
+	}
+	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
 
 	var checks []model.ModelQuotaInfo
 	if family == "default" {
@@ -420,8 +423,12 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		return false
 	}
 	for _, q := range checks {
-		frac := q.RemainingFraction
-		if q.IsExhausted || q.Percentage <= thresholdPercent || frac <= thresholdFraction || !isFiniteFraction(frac) {
+		// 周窗口只要求非零；5h（及旧快照未标记窗口的桶）使用实际余量判断阈值。
+		minimum := thresholdFraction
+		if q.Window == model.QuotaWindowWeekly {
+			minimum = 0
+		}
+		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= minimum {
 			return false
 		}
 	}
