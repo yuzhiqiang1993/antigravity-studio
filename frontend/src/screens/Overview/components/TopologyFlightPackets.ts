@@ -38,13 +38,13 @@ export function packetColor(packet: FlightPacket, isDark: boolean): string {
   return hostTopologyColors('cli', isDark).returnBall;
 }
 
-/** Split by arc length, not half the duration: both sides use the same linear speed. */
-export function packetTravel(progress: number, isForward: boolean, leftLength: number, rightLength: number) {
+/** 中枢内部也占用真实弧长，三段共享同一个线性飞行时钟。 */
+export function packetTravel(progress: number, isForward: boolean, leftLength: number, hubLength: number, rightLength: number) {
   const p = Math.max(0, Math.min(1, progress));
-  const distance = (isForward ? p : 1 - p) * (leftLength + rightLength);
-  return distance <= leftLength
-    ? { side: 'left' as const, distance }
-    : { side: 'right' as const, distance: distance - leftLength };
+  const distance = (isForward ? p : 1 - p) * (leftLength + hubLength + rightLength);
+  if (distance <= leftLength) return { side: 'left' as const, distance };
+  if (distance <= leftLength + hubLength) return { side: 'hub' as const, distance: distance - leftLength };
+  return { side: 'right' as const, distance: distance - leftLength - hubLength };
 }
 
 export function packetProgress(packet: FlightPacket, nowMs: number): number {
@@ -105,6 +105,7 @@ interface LaunchState {
 interface Flight {
   requestId: string;
   packet: FlightPacket;
+  arrived?: boolean;
 }
 
 /**
@@ -113,6 +114,19 @@ interface Flight {
 export class TopologyFlightPackets {
   private readonly requests = new Map<string, LaunchState>();
   private flights: Flight[] = [];
+
+  /** 页面挂载时建立现有会话基线，不把快照恢复当成新的请求或回复。 */
+  initialize(sessions: TopologySession[], nowMs: number): void {
+    this.reset();
+    for (const session of sessions) {
+      const delivered = session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED';
+      this.requests.set(session.requestId, {
+        forwardLaunched: true,
+        nextReplyAtMs: delivered ? nowMs + RETURN_DURATION_MS : null,
+        retiredAtMs: null,
+      });
+    }
+  }
 
   update(
     sessions: TopologySession[],
@@ -124,13 +138,13 @@ export class TopologyFlightPackets {
     nowMs: number,
     animate: boolean
   ): FlightPacket[] {
-    this.flights = this.flights.filter((flight) => nowMs - flight.packet.startedAtMs < flight.packet.durationMs);
+    // 先交付一次终点帧，再回收；跨帧越过结束时间也不能漏掉抵达。
+    this.flights = this.flights.filter((flight) => !flight.arrived);
     if (!animate) this.flights = [];
 
     const currentRequests = new Set(sessions.map((session) => session.requestId));
 
-    // Existing flights finish on their last measured path. The canvas clips their
-    // visibility to retained cable alpha; they cannot create a ghost cable.
+    // 已发出的光球独立飞到终点，不受会话退场或其他光球发射影响。
 
     sessions.forEach((session, index) => {
       let launch = this.requests.get(session.requestId);
@@ -178,7 +192,7 @@ export class TopologyFlightPackets {
 
       if (!launch.forwardLaunched) {
         launch.forwardLaunched = true;
-        // Polling age is not animation age: first observation always gets a full flight.
+        // 基线之外的新请求从起点完整播放，不按轮询时的请求年龄跳过路程。
         if (animate && session.exitAlpha >= 1 && (isInFlight || delivered)) {
           launchPacket(true, nowMs);
         }
@@ -190,10 +204,9 @@ export class TopologyFlightPackets {
       } else if (session.phase === 'STREAMING_BACK') {
         const next = launch.nextReplyAtMs;
         if (next !== null && nowMs >= next) {
-          // 跳过窗口不可见期间的过期周期，避免恢复时堆积光球。
-          const start = next + Math.floor((nowMs - next) / RETURN_DURATION_MS) * RETURN_DURATION_MS;
-          if (animate && session.exitAlpha >= 1) launchPacket(false, start);
-          launch.nextReplyAtMs = start + RETURN_DURATION_MS;
+          // 不补发后台积压周期，也不倒填起飞时间：新球始终从起点出发。
+          if (animate && session.exitAlpha >= 1) launchPacket(false, nowMs);
+          launch.nextReplyAtMs = nowMs + RETURN_DURATION_MS;
         }
       }
     });
@@ -207,7 +220,10 @@ export class TopologyFlightPackets {
       }
     }
 
-    return this.flights.map((flight) => flight.packet);
+    return this.flights.map((flight) => {
+      flight.arrived = nowMs >= flight.packet.startedAtMs + flight.packet.durationMs;
+      return flight.packet;
+    });
   }
 
   /** 强制清空全部在途光球（用于动效关闭或组件卸载） */
