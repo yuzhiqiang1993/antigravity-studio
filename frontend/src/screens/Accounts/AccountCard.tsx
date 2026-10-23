@@ -79,6 +79,12 @@ function proPaidBadgeStyle(isDark: boolean): BadgeStyle {
     : { bg: '#EEF2FF', text: '#4338CA', border: 'rgba(129,140,248,0.35)' };
 }
 
+function proNewModelsBadgeStyle(isDark: boolean): BadgeStyle {
+  return isDark
+    ? { bg: 'rgba(174,139,71,0.18)', text: '#E6C889', border: 'rgba(211,176,104,0.40)' }
+    : { bg: '#F7F0E0', text: '#806123', border: 'rgba(160,127,61,0.38)' };
+}
+
 function proStandardBadgeStyle(isDark: boolean): BadgeStyle {
   return isDark
     ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
@@ -876,7 +882,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const tierLabelMap: Record<string, string> = {
     ULTRA: t('accountsTierUltra'),
-    PRO: capabilities.cohort === 'enabled' ? t('accountsNewModelsBadge') : t('accountsTierPro'),
+    PRO: t('accountsTierPro'),
     ENTERPRISE: t('accountsTierEnterprise'),
     FREE: t('accountsTierFree'),
   };
@@ -884,6 +890,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const tierStyle = (() => {
     if (tier == null) return null;
     if (tier === 'PRO') {
+      if (capabilities.cohort === 'enabled') return proNewModelsBadgeStyle(isDark);
       const isGeminiOnly = channelTier === 'PROMO_GEMINI_ONLY';
       return isGeminiOnly ? proStandardBadgeStyle(isDark) : proPaidBadgeStyle(isDark);
     }
