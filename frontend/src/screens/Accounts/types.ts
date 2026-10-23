@@ -14,7 +14,7 @@ import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
-import { isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 export { resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 import type {
@@ -683,6 +683,7 @@ export interface PoolFamilyQuotaSummary {
   fiveHour: PoolWindowQuota | null;
   weekly: PoolWindowQuota | null;
   effectiveCapacity: PoolWindowQuota | null;
+  sharedAccounts?: number;
 }
 
 function summarizeWindow(
@@ -788,6 +789,35 @@ export function aggregateFamilyQuota(
   return summary;
 }
 
+function aggregateArgonQuota(
+  accounts: AccountInfo[],
+  quotas: Record<string, AccountQuotaSnapshot>
+): PoolFamilyQuotaSummary | null {
+  let remainingSum = 0;
+  let validAccounts = 0;
+  let exhaustedAccounts = 0;
+  let sharedAccounts = 0;
+  for (const account of accounts) {
+    const display = argonQuotaDisplay(quotas[account.id]);
+    if (display?.state === 'shared') {
+      sharedAccounts += 1;
+      continue;
+    }
+    const weekly = display?.state === 'independent' ? display.weekly : undefined;
+    if (!weekly || !Number.isFinite(weekly.percentage)) continue;
+    const percent = weekly.isExhausted ? 0 : Math.min(Math.max(weekly.percentage, 0), 100);
+    remainingSum += percent;
+    validAccounts += 1;
+    if (percent <= 0) exhaustedAccounts += 1;
+  }
+  if (validAccounts === 0 && sharedAccounts === 0) return null;
+  return {
+    family: 'gemini-argon', label: 'Gemini 4 Argon',
+    fiveHour: null, weekly: summarizeWindow(remainingSum, validAccounts, exhaustedAccounts),
+    effectiveCapacity: null, sharedAccounts,
+  };
+}
+
 /** 全池配额聚合（1:1 对齐 PoolQuotaAggregator.calculate） */
 export function calculatePoolQuotaSummaries(
   accounts: AccountInfo[],
@@ -800,6 +830,8 @@ export function calculatePoolQuotaSummaries(
   if (gemini) result.push(gemini);
   const claude = aggregateFamilyQuota('claude', 'Claude', members, quotas);
   if (claude) result.push(claude);
+  const argon = aggregateArgonQuota(members, quotas);
+  if (argon) result.push(argon);
   return result;
 }
 

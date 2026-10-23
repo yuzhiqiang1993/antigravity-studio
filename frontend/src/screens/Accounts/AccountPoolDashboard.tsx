@@ -274,6 +274,7 @@ const PoolQuotaAction: React.FC<{
   const activeSummary = summaries.find((s) => s.family === activeFamily);
   const fiveHour = activeSummary?.fiveHour ?? activeSummary?.effectiveCapacity ?? null;
   const weekly = activeSummary?.weekly ?? null;
+  const argonWeekly = summaries.find((s) => s.family === 'gemini-argon')?.weekly ?? null;
 
   return (
     <div className="relative">
@@ -313,6 +314,9 @@ const PoolQuotaAction: React.FC<{
           />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaFiveHourFullLabel')} quota={fiveHour} />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaWeeklyFullLabel')} quota={weekly} />
+          {!isClaudeActive && argonWeekly && (
+            <PoolWindowCompactIndicator label={t('accountsPoolArgonWeeklyLabel')} quota={argonWeekly} />
+          )}
           <ChevronDownIcon
             size={14}
             style={{ color: 'var(--studio-icon-base, #334155)' }}
@@ -328,7 +332,7 @@ const PoolQuotaAction: React.FC<{
             borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
           }}
         >
-          <PoolQuotaRunway summaries={summaries} modelTab={modelTab} isDark={isDark} />
+          <PoolQuotaRunway summaries={summaries} modelTab={modelTab} />
         </div>
       )}
     </div>
@@ -339,13 +343,13 @@ const PoolQuotaAction: React.FC<{
 const PoolQuotaRunway: React.FC<{
   summaries: PoolFamilyQuotaSummary[];
   modelTab: AccountModelTab;
-  isDark: boolean;
-}> = ({ summaries, modelTab, isDark }) => {
+}> = ({ summaries, modelTab }) => {
   const { t } = useTranslation();
   const family = modelTab === 'CLAUDE' ? 'claude' : 'gemini';
   const summary = summaries.find((s) => s.family === family);
+  const argon = family === 'gemini' ? summaries.find((s) => s.family === 'gemini-argon') : undefined;
 
-  if (!summary) {
+  if (!summary && !argon) {
     return (
       <div className="flex flex-col gap-2">
         <span className="text-[13px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
@@ -358,10 +362,13 @@ const PoolQuotaRunway: React.FC<{
     );
   }
 
-  const rows: { label: string; quota: PoolWindowQuota | null }[] = [
-    { label: t('accountsPoolQuotaFiveHourFullLabel'), quota: summary.fiveHour },
-    { label: t('accountsPoolQuotaWeeklyFullLabel'), quota: summary.weekly },
+  const rows: { label: string; quota: PoolWindowQuota | null; independent?: boolean }[] = [
+    { label: t('accountsPoolQuotaFiveHourFullLabel'), quota: summary?.fiveHour ?? null },
+    { label: t('accountsPoolQuotaWeeklyFullLabel'), quota: summary?.weekly ?? null },
   ];
+  if (family === 'gemini') {
+    rows.push({ label: t('accountsArgonWeekly'), quota: argon?.weekly ?? null, independent: true });
+  }
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -369,7 +376,7 @@ const PoolQuotaRunway: React.FC<{
         {t('accountsPoolQuotaOverview')}
       </span>
 
-      {rows.map(({ label, quota }) => (
+      {rows.map(({ label, quota, independent }) => (
         <div key={label} className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <span
@@ -401,7 +408,9 @@ const PoolQuotaRunway: React.FC<{
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[11px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
-              {t('accountsPoolQuotaSampleCount', { count: quota?.validAccounts ?? 0 })}
+              {t(independent ? 'accountsPoolArgonIndependentCount' : 'accountsPoolQuotaSampleCount', {
+                count: quota?.validAccounts ?? 0,
+              })}
             </span>
             {(quota?.exhaustedAccounts ?? 0) > 0 && (
               <span className="text-[11px]" style={{ color: 'var(--studio-status-error, #B91C1C)' }}>
@@ -412,24 +421,14 @@ const PoolQuotaRunway: React.FC<{
         </div>
       ))}
 
-      {summary.effectiveCapacity && (
-        <div
-          className="mt-1 flex items-center justify-between rounded-md border px-2 py-1.5"
-          style={{
-            backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
-              isDark ? 30 : 45
-            }%, transparent)`,
-            borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)`,
-          }}
-        >
-          <span className="text-[11px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-            {t('accountsPoolQuotaKnownOnly')}
-          </span>
-          <span className="font-mono text-[12px] font-bold" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
-            {summary.effectiveCapacity.overallPercentage}%
-          </span>
-        </div>
+      {(argon?.sharedAccounts ?? 0) > 0 && (
+        <span className="text-[11px] text-[var(--studio-text-secondary)]">
+          {t('accountsPoolArgonSharedCount', { count: argon?.sharedAccounts ?? 0 })}
+        </span>
       )}
+      <p className="mt-1 border-t border-[var(--md-sys-color-outline-variant)] pt-2 text-[11px] text-[var(--studio-text-muted)]">
+        {t('accountsPoolQuotaKnownOnly')}
+      </p>
     </div>
   );
 };
@@ -442,6 +441,7 @@ const PoolQuotaRunway: React.FC<{
  */
 export interface AccountPoolDashboardProps {
   accounts: AccountInfo[];
+  poolAccountCount: number;
   quotas: Record<string, AccountQuotaSnapshot>;
   relayConfig: AccountPoolRelayConfig;
   onOpenSettings: () => void;
@@ -455,6 +455,7 @@ export interface AccountPoolDashboardProps {
 
 export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   accounts,
+  poolAccountCount,
   quotas,
   relayConfig,
   onOpenSettings,
@@ -500,6 +501,11 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   );
 
   const settings = <PoolSettingsButton onOpenSettings={onOpenSettings} isDark={isDark} />;
+  const poolCount = (
+    <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--studio-text-secondary)]">
+      {t('accountsPoolAccountCount', { count: poolAccountCount })}
+    </span>
+  );
   const quotaAction = <PoolQuotaAction summaries={summaries} modelTab={modelTab} isDark={isDark} />;
 
   return (
@@ -510,6 +516,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
             {controls}
             {threshold}
             {settings}
+            {poolCount}
           </div>
           {quotaAction}
         </div>
@@ -522,6 +529,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
           <div className="flex items-center gap-2">
             {threshold}
             {settings}
+            {poolCount}
           </div>
         </>
       )}

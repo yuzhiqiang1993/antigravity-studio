@@ -12,6 +12,7 @@ export const enUS = {
   accountsSupportsOpus55: "Supports Opus 5.5",
 
   accountsGlobalScheduling: "Global scheduling",
+  accountsPoolAccountCount: "Pool: $count accounts",
   accountsUnifiedPoolHint: "Select accounts for the unified pool; scheduling filters by model capability. Capability filters only affect this list, never membership or saved routing rules.",
 
   accountsCapabilityAll: "All accounts",
@@ -268,9 +269,12 @@ export const enUS = {
   accountsPoolQuotaWeeklyLabel: "Weekly",
   accountsPoolQuotaFiveHourFullLabel: "5-Hour",
   accountsPoolQuotaWeeklyFullLabel: "Weekly",
+  accountsPoolArgonWeeklyLabel: "Argon weekly",
   accountsPoolQuotaOverview: "Pool Quota Overview",
-  accountsPoolQuotaTooltip: "Current dispatchable 5h quota. Accounts with exhausted weekly quota are excluded.",
-  accountsPoolQuotaKnownOnly: "Real-time sum of remaining quota across synced accounts",
+  accountsPoolQuotaTooltip: "View average remaining quota in the account pool",
+  accountsPoolQuotaKnownOnly: "Average remaining quota across synced accounts",
+  accountsPoolArgonIndependentCount: "Independent quota · $count accounts",
+  accountsPoolArgonSharedCount: "$count Argon accounts share Gemini quota",
   accountsPoolQuotaNoData: "No data yet",
   accountsQuotaWeeklyExhaustedBadge: "Wait weekly",
   accountsTagFilter: "Tags",

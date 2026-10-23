@@ -5,7 +5,7 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { argonQuotaDisplay, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
-import { aggregateFamilyQuota, normalizedDisplayGroups } from '../src/screens/Accounts/types.ts';
+import { aggregateFamilyQuota, calculatePoolQuotaSummaries, normalizedDisplayGroups } from '../src/screens/Accounts/types.ts';
 import { calculateAccountDiagnosis } from '../src/screens/Accounts/displaySorter.ts';
 import { relayAccountWeeklyPercentAcrossFamilies } from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
 
@@ -67,6 +67,41 @@ test('旧快照缺 ID 和混合桶也不会让 Argon 污染普通指标', () => 
   assert.deepEqual(standardQuotaGroups([mixed]), [standard]);
   assert.deepEqual(standardQuotaGroups([{ ...argon, id: undefined }, standard]), [standard]);
   assert.deepEqual(argonQuotaDisplay({ groups: [mixed] }), { state: 'independent', weekly: argon.buckets[0] });
+});
+
+test('池汇总分别统计独立 Argon 与共享账号，不重复计入 Gemini', () => {
+  const independent = (percentage) => ({ models: [enabled], groups: [standard,
+    { ...argon, buckets: [bucket('gemini-argon-weekly', 'weekly', percentage)] }] });
+  const quotas = {
+    a: independent(75), b: independent(100), shared: { groups: [standard], models: [enabled] },
+    disabled: { ...independent(100), models: [disabled] }, excluded: independent(10),
+    error: { ...independent(99), isError: true }, invalid: independent(Number.NaN),
+  };
+  const accounts = Object.keys(quotas).map((id) => ({ id }));
+  const summaries = calculatePoolQuotaSummaries(accounts, quotas, new Set(['excluded']));
+  const result = summaries.find((summary) => summary.family === 'gemini-argon');
+  assert.deepEqual(result.weekly, { remainingSum: 175, validAccounts: 2, exhaustedAccounts: 0, overallPercentage: 88 });
+  assert.equal(result.sharedAccounts, 1);
+  assert.equal(result.fiveHour, null);
+  assert.equal(result.effectiveCapacity, null);
+  assert.equal(summaries.find((summary) => summary.family === 'gemini').weekly.overallPercentage, 80);
+  const filtered = calculatePoolQuotaSummaries(accounts, quotas, new Set(['excluded', 'b']));
+  assert.equal(filtered.find((summary) => summary.family === 'gemini-argon').weekly.overallPercentage, 75);
+});
+
+test('Argon 耗尽计为零，未知和共享池不伪造独立周额度', () => {
+  const exhausted = { models: [enabled], groups: [{ ...argon,
+    buckets: [{ ...bucket('gemini-argon-weekly', 'weekly', 90), isExhausted: true }] }] };
+  const result = calculatePoolQuotaSummaries([{ id: 'a' }], { a: exhausted }, new Set())[0];
+  assert.equal(result.weekly.overallPercentage, 0);
+  assert.equal(result.weekly.exhaustedAccounts, 1);
+  assert.equal(result.weekly.validAccounts, 1);
+  const shared = calculatePoolQuotaSummaries([{ id: 'a' }], {
+    a: { groups: [standard], models: [enabled] },
+  }, new Set()).find((summary) => summary.family === 'gemini-argon');
+  assert.equal(shared.weekly, null);
+  assert.equal(shared.sharedAccounts, 1);
+  assert.equal(calculatePoolQuotaSummaries([{ id: 'a' }], { a: { models: [enabled] } }, new Set()).length, 0);
 });
 
 // 渲染真实配额行，验证占位状态与真实耗尽的区别。

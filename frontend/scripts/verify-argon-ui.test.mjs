@@ -138,6 +138,10 @@ test('Gemini scope keeps all accounts regardless of Argon capability; Claude ret
   for (const modelTab of ['GEMINI', 'CLAUDE']) {
     const { targetScopeAccounts } = screenValues(['targetScopeAccounts'], { accounts, modelTab, claudeEligibleAccounts });
     assert.deepEqual(targetScopeAccounts, modelTab === 'GEMINI' ? accounts : claudeEligibleAccounts);
+    const { poolAccountCount } = screenValues(['poolAccountCount'], {
+      accounts, quotas: {}, relayConfig: { excluded_account_ids: ['disabled'] },
+    });
+    assert.equal(poolAccountCount, 2);
   }
 });
 
@@ -327,6 +331,51 @@ test('failed save retains capability filter and membership draft for retry', asy
   assert.equal(findAll(tree.props.actions, (node) => node.props.role === 'alert').length, 1);
 });
 
+test('quota popup shows independent Argon weekly separately, shared source and average semantics', () => {
+  dictionary = enUS;
+  const { PoolQuotaRunway: Runway } = compile('AccountPoolDashboard.tsx', ['PoolQuotaRunway'], base);
+  const accounts = ['independent', 'shared'].map((id) => ({ id }));
+  const summaries = accountTypes.calculatePoolQuotaSummaries(accounts, {
+    independent, shared: { ...independent, groups: independent.groups.slice(1) },
+  }, new Set());
+  const html = renderToStaticMarkup(React.createElement(Runway, { summaries, modelTab: 'GEMINI' }));
+  assert.ok(html.includes(enUS.accountsArgonWeekly));
+  assert.ok(html.includes(t('accountsPoolArgonIndependentCount', { count: 1 })));
+  assert.ok(html.includes(t('accountsPoolArgonSharedCount', { count: 1 })));
+  assert.ok(html.includes(enUS.accountsPoolQuotaKnownOnly));
+  assert.match(html, /0%/);
+  assert.match(html, /92%/);
+  assert.ok(!renderToStaticMarkup(React.createElement(Runway, { summaries, modelTab: 'CLAUDE' }))
+    .includes(enUS.accountsArgonWeekly));
+  const sharedOnly = renderToStaticMarkup(React.createElement(Runway, {
+    summaries: summaries.filter((summary) => summary.family === 'gemini-argon').map((summary) => ({ ...summary, weekly: null })),
+    modelTab: 'GEMINI',
+  }));
+  assert.ok(sharedOnly.includes(t('accountsPoolArgonSharedCount', { count: 1 })));
+  assert.doesNotMatch(sharedOnly, />0%</);
+});
+
+
+test('compact Argon weekly is shown only with independent data; zero remains visible', () => {
+  dictionary = enUS;
+  const { PoolQuotaAction: Action } = compile('AccountPoolDashboard.tsx', ['PoolQuotaAction'], {
+    ...base, StudioTooltip: pass, StudioCircularGauge: () => null, ChevronDownIcon: icons.ChevronDown,
+  });
+  for (const percentage of [0, 75, null]) {
+    for (const modelTab of ['GEMINI', 'CLAUDE']) {
+      const summaries = [{ family: 'gemini-argon', sharedAccounts: 1,
+        weekly: percentage == null ? null : { overallPercentage: percentage } }];
+      const html = renderToStaticMarkup(React.createElement(Action, { summaries, modelTab, isDark: false }));
+      const visible = modelTab === 'GEMINI' && percentage != null;
+      assert.equal(html.includes(enUS.accountsPoolArgonWeeklyLabel), visible);
+      if (visible) assert.ok(html.includes(`${percentage}%`));
+    }
+  }
+  const empty = renderToStaticMarkup(React.createElement(Action, { summaries: [], modelTab: 'GEMINI', isDark: false }));
+  assert.ok(!empty.includes(enUS.accountsPoolArgonWeeklyLabel));
+});
+
+
 test('Gemini dashboard excludes independent Argon quota and retains global controls', () => {
   dictionary = enUS;
   const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
@@ -336,12 +385,14 @@ test('Gemini dashboard excludes independent Argon quota and retains global contr
   });
   const accounts = ['independent', 'shared'].map((id) => ({ id, tokens: { refresh_token: 'r' } }));
   const html = renderToStaticMarkup(React.createElement(Dashboard, {
-    accounts, quotas: { independent, shared: { ...independent, groups: independent.groups.slice(1) } },
+    accounts, poolAccountCount: 2, quotas: { independent, shared: { ...independent, groups: independent.groups.slice(1) } },
     relayConfig: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5, excluded_account_ids: [] },
     modelTab: 'GEMINI', isDark: true,
   }));
   assert.match(html, /91%/);
   assert.match(html, /92%/);
   assert.ok(html.includes(enUS.accountsGlobalScheduling));
+  assert.ok(html.includes(t('accountsPoolAccountCount', { count: 2 })));
+  assert.ok(html.includes(enUS.accountsPoolArgonWeeklyLabel));
   assert.ok(!html.includes(enUS.accountsArgonWeekly));
 });
