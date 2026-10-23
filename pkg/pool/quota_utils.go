@@ -14,7 +14,7 @@ import (
 const WeeklyWeightMultiplier = 1.5
 
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
-// 与 CMP weeklyQuotaForFamily 对齐：优先 Groups，其次 Models；多槽位取剩余最少者。
+// 优先 Groups，其次 Models；多槽位取剩余最少者。独立 Argon 有 summary 时不从 Models 补窗口。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
@@ -32,7 +32,7 @@ func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.M
 			}
 		}
 	}
-	if len(candidates) == 0 {
+	if len(candidates) == 0 && (target != model.QuotaGroupGeminiArgon || len(snap.Groups) == 0) {
 		for _, m := range snap.Models {
 			if m.Window != model.QuotaWindowWeekly {
 				continue
@@ -46,7 +46,7 @@ func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.M
 }
 
 // FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
-// 与 CMP fiveHourQuotasForFamily 对齐：优先 Groups，其次 Models；返回全部桶供“全部达标”判断。
+// 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。独立 Argon 有 summary 时不从 Models 补窗口。
 func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
@@ -64,7 +64,7 @@ func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 			}
 		}
 	}
-	if len(result) == 0 {
+	if len(result) == 0 && (target != model.QuotaGroupGeminiArgon || len(snap.Groups) == 0) {
 		for _, m := range snap.Models {
 			if m.Window != model.QuotaWindowFiveHour {
 				continue
@@ -434,48 +434,40 @@ func IsNearDeath(
 	return false
 }
 
-// WeeklyUrgencyScore 周配额紧迫分：以 24 小时为基准折算每日需消耗的百分比。
+// WeeklyUrgencyScore 周配额紧迫分：剩余比例 * 100 * 86400 / max(距周重置秒数, 60)。
 func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	weekly := FamilyWeeklyQuota(snap, family)
-	if weekly == nil || QuotaExhausted(*weekly) {
+	if snap == nil || snap.IsForbidden || snap.IsError {
 		return 0
 	}
-	sec := ResetSeconds(weekly, nowSec)
-	if sec == nil || *sec <= 0 {
-		return 0
-	}
-	return (100.0 * 86400.0) / float64(maxInt64(*sec, 60))
+	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), family, nowSec, 86400)
 }
 
-// FiveHourUrgencyScore 5 小时窗口紧迫分：折算每小时需消耗的百分比。
+// FiveHourUrgencyScore 5 小时窗口紧迫分：剩余比例 * 100 * 3600 / max(距 5h 重置秒数, 60)。
 func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	quota := pickLowestQuota(fiveHours)
-	if quota == nil {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return 0
+	}
+	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), family, nowSec, 3600)
+}
+
+func quotaUrgencyScore(quota *model.ModelQuotaInfo, family string, nowSec int64, baselineSeconds float64) float64 {
+	if quota == nil || quota.IsExhausted || !isFiniteFraction(quota.RemainingFraction) || quota.RemainingFraction <= 0 {
+		return 0
+	}
+	// 与 IsQuotaZero 一致：Argon 不把取整为 0% 的非零余额视为耗尽。
+	if family != model.QuotaGroupGeminiArgon && QuotaExhausted(*quota) {
 		return 0
 	}
 	sec := ResetSeconds(quota, nowSec)
 	if sec == nil || *sec <= 0 {
 		return 0
 	}
-	frac := quota.RemainingFraction
-	if quota.IsExhausted {
-		frac = 0
-	}
-	if !isFiniteFraction(frac) {
-		return 0
-	}
-	return (frac * 100.0 * 3600.0) / float64(maxInt64(*sec, 60))
+	return quota.RemainingFraction * 100 * baselineSeconds / float64(maxInt64(*sec, 60))
 }
 
-// CombinedUrgencyScore 双窗口综合紧迫度。
+// CombinedUrgencyScore 双窗口综合紧迫度：5h 紧迫分 + 周紧迫分 * 1.5。
 func CombinedUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	fiveScore := FiveHourUrgencyScore(snap, family, nowSec)
-	weekly := FamilyWeeklyQuota(snap, family)
-	if weekly == nil || QuotaExhausted(*weekly) {
-		return fiveScore
-	}
-	return fiveScore + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
+	return FiveHourUrgencyScore(snap, family, nowSec) + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
 }
 
 // IsWeeklyUrgent 周配额是否处于 24 小时临期窗口。

@@ -869,10 +869,17 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
     : undefined);
 
-  const diagnosis = calculateAccountDiagnosis(
-    quotaSnapshot,
-    state.modelTab === 'CLAUDE' ? 'claude' : 'gemini'
-  );
+  const scoreSnapshot = state.quotaRefreshFailed ? null : quotaSnapshot;
+  // availabilityNowSeconds 只在过期边界推进；评分使用本次渲染时间。
+  const scoreNowSeconds = Math.floor(Date.now() / 1000);
+  const diagnosis = state.isDebugMode ? calculateAccountDiagnosis(
+    scoreSnapshot,
+    state.modelTab === 'CLAUDE' ? 'claude' : 'gemini',
+    scoreNowSeconds
+  ) : null;
+  const argonDiagnosis = state.isDebugMode && state.modelTab === 'GEMINI'
+    ? calculateAccountDiagnosis(scoreSnapshot, 'gemini-argon', scoreNowSeconds)
+    : null;
 
   const primaryColor =
     state.modelTab === 'CLAUDE'
@@ -1098,32 +1105,55 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         </div>
       )}
 
-      {/* 紧迫分与 Go 配额公式同口径，但不代表实际 SWRR 权重。 */}
-      <div
-        className="mt-auto flex w-full flex-col gap-1 border-t pt-1.5"
-        title={t('accountsQuotaUrgencyHint')}
-        style={{
-          borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(226,232,240,0.7)',
-        }}
-      >
-        <div className="flex h-4 w-full items-center justify-between text-[10px] font-mono select-none">
-          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <span>{t('accountsWeeklyUrgencyScore')}</span>
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {diagnosis.formattedWeeklyScore}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <span>{t('accountsFiveHourUrgencyScore')}</span>
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {diagnosis.formattedFiveHourScore}
-            </span>
-          </div>
+      {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
+      {state.isDebugMode && diagnosis && (
+        <div
+          className="mt-auto w-full border-t pt-2"
+          title={t('accountsQuotaUrgencyHint')}
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          <table className="w-full table-fixed text-[11px] leading-5">
+            <caption className="mb-1 text-left text-[10px] font-medium tracking-wide">
+              {t('accountsQuotaDebugScores')}
+            </caption>
+            <thead>
+              <tr className="text-right">
+                <th scope="col" className="text-left font-normal">{t('accountsQuotaScoreGroup')}</th>
+                <th scope="col" className="font-normal">{t('accountsWeeklyUrgencyScore')}</th>
+                <th scope="col" className="font-normal">{t('accountsFiveHourUrgencyScore')}</th>
+                <th scope="col" className="font-normal">{t('accountsCombinedUrgencyScore')}</th>
+              </tr>
+            </thead>
+            <tbody className="text-right font-mono tabular-nums">
+              <tr>
+                <th scope="row" className="text-left font-sans font-medium">{state.modelTab === 'CLAUDE' ? 'Claude' : 'Gemini'}</th>
+                <td>{diagnosis.formattedWeeklyScore}</td>
+                <td>{diagnosis.formattedFiveHourScore}</td>
+                <td className="font-bold">{diagnosis.formattedCombinedScore}</td>
+              </tr>
+              {argonDiagnosis && (
+                <tr>
+                  <th scope="row" className="text-left font-sans font-medium">Argon</th>
+                  {argon?.state === 'shared' && !state.quotaRefreshFailed ? (
+                    <td colSpan={3} className="font-sans">{t('accountsQuotaScoreShared')}</td>
+                  ) : argon?.state === 'disabled' ? (
+                    <td colSpan={3} className="font-sans">{t('accountsModelDisabled')}</td>
+                  ) : (
+                    <>
+                      <td>{argonDiagnosis.formattedWeeklyScore}</td>
+                      <td>{argonDiagnosis.formattedFiveHourScore}</td>
+                      <td className="font-bold">{argonDiagnosis.formattedCombinedScore}</td>
+                    </>
+                  )}
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
-      </div>
+      )}
 
       {/* 3. 底部元数据与操作栏 */}
-      <div className="flex h-[34px] w-full items-center justify-between">
+      <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
         <div className="min-w-0 flex-1">
           <StudioTooltip
             text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}

@@ -366,8 +366,13 @@ async function main() {
   scoredQuota.groups.push(...claudeQuota.groups);
   const geminiScore = calculateAccountDiagnosis(scoredQuota, 'gemini', now);
   const claudeScore = calculateAccountDiagnosis(scoredQuota, 'claude', now);
-  check('urgency uses real group windows and Go formulas', [geminiScore.weeklyScore, geminiScore.fiveHourScore], [100, 40]);
-  check('urgency is scoped to model family', [claudeScore.weeklyScore, claudeScore.fiveHourScore], [50, 80 * 3600 / 172800]);
+  check('urgency uses real group windows and Go formulas', [geminiScore.weeklyScore, geminiScore.fiveHourScore], [50, 40]);
+  check('urgency is scoped to model family', [claudeScore.weeklyScore, claudeScore.fiveHourScore], [25, 80 * 3600 / 172800]);
+  check('sorter consumes higher remaining weekly quota first at equal reset', calculateDisplayAccounts(
+    [account('low', 'low@test.com'), account('high', 'high@test.com')], '', 'DEFAULT', 'ASC',
+    { low: weeklyQuota('low', now + 86400, 3), high: weeklyQuota('high', now + 86400, 98) },
+    null, 'GEMINI', now, { pinActive: false }
+  ).map((acc) => acc.id), ['high', 'low']);
   check('urgency without evidence is unknown', calculateAccountDiagnosis(null, 'gemini', now).formattedWeeklyScore, '—');
   check('urgency does not score forbidden snapshots', calculateAccountDiagnosis({ ...scoredQuota, isForbidden: true }, 'gemini', now).formattedFiveHourScore, '—');
   check('urgency does not rank expired windows as urgent', calculateAccountDiagnosis(scoredQuota, 'gemini', now + 172800).formattedWeeklyScore, '—');

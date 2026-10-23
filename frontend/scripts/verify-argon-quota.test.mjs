@@ -37,6 +37,47 @@ test('独立 weekly 不制造 5h，且与普通 Gemini 保持隔离', () => {
     calculateAccountDiagnosis({ groups: [standard] }, 'gemini', now));
 });
 
+test('紧迫分考虑实际余额，Argon 独立池不借用普通 Gemini 或模型档位的 5h', () => {
+  const independent = { ...argon, buckets: [bucket('gemini-argon-weekly', 'weekly', 25)] };
+  const snapshot = { groups: [standard, independent], models: [enabled] };
+  const score = calculateAccountDiagnosis(snapshot, 'gemini-argon', now);
+  assert.equal(score.weeklyScore, 600);
+  assert.equal(score.fiveHourScore, null);
+  assert.equal(score.combinedScore, 900);
+  assert.equal(score.formattedFiveHourScore, '—');
+  const gemini = calculateAccountDiagnosis(snapshot, 'gemini', now);
+  assert.equal(gemini.weeklyScore, 1920);
+  assert.equal(gemini.fiveHourScore, 80);
+  assert.equal(gemini.combinedScore, 2960);
+  const low = { ...independent, buckets: [{ ...independent.buckets[0], remainingFraction: .001, percentage: 0 }] };
+  assert.equal(calculateAccountDiagnosis({ groups: [standard, low], models: [enabled] }, 'gemini-argon', now).weeklyScore, 2.4);
+  const minimumTime = { ...independent, buckets: [{ ...independent.buckets[0], resetTimeEpochSeconds: now + 1 }] };
+  assert.equal(calculateAccountDiagnosis({ groups: [minimumTime] }, 'gemini-argon', now).weeklyScore, 36000);
+});
+
+test('共享 Argon 复用 Gemini 分数，未知或禁用不伪造分数', () => {
+  const snapshot = { groups: [standard], models: [enabled] };
+  assert.deepEqual(calculateAccountDiagnosis(snapshot, 'gemini-argon', now), calculateAccountDiagnosis(snapshot, 'gemini', now));
+  for (const value of [{ groups: [standard] }, { models: [enabled] }, { ...snapshot, models: [disabled] }]) {
+    assert.equal(calculateAccountDiagnosis(value, 'gemini-argon', now).combinedScore, null);
+  }
+});
+
+test('无效或过期窗口显示未知，真实耗尽显示零且不产生 NaN 分数', () => {
+  for (const group of ['gemini', 'gemini-argon']) {
+    for (const extra of [{ remainingFraction: NaN }, { remainingFraction: Infinity }, { remainingFraction: -.1 },
+      { remainingFraction: 1.1 }, { resetTimeEpochSeconds: now }, { resetTimeEpochSeconds: undefined }]) {
+      const snapshot = { groups: [{ id: group, family: 'gemini', buckets: [{ ...bucket(group + '-weekly', 'weekly'), ...extra }] }] };
+      assert.equal(calculateAccountDiagnosis(snapshot, group, now).combinedScore, null);
+    }
+    const snapshot = { groups: [{ id: group, family: 'gemini', buckets: [bucket(group + '-weekly', 'weekly', 0)] }] };
+    assert.equal(calculateAccountDiagnosis(snapshot, group, now).combinedScore, 0);
+    for (const flag of ['isError', 'isForbidden']) {
+      assert.equal(calculateAccountDiagnosis({ ...snapshot, [flag]: true }, group, now).combinedScore, null);
+    }
+  }
+});
+
 test('disabled sentinel 优先于残留额度，不显示为 0% 或可用', () => {
   const snapshot = { groups: [argon, standard], models: [enabled, disabled] };
   assert.deepEqual(argonQuotaDisplay(snapshot), { state: 'disabled' });

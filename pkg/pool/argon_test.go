@@ -92,6 +92,166 @@ func TestArgonQuotaIsolation(t *testing.T) {
 	}
 }
 
+func TestUrgencyScoresUseRemainingQuota(t *testing.T) {
+	const now int64 = 1800000000
+	for _, tc := range []struct {
+		name       string
+		family     string
+		shape      string
+		remaining  float64
+		shortReset bool
+		wantWeekly float64
+		wantFive   float64
+	}{
+		{"ordinary high balance", "gemini", "ordinary", .8, false, 80, 80},
+		{"ordinary low balance", "gemini", "ordinary", .2, false, 20, 20},
+		{"ordinary rounded zero", "gemini", "ordinary", .001, false, 0, 0},
+		{"minimum reset denominator", "gemini", "ordinary", .2, true, 28800, 1200},
+		{"independent weekly only with enabled 5h models", model.QuotaGroupGeminiArgon, "independent", .2, false, 20, 0},
+		{"independent below one percent", model.QuotaGroupGeminiArgon, "independent", .001, false, .1, 0},
+		{"independent real 5h bucket", model.QuotaGroupGeminiArgon, "independent 5h", .2, false, 20, 20},
+		{"independent missing weekly with enabled weekly model", model.QuotaGroupGeminiArgon, "missing weekly", .2, false, 0, 20},
+		{"independent models only", model.QuotaGroupGeminiArgon, "models only", .2, false, 20, 20},
+		{"ordinary missing windows fallback", "gemini", "fallback", .2, false, 20, 20},
+		{"shared pool", model.QuotaGroupGeminiArgon, "shared", .2, false, 20, 20},
+		{"shared below one percent", model.QuotaGroupGeminiArgon, "shared", .001, false, .1, .1},
+		{"shared missing windows fallback", model.QuotaGroupGeminiArgon, "shared fallback", .2, false, 20, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := argonTestQuota("account", .9, time.Hour)
+			modelReset := now + 3600
+			for i := range snap.Models {
+				snap.Models[i].Window = model.QuotaWindowFiveHour
+				snap.Models[i].ResetTimeEpochSeconds = &modelReset
+			}
+			shared := tc.shape == "shared" || tc.shape == "shared fallback"
+			if shared {
+				snap.Groups = snap.Groups[:1]
+			}
+			targetGroup := 0
+			if tc.family == model.QuotaGroupGeminiArgon && !shared {
+				targetGroup = 1
+			}
+			for gi := range snap.Groups {
+				for bi := range snap.Groups[gi].Buckets {
+					q := &snap.Groups[gi].Buckets[bi]
+					reset := now + 86400
+					if q.Window == model.QuotaWindowFiveHour {
+						reset = now + 3600
+					}
+					if tc.shortReset {
+						reset = now + 30
+					}
+					q.ResetTimeEpochSeconds = &reset
+					if gi == targetGroup {
+						q.RemainingFraction, q.Percentage = tc.remaining, int(tc.remaining*100)
+					}
+				}
+			}
+			switch tc.shape {
+			case "independent 5h", "missing weekly", "models only":
+				weekly := snap.Groups[1].Buckets[0]
+				five := weekly
+				five.ID, five.Window = "gemini-argon-5h", model.QuotaWindowFiveHour
+				five.ResetTimeEpochSeconds = &modelReset
+				snap.Groups[1].Buckets = append(snap.Groups[1].Buckets, five)
+				if tc.shape == "missing weekly" {
+					snap.Models[0] = weekly
+					snap.Models[0].ID = argonHigh
+					snap.Groups[1].Buckets = snap.Groups[1].Buckets[1:]
+				}
+				if tc.shape == "models only" {
+					snap.Models = snap.Groups[1].Buckets
+					snap.Groups = nil
+				}
+				if got := eligibleArgonQuota(&snap, 5, now); got != (tc.shape != "missing weekly") {
+					t.Errorf("independent quota eligibility = %v for %s", got, tc.shape)
+				}
+			case "fallback", "shared fallback":
+				snap.Models = append(snap.Models, snap.Groups[0].Buckets...)
+				snap.Groups[0].Buckets = nil
+			}
+			for _, score := range []struct {
+				name string
+				got  float64
+				want float64
+			}{
+				{"weekly", WeeklyUrgencyScore(&snap, tc.family, now), tc.wantWeekly},
+				{"5h", FiveHourUrgencyScore(&snap, tc.family, now), tc.wantFive},
+				{"combined", CombinedUrgencyScore(&snap, tc.family, now), tc.wantFive + tc.wantWeekly*1.5},
+			} {
+				if math.IsNaN(score.got) || math.Abs(score.got-score.want) > 1e-9 {
+					t.Errorf("%s score = %v, want %v", score.name, score.got, score.want)
+				}
+			}
+		})
+	}
+}
+
+func TestUrgencyScoresRejectInvalidQuota(t *testing.T) {
+	const now int64 = 1800000000
+	for _, shape := range []string{"ordinary", "independent", "shared"} {
+		for _, invalid := range []string{
+			"nil", "missing buckets", "forbidden", "error", "zero", "exhausted flag",
+			"negative", "above one", "nan", "positive infinity", "negative infinity",
+			"missing reset", "past reset", "reset now",
+		} {
+			t.Run(shape+"/"+invalid, func(t *testing.T) {
+				value := argonTestQuota("account", .5, time.Hour)
+				snap := &value
+				family := model.QuotaGroupGeminiArgon
+				if shape == "ordinary" {
+					family = "gemini"
+				} else if shape == "shared" {
+					snap.Groups = snap.Groups[:1]
+				}
+				for gi := range snap.Groups {
+					for bi := range snap.Groups[gi].Buckets {
+						q := &snap.Groups[gi].Buckets[bi]
+						reset := now + 3600
+						q.ResetTimeEpochSeconds = &reset
+						switch invalid {
+						case "zero":
+							q.RemainingFraction = 0
+						case "exhausted flag":
+							q.IsExhausted = true
+						case "negative":
+							q.RemainingFraction = -.1
+						case "above one":
+							q.RemainingFraction = 1.1
+						case "nan":
+							q.RemainingFraction = math.NaN()
+						case "positive infinity":
+							q.RemainingFraction = math.Inf(1)
+						case "negative infinity":
+							q.RemainingFraction = math.Inf(-1)
+						case "missing reset":
+							q.ResetTimeEpochSeconds = nil
+						case "past reset":
+							reset = now - 1
+						case "reset now":
+							reset = now
+						}
+					}
+				}
+				switch invalid {
+				case "nil":
+					snap = nil
+				case "missing buckets":
+					snap.Groups, snap.Models = nil, nil
+				case "forbidden":
+					snap.IsForbidden = true
+				case "error":
+					snap.IsError = true
+				}
+				if weekly, five, combined := WeeklyUrgencyScore(snap, family, now), FiveHourUrgencyScore(snap, family, now), CombinedUrgencyScore(snap, family, now); weekly != 0 || five != 0 || combined != 0 {
+					t.Fatalf("invalid quota scores: weekly=%v, 5h=%v, combined=%v", weekly, five, combined)
+				}
+			})
+		}
+	}
+}
+
 func TestArgonWeeklyOnlyThresholds(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
