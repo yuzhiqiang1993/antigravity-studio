@@ -365,7 +365,17 @@ html.dark {
   to { stroke-dashoffset: calc(var(--marquee-start) - var(--marquee-perimeter)); }
 }
 
+.studio-model-status-pulse {
+  animation: studio-model-status-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes studio-model-status-pulse {
+  0%, 100% { transform: scale(0.7); opacity: 0.15; }
+  50% { transform: scale(1.15); opacity: 0.35; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .studio-model-status-pulse { animation: none; }
   .studio-marquee-orbit { display: none; }
   .studio-marquee[data-marquee-enabled="true"][data-marquee-reduced-border="true"]::after {
     content: '';

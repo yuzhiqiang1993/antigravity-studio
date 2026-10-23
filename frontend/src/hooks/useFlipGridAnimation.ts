@@ -1,125 +1,238 @@
-import { useLayoutEffect, useRef, useMemo } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  );
+  useLayoutEffect(() => {
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!media) return;
+    const sync = () => setReduced(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return reduced;
+}
+
+type GridOrder = { ids: string[]; key: string; resetKey: string };
+type PendingOrder = {
+  order: GridOrder;
+  trailing: ReturnType<typeof setTimeout>;
+  maximum: ReturnType<typeof setTimeout>;
+};
+
+function clearPendingOrder(pending: { current: PendingOrder | null }) {
+  if (!pending.current) return;
+  clearTimeout(pending.current.trailing);
+  clearTimeout(pending.current.maximum);
+  pending.current = null;
+}
+
+/**
+ * Coalesce only DOM order (120ms trailing / 300ms maximum wait), never item data.
+ * resetKey must include search, tab and filter inputs, even if membership is unchanged.
+ * Membership changes and reduced motion bypass the delay on the very first render.
+ */
+export function useCoalescedGridOrder<T extends { id: string }>(items: T[], resetKey: string): T[] {
+  const ids = items.map((item) => item.id);
+  const key = JSON.stringify(ids);
+  const [committed, setCommitted] = useState<GridOrder>(() => ({ ids, key, resetKey }));
+  const pending = useRef<PendingOrder | null>(null);
+  const reduced = useReducedMotion();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const immediate = reduced || resetKey !== committed.resetKey ||
+    ids.length !== committed.ids.length || committed.ids.some((id) => !byId.has(id));
+
+  useLayoutEffect(() => () => clearPendingOrder(pending), []);
+  useLayoutEffect(() => {
+    const order = { ids, key, resetKey };
+    if (immediate || key === committed.key) {
+      clearPendingOrder(pending);
+      if (key !== committed.key || resetKey !== committed.resetKey) setCommitted(order);
+      return;
+    }
+    const flush = () => {
+      const latest = pending.current?.order;
+      clearPendingOrder(pending);
+      if (latest) setCommitted(latest);
+    };
+    if (pending.current) {
+      clearTimeout(pending.current.trailing);
+      pending.current.order = order;
+      pending.current.trailing = setTimeout(flush, 120);
+    } else {
+      pending.current = { order, trailing: setTimeout(flush, 120), maximum: setTimeout(flush, 300) };
+    }
+    // Contents are intentionally excluded: a same-order data update must not reset the deadline.
+  }, [key, resetKey, immediate, committed]);
+
+  return immediate || key === committed.key ? items : committed.ids.map((id) => byId.get(id)!);
+}
 
 export interface UseFlipGridAnimationOptions {
   /** 是否允许动画，默认 true */
   animate?: boolean;
-  /** 是否跳过位移动画（如搜索有关键字时，对齐 CMP `searchQuery.isBlank()`） */
+  /** 搜索等场景可跳过位移 */
   skipPlacement?: boolean;
-  /** 动画时长（毫秒），对齐 CMP Spring.StiffnessMedium 约为 380ms */
+  /** 动画时长（毫秒），默认 380ms */
   durationMs?: number;
+  /** 与合并排序共用的显示上下文；变化时取消位移并重建基线 */
+  resetKey?: string;
 }
 
-/**
- * 1:1 对齐 Compose `Modifier.animateItem(placementSpec = motion.spatial())` 的 FLIP 网格位移动画 Hook。
- *
- * 核心稳定性强化（彻底根治流式会话高频更新时的疯狂闪烁与白屏崩溃）：
- * 1. 严格基于卡片 ID 顺序指纹（itemsOrderKey）：仅当卡片排序真正改变或增删时才触发 FLIP，
- *    会话进度、token 增长等引起的组件重渲染绝对不误触发动画；
- * 2. 测量前取消前序动画，保证测量到的是纯净真实的 CSS 布局盒坐标，杜绝带残留 transform 的坐标正反馈振荡；
- * 3. 忽略 < 1px 的亚像素抖动，保证动画丝滑平稳、零空转消耗。
- */
+type Placement = { element: HTMLElement; animation: Animation; dx: number; dy: number };
+type Box = { element: HTMLElement; x: number; y: number; width: number; height: number };
+
+// offset coordinates exclude scrolling and transforms, so ancestor scale does not
+// accidentally get applied twice to a CSS translate. Subtract the grid's origin
+// even when the grid itself is not the children's offsetParent.
+function layoutOrigin(element: HTMLElement): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+  }
+  return { x, y };
+}
+
+function measure(container: HTMLElement): Map<string, Box> {
+  const origin = layoutOrigin(container);
+  const boxes = new Map<string, Box>();
+  container.querySelectorAll<HTMLElement>('[data-flip-id]').forEach((element) => {
+    const id = element.getAttribute('data-flip-id');
+    if (id === null) return;
+    const point = layoutOrigin(element);
+    boxes.set(id, { element, x: point.x - origin.x, y: point.y - origin.y,
+      width: element.offsetWidth, height: element.offsetHeight });
+  });
+  return boxes;
+}
+
+// A pure permutation keeps the same layout slots. A changed card height, grid
+// gap or responsive column layout must not be mistaken for an ID-order delta,
+// including synchronous reflow before ResizeObserver has had a chance to run.
+function sameSlots(before: Map<string, Box>, after: Map<string, Box>): boolean {
+  if (before.size !== after.size) return false;
+  const slots = (boxes: Map<string, Box>) => [...boxes.values()]
+    .map(({ x, y, width, height }) => JSON.stringify([x, y, width, height])).sort();
+  const oldSlots = slots(before);
+  return slots(after).every((slot, index) => slot === oldSlots[index]) &&
+    [...after].every(([id, box]) => {
+      const old = before.get(id);
+      return old?.element === box.element && old.width === box.width && old.height === box.height &&
+        box.width > 0 && box.height > 0;
+    });
+}
+
+/** Native WAAPI placement only; data-only renders do not measure the grid. */
 export function useFlipGridAnimation<T extends { id: string }>(
   items: T[],
   options: UseFlipGridAnimationOptions = {}
 ) {
-  const { animate = true, skipPlacement = false, durationMs = 380 } = options;
+  const { animate = true, skipPlacement = false, durationMs = 380, resetKey = '' } = options;
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
-  const prevOrderKeyRef = useRef<string>('');
-  const isFirstRender = useRef(true);
+  const baseline = useRef(new Map<string, Box>());
+  const placements = useRef(new Map<string, Placement>());
+  const previous = useRef<{
+    order: string; resetKey: string; animate: boolean; skipPlacement: boolean; durationMs: number; reduced: boolean;
+  } | null>(null);
+  const binding = useRef<{
+    container: HTMLDivElement; observer: ResizeObserver | null; onResize: () => void;
+  } | null>(null);
+  const reduced = useReducedMotion();
+  const order = JSON.stringify(items.map((item) => item.id));
 
-  // 账号卡片唯一顺序指纹
-  const itemsOrderKey = useMemo(() => items.map((it) => it.id).join('|'), [items]);
+  const cancelPlacements = () => {
+    placements.current.forEach(({ animation }) => {
+      animation.onfinish = null;
+      animation.cancel();
+    });
+    placements.current.clear();
+  };
+
+  const releaseBinding = () => {
+    const current = binding.current;
+    binding.current = null;
+    current?.observer?.disconnect();
+    if (current) window.removeEventListener('resize', current.onResize);
+    cancelPlacements();
+    baseline.current.clear();
+    previous.current = null;
+  };
+
+  // Always register unmount cleanup, including an initial render with no grid.
+  useLayoutEffect(() => () => releaseBinding(), []);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
+    if ((binding.current?.container ?? null) !== container) {
+      releaseBinding();
+      if (container) {
+        const isCurrent = () => binding.current === current && containerRef.current === container;
+        const rebase = () => {
+          if (!isCurrent()) return;
+          const next = measure(container);
+          if (!sameSlots(baseline.current, next)) cancelPlacements();
+          baseline.current = next;
+        };
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(rebase);
+        const onResize = () => {
+          if (!isCurrent()) return;
+          cancelPlacements();
+          rebase();
+        };
+        const current = { container, observer, onResize };
+        binding.current = current;
+        window.addEventListener('resize', onResize);
+      }
+    }
     if (!container) return;
-
-    // 首次挂载时不播放位移动画，仅记录初始屏幕坐标
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      prevOrderKeyRef.current = itemsOrderKey;
-      const elements = container.querySelectorAll<HTMLElement>('[data-flip-id]');
-      const currentRects = new Map<string, DOMRect>();
-      elements.forEach((el) => {
-        const id = el.getAttribute('data-flip-id');
-        if (id) currentRects.set(id, el.getBoundingClientRect());
+    const last = previous.current;
+    if (last && last.order === order && last.resetKey === resetKey && last.animate === animate &&
+      last.skipPlacement === skipPlacement && last.durationMs === durationMs && last.reduced === reduced) return;
+    previous.current = { order, resetKey, animate, skipPlacement, durationMs, reduced };
+    const next = measure(container);
+    const mayAnimate = last && last.order !== order && last.resetKey === resetKey &&
+      animate && !skipPlacement && !reduced && durationMs > 0 && sameSlots(baseline.current, next);
+    const offsets = new Map<string, { dx: number; dy: number }>();
+    if (mayAnimate) {
+      next.forEach((box, id) => {
+        const old = baseline.current.get(id)!;
+        const running = placements.current.get(id);
+        // getComputedTiming().progress is eased progress of our own KeyframeEffect.
+        // Sample BEFORE cancellation: old layout + remaining translate is the
+        // current visible origin, not the old destination or new DOM position.
+        const progress = running?.animation.effect?.getComputedTiming().progress;
+        const remaining = typeof progress === 'number' ? 1 - progress :
+          running && running.animation.playState !== 'finished' && running.animation.playState !== 'idle' ? 1 : 0;
+        offsets.set(id, { dx: old.x - box.x + (running?.dx ?? 0) * remaining,
+          dy: old.y - box.y + (running?.dy ?? 0) * remaining });
       });
-      prevRectsRef.current = currentRects;
-      return;
     }
-
-    const isOrderChanged = prevOrderKeyRef.current !== itemsOrderKey;
-    prevOrderKeyRef.current = itemsOrderKey;
-
-    // 核心防御：若卡片顺序和数量均未改变（纯粹由于流式会话或配额更新触发的普通渲染），
-    // 绝对不触发任何 FLIP 动画，仅静默更新基准位置，彻底终结疯狂闪烁与白屏崩溃！
-    if (!isOrderChanged || !animate || skipPlacement) {
-      const elements = container.querySelectorAll<HTMLElement>('[data-flip-id]');
-      const currentRects = new Map<string, DOMRect>();
-      elements.forEach((el) => {
-        const id = el.getAttribute('data-flip-id');
-        if (id) currentRects.set(id, el.getBoundingClientRect());
-      });
-      prevRectsRef.current = currentRects;
-      return;
-    }
-
-    // 顺序真正改变，先清除所有卡片可能残留的旧动画，获取纯净目标布局坐标
-    const elements = container.querySelectorAll<HTMLElement>('[data-flip-id]');
-    elements.forEach((el) => {
-      el.getAnimations?.().forEach((anim) => {
-        if ((anim as any).id === 'flip-placement') anim.cancel();
-      });
+    cancelPlacements();
+    baseline.current = next;
+    const observer = binding.current?.observer;
+    observer?.disconnect();
+    observer?.observe(container);
+    next.forEach(({ element }) => observer?.observe(element));
+    offsets.forEach(({ dx, dy }, id) => {
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+      const element = next.get(id)!.element;
+      const animation = element.animate([
+        { transform: `translate(${dx}px, ${dy}px)` },
+        { transform: 'none' },
+      ], { duration: durationMs, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'none' });
+      animation.id = 'flip-placement';
+      placements.current.set(id, { element, animation, dx, dy });
+      animation.onfinish = () => {
+        if (placements.current.get(id)?.animation === animation) placements.current.delete(id);
+      };
     });
-
-    const currentRects = new Map<string, DOMRect>();
-    elements.forEach((el) => {
-      const id = el.getAttribute('data-flip-id');
-      if (id) {
-        currentRects.set(id, el.getBoundingClientRect());
-      }
-    });
-
-    // 对比新旧位置，执行临界阻尼 FLIP 位移动画
-    elements.forEach((el) => {
-      const id = el.getAttribute('data-flip-id');
-      if (!id) return;
-
-      const oldRect = prevRectsRef.current.get(id);
-      const newRect = currentRects.get(id);
-
-      if (oldRect && newRect) {
-        const dx = oldRect.left - newRect.left;
-        const dy = oldRect.top - newRect.top;
-
-        // 仅在真实发生超过 1px 的宏观网格位移时才播放动画
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-          const anim = el.animate(
-            [
-              {
-                transform: `translate(${dx}px, ${dy}px)`,
-                willChange: 'transform',
-              },
-              {
-                transform: 'none',
-                willChange: 'auto',
-              },
-            ],
-            {
-              duration: durationMs,
-              easing: 'cubic-bezier(0.2, 0, 0, 1)', // 临界阻尼平滑曲线
-              fill: 'none',
-            }
-          );
-          (anim as any).id = 'flip-placement';
-        }
-      }
-    });
-
-    // 更新最新位置快照供下次重排对比
-    prevRectsRef.current = currentRects;
-  }, [itemsOrderKey, animate, skipPlacement, durationMs]);
+    // Check ref identity after every commit: a conditional grid can attach,
+    // detach or be replaced without changing the order/options dependencies.
+  });
 
   return containerRef;
 }

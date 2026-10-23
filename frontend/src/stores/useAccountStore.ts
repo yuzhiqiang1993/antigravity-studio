@@ -6,6 +6,8 @@ import type { QuotaRefreshResult } from '../mygo';
 export interface AccountState {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
+  /** Cached snapshot version at the last failed refresh; zero is a valid version. */
+  quotaRefreshFailures: Record<string, number>;
   loading: boolean;
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
@@ -64,6 +66,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   ) => {
     set((state) => {
       const quotas = { ...state.quotas };
+      const quotaRefreshFailures = { ...state.quotaRefreshFailures };
       for (const [id, snapshot] of Object.entries(incoming)) {
         const current = quotas[id];
         if (!snapshot) continue;
@@ -71,16 +74,45 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
         if (!current || snapshot.fetchedAt >= current.fetchedAt) {
           quotas[id] = snapshot;
+          const failedVersion = quotaRefreshFailures[id];
+          if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
+            delete quotaRefreshFailures[id];
+          }
         }
       }
-      return { quotas };
+      return { quotas, quotaRefreshFailures };
     });
   };
   const trackAccount = (id: string, request: () => Promise<QuotaRefreshResult | null>) => {
     const existing = accountTasks.get(id);
     if (existing) return existing;
+    const failedVersionAtStart = get().quotaRefreshFailures[id];
+    const markFailed = () => set((state) => ({
+      quotaRefreshFailures: { ...state.quotaRefreshFailures, [id]: state.quotas[id]?.fetchedAt ?? 0 },
+    }));
     // Register before invoking IPC, so same-tick clicks and batch members share one task.
-    const task = Promise.resolve().then(request).then((result) => requireResult(id, result)).finally(() => {
+    const task = Promise.resolve().then(request).then((value) => {
+      const result = requireResult(id, value);
+      if (!result.success) {
+        markFailed();
+      } else if (!result.isForbidden && failedVersionAtStart !== undefined && Number.isFinite(result.fetchedAt)) {
+        set((state) => {
+          const snapshot = state.quotas[id];
+          const failedVersion = state.quotaRefreshFailures[id];
+          // A persisted success can share the failed cache's millisecond timestamp.
+          // Only this request's explicit matching result, never a cache read alone, proves recovery.
+          if (failedVersion !== failedVersionAtStart || !snapshot || snapshot.isError || snapshot.isForbidden ||
+              snapshot.fetchedAt !== result.fetchedAt || result.fetchedAt < failedVersionAtStart) return state;
+          const quotaRefreshFailures = { ...state.quotaRefreshFailures };
+          delete quotaRefreshFailures[id];
+          return { quotaRefreshFailures };
+        });
+      }
+      return result;
+    }).catch((error) => {
+      markFailed();
+      throw error;
+    }).finally(() => {
       accountTasks.delete(id);
       set({ refreshingAccountIds: new Set(accountTasks.keys()) });
     });
@@ -92,6 +124,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   return {
     accounts: [],
     quotas: {},
+    quotaRefreshFailures: {},
     loading: false,
     isRefreshingAll: false,
     refreshingAccountIds: new Set<string>(),

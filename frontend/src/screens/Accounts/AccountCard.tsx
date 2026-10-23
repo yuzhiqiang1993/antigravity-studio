@@ -22,7 +22,8 @@ import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '.
 import { calculateAccountDiagnosis } from './displaySorter';
 import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
-import { accountCapabilities } from './modelCapabilities';
+import { accountCapabilities, type SchedulingGroup } from './modelCapabilities';
+import { resolveAccountModelAvailability, type AccountModelAvailability } from './accountModelAvailability';
 import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
 import { useTranslation } from '../../i18n';
 import {
@@ -36,6 +37,10 @@ import {
   isSnapshotCredentialExpired,
   isProxyValid,
   isServingInCurrentTab,
+  accountMarqueeBeamCount,
+  effectiveGeminiActive,
+  effectiveArgonActive,
+  effectiveClaudeActive,
   maskEmail,
   normalizedDisplayGroups,
   resolveAccountTier,
@@ -374,32 +379,29 @@ const AccountAnomalyBadge: React.FC<{
   );
 };
 
-/** 模型可用性状态圆点（1:1 对齐 ModelStatusBadge） */
+/** 使用中来自真实会话；其余颜色只说明当前快照的模型状态。 */
 const ModelStatusDot: React.FC<{
-  status: string;
+  availability: AccountModelAvailability;
   modelFamily: string;
   isDark: boolean;
-}> = ({ status, modelFamily, isDark }) => {
+}> = ({ availability, modelFamily, isDark }) => {
   const { t } = useTranslation();
-  if (status === 'UNTESTED' || !status) return null;
-
-  const map: Record<string, { color: string; key: string }> = {
-    AVAILABLE: { color: 'var(--studio-status-success, #047857)', key: 'accountsQuotaFull' },
-    RATE_LIMITED: { color: 'var(--studio-status-warning, #92400E)', key: 'accountsWakeStatusRateLimited' },
-    RESTRICTED: { color: 'var(--studio-status-error, #B91C1C)', key: 'accountsBadgeRestricted' },
-  };
-  const entry = map[status];
-  if (!entry) return null;
-
-  const tooltip = `${modelFamily} · ${t(entry.key as never)}`;
+  const labels = {
+    using: 'accountsModelUsing', available: 'accountsModelAvailable', exhausted: 'accountsModelExhausted',
+    disabled: 'accountsModelDisabled', unknown: 'accountsModelUnknown', 'account-error': 'accountsModelAccountError',
+  } as const;
+  const color = availability.state === 'error' ? 'var(--studio-status-error, #B91C1C)'
+    : availability.state === 'active' || availability.state === 'available' ? 'var(--studio-status-success, #047857)'
+    : 'var(--studio-text-muted, #64748B)';
+  const tooltip = `${modelFamily} · ${t(labels[availability.reason])}`;
   return (
     <StudioTooltip text={tooltip}>
-      <span className="ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center">
-        <span
-          className="absolute h-3 w-3 rounded-full"
-          style={{ backgroundColor: entry.color, opacity: isDark ? 0.25 : 0.16 }}
-        />
-        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: entry.color }} />
+      <span role="img" aria-label={tooltip} data-model-state={availability.state}
+        className="relative ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center">
+        <span aria-hidden="true"
+          className={`absolute h-3 w-3 rounded-full ${availability.state === 'active' ? 'studio-model-status-pulse' : ''}`}
+          style={{ backgroundColor: color, opacity: isDark ? 0.25 : 0.16 }} />
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
       </span>
     </StudioTooltip>
   );
@@ -418,6 +420,7 @@ const RingQuotaRow: React.FC<{
   weeklyResetCountdown?: string | null;
   unavailable?: boolean;
   prominentTitle?: boolean;
+  titleTrailing?: React.ReactNode;
   descriptionOverride?: string;
   isDark: boolean;
 }> = ({
@@ -429,6 +432,7 @@ const RingQuotaRow: React.FC<{
   weeklyResetCountdown,
   unavailable = false,
   prominentTitle = false,
+  titleTrailing,
   descriptionOverride,
   isDark,
 }) => {
@@ -473,6 +477,7 @@ const RingQuotaRow: React.FC<{
           >
             {title}
           </span>
+          {titleTrailing}
           {isBlockedByWeekly && (
             <span
               className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
@@ -526,8 +531,7 @@ const RingQuotaMatrixBlock: React.FC<{
   isDark: boolean;
   modelTab: AccountModelTab;
   isRefreshing: boolean;
-  geminiStatus: string;
-  claudeStatus: string;
+  availability: AccountModelAvailability;
   claudeVersions: string[];
   isForbidden: boolean;
   isError: boolean;
@@ -540,8 +544,7 @@ const RingQuotaMatrixBlock: React.FC<{
   isDark,
   modelTab,
   isRefreshing,
-  geminiStatus,
-  claudeStatus,
+  availability,
   claudeVersions,
   isForbidden,
   isError,
@@ -553,7 +556,7 @@ const RingQuotaMatrixBlock: React.FC<{
   const family = modelTab === 'GEMINI' ? 'gemini' : 'claude';
   const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
   const group = groups.find((g) => (g.family || '').toLowerCase() === family);
-  const status = modelTab === 'GEMINI' ? geminiStatus : claudeStatus;
+
 
   const fiveHour = group?.buckets?.find((b) => b.window === '5h');
   const weekly = group?.buckets?.find((b) => b.window === 'weekly');
@@ -604,14 +607,9 @@ const RingQuotaMatrixBlock: React.FC<{
           }`}
           title={modelTab === 'CLAUDE' && onScreenClaude ? t('claudeScreeningTitle') : undefined}
         >
-          <ModelStatusDot status={status} modelFamily={familyLabel} isDark={isDark} />
+          <ModelStatusDot availability={availability} modelFamily={familyLabel} isDark={isDark} />
         </button>
-        {isRefreshing && (
-          <span
-            className="h-1.5 w-1.5 animate-pulse rounded-full"
-            style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
-          />
-        )}
+
       </div>
       {headerTrailing && <div className="flex items-center gap-1">{headerTrailing}</div>}
     </div>
@@ -818,6 +816,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
   const isServingNow = isServingInCurrentTab(state);
+  const beamCount = accountMarqueeBeamCount(state);
   const isRealFailoverServing = isRelayServing && isEffectiveFailover;
   const isEffectiveExpiring = strategy === 'RESET_FIRST' && isInPool;
   const effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring);
@@ -858,6 +857,14 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const claudeVersions = useMemo(() => claudeModelVersions(quotaSnapshot?.models), [quotaSnapshot?.models]);
   const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
   const capabilities = accountCapabilities(quotaSnapshot);
+  const availability = (group: SchedulingGroup, active: boolean): AccountModelAvailability => {
+    const result = resolveAccountModelAvailability(account, quotaSnapshot, group, active, state.availabilityNowSeconds);
+    return state.quotaRefreshFailed && result.state !== 'active' && result.state !== 'error'
+      ? { state: 'unknown', reason: 'unknown' } : result;
+  };
+  const geminiAvailability = availability('gemini', effectiveGeminiActive(state));
+  const argonAvailability = availability('gemini-argon', effectiveArgonActive(state));
+  const claudeAvailability = availability('claude', effectiveClaudeActive(state));
   const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
     : undefined);
@@ -1005,8 +1012,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         isDark={isDark}
         modelTab={state.modelTab}
         isRefreshing={isRefreshing}
-        geminiStatus={account.geminiStatus}
-        claudeStatus={account.claudeStatus}
+        availability={state.modelTab === 'GEMINI' ? geminiAvailability : claudeAvailability}
         claudeVersions={claudeVersions}
         isForbidden={isRestricted}
         isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
@@ -1079,6 +1085,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         >
           <RingQuotaRow
             title={t('accountsArgonWeekly')}
+            titleTrailing={<ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />}
             percentage={argonWeekly?.percentage ?? 0}
             resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
             isExhausted={!!argonWeekly?.isExhausted}
@@ -1258,6 +1265,8 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   return (
     <StudioMarqueeBorder
       enabled={isServingNow}
+      dualComet={beamCount === 2}
+      fallbackBorderOnReducedMotion
       cornerRadius={16}
       primaryColor={primaryColor}
       className={`group/card relative flex h-full w-full flex-col rounded-2xl border transition-all duration-200 select-none ${

@@ -36,7 +36,9 @@ import { StudioSelect } from '../../components/StudioMenu';
 import { accountCapabilities, runtimeSchedulingGroup, type NewModelCohort } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
-import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
+import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
+import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
+import { accountSessionSignature, collectAccountModelActivity } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
 import { relayCandidateSelectionState } from './dialogs/accountPoolRelayLogic';
@@ -77,6 +79,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const storeQuotas = useAccountStore((s) => s.quotas);
   const accounts = propAccounts ?? storeAccounts;
   const quotas = propQuotas ?? storeQuotas;
+  const quotaRefreshFailures = useAccountStore((state) => state.quotaRefreshFailures);
+  const availabilityNowSeconds = useQuotaResetClock(quotas);
   const { t, s } = useTranslation();
   const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
   const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
@@ -93,6 +97,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
   const [proFilter, setProFilter] = useState<NewModelCohort | 'all'>('all');
+
 
   // 3. 排序模式与升降序
   const [sortMode, setSortMode] = useState<AccountsSortMode>('DEFAULT');
@@ -237,15 +242,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             isSame = false;
             break;
           }
-          const aId = a.session_id || a.id || a.request_id;
-          const bId = b.session_id || b.id || b.request_id;
-          const aPhase = a.flow_phase || a.phase;
-          const bPhase = b.flow_phase || b.phase;
-          const aEmail = a.host_detail || a.account_email || a.email;
-          const bEmail = b.host_detail || b.account_email || b.email;
-          const aRetire = Boolean(a.is_retiring ?? a.isRetiring);
-          const bRetire = Boolean(b.is_retiring ?? b.isRetiring);
-          if (aId !== bId || aPhase !== bPhase || aEmail !== bEmail || aRetire !== bRetire) {
+          if (accountSessionSignature(a) !== accountSessionSignature(b)) {
             isSame = false;
             break;
           }
@@ -442,6 +439,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     return sids;
   }, [isRelayStrategyActive, activeRelayAssignments, hostServingAccounts, targetFamily, modelTab]);
 
+  const accountActivity = useMemo(
+    () => collectAccountModelActivity(accounts, activeSessions),
+    [accounts, activeSessions]
+  );
+
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
   const displayAccounts = useMemo(() => {
     // 宿主真实登录邮箱优先于活跃会话；主号、备用号与历史绑定不代表当前登录。
@@ -453,33 +455,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       hosts.find((h) => h.type === 'cli')?.active_email ||
       null;
     const servingAccountIds = new Set<string>();
-    for (const session of activeSessions) {
-      // 第三方自备模型 (BYOK) 不消耗账号池额度，绝不占用 Google 账号，坚决不进入账号池活跃服务判定
-      const isOfficial =
-        session.is_official !== undefined
-          ? Boolean(session.is_official)
-          : String(session.quota_badge_text || session.quotaBadgeText || '').toUpperCase() !== 'BYOK';
-      if (!isOfficial || runtimeSchedulingGroup(session) !== modelTabFamilyKey(modelTab)) continue;
-
-      const sessionEmail = String(
-        session.account_email || session.host_detail || session.email || ''
-      )
-        .trim()
-        .toLowerCase();
-      const sessionAccountId = session.account_id || session.accountId;
-      const account = accounts.find((candidate) => candidate.id === sessionAccountId) ?? accounts.find(
-        (candidate) => sessionEmail && (candidate.profile?.email || '').trim().toLowerCase() === sessionEmail
-      );
-      if (!account) continue;
-
-      // 仅当会话切实处于在途执行期（WORKING / 思考 / 回传）且未退场时，才视作活跃服务号（1:1 对齐 CMP）
-      const phase = String(session.flow_phase || session.phase || '').toUpperCase();
-      const isFlight = phase === 'DISPATCHING' || phase === 'THINKING' || phase === 'STREAMING_BACK';
-      const isRetiring = Boolean(session.is_retiring ?? session.isRetiring);
-      const alpha = Number(session.exit_alpha ?? session.exitAlpha ?? 1);
-
-      if (isFlight && !isRetiring && alpha >= 0.8) {
-        servingAccountIds.add(account.id);
+    for (const [id, activity] of accountActivity) {
+      if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
+        servingAccountIds.add(id);
       }
     }
 
@@ -512,7 +490,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     hostActiveEmails,
     accounts,
     relayConfig.candidate_min_percent,
-    activeSessions,
+    accountActivity,
   ]);
 
   // E2E 契约别名
@@ -532,11 +510,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [displayAccounts, tierFilter, proFilter, quotas]
   );
 
-  // 1:1 对齐 CMP animateItem(placementSpec = motion.spatial()) 网格重排动画
-  const gridContainerRef = useFlipGridAnimation(visibleAccounts, {
+  const orderResetKey = JSON.stringify([modelTab, searchQuery, selectedTag, tierFilter, proFilter, sortMode, sortDirection]);
+  const renderedAccounts = useCoalescedGridOrder(visibleAccounts, orderResetKey);
+  const gridContainerRef = useFlipGridAnimation(renderedAccounts, {
     animate: true,
     skipPlacement: searchQuery.trim() !== '',
     durationMs: 380,
+    resetKey: orderResetKey,
   });
 
   // ── 真实操作函数 ──
@@ -776,6 +756,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           </div>
         </div>
 
+
         {tierFilter === 'PRO' && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--studio-text-secondary)]">
             <div title={t('accountsNewModelsHint')}>
@@ -870,6 +851,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setSelectedTag(null);
                 setTierFilter('ALL');
                 setProFilter('all');
+
               }}
               className="mt-3 text-xs text-sky-600 dark:text-sky-400 underline cursor-pointer"
             >
@@ -881,7 +863,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             ref={gridContainerRef}
             className="grid grid-cols-1 min-[640px]:grid-cols-2 min-[1000px]:grid-cols-3 min-[1480px]:grid-cols-4 gap-4 pb-12"
           >
-          {visibleAccounts.map((acc) => {
+          {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
             const isSingleRefreshing = refreshingAccountIds.has(acc.id) || isRefreshingAll;
             const isPrimary = !!acc.is_active;
@@ -920,47 +902,18 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               sameAccount(cliHost);
             const isAppActive = isFallbackHost;
 
-            // 真实在途活跃会话匹配：仅匹配官方自营模型会话，第三方 BYOK 会话不计入账号卡片服务状态
-            const accSessions = activeSessions.filter((s: any) => {
-              if (runtimeSchedulingGroup(s) !== targetFamily) return false;
-              const isOfficial =
-                s.is_official !== undefined
-                  ? Boolean(s.is_official)
-                  : String(s.quota_badge_text || s.quotaBadgeText || '').toUpperCase() !== 'BYOK';
-              if (!isOfficial) return false;
-
-              const sessionEmail = String(s.host_detail || s.account_email || s.email || '')
-                .trim()
-                .toLowerCase();
-              return Boolean(accEmail && sessionEmail && sessionEmail === accEmail);
-            });
-
-            // 核心生命周期判断（1:1 对齐 CMP SessionTurnStatus.WORKING）：
-            // 只有当存在切实处于在途执行阶段（DISPATCHING / THINKING / STREAMING_BACK）、
-            // 且未进入退场淡出状态的真实会话时，该账号才被判定为正在服务中（点亮跑马灯）。
-            // 严禁静态主账号（isPrimary）在没有请求时常驻开启跑马灯！
-            const workingSessions = accSessions.filter((s: any) => {
-              const phase = String(s.flow_phase || s.phase || '').toUpperCase();
-              const isFlight = phase === 'DISPATCHING' || phase === 'THINKING' || phase === 'STREAMING_BACK';
-              const isRetiring = Boolean(s.is_retiring ?? s.isRetiring);
-              const alpha = Number(s.exit_alpha ?? s.exitAlpha ?? 1);
-              return isFlight && !isRetiring && alpha >= 0.8;
-            });
-
-            const isActivelyServing = workingSessions.length > 0;
-
-            let isGeminiActive = false;
-            let isClaudeActive = false;
-            for (const s of workingSessions) {
-              const group = runtimeSchedulingGroup(s);
-              if (group === 'claude') isClaudeActive = true;
-              else if (group === 'gemini') isGeminiActive = true;
-            }
-            const servingModelFamily = targetFamily;
+            const activity = accountActivity.get(acc.id);
+            const isGeminiActive = activity?.gemini ?? false;
+            const isArgonActive = activity?.argon ?? false;
+            const isClaudeActive = activity?.claude ?? false;
+            const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive || isArgonActive : isClaudeActive;
+            const accSessions = (activity?.sessions ?? []).filter((session) =>
+              modelTab === 'CLAUDE' ? runtimeSchedulingGroup(session) === 'claude' : runtimeSchedulingGroup(session) !== 'claude');
+            const servingModelFamily = modelTab === 'GEMINI' && isArgonActive && !isGeminiActive ? 'gemini-argon' : targetFamily;
 
             const boundSessionCount = accSessions.length;
             const boundSessions = accSessions.map(
-              (s: any) => [s.session_id, s.title || s.session_id] as [string, string]
+              (session) => [String(session.session_id || session.id || ''), String(session.title || session.session_id || session.id || '')] as [string, string]
             );
 
             // 调度策略与代跑服务态判断（1:1 对齐 CMP）
@@ -1007,6 +960,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
             const cardState: AccountCardState = {
               isRefreshing: isSingleRefreshing,
+              quotaRefreshFailed: quotaRefreshFailures[acc.id] !== undefined &&
+                (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]),
+              availabilityNowSeconds,
               isPrivacyMode,
               isIdeActive,
               isAppCliActive,
@@ -1024,6 +980,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               isActivelyServing,
               servingModelFamily,
               isGeminiActive,
+              isArgonActive,
               isClaudeActive,
               isPinned: acc.is_pinned,
               isDebugMode,
