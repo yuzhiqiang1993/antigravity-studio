@@ -69,13 +69,45 @@ for (const [locale, dict] of [['zh', zhCN], ['en', enUS]]) {
       assert.ok(html.includes(dict.accountsArgonWeekly));
       assert.ok(html.includes(dict.accountsQuotaWeekly));
       assert.ok(html.includes(dict.accountsQuotaFiveHour));
-      assert.ok(html.includes(dict.accountsFiveHourUrgencyScore));
+      assert.ok(!html.includes(dict.accountsQuotaDebugScores));
+      assert.doesNotMatch(html, /<table/);
       assert.match(html, /class="w-full shrink-0 border-t py-2"/);
       assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92, 0]);
       assert.match(html, /0%/);
     }
   });
 }
+
+test('debug-only scores show separate Gemini/Argon rows and do not leak onto Claude cards', (context) => {
+  context.mock.method(Date, 'now', () => 2_099_913_600_000);
+  for (const dict of [zhCN, enUS]) {
+    dictionary = dict;
+    for (const isDark of [false, true]) {
+      const state = { modelTab: 'GEMINI', isDebugMode: true, availabilityNowSeconds: 2_099_913_600 };
+      const html = renderCard({ isDark, state });
+      assert.ok(html.includes(dict.accountsQuotaDebugScores));
+      assert.ok(html.includes(dict.accountsCombinedUrgencyScore));
+      assert.match(html, /<td>92\.0<\/td><td>3\.8<\/td><td class="font-bold">141\.8<\/td>/);
+      assert.match(html, />Argon<\/th><td>0\.0<\/td><td>—<\/td><td class="font-bold">0\.0<\/td>/);
+      const shared = renderCard({ state, quotaSnapshot: { ...independent, groups: independent.groups.slice(1) } });
+      assert.ok(shared.includes(dict.accountsQuotaScoreShared));
+      const failed = renderCard({ state: { ...state, quotaRefreshFailed: true } });
+      assert.match(failed, /<td>—<\/td><td>—<\/td><td class="font-bold">—<\/td>/);
+      const disabled = renderCard({ state, quotaSnapshot: { ...independent, models: [{ id: 'gemini-4-argon-disabled', disabled: true }] } });
+      assert.ok(disabled.includes(dict.accountsModelDisabled));
+      const claude = renderCard({ state: { ...state, modelTab: 'CLAUDE' } });
+      assert.ok(claude.includes(dict.accountsQuotaDebugScores));
+      assert.doesNotMatch(claude, />Argon<\/th>/);
+    }
+  }
+});
+
+test('debug scores use render time rather than the frozen expiry-boundary clock', (context) => {
+  dictionary = enUS;
+  context.mock.method(Date, 'now', () => 2_099_956_800_000);
+  const html = renderCard({ state: { modelTab: 'GEMINI', isDebugMode: true, availabilityNowSeconds: 2_099_913_600 } });
+  assert.match(html, /<td>184\.0<\/td><td>7\.6<\/td><td class="font-bold">283\.6<\/td>/);
+});
 
 test('unknown/disabled card has no fake 0%, supports privacy in email and tooltip', () => {
   dictionary = enUS;

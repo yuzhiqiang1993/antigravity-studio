@@ -1,6 +1,7 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from './tierResolver.ts';
-import { isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
+import type { SchedulingGroup } from './modelCapabilities';
 import type {
   AccountsSortDirection,
   AccountsSortMode,
@@ -10,8 +11,10 @@ import type {
 export interface AccountUrgencyDiagnosis {
   weeklyScore: number | null;
   fiveHourScore: number | null;
+  combinedScore: number | null;
   formattedWeeklyScore: string;
   formattedFiveHourScore: string;
+  formattedCombinedScore: string;
 }
 
 /** 与 Go pool.WeeklyUrgencyScore / FiveHourUrgencyScore 同口径，不是 SWRR 最终权重。 */
@@ -23,7 +26,7 @@ interface QuotaUrgencyScores {
 
 function quotaUrgencyScores(
   snapshot: AccountQuotaSnapshot | null | undefined,
-  family: 'gemini' | 'claude',
+  family: SchedulingGroup,
   nowEpochSeconds: number
 ): QuotaUrgencyScores {
   const score = (window: 'weekly' | '5h'): number | null => {
@@ -31,11 +34,11 @@ function quotaUrgencyScores(
     const quota = lowestQuota(quotaSlotsForFamily(snapshot, family, window));
     const seconds = (quota?.resetTimeEpochSeconds ?? 0) - nowEpochSeconds;
     if (!quota || !Number.isFinite(seconds) || seconds <= 0) return null;
-    const exhausted = quota.isExhausted || quota.percentage <= 0 || quota.remainingFraction <= 0;
-    if (window === 'weekly') return exhausted ? 0 : 100 * 86400 / Math.max(seconds, 60);
-    const fraction = quota.isExhausted ? 0 : quota.remainingFraction;
+    const fraction = quota.remainingFraction;
     if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return null;
-    return fraction * 100 * 3600 / Math.max(seconds, 60);
+    // Argon 使用实际余量，不能把取整为 0% 的非零余额视为耗尽。
+    if (quota.isExhausted || fraction === 0 || (family !== 'gemini-argon' && quota.percentage <= 0)) return 0;
+    return fraction * 100 * (window === 'weekly' ? 86400 : 3600) / Math.max(seconds, 60);
   };
   const weekly = score('weekly');
   const fiveHour = score('5h');
@@ -49,15 +52,17 @@ function quotaUrgencyScores(
 
 export function calculateAccountDiagnosis(
   snapshot: AccountQuotaSnapshot | null | undefined,
-  family: 'gemini' | 'claude',
+  family: SchedulingGroup,
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): AccountUrgencyDiagnosis {
   const scores = quotaUrgencyScores(snapshot, family, nowEpochSeconds);
   return {
     weeklyScore: scores.weekly,
     fiveHourScore: scores.fiveHour,
+    combinedScore: scores.combined,
     formattedWeeklyScore: scores.weekly?.toFixed(1) ?? '—',
     formattedFiveHourScore: scores.fiveHour?.toFixed(1) ?? '—',
+    formattedCombinedScore: scores.combined?.toFixed(1) ?? '—',
   };
 }
 
@@ -318,6 +323,17 @@ function quotaSlotsForFamily(
   window: '5h' | 'weekly'
 ): ModelQuotaInfo[] {
   if (!snapshot) return [];
+  if (family === 'gemini-argon') {
+    const argon = argonQuotaDisplay(snapshot);
+    if (argon?.state === 'shared') return quotaSlotsForFamily(snapshot, 'gemini', window);
+    if (argon?.state !== 'independent') return [];
+    // summary 存在时只读独立池，不拿具体模型的 5h 标记制造窗口。
+    const buckets = snapshot.groups?.length
+      ? snapshot.groups.flatMap((group) => group.id?.toLowerCase() === 'gemini-argon'
+        ? group.buckets || [] : (group.buckets || []).filter(isArgonQuota))
+      : (snapshot.models || []).filter(isArgonQuota);
+    return buckets.filter((bucket) => !bucket.disabled && bucket.window === window);
+  }
   const groups = standardQuotaGroups(snapshot.groups || [])
     .filter((group) => (group.family || '').toLowerCase() === family)
     .flatMap((group) => group.buckets || [])
