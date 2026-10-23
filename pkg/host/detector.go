@@ -38,6 +38,9 @@ type HostManager struct {
 	detectCache map[int]detectCacheEntry
 	detectTTL   time.Duration
 
+	cloudCodeUAMu    sync.Mutex
+	cloudCodeUACache cloudCodeUserAgentCache
+
 	// scanProcessesHook 供测试替换进程表扫描，用于断言单次探测只扫描一次。
 	scanProcessesHook func(ctx context.Context) ([]ProcessSnapshot, error)
 }

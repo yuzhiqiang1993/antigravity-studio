@@ -681,6 +681,7 @@ export interface ModelQuotaInfo {
   resetTimeIso?: string;
   resetTimeEpochSeconds?: number;
   isExhausted: boolean;
+  disabled?: boolean;
 }
 
 export interface ModelRouteVariant {
@@ -946,6 +947,7 @@ export interface ProxyStatusEvent {
 
 /** QuotaGroup 配额分组（模型族） */
 export interface QuotaGroup {
+  id?: string;
   family: string;
   label: string;
   displayName: string;

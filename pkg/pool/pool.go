@@ -200,6 +200,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 	}
 	quotas := p.getQuotas()
 	family := ResolveModelFamily(modelID)
+	quotaFamily := ResolveQuotaFamily(modelID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	effectiveHost := ResolveHostAccount(accounts, model.AccountDecisionContext{
@@ -232,13 +233,13 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		if !passStage3CooldownAndBreaker(account, family, cooldownTracker, circuitBreaker) {
 			continue
 		}
-		if !passStage1ProviderMatch(account, &snapshot, family) {
+		if !passStage1ProviderMatch(account, &snapshot, family) || !passArgonModelSupport(&snapshot, modelID) {
 			continue
 		}
 		if family == "gemini" && account.GeminiStatus == model.ProviderStatusRestricted {
 			continue
 		}
-		if !IsEligibleForWeeklyResetSelection(&snapshot, family, minPercent, time.Now().Unix()) {
+		if !IsEligibleForWeeklyResetSelection(&snapshot, quotaFamily, minPercent, time.Now().Unix()) {
 			continue
 		}
 		eligible = append(eligible, account)
@@ -249,10 +250,10 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		rightSnapshot := quotas[eligible[j].ID]
 		leftReset := int64(math.MaxInt64)
 		rightReset := int64(math.MaxInt64)
-		if weekly := FamilyWeeklyQuota(&leftSnapshot, family); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
+		if weekly := FamilyWeeklyQuota(&leftSnapshot, quotaFamily); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
 			leftReset = *weekly.ResetTimeEpochSeconds
 		}
-		if weekly := FamilyWeeklyQuota(&rightSnapshot, family); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
+		if weekly := FamilyWeeklyQuota(&rightSnapshot, quotaFamily); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
 			rightReset = *weekly.ResetTimeEpochSeconds
 		}
 		if leftReset != rightReset {
@@ -547,6 +548,9 @@ func (p *AccountPool) SelectAccountWithContext(
 		if chosen == nil {
 			chosen = &allAccounts[0]
 		}
+		if !p.passDirectArgonRouting(chosen, dCtx.ModelID) {
+			return nil, nil
+		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: chosen,
 			Strategy:        activeStrategy,
@@ -783,6 +787,10 @@ func (p *AccountPool) selectLastGaspFallback(
 	cfg model.AccountPoolRelayConfig,
 	dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
+	quotaFamily := family
+	if ResolveQuotaFamily(dCtx.ModelID) == model.QuotaGroupGeminiArgon {
+		quotaFamily = model.QuotaGroupGeminiArgon
+	}
 	excluded := make(map[string]bool, len(cfg.ExcludedAccountIDs))
 	for _, id := range cfg.ExcludedAccountIDs {
 		excluded[id] = true
@@ -805,11 +813,12 @@ func (p *AccountPool) selectLastGaspFallback(
 				snap = &cp
 			}
 		}
-		if !passStage1ProviderMatch(acc, snap, family) || !passStage2Credential(acc, snap) ||
+		if !passArgonModelSupport(snap, dCtx.ModelID) ||
+			!passStage1ProviderMatch(acc, snap, family) || !passStage2Credential(acc, snap) ||
 			!passStage3CooldownAndBreaker(acc, family, p.cooldownTracker, p.circuitBreaker) {
 			return false
 		}
-		return HasFiveHourQuotaRemaining(snap, family, false)
+		return HasFiveHourQuotaRemaining(snap, quotaFamily, false)
 	}
 
 	if host != nil && isUsable(*host, false) {
@@ -838,7 +847,10 @@ func (p *AccountPool) selectLastGaspFallback(
 				snap = &cp
 			}
 		}
-		frac := FiveHourFraction(snap, family)
+		frac := FiveHourFraction(snap, quotaFamily)
+		if quotaFamily == model.QuotaGroupGeminiArgon && len(FamilyFiveHourQuotas(snap, quotaFamily)) == 0 {
+			frac = FamilyWeeklyQuota(snap, quotaFamily).RemainingFraction
+		}
 		if frac > bestFraction {
 			bestFraction = frac
 			best = acc
@@ -943,7 +955,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 	}
 
 	if !relayCfg.Enabled || len(allAccounts) < 2 {
-		if host != nil && host.ID != failedAccountID {
+		if host != nil && host.ID != failedAccountID && p.passDirectArgonRouting(host, dCtx.ModelID) {
 			return &model.AccountSelectionDecision{
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
@@ -959,6 +971,10 @@ func (p *AccountPool) SelectNextAfterFailure(
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
+	// 失败号不能占住 Argon 健康池，阻止其它账号进入低水位降级池。
+	if ResolveQuotaFamily(dCtx.ModelID) == model.QuotaGroupGeminiArgon {
+		relayCfg.ExcludedAccountIDs = append(slices.Clone(relayCfg.ExcludedAccountIDs), failedAccountID)
+	}
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
 	candidates := filterEligibleCandidates(allAccounts, quotas, dCtx, relayCfg, p.cooldownTracker, p.circuitBreaker, allowRelaxed, activeStrategy != model.StrategyResetFirst)
 	if allowRelaxed {
@@ -1099,7 +1115,7 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 			false,
 			false,
 		)
-		sorted := SortAccountsByResetPriority(candidates, quotas, family)
+		sorted := SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
 		var standby *model.AccountInfo
 		for i := range sorted {
 			if sorted[i].ID != servingID && sorted[i].ID != effectiveHostID {
@@ -1370,12 +1386,16 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 
 	quotas := p.getQuotas()
+	quotaFamily := targetFamily
+	if ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon {
+		quotaFamily = model.QuotaGroupGeminiArgon
+	}
 
 	// 1. 检查是否所有候选账号额度真正耗尽（0%）
 	allTrulyExhausted := true
 	for _, acc := range candidates {
 		snap, ok := quotas[acc.ID]
-		if !ok || !IsQuotaZero(&snap, targetFamily) {
+		if !ok || !IsQuotaZero(&snap, quotaFamily) {
 			allTrulyExhausted = false
 			break
 		}
@@ -1401,7 +1421,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	allBelowThreshold := true
 	for _, acc := range candidates {
 		snap, ok := quotas[acc.ID]
-		if !ok || !IsAccountBelowThreshold(&snap, targetFamily, minPercent) {
+		if !ok || !IsAccountBelowThreshold(&snap, quotaFamily, minPercent) {
 			allBelowThreshold = false
 			break
 		}

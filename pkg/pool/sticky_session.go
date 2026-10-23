@@ -334,7 +334,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 			}
 		}
 
-		sorted := SortAccountsByUtility(accounts, quotas, family, s.thresholdPercent)
+		sorted := SortAccountsByUtility(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
 		chosen := sorted[0]
 		host := ResolveHostAccount(accounts, dCtx)
 		return &model.AccountSelectionDecision{
@@ -382,7 +382,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	var chosen model.AccountInfo
 	if len(idleCandidates) > 0 {
 		// 空闲账号按 CMP AccountUtilityComparator 挑最优
-		sorted := SortAccountsByUtility(idleCandidates, quotas, family, s.thresholdPercent)
+		sorted := SortAccountsByUtility(idleCandidates, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
 		chosen = sorted[0]
 	} else {
 		// 全池均被绑定，挑绑定数最少且效用最优的账号平滑分摊
@@ -398,7 +398,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 				leastLoaded = append(leastLoaded, acc)
 			}
 		}
-		sorted := SortAccountsByUtility(leastLoaded, quotas, family, s.thresholdPercent)
+		sorted := SortAccountsByUtility(leastLoaded, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
 		chosen = sorted[0]
 	}
 

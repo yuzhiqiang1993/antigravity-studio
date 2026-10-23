@@ -1,0 +1,575 @@
+package pool
+
+import (
+	"context"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+const argonHigh = "gemini-4-argon-high"
+
+var argonStrategies = []model.AccountSelectionStrategy{
+	model.StrategyFailoverRelay, model.StrategyResetFirst, model.StrategyStickySession, model.StrategyRoundRobin,
+}
+
+func argonTestQuota(id string, remaining float64, resetAfter time.Duration) model.AccountQuotaSnapshot {
+	snap := relayTestQuota(id, "gemini", .9, .9)
+	family := "gemini"
+	reset := time.Now().Add(resetAfter).Unix()
+	weekly := model.ModelQuotaInfo{
+		ID: "gemini-argon-wtu-weekly", Family: &family, Window: model.QuotaWindowWeekly,
+		RemainingFraction: remaining, Percentage: int(remaining * 100), ResetTimeEpochSeconds: &reset,
+	}
+	snap.Groups = append(snap.Groups, model.QuotaGroup{
+		ID: model.QuotaGroupGeminiArgon, Family: family, Buckets: []model.ModelQuotaInfo{weekly},
+	})
+	for _, id := range []string{argonHigh, "gemini-4-argon-medium", "gemini-4-argon-low"} {
+		q := weekly
+		q.ID = id
+		// 模型权限证据不能掩盖 summary 桶的耗尽。
+		q.RemainingFraction, q.Percentage = .8, 80
+		snap.Models = append(snap.Models, q)
+	}
+	return snap
+}
+
+func TestArgonQuotaIsolation(t *testing.T) {
+	for _, shape := range []string{"group ID", "legacy bucket ID", "legacy merged group", "models only", "reversed groups"} {
+		t.Run(shape, func(t *testing.T) {
+			snap := argonTestQuota("account", .17, time.Hour)
+			switch shape {
+			case "legacy bucket ID":
+				snap.Groups[1].ID = ""
+			case "legacy merged group":
+				snap.Groups[0].Buckets = append(snap.Groups[0].Buckets, snap.Groups[1].Buckets...)
+				snap.Groups = snap.Groups[:1]
+			case "models only":
+				snap.Models = append(snap.Models, snap.Groups[0].Buckets...)
+				snap.Models[0] = snap.Groups[1].Buckets[0]
+				snap.Groups = nil
+			case "reversed groups":
+				snap.Groups[0], snap.Groups[1] = snap.Groups[1], snap.Groups[0]
+			}
+			if q := FamilyWeeklyQuota(&snap, "gemini"); q == nil || q.RemainingFraction != .9 {
+				t.Fatalf("ordinary weekly contaminated: %+v", q)
+			}
+			if qs := FamilyFiveHourQuotas(&snap, "gemini"); len(qs) != 1 || qs[0].RemainingFraction != .9 {
+				t.Fatalf("ordinary 5h contaminated: %+v", qs)
+			}
+			if q := FamilyWeeklyQuota(&snap, model.QuotaGroupGeminiArgon); q == nil || q.RemainingFraction != .17 {
+				t.Fatalf("independent weekly missing: %+v", q)
+			}
+			if qs := FamilyFiveHourQuotas(&snap, model.QuotaGroupGeminiArgon); len(qs) != 0 {
+				t.Fatalf("invented Argon 5h: %+v", qs)
+			}
+		})
+	}
+	// ID 本身也是证据，即使老 bucket 名称没有 Argon 字样。
+	snap := argonTestQuota("account", 0, time.Hour)
+	snap.Groups[1].Buckets[0].ID = "weekly"
+	if IsQuotaZero(&snap, "gemini") || IsAccountBelowThreshold(&snap, "gemini", 5) ||
+		!IsEligibleForWeeklyResetSelection(&snap, "gemini", 5, time.Now().Unix()) {
+		t.Fatal("exhausted independent Argon must not block ordinary Gemini")
+	}
+	// Models 的回退同样不能把 Argon 5h 或 disabled 条目混入普通 Gemini。
+	snap = argonTestQuota("account", .8, time.Hour)
+	snap.Models = append(snap.Models, snap.Groups[0].Buckets...)
+	for i := 0; i < 3; i++ {
+		snap.Models[i].Window = model.QuotaWindowFiveHour
+		snap.Models[i].RemainingFraction = 0
+		snap.Models[i].Disabled = true
+	}
+	snap.Groups = nil
+	if q := FamilyWeeklyQuota(&snap, "gemini"); q == nil || q.RemainingFraction != .9 {
+		t.Fatalf("models-only ordinary weekly = %+v", q)
+	}
+	if qs := FamilyFiveHourQuotas(&snap, "gemini"); len(qs) != 1 || qs[0].RemainingFraction != .9 {
+		t.Fatalf("models-only ordinary 5h = %+v", qs)
+	}
+}
+
+func TestArgonWeeklyOnlyThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		remaining float64
+		strict    bool
+		relaxed   bool
+	}{
+		{"healthy", .17, true, true}, {"fractional above", .055, true, true},
+		{"at threshold", .05, false, true}, {"low", .01, false, true},
+		{"fraction rounds to zero", .001, false, true}, {"exhausted", 0, false, false},
+		{"negative", -.1, false, false}, {"out of range", 1.1, false, false},
+		{"nan", math.NaN(), false, false}, {"infinity", math.Inf(1), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := argonTestQuota("account", tc.remaining, time.Hour)
+			// 普通 Gemini 已耗尽也不能阻挡独立 Argon。
+			snap.Groups[0].Buckets[0].RemainingFraction = 0
+			snap.Groups[0].Buckets[1].RemainingFraction = 0
+			for _, threshold := range []int{0, 5} {
+				if got := IsEligibleForWeeklyResetSelection(&snap, model.QuotaGroupGeminiArgon, threshold, time.Now().Unix()); got != tc.strict {
+					t.Fatalf("strict=%t, want %t (threshold=%d)", got, tc.strict, threshold)
+				}
+				if got := isEligibleForHealthyRoutingPool(&snap, model.QuotaGroupGeminiArgon, threshold, time.Now().Unix()); got != tc.strict {
+					t.Fatalf("healthy=%t, want %t", got, tc.strict)
+				}
+			}
+			if got := HasFiveHourQuotaRemaining(&snap, model.QuotaGroupGeminiArgon, false); got != tc.relaxed {
+				t.Fatalf("relaxed=%t, want %t", got, tc.relaxed)
+			}
+			if HasFiveHourQuotaRemaining(&snap, model.QuotaGroupGeminiArgon, true) {
+				t.Fatal("rate limit bypassed")
+			}
+		})
+	}
+}
+
+func TestArgonExactModelEvidence(t *testing.T) {
+	for _, id := range []string{argonHigh, "gemini-4-argon-medium", "gemini-4-argon-low", "MODEL_PLACEHOLDER_M417", "MODEL_PLACEHOLDER_M418", "MODEL_PLACEHOLDER_M419"} {
+		t.Run(id, func(t *testing.T) {
+			if ResolveModelFamily(id) != "gemini" || ResolveQuotaFamily(id) != model.QuotaGroupGeminiArgon {
+				t.Fatal("model family and quota family must stay separate")
+			}
+			snap := argonTestQuota("account", .8, time.Hour)
+			if !passArgonModelSupport(&snap, id) {
+				t.Fatal("fully supported model rejected")
+			}
+			// 同名 disabled 必须胜过其它可用档位。
+			snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: id, Disabled: true})
+			if passArgonModelSupport(&snap, id) {
+				t.Fatal("exact disabled model bypassed")
+			}
+		})
+	}
+	snap := argonTestQuota("account", .8, time.Hour)
+	snap.Models[0].Disabled = true
+	if passArgonModelSupport(&snap, argonHigh) || !passArgonModelSupport(&snap, "gemini-4-argon-low") {
+		t.Fatal("permissions must be exact, not borrowed from siblings")
+	}
+	if passArgonModelSupport(&snap, "MODEL_PLACEHOLDER_M417") {
+		t.Fatal("unknown placeholder mapping must not guess around a disabled variant")
+	}
+	snap.Models = snap.Models[1:]
+	if passArgonModelSupport(&snap, argonHigh) || passArgonModelSupport(&snap, "MODEL_PLACEHOLDER_M418") {
+		t.Fatal("missing exact evidence must not borrow sibling permission")
+	}
+	snap.Models[0].ID = "MODEL_PLACEHOLDER_M418"
+	if !passArgonModelSupport(&snap, "MODEL_PLACEHOLDER_M418") {
+		t.Fatal("explicit placeholder evidence should work without guessed mapping")
+	}
+	if ResolveModelFamily("claude-sonnet") != "claude" || ResolveQuotaFamily("gemini-2.5-pro") != "gemini" {
+		t.Fatal("ordinary model classification changed")
+	}
+}
+
+func TestArgonSharedGeminiPool(t *testing.T) {
+	acc := relayTestAccount("ultra", true)
+	snap := argonTestQuota(acc.ID, .8, time.Hour)
+	snap.Tier = model.TierUltra
+	snap.Groups = snap.Groups[:1]
+	for i := range snap.Models {
+		snap.Models[i].Window = model.QuotaWindowFiveHour
+	}
+	cfg := model.AccountPoolRelayConfig{CandidateMinPercent: 5}
+	dCtx := model.AccountDecisionContext{ModelID: argonHigh}
+	selectable := func() bool {
+		return len(filterEligibleCandidates([]model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{acc.ID: snap}, dCtx, cfg, nil, nil, false, false)) == 1
+	}
+	if !selectable() {
+		t.Fatal("explicitly supported shared-pool Argon rejected")
+	}
+	if q := FamilyWeeklyQuota(&snap, model.QuotaGroupGeminiArgon); q == nil || q.RemainingFraction != .9 {
+		t.Fatalf("shared weekly = %+v", q)
+	}
+	if qs := FamilyFiveHourQuotas(&snap, model.QuotaGroupGeminiArgon); len(qs) != 1 || qs[0].RemainingFraction != .9 {
+		t.Fatalf("shared 5h = %+v", qs)
+	}
+	snap.Groups[0].Buckets[1].RemainingFraction = 0
+	if selectable() || HasFiveHourQuotaRemaining(&snap, model.QuotaGroupGeminiArgon, false) {
+		t.Fatal("shared Gemini exhaustion bypassed")
+	}
+	snap.Groups[0].Buckets[1].RemainingFraction = .9
+	snap.Models = snap.Models[1:]
+	if selectable() {
+		t.Fatal("shared quota must not borrow model permission from another Argon variant")
+	}
+	snap.Models = nil
+	if selectable() {
+		t.Fatal("Ultra tier alone must not grant Argon")
+	}
+}
+
+func TestArgonSharedSummaryOverridesLegacyWeeklyModels(t *testing.T) {
+	snap := argonTestQuota("ultra", .8, time.Hour)
+	snap.Tier = model.TierUltra
+	snap.Groups = snap.Groups[:1]
+	// 旧 Models 的 weekly 标记不能覆盖现有 summary 对共用池的定义。
+	if hasIndependentArgonQuota(&snap) {
+		t.Fatal("legacy model windows invented an independent pool despite shared summary")
+	}
+	if q := FamilyWeeklyQuota(&snap, model.QuotaGroupGeminiArgon); q == nil || q.RemainingFraction != .9 {
+		t.Fatalf("shared weekly = %+v", q)
+	}
+	if qs := FamilyFiveHourQuotas(&snap, model.QuotaGroupGeminiArgon); len(qs) != 1 || qs[0].RemainingFraction != .9 {
+		t.Fatalf("shared 5h = %+v", qs)
+	}
+	if !eligibleArgonQuota(&snap, 5, time.Now().Unix()) || !passArgonModelSupport(&snap, argonHigh) {
+		t.Fatal("shared quota with exact model evidence must remain usable")
+	}
+	snap.Groups[0].Buckets[1].RemainingFraction = 0
+	if eligibleArgonQuota(&snap, 0, time.Now().Unix()) {
+		t.Fatal("legacy model windows bypassed shared 5h exhaustion")
+	}
+}
+
+func invalidArgonQuota(id, guard string) model.AccountQuotaSnapshot {
+	snap := argonTestQuota(id, .8, time.Hour)
+	switch guard {
+	case "disabled":
+		snap.Models[0] = model.ModelQuotaInfo{ID: argonHigh, Disabled: true}
+	case "disabled sentinel":
+		snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: "gemini-4-argon-disabled", Disabled: true})
+	case "no exact model":
+		snap.Models = snap.Models[1:]
+	case "group only":
+		snap.Models = nil
+	case "no quota evidence":
+		snap.Models[0] = model.ModelQuotaInfo{ID: argonHigh}
+	case "model exhausted":
+		snap.Models[0].RemainingFraction = 0
+	case "weekly exhausted":
+		snap.Groups[1].Buckets[0].RemainingFraction = 0
+	case "exhausted flag":
+		snap.Groups[1].Buckets[0].IsExhausted = true
+	case "missing reset":
+		snap.Groups[1].Buckets[0].ResetTimeEpochSeconds = nil
+	case "stale reset":
+		past := time.Now().Add(-time.Hour).Unix()
+		snap.Groups[1].Buckets[0].ResetTimeEpochSeconds = &past
+	case "empty independent group":
+		snap.Groups[1].Buckets = nil
+		for i := range snap.Models {
+			snap.Models[i].Window = model.QuotaWindowFiveHour
+		}
+	case "shared legacy weekly exhausted":
+		snap.Tier = model.TierUltra
+		snap.Groups = snap.Groups[:1]
+		snap.Groups[0].Buckets[0].RemainingFraction = 0
+	case "shared missing weekly":
+		snap.Groups = snap.Groups[:1]
+		snap.Groups[0].Buckets = snap.Groups[0].Buckets[1:]
+		for i := range snap.Models {
+			snap.Models[i].Window = model.QuotaWindowFiveHour
+		}
+	case "forbidden":
+		snap.IsForbidden = true
+	case "error":
+		snap.IsError = true
+	}
+	return snap
+}
+
+func TestArgonGuardsAcrossSelectionPaths(t *testing.T) {
+	for _, strategy := range argonStrategies {
+		for _, guard := range []string{"disabled", "disabled sentinel", "no exact model", "group only", "no quota evidence", "model exhausted", "weekly exhausted", "exhausted flag", "missing reset", "stale reset", "empty independent group", "shared missing weekly", "shared legacy weekly exhausted", "forbidden", "error", "no snapshot"} {
+			t.Run(string(strategy)+"/"+guard, func(t *testing.T) {
+				host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+				accounts := []model.AccountInfo{host, backup}
+				quotas := map[string]model.AccountQuotaSnapshot{}
+				if guard != "no snapshot" {
+					for _, acc := range accounts {
+						quotas[acc.ID] = invalidArgonQuota(acc.ID, guard)
+					}
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh, SessionID: "session"}
+				p.GetStickySelector().BindSession("session", "gemini", host.ID)
+				if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got != nil {
+					t.Fatalf("initial selection bypassed %s: %+v, %v", guard, got, err)
+				}
+				if got, err := p.SelectNextAfterFailure(context.Background(), host.ID, dCtx); err != nil || got != nil {
+					t.Fatalf("reselection bypassed %s: %+v, %v", guard, got, err)
+				}
+				if got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", p.getRelayConfig(), dCtx); got != nil {
+					t.Fatalf("last-gasp bypassed %s: %+v", guard, got)
+				}
+				if got := p.GetRankedBackupCandidates(host.ID, argonHigh); len(got) != 0 {
+					t.Fatalf("backup ranking bypassed %s: %+v", guard, got)
+				}
+			})
+		}
+	}
+}
+
+func TestArgonSelectAndReselect(t *testing.T) {
+	for _, strategy := range argonStrategies {
+		t.Run(string(strategy), func(t *testing.T) {
+			host, first, second := relayTestAccount("host", true), relayTestAccount("first", false), relayTestAccount("second", false)
+			accounts := []model.AccountInfo{host, first, second}
+			quotas := map[string]model.AccountQuotaSnapshot{
+				host.ID: invalidArgonQuota(host.ID, "disabled"), first.ID: argonTestQuota(first.ID, .8, time.Hour), second.ID: argonTestQuota(second.ID, .8, 2*time.Hour),
+			}
+			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+			p.GetStickySelector().BindSession("session", "gemini", host.ID)
+			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "MODEL_PLACEHOLDER_M419", SessionID: "session"}
+			// 使用同名 disabled 证据，避免假设 placeholder 与 high 的对应关系。
+			s := quotas[host.ID]
+			s.Models = append(s.Models, model.ModelQuotaInfo{ID: dCtx.ModelID, Disabled: true})
+			if err := p.accountStore.SaveQuotaSnapshot(host.ID, s); err != nil {
+				t.Fatal(err)
+			}
+			initial, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || initial == nil || initial.SelectedAccount == nil || initial.SelectedAccount.ID == host.ID {
+				t.Fatalf("selection = %+v, %v", initial, err)
+			}
+			next, err := p.SelectNextAfterFailure(context.Background(), initial.SelectedAccount.ID, dCtx)
+			if err != nil || next == nil || next.SelectedAccount == nil || next.SelectedAccount.ID == host.ID || next.SelectedAccount.ID == initial.SelectedAccount.ID {
+				t.Fatalf("reselection = %+v, %v", next, err)
+			}
+			if p.GetCooldownTracker().IsCoolingDown(first.ID, "claude") {
+				t.Fatal("Argon selection leaked to Claude state")
+			}
+		})
+	}
+}
+
+func TestArgonRelaxationAndLastGasp(t *testing.T) {
+	host, low, lower := relayTestAccount("host", true), relayTestAccount("low", false), relayTestAccount("lower", false)
+	accounts := []model.AccountInfo{host, lower, low}
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID: invalidArgonQuota(host.ID, "disabled"), low.ID: argonTestQuota(low.ID, .04, time.Hour), lower.ID: argonTestQuota(lower.ID, .02, time.Hour),
+	}
+	dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh}
+	for _, strategy := range argonStrategies {
+		t.Run(string(strategy), func(t *testing.T) {
+			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+			got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			want := strategy == model.StrategyStickySession || strategy == model.StrategyRoundRobin
+			if err != nil || (got != nil) != want {
+				t.Fatalf("low weekly selection = %+v, %v; want selectable=%t", got, err, want)
+			}
+			fallback := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", p.getRelayConfig(), dCtx)
+			if fallback == nil || fallback.SelectedAccount.ID != low.ID {
+				t.Fatalf("weekly-only last-gasp must use Argon remaining: %+v", fallback)
+			}
+		})
+	}
+	// 失败号本身仍健康时，也不能阻止低水位备用号进入重选降级池。
+	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyStickySession, model.StrategyRoundRobin} {
+		healthy := argonTestQuota(host.ID, .8, time.Hour)
+		qs := map[string]model.AccountQuotaSnapshot{host.ID: healthy, low.ID: quotas[low.ID]}
+		p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, low}, qs), WithStrategy(strategy))
+		if got, err := p.SelectNextAfterFailure(context.Background(), host.ID, dCtx); err != nil || got == nil || got.SelectedAccount.ID != low.ID {
+			t.Fatalf("failed healthy host blocked relaxed backup: %+v, %v", got, err)
+		}
+	}
+}
+
+func TestArgonDirectRoutingGuards(t *testing.T) {
+	for _, relayDisabled := range []bool{false, true} {
+		for _, guard := range []string{"disabled", "disabled sentinel", "no exact model", "weekly exhausted", "shared legacy weekly exhausted", "forbidden", "error", "no snapshot", "healthy"} {
+			t.Run(guard+"/"+map[bool]string{true: "relay off", false: "single account"}[relayDisabled], func(t *testing.T) {
+				host := relayTestAccount("host", true)
+				accounts := []model.AccountInfo{host}
+				if relayDisabled {
+					accounts = append(accounts, relayTestAccount("backup", false))
+				}
+				quotas := map[string]model.AccountQuotaSnapshot{}
+				if guard != "no snapshot" {
+					quotas[host.ID] = invalidArgonQuota(host.ID, guard)
+				}
+				cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg := cs.Get()
+				cfg.AccountPoolRelayConfig.Enabled = !relayDisabled
+				if err := cs.Save(cfg); err != nil {
+					t.Fatal(err)
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithConfigStore(cs))
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh}
+				for _, retry := range []bool{false, true} {
+					var got *model.AccountSelectionDecision
+					if retry {
+						got, err = p.SelectNextAfterFailure(context.Background(), "other", dCtx)
+					} else {
+						got, err = p.SelectAccountWithContext(context.Background(), dCtx)
+					}
+					if err != nil || (got != nil) != (guard == "healthy") {
+						t.Fatalf("direct routing (retry=%t): %+v, %v", retry, got, err)
+					}
+				}
+				dCtx.ModelID = "gemini-2.5-pro"
+				if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got == nil || got.SelectedAccount.ID != host.ID {
+					t.Fatalf("ordinary direct compatibility changed: %+v, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestArgonQuotaAndStateFamiliesStaySeparate(t *testing.T) {
+	acc := relayTestAccount("account", true)
+	snap := argonTestQuota(acc.ID, .8, time.Hour)
+	quotas := map[string]model.AccountQuotaSnapshot{acc.ID: snap}
+	cfg := model.AccountPoolRelayConfig{CandidateMinPercent: 5}
+	dCtx := model.AccountDecisionContext{ModelID: argonHigh}
+	tracker := NewCooldownTracker()
+	tracker.MarkCooldown(acc.ID, time.Hour, "gemini")
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, tracker, nil); len(got) != 0 {
+		t.Fatal("Argon must honor Gemini cooldown")
+	}
+	breaker := NewAccountCircuitBreaker()
+	for range FailuresToTrip {
+		breaker.RecordFailure(acc.ID, "gemini", 500)
+	}
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, nil, breaker); len(got) != 0 {
+		t.Fatal("Argon must honor Gemini circuit breaker")
+	}
+	// 普通模型仍兼容启动时完全没有快照的旧行为，Argon 则等待刷新。
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 0 {
+		t.Fatal("Argon cannot route without evidence")
+	}
+	dCtx.ModelID = "gemini-2.5-pro"
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 1 {
+		t.Fatal("ordinary missing-snapshot compatibility changed")
+	}
+}
+
+func TestArgonPreflightReasonUsesIndependentQuota(t *testing.T) {
+	acc := relayTestAccount("account", true)
+	snap := argonTestQuota(acc.ID, 0, time.Hour)
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{acc.ID: snap}))
+	if got := p.ResolvePreflightNoAccountReason("gemini", argonHigh); got != model.PreflightNoAccountReasonAllTrulyExhausted {
+		t.Fatalf("exhausted Argon reason = %s", got)
+	}
+	for _, remaining := range []float64{.04, .001} {
+		snap.Groups[1].Buckets[0].RemainingFraction = remaining
+		snap.Groups[1].Buckets[0].Percentage = int(remaining * 100)
+		if err := p.accountStore.SaveQuotaSnapshot(acc.ID, snap); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.ResolvePreflightNoAccountReason("gemini", argonHigh); got != model.PreflightNoAccountReasonAllBelowThreshold {
+			t.Fatalf("low Argon reason (remaining=%g) = %s", remaining, got)
+		}
+		ordinary := relayTestQuota("ordinary", "gemini", remaining, .9)
+		if IsQuotaZero(&ordinary, "gemini") != (ordinary.Groups[0].Buckets[0].Percentage == 0) {
+			t.Fatal("ordinary Gemini percentage-based exhaustion semantics changed")
+		}
+	}
+}
+
+func TestArgonRevokedSupportCannotReuseBindings(t *testing.T) {
+	for _, strategy := range argonStrategies {
+		for _, mode := range []string{"session", "subagent", "auxiliary", "retry"} {
+			for _, guard := range []string{"disabled", "no exact model"} {
+				t.Run(string(strategy)+"/"+mode+"/"+guard, func(t *testing.T) {
+					host, serving, next := relayTestAccount("host", true), relayTestAccount("serving", false), relayTestAccount("next", false)
+					accounts := []model.AccountInfo{host, serving, next}
+					quotas := map[string]model.AccountQuotaSnapshot{
+						host.ID: invalidArgonQuota(host.ID, "disabled"), serving.ID: argonTestQuota(serving.ID, .8, time.Hour),
+						next.ID: invalidArgonQuota(next.ID, "no exact model"),
+					}
+					p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+					dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh, SessionID: "parent"}
+					initial, err := p.SelectAccountWithContext(context.Background(), dCtx)
+					if err != nil || initial == nil || initial.SelectedAccount == nil || initial.SelectedAccount.ID != serving.ID {
+						t.Fatalf("initial serving account = %+v, %v", initial, err)
+					}
+					for id, snap := range map[string]model.AccountQuotaSnapshot{
+						serving.ID: invalidArgonQuota(serving.ID, guard), next.ID: argonTestQuota(next.ID, .8, time.Hour),
+					} {
+						if err := p.accountStore.SaveQuotaSnapshot(id, snap); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if mode == "subagent" {
+						dCtx.SessionID, dCtx.ParentSessionID, dCtx.IsSubagent = "child", "parent", true
+					}
+					dCtx.IsAuxiliaryTask = mode == "auxiliary"
+					var got *model.AccountSelectionDecision
+					if mode == "retry" {
+						got, err = p.SelectNextAfterFailure(context.Background(), host.ID, dCtx)
+					} else {
+						got, err = p.SelectAccountWithContext(context.Background(), dCtx)
+					}
+					if err != nil || got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID != next.ID {
+						t.Fatalf("revoked serving account reused (%s): %+v, %v", guard, got, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestArgonUnavailableDoesNotBlockOrdinaryModels(t *testing.T) {
+	for _, strategy := range argonStrategies {
+		for _, modelID := range []string{"gemini-2.5-pro", "claude-sonnet"} {
+			t.Run(string(strategy)+"/"+modelID, func(t *testing.T) {
+				host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+				accounts := []model.AccountInfo{host, backup}
+				quotas := make(map[string]model.AccountQuotaSnapshot)
+				for _, acc := range accounts {
+					snap := argonTestQuota(acc.ID, 0, time.Hour)
+					snap.Models[0].Disabled = true
+					snap.Groups = append(snap.Groups, relayTestQuota(acc.ID, "claude", .9, .9).Groups...)
+					quotas[acc.ID] = snap
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: modelID, SessionID: "ordinary"}
+				initial, err := p.SelectAccountWithContext(context.Background(), dCtx)
+				if err != nil || initial == nil || initial.SelectedAccount == nil {
+					t.Fatalf("ordinary initial selection blocked by Argon: %+v, %v", initial, err)
+				}
+				got, err := p.SelectNextAfterFailure(context.Background(), initial.SelectedAccount.ID, dCtx)
+				if err != nil || got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID == initial.SelectedAccount.ID {
+					t.Fatalf("ordinary reselection blocked by Argon: %+v, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestArgonStrategySortingUsesIndependentQuota(t *testing.T) {
+	host, a, b := relayTestAccount("host", true), relayTestAccount("a", false), relayTestAccount("b", false)
+	accounts := []model.AccountInfo{host, a, b}
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID: invalidArgonQuota(host.ID, "disabled"),
+		a.ID:    argonTestQuota(a.ID, .8, 48*time.Hour), b.ID: argonTestQuota(b.ID, .8, time.Hour),
+	}
+	// 普通 Gemini 的重置顺序恰好相反，误用该池会选 a。
+	for id, after := range map[string]time.Duration{a.ID: time.Hour, b.ID: 48 * time.Hour} {
+		s := quotas[id]
+		reset := time.Now().Add(after).Unix()
+		s.Groups[0].Buckets[0].ResetTimeEpochSeconds = &reset
+		quotas[id] = s
+	}
+	for _, strategy := range argonStrategies {
+		t.Run(string(strategy), func(t *testing.T) {
+			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+			if got := p.GetTopRelayBackupAccounts(host.ID, argonHigh); len(got) != 1 || got[0].ID != b.ID {
+				t.Fatalf("backup preview used ordinary pool: %+v", got)
+			}
+			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh, SessionID: "new"}
+			got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || got == nil || got.SelectedAccount.ID != b.ID {
+				t.Fatalf("strategy used ordinary Gemini quota: %+v, %v", got, err)
+			}
+			if strategy == model.StrategyRoundRobin {
+				selector := NewSWRRAccountSelector(nil, nil)
+				got, err = selector.SelectNextAfterFailure(context.Background(), host.ID, []model.AccountInfo{a, b}, quotas, dCtx)
+				if err != nil || got == nil || got.SelectedAccount.ID != b.ID {
+					t.Fatalf("SWRR retry urgency used ordinary pool: %+v, %v", got, err)
+				}
+			}
+			if got := p.GetRankedBackupCandidates(host.ID, argonHigh); len(got) != 2 || got[0].ID != b.ID {
+				t.Fatalf("backup ranking used ordinary pool: %+v", got)
+			}
+		})
+	}
+}

@@ -45,10 +45,33 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 		return empty, nil
 	}
 
+	disabledIDs := make(map[string]bool)
+	for rawID, rawValue := range modelsObject {
+		if item, ok := rawValue.(map[string]any); ok && boolOr(itemBool(item, "disabled"), false) {
+			disabledIDs[model.NormalizeModelID(rawID)] = true
+		}
+	}
+
 	deprecated := parseDeprecatedModelIDs(response)
 	agentOrder := parseAgentModelOrder(response)
+	for id := range disabledIDs {
+		delete(agentOrder, id)
+	}
 	roleByModel, hasRoleMetadata := parseOfficialModelRoles(response, agentOrder)
 	tierGroups, tierGroupsByModel := parseTierGroups(response["tieredModelIds"])
+	for groupID, ids := range tierGroups {
+		available := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if !disabledIDs[id] {
+				available = append(available, id)
+			}
+		}
+		tierGroups[groupID] = available
+	}
+	defaultAgentModelID := normalizeOptional(itemString(response, "defaultAgentModelId"))
+	if disabledIDs[defaultAgentModelID] {
+		defaultAgentModelID = ""
+	}
 
 	replacements := make(map[string]string, len(deprecated))
 	for k, v := range deprecated {
@@ -63,7 +86,7 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 		}
 
 		catalogModelID := model.NormalizeModelID(rawID)
-		if catalogModelID == "" {
+		if catalogModelID == "" || disabledIDs[catalogModelID] {
 			continue
 		}
 
@@ -203,7 +226,7 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 		Models:              models,
 		Replacements:        replacementList,
 		TierGroups:          tierGroups,
-		DefaultAgentModelID: normalizeOptional(itemString(response, "defaultAgentModelId")),
+		DefaultAgentModelID: defaultAgentModelID,
 		RoleModelIDs:        roleModelIDs,
 		FetchedAt:           time.Now().UnixMilli(),
 	}, nil

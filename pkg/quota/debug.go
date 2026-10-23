@@ -88,7 +88,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			attempt := debugPostJSON(ctx, &client, cloudCodeHosts()[0]+"/v1internal:"+name, name, token, body)
+			attempt := debugPostJSON(ctx, &client, cloudCodeHosts()[0]+"/v1internal:"+name, name, token, body, f.userAgentProvider)
 			result.Attempts = append(result.Attempts, attempt)
 			if attempt.StatusCode == http.StatusUnauthorized && !refreshed && ctx.Err() == nil {
 				if err := refresh(); err != nil {
@@ -166,7 +166,7 @@ func debugRefreshToken(ctx context.Context, refresh TokenRefreshFunc, token stri
 	}
 }
 
-func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, token, body string) (attempt model.AccountAPIDebugAttempt) {
+func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, token, body string, provider ...func() string) (attempt model.AccountAPIDebugAttempt) {
 	attempt = model.AccountAPIDebugAttempt{Endpoint: endpoint, URL: target, Method: http.MethodPost, RequestBody: body}
 	start := time.Now()
 	defer func() { attempt.DurationMs = time.Since(start).Milliseconds() }()
@@ -182,7 +182,7 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", hostUserAgent)
+	req.Header.Set("User-Agent", cloudCodeUserAgent(provider...))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {

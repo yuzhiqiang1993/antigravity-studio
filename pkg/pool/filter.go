@@ -61,6 +61,7 @@ func filterEligibleCandidates(
 	}
 
 	family := ResolveModelFamily(dCtx.ModelID)
+	quotaFamily := ResolveQuotaFamily(dCtx.ModelID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	excludedMap := make(map[string]bool, len(cfg.ExcludedAccountIDs))
@@ -94,7 +95,7 @@ func filterEligibleCandidates(
 		}
 
 		// Stage 1: Provider Match
-		if !passStage1ProviderMatch(acc, snap, family) {
+		if !passStage1ProviderMatch(acc, snap, family) || !passArgonModelSupport(snap, dCtx.ModelID) {
 			continue
 		}
 
@@ -110,7 +111,7 @@ func filterEligibleCandidates(
 		stage3Pass = append(stage3Pass, acc)
 
 		// Stage 4: Excluded & Quota threshold（严格策略要求完整周/5h 配额证据）
-		if !passStage4QuotaAndExcluded(acc, snap, family, minPercent, excludedMap, !allowRelaxed) {
+		if !passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed) {
 			continue
 		}
 		stage4Pass = append(stage4Pass, acc)
@@ -139,7 +140,7 @@ func filterEligibleCandidates(
 		if excludedMap[acc.ID] {
 			continue
 		}
-		if HasFiveHourQuotaRemaining(snap, family, false) {
+		if HasFiveHourQuotaRemaining(snap, quotaFamily, false) {
 			relaxed = append(relaxed, acc)
 		}
 	}

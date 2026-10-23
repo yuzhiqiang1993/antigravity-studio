@@ -20,14 +20,14 @@ func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.M
 		return nil
 	}
 	target := strings.ToLower(family)
+	if target == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
+		target = "gemini"
+	}
 
 	var candidates []model.ModelQuotaInfo
 	for _, g := range snap.Groups {
-		if !strings.EqualFold(g.Family, target) {
-			continue
-		}
 		for _, b := range g.Buckets {
-			if b.Window == model.QuotaWindowWeekly {
+			if quotaBucketMatches(g, b, target) && b.Window == model.QuotaWindowWeekly {
 				candidates = append(candidates, b)
 			}
 		}
@@ -52,14 +52,14 @@ func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 		return nil
 	}
 	target := strings.ToLower(family)
+	if target == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
+		target = "gemini"
+	}
 
 	var result []model.ModelQuotaInfo
 	for _, g := range snap.Groups {
-		if !strings.EqualFold(g.Family, target) {
-			continue
-		}
 		for _, b := range g.Buckets {
-			if b.Window == model.QuotaWindowFiveHour {
+			if quotaBucketMatches(g, b, target) && b.Window == model.QuotaWindowFiveHour {
 				result = append(result, b)
 			}
 		}
@@ -78,6 +78,12 @@ func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 }
 
 func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {
+	if isArgonQuota(q) {
+		return target == model.QuotaGroupGeminiArgon && !q.Disabled
+	}
+	if target == model.QuotaGroupGeminiArgon {
+		return false
+	}
 	if q.Family != nil && strings.TrimSpace(*q.Family) != "" {
 		return strings.EqualFold(*q.Family, target)
 	}
@@ -162,11 +168,18 @@ func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 	if weekly == nil && len(fiveHours) == 0 {
 		return true
 	}
-	if weekly != nil && QuotaExhausted(*weekly) {
+	isExhausted := func(q model.ModelQuotaInfo) bool {
+		if family == model.QuotaGroupGeminiArgon {
+			// Argon 路由使用实际余量，不能把取整为 0% 的非零余额误报为耗尽。
+			return q.IsExhausted || q.RemainingFraction <= 0
+		}
+		return QuotaExhausted(q)
+	}
+	if weekly != nil && isExhausted(*weekly) {
 		return true
 	}
 	for _, q := range fiveHours {
-		if QuotaExhausted(q) {
+		if isExhausted(q) {
 			return true
 		}
 	}
@@ -177,6 +190,9 @@ func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
+	}
+	if family == model.QuotaGroupGeminiArgon {
+		return !eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), time.Now().Unix())
 	}
 	weekly := FamilyWeeklyQuota(snap, family)
 	fiveHours := FamilyFiveHourQuotas(snap, family)
@@ -248,6 +264,9 @@ func IsEligibleForWeeklyResetSelection(
 	thresholdPercent int,
 	nowSec int64,
 ) bool {
+	if family == model.QuotaGroupGeminiArgon {
+		return eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), nowSec)
+	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
@@ -278,6 +297,9 @@ func isEligibleForHealthyRoutingPool(
 	thresholdPercent int,
 	nowSec int64,
 ) bool {
+	if family == model.QuotaGroupGeminiArgon {
+		return eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), nowSec)
+	}
 	if snap == nil {
 		return true
 	}
@@ -327,6 +349,9 @@ func HasFiveHourQuotaRemaining(
 	if isRateLimited {
 		return false
 	}
+	if family == model.QuotaGroupGeminiArgon {
+		return eligibleArgonQuota(snap, 0, time.Now().Unix())
+	}
 	if snap == nil {
 		return false
 	}
@@ -363,6 +388,9 @@ func IsNearDeath(
 ) bool {
 	if CredentialExpired(acc, snap) {
 		return true
+	}
+	if family == model.QuotaGroupGeminiArgon {
+		return !eligibleArgonQuota(snap, thresholdPercent, time.Now().Unix())
 	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return true

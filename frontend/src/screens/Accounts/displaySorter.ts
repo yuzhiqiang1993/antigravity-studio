@@ -1,5 +1,6 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from './tierResolver.ts';
+import { isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 import type {
   AccountsSortDirection,
   AccountsSortMode,
@@ -317,13 +318,13 @@ function quotaSlotsForFamily(
   window: '5h' | 'weekly'
 ): ModelQuotaInfo[] {
   if (!snapshot) return [];
-  const groups = (snapshot.groups || [])
+  const groups = standardQuotaGroups(snapshot.groups || [])
     .filter((group) => (group.family || '').toLowerCase() === family)
     .flatMap((group) => group.buckets || [])
     .filter((bucket) => bucket.window === window);
   const slots = groups.length > 0 ? groups : (snapshot.models || []).filter(
     (model) =>
-      model.window === window &&
+      model.window === window && !model.disabled && !isArgonQuota(model) &&
       ((model.family || '').toLowerCase() === family ||
         (!model.family && (model.id || '').toLowerCase().includes(family)))
   );

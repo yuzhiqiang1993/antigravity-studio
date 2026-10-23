@@ -34,9 +34,6 @@ const (
 	// envCloudCodeURL 覆盖官方地址的环境变量名
 	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
 
-	// hostUserAgent 官方宿主 User-Agent
-	hostUserAgent = "antigravity/2.24.0"
-
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
 )
@@ -50,20 +47,35 @@ type Fetcher struct {
 	// clientRegistry 账号级专属网络客户端注册表：
 	// 账号配置了专属代理时按代理隔离连接池，否则回退全局单例。
 	// 1:1 对齐 Kotlin `AccountHttpClientRegistry`。
-	clientRegistry *network.Registry
-	tokenRefresh   TokenRefreshFunc
+	clientRegistry    *network.Registry
+	tokenRefresh      TokenRefreshFunc
+	userAgentProvider func() string
 }
 
 // NewFetcher 创建配额抓取器实例。
 //
 // `tokenRefresh` 可为 nil；为 nil 时 401 不会触发续期重试。
 // `clientRegistry` 可为 nil，为 nil 时使用默认全局客户端（等价于未启用账号级代理）。
-func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry) *Fetcher {
-	return &Fetcher{
+// `provider` 可选，每次 HTTP 请求动态读取宿主 UA；缺省不虚构版本。
+func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry, provider ...func() string) *Fetcher {
+	f := &Fetcher{
 		httpClient:     &http.Client{Timeout: fetchTimeout},
 		clientRegistry: clientRegistry,
 		tokenRefresh:   tokenRefresh,
 	}
+	if len(provider) > 0 {
+		f.userAgentProvider = provider[0]
+	}
+	return f
+}
+
+func cloudCodeUserAgent(provider ...func() string) string {
+	if len(provider) > 0 && provider[0] != nil {
+		if ua := strings.TrimSpace(provider[0]()); ua != "" {
+			return ua
+		}
+	}
+	return network.CloudCodeUserAgent("", "")
 }
 
 // clientFor 返回该账号生效的 HTTP 客户端。
@@ -301,7 +313,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			continue
 		}
 
-		modelQuotas = parseModelQuotas(body)
+		modelQuotas = parseModelQuotas(body, quotaGroups)
 		break
 	}
 
@@ -318,8 +330,8 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			hasWeekly = hasWeekly || bucket.Window == model.QuotaWindowWeekly
 			hasFiveHour = hasFiveHour || bucket.Window == model.QuotaWindowFiveHour
 		}
-		if !hasWeekly || !hasFiveHour {
-			log.Printf("[Quota] retrieveUserQuotaSummary: incomplete %s summary (weekly=%t, fiveHour=%t); retaining available quota slots", group.Family, hasWeekly, hasFiveHour)
+		if !hasWeekly || (!hasFiveHour && group.ID != model.QuotaGroupGeminiArgon) {
+			log.Printf("[Quota] retrieveUserQuotaSummary: incomplete %s summary (weekly=%t, fiveHour=%t); retaining available quota slots", group.ID, hasWeekly, hasFiveHour)
 		}
 	}
 
@@ -360,7 +372,7 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", hostUserAgent)
+	req.Header.Set("User-Agent", cloudCodeUserAgent(f.userAgentProvider))
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
@@ -556,40 +568,48 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 		container = nested
 	}
 
-	families := map[string]*model.QuotaGroup{}
+	byID := map[string]*model.QuotaGroup{}
 	order := []string{}
 	bucketIDs := make(map[string]bool)
 
-	addBucket := func(family, displayName string, bucket model.ModelQuotaInfo) {
-		group, exists := families[family]
+	addBucket := func(groupID, family, displayName string, bucket model.ModelQuotaInfo) {
+		group, exists := byID[groupID]
 		if !exists {
+			label := familyLabel(family)
+			if groupID == model.QuotaGroupGeminiArgon {
+				label = "Gemini Argon"
+				if displayName == familyLabel(family) {
+					displayName = label
+				}
+			}
 			group = &model.QuotaGroup{
+				ID:          groupID,
 				Family:      family,
-				Label:       familyLabel(family),
+				Label:       label,
 				DisplayName: displayName,
 				Buckets:     []model.ModelQuotaInfo{},
 			}
-			families[family] = group
-			order = append(order, family)
+			byID[groupID] = group
+			order = append(order, groupID)
 		}
 		if bucket.ID == "" {
-			bucket.ID = fmt.Sprintf("%s-%s-%d", family, bucket.Window, len(group.Buckets))
+			bucket.ID = fmt.Sprintf("%s-%s-%d", groupID, bucket.Window, len(group.Buckets))
 		}
 		baseID := bucket.ID
-		for suffix := 2; bucketIDs[family+":"+bucket.ID]; suffix++ {
+		for suffix := 2; bucketIDs[groupID+":"+bucket.ID]; suffix++ {
 			bucket.ID = fmt.Sprintf("%s#%d", baseID, suffix)
 		}
-		bucketIDs[family+":"+bucket.ID] = true
+		bucketIDs[groupID+":"+bucket.ID] = true
 		group.Buckets = append(group.Buckets, bucket)
 	}
 
-	parseBucket := func(family, displayName string, obj map[string]any, fallbackWindow model.QuotaWindow) {
+	parseBucket := func(groupID, family, displayName string, obj map[string]any, fallbackWindow model.QuotaWindow) {
 		window := quotaSummaryWindow(obj)
 		if window == model.QuotaWindowUnknown {
 			window = fallbackWindow
 		}
 		fraction := rawFractionOf(obj)
-		addBucket(family, displayName, model.ModelQuotaInfo{
+		addBucket(groupID, family, displayName, model.ModelQuotaInfo{
 			ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
 			DisplayName:           displayName,
 			Family:                strPtr(family),
@@ -613,7 +633,8 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 			if !ok {
 				continue
 			}
-			metadata := firstString(obj, "displayName") + " " + firstString(obj, "description")
+			groupMetadata := firstString(obj, "displayName", "label", "title") + " " + firstString(obj, "description") + " " + firstString(obj, "id", "name")
+			metadata := groupMetadata
 			for _, entry := range buckets {
 				if bucket, ok := entry.(map[string]any); ok {
 					metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
@@ -629,7 +650,9 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 			}
 			for _, entry := range buckets {
 				if bucket, ok := entry.(map[string]any); ok {
-					parseBucket(family, displayName, bucket, model.QuotaWindowUnknown)
+					// A sibling Argon bucket must not reclassify ordinary Gemini quota.
+					bucketMetadata := groupMetadata + " " + firstString(bucket, "bucketId", "bucket_id", "id")
+					parseBucket(quotaSummaryGroupID(family, bucketMetadata), family, displayName, bucket, model.QuotaWindowUnknown)
 				}
 			}
 		}
@@ -645,6 +668,7 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 		if family == "" {
 			continue
 		}
+		groupID := quotaSummaryGroupID(family, key)
 		for windowKey, windowValue := range obj {
 			windowObj, ok := windowValue.(map[string]any)
 			if !ok {
@@ -654,8 +678,8 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 			if window == "" {
 				continue
 			}
-			addBucket(family, familyLabel(family), model.ModelQuotaInfo{
-				ID:                    family + "-" + window,
+			addBucket(groupID, family, familyLabel(family), model.ModelQuotaInfo{
+				ID:                    groupID + "-" + window,
 				DisplayName:           familyLabel(family),
 				Family:                strPtr(family),
 				Window:                window,
@@ -686,15 +710,23 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 				displayName = familyLabel(family)
 			}
 			// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
-			parseBucket(family, displayName, obj, model.QuotaWindowFiveHour)
+			metadata := rawFamily + " " + displayName + " " + firstString(obj, "bucketId", "bucket_id", "id", "name")
+			parseBucket(quotaSummaryGroupID(family, metadata), family, displayName, obj, model.QuotaWindowFiveHour)
 		}
 	}
 
 	groups := make([]model.QuotaGroup, 0, len(order))
-	for _, family := range order {
-		groups = append(groups, *families[family])
+	for _, groupID := range order {
+		groups = append(groups, *byID[groupID])
 	}
 	return groups
+}
+
+func quotaSummaryGroupID(family, metadata string) string {
+	if family == "gemini" && strings.Contains(strings.ToLower(metadata), "argon") {
+		return model.QuotaGroupGeminiArgon
+	}
+	return family
 }
 
 func quotaSummaryFamily(raw string) string {
@@ -727,8 +759,10 @@ func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
 	}
 }
 
-// parseModelQuotas 解析 fetchAvailableModels 响应中的 `quotaInfo` 得到细分模型池配额。
-func parseModelQuotas(body string) []model.ModelQuotaInfo {
+// parseModelQuotas 保留 disabled 条目，即使其没有 quotaInfo。
+// 未传 summary 时可按 Argon ID 识别周额度；传入 summary 时仅独立 Argon 组
+// 证明独立周池，避免 Ultra 沿用普通 Gemini 池时臆断窗口。
+func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.ModelQuotaInfo {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
 		return nil
@@ -742,14 +776,24 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 		return nil
 	}
 
+	argonWeekly := len(summaries) == 0
+	if len(summaries) > 0 {
+		for _, group := range summaries[0] {
+			if group.ID == model.QuotaGroupGeminiArgon {
+				argonWeekly = true
+				break
+			}
+		}
+	}
 	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
 	for modelID, value := range modelsObj {
 		obj, ok := value.(map[string]any)
 		if !ok {
 			continue
 		}
-		quotaObj, ok := obj["quotaInfo"].(map[string]any)
-		if !ok {
+		disabled, _ := obj["disabled"].(bool)
+		quotaObj, hasQuota := obj["quotaInfo"].(map[string]any)
+		if !hasQuota && !disabled {
 			continue
 		}
 
@@ -758,17 +802,25 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 			displayName = modelID
 		}
 		family := classifyFamily(modelID)
+		window := model.QuotaWindowFiveHour
+		if family == "gemini" && strings.Contains(strings.ToLower(modelID), "argon") && argonWeekly {
+			window = model.QuotaWindowWeekly
+		}
+		if !hasQuota {
+			window = model.QuotaWindowUnknown
+		}
 
 		out = append(out, model.ModelQuotaInfo{
 			ID:                    modelID,
 			DisplayName:           displayName,
 			Family:                strPtr(family),
-			Window:                model.QuotaWindowFiveHour,
+			Window:                window,
 			RemainingFraction:     fractionOf(quotaObj),
 			Percentage:            percentOf(quotaObj),
 			ResetTimeIso:          resetTimeIsoOf(quotaObj),
 			ResetTimeEpochSeconds: resetEpochOf(quotaObj),
-			IsExhausted:           fractionOf(quotaObj) <= 0,
+			IsExhausted:           hasQuota && fractionOf(quotaObj) <= 0,
+			Disabled:              disabled,
 		})
 	}
 	return out

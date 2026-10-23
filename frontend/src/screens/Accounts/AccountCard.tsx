@@ -20,6 +20,7 @@ import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
 import { calculateAccountDiagnosis } from './displaySorter';
+import { argonQuotaDisplay } from './argonQuota';
 import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
 import { useTranslation } from '../../i18n';
 import {
@@ -407,6 +408,9 @@ const RingQuotaRow: React.FC<{
   isExhausted: boolean;
   isBlockedByWeekly: boolean;
   weeklyResetCountdown?: string | null;
+  unavailable?: boolean;
+  prominentTitle?: boolean;
+  descriptionOverride?: string;
   isDark: boolean;
 }> = ({
   title,
@@ -415,15 +419,20 @@ const RingQuotaRow: React.FC<{
   isExhausted,
   isBlockedByWeekly,
   weeklyResetCountdown,
+  unavailable = false,
+  prominentTitle = false,
+  descriptionOverride,
   isDark,
 }) => {
   const { t, s } = useTranslation();
-  const pct = Math.min(Math.max(percentage ?? 0, 0), 100);
-  const barColor = isBlockedByWeekly
+  const pct = unavailable ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
+  const barColor = unavailable || isBlockedByWeekly
     ? 'var(--studio-text-muted, #64748B)'
     : quotaColorVar(pct);
 
-  const [description, formattedDate] = resetDisplayText(
+  const [description, formattedDate] = unavailable
+    ? [t('accountsQuotaUnavailable'), null]
+    : descriptionOverride ? [descriptionOverride, null] : resetDisplayText(
     {
       id: '',
       displayName: '',
@@ -448,8 +457,11 @@ const RingQuotaRow: React.FC<{
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
         <div className="flex items-center gap-1">
           <span
-            className="text-[12px] font-medium"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            title={title}
+            className={prominentTitle ? 'truncate text-[14px] font-bold' : 'text-[12px] font-medium'}
+            style={{ color: prominentTitle && !unavailable
+              ? 'var(--md-sys-color-on-surface)'
+              : 'var(--md-sys-color-on-surface-variant, #475569)' }}
           >
             {title}
           </span>
@@ -472,7 +484,7 @@ const RingQuotaRow: React.FC<{
         <span
           className="truncate text-[11px] leading-tight"
           style={{
-            color: isBlockedByWeekly
+            color: unavailable || isBlockedByWeekly
               ? 'var(--studio-text-muted, #64748B)'
               : 'var(--md-sys-color-on-surface-variant, #475569)',
           }}
@@ -492,7 +504,7 @@ const RingQuotaRow: React.FC<{
           className="w-[46px] text-right font-mono text-[16px] font-bold"
           style={{ color: barColor }}
         >
-          {animatedPct}%
+          {unavailable ? 0 : animatedPct}%
         </span>
         <StudioCircularGauge percentage={pct} barColor={barColor} size={26} strokeWidth={4.5} />
       </div>
@@ -817,6 +829,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
+  const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
+  const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
+    ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
+    : undefined);
 
   const diagnosis = calculateAccountDiagnosis(
     quotaSnapshot,
@@ -894,7 +910,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   };
 
   const cardContent = (
-    <div className="flex w-full flex-col gap-3 px-4 py-5">
+    <div className="flex w-full flex-1 flex-col gap-3 px-4 py-5">
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
       <div className="flex h-6 w-full items-center justify-between">
         <div className="flex min-w-0 flex-1 items-center pr-1.5">
@@ -1025,9 +1041,28 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         }
       />
 
+      {state.modelTab === 'GEMINI' && (
+        <div
+          className="w-full shrink-0 border-t py-2"
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+        >
+          <RingQuotaRow
+            title={t('accountsArgonWeekly')}
+            percentage={argonWeekly?.percentage ?? 0}
+            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
+            isExhausted={!!argonWeekly?.isExhausted}
+            isBlockedByWeekly={false}
+            unavailable={!argonWeekly}
+            prominentTitle
+            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+            isDark={isDark}
+          />
+        </div>
+      )}
+
       {/* 紧迫分与 Go 配额公式同口径，但不代表实际 SWRR 权重。 */}
       <div
-        className="flex w-full flex-col gap-1 border-t pt-1.5"
+        className="mt-auto flex w-full flex-col gap-1 border-t pt-1.5"
         title={t('accountsQuotaUrgencyHint')}
         style={{
           borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(226,232,240,0.7)',
@@ -1194,7 +1229,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       enabled={isServingNow}
       cornerRadius={16}
       primaryColor={primaryColor}
-      className={`group/card relative flex w-full flex-col rounded-2xl border transition-all duration-200 select-none ${
+      className={`group/card relative flex h-full w-full flex-col rounded-2xl border transition-all duration-200 select-none ${
         menuOpen ? 'z-30' : 'z-0'
       } ${
         isServingNow || isSelected
@@ -1231,7 +1266,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           }}
         />
       )}
-      <div className="relative">{cardContent}</div>
+      <div className="relative flex flex-1 flex-col">{cardContent}</div>
     </StudioMarqueeBorder>
   );
 };

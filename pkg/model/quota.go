@@ -57,8 +57,12 @@ type AccountQuotaSnapshot struct {
 	ErrorMessage      *string          `json:"errorMessage,omitempty"`
 }
 
-// QuotaGroup 配额分组（模型族）
+// QuotaGroupGeminiArgon 标识独立 Argon 配额池；其模型族仍为 gemini。
+const QuotaGroupGeminiArgon = "gemini-argon"
+
+// QuotaGroup 配额分组。ID 区分同族独立配额池；旧快照可能没有 ID。
 type QuotaGroup struct {
+	ID          string           `json:"id,omitempty"`
 	Family      string           `json:"family"`
 	Label       string           `json:"label"`
 	DisplayName string           `json:"displayName"`
@@ -92,4 +96,5 @@ type ModelQuotaInfo struct {
 	ResetTimeIso          *string     `json:"resetTimeIso,omitempty"`
 	ResetTimeEpochSeconds *int64      `json:"resetTimeEpochSeconds,omitempty"`
 	IsExhausted           bool        `json:"isExhausted"`
+	Disabled              bool        `json:"disabled,omitempty"`
 }
