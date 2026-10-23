@@ -1,0 +1,114 @@
+package catalog
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
+	const payload = `{
+		"models":{
+			"gemini-4-argon-disabled":{"disabled":true,"recommended":true},
+			"disabled-with-quota":{"disabled":true,"quotaInfo":{"remainingFraction":1}},
+			"gemini-4-argon":{"disabled":false,"recommended":true,"quotaInfo":{"remainingFraction":0.17}},
+			"ordinary":{"label":"Ordinary"}
+		},
+		"defaultAgentModelId":"gemini-4-argon-disabled",
+		"agentModelSorts":[{"groups":[{"modelIds":["gemini-4-argon-disabled","gemini-4-argon","ordinary","disabled-with-quota"]}]}],
+		"clientModelRoles":{"command":["gemini-4-argon-disabled","ordinary"]},
+		"tieredModelIds":{"pro":["gemini-4-argon-disabled","gemini-4-argon","ordinary"],"disabled-only":["disabled-with-quota"]}
+	}`
+	for _, body := range []string{payload, `{"response":` + payload + `}`} {
+		snapshot, err := ParseCatalogSnapshot(body)
+		if err != nil || len(snapshot.Models) != 2 {
+			t.Fatalf("parsed snapshot = %+v, %v", snapshot, err)
+		}
+		if snapshot.DefaultAgentModelID != "" {
+			t.Fatalf("disabled default agent still recommended: %q", snapshot.DefaultAgentModelID)
+		}
+		if !reflect.DeepEqual(snapshot.TierGroups["pro"], []string{"gemini-4-argon", "ordinary"}) || len(snapshot.TierGroups["disabled-only"]) != 0 {
+			t.Fatalf("disabled tier index references: %v", snapshot.TierGroups)
+		}
+		if !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"gemini-4-argon", "ordinary"}) || !reflect.DeepEqual(snapshot.RoleModelIDs["command"], []string{"ordinary"}) {
+			t.Fatalf("disabled role index references: %v", snapshot.RoleModelIDs)
+		}
+		for _, entry := range snapshot.Models {
+			if entry.CatalogModelID == "gemini-4-argon" {
+				if !entry.IsRecommended || entry.QuotaInfo == nil || entry.AgentSortOrder == nil || *entry.AgentSortOrder != 1 {
+					t.Fatalf("enabled Argon metadata changed: %+v", entry)
+				}
+				if disabled, ok := entry.RawExtra["disabled"].(bool); !ok || disabled {
+					t.Fatalf("raw metadata was rewritten: %v", entry.RawExtra)
+				}
+			}
+		}
+	}
+
+	// Filtering the parsed catalog must not erase disabled entries from raw diagnostics.
+	probe := NewProbe()
+	if err := probe.SetRawCatalog(payload, nil); err != nil {
+		t.Fatal(err)
+	}
+	if probe.RawBody() != payload || len(probe.Models()) != 2 {
+		t.Fatal("raw diagnostics must retain the complete original payload")
+	}
+}
+
+func TestParseCatalogSnapshotLegacyMetadata(t *testing.T) {
+	const body = `{"models":{
+		"gemini-current":{
+			"model":"runtime-current","vertexModelId":"provider-current","baseModelId":"base-current","version":"v1",
+			"displayName":"Current Gemini","apiProvider":"google","modelProvider":"Google",
+			"thinkingBudget":1024,"minThinkingBudget":128,"maxContextWindow":10000,"maxTokens":2000,"outputTokenLimit":500,
+			"supportsImages":false,"supportsTools":false,"recommended":false,"roles":["command"],
+			"quotaInfo":{"remainingFraction":0.7,"resetTime":"2030-01-01T00:00:00Z"}
+		},
+		"old":{"label":"Old","replacement":"gemini-current"},
+		"simple":{"label":"Simple"},
+		"invalid":null
+	},"deprecatedModelIds":{"older":"gemini-current"},"tieredModelIds":{"pro":["gemini-current"]}}`
+	snapshot, err := ParseCatalogSnapshot(body)
+	if err != nil || len(snapshot.Models) != 3 || snapshot.SchemaVersion != model.OfficialCatalogSnapshotSchemaVersion || snapshot.FetchedAt == 0 {
+		t.Fatalf("legacy snapshot = %+v, %v", snapshot, err)
+	}
+	byID := make(map[string]model.OfficialCatalogModel)
+	for _, entry := range snapshot.Models {
+		byID[entry.CatalogModelID] = entry
+	}
+	current := byID["gemini-current"]
+	if current.RuntimeModelID != "runtime-current" || current.ProviderModelID != "provider-current" || current.CanonicalModelID != "provider-current" || current.DisplayName != "Current Gemini" || current.SupportsVision || current.SupportsTools || current.IsRecommended || !current.SupportsReasoning {
+		t.Fatalf("legacy identity/capabilities = %+v", current)
+	}
+	if current.ContextWindow == nil || *current.ContextWindow != 10000 || current.OutputTokenLimit == nil || *current.OutputTokenLimit != 500 || current.ReasoningProfile == nil || *current.ReasoningProfile.BudgetTokens != 1024 || current.QuotaInfo == nil || *current.QuotaInfo.RemainingFraction != 0.7 {
+		t.Fatalf("legacy limits/reasoning/quota = %+v", current)
+	}
+	if !reflect.DeepEqual(current.Roles, []string{"command"}) || !reflect.DeepEqual(current.TierGroupIDs, []string{"pro"}) || current.IdentityResolution.Status != model.IdentityStatusResolved {
+		t.Fatalf("legacy roles/tier/resolution = %+v", current)
+	}
+	if old := byID["old"]; !old.IsDeprecated || old.ReplacementCatalogID != "gemini-current" {
+		t.Fatalf("legacy replacement = %+v", old)
+	}
+	if len(snapshot.Replacements) != 2 || !reflect.DeepEqual(byID["simple"].Roles, []string{"agent"}) {
+		t.Fatalf("legacy replacement/role fallback = %+v", snapshot)
+	}
+}
+
+func TestParseCatalogSnapshotDefaultAgentAndInvalidInput(t *testing.T) {
+	for _, body := range []string{"", "not-json", `{"models":{}}`, `{"response":{}}`} {
+		snapshot, err := ParseCatalogSnapshot(body)
+		if err != nil || len(snapshot.Models) != 0 {
+			t.Fatalf("invalid input = %+v, %v", snapshot, err)
+		}
+	}
+	for _, body := range []string{
+		`{"models":{"enabled":{"disabled":false}},"defaultAgentModelId":"enabled"}`,
+		`{"response":{"models":{"enabled":{}},"defaultAgentModelId":"enabled"}}`,
+	} {
+		snapshot, err := ParseCatalogSnapshot(body)
+		if err != nil || snapshot.DefaultAgentModelID != "enabled" || !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"enabled"}) {
+			t.Fatalf("enabled default agent behavior changed: %+v, %v", snapshot, err)
+		}
+	}
+}

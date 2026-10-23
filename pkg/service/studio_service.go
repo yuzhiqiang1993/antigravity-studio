@@ -235,6 +235,7 @@ func NewStudioServiceWithDependencies(
 		}
 	}
 
+	userAgentProvider := cloudCodeUserAgentProvider(hostManager, configStore)
 	var svc *StudioService
 	quotaFetcher := quota.NewFetcher(func(refreshToken string) (string, error) {
 		if svc != nil {
@@ -242,7 +243,7 @@ func NewStudioServiceWithDependencies(
 		}
 		accessToken, _, err := auth.GetDefaultOAuthManager().RefreshAccessToken(refreshToken)
 		return accessToken, err
-	}, clientRegistry)
+	}, clientRegistry, userAgentProvider)
 
 	quotaService := NewQuotaService(quotaFetcher, accountStore, proxyServer, accountPool, eventBus)
 	var quotaPoller *quota.QuotaPoller
@@ -264,7 +265,7 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetClientRegistry(clientRegistry)
 	}
 
-	catalogProbe := catalog.NewProbe()
+	catalogProbe := catalog.NewProbe(userAgentProvider)
 	if proxyServer != nil {
 		proxyServer.SetCatalogProbe(catalogProbe)
 	}

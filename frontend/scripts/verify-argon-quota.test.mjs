@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { argonQuotaDisplay, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
+import { aggregateFamilyQuota, normalizedDisplayGroups } from '../src/screens/Accounts/types.ts';
+import { calculateAccountDiagnosis } from '../src/screens/Accounts/displaySorter.ts';
+import { relayAccountWeeklyPercentAcrossFamilies } from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
+
+const now = 1_800_000_000;
+const bucket = (id, window, percentage = 80) => ({
+  id, family: 'gemini', window, percentage, remainingFraction: percentage / 100,
+  resetTimeEpochSeconds: now + 3600, isExhausted: percentage === 0,
+});
+const standard = {
+  family: 'gemini', label: 'Gemini', buckets: [bucket('gemini-5h', '5h'), bucket('gemini-weekly', 'weekly')],
+};
+const argon = {
+  id: 'gemini-argon', family: 'gemini', label: 'Gemini 4 Argon',
+  buckets: [bucket('gemini-argon-weekly', 'weekly', 0)],
+};
+const enabled = bucket('gemini-4-argon-high', '5h');
+const disabled = { id: 'gemini-4-argon-disabled', disabled: true, window: 'unknown' };
+
+test('独立 weekly 不制造 5h，且与普通 Gemini 保持隔离', () => {
+  const snapshot = { groups: [argon, standard], models: [enabled] };
+  assert.deepEqual(argonQuotaDisplay(snapshot), { state: 'independent', weekly: argon.buckets[0] });
+  assert.deepEqual(normalizedDisplayGroups(snapshot), [standard]);
+  assert.equal(argon.buckets.length, 1);
+  const summary = aggregateFamilyQuota('gemini', 'Gemini', [{ id: 'a' }], { a: snapshot });
+  assert.equal(summary.weekly.overallPercentage, 80);
+  assert.equal(summary.fiveHour.overallPercentage, 80);
+  assert.equal(relayAccountWeeklyPercentAcrossFamilies(snapshot), 80);
+  assert.deepEqual(calculateAccountDiagnosis(snapshot, 'gemini', now),
+    calculateAccountDiagnosis({ groups: [standard] }, 'gemini', now));
+});
+
+test('disabled sentinel 优先于残留额度，不显示为 0% 或可用', () => {
+  const snapshot = { groups: [argon, standard], models: [enabled, disabled] };
+  assert.deepEqual(argonQuotaDisplay(snapshot), { state: 'disabled' });
+  assert.deepEqual(argonQuotaDisplay({ models: [{ ...enabled, disabled: true }] }), { state: 'disabled' });
+  assert.deepEqual(normalizedDisplayGroups({ models: [disabled] }), []);
+});
+
+test('Ultra 无独立桶时，只在有启用模型及共享桶证据时显示共享', () => {
+  assert.deepEqual(argonQuotaDisplay({ groups: [standard], models: [enabled] }), { state: 'shared' });
+  assert.equal(argonQuotaDisplay({ groups: [standard], models: [] }), null);
+  assert.deepEqual(argonQuotaDisplay({ models: [enabled] }), { state: 'unknown' });
+  assert.deepEqual(argonQuotaDisplay({ groups: [standard], models: [{ ...enabled, window: 'weekly' }] }),
+    { state: 'unknown' });
+});
+
+test('旧快照无 groups 时独立 weekly 可显示，但不混入普通族或复制为 5h', () => {
+  const legacyArgon = { models: [argon.buckets[0]] };
+  assert.deepEqual(argonQuotaDisplay(legacyArgon), { state: 'independent', weekly: argon.buckets[0] });
+  assert.deepEqual(normalizedDisplayGroups(legacyArgon), []);
+  assert.equal(aggregateFamilyQuota('gemini', 'Gemini', [{ id: 'a' }], { a: legacyArgon }), null);
+  const mixed = { models: [argon.buckets[0], ...standard.buckets] };
+  assert.deepEqual(normalizedDisplayGroups(mixed)[0].buckets, standard.buckets);
+  assert.equal(aggregateFamilyQuota('gemini', 'Gemini', [{ id: 'a' }], { a: mixed }).weekly.overallPercentage, 80);
+});
+
+test('旧快照缺 ID 和混合桶也不会让 Argon 污染普通指标', () => {
+  const mixed = { ...standard, buckets: [argon.buckets[0], ...standard.buckets] };
+  assert.deepEqual(standardQuotaGroups([mixed]), [standard]);
+  assert.deepEqual(standardQuotaGroups([{ ...argon, id: undefined }, standard]), [standard]);
+  assert.deepEqual(argonQuotaDisplay({ groups: [mixed] }), { state: 'independent', weekly: argon.buckets[0] });
+});
+
+// 渲染真实配额行，验证占位状态与真实耗尽的区别。
+const cardSource = readFileSync(new URL('../src/screens/Accounts/AccountCard.tsx', import.meta.url), 'utf8');
+const cardAST = ts.createSourceFile('AccountCard.tsx', cardSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+let blockInitializer;
+function findBlock(node) {
+  if (ts.isVariableDeclaration(node) && node.name.getText(cardAST) === 'RingQuotaRow') blockInitializer = node.initializer;
+  ts.forEachChild(node, findBlock);
+}
+findBlock(cardAST);
+assert.ok(blockInitializer, 'Argon display component exists');
+const blockCode = ts.transpileModule(`const Component = ${blockInitializer.getText(cardAST)};`, {
+  compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ESNext },
+}).outputText;
+const Row = new Function('React', 'useTranslation', 'quotaColorVar', 'resetDisplayText', 'useAnimatedQuotaPercentage', 'StudioCircularGauge', `${blockCode}; return Component;`)(
+  React, () => ({ t: (key) => key === 'accountsQuotaUnavailable' ? '暂不可用' : key, s: {} }),
+  (pct) => pct <= 0 ? 'red' : 'green',
+  () => ['重置倒计时', '10/30 09:53'],
+  (pct) => pct,
+  (props) => React.createElement('svg', { 'data-quota': props.percentage, 'data-color': props.barColor }),
+);
+
+const renderRow = (props) => renderToStaticMarkup(React.createElement(Row, {
+  title: 'Gemini 4 Argon 周配额', percentage: 77, isExhausted: false,
+  isBlockedByWeekly: false, isDark: false, prominentTitle: true, ...props,
+}));
+
+test('无额度显示灰色 0% 和暂不可用，不残留重置时间；有无额度使用同一高度', () => {
+  for (const unavailable of [true, false]) {
+    const html = renderRow({ unavailable });
+    assert.match(html, /flex h-11 w-full/);
+    assert.match(html, /text-\[14px\] font-bold/);
+    assert.match(html, unavailable ? /data-quota="0"/ : /data-quota="77"/);
+    if (unavailable) {
+      assert.match(html, /0%/);
+      assert.match(html, /暂不可用/);
+      assert.match(html, /data-color="var\(--studio-text-muted, #64748B\)"/);
+      assert.doesNotMatch(html, /重置倒计时|10\/30/);
+    } else {
+      assert.match(html, /77%/);
+      assert.match(html, /重置倒计时/);
+      assert.doesNotMatch(html, /暂不可用/);
+    }
+  }
+  assert.match(cardSource, /state\.modelTab === 'GEMINI' && \(/);
+  assert.doesNotMatch(cardSource, /state\.modelTab === 'GEMINI' && argon &&/);
+});
+
+test('真实耗尽仍保留重置时间；共享池不显示暂不可用', () => {
+  const exhausted = renderRow({ percentage: 0, isExhausted: true });
+  assert.match(exhausted, /data-color="red"/);
+  assert.match(exhausted, /重置倒计时/);
+  assert.doesNotMatch(exhausted, /暂不可用/);
+  const shared = renderRow({ descriptionOverride: '与上方 Gemini 共用配额' });
+  assert.match(shared, /共用配额/);
+  assert.doesNotMatch(shared, /暂不可用|重置倒计时/);
+});
+
+test('无权限证据不猜测；错误和禁止快照不展示旧 Argon 额度', () => {
+  assert.equal(argonQuotaDisplay(undefined), null);
+  assert.equal(argonQuotaDisplay({ models: [], groups: [] }), null);
+  assert.equal(argonQuotaDisplay({ groups: [argon], isError: true }), null);
+  assert.equal(argonQuotaDisplay({ models: [enabled], isForbidden: true }), null);
+});

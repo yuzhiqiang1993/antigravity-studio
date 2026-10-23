@@ -1,0 +1,216 @@
+package quota
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const ordinaryGeminiSummary = `{"displayName":"Gemini Models","buckets":[
+	{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.82,"resetTime":"2030-01-02T03:04:05Z"},
+	{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.43}]}`
+const argonSummary = `{"displayName":"Gemini4Argon","buckets":[
+	{"bucketId":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0.17,"resetTime":"2030-01-03T03:04:05Z"}]}`
+const claudeSummary = `{"displayName":"Claude","buckets":[
+	{"bucketId":"claude-weekly","window":"weekly","remainingFraction":0.66}]}`
+
+func TestParseQuotaSummaryArgonIndependentOfOrder(t *testing.T) {
+	for _, entries := range [][]string{
+		{argonSummary, ordinaryGeminiSummary, claudeSummary},
+		{ordinaryGeminiSummary, claudeSummary, argonSummary},
+		{claudeSummary, argonSummary, ordinaryGeminiSummary},
+	} {
+		body := `{"response":{"quotaSummary":{"groups":[` + strings.Join(entries, ",") + `]}}}`
+		groups := parseQuotaSummaryGroups(body)
+		sortQuotaBuckets(groups)
+		if len(groups) != 3 {
+			t.Fatalf("independent groups = %+v", groups)
+		}
+		byID := make(map[string]model.QuotaGroup)
+		for _, group := range groups {
+			if _, exists := byID[group.ID]; exists {
+				t.Fatalf("duplicate group ID: %q", group.ID)
+			}
+			byID[group.ID] = group
+		}
+		gemini := byID["gemini"]
+		if gemini.Family != "gemini" || gemini.DisplayName != "Gemini Models" || len(gemini.Buckets) != 2 {
+			t.Fatalf("ordinary Gemini = %+v", gemini)
+		}
+		for i, want := range []struct {
+			id     string
+			window model.QuotaWindow
+			value  float64
+		}{
+			{"gemini-5h", model.QuotaWindowFiveHour, 0.43},
+			{"gemini-weekly", model.QuotaWindowWeekly, 0.82},
+		} {
+			bucket := gemini.Buckets[i]
+			if bucket.ID != want.id || bucket.Window != want.window || bucket.RemainingFraction != want.value {
+				t.Fatalf("ordinary slot %d = %+v", i, bucket)
+			}
+		}
+		argon := byID[model.QuotaGroupGeminiArgon]
+		if argon.Family != "gemini" || argon.DisplayName != "Gemini4Argon" || argon.Label != "Gemini Argon" || len(argon.Buckets) != 1 {
+			t.Fatalf("Argon = %+v", argon)
+		}
+		bucket := argon.Buckets[0]
+		if bucket.ID != "gemini-argon-wtu-weekly" || bucket.Window != model.QuotaWindowWeekly || bucket.RemainingFraction != 0.17 || bucket.Percentage != 17 || bucket.Family == nil || *bucket.Family != "gemini" || bucket.ResetTimeEpochSeconds == nil {
+			t.Fatalf("Argon weekly bucket = %+v", bucket)
+		}
+		if byID["claude"].Family != "claude" || len(byID["claude"].Buckets) != 1 {
+			t.Fatalf("Claude = %+v", byID["claude"])
+		}
+	}
+}
+
+func TestParseQuotaSummaryMixedGeminiBuckets(t *testing.T) {
+	ordinary := `{"bucketId":"gemini-weekly","remainingFraction":0.82}`
+	argon := `{"bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}`
+	for _, metadata := range []string{`"displayName":"Gemini Models",`, ""} {
+		for _, buckets := range []string{ordinary + "," + argon, argon + "," + ordinary} {
+			groups := parseQuotaSummaryGroups(`{"groups":[{` + metadata + `"buckets":[` + buckets + `]}]}`)
+			if len(groups) != 2 {
+				t.Fatalf("ordinary and Argon buckets must remain independent: %+v", groups)
+			}
+			for _, group := range groups {
+				wantID, wantFraction := "gemini-weekly", 0.82
+				if group.ID == model.QuotaGroupGeminiArgon {
+					wantID, wantFraction = "gemini-argon-wtu-weekly", 0.17
+				} else if group.ID != "gemini" {
+					t.Fatalf("unexpected group ID: %q", group.ID)
+				}
+				if group.Family != "gemini" || len(group.Buckets) != 1 {
+					t.Fatalf("mixed group: %+v", group)
+				}
+				if bucket := group.Buckets[0]; bucket.ID != wantID || bucket.RemainingFraction != wantFraction || bucket.Window != model.QuotaWindowWeekly {
+					t.Fatalf("wrong independent weekly bucket: %+v", bucket)
+				}
+			}
+		}
+	}
+}
+
+func TestParseQuotaSummaryArgonWeeklyOnly(t *testing.T) {
+	for _, body := range []string{
+		`{"groups":[` + argonSummary + `]}`,
+		`{"groups":[{"buckets":[{"bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}]}]}`,
+		`{"groups":{"gemini-argon":{"weekly":{"remainingFraction":0.17}}}}`,
+		`{"buckets":[{"family":"gemini","bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}]}`,
+	} {
+		groups := parseQuotaSummaryGroups(body)
+		if len(groups) != 1 || groups[0].ID != model.QuotaGroupGeminiArgon || groups[0].Family != "gemini" || len(groups[0].Buckets) != 1 {
+			t.Fatalf("weekly-only summary = %+v for %s", groups, body)
+		}
+		if bucket := groups[0].Buckets[0]; bucket.Window != model.QuotaWindowWeekly || bucket.RemainingFraction != 0.17 {
+			t.Fatalf("must not invent a 5h slot: %+v", bucket)
+		}
+	}
+}
+
+func TestParseQuotaSummaryLegacyAndSameFamilyWindows(t *testing.T) {
+	for name, body := range map[string]string{
+		"legacy map":           `{"quotaSummary":{"groups":{"gemini":{"fiveHour":{"remainingFraction":0.4},"weekly":{"remainingFraction":0.8}}}}}`,
+		"flat":                 `{"buckets":[{"family":"gemini","window":"5h","remainingFraction":0.4},{"family":"gemini","window":"weekly","remainingFraction":0.8}]}`,
+		"native split windows": `{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.8}]},{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.4}]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			groups := parseQuotaSummaryGroups(body)
+			sortQuotaBuckets(groups)
+			if len(groups) != 1 || groups[0].ID != "gemini" || len(groups[0].Buckets) != 2 {
+				t.Fatalf("legacy/same-family grouping = %+v", groups)
+			}
+			for i, want := range []model.QuotaWindow{model.QuotaWindowFiveHour, model.QuotaWindowWeekly} {
+				if groups[0].Buckets[i].Window != want || groups[0].Buckets[i].RemainingFraction != []float64{0.4, 0.8}[i] {
+					t.Fatalf("window %d = %+v", i, groups[0].Buckets[i])
+				}
+			}
+		})
+	}
+	groups := parseQuotaSummaryGroups(`{"buckets":[{"family":"gpt","id":"shared","remainingFraction":0.2},{"family":"anthropic","id":"shared","window":"weekly","remainingFraction":0.3}]}`)
+	if len(groups) != 1 || groups[0].ID != "claude" || groups[0].Buckets[0].Window != model.QuotaWindowFiveHour || groups[0].Buckets[1].ID != "shared#2" {
+		t.Fatalf("flat default/third-party merge/duplicate IDs changed: %+v", groups)
+	}
+}
+
+const argonModels = `{"response":{"models":{
+	"gemini-4-argon":{"displayName":"Gemini 4 Argon","quotaInfo":{"remainingFraction":0.17,"resetTime":"2030-01-03T03:04:05Z"}},
+	"gemini-4-argon-disabled":{"disabled":true},
+	"gemini-disabled-with-quota":{"disabled":true,"quotaInfo":{"remainingFraction":0.8}},
+	"gemini-no-quota":{"disabled":false},
+	"gemini-missing-quota":{},
+	"gemini-regular":{"disabled":false,"quotaInfo":{"remainingFraction":0.43}},
+	"claude-regular":{"quotaInfo":{"remainingFraction":0}},
+	"invalid":"not an object"
+}}}`
+
+func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
+	models := parseModelQuotas(argonModels, parseQuotaSummaryGroups(`{"groups":[`+argonSummary+`]}`))
+	if len(models) != 5 {
+		t.Fatalf("models = %+v", models)
+	}
+	byID := make(map[string]model.ModelQuotaInfo)
+	for _, quota := range models {
+		byID[quota.ID] = quota
+	}
+	argon := byID["gemini-4-argon"]
+	if argon.Window != model.QuotaWindowWeekly || argon.RemainingFraction != 0.17 || argon.Percentage != 17 || argon.Disabled || argon.ResetTimeEpochSeconds == nil {
+		t.Fatalf("Argon model weekly quota = %+v", argon)
+	}
+	disabled := byID["gemini-4-argon-disabled"]
+	if !disabled.Disabled || disabled.Window != model.QuotaWindowUnknown || disabled.RemainingFraction != 0 || disabled.ResetTimeIso != nil || disabled.IsExhausted {
+		t.Fatalf("disabled without quota must survive without invented quota evidence: %+v", disabled)
+	}
+	if quota := byID["gemini-disabled-with-quota"]; !quota.Disabled || quota.RemainingFraction != 0.8 {
+		t.Fatalf("disabled with quota = %+v", quota)
+	}
+	if quota := byID["gemini-regular"]; quota.Window != model.QuotaWindowFiveHour || quota.Disabled || quota.RemainingFraction != 0.43 {
+		t.Fatalf("ordinary model changed: %+v", quota)
+	}
+	if !byID["claude-regular"].IsExhausted {
+		t.Fatal("zero quota must remain exhausted")
+	}
+	for _, quota := range parseModelQuotas(argonModels) {
+		if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowWeekly {
+			t.Fatalf("Argon ID fallback = %+v", quota)
+		}
+	}
+}
+
+func TestParseModelQuotasUltraWithoutIndependentArgon(t *testing.T) {
+	groups := parseQuotaSummaryGroups(`{"groups":[` + ordinaryGeminiSummary + `,` + claudeSummary + `]}`)
+	if len(groups) != 2 {
+		t.Fatalf("must not invent an Argon group: %+v", groups)
+	}
+	for _, quota := range parseModelQuotas(argonModels, groups) {
+		if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowFiveHour {
+			t.Fatalf("shared-pool Argon must retain legacy window, not an independent weekly pool: %+v", quota)
+		}
+	}
+}
+
+func TestQuotaIdentityJSONCompatibility(t *testing.T) {
+	var old model.QuotaGroup
+	if err := json.Unmarshal([]byte(`{"family":"gemini","buckets":[{"id":"gemini-argon-wtu-weekly","window":"weekly"}]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.ID != "" || old.Buckets[0].Disabled {
+		t.Fatalf("legacy optional fields = %+v", old)
+	}
+	data, err := json.Marshal(old)
+	if err != nil || strings.Contains(string(data), `"disabled"`) || strings.Contains(string(data), `"id":""`) {
+		t.Fatalf("optional fields not omitted: %s (%v)", data, err)
+	}
+	want := model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-4-argon-disabled", Disabled: true}}}
+	data, err = json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got model.QuotaGroup
+	if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("new fields round trip = %+v (%v)", got, err)
+	}
+}

@@ -14,6 +14,7 @@ import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+import { isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 export { resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 import type {
@@ -275,16 +276,17 @@ export function effectiveProChannelTier(
 
 /**
  * 归一化展示分组（1:1 对齐 AccountQuotaSnapshot.normalizedDisplayGroups）：
- * 优先使用 groups；否则按 models 中的模型族推导 gemini / claude 两个分组。
+ * 优先使用 groups；否则按 models 推导普通 gemini / claude 分组。
+ * Argon 独立池由 argonQuotaDisplay 展示，不参与普通模型族指标。
  */
 export function normalizedDisplayGroups(
   snapshot?: AccountQuotaSnapshot | null
 ): QuotaGroup[] {
   if (!snapshot) return [];
   const groups = snapshot.groups || [];
-  if (groups.length > 0) return groups;
+  if (groups.length > 0) return standardQuotaGroups(groups);
 
-  const models = snapshot.models || [];
+  const models = (snapshot.models || []).filter((model) => !model.disabled && !isArgonQuota(model));
   if (models.length === 0) return [];
 
   const result: QuotaGroup[] = [];
@@ -723,12 +725,13 @@ export function aggregateFamilyQuota(
     const groups = snapshot.groups || [];
     const buckets =
       groups.length > 0
-        ? groups.find((g) => (g.family || '').toLowerCase() === family.toLowerCase())?.buckets ||
+        ? standardQuotaGroups(groups).find((g) => (g.family || '').toLowerCase() === family.toLowerCase())?.buckets ||
           []
         : (snapshot.models || []).filter(
             (m) =>
-              (m.family || '').toLowerCase() === family.toLowerCase() ||
-              m.id.toLowerCase().includes(family.toLowerCase())
+              !m.disabled && !isArgonQuota(m) &&
+              ((m.family || '').toLowerCase() === family.toLowerCase() ||
+                m.id.toLowerCase().includes(family.toLowerCase()))
           );
 
     const fiveHourBucket = buckets.find((b) => b.window === '5h');

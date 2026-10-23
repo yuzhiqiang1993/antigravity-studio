@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -31,9 +32,6 @@ const (
 
 	// envCloudCodeURL 覆盖官方地址的环境变量名（1:1 对齐 Kotlin `ANTIGRAVITY_CLOUD_CODE_URL`）
 	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
-
-	// hostUserAgent 官方宿主 User-Agent
-	hostUserAgent = "antigravity/2.24.0"
 
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
@@ -64,19 +62,35 @@ type Probe struct {
 
 	// httpClient 上游 HTTP 客户端
 	httpClient HTTPDoer
+
+	userAgentProvider func() string
 }
 
 // NewProbe 创建使用默认 HTTP 客户端的官方模型目录探针实例。
-func NewProbe() *Probe {
-	return NewProbeWithHTTPDoer(&http.Client{Timeout: fetchTimeout})
+func NewProbe(provider ...func() string) *Probe {
+	return NewProbeWithHTTPDoer(&http.Client{Timeout: fetchTimeout}, provider...)
 }
 
 // NewProbeWithHTTPDoer 创建可注入上游 HTTP 实现的官方模型目录探针实例。
-func NewProbeWithHTTPDoer(doer HTTPDoer) *Probe {
+func NewProbeWithHTTPDoer(doer HTTPDoer, provider ...func() string) *Probe {
 	if doer == nil {
 		doer = &http.Client{Timeout: fetchTimeout}
 	}
-	return &Probe{httpClient: doer}
+	p := &Probe{httpClient: doer}
+	if len(provider) > 0 {
+		p.userAgentProvider = provider[0]
+	}
+	return p
+}
+
+// userAgent is resolved per request, including retries and debug HTTP doers.
+func (p *Probe) userAgent() string {
+	if p.userAgentProvider != nil {
+		if ua := strings.Join(strings.Fields(p.userAgentProvider()), " "); ua != "" {
+			return ua
+		}
+	}
+	return network.CloudCodeUserAgent("", "")
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
@@ -368,7 +382,7 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", hostUserAgent)
+	req.Header.Set("User-Agent", p.userAgent())
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.httpClient.Do(req)
