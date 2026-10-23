@@ -146,6 +146,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     let disposed = false;
     const flightPackets = flightPacketsRef.current;
     const cablePresence = new TopologyLinearPresence<CableTrack & { color: string }>();
+    // 连线可以先退场，光球仍沿最后测得的路径和颜色完成飞行。
+    const packetTracks = new Map<string, CableTrack & { color: string }>();
     const section = canvas.closest<HTMLElement>('[data-topology-section]');
     const hub = section?.querySelector<HTMLElement>('[data-topo-hub]') ?? null;
     const attachments = new Map<string, Array<{
@@ -157,6 +159,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     let attachmentInput: typeof frameInputRef.current | undefined;
     // Keep epoch compatibility with startedAtMs without wall-clock adjustments jumping motion.
     const epochOffsetMs = Date.now() - performance.now();
+    // 在锚点测量之前记录已有请求；每次真实挂载及 StrictMode effect 重放都建立基线。
+    flightPackets.initialize(frameInputRef.current.sessions, epochOffsetMs + performance.now());
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let width = 0;
     let height = 0;
@@ -277,6 +281,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         return { ...item, exitAlpha: alpha };
       });
       const tracksByRequest = new Map(cableTracks.map((track) => [track.requestId, track]));
+      const packetRequests = new Set(packets.map((packet) => packet.requestId));
+      for (const track of cableTracks) {
+        if (packetRequests.has(track.requestId)) packetTracks.set(track.requestId, track);
+      }
+      for (const requestId of packetTracks.keys()) {
+        if (!packetRequests.has(requestId)) packetTracks.delete(requestId);
+      }
       for (const requestId of attachments.keys()) {
         if (!tracksByRequest.has(requestId)) attachments.delete(requestId);
       }
@@ -458,23 +469,16 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
       // ========================================================
       // 4. 高能流星光脉冲粒子（严密遵循流向：顺流向左拖尾、逆流向右拖尾）
-      // 完美贴合双段 S 阶贝塞尔：左段 (宿主 -> 中枢左端点) + 右段 (中枢右端点 -> 目标卡片)
+      // 球头与拖尾共用连续三段弧长，中枢卡片遮挡不省略其内部的飞行距离。
       // ========================================================
       for (const packet of packets) {
         const progress = packetProgress(packet, nowMs);
-        const edgeFade =
-          progress < 0.04 ? progress / 0.04 : progress > 0.96 ? (1 - progress) / 0.04 : 1;
-        if (edgeFade <= 0) continue;
-
-        const track = tracksByRequest.get(packet.requestId);
-        if (!track) continue;
-        const leftPath = buildCubicPath(track.from, track.hubLeft);
-        const rightPath = buildCubicPath(track.hubRight, track.to);
-        const travel = packetTravel(progress, packet.isForward, leftPath.length, rightPath.length);
-        const path = travel.side === 'left' ? leftPath : rightPath;
-        const baseColor = track.color;
+        const track = packetTracks.get(packet.requestId);
+        const path = buildCablePath(track ?? packet);
+        const distance = (packet.isForward ? progress : 1 - progress) * path.length;
+        const baseColor = track?.color ?? hostTopologyColors(packet.host, input.isDark).returnPipe;
         const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== packet.requestId;
-        drawCometPacket(ctx, path, travel.distance, baseColor, edgeFade * track.exitAlpha * (isDimmed ? 0.16 : 1), packet.isForward, input.isDark);
+        drawCometPacket(ctx, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
       }
     };
 
@@ -596,6 +600,26 @@ function positionAtDistance(path: CubicPath, distance: number): Point {
   return path.points[3];
 }
 
+interface CablePath {
+  left: CubicPath;
+  hub: CubicPath;
+  right: CubicPath;
+  length: number;
+}
+
+function buildCablePath(track: Pick<CableTrack, 'from' | 'hubLeft' | 'hubRight' | 'to'>): CablePath {
+  const left = buildCubicPath(track.from, track.hubLeft);
+  const hub = buildCubicPath(track.hubLeft, track.hubRight);
+  const right = buildCubicPath(track.hubRight, track.to);
+  return { left, hub, right, length: left.length + hub.length + right.length };
+}
+
+function positionOnCable(path: CablePath, distance: number): Point {
+  if (path.length <= 0) return path.left.points[0];
+  const travel = packetTravel(distance / path.length, true, path.left.length, path.hub.length, path.right.length);
+  return positionAtDistance(path[travel.side], travel.distance);
+}
+
 /** 直接在 Canvas 上描出同一条 S 阶贝塞尔曲线（使用自适应 dx 控制点） */
 function traceCubic(ctx: CanvasRenderingContext2D, from: Point, to: Point): void {
   const dx = calculateBezierControlDx(from, to);
@@ -608,17 +632,17 @@ function traceCubic(ctx: CanvasRenderingContext2D, from: Point, to: Point): void
  */
 function drawCometPacket(
   ctx: CanvasRenderingContext2D,
-  path: CubicPath,
+  path: CablePath,
   distance: number,
   color: string,
-  edgeFade: number,
+  alpha: number,
   isForward: boolean,
   isDark: boolean
 ): void {
   const total = path.length;
   if (total <= 0) return;
   const clamped = Math.max(0, Math.min(total, distance));
-  const head = positionAtDistance(path, clamped);
+  const head = positionOnCable(path, clamped);
 
   ctx.save();
   // 严谨计算沿切线反向拖尾的微光粒子（静态规格迭代，零临时集合分配）
@@ -626,8 +650,8 @@ function drawCometPacket(
     const offset = spec.offsetDp * DP_TO_PX;
     const tailDist = isForward ? clamped - offset : clamped + offset;
     if (tailDist >= 0 && tailDist <= total) {
-      const tail = positionAtDistance(path, tailDist);
-      ctx.fillStyle = withAlpha(color, edgeFade * spec.alphaRatio);
+      const tail = positionOnCable(path, tailDist);
+      ctx.fillStyle = withAlpha(color, alpha * spec.alphaRatio);
       ctx.beginPath();
       ctx.arc(tail.x, tail.y, spec.radiusDp * DP_TO_PX, 0, Math.PI * 2);
       ctx.fill();
@@ -635,13 +659,13 @@ function drawCometPacket(
   }
 
   // 核心外圈主色晕轮
-  ctx.fillStyle = withAlpha(color, edgeFade * (isDark ? 0.85 : 0.95));
+  ctx.fillStyle = withAlpha(color, alpha * (isDark ? 0.85 : 0.95));
   ctx.beginPath();
   ctx.arc(head.x, head.y, 3.8 * DP_TO_PX, 0, Math.PI * 2);
   ctx.fill();
 
   // 核心高能中心
-  ctx.fillStyle = withAlpha(color, edgeFade * (isDark ? 0.95 : 0.6));
+  ctx.fillStyle = withAlpha(color, alpha * (isDark ? 0.95 : 0.6));
   ctx.beginPath();
   ctx.arc(head.x, head.y, (isDark ? 1.8 : 1.1) * DP_TO_PX, 0, Math.PI * 2);
   ctx.fill();
