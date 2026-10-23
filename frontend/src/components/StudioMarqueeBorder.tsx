@@ -92,8 +92,10 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
           filter: `drop-shadow(0 0 ${glowWidth / 4}px color-mix(in srgb, ${primaryColor} 25%, transparent))`,
         } as React.CSSProperties}
       >
-        {Array.from({ length: dualComet ? 2 : 1 }, (_, comet) => (
-          <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round">
+        {/* Keep both phases mounted so enabling the second beam does not restart its orbit. */}
+        {Array.from({ length: 2 }, (_, comet) => (
+          <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round"
+            opacity={comet === 0 || dualComet ? 1 : 0}>
             {Array.from({ length: sliceCount }, (_, index) => {
               const progress = (index + 1) / sliceCount;
               return (

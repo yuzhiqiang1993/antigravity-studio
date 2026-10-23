@@ -4,6 +4,7 @@ import { accountCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } 
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
+import { accountSessionSignature, collectAccountModelActivity } from '../src/screens/Accounts/accountActivity.ts';
 
 const now = 1_800_000_000;
 const model = (id, percentage = 80, extra = {}) => ({ id, window: '5h', percentage, remainingFraction: percentage / 100, isExhausted: percentage === 0, ...extra });
@@ -88,6 +89,31 @@ test('shared Argon requires actual shared evidence; unknown/disabled evidence cr
   assert.equal(argonQuotaDisplay({ models: [], groups: [standard] }), null);
 });
 
+test('working activity uses authoritative account IDs and separates all three groups', () => {
+  const accounts = [{ id: 'a', profile: { email: 'a@test' } }, { id: 'b', profile: { email: 'b@test' } }];
+  const working = { is_official: true, flow_phase: 'THINKING', exit_alpha: 1, account_id: 'a', runtime_model_id: 'gemini-3-pro' };
+  const sessions = [working, { ...working, runtime_model_id: 'gemini-4-argon-high', account_email: 'b@test' },
+    { ...working, runtime_model_id: 'claude-opus-5-5', account_id: undefined, account_email: ' B@Test ' }];
+  const activity = collectAccountModelActivity(accounts, sessions);
+  assert.deepEqual([activity.get('a').gemini, activity.get('a').argon, activity.get('a').claude], [true, true, false]);
+  assert.deepEqual([activity.get('b').gemini, activity.get('b').argon, activity.get('b').claude], [false, false, true]);
+  for (const extra of [{ is_official: false }, { is_retiring: true }, { exit_alpha: 0.79 }, { flow_phase: 'COMPLETED' },
+    { account_id: 'unknown', account_email: 'a@test' }, { exit_alpha: NaN }]) {
+    assert.equal(collectAccountModelActivity(accounts, [{ ...working, ...extra }]).size, 0);
+  }
+  assert.equal(collectAccountModelActivity(accounts, [{ ...working, is_official: undefined, quota_badge_text: 'BYOK' }]).size, 0);
+});
+
+test('event dedup ignores progress but tracks group, identity and fade boundaries', () => {
+  const session = { session_id: 's', is_official: true, flow_phase: 'THINKING', exit_alpha: 1,
+    account_id: 'a', runtime_model_id: 'gemini-3-pro', tokens_per_second: 1 };
+  assert.equal(accountSessionSignature(session), accountSessionSignature({ ...session, tokens_per_second: 200, elapsed_seconds: 5 }));
+  for (const extra of [{ runtime_model_id: 'gemini-4-argon-high' }, { account_id: 'b' }, { is_official: false },
+    { is_retiring: true }, { exit_alpha: 0.79 }]) {
+    assert.notEqual(accountSessionSignature(session), accountSessionSignature({ ...session, ...extra }));
+  }
+});
+
 test('runtime serving is group-scoped while model family remains gemini', () => {
   assert.equal(modelTabFamilyKey('GEMINI'), 'gemini');
   assert.equal(modelTabFamilyKey('CLAUDE'), 'claude');
@@ -100,6 +126,7 @@ test('runtime serving is group-scoped while model family remains gemini', () => 
   assert.equal(runtimeSchedulingGroup({ family: 'gemini' }), 'gemini');
   assert.equal(runtimeSchedulingGroup({}), null);
   const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini-argon' };
-  assert.equal(isServingInCurrentTab(state), false);
+  assert.equal(isServingInCurrentTab(state), true);
+  assert.equal(isServingInCurrentTab({ ...state, modelTab: 'CLAUDE' }), false);
   assert.equal(isServingInCurrentTab({ ...state, servingModelFamily: 'gemini' }), true);
 });

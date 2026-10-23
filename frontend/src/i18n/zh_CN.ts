@@ -1,6 +1,7 @@
 // Auto-generated complete i18n dictionary from Kotlin Desktop source
 export const zhCN = {
 
+
   accountsProAll: "全部 Pro",
   accountsNewModelsEnabled: "新模型已开放",
   accountsNewModelsUnopened: "新模型未开放",
@@ -11,7 +12,13 @@ export const zhCN = {
   accountsSupportsArgon: "支持 Argon",
   accountsSupportsOpus55: "支持 Opus 5.5",
 
-  accountsGlobalScheduling: "全局调度",
+  accountsGlobalScheduling: "账号池调度",
+  accountsModelUsing: "使用中",
+  accountsModelAvailable: "可用",
+  accountsModelExhausted: "额度耗尽",
+  accountsModelDisabled: "未开放",
+  accountsModelUnknown: "待确认",
+  accountsModelAccountError: "账号异常",
   accountsPoolAccountCount: "账号池 $count 个",
   accountsUnifiedPoolHint: "勾选加入统一账号池，调度时按模型能力自动筛选。能力筛选仅影响列表，不改变勾选，也不保存为路由规则。",
 
@@ -1740,7 +1747,7 @@ export const zhCN = {
   accountsQuotaRefreshConfigSaved: "配额刷新设置已更新并生效",
   accountsRelayConfigTitle: "智能切号与自动接力调度配置",
   accountsRelayConfigDesc: "配置本地代理的账号池策略、候选门槛与限流冷却；默认使用故障转移。",
-  accountsRelayEnableSwitch: "启用全局账号调度",
+  accountsRelayEnableSwitch: "启用账号池调度",
   accountsRelayEnableHint: "关闭后将仅使用当前指定的主账号，不再进行自动候补接力",
   accountsRelayStrategySelect: "选择核心调度算法",
   accountsRelayThresholdLabel: "额度阈值",

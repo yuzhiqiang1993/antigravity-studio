@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as icons from 'lucide-react';
 import * as accountTypes from '../src/screens/Accounts/types.ts';
 import * as capabilities from '../src/screens/Accounts/modelCapabilities.ts';
+import * as availability from '../src/screens/Accounts/accountModelAvailability.ts';
+import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
 import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
 import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
@@ -35,12 +37,12 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...argonQuota, ...sorter, ...relayLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...relayLogic, ...strategies, ...configSave,
   useTranslation, claudeModelVersions,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
-  StudioMarqueeBorder: ({ enabled, children, className }) => React.createElement('div', { 'data-serving': enabled, className }, children),
+  StudioMarqueeBorder: ({ enabled, dualComet, children, className }) => React.createElement('div', { 'data-serving': enabled, 'data-beams': enabled ? dualComet ? 2 : 1 : 0, className }, children),
   StudioCircularGauge: ({ percentage }) => React.createElement('svg', { 'data-quota': percentage }),
   useAnimatedQuotaPercentage: (value) => value,
   StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
@@ -102,11 +104,38 @@ test('Pro capability emphasis requires exact Opus 5.5; one capability and Sonnet
   }
 });
 
-test('Argon runtime does not impersonate ordinary Gemini serving state', () => {
+test('Gemini cards count ordinary Gemini and Argon independently; Claude remains single-beam', () => {
   dictionary = enUS;
-  const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini-argon' };
-  assert.match(renderCard({ state }), /data-serving="false"/);
-  assert.match(renderCard({ state: { ...state, servingModelFamily: 'gemini' } }), /data-serving="true"/);
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    for (const isGeminiActive of [false, true]) for (const isArgonActive of [false, true]) for (const isClaudeActive of [false, true]) {
+      const state = { modelTab, isActivelyServing: true, isGeminiActive, isArgonActive, isClaudeActive,
+        servingModelFamily: modelTab === 'CLAUDE' ? 'claude' : isArgonActive && !isGeminiActive ? 'gemini-argon' : 'gemini' };
+      // Explicit false means no session: do not use the compatibility family fallback here.
+      state.isActivelyServing = modelTab === 'CLAUDE' ? isClaudeActive : isGeminiActive || isArgonActive;
+      const expected = modelTab === 'CLAUDE' ? Number(isClaudeActive) : Number(isGeminiActive) + Number(isArgonActive);
+      assert.match(renderCard({ state }), new RegExp(`data-beams="${expected}"`));
+    }
+  }
+});
+
+test('model dots separate Gemini/Argon availability, activity and account errors', () => {
+  dictionary = enUS;
+  const idle = renderCard();
+  assert.match(idle, /aria-label="Gemini · Available" data-model-state="available"/);
+  assert.match(idle, /aria-label="Argon · Quota exhausted" data-model-state="unavailable"/);
+  const active = renderCard({ state: { modelTab: 'GEMINI', isActivelyServing: true, isGeminiActive: true, isArgonActive: true } });
+  assert.equal((active.match(/data-model-state="active"/g) || []).length, 2);
+  assert.match(active, /studio-model-status-pulse/);
+  const expired = renderCard({ account: { ...cardProps.account, status: 'EXPIRED' } });
+  assert.equal((expired.match(/data-model-state="error"/g) || []).length, 2);
+  for (const extra of [{ quotaRefreshFailed: true }, { availabilityNowSeconds: 2_200_000_000 }]) {
+    const stale = renderCard({ state: { modelTab: 'GEMINI', ...extra } });
+    assert.equal((stale.match(/data-model-state="unknown"/g) || []).length, 2);
+  }
+  const failedButWorking = renderCard({ state: { modelTab: 'GEMINI', quotaRefreshFailed: true,
+    isActivelyServing: true, isGeminiActive: false, isArgonActive: true } });
+  assert.match(failedButWorking, /data-beams="1"/);
+  assert.match(failedButWorking, /aria-label="Argon · In use" data-model-state="active"/);
 });
 
 test('Claude cards do not gain the embedded Argon row', () => {
@@ -355,7 +384,6 @@ test('quota popup shows independent Argon weekly separately, shared source and a
   assert.doesNotMatch(sharedOnly, />0%</);
 });
 
-
 test('compact Argon weekly is shown only with independent data; zero remains visible', () => {
   dictionary = enUS;
   const { PoolQuotaAction: Action } = compile('AccountPoolDashboard.tsx', ['PoolQuotaAction'], {
@@ -374,7 +402,6 @@ test('compact Argon weekly is shown only with independent data; zero remains vis
   const empty = renderToStaticMarkup(React.createElement(Action, { summaries: [], modelTab: 'GEMINI', isDark: false }));
   assert.ok(!empty.includes(enUS.accountsPoolArgonWeeklyLabel));
 });
-
 
 test('Gemini dashboard excludes independent Argon quota and retains global controls', () => {
   dictionary = enUS;

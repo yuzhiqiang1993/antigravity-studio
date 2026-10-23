@@ -1,6 +1,7 @@
 // Auto-generated complete i18n dictionary from Kotlin Desktop source
 export const enUS = {
 
+
   accountsProAll: "All Pro",
   accountsNewModelsEnabled: "New models enabled",
   accountsNewModelsUnopened: "New models not enabled",
@@ -11,7 +12,13 @@ export const enUS = {
   accountsSupportsArgon: "Supports Argon",
   accountsSupportsOpus55: "Supports Opus 5.5",
 
-  accountsGlobalScheduling: "Global scheduling",
+  accountsGlobalScheduling: "Account pool scheduling",
+  accountsModelUsing: "In use",
+  accountsModelAvailable: "Available",
+  accountsModelExhausted: "Quota exhausted",
+  accountsModelDisabled: "Not enabled",
+  accountsModelUnknown: "Unconfirmed",
+  accountsModelAccountError: "Account error",
   accountsPoolAccountCount: "Pool: $count accounts",
   accountsUnifiedPoolHint: "Select accounts for the unified pool; scheduling filters by model capability. Capability filters only affect this list, never membership or saved routing rules.",
 
@@ -1740,7 +1747,7 @@ export const enUS = {
   accountsQuotaRefreshConfigSaved: "Quota refresh settings saved",
   accountsRelayConfigTitle: "Relay Configuration",
   accountsRelayConfigDesc: "Configure local proxy pool strategy, eligibility threshold, and rate-limit cooldown. Failover is the default.",
-  accountsRelayEnableSwitch: "Enable global account scheduling",
+  accountsRelayEnableSwitch: "Enable account pool scheduling",
   accountsRelayEnableHint: "When disabled, only the designated primary is used; automatic pool dispatch is off.",
   accountsRelayStrategySelect: "Strategy",
   accountsRelayThresholdLabel: "Quota threshold",

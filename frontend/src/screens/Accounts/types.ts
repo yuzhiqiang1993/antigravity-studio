@@ -1212,6 +1212,8 @@ export interface AccountOperationFeedback {
 
 export interface AccountCardState {
   isRefreshing?: boolean;
+  quotaRefreshFailed?: boolean;
+  availabilityNowSeconds?: number;
   refreshFeedback?: AccountOperationFeedback | null;
   switchFeedback?: AccountOperationFeedback | null;
   isPrivacyMode?: boolean;
@@ -1229,6 +1231,7 @@ export interface AccountCardState {
   isActivelyServing?: boolean;
   servingModelFamily?: string | null;
   isGeminiActive?: boolean;
+  isArgonActive?: boolean;
   isClaudeActive?: boolean;
   isSwitching?: boolean;
   isDebugMode?: boolean;
@@ -1254,25 +1257,19 @@ export interface AccountCardActions {
 
 /** 卡片状态派生：有效 Gemini / Claude 活跃与双模型服务判定 */
 export function effectiveGeminiActive(state: AccountCardState): boolean {
+  if (state.isGeminiActive !== undefined) return state.isGeminiActive;
   const isActivelyServing = state.isActivelyServing === true;
   const family = state.servingModelFamily;
-  return (
-    state.isGeminiActive === true ||
-    (isActivelyServing &&
-      state.isClaudeActive !== true &&
-      (family == null || family === 'gemini' || family === 'mixed'))
-  );
+  return isActivelyServing && state.isClaudeActive !== true &&
+    (family == null || family === 'gemini' || family === 'mixed');
 }
 
 export function effectiveClaudeActive(state: AccountCardState): boolean {
+  if (state.isClaudeActive !== undefined) return state.isClaudeActive;
   const isActivelyServing = state.isActivelyServing === true;
   const family = state.servingModelFamily;
-  return (
-    state.isClaudeActive === true ||
-    (isActivelyServing &&
-      state.isGeminiActive !== true &&
-      ((family?.includes('claude') ?? false) || family === 'mixed'))
-  );
+  return isActivelyServing && state.isGeminiActive !== true &&
+    ((family?.includes('claude') ?? false) || family === 'mixed');
 }
 
 export function isDualModelServing(state: AccountCardState): boolean {
@@ -1282,10 +1279,21 @@ export function isDualModelServing(state: AccountCardState): boolean {
   );
 }
 
+export function effectiveArgonActive(state: AccountCardState): boolean {
+  if (state.isArgonActive !== undefined) return state.isArgonActive;
+  return state.isActivelyServing === true && state.servingModelFamily === 'gemini-argon';
+}
+
+/** 同组并发只算一条，普通 Gemini 与 Argon 同时工作才显示双线。 */
+export function accountMarqueeBeamCount(state: AccountCardState): 0 | 1 | 2 {
+  if (state.isActivelyServing !== true) return 0;
+  if (state.modelTab === 'CLAUDE') return effectiveClaudeActive(state) ? 1 : 0;
+  return (Number(effectiveGeminiActive(state)) + Number(effectiveArgonActive(state))) as 0 | 1 | 2;
+}
+
 /** 判断账号在当前选中模型 Tab 视角下是否正在活跃服务 */
 export function isServingInCurrentTab(state: AccountCardState): boolean {
-  if (state.isActivelyServing !== true) return false;
-  return state.modelTab === 'GEMINI' ? effectiveGeminiActive(state) : effectiveClaudeActive(state);
+  return accountMarqueeBeamCount(state) > 0;
 }
 
 // ============================================================================

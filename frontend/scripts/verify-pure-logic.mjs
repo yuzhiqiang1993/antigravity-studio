@@ -1237,6 +1237,100 @@ async function main() {
     await new Promise(setImmediate);
     check('save paths leave no unhandled rejections', unhandledSaves, []);
 
+    // ---------- Quota refresh failures preserve cached data and follow snapshot versions ----------
+    {
+      const { useAccountStore } = await loadModule('src/stores/useAccountStore.ts');
+      const previousAccountState = useAccountStore.getState();
+      const cached = { ...weeklyQuota('a', now + 86400), fetchedAt: 0 };
+      let cache = { a: cached, b: { ...cached, accountId: 'b' } };
+      const reply = (id, success, fetchedAt = 0) => ({ accountId: id, success, fetchedAt, isForbidden: false });
+      let singleReply = reply('a', false);
+      let batchReply = { a: reply('a', false), b: reply('b', false) };
+      const transportError = new Error('isolated quota transport failure');
+      let rejectSingle = false;
+      let rejectBatch = false;
+      let singleCalls = 0;
+      let batchCalls = 0;
+      let deferRead = false;
+      let finishRead;
+      globalThis.mygo = {
+        call: async (method) => {
+          if (method === 'StudioService.GetQuotas') return deferRead
+            ? new Promise((resolve) => { finishRead = resolve; }) : structuredClone(cache);
+          if (method === 'StudioService.RefreshAccountQuota') {
+            singleCalls++;
+            if (rejectSingle) throw transportError;
+            return singleReply;
+          }
+          if (method === 'StudioService.RefreshQuotas') {
+            batchCalls++;
+            if (rejectBatch) throw transportError;
+            return batchReply;
+          }
+          throw new Error('Unexpected quota test call: ' + method);
+        },
+      };
+      try {
+        useAccountStore.setState({ accounts: [account('a', 'a@test'), account('b', 'b@test')], quotas: cache, quotaRefreshFailures: {} });
+        const state = () => useAccountStore.getState();
+        const failedSingle = state().refreshAccountQuota('a');
+        check('quota refresh keeps same-account dedup', state().refreshAccountQuota('a') === failedSingle, true);
+        await failedSingle;
+        check('failed quota result preserves cached snapshot', state().quotas.a === cached, true);
+        check('failed quota result records zero fetchedAt version', state().quotaRefreshFailures, { a: 0 });
+        await state().fetchQuotas();
+        check('cached quota read does not clear refresh failure', state().quotaRefreshFailures, { a: 0 });
+        rejectSingle = true;
+        let rejection;
+        try { await state().refreshAccountQuota('a'); } catch (error) { rejection = error; }
+        check('rejected quota request preserves rejection and marks failure', [rejection === transportError, state().quotaRefreshFailures.a, singleCalls], [true, 0, 2]);
+        check('rejected quota request preserves cached balance', state().quotas.a.groups, cached.groups);
+        rejectSingle = false;
+        cache = { ...cache, a: { ...cached, fetchedAt: 10 } };
+        await state().fetchQuotas();
+        check('newer healthy merged quota clears refresh failure', state().quotaRefreshFailures, {});
+        await state().refreshAccountQuota('a');
+        state().applyQuotaSnapshot('a', { ...cache.a, fetchedAt: 11, isForbidden: true });
+        check('newer forbidden snapshot does not clear refresh failure', state().quotaRefreshFailures, { a: 10 });
+        state().applyQuotaSnapshot('a', { ...cache.a, fetchedAt: 20 });
+        check('newer healthy pushed snapshot clears refresh failure', state().quotaRefreshFailures, {});
+        cache = { ...cache, a: state().quotas.a };
+        await state().refreshAccountQuota('a');
+        await state().fetchQuotas();
+        check('same-ms cached snapshot alone cannot clear failure', state().quotaRefreshFailures, { a: 20 });
+        singleReply = reply('a', true, 20);
+        await state().refreshAccountQuota('a');
+        check('explicit matching same-ms refresh success clears failure', state().quotaRefreshFailures, {});
+        singleReply = reply('a', false);
+        await state().refreshAccountQuota('a');
+        deferRead = true;
+        const lateRead = state().fetchQuotas();
+        await new Promise(setImmediate);
+        state().applyQuotaSnapshot('a', { ...cache.a, fetchedAt: 30 });
+        finishRead(structuredClone(cache));
+        await lateRead;
+        deferRead = false;
+        check('late cached quota read preserves newer pushed snapshot and recovery', [state().quotas.a.fetchedAt, state().quotaRefreshFailures], [30, {}]);
+        cache = { a: state().quotas.a, b: state().quotas.b };
+        const failedBatch = state().refreshQuotas();
+        check('quota refresh keeps batch dedup', state().refreshQuotas() === failedBatch, true);
+        await failedBatch;
+        check('batch failure marks every cached version without single IPCs', [state().quotaRefreshFailures, batchCalls, singleCalls], [{ a: 30, b: 0 }, 1, 6]);
+        check('batch failure preserves cached quota versions', Object.values(state().quotas).map((value) => value.fetchedAt), [30, 0]);
+        rejectBatch = true;
+        rejection = undefined;
+        try { await state().refreshQuotas(); } catch (error) { rejection = error; }
+        check('batch transport rejection also marks every member and preserves rejection', [rejection === transportError, state().quotaRefreshFailures], [true, { a: 30, b: 0 }]);
+        rejectBatch = false;
+        cache = { a: { ...cache.a, fetchedAt: 31 }, b: { ...cache.b, fetchedAt: 1 } };
+        batchReply = { a: reply('a', true, 31), b: reply('b', true, 1) };
+        await state().refreshQuotas();
+        check('newer successful batch snapshots clear failure metadata', state().quotaRefreshFailures, {});
+      } finally {
+        useAccountStore.setState(previousAccountState);
+      }
+    }
+
     let revisionedConfig = { config_revision: 4, theme_mode: 'light' };
     const conflictError = new Error('configuration changed; reload before saving');
     globalThis.mygo = {
