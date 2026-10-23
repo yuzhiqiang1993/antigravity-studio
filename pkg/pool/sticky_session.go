@@ -73,6 +73,10 @@ func (s *StickySessionAccountSelector) BindSession(sessionID, family, accountID 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.bindSessionLocked(sessionID, family, accountID)
+}
+
+func (s *StickySessionAccountSelector) bindSessionLocked(sessionID, family, accountID string) {
 	key := s.makeKey(sessionID, family)
 	now := time.Now()
 
@@ -111,6 +115,10 @@ func (s *StickySessionAccountSelector) GetBoundAccount(sessionID, family string)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.getBoundAccountLocked(sessionID, family)
+}
+
+func (s *StickySessionAccountSelector) getBoundAccountLocked(sessionID, family string) (string, bool) {
 	key := s.makeKey(sessionID, family)
 	elem, ok := s.evictMap[key]
 	if !ok {
@@ -151,6 +159,10 @@ func (s *StickySessionAccountSelector) InvalidateSession(sessionID, family strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.invalidateSessionLocked(sessionID, family)
+}
+
+func (s *StickySessionAccountSelector) invalidateSessionLocked(sessionID, family string) {
 	key := s.makeKey(sessionID, family)
 	if elem, ok := s.evictMap[key]; ok {
 		s.lruList.Remove(elem)
@@ -249,6 +261,10 @@ func (s *StickySessionAccountSelector) FindBoundAccountBySessionPrefix(sessionID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.findBoundAccountBySessionPrefixLocked(sessionID)
+}
+
+func (s *StickySessionAccountSelector) findBoundAccountBySessionPrefixLocked(sessionID string) (string, bool) {
 	prefix := sessionID + ":"
 	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
 		item := elem.Value.(*lruItem)
@@ -282,11 +298,15 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		effectiveSessionID = parentID
 	}
 
+	// 查找、分配和写入绑定必须原子完成，避免同一新会话被并发分配到不同账号。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	// 辅助任务（标题生成 / 终端分类器）：只复用已有绑定，绝不占用新的会话账号。
 	// 对齐 CMP StickySessionAccountSelector 场景 B。
 	if dCtx.IsAuxiliaryTask {
 		if effectiveSessionID != "" {
-			if boundAccID, ok := s.GetBoundAccount(effectiveSessionID, family); ok {
+			if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {
 				for i := range accounts {
 					if accounts[i].ID == boundAccID {
 						host := ResolveHostAccount(accounts, dCtx)
@@ -299,7 +319,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 					}
 				}
 			}
-			if boundAccID, ok := s.FindBoundAccountBySessionPrefix(effectiveSessionID); ok {
+			if boundAccID, ok := s.findBoundAccountBySessionPrefixLocked(effectiveSessionID); ok {
 				for i := range accounts {
 					if accounts[i].ID == boundAccID {
 						host := ResolveHostAccount(accounts, dCtx)
@@ -314,10 +334,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 			}
 		}
 
-		s.mu.Lock()
-		threshold := s.thresholdPercent
-		s.mu.Unlock()
-		sorted := SortAccountsByUtility(accounts, quotas, family, threshold)
+		sorted := SortAccountsByUtility(accounts, quotas, family, s.thresholdPercent)
 		chosen := sorted[0]
 		host := ResolveHostAccount(accounts, dCtx)
 		return &model.AccountSelectionDecision{
@@ -330,7 +347,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 
 	// 1. 子代理/普通会话统一使用父会话 Key 复用绑定
 	if effectiveSessionID != "" {
-		if boundAccID, ok := s.GetBoundAccount(effectiveSessionID, family); ok {
+		if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {
 			for i := range accounts {
 				if accounts[i].ID == boundAccID {
 					host := ResolveHostAccount(accounts, dCtx)
@@ -347,15 +364,12 @@ func (s *StickySessionAccountSelector) SelectAccount(
 				}
 			}
 			// 绑定账号已不在健康候选集，废除旧绑定
-			s.InvalidateSession(effectiveSessionID, family)
+			s.invalidateSessionLocked(effectiveSessionID, family)
 		}
 	}
 
 	// 2. 全新绑定：独占优先与平滑分摊
-	s.mu.Lock()
-	now := time.Now()
-	counts := s.countBindingsLocked(now)
-	s.mu.Unlock()
+	counts := s.countBindingsLocked(time.Now())
 
 	// 优先挑选活跃绑定数为 0 的空闲账号（独占优先）
 	var idleCandidates []model.AccountInfo
@@ -368,10 +382,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	var chosen model.AccountInfo
 	if len(idleCandidates) > 0 {
 		// 空闲账号按 CMP AccountUtilityComparator 挑最优
-		s.mu.Lock()
-		threshold := s.thresholdPercent
-		s.mu.Unlock()
-		sorted := SortAccountsByUtility(idleCandidates, quotas, family, threshold)
+		sorted := SortAccountsByUtility(idleCandidates, quotas, family, s.thresholdPercent)
 		chosen = sorted[0]
 	} else {
 		// 全池均被绑定，挑绑定数最少且效用最优的账号平滑分摊
@@ -387,15 +398,12 @@ func (s *StickySessionAccountSelector) SelectAccount(
 				leastLoaded = append(leastLoaded, acc)
 			}
 		}
-		s.mu.Lock()
-		threshold := s.thresholdPercent
-		s.mu.Unlock()
-		sorted := SortAccountsByUtility(leastLoaded, quotas, family, threshold)
+		sorted := SortAccountsByUtility(leastLoaded, quotas, family, s.thresholdPercent)
 		chosen = sorted[0]
 	}
 
 	if effectiveSessionID != "" {
-		s.BindSession(effectiveSessionID, family, chosen.ID)
+		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
 	}
 
 	host := ResolveHostAccount(accounts, dCtx)

@@ -105,6 +105,21 @@ export function isRelayTokenInvalid(
   return !isAccountPoolMember(account, snapshot, new Set());
 }
 
+export function relayCandidateSelectionState(
+  candidates: AccountInfo[],
+  quotas: Record<string, AccountQuotaSnapshot>,
+  excludedIDs: Set<string>
+) {
+  const selectable = candidates.filter((account) => !isRelayTokenInvalid(account, quotas[account.id]));
+  const selectedCount = selectable.filter((account) => !excludedIDs.has(account.id)).length;
+  return {
+    selectedCount,
+    selectableCount: selectable.length,
+    allSelected: selectable.length > 0 && selectedCount === selectable.length,
+    noneSelected: selectable.length > 0 && selectedCount === 0,
+  };
+}
+
 export function isRelayAccountAvailable(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined

@@ -369,6 +369,8 @@ export interface ActivityStatistics {
 export interface AppConfig {
   /** 固定为 2 */
   schema_version: number;
+  /** 整份配置保存的乐观并发版本，须原样传回后端。 */
+  config_revision?: number;
   /** CMP 版端口，默认 8321 */
   proxy_port: number;
   /** Go 版端口，默认 8321 */

@@ -28,6 +28,7 @@ import {
   maskEmail,
   SORT_MODE_DEFAULT_DIRECTION,
   DEFAULT_CANDIDATE_MIN_PERCENT,
+  DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
 import { calculateDisplayAccounts } from './displaySorter';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
@@ -35,6 +36,7 @@ import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './
 import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
+import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
@@ -104,9 +106,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     enabled: true,
     strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
     candidate_min_percent: DEFAULT_CANDIDATE_MIN_PERCENT,
-    rate_limit_cooldown_seconds: 30,
+    rate_limit_cooldown_seconds: DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
     excluded_account_ids: [],
   });
+
+  const relaySavePending = useRef(false);
+  const [relaySaving, setRelaySaving] = useState(false);
 
   // 7. 配额自动刷新设置 (真实持久化状态)
   const [quotaRefreshConfig, setQuotaRefreshConfig] = useState({
@@ -186,7 +191,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               enabled: cfg.account_pool_relay_config.enabled ?? true,
               strategy: cfg.account_pool_relay_config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY,
               candidate_min_percent: cfg.account_pool_relay_config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
-              rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds ?? 30,
+              rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
               excluded_account_ids: cfg.account_pool_relay_config.excluded_account_ids ?? [],
             });
           }
@@ -270,7 +275,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           enabled: cfg.account_pool_relay_config.enabled ?? true,
           strategy: cfg.account_pool_relay_config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY,
           candidate_min_percent: cfg.account_pool_relay_config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
-          rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds ?? 30,
+          rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
           excluded_account_ids: cfg.account_pool_relay_config.excluded_account_ids ?? [],
         });
       }
@@ -665,43 +670,50 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     }
   };
 
-  // 更新调度策略
-  const handleSelectStrategy = async (strategy: AccountPoolRelayStrategy) => {
-    const next = { ...relayConfig, strategy };
-    setRelayConfig(next);
+  const saveRelayConfig = async (
+    next: AccountPoolRelayConfig,
+    successMessage = t('accountsRelayConfigSaved'),
+  ): Promise<boolean> => {
+    // 同页整份 relay 草稿只允许一个写入，防止快速操作用旧快照覆盖前一次保存。
+    if (relaySavePending.current) return false;
+    relaySavePending.current = true;
+    setRelaySaving(true);
     try {
       await StudioApi.setRelayConfig(next);
-      await refreshServingState();
-      notify.success(`${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${strategy}`);
-    } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '保存策略失败');
+      setRelayConfig(next);
+      notify.success(successMessage);
+      // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
+      void refreshServingState().catch((error) => {
+        console.warn('[AccountsScreen] relay saved, refresh failed:', error);
+      });
+      return true;
+    } finally {
+      relaySavePending.current = false;
+      setRelaySaving(false);
     }
   };
 
-  // 切换中转启用
-  const handleToggleRelayEnabled = async (enabled: boolean) => {
-    const next = { ...relayConfig, enabled };
-    setRelayConfig(next);
-    try {
-      await StudioApi.setRelayConfig(next);
-      await refreshServingState();
-    } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '保存开关失败');
-    }
-  };
+  const handleQuickRelaySave = (next: AccountPoolRelayConfig, successMessage?: string) =>
+    runConfigSave(
+      () => saveRelayConfig(next, successMessage),
+      () => {},
+      (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
+    );
 
-  // 调整换号阈值
-  const handleUpdateCandidateMinPercent = async (percent: number) => {
-    const next = { ...relayConfig, candidate_min_percent: percent };
-    setRelayConfig(next);
-    try {
-      await StudioApi.setRelayConfig(next);
-      await refreshServingState();
-      notify.success(`${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`);
-    } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '保存阈值失败');
-    }
-  };
+  const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
+    handleQuickRelaySave(
+      { ...relayConfig, strategy },
+      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${strategy}`,
+    );
+
+  const handleToggleRelayEnabled = (enabled: boolean) =>
+    handleQuickRelaySave({ ...relayConfig, enabled });
+
+  const handleUpdateCandidateMinPercent = (percent: number) =>
+    handleQuickRelaySave(
+      { ...relayConfig, candidate_min_percent: percent },
+      `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
+    );
 
   // 导出账号
   const handleExportAccounts = async () => {
@@ -811,17 +823,21 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           onCleanInvalidAccounts={handleCleanInvalidAccounts}
           isDark={isDark}
           poolRelayContent={
-            <AccountPoolDashboard
-              relayConfig={relayConfig}
-              onToggleEnabled={handleToggleRelayEnabled}
-              onSelectStrategy={handleSelectStrategy}
-              onUpdateCandidateMinPercent={handleUpdateCandidateMinPercent}
-              onOpenSettings={() => setShowRelayConfigModal(true)}
-              modelTab={modelTab}
-              accounts={targetScopeAccounts}
-              quotas={quotas}
-              isDark={isDark}
-            />
+            <fieldset disabled={relaySaving || showRelayConfigModal} aria-busy={relaySaving} className="m-0 min-w-0 border-0 p-0">
+              <AccountPoolDashboard
+                relayConfig={relayConfig}
+                onToggleEnabled={handleToggleRelayEnabled}
+                onSelectStrategy={handleSelectStrategy}
+                onUpdateCandidateMinPercent={handleUpdateCandidateMinPercent}
+                onOpenSettings={() => {
+                  if (!relaySavePending.current) setShowRelayConfigModal(true);
+                }}
+                modelTab={modelTab}
+                accounts={targetScopeAccounts}
+                quotas={quotas}
+                isDark={isDark}
+              />
+            </fieldset>
           }
         />
       </div>
@@ -1346,12 +1362,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           ideActiveEmail={hostActiveEmails.ide}
           appCliActiveEmail={hostActiveEmails.app_cli}
           isPrivacyMode={isPrivacyMode}
-          onSave={async (cfg) => {
-            setRelayConfig(cfg);
-            await StudioApi.setRelayConfig(cfg);
-            await refreshServingState();
-            notify.success(t('accountsRelayConfigSaved' as never) || '接力调度配置已保存');
-          }}
+          onSave={saveRelayConfig}
           isDark={isDark}
         />
       )}

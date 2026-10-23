@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -916,7 +917,13 @@ func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformance
 
 // GetConfig 获取当前系统配置
 func (s *StudioService) GetConfig() model.AppConfig {
-	return s.configStore.Get()
+	cfg := s.configStore.Get()
+	if s.accountStore != nil {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(
+			cfg.AccountPoolRelayConfig.ExcludedAccountIDs, s.accountStore.GetAccounts(),
+		)
+	}
+	return cfg
 }
 
 // GetAppConfig 规范别名
@@ -925,7 +932,22 @@ func (s *StudioService) GetAppConfig() model.AppConfig {
 }
 
 func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (model.AppConfig, error) {
-	if err := s.configStore.Update(mutator); err != nil {
+	var accounts []model.AccountInfo
+	if s.accountStore != nil {
+		accounts = s.accountStore.GetAccounts()
+	}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		if err := mutator(cfg); err != nil {
+			return err
+		}
+		relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+		if err != nil {
+			return err
+		}
+		relay.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(relay.ExcludedAccountIDs, accounts)
+		cfg.AccountPoolRelayConfig = relay
+		return nil
+	}); err != nil {
 		return model.AppConfig{}, err
 	}
 	committed := s.configStore.Get()
@@ -935,18 +957,28 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 	return committed, nil
 }
 
-// SaveConfig 保存系统配置
+var ErrConfigConflict = errors.New("configuration changed; reload before saving")
+
+// SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
+	relayChanged := false
 	if _, err := s.updateConfig(func(current *model.AppConfig) error {
+		if cfg.ConfigRevision != current.ConfigRevision {
+			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
 		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
 			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
 				return err
 			}
 		}
+		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
 		*current = cfg
 		return nil
 	}); err != nil {
 		return err
+	}
+	if relayChanged {
+		s.applyRelayConfig()
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Wake()
@@ -1106,14 +1138,18 @@ func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig) erro
 	}); err != nil {
 		return err
 	}
-	if s.accountPool != nil && config.Strategy != "" {
-		s.accountPool.SetStrategy(config.Strategy)
+	s.applyRelayConfig()
+	return nil
+}
+
+func (s *StudioService) applyRelayConfig() {
+	if s.accountPool != nil {
+		s.accountPool.SetStrategy(s.configStore.Get().AccountPoolRelayConfig.Strategy)
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
-	return nil
 }
 
 // =========================================================================

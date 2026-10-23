@@ -85,7 +85,7 @@ export interface AccountPoolRelayConfig {
 
 export const DEFAULT_CANDIDATE_MIN_PERCENT = 5;
 export const PRESET_CANDIDATE_MIN_PERCENTS = [3, 5, 10, 15, 20];
-export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 30;
+export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
 
 /** 模型可用性状态（1:1 对齐 ModelAvailabilityStatus / ClaudeStatus） */
 export type ModelAvailabilityStatus = 'AVAILABLE' | 'RATE_LIMITED' | 'RESTRICTED' | 'UNTESTED';

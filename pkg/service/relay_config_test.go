@@ -1,0 +1,223 @@
+package service
+
+import (
+	"errors"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func newRelayConfigService(t *testing.T) (*StudioService, *store.AppDataPaths) {
+	t.Helper()
+	paths := store.NewAppDataPaths(t.TempDir())
+	cs, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := as.SaveAccounts([]model.AccountInfo{{ID: "account-a", Profile: model.AccountProfile{Email: "alice@example.invalid"}}}); err != nil {
+		t.Fatal(err)
+	}
+	return &StudioService{configStore: cs, accountStore: as, accountPool: pool.NewAccountPool(as, pool.WithConfigStore(cs)), paths: paths}, paths
+}
+
+func TestRelayConfigNormalizesAndPersists(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	initial := svc.GetConfig()
+	input := model.AccountPoolRelayConfig{Enabled: true, ExcludedAccountIDs: []string{" ALICE@EXAMPLE.INVALID ", "account-a", " account-missing ", ""}}
+	if err := svc.SetRelayConfig(input); err != nil {
+		t.Fatal(err)
+	}
+	got := svc.GetConfig()
+	want := model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5, RateLimitCooldownSeconds: 60, ExcludedAccountIDs: []string{"account-a", "account-missing"}}
+	if !reflect.DeepEqual(got.AccountPoolRelayConfig, want) {
+		t.Fatalf("got %+v, want %+v", got.AccountPoolRelayConfig, want)
+	}
+	if got.ConfigRevision != initial.ConfigRevision+1 {
+		t.Fatalf("revision=%d, initial=%d", got.ConfigRevision, initial.ConfigRevision)
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Get(), got) {
+		t.Fatal("disk and committed config differ")
+	}
+	if svc.accountPool.GetStrategy() != want.Strategy {
+		t.Fatal("runtime strategy does not match persisted value")
+	}
+}
+
+func TestRelayConfigRejectsInvalidAndFailedWrites(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	before := svc.GetConfig()
+	for _, invalid := range []model.AccountPoolRelayConfig{
+		{Strategy: "UNKNOWN"}, {CandidateMinPercent: 101},
+	} {
+		if err := svc.SetRelayConfig(invalid); err == nil {
+			t.Fatal("invalid config was accepted")
+		}
+		if !reflect.DeepEqual(svc.GetConfig(), before) {
+			t.Fatal("rejected config changed memory or revision")
+		}
+	}
+	if err := os.Remove(paths.ConfigFile()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(paths.ConfigFile(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	next := before.AccountPoolRelayConfig
+	next.Strategy = model.StrategyRoundRobin
+	next.Enabled = false
+	if err := svc.SetRelayConfig(next); err == nil {
+		t.Fatal("unwritable config unexpectedly saved")
+	}
+	if !reflect.DeepEqual(svc.GetConfig(), before) || svc.accountPool.GetStrategy() != before.AccountPoolRelayConfig.Strategy {
+		t.Fatal("failed disk write changed memory, revision, or running strategy")
+	}
+}
+
+func TestSaveConfigRejectsStaleSnapshotAfterRelayUpdate(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	staleTheme := svc.GetConfig()
+	staleTheme.ThemeMode = "light"
+	relay := staleTheme.AccountPoolRelayConfig
+	relay.Enabled = false
+	relay.ExcludedAccountIDs = []string{"account-a"}
+	if err := svc.SetRelayConfig(relay); err != nil {
+		t.Fatal(err)
+	}
+	committed := svc.GetConfig()
+	if err := svc.SaveConfig(staleTheme); !errors.Is(err, ErrConfigConflict) {
+		t.Fatalf("want conflict, got %v", err)
+	}
+	if !reflect.DeepEqual(svc.GetConfig(), committed) {
+		t.Fatal("stale snapshot overwrote relay config or advanced revision")
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Get(), committed) {
+		t.Fatal("conflict changed persisted configuration")
+	}
+	fresh := svc.GetConfig()
+	fresh.ThemeMode = "light"
+	if err := svc.SaveConfig(fresh); err != nil {
+		t.Fatalf("fresh save: %v", err)
+	}
+	got := svc.GetConfig()
+	if got.ThemeMode != "light" || !reflect.DeepEqual(got.AccountPoolRelayConfig, committed.AccountPoolRelayConfig) {
+		t.Fatal("fresh theme save lost relay update")
+	}
+}
+
+func TestConcurrentFullConfigSavesOnlyCommitOneSnapshot(t *testing.T) {
+	svc, _ := newRelayConfigService(t)
+	snapshot := svc.GetConfig()
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, theme := range []string{"light", "dark"} {
+		wg.Add(1)
+		go func(theme string) {
+			defer wg.Done()
+			draft := snapshot
+			draft.ThemeMode = theme
+			<-start
+			results <- svc.SaveConfig(draft)
+		}(theme)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	commits, conflicts := 0, 0
+	for err := range results {
+		if err == nil {
+			commits++
+		} else if errors.Is(err, ErrConfigConflict) {
+			conflicts++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if commits != 1 || conflicts != 1 || svc.GetConfig().ConfigRevision != snapshot.ConfigRevision+1 {
+		t.Fatalf("commits=%d conflicts=%d config=%+v", commits, conflicts, svc.GetConfig())
+	}
+}
+
+func TestDelayedStrategyApplicationCannotOverwriteNewerCommit(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	first := svc.GetConfig()
+	first.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
+	if err := svc.SaveConfig(first); err != nil {
+		t.Fatal(err)
+	}
+	staleStrategy := svc.GetConfig().AccountPoolRelayConfig.Strategy
+	next := svc.GetConfig().AccountPoolRelayConfig
+	next.Strategy = model.StrategyResetFirst
+	if err := svc.SetRelayConfig(next); err != nil {
+		t.Fatal(err)
+	}
+	committed := svc.GetConfig()
+	// 模拟前一次提交的 apply 被挂起，直到较新的提交已经落盘并应用。
+	svc.accountPool.SetStrategy(staleStrategy)
+	if !reflect.DeepEqual(svc.GetConfig(), committed) || svc.accountPool.GetStrategy() != model.StrategyResetFirst {
+		t.Fatal("delayed apply rewrote the committed revision, strategy, or runtime")
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Get(), committed) {
+		t.Fatal("delayed apply changed disk configuration")
+	}
+	var wg sync.WaitGroup
+	for range 32 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			svc.accountPool.SetStrategy(staleStrategy)
+		}()
+	}
+	wg.Wait()
+	if !reflect.DeepEqual(svc.GetConfig(), committed) || svc.accountPool.GetStrategy() != model.StrategyResetFirst {
+		t.Fatal("concurrent stale applies changed the committed strategy")
+	}
+}
+
+func TestFullConfigSaveUsesRelayNormalizationAndValidation(t *testing.T) {
+	svc, _ := newRelayConfigService(t)
+	cfg := svc.GetConfig()
+	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{Enabled: true, Strategy: " reset_first ", ExcludedAccountIDs: []string{" Alice@Example.invalid ", "account-a"}}
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got := svc.GetConfig()
+	if got.AccountPoolRelayConfig.Strategy != model.StrategyResetFirst || got.AccountPoolRelayConfig.CandidateMinPercent != 5 || got.AccountPoolRelayConfig.RateLimitCooldownSeconds != 60 || !reflect.DeepEqual(got.AccountPoolRelayConfig.ExcludedAccountIDs, []string{"account-a"}) {
+		t.Fatalf("full save bypassed normalization: %+v", got.AccountPoolRelayConfig)
+	}
+	if svc.accountPool.GetStrategy() != model.StrategyResetFirst {
+		t.Fatal("full save did not apply committed strategy")
+	}
+	if got.ConfigRevision != cfg.ConfigRevision+1 {
+		t.Fatalf("full save must advance exactly one revision: before=%d after=%d", cfg.ConfigRevision, got.ConfigRevision)
+	}
+	invalid := got
+	invalid.AccountPoolRelayConfig.Strategy = "UNKNOWN"
+	if err := svc.SaveConfig(invalid); err == nil {
+		t.Fatal("invalid full save accepted")
+	}
+	if !reflect.DeepEqual(svc.GetConfig(), got) {
+		t.Fatal("invalid full save changed committed config")
+	}
+}

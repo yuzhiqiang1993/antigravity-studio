@@ -46,6 +46,7 @@ type Server struct {
 	listener                 net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
+	refreshAccessToken       func(string, *model.AccountInfo, *network.Registry) (string, int64, error)
 	actualPort               int
 	isRunning                atomic.Bool
 	onEvent                  func(event model.TopologyEvent) // 拓扑图事件回调
@@ -1552,11 +1553,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	if isAiChat {
 		if s.accountPool != nil {
 			decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx)
-			if err != nil || decision == nil {
-				// 保留 legacy fallback 的上下文与行为，但不再丢弃实际策略和决策。
-				decision, _ = s.accountPool.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{SessionID: sessionID, ModelID: modelID})
-			}
-			if decision != nil {
+			if err == nil && decision != nil {
 				account = decision.SelectedAccount
 				isRelayed = decision.IsRelayed
 				routingStrategy = decision.Strategy
@@ -1806,7 +1803,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		pendingDecision = decision
 	}
 	// 池 API 尚不接受请求级策略快照；若全局配置已切换，则失败关闭，不能接受放宽后的决策。
-	strictRelayModeActive := func() bool {
+	relayModeActive := func() bool {
 		if s.accountStore == nil || len(s.accountStore.GetAccounts()) < 2 {
 			return false
 		}
@@ -1818,8 +1815,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		return true
 	}
-	selectStrictRetry := func(failed *model.AccountInfo) *model.AccountSelectionDecision {
-		if !strictRelayModeActive() {
+	selectPoolRetry := func(failed *model.AccountInfo) *model.AccountSelectionDecision {
+		if !relayModeActive() {
 			return nil
 		}
 		var decision *model.AccountSelectionDecision
@@ -1831,7 +1828,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		} else {
 			decision, err = s.accountPool.SelectNextAfterFailure(r.Context(), failed.ID, retryContext)
 		}
-		if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != requestStrategy || !strictRelayModeActive() {
+		if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != requestStrategy || !relayModeActive() {
 			return nil
 		}
 		return decision
@@ -1840,8 +1837,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		if isAiChat && !relayEnabledForRequest {
 			return nil, false
 		}
-		if strictPoolRequest {
-			if decision := selectStrictRetry(failed); decision != nil {
+		if isAiChat {
+			if decision := selectPoolRetry(failed); decision != nil {
 				onRelayDecision(decision)
 				return decision.SelectedAccount, decision.IsRelayed
 			}
@@ -1851,16 +1848,13 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		nextAccount, nextRelayed := s.selectRelayAccount(failed, sessionID, modelID, clientSource, hostAccount, func(selected *model.AccountSelectionDecision) {
 			decision = selected
 		})
-		if isAiChat && (decision == nil || decision.Strategy != requestStrategy) {
-			return nil, false
-		}
 		if decision != nil {
 			onRelayDecision(decision)
 		}
 		return nextAccount, nextRelayed
 	}
 	// 只在实际尝试前推进账号归因，避免把尚未发送的候选当作最后承载账号。
-	// 401 自愈可绕过账号池换号，此时不能继承上一账号的策略和决策原因。
+	// 控制面 401 自愈仍可在池外换号，不能继承上一账号的策略和决策原因。
 	syncAttemptAttribution := func() {
 		nextID, nextEmail := "", ""
 		if finalAccount != nil {
@@ -1981,15 +1975,13 @@ retryLoop:
 					cleanPath, controlPlaneAuthIndex+1, len(controlPlaneTokens))
 				continue
 			}
-			allowAlternateRecovery := !isAiChat || (relayEnabledForRequest && !strictPoolRequest)
-			if refreshedAcc, ok := s.recoverFromUnauthorized(finalAccount, allowAlternateRecovery); ok {
-				if strictPoolRequest {
-					// OAuth 刷新成功不等于配额/冷却资格恢复，必须重新经过严格选择器。
-					if decision := selectStrictRetry(nil); decision != nil {
-						tokenRefreshed = decision.SelectedAccount.ID == refreshedAcc.ID
-						if tokenRefreshed {
-							decision.SelectedAccount.Tokens = refreshedAcc.Tokens
-						}
+			if refreshedAcc, ok := s.recoverFromUnauthorized(finalAccount, !isAiChat); ok {
+				if isAiChat && relayEnabledForRequest {
+					// 刷新凭据不恢复调度资格；所有池策略都按最新状态重新准入。
+					// 若选择器不再选择原号，换号统一交给下方失败重选路径。
+					if decision := selectPoolRetry(nil); decision != nil && decision.SelectedAccount.ID == refreshedAcc.ID {
+						tokenRefreshed = true
+						decision.SelectedAccount.Tokens = refreshedAcc.Tokens
 						onRelayDecision(decision)
 						_ = resp.Body.Close()
 						finalAccount, finalRelayed = decision.SelectedAccount, decision.IsRelayed
@@ -2540,7 +2532,14 @@ func (s *Server) ensureAccountAccessToken(acc *model.AccountInfo, forceRefresh b
 		}
 		return ""
 	}
-	newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessToken(refresh, acc, s.clientRegistry)
+	var newToken string
+	var expiresAt int64
+	var err error
+	if s.refreshAccessToken != nil {
+		newToken, expiresAt, err = s.refreshAccessToken(refresh, acc, s.clientRegistry)
+	} else {
+		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessToken(refresh, acc, s.clientRegistry)
+	}
 	if err != nil || strings.TrimSpace(newToken) == "" {
 		if !forceRefresh && !isPlaceholder && access != "" {
 			return access
@@ -2612,7 +2611,7 @@ func containsString(values []string, target string) bool {
 }
 
 // recoverFromUnauthorized 刷新 401 凭据；allowAlternate=false 时绝不遍历其它账号。
-// 严格池和单号直通由调用方分别执行选择器准入或保持同号。
+// AI 池请求和单号直通由调用方分别执行选择器准入或保持同号。
 func (s *Server) recoverFromUnauthorized(current *model.AccountInfo, allowAlternate ...bool) (*model.AccountInfo, bool) {
 	if current != nil && strings.TrimSpace(current.Tokens.RefreshToken) != "" {
 		cp := *current

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -123,23 +124,17 @@ func (p *AccountPool) SetQuotaStore(qs store.QuotaStore) {
 	p.quotaStore = qs
 }
 
-// SetStrategy 动态切换账号调度策略。
-// 与 CMP syncBindingStrategy 对齐：策略变更时清空旧策略遗留的代跑与会话绑定，并重新仲裁接力。
+// SetStrategy 只应用运行时策略，不负责持久化。
+// 有配置存储时，在应用锁内读取最新提交值，避免延迟的旧调用覆盖较新的策略。
 func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	p.mu.Lock()
+	if p.configStore != nil {
+		strategy = p.configStore.Get().AccountPoolRelayConfig.Strategy
+	}
 	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy
 	p.currentStrategy = strategy
 	p.bindingStrategy = strategy
-	cs := p.configStore
 	p.mu.Unlock()
-
-	if cs != nil {
-		cfg := cs.Get()
-		if cfg.AccountPoolRelayConfig.Strategy != strategy {
-			cfg.AccountPoolRelayConfig.Strategy = strategy
-			_ = cs.Save(cfg)
-		}
-	}
 
 	if changed {
 		p.selectors.ClearAll()
@@ -199,7 +194,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 	if len(accounts) == 0 {
 		return []model.AccountInfo{}
 	}
-	cfg := p.getRelayConfig()
+	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {
 		return []model.AccountInfo{}
 	}
@@ -447,6 +442,12 @@ func (p *AccountPool) getRelayConfig() model.AccountPoolRelayConfig {
 	}
 }
 
+func (p *AccountPool) getRelayConfigForAccounts(accounts []model.AccountInfo) model.AccountPoolRelayConfig {
+	cfg := p.getRelayConfig()
+	cfg.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(cfg.ExcludedAccountIDs, accounts)
+	return cfg
+}
+
 func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
 	p.mu.RLock()
 	qs := p.quotaStore
@@ -517,7 +518,7 @@ func (p *AccountPool) SelectAccountWithContext(
 		return nil, nil
 	}
 
-	relayCfg := p.getRelayConfig()
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
 	activeStrategy := baseStrategy
 	if relayCfg.Strategy != "" {
 		activeStrategy = relayCfg.Strategy
@@ -733,7 +734,7 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 		return nil, false
 	}
 
-	cfg := p.getRelayConfig()
+	cfg := p.getRelayConfigForAccounts(allAccounts)
 	if !cfg.Enabled || len(allAccounts) < 2 {
 		return host, false
 	}
@@ -791,6 +792,9 @@ func (p *AccountPool) selectLastGaspFallback(
 		if excluded[acc.ID] {
 			return false
 		}
+		if (host == nil || acc.ID != host.ID) && slices.Contains(dCtx.ActiveHostIDs, acc.ID) {
+			return false
+		}
 		if requireRefresh && strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
 			return false
 		}
@@ -801,12 +805,11 @@ func (p *AccountPool) selectLastGaspFallback(
 				snap = &cp
 			}
 		}
-		if CredentialExpired(acc, snap) || !HasUsableCredential(acc) {
+		if !passStage1ProviderMatch(acc, snap, family) || !passStage2Credential(acc, snap) ||
+			!passStage3CooldownAndBreaker(acc, family, p.cooldownTracker, p.circuitBreaker) {
 			return false
 		}
-		rateLimited := p.cooldownTracker.IsCoolingDown(acc.ID, family) ||
-			!p.circuitBreaker.CanAcquireLease(acc.ID, family, true)
-		return HasFiveHourQuotaRemaining(snap, family, rateLimited)
+		return HasFiveHourQuotaRemaining(snap, family, false)
 	}
 
 	if host != nil && isUsable(*host, false) {
@@ -919,7 +922,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 		return nil, nil
 	}
 
-	relayCfg := p.getRelayConfig()
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
 	activeStrategy := baseStrategy
 	if relayCfg.Strategy != "" {
 		activeStrategy = relayCfg.Strategy
@@ -1048,12 +1051,15 @@ func (p *AccountPool) GetSessionServingAccounts() map[string]string {
 
 // GetTopRelayBackupAccounts 返回指定模型的备用候选预览（1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts）
 func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) []model.AccountInfo {
-	cfg := p.getRelayConfig()
-	if !cfg.Enabled || p.accountStore == nil {
+	if p.accountStore == nil {
 		return nil
 	}
 	accounts := p.accountStore.GetAccounts()
 	if len(accounts) == 0 {
+		return nil
+	}
+	cfg := p.getRelayConfigForAccounts(accounts)
+	if !cfg.Enabled {
 		return nil
 	}
 
@@ -1127,18 +1133,17 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 
 // CheckAndRestoreHostRelay 主动检查并恢复宿主主号服务（1:1 对齐 CMP AccountPoolManager.checkAndRestoreHostRelay）
 func (p *AccountPool) CheckAndRestoreHostRelay() {
-	cfg := p.getRelayConfig()
+	if p.accountStore == nil {
+		return
+	}
+	accounts := p.accountStore.GetAccounts()
+	cfg := p.getRelayConfigForAccounts(accounts)
 	strategy := cfg.Strategy
 	if strategy == "" {
 		strategy = p.GetStrategy()
 	}
 	p.syncBindingStrategy(strategy)
-	if !cfg.Enabled || p.accountStore == nil {
-		return
-	}
-
-	accounts := p.accountStore.GetAccounts()
-	if len(accounts) == 0 {
+	if !cfg.Enabled || len(accounts) == 0 {
 		return
 	}
 	quotas := p.getQuotas()
@@ -1327,7 +1332,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		return model.PreflightNoAccountReasonNoAccounts
 	}
 
-	cfg := p.getRelayConfig()
+	cfg := p.getRelayConfigForAccounts(allAccounts)
 	excluded := make(map[string]bool)
 	for _, id := range cfg.ExcludedAccountIDs {
 		excluded[id] = true

@@ -1,0 +1,65 @@
+package model
+
+import (
+	"reflect"
+	"testing"
+	"time"
+)
+
+func TestNormalizeAccountPoolRelayConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		input               AccountPoolRelayConfig
+		strategy            AccountSelectionStrategy
+		threshold, cooldown int
+		invalid             bool
+	}{
+		{name: "legacy defaults", strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
+		{name: "valid custom", input: AccountPoolRelayConfig{Strategy: " sticky_session ", CandidateMinPercent: 7, RateLimitCooldownSeconds: 45}, strategy: StrategyStickySession, threshold: 7, cooldown: 45},
+		{name: "legacy invalid defaults", input: AccountPoolRelayConfig{CandidateMinPercent: -1, RateLimitCooldownSeconds: -1}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
+		{name: "below effective minimum", input: AccountPoolRelayConfig{CandidateMinPercent: 2}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
+		{name: "unknown strategy", input: AccountPoolRelayConfig{Strategy: "UNKNOWN"}, invalid: true},
+		{name: "invalid threshold", input: AccountPoolRelayConfig{CandidateMinPercent: 101}, invalid: true},
+		{name: "overflow cooldown", input: AccountPoolRelayConfig{RateLimitCooldownSeconds: int((1<<63-1)/time.Second) + 1}, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NormalizeAccountPoolRelayConfig(tc.input)
+			if (err != nil) != tc.invalid {
+				t.Fatalf("error=%v, invalid=%v", err, tc.invalid)
+			}
+			if tc.invalid {
+				return
+			}
+			if got.Strategy != tc.strategy || got.CandidateMinPercent != tc.threshold || got.RateLimitCooldownSeconds != tc.cooldown || got.Enabled != tc.input.Enabled {
+				t.Fatalf("unexpected normalized config: %+v", got)
+			}
+			if got.ExcludedAccountIDs == nil {
+				t.Fatal("empty exclusion list must serialize as []")
+			}
+			second, err := NormalizeAccountPoolRelayConfig(got)
+			if err != nil || !reflect.DeepEqual(second, got) {
+				t.Fatalf("normalization must be idempotent: %+v, %v", second, err)
+			}
+		})
+	}
+}
+
+func TestNormalizeRelayExcludedAccountIDs(t *testing.T) {
+	accounts := []AccountInfo{
+		{ID: "account-a", Profile: AccountProfile{Email: "Alice@Example.invalid"}},
+		{ID: "account-b", Profile: AccountProfile{Email: "bob@example.invalid"}},
+	}
+	input := []string{" ALICE@EXAMPLE.INVALID ", "account-a", " account-b ", "", " ", "missing-id", "missing-id", "Missing@Example.invalid"}
+	original := append([]string(nil), input...)
+	got := NormalizeRelayExcludedAccountIDs(input, accounts)
+	want := []string{"account-a", "account-b", "missing-id", "Missing@Example.invalid"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if !reflect.DeepEqual(input, original) {
+		t.Fatal("normalization mutated caller's slice")
+	}
+	if got := NormalizeRelayExcludedAccountIDs(nil, nil); got == nil || len(got) != 0 {
+		t.Fatalf("empty list=%v", got)
+	}
+}
