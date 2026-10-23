@@ -12,6 +12,7 @@ export const zhCN = {
   accountsSupportsOpus55: "支持 Opus 5.5",
 
   accountsGlobalScheduling: "全局调度",
+  accountsPoolAccountCount: "账号池 $count 个",
   accountsUnifiedPoolHint: "勾选加入统一账号池，调度时按模型能力自动筛选。能力筛选仅影响列表，不改变勾选，也不保存为路由规则。",
 
   accountsCapabilityAll: "全部账号",
@@ -268,9 +269,12 @@ export const zhCN = {
   accountsPoolQuotaWeeklyLabel: "周",
   accountsPoolQuotaFiveHourFullLabel: "5小时",
   accountsPoolQuotaWeeklyFullLabel: "周额度",
-  accountsPoolQuotaOverview: "账号池总配额",
-  accountsPoolQuotaTooltip: "当前可调度的 5 小时有效额度。周额度用完的账号已剔除，不计入容量。",
-  accountsPoolQuotaKnownOnly: "按已同步账号的剩余配额实时累计",
+  accountsPoolArgonWeeklyLabel: "Argon 周额度",
+  accountsPoolQuotaOverview: "账号池额度",
+  accountsPoolQuotaTooltip: "查看账号池的平均剩余额度",
+  accountsPoolQuotaKnownOnly: "按已同步账号计算平均余量",
+  accountsPoolArgonIndependentCount: "独立额度 · $count 个账号",
+  accountsPoolArgonSharedCount: "$count 个 Argon 账号与 Gemini 共用额度",
   accountsPoolQuotaNoData: "暂无数据",
   accountsQuotaWeeklyExhaustedBadge: "待周重置",
   accountsTagFilter: "标签",

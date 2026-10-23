@@ -39,6 +39,7 @@ import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './
 import { useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
+import { relayCandidateSelectionState } from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
 
@@ -315,6 +316,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   );
   const claudeCount = claudeEligibleAccounts.length;
   const geminiCount = accounts.length;
+  const poolAccountCount = relayCandidateSelectionState(
+    accounts, quotas, new Set(relayConfig.excluded_account_ids)
+  ).selectedCount;
 
   const targetScopeAccounts = useMemo(
     () => (modelTab === 'CLAUDE' ? claudeEligibleAccounts : accounts),
@@ -834,6 +838,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           poolRelayContent={
             <fieldset disabled={relaySaving || showRelayConfigModal} aria-busy={relaySaving} className="m-0 min-w-0 border-0 p-0">
               <AccountPoolDashboard
+                poolAccountCount={poolAccountCount}
                 relayConfig={relayConfig}
                 onToggleEnabled={handleToggleRelayEnabled}
                 onSelectStrategy={handleSelectStrategy}
