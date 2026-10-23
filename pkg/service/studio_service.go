@@ -1167,8 +1167,8 @@ func (s *StudioService) DebugAccountAPI(accountID string, endpoint string) (*mod
 	return s.debugAccountAPI(accountID, endpoint)
 }
 
-// GetTopRelayBackupAccounts 返回指定模型族当前可用的接力候选预览。
-// 1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts：只做展示预览，不修改服务绑定。
+// GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
+// 支持 gemini-argon；未指定具体档位时保守要求所有 Argon 档位权限明确可用。
 func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID string) []model.AccountInfo {
 	if s.accountPool == nil {
 		return []model.AccountInfo{}

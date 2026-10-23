@@ -105,7 +105,7 @@ func filterEligibleCandidates(
 		}
 
 		// Stage 3: Cooldown & Breaker
-		if !passStage3CooldownAndBreaker(acc, family, tracker, breaker) {
+		if !passScopedRouting(acc, snap, dCtx.ModelID, tracker, breaker) {
 			continue
 		}
 		stage3Pass = append(stage3Pass, acc)

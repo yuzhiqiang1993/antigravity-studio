@@ -400,7 +400,8 @@ func TestArgonDirectRoutingGuards(t *testing.T) {
 					} else {
 						got, err = p.SelectAccountWithContext(context.Background(), dCtx)
 					}
-					if err != nil || (got != nil) != (guard == "healthy") {
+					wantDenied := guard != "healthy"
+					if (err == ErrRoutingDenied) != wantDenied || (err != nil && err != ErrRoutingDenied) || (got != nil) == wantDenied {
 						t.Fatalf("direct routing (retry=%t): %+v, %v", retry, got, err)
 					}
 				}
@@ -421,15 +422,15 @@ func TestArgonQuotaAndStateFamiliesStaySeparate(t *testing.T) {
 	dCtx := model.AccountDecisionContext{ModelID: argonHigh}
 	tracker := NewCooldownTracker()
 	tracker.MarkCooldown(acc.ID, time.Hour, "gemini")
-	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, tracker, nil); len(got) != 0 {
-		t.Fatal("Argon must honor Gemini cooldown")
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, tracker, nil); len(got) != 1 {
+		t.Fatal("independent Argon must not inherit Gemini temporary cooldown")
 	}
 	breaker := NewAccountCircuitBreaker()
 	for range FailuresToTrip {
 		breaker.RecordFailure(acc.ID, "gemini", 500)
 	}
-	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, nil, breaker); len(got) != 0 {
-		t.Fatal("Argon must honor Gemini circuit breaker")
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, nil, breaker); len(got) != 1 {
+		t.Fatal("Argon must not inherit Gemini circuit breaker")
 	}
 	// 普通模型仍兼容启动时完全没有快照的旧行为，Argon 则等待刷新。
 	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 0 {

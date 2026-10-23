@@ -83,7 +83,7 @@ const blockCode = ts.transpileModule(`const Component = ${blockInitializer.getTe
   compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ESNext },
 }).outputText;
 const Row = new Function('React', 'useTranslation', 'quotaColorVar', 'resetDisplayText', 'useAnimatedQuotaPercentage', 'StudioCircularGauge', `${blockCode}; return Component;`)(
-  React, () => ({ t: (key) => key === 'accountsQuotaUnavailable' ? '暂不可用' : key, s: {} }),
+  React, () => ({ t: (key) => key === 'accountsQuotaUnknown' ? '额度待确认' : key, s: {} }),
   (pct) => pct <= 0 ? 'red' : 'green',
   () => ['重置倒计时', '10/30 09:53'],
   (pct) => pct,
@@ -95,15 +95,15 @@ const renderRow = (props) => renderToStaticMarkup(React.createElement(Row, {
   isBlockedByWeekly: false, isDark: false, prominentTitle: true, ...props,
 }));
 
-test('无额度显示灰色 0% 和暂不可用，不残留重置时间；有无额度使用同一高度', () => {
+test('无额度显示待确认而非 0%，不残留重置时间；有无额度使用同一高度', () => {
   for (const unavailable of [true, false]) {
     const html = renderRow({ unavailable });
     assert.match(html, /flex h-11 w-full/);
     assert.match(html, /text-\[14px\] font-bold/);
     assert.match(html, unavailable ? /data-quota="0"/ : /data-quota="77"/);
     if (unavailable) {
-      assert.match(html, /0%/);
-      assert.match(html, /暂不可用/);
+      assert.doesNotMatch(html, /0%/);
+      assert.match(html, /额度待确认/);
       assert.match(html, /data-color="var\(--studio-text-muted, #64748B\)"/);
       assert.doesNotMatch(html, /重置倒计时|10\/30/);
     } else {
@@ -113,7 +113,7 @@ test('无额度显示灰色 0% 和暂不可用，不残留重置时间；有无�
     }
   }
   assert.match(cardSource, /state\.modelTab === 'GEMINI' && \(/);
-  assert.doesNotMatch(cardSource, /state\.modelTab === 'GEMINI' && argon &&/);
+  assert.match(cardSource, /const argonWeekly/);
 });
 
 test('真实耗尽仍保留重置时间；共享池不显示暂不可用', () => {

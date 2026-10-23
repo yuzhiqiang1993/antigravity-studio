@@ -220,11 +220,13 @@ func (s *StickySessionAccountSelector) InvalidateAccountFamily(accountID, family
 }
 
 // countBindingsLocked 统计各候选账号当前活跃绑定的会话数
-func (s *StickySessionAccountSelector) countBindingsLocked(now time.Time) map[string]int {
+func (s *StickySessionAccountSelector) countBindingsLocked(group string) map[string]int {
 	counts := make(map[string]int)
 	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
 		item := elem.Value.(*lruItem)
-		counts[item.accountID]++
+		if strings.HasSuffix(item.key, ":"+group) {
+			counts[item.accountID]++
+		}
 	}
 	return counts
 }
@@ -264,10 +266,13 @@ func (s *StickySessionAccountSelector) FindBoundAccountBySessionPrefix(sessionID
 	return s.findBoundAccountBySessionPrefixLocked(sessionID)
 }
 
-func (s *StickySessionAccountSelector) findBoundAccountBySessionPrefixLocked(sessionID string) (string, bool) {
+func (s *StickySessionAccountSelector) findBoundAccountBySessionPrefixLocked(sessionID string, excludedGroup ...string) (string, bool) {
 	prefix := sessionID + ":"
 	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
 		item := elem.Value.(*lruItem)
+		if len(excludedGroup) > 0 && strings.HasSuffix(item.key, ":"+excludedGroup[0]) {
+			continue
+		}
 		if strings.HasPrefix(item.key, prefix) {
 			return item.accountID, true
 		}
@@ -285,7 +290,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		return nil, fmt.Errorf("no candidate accounts available")
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 	sessionID := dCtx.SessionID
 
 	parentID := dCtx.ParentSessionID
@@ -319,16 +324,18 @@ func (s *StickySessionAccountSelector) SelectAccount(
 					}
 				}
 			}
-			if boundAccID, ok := s.findBoundAccountBySessionPrefixLocked(effectiveSessionID); ok {
-				for i := range accounts {
-					if accounts[i].ID == boundAccID {
-						host := ResolveHostAccount(accounts, dCtx)
-						return &model.AccountSelectionDecision{
-							SelectedAccount: &accounts[i],
-							Strategy:        model.StrategyStickySession,
-							IsRelayed:       IsRelayedAccount(&accounts[i], host),
-							Reason:          "Auxiliary task reused session binding from another family",
-						}, nil
+			// Preserve legacy Gemini/Claude auxiliary reuse, without crossing the Argon group.
+			if family != model.QuotaGroupGeminiArgon {
+				if boundAccID, ok := s.findBoundAccountBySessionPrefixLocked(effectiveSessionID, model.QuotaGroupGeminiArgon); ok {
+					for i := range accounts {
+						if accounts[i].ID == boundAccID {
+							host := ResolveHostAccount(accounts, dCtx)
+							return &model.AccountSelectionDecision{
+								SelectedAccount: &accounts[i], Strategy: model.StrategyStickySession,
+								IsRelayed: IsRelayedAccount(&accounts[i], host),
+								Reason:    "Auxiliary task reused session binding from another family",
+							}, nil
+						}
 					}
 				}
 			}
@@ -369,7 +376,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	}
 
 	// 2. 全新绑定：独占优先与平滑分摊
-	counts := s.countBindingsLocked(time.Now())
+	counts := s.countBindingsLocked(family)
 
 	// 优先挑选活跃绑定数为 0 的空闲账号（独占优先）
 	var idleCandidates []model.AccountInfo
@@ -422,7 +429,7 @@ func (s *StickySessionAccountSelector) SelectNextAfterFailure(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
-	family := ResolveModelFamily(dCtx.ModelID)
+	family := ResolveQuotaFamily(dCtx.ModelID)
 
 	// 仅清理失败账号在该模型族的绑定，保留其它模型族的粘性映射。
 	s.InvalidateAccountFamily(failedAccountID, family)

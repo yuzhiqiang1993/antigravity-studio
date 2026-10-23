@@ -11,7 +11,7 @@
     "test:release-assets": "node --test scripts/check-release-assets.test.mjs",
 
     "preview": "vite preview",
-    "verify": "node --experimental-strip-types scripts/verify-pure-logic.mjs && node --experimental-strip-types scripts/verify-account-tier.mjs && node scripts/verify-account-api-debug.mjs && node --experimental-strip-types --test scripts/verify-claude-model-versions.test.mjs scripts/verify-argon-quota.test.mjs scripts/verify-shared-controls.test.mjs",
+    "verify": "node --experimental-strip-types scripts/verify-pure-logic.mjs && node --experimental-strip-types scripts/verify-account-tier.mjs && node scripts/verify-account-api-debug.mjs && node --experimental-strip-types --test scripts/verify-claude-model-versions.test.mjs scripts/verify-argon-quota.test.mjs scripts/verify-shared-controls.test.mjs scripts/verify-model-capabilities.test.mjs scripts/verify-argon-ui.test.mjs",
     "check:bindings": "node scripts/check-bindings.mjs",
     "prebuild": "node scripts/check-bindings.mjs"
   },

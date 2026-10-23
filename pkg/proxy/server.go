@@ -706,7 +706,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	isBYOK := byokRoute != nil
 
-	var account *model.AccountInfo
 	var isRelayed bool
 	var routingStrategy model.AccountSelectionStrategy
 	var decisionReason string
@@ -717,20 +716,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// BYOK 没有选中 Google 账号，供应商归因在实际执行路由解析后单独发布。
 		accountID = ""
 		isRelayed = false
-	} else if s.accountPool != nil {
-		if decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx); err == nil && decision != nil {
-			account = decision.SelectedAccount
-			isRelayed = decision.IsRelayed
-			routingStrategy = decision.Strategy
-			decisionReason = decision.Reason
-		} else {
-			account, isRelayed = s.accountPool.SelectAccount(sessionID, modelID)
-		}
-		if account != nil {
-			accountEmail = account.Profile.Email
-			accountID = account.ID
-		}
 	}
+	// This handler only executes BYOK routes. A missing route is not a Google
+	// account attempt and must not reserve a pool lease or create a binding.
 
 	attribution := model.SessionAttribution{
 		RequestedModelID: requestedModelID,
@@ -823,7 +811,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, byokObservation{
 		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
 			isBYOK = true
-			account = nil
 			isRelayed, routingStrategy, decisionReason = false, "", ""
 			accountID, accountEmail = "", ""
 			attribution.RuntimeModelID = route.Variant.RuntimeModelID
@@ -987,17 +974,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		s.enqueueActivity(finalLog, payload)
-	}
-
-	// 真实回执闭环：把上游执行结果反馈给调度池断路器与遥测
-	if account != nil {
-		s.accountPool.ReportRelayResult(account.ID, &model.RelayResult{
-			AccountID:  account.ID,
-			StatusCode: statusCode,
-			DurationMs: duration,
-			IsSuccess:  statusCode >= 200 && statusCode < 300,
-			ModelID:    modelID,
-		}, modelID)
 	}
 
 	if s.onEvent != nil {
@@ -1549,11 +1525,15 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		requestStrategy = s.accountPool.GetStrategy()
 	}
 	relayEnabledForRequest := s.accountPool != nil && s.accountStore != nil && requestRelayConfig.Enabled && len(s.accountStore.GetAccounts()) >= 2
+	var reservation *model.RelayReservation
+	routingDenied := false
 
 	if isAiChat {
 		if s.accountPool != nil {
 			decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx)
+			routingDenied = errors.Is(err, pool.ErrRoutingDenied)
 			if err == nil && decision != nil {
+				reservation = decision.Reservation
 				account = decision.SelectedAccount
 				isRelayed = decision.IsRelayed
 				routingStrategy = decision.Strategy
@@ -1568,9 +1548,12 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 
 		// 账号池预检快速失败拦截（1:1 对齐 CMP OfficialPassthroughPreflight）
 		// 当开启账号池调度且经多级流水线后全池无可用账号时，直接返回友好错误，杜绝无效向上游重试空耗
-		if s.accountPool != nil && requestRelayConfig.Enabled && account == nil {
+		if s.accountPool != nil && (routingDenied || requestRelayConfig.Enabled || pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon) && account == nil {
 			family := pool.ResolveModelFamily(modelID)
 			familyName := family
+			if pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon {
+				familyName = "Gemini Argon"
+			}
 			if familyName == "" {
 				familyName = "Gemini"
 			} else {
@@ -1800,6 +1783,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	strictPoolRequest := isAiChat && relayEnabledForRequest && (requestStrategy == model.StrategyFailoverRelay || requestStrategy == model.StrategyResetFirst)
 	var pendingDecision *model.AccountSelectionDecision
 	onRelayDecision := func(decision *model.AccountSelectionDecision) {
+		reservation = decision.Reservation
 		pendingDecision = decision
 	}
 	// 池 API 尚不接受请求级策略快照；若全局配置已切换，则失败关闭，不能接受放宽后的决策。
@@ -1829,6 +1813,9 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			decision, err = s.accountPool.SelectNextAfterFailure(r.Context(), failed.ID, retryContext)
 		}
 		if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != requestStrategy || !relayModeActive() {
+			if decision != nil && decision.SelectedAccount != nil {
+				s.accountPool.BeginRelayAttempt(decision.SelectedAccount.ID, retryContext.ModelID, decision.Reservation).Cancel()
+			}
 			return nil
 		}
 		return decision
@@ -1849,6 +1836,12 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			decision = selected
 		})
 		if decision != nil {
+			// Control-plane success is not a generation probe. Release the exact
+			// reservation now; this path never completes a RelayAttempt.
+			if token := decision.Reservation; token != nil {
+				s.accountPool.GetCircuitBreaker().ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
+				decision.Reservation = nil
+			}
 			onRelayDecision(decision)
 		}
 		return nextAccount, nextRelayed
@@ -1900,8 +1893,29 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		s.enqueueActivity(failedLog, payload)
 	}
 
+	acquireInPlaceRetry := func() bool {
+		if !isAiChat || finalAccount == nil || s.accountPool == nil {
+			return true
+		}
+		if relayEnabledForRequest && !relayModeActive() {
+			return false
+		}
+		retryContext := dCtx
+		retryContext.ActiveHostIDs = s.resolveActiveHostIDs()
+		var admitted bool
+		reservation, admitted = s.accountPool.AcquireRetryLease(finalAccount.ID, retryContext)
+		return admitted
+	}
+	var finalAttempt *pool.RelayAttempt
+	var attemptStart time.Time
+	defer func() { finalAttempt.Cancel() }()
 retryLoop:
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
+		attemptStart = time.Now()
+		finalAttempt = nil
+		if isAiChat && finalAccount != nil && s.accountPool != nil {
+			finalAttempt = s.accountPool.BeginRelayAttempt(finalAccount.ID, modelID, reservation)
+		}
 		upstreamReq, buildErr := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
 		if buildErr != nil {
 			attribution.StatusCode = http.StatusInternalServerError
@@ -1935,18 +1949,38 @@ retryLoop:
 		syncAttemptAttribution()
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
+			code := http.StatusBadGateway
+			if r.Context().Err() != nil {
+				code = 499
+			}
+			finalAttempt.Complete(&model.RelayResult{StatusCode: code, DurationMs: time.Since(attemptStart).Milliseconds()})
 			lastErr = doErr
 			// 传输层异常同样按退避重试处理
 			if r.Context().Err() != nil {
 				break
 			}
 			if attempt < maxOfficialRetries {
-				time.Sleep(time.Duration(CalculateBackoffMs(attempt, 0, false)) * time.Millisecond)
+				select {
+				case <-r.Context().Done():
+					break retryLoop
+				case <-time.After(time.Duration(CalculateBackoffMs(attempt, 0, false)) * time.Millisecond):
+				}
+				if !acquireInPlaceRetry() {
+					break
+				}
 				continue
 			}
 			break
 		}
 
+		if resp.StatusCode >= 400 {
+			kind := ""
+			if finalAttempt != nil {
+				kind = relayFailureKind(resp)
+			}
+			finalAttempt.Complete(&model.RelayResult{StatusCode: resp.StatusCode,
+				DurationMs: time.Since(attemptStart).Milliseconds(), FailureKind: kind})
+		}
 		lastStatusCode = resp.StatusCode
 		if isAiChat {
 			if headerModel := sniffModelFromHeaders(resp.Header); headerModel != "" {
@@ -1979,15 +2013,21 @@ retryLoop:
 				if isAiChat && relayEnabledForRequest {
 					// 刷新凭据不恢复调度资格；所有池策略都按最新状态重新准入。
 					// 若选择器不再选择原号，换号统一交给下方失败重选路径。
-					if decision := selectPoolRetry(nil); decision != nil && decision.SelectedAccount.ID == refreshedAcc.ID {
-						tokenRefreshed = true
-						decision.SelectedAccount.Tokens = refreshedAcc.Tokens
+					if decision := selectPoolRetry(nil); decision != nil {
+						tokenRefreshed = decision.SelectedAccount.ID == refreshedAcc.ID
+						if tokenRefreshed {
+							decision.SelectedAccount.Tokens = refreshedAcc.Tokens
+						}
 						onRelayDecision(decision)
 						_ = resp.Body.Close()
 						finalAccount, finalRelayed = decision.SelectedAccount, decision.IsRelayed
 						continue
 					}
 				} else {
+					if isAiChat && !acquireInPlaceRetry() {
+						upstreamResp = resp
+						break
+					}
 					_ = resp.Body.Close()
 					finalAccount = refreshedAcc
 					tokenRefreshed = true
@@ -2015,14 +2055,6 @@ retryLoop:
 		if !ShouldRetryUpstream(resp.StatusCode) {
 			// 403 权限失败：与 CMP 一致，先记录长冷却，再尝试接力到其它合格账号。
 			if isAiChat && finalAccount != nil && resp.StatusCode == http.StatusForbidden {
-				s.accountPool.ReportRelayResult(finalAccount.ID, &model.RelayResult{
-					AccountID:  finalAccount.ID,
-					StatusCode: resp.StatusCode,
-					DurationMs: time.Since(start).Milliseconds(),
-					IsSuccess:  false,
-					ModelID:    modelID,
-				}, modelID)
-
 				if attempt < maxOfficialRetries {
 					if nextAccount, nextRelayed := selectRetryAccount(finalAccount); nextAccount != nil && nextAccount.ID != finalAccount.ID {
 						log.Printf("[ProxyServer] 账号 %s 遭遇 403，切换接力至 %s",
@@ -2035,32 +2067,11 @@ retryLoop:
 				}
 			}
 
-			// 401 仅在刷新与接力均失败后记录为瞬态故障（不污染配额耗尽锁）。
-			if isAiChat && finalAccount != nil && resp.StatusCode == http.StatusUnauthorized {
-				s.accountPool.ReportRelayResult(finalAccount.ID, &model.RelayResult{
-					AccountID:  finalAccount.ID,
-					StatusCode: resp.StatusCode,
-					DurationMs: time.Since(start).Milliseconds(),
-					IsSuccess:  false,
-					ModelID:    modelID,
-				}, modelID)
-			}
 			upstreamResp = resp
 			break
 		}
 
 		retryAfterMs, hasRetryAfter := ParseRetryAfterMs(resp.Header)
-
-		// 记录失败闭环：断路器 + EWMA 遥测 + 429 冷却
-		if finalAccount != nil {
-			s.accountPool.ReportRelayResult(finalAccount.ID, &model.RelayResult{
-				AccountID:  finalAccount.ID,
-				StatusCode: resp.StatusCode,
-				DurationMs: time.Since(start).Milliseconds(),
-				IsSuccess:  false,
-				ModelID:    modelID,
-			}, modelID)
-		}
 
 		if attempt >= maxOfficialRetries {
 			upstreamResp = resp
@@ -2078,7 +2089,7 @@ retryLoop:
 			continue
 		}
 
-		if strictPoolRequest && resp.StatusCode == http.StatusTooManyRequests {
+		if (strictPoolRequest || (isAiChat && pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon)) && resp.StatusCode == http.StatusTooManyRequests {
 			// 429 已进入冷却；严格策略无合格替代号时保留原始错误，不退守冷却账号。
 			upstreamResp = resp
 			break
@@ -2088,13 +2099,17 @@ retryLoop:
 		backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
 		log.Printf("[ProxyServer] 上游返回 %d，%dms 后原地重试 (第 %d/%d 次)",
 			resp.StatusCode, backoffMs, attempt+1, maxOfficialRetries)
-		_ = resp.Body.Close()
-
 		select {
 		case <-r.Context().Done():
+			_ = resp.Body.Close()
 			break retryLoop
 		case <-time.After(time.Duration(backoffMs) * time.Millisecond):
 		}
+		if !acquireInPlaceRetry() {
+			upstreamResp = resp
+			break
+		}
+		_ = resp.Body.Close()
 	}
 
 	if upstreamResp == nil {
@@ -2291,15 +2306,11 @@ retryLoop:
 	}
 
 	// 真实回执闭环：成功结果同样反馈给断路器与遥测
-	if isAiChat && finalAccount != nil {
-		s.accountPool.ReportRelayResult(finalAccount.ID, &model.RelayResult{
-			AccountID:  finalAccount.ID,
-			StatusCode: upstreamResp.StatusCode,
-			DurationMs: duration,
-			IsSuccess:  upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300,
-			ModelID:    modelID,
-		}, modelID)
-	}
+	finalAttempt.Complete(&model.RelayResult{
+		StatusCode: upstreamResp.StatusCode,
+		DurationMs: time.Since(attemptStart).Milliseconds(),
+		IsSuccess:  upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && !responseFailed && responseErr == nil && r.Context().Err() == nil,
+	})
 
 	if isAiChat && s.onEvent != nil {
 		s.onEvent(model.TopologyEvent{

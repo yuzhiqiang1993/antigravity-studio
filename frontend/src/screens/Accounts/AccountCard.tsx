@@ -22,6 +22,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '.
 import { calculateAccountDiagnosis } from './displaySorter';
 import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
+import { accountCapabilities } from './modelCapabilities';
 import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
 import { useTranslation } from '../../i18n';
 import {
@@ -432,7 +433,7 @@ const RingQuotaRow: React.FC<{
     : quotaColorVar(pct);
 
   const [description, formattedDate] = unavailable
-    ? [t('accountsQuotaUnavailable'), null]
+    ? [descriptionOverride || t('accountsQuotaUnknown'), null]
     : descriptionOverride ? [descriptionOverride, null] : resetDisplayText(
     {
       id: '',
@@ -505,7 +506,7 @@ const RingQuotaRow: React.FC<{
           className="w-[46px] text-right font-mono text-[16px] font-bold"
           style={{ color: barColor }}
         >
-          {unavailable ? 0 : animatedPct}%
+          {unavailable ? '—' : `${animatedPct}%`}
         </span>
         <StudioCircularGauge percentage={pct} barColor={barColor} size={26} strokeWidth={4.5} />
       </div>
@@ -548,8 +549,8 @@ const RingQuotaMatrixBlock: React.FC<{
   const group = groups.find((g) => (g.family || '').toLowerCase() === family);
   const status = modelTab === 'GEMINI' ? geminiStatus : claudeStatus;
 
-  const fiveHour = group?.buckets?.find((b) => b.window === '5h') || group?.buckets?.[0];
-  const weekly = group?.buckets?.find((b) => b.window === 'weekly') || group?.buckets?.[1];
+  const fiveHour = group?.buckets?.find((b) => b.window === '5h');
+  const weekly = group?.buckets?.find((b) => b.window === 'weekly');
 
   const isWeeklyExhausted = !!weekly && ((weekly.percentage ?? 0) <= 0 || weekly.isExhausted);
 
@@ -850,6 +851,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
   const claudeVersions = useMemo(() => claudeModelVersions(quotaSnapshot?.models), [quotaSnapshot?.models]);
   const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
+  const capabilities = accountCapabilities(quotaSnapshot);
   const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
     : undefined);
@@ -874,7 +876,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const tierLabelMap: Record<string, string> = {
     ULTRA: t('accountsTierUltra'),
-    PRO: t('accountsTierPro'),
+    PRO: capabilities.cohort === 'enabled' ? t('accountsNewModelsBadge') : t('accountsTierPro'),
     ENTERPRISE: t('accountsTierEnterprise'),
     FREE: t('accountsTierFree'),
   };
@@ -889,7 +891,8 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   })();
 
   const tierTooltip =
-    tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
+    tier === 'PRO' && capabilities.cohort === 'enabled' ? t('accountsNewModelsHint')
+      : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
       ? t('accountsTierProGeminiOnlyTooltip')
       : null;
 
@@ -934,7 +937,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
       <div className="flex h-6 w-full items-center justify-between">
         <div className="flex min-w-0 flex-1 items-center pr-1.5">
-          <StudioTooltip text={t('accountsEmailTooltip', { email: account.email })} position="below">
+          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
             <button
               type="button"
               onClick={() => actions.onCopyEmail?.()}

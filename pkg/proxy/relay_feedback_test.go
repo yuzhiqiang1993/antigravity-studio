@@ -1,0 +1,289 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+)
+
+func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+		status           int
+	}{
+		{"ambiguous", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"rate limit exceeded"}}`, "", 429},
+		{"quota", `{"error":{"details":[{"reason":"WEEKLY_QUOTA_EXHAUSTED"}]}}`, "quota_exhausted", 429},
+		{"weekly message", `{"error":{"message":"Weekly quota exhausted"}}`, "quota_exhausted", 429},
+		{"model denied", `{"error":{"message":"model not enabled"}}`, "", 403},
+		{"revoked", `{"error":{"details":[{"reason":"CREDENTIALS_REVOKED"}]}}`, "account_unavailable", 401},
+		{"unstructured", `weekly quota exhausted`, "", 429},
+		{"oversized", strings.Repeat("x", 100000), "", 429},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+			if got := relayFailureKind(resp); got != tc.want {
+				t.Fatalf("kind=%s want=%s", got, tc.want)
+			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || string(body) != tc.body {
+				t.Fatal("classification consumed/corrupted forwarded body")
+			}
+			_ = resp.Body.Close()
+		})
+	}
+}
+
+func TestOfficialAttemptReportsOnce(t *testing.T) {
+	for _, status := range []int{401, 403, 429, 503} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": []string{"0"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"fixture failure"}}`)), Request: r}, nil
+			})}
+			response := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+			if response.Code != status {
+				t.Fatalf("status=%d want=%d", response.Code, status)
+			}
+			_, rate := s.accountPool.GetTelemetry().GetEWMA("primary")
+			if want := math.Pow(.95, float64(attempts)); math.Abs(rate-want) > 1e-9 {
+				t.Fatalf("attempts=%d successRate=%g want=%g (duplicate or omitted feedback)", attempts, rate, want)
+			}
+			if status != 503 && attempts != 1 {
+				t.Fatalf("unexpected attempts=%d", attempts)
+			}
+		})
+	}
+}
+
+func TestControlPlane503RetryDoesNotLeaseGenerationProbe(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"primary", "backup"} {
+		if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	breaker := s.accountPool.GetCircuitBreaker()
+	for range pool.FailuresToTrip {
+		breaker.RecordFailure("backup", "gemini", 503)
+	}
+	_, _, retryAt := breaker.GetState("backup", "gemini")
+	// Exercise the real OPEN -> HALF_OPEN transition without test-only mutators.
+	if wait := time.Until(retryAt); wait > 0 {
+		time.Sleep(wait + time.Millisecond)
+	}
+	if state, _, _ := breaker.GetState("backup", "gemini"); state != model.CircuitBreakerHalfOpen {
+		t.Fatal("backup is not half-open")
+	}
+	attempts := 0
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		status := http.StatusOK
+		if attempts == 1 {
+			status = http.StatusServiceUnavailable
+		}
+		if attempts == 2 {
+			assignments := s.accountPool.GetActiveRelayAssignments()
+			if len(assignments) != 1 || assignments[0].ServingAccountID != "backup" {
+				t.Fatalf("503 did not select backup: %+v", assignments)
+			}
+			if !breaker.CanAcquireLease("backup", "gemini", true) {
+				t.Error("control-plane retry retained the generation probe")
+			}
+		}
+		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	})}
+	response := runOfficialRecoveryRequest(t, s, "/v1internal:loadCodeAssist", "primary-token")
+	if response.Code != 200 || attempts != 2 {
+		t.Fatalf("status=%d attempts=%d", response.Code, attempts)
+	}
+	if state, _, _ := breaker.GetState("backup", "gemini"); state != model.CircuitBreakerHalfOpen {
+		t.Fatalf("control response changed generation breaker state to %s", state)
+	}
+	token, ok := breaker.AcquireLease("backup", "gemini")
+	if !ok {
+		t.Fatal("control-plane retry leaked its probe reservation")
+	}
+	breaker.ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
+	if latency, rate := s.accountPool.GetTelemetry().GetEWMA("backup", "gemini"); latency != pool.DefaultBaselineLatencyMs || rate != 1 {
+		t.Fatal("control-plane response recorded generation telemetry")
+	}
+}
+
+func TestOfficialTransportFailuresReportOnce(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	attempts := 0
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		return nil, errors.New("fixture connection lost")
+	})}
+	response := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+	if response.Code != 502 {
+		t.Fatalf("status=%d", response.Code)
+	}
+	_, rate := s.accountPool.GetTelemetry().GetEWMA("primary")
+	if want := math.Pow(.95, float64(attempts)); math.Abs(rate-want) > 1e-9 {
+		t.Fatalf("attempts=%d successRate=%g want=%g", attempts, rate, want)
+	}
+}
+
+func proxyArgonQuota(id string, shared bool) model.AccountQuotaSnapshot {
+	family, reset := "gemini", time.Now().Add(time.Hour).Unix()
+	weekly := model.ModelQuotaInfo{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset}
+	five := weekly
+	five.ID = "gemini-5h"
+	five.Window = model.QuotaWindowFiveHour
+	snap := model.AccountQuotaSnapshot{AccountID: id, FetchedAt: 100, Groups: []model.QuotaGroup{{Family: family, Buckets: []model.ModelQuotaInfo{weekly, five}}}}
+	for _, id := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
+		q := weekly
+		q.ID = id
+		snap.Models = append(snap.Models, q)
+	}
+	if !shared {
+		weekly.ID = "gemini-argon-weekly"
+		snap.Groups = append(snap.Groups, model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: family, Buckets: []model.ModelQuotaInfo{weekly}})
+	}
+	return snap
+}
+
+func runArgonFeedbackRequest(t *testing.T, s *Server) *httptest.ResponseRecorder {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"gemini-4-argon-high","contents":[{"role":"user","parts":[{"text":"hello"}]}]}`)).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer primary-token")
+	recorder := httptest.NewRecorder()
+	s.handleOfficialRequest(recorder, req)
+	return recorder
+}
+
+func TestOfficialArgonFeedbackUsesAttemptStartSnapshot(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(map[bool]string{false: "independent", true: "shared"}[shared], func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			if err := s.accountStore.SaveQuotaSnapshot("primary", proxyArgonQuota("primary", shared)); err != nil {
+				t.Fatal(err)
+			}
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				fresh := proxyArgonQuota("primary", !shared)
+				fresh.FetchedAt = 200
+				if err := s.accountStore.SaveQuotaSnapshot("primary", fresh); err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"details":[{"reason":"QUOTA_EXHAUSTED"}]}}`)), Request: r}, nil
+			})}
+			response := runArgonFeedbackRequest(t, s)
+			if response.Code != 429 || attempts != 1 {
+				t.Fatalf("status=%d attempts=%d", response.Code, attempts)
+			}
+			want, other := "quota/gemini-argon", "quota/gemini"
+			if shared {
+				want, other = other, want
+			}
+			ct := s.accountPool.GetCooldownTracker()
+			if !ct.IsCoolingDown("primary", want) || ct.IsCoolingDown("primary", other) {
+				t.Fatal("feedback followed refreshed quota pool instead of attempt-start pool")
+			}
+			_, ordinary := s.accountPool.GetTelemetry().GetEWMA("primary", "gemini")
+			_, argon := s.accountPool.GetTelemetry().GetEWMA("primary", model.QuotaGroupGeminiArgon)
+			if ordinary != 1 || argon != .95 {
+				t.Fatalf("group telemetry ordinary=%g argon=%g", ordinary, argon)
+			}
+		})
+	}
+}
+
+func TestArgonNoAccountFailsWithoutRelayOrModelFallback(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		called = true
+		return nil, errors.New("must not contact upstream")
+	})}
+	response := runArgonFeedbackRequest(t, s)
+	if called || response.Code != 429 || !strings.Contains(response.Body.String(), "Argon") {
+		t.Fatalf("called=%t status=%d body=%s", called, response.Code, response.Body.String())
+	}
+}
+
+func TestRelayDisabledOrdinaryRoutingDenialIsNotTokenPassthrough(t *testing.T) {
+	for _, condition := range []string{"shared quota exhausted", "model denied", "account denied", "independent Argon exhausted", "no managed accounts"} {
+		t.Run(condition, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			shared := condition != "independent Argon exhausted"
+			if err := s.accountStore.SaveQuotaSnapshot("primary", proxyArgonQuota("primary", shared)); err != nil {
+				t.Fatal(err)
+			}
+			switch condition {
+			case "shared quota exhausted", "independent Argon exhausted":
+				s.accountPool.BeginRelayAttempt("primary", "gemini-4-argon-high").Complete(&model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted"})
+			case "model denied":
+				s.accountPool.BeginRelayAttempt("primary", "gemini-2.5-pro").Complete(&model.RelayResult{StatusCode: 403})
+			case "account denied":
+				s.accountPool.BeginRelayAttempt("primary", "gemini-4-argon-high").Complete(&model.RelayResult{StatusCode: 403, FailureKind: "account_unavailable"})
+			case "no managed accounts":
+				if err := s.accountStore.SaveAccounts(nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				if r.Header.Get("Authorization") != "Bearer primary-token" {
+					t.Errorf("legacy incoming token changed: %s", r.Header.Get("Authorization"))
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`)), Request: r}, nil
+			})}
+			req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"gemini-2.5-pro","contents":[{"role":"user","parts":[{"text":"hello"}]}]}`))
+			req.Header.Set("Authorization", "Bearer primary-token")
+			response := httptest.NewRecorder()
+			s.handleOfficialRequest(response, req)
+			allowed := condition == "independent Argon exhausted" || condition == "no managed accounts"
+			if allowed {
+				if attempts != 1 || response.Code != 200 {
+					t.Fatalf("legacy/isolation compatibility changed: attempts=%d status=%d", attempts, response.Code)
+				}
+			} else if attempts != 0 || response.Code != 429 {
+				t.Fatalf("managed denial leaked incoming token upstream: attempts=%d status=%d", attempts, response.Code)
+			}
+		})
+	}
+}
+
+func TestMissingBYOKRouteDoesNotFeedbackOrBindPool(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"claude-sonnet-4","session_id":"no-route","messages":[{"role":"user","content":"hello"}]}`))
+	recorder := httptest.NewRecorder()
+	s.handleChatCompletions(recorder, req)
+	if recorder.Code != 404 {
+		t.Fatalf("status=%d", recorder.Code)
+	}
+	if len(s.accountPool.GetSessionServingAccounts()) != 0 {
+		t.Fatal("missing BYOK route occupied a pool binding")
+	}
+	latency, rate := s.accountPool.GetTelemetry().GetEWMA("primary")
+	if latency != 400 || rate != 1 {
+		t.Fatal("local route error was reported as upstream account attempt")
+	}
+}

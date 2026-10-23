@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -26,14 +27,16 @@ type breakerEntry struct {
 	nextRetryTime       time.Time
 	halfOpenProbeLeased bool
 	probeLeaseTime      time.Time
+	generation          uint64
 }
 
 // AccountCircuitBreaker 三态断路器 (CLOSED, OPEN, HALF_OPEN)
 type AccountCircuitBreaker struct {
-	mu      sync.RWMutex
-	entries map[string]*breakerEntry // key: accountID + ":" + family
-	rng     *rand.Rand
-	rngMu   sync.Mutex
+	mu             sync.RWMutex
+	entries        map[string]*breakerEntry // key: accountID + ":" + family
+	rng            *rand.Rand
+	rngMu          sync.Mutex
+	nextGeneration atomic.Uint64
 }
 
 func NewAccountCircuitBreaker() *AccountCircuitBreaker {
@@ -62,7 +65,8 @@ func (cb *AccountCircuitBreaker) getEntry(accountID, family string) *breakerEntr
 		return entry
 	}
 	entry = &breakerEntry{
-		state: model.CircuitBreakerClosed,
+		state:      model.CircuitBreakerClosed,
+		generation: cb.nextGeneration.Add(1),
 	}
 	cb.entries[key] = entry
 	return entry
@@ -70,6 +74,16 @@ func (cb *AccountCircuitBreaker) getEntry(accountID, family string) *breakerEntr
 
 // CanAcquireLease 检查该账号是否可被调度执行。若处于 HALF_OPEN 且 dryRun=false，原子抢占单探针许可证
 func (cb *AccountCircuitBreaker) CanAcquireLease(accountID, family string, dryRun bool) bool {
+	_, ok := cb.acquireLease(accountID, family, dryRun)
+	return ok
+}
+
+// AcquireLease returns the reservation from the same critical section that grants it.
+func (cb *AccountCircuitBreaker) AcquireLease(accountID, group string) (*model.RelayReservation, bool) {
+	return cb.acquireLease(accountID, group, false)
+}
+
+func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun bool) (*model.RelayReservation, bool) {
 	entry := cb.getEntry(accountID, family)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
@@ -78,11 +92,11 @@ func (cb *AccountCircuitBreaker) CanAcquireLease(accountID, family string, dryRu
 
 	switch entry.state {
 	case model.CircuitBreakerClosed:
-		return true
+		return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
 
 	case model.CircuitBreakerOpen:
 		if now.Before(entry.nextRetryTime) {
-			return false
+			return nil, false
 		}
 		// 退避时间已到，自动转移至 HALF_OPEN
 		entry.state = model.CircuitBreakerHalfOpen
@@ -99,25 +113,29 @@ func (cb *AccountCircuitBreaker) CanAcquireLease(accountID, family string, dryRu
 			if !dryRun {
 				entry.halfOpenProbeLeased = true
 				entry.probeLeaseTime = now
+				entry.generation = cb.nextGeneration.Add(1)
 			}
-			return true
+			return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
 		}
-		return false
+		return nil, false
 
 	default:
-		return true
+		return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
 	}
 }
 
 // RecordSuccess 记录请求成功 (200 OK)。
 // 与 CMP 对齐：若断路器已处于 OPEN，在途迟滞成功不得冲刷熔断状态。
-func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string) {
+func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generation ...uint64) {
 	entry := cb.getEntry(accountID, family)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 
-	if entry.state == model.CircuitBreakerOpen {
+	if entry.state == model.CircuitBreakerOpen || (len(generation) > 0 && generation[0] != entry.generation) {
 		return
+	}
+	if entry.state == model.CircuitBreakerHalfOpen {
+		entry.generation = cb.nextGeneration.Add(1)
 	}
 
 	entry.state = model.CircuitBreakerClosed
@@ -128,7 +146,7 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string) {
 
 // RecordFailure 记录请求失败 (429 Too Many Requests 或 5xx Server Error)。
 // 403 仅由 CooldownTracker 记录长冷却，不计入断路器（对齐 CMP）。
-func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int) {
+func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int, generation ...uint64) {
 	if statusCode != 429 && (statusCode < 500 || statusCode > 599) {
 		return
 	}
@@ -138,7 +156,7 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 	defer entry.mu.Unlock()
 
 	// 已经 OPEN 时，后续在途失败不再重复递增 tripCount / 延长退避。
-	if entry.state == model.CircuitBreakerOpen {
+	if entry.state == model.CircuitBreakerOpen || (len(generation) > 0 && generation[0] != entry.generation) {
 		return
 	}
 
@@ -147,11 +165,34 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 
 	if entry.state == model.CircuitBreakerHalfOpen || entry.consecutiveFailures >= FailuresToTrip {
 		entry.state = model.CircuitBreakerOpen
+		entry.generation = cb.nextGeneration.Add(1)
 		entry.tripCount++
 		entry.halfOpenProbeLeased = false
 
 		backoffMs := cb.calculateBackoffMs(entry.tripCount)
 		entry.nextRetryTime = now.Add(time.Duration(backoffMs) * time.Millisecond)
+	}
+}
+
+// Unreserved legacy attempts may observe a closed breaker, but must never adopt
+// a half-open probe belonging to another request.
+func (cb *AccountCircuitBreaker) closedReservation(accountID, group string) *model.RelayReservation {
+	entry := cb.getEntry(accountID, group)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.state != model.CircuitBreakerClosed {
+		return nil
+	}
+	return &model.RelayReservation{AccountID: accountID, SchedulingGroup: group, Generation: entry.generation}
+}
+
+// ReleaseLease releases a probe on outcomes that do not trip or close the breaker.
+func (cb *AccountCircuitBreaker) ReleaseLease(accountID, group string, generation ...uint64) {
+	entry := cb.getEntry(accountID, group)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if len(generation) == 0 || generation[0] == entry.generation {
+		entry.halfOpenProbeLeased = false
 	}
 }
 
@@ -271,9 +312,14 @@ func (ct *CooldownTracker) Record429(accountID, family string, duration time.Dur
 	defer ct.mu.Unlock()
 	key := cooldownKey(accountID, family)
 	if duration > 0 {
-		ct.cooldowns[key] = time.Now().Add(duration)
+		until := time.Now().Add(duration)
+		if until.After(ct.cooldowns[key]) {
+			ct.cooldowns[key] = until
+		}
 	}
-	ct.exhaustedVersions[key] = fetchedAt
+	if previous, ok := ct.exhaustedVersions[key]; !ok || fetchedAt > previous {
+		ct.exhaustedVersions[key] = fetchedAt
+	}
 }
 
 // RecordForbidden 记录 403：保留长冷却，但不写入配额版本锁。
@@ -377,7 +423,7 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 		if !ok || snap.IsError || snap.IsForbidden {
 			continue
 		}
-		if failedVersion > 0 && snap.FetchedAt <= failedVersion {
+		if snap.FetchedAt <= failedVersion {
 			continue
 		}
 		if !quotasHealthyForFamily(&snap, family, thresholdPercent) {
@@ -386,7 +432,7 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 
 		delete(ct.exhaustedVersions, key)
 		delete(ct.cooldowns, key)
-		if ct.breaker != nil {
+		if ct.breaker != nil && !strings.HasPrefix(family, "quota/") {
 			ct.breaker.RecordSuccess(accountID, family)
 		}
 	}
@@ -402,6 +448,29 @@ func splitCooldownKey(key string) (accountID, family string) {
 func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
 	if snap == nil {
 		return false
+	}
+	if strings.HasPrefix(family, "quota/") {
+		scope := strings.TrimPrefix(family, "quota/")
+		// An independent pool disappearing must not recover from shared Gemini evidence.
+		if scope == model.QuotaGroupGeminiArgon {
+			return hasIndependentArgonQuota(snap) && eligibleArgonQuota(snap, 0, time.Now().Unix())
+		}
+		buckets := FamilyFiveHourQuotas(snap, scope)
+		if weekly := FamilyWeeklyQuota(snap, scope); weekly != nil {
+			buckets = append(buckets, *weekly)
+		}
+		if len(buckets) == 0 {
+			return false
+		}
+		for _, q := range buckets {
+			if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 ||
+				q.ResetTimeEpochSeconds == nil || *q.ResetTimeEpochSeconds <= time.Now().Unix() {
+				return false
+			}
+		}
+		// Thresholds belong to selection: a recovered low positive pool may still
+		// be used by Sticky/RR's relaxed tier, but never by a strict strategy.
+		return true
 	}
 	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
 

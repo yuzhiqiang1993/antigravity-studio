@@ -38,13 +38,7 @@ const PoolControls: React.FC<{
   const isClaudeTab = modelTab === 'CLAUDE';
   const strategyName = relayStrategyLabel(relayConfig.strategy, t);
 
-  const titleText = isClaudeTab
-    ? showTitle
-      ? t('accountsAggregatePoolClaudeTitle')
-      : t('accountsAggregatePoolClaudeShortTitle')
-    : showTitle
-      ? t('accountsAggregatePoolTitle')
-      : t('accountsAggregatePoolShortTitle');
+  const titleText = t('accountsGlobalScheduling');
 
   const iconAccent = isClaudeTab
     ? 'var(--studio-brand-claude, #C2410C)'
@@ -82,7 +76,8 @@ const PoolControls: React.FC<{
         </span>
       </div>
 
-      <StudioSwitch checked={relayConfig.enabled} onCheckedChange={onToggleEnabled} />
+      <StudioSwitch checked={relayConfig.enabled} onCheckedChange={onToggleEnabled}
+        label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>} />
 
       <div className="relative">
         <button
@@ -510,8 +505,8 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   return (
     <div className="flex w-full flex-col gap-1.5 px-4 py-1.5">
       {isWide ? (
-        <div className="flex w-full items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {controls}
             {threshold}
             {settings}

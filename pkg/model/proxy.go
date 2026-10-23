@@ -56,6 +56,7 @@ type RelayServingAssignment struct {
 	HostAccountID    string `json:"host_account_id"`
 	ServingAccountID string `json:"serving_account_id"`
 	Family           string `json:"family"`
+	SchedulingGroup  string `json:"scheduling_group,omitempty"`
 }
 
 // 预检无可用账号原因类别（1:1 对齐 CMP PreflightNoAccountReason）
@@ -69,12 +70,21 @@ const (
 	PreflightNoAccountReasonGeneric           = "GENERIC_UNQUALIFIED"
 )
 
+// RelayReservation is an in-process ownership token captured atomically with admission.
+// It is never sent over IPC or reconstructed from an account's current breaker state.
+type RelayReservation struct {
+	AccountID       string
+	SchedulingGroup string
+	Generation      uint64
+}
+
 // AccountSelectionDecision 调度决策结果
 type AccountSelectionDecision struct {
 	SelectedAccount *AccountInfo             `json:"selected_account"`
 	Strategy        AccountSelectionStrategy `json:"strategy"`
 	IsRelayed       bool                     `json:"is_relayed"`
 	Reason          string                   `json:"reason"`
+	Reservation     *RelayReservation        `json:"-"`
 }
 
 // RelayResult 中继执行结果回调
@@ -86,6 +96,8 @@ type RelayResult struct {
 	Error      string `json:"error,omitempty"`
 	ModelName  string `json:"model_name,omitempty"`
 	ModelID    string `json:"model_id,omitempty"`
+	// FailureKind requires explicit upstream evidence, never just an HTTP status.
+	FailureKind string `json:"failure_kind,omitempty"`
 }
 
 // ProxyRequest 代理转发请求模型

@@ -1000,6 +1000,7 @@ export interface RelayServingAssignment {
   host_account_id: string;
   serving_account_id: string;
   family: string;
+  scheduling_group?: string;
 }
 
 /** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。 */

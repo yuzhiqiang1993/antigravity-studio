@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as icons from 'lucide-react';
+import * as accountTypes from '../src/screens/Accounts/types.ts';
+import * as capabilities from '../src/screens/Accounts/modelCapabilities.ts';
+import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
+import * as sorter from '../src/screens/Accounts/displaySorter.ts';
+import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
+import * as strategies from '../src/utils/accountPoolStrategy.ts';
+import * as configSave from '../src/utils/configSave.ts';
+import { claudeModelVersions } from '../src/screens/Accounts/claudeModelVersions.ts';
+import { zhCN } from '../src/i18n/zh_CN.ts';
+import { enUS } from '../src/i18n/en_US.ts';
+import { resolveTierGroup } from '../src/screens/Accounts/tierResolver.ts';
+
+// Runs real component code with only shared control/animation leaves replaced.
+// This is markup and event regression coverage, not browser layout/visual validation.
+function compile(file, names, context) {
+  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const code = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node))
+    .map((node) => node.getText(source)).join('\n').replace(/^export /gm, '');
+  const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
+  return new Function(...Object.keys(context), `${js}\nreturn {${names.join(',')}};`)(...Object.values(context));
+}
+let dictionary = zhCN;
+const t = (key, params = {}) => Object.entries(params).reduce((text, [name, value]) => text.replaceAll('$' + name, String(value)), dictionary[key] || key);
+const useTranslation = () => ({ t, s: dictionary });
+const pass = ({ children }) => React.createElement(React.Fragment, null, children);
+const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags', 'Link2', 'Repeat', 'Check',
+  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
+  .map((name) => [name, icons[name]]));
+const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
+  ...accountTypes, ...capabilities, ...argonQuota, ...sorter, ...relayLogic, ...strategies, ...configSave,
+  useTranslation, claudeModelVersions,
+};
+const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
+  ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
+  StudioMarqueeBorder: ({ enabled, children, className }) => React.createElement('div', { 'data-serving': enabled, className }, children),
+  StudioCircularGauge: ({ percentage }) => React.createElement('svg', { 'data-quota': percentage }),
+  useAnimatedQuotaPercentage: (value) => value,
+  StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
+  SwitchAccountIcon: icons.ArrowLeftRight, RefreshIcon: icons.RefreshCw, MoreVertIcon: icons.Ellipsis,
+});
+const bucket = (id, window, percentage) => ({ id, window, percentage, remainingFraction: percentage / 100,
+  resetTimeEpochSeconds: 2_100_000_000, isExhausted: percentage === 0 });
+const enabledModels = [bucket('gemini-4-argon-high', '5h', 0), bucket('claude-opus-5-5-high', '5h', 0)];
+const independent = { paidTierId: 'g1-pro-tier', models: enabledModels,
+  groups: [{ id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-argon-weekly', 'weekly', 0)] },
+    { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 91), bucket('gemini-weekly', 'weekly', 92)] }] };
+const cardProps = { account: { id: 'a', email: 'private-person-with-long-name@example.test', tags: [], status: 'VALID' },
+  quotaSnapshot: independent, state: { modelTab: 'GEMINI', isInPool: true }, actions: {}, anomaly: null, isDark: false };
+const renderCard = (props = {}) => renderToStaticMarkup(React.createElement(Card, { ...cardProps, ...props }));
+
+for (const [locale, dict] of [['zh', zhCN], ['en', enUS]]) {
+  test(`Gemini card ${locale}: original inline Argon weekly row and both-model Pro badge; light/dark`, () => {
+    dictionary = dict;
+    for (const isDark of [false, true]) {
+      const html = renderCard({ isDark });
+      assert.ok(html.includes(dict.accountsNewModelsBadge));
+      assert.ok(html.includes(dict.accountsArgonWeekly));
+      assert.ok(html.includes(dict.accountsQuotaWeekly));
+      assert.ok(html.includes(dict.accountsQuotaFiveHour));
+      assert.ok(html.includes(dict.accountsFiveHourUrgencyScore));
+      assert.match(html, /class="w-full shrink-0 border-t py-2"/);
+      assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92, 0]);
+      assert.match(html, /0%/);
+    }
+  });
+}
+
+test('unknown/disabled card has no fake 0%, supports privacy in email and tooltip', () => {
+  dictionary = enUS;
+  for (const quotaSnapshot of [undefined, { ...independent, isError: true }, { ...independent,
+    models: [{ id: 'gemini-4-argon-disabled', disabled: true }] }]) {
+    const html = renderCard({ quotaSnapshot, state: { modelTab: 'GEMINI', isPrivacyMode: true } });
+    assert.doesNotMatch(html, /private-person-with-long-name|>0%</);
+    assert.ok(!html.includes(enUS.accountsNewModelsBadge));
+    assert.match(html, /—/);
+  }
+});
+
+test('shared Argon inline row explicitly refers to the Gemini quota above', () => {
+  dictionary = enUS;
+  const html = renderCard({ quotaSnapshot: { ...independent, groups: independent.groups.slice(1) } });
+  assert.ok(html.includes(enUS.accountsArgonShared));
+  assert.ok(html.includes(enUS.accountsQuotaFiveHour));
+  assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92, 92]);
+});
+
+test('badge requires exact Opus 5.5; one capability and Sonnet 5.5 never upgrade Pro', () => {
+  dictionary = enUS;
+  for (const models of [[enabledModels[0]], [enabledModels[0], bucket('claude-sonnet-5-5-high', '5h', 70)]]) {
+    const html = renderCard({ quotaSnapshot: { ...independent, models } });
+    assert.ok(!html.includes(enUS.accountsNewModelsBadge));
+  }
+});
+
+test('Argon runtime does not impersonate ordinary Gemini serving state', () => {
+  dictionary = enUS;
+  const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini-argon' };
+  assert.match(renderCard({ state }), /data-serving="false"/);
+  assert.match(renderCard({ state: { ...state, servingModelFamily: 'gemini' } }), /data-serving="true"/);
+});
+
+test('Claude cards do not gain the embedded Argon row', () => {
+  dictionary = enUS;
+  const html = renderCard({ state: { modelTab: 'CLAUDE' } });
+  assert.ok(!html.includes(enUS.accountsArgonWeekly));
+});
+
+function screenValues(names, context) {
+  const file = 'AccountsScreen.tsx';
+  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const declarations = new Map();
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
+      declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const js = ts.transpileModule(names.map((name) => declarations.get(name)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, ...context };
+  return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
+}
+
+test('Gemini scope keeps all accounts regardless of Argon capability; Claude retains its existing scope', () => {
+  const accounts = ['enabled', 'disabled', 'unknown'].map((id) => ({ id, tokens: { refresh_token: 'r' } }));
+  const claudeEligibleAccounts = accounts.slice(0, 1);
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    const { targetScopeAccounts } = screenValues(['targetScopeAccounts'], { accounts, modelTab, claudeEligibleAccounts });
+    assert.deepEqual(targetScopeAccounts, modelTab === 'GEMINI' ? accounts : claudeEligibleAccounts);
+  }
+});
+
+test('screen Pro subfilter composes with existing search/sort results; only both denied is unopened', () => {
+  const displayAccounts = ['enabled', 'unopened', 'partial', 'unknown'].map((id) => ({ id }));
+  const quotas = {
+    enabled: independent,
+    unopened: { ...independent, models: enabledModels.map((model) => ({ ...model, disabled: true })) },
+    partial: { ...independent, models: [enabledModels[0]] },
+    unknown: { ...independent, models: [] },
+  };
+  for (const proFilter of ['all', 'enabled', 'unopened', 'partial', 'unknown']) {
+    const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts, quotas, tierFilter: 'PRO', proFilter });
+    assert.deepEqual(visibleAccounts.map((a) => a.id), proFilter === 'all' ? displayAccounts.map((a) => a.id) : [proFilter]);
+  }
+  const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts: displayAccounts.slice(1), quotas, tierFilter: 'PRO', proFilter: 'enabled' });
+  assert.deepEqual(visibleAccounts, []);
+});
+
+test('screen relay state never falls back to another group or unscoped serving IDs', () => {
+  for (const activeRelayAssignments of [[], [{ family: 'gemini', serving_account_id: 'ordinary' }],
+    [{ family: 'gemini-argon', serving_account_id: 'argon' }],
+    [{ family: 'gemini', scheduling_group: 'gemini-argon', serving_account_id: 'argon' }]]) {
+    const { currentTabServingAccountIds } = screenValues(['currentTabServingAccountIds'], {
+      isRelayStrategyActive: true, activeRelayAssignments, targetFamily: 'gemini', modelTab: 'GEMINI',
+      hostServingAccounts: { host: 'unscoped', 'host:gemini': 'ordinary', 'host:gemini-argon': 'argon' },
+    });
+    assert.deepEqual([...currentTabServingAccountIds], ['ordinary']);
+  }
+  const { topRelayAccounts } = screenValues(['topRelayAccounts'], { modelTab: 'CLAUDE', relayPreview: { tab: 'GEMINI', accounts: [{ id: 'ordinary' }] } });
+  assert.deepEqual(topRelayAccounts, []);
+});
+
+test('tab control and AccountModelTab expose only Gemini / Claude', () => {
+  const { AccountModelTabBar: TabBar } = compile('AccountModelTabBar.tsx', ['AccountModelTabBar'], { React, StudioSegmented: 'segmented' });
+  let chosen;
+  const tree = TabBar({ selectedTab: 'GEMINI', geminiCount: 10, claudeCount: 8, onSelectTab: (value) => { chosen = value; } });
+  assert.deepEqual(Object.keys(accountTypes.AccountModelTab), ['GEMINI', 'CLAUDE']);
+  assert.deepEqual(tree.props.options.map((option) => [option.value, option.count]), [['GEMINI', 10], ['CLAUDE', 8]]);
+  tree.props.onChange('CLAUDE');
+  assert.equal(chosen, 'CLAUDE');
+});
+
+function findAll(root, predicate) {
+  if (!root || typeof root !== 'object') return [];
+  const children = React.Children.toArray(root.props?.children).flatMap((child) => findAll(child, predicate));
+  return predicate(root) ? [root, ...children] : children;
+}
+function dialogHarness() {
+  const slots = [];
+  let cursor = 0;
+  const useState = (initial) => {
+    const index = cursor++;
+    if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+    return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+  };
+  const mockReact = { ...React, useEffect: () => {} };
+  const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioSelect'].map((key) => [key, key]));
+  const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
+    ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(),
+  });
+  const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, tokens: { refresh_token: 'r' }, ...extra });
+  const props = { open: true, config: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
+    rate_limit_cooldown_seconds: 60, excluded_account_ids: ['hidden-excluded'] },
+    accounts: [account('argon'), account('hidden-selected', { claude_status: 'RESTRICTED' }), account('hidden-excluded', { claude_status: 'AVAILABLE' }), account('invalid', { tokens: {} })],
+    quotas: { argon: independent, invalid: independent, 'hidden-selected': { models: [enabledModels[1]] } }, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
+    onSave: async () => {}, onClose: () => {} };
+  const render = () => { cursor = 0; return Dialog(props); };
+  return { props, render };
+}
+const checks = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.type === 'checkbox');
+const capabilitySelect = (tree) => findAll(tree, (node) => node.type === 'StudioSelect' && node.props.options?.some((option) => option.value === 'argon'))[0];
+const bulk = (tree, label) => findAll(tree, (node) => node.props?.label === label)[0];
+const save = (tree) => findAll(tree.props.actions, (node) => node.type === 'StudioButton' && 'loading' in node.props)[0];
+
+test('config defaults to all, keeps exactly three capability options and preserves hidden members on bulk selection', async () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  let saved;
+  props.onSave = async (value) => { saved = value; };
+  let tree = render();
+  assert.equal(capabilitySelect(tree).props.value, 'all');
+  assert.deepEqual(capabilitySelect(tree).props.options.map((option) => option.value), ['all', 'argon', 'opus55']);
+  assert.deepEqual(findAll(tree, (node) => node.type?.name === 'QuotaPill').map((node) => node.props.label),
+    props.accounts.flatMap(() => ['Gemini', 'Claude']));
+  capabilitySelect(tree).props.onChange('argon');
+  tree = render();
+  assert.equal(checks(tree).length, 2);
+  assert.equal(checks(tree)[1].props.disabled, true);
+  bulk(tree, enUS.relayDialogDeselectAll).props.onClick();
+  tree = render();
+  assert.equal(checks(tree)[0].props.checked, false);
+  capabilitySelect(tree).props.onChange('all');
+  tree = render();
+  assert.deepEqual(checks(tree).map((node) => node.props.checked), [false, true, false, false]);
+  capabilitySelect(tree).props.onChange('argon');
+  tree = render();
+  bulk(tree, enUS.relayDialogSelectAll).props.onClick();
+  await save(render()).props.onClick();
+  assert.deepEqual(saved.excluded_account_ids, ['hidden-excluded']);
+  assert.deepEqual(Object.keys(saved).sort(), ['candidate_min_percent', 'enabled', 'excluded_account_ids', 'rate_limit_cooldown_seconds', 'strategy']);
+  assert.deepEqual(props.config.excluded_account_ids, ['hidden-excluded']);
+});
+
+test('Opus capability filtering ignores Claude detection status, composes with search, and cancellation never saves', () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  let writes = 0, closes = 0;
+  props.onSave = async () => { writes++; };
+  props.onClose = () => { closes++; };
+  let tree = render();
+  assert.equal(capabilitySelect(tree).props.value, 'all');
+  capabilitySelect(tree).props.onChange('opus55');
+  tree = render();
+  assert.deepEqual(checks(tree).map((node) => node.props['aria-label']), ['argon@example.test', 'hidden-selected@example.test', 'invalid@example.test']);
+  const search = findAll(tree, (node) => node.type === 'input' && node.props.placeholder)[0];
+  search.props.onChange({ target: { value: 'hidden-selected' } });
+  tree = render();
+  assert.equal(checks(tree).length, 1);
+  assert.equal(checks(tree)[0].props['aria-label'], 'hidden-selected@example.test');
+  search.props.onChange({ target: { value: 'no match' } });
+  tree = render();
+  assert.equal(checks(tree).length, 0);
+  tree.props.onDismiss();
+  assert.deepEqual([writes, closes], [0, 1]);
+});
+
+test('failed save retains capability filter and membership draft for retry', async () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  let closes = 0;
+  props.onClose = () => { closes++; };
+  props.onSave = async () => { throw new Error('disk full'); };
+  capabilitySelect(render()).props.onChange('argon');
+  bulk(render(), enUS.relayDialogDeselectAll).props.onClick();
+  await save(render()).props.onClick();
+  const tree = render();
+  assert.equal(capabilitySelect(tree).props.value, 'argon');
+  assert.equal(checks(tree)[0].props.checked, false);
+  assert.equal(closes, 0);
+  assert.equal(findAll(tree.props.actions, (node) => node.props.role === 'alert').length, 1);
+});
+
+test('Gemini dashboard excludes independent Argon quota and retains global controls', () => {
+  dictionary = enUS;
+  const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
+    ...base, relayStrategyLabel: strategies.accountPoolStrategyLabel, StudioTooltip: pass,
+    StudioSwitch: () => null, StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass,
+    StudioCircularGauge: () => null, SettingsIcon: icons.Settings, ChevronDownIcon: icons.ChevronDown,
+  });
+  const accounts = ['independent', 'shared'].map((id) => ({ id, tokens: { refresh_token: 'r' } }));
+  const html = renderToStaticMarkup(React.createElement(Dashboard, {
+    accounts, quotas: { independent, shared: { ...independent, groups: independent.groups.slice(1) } },
+    relayConfig: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5, excluded_account_ids: [] },
+    modelTab: 'GEMINI', isDark: true,
+  }));
+  assert.match(html, /91%/);
+  assert.match(html, /92%/);
+  assert.ok(html.includes(enUS.accountsGlobalScheduling));
+  assert.ok(!html.includes(enUS.accountsArgonWeekly));
+});

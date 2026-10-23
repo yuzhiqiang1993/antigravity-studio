@@ -895,6 +895,8 @@ async function main() {
       };
       const relayTypes = await loadModule('src/screens/Accounts/types.ts');
       const relayLogic = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
+      const capabilities = await loadModule('src/screens/Accounts/modelCapabilities.ts');
+      const argonQuota = await loadModule('src/screens/Accounts/argonQuota.ts');
       const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
       const relayError = new Error('fake relay disk full');
       const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
@@ -972,7 +974,7 @@ async function main() {
         .map((name) => [name, name]));
       const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
         ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
-          ...relayTypes, ...relayLogic, ...strategies, ...leaves, React, useState, useRef,
+          ...relayTypes, ...relayLogic, ...capabilities, ...argonQuota, ...strategies, ...leaves, React, useState, useRef,
           useMemo: (factory) => factory(), useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
         });
       let closes = 0;

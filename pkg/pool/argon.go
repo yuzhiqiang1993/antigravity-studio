@@ -7,7 +7,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ResolveQuotaFamily 区分独立配额池；状态、冷却和会话绑定仍使用 ResolveModelFamily。
+// ResolveQuotaFamily 返回调度/额度视图分组；模型族仍由 ResolveModelFamily 返回。
+// 实际消耗的额度池还需结合账号快照调用 ResolveQuotaScope。
 func ResolveQuotaFamily(modelID string) string {
 	id := strings.ToLower(strings.TrimSpace(modelID))
 	if strings.Contains(id, "argon") || isArgonPlaceholder(id) {
@@ -84,7 +85,7 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string) boo
 	if found {
 		return usable
 	}
-	if !isArgonPlaceholder(id) {
+	if !isArgonPlaceholder(id) && id != model.QuotaGroupGeminiArgon {
 		return false
 	}
 	// 没有权威的 placeholder -> 档位映射时，不猜权限：三个具体档位必须均可用。
@@ -123,14 +124,27 @@ func eligibleArgonQuota(snap *model.AccountQuotaSnapshot, thresholdPercent int, 
 	return true
 }
 
-// 不启用切号时也不能绕过 Argon 权限和耗尽检查；不改变普通模型的直返行为。
+// Direct routing cannot bypass scoped feedback. Ordinary models retain their
+// missing-quota compatibility; Argon always requires positive permission/evidence.
 func (p *AccountPool) passDirectArgonRouting(acc *model.AccountInfo, modelID string) bool {
-	if ResolveQuotaFamily(modelID) != model.QuotaGroupGeminiArgon {
-		return true
-	}
 	if acc == nil {
 		return false
 	}
-	snap := p.getQuotas()[acc.ID]
-	return passArgonModelSupport(&snap, modelID) && eligibleArgonQuota(&snap, 0, time.Now().Unix())
+	quotas := p.getQuotas()
+	p.cooldownTracker.CleanRecovered(quotas, 0)
+	snap := quotas[acc.ID]
+	if ResolveQuotaFamily(modelID) != model.QuotaGroupGeminiArgon {
+		// Keep legacy relay-disabled pass-through, but shared quota exhaustion and
+		// explicit model/account denial must still be enforced.
+		return !p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(&snap, modelID)) &&
+			!p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(modelID))
+	}
+	if !passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker) {
+		return false
+	}
+	if ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon &&
+		(!passStage2Credential(*acc, &snap) || !passArgonModelSupport(&snap, modelID) || !eligibleArgonQuota(&snap, 0, time.Now().Unix())) {
+		return false
+	}
+	return true
 }
