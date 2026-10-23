@@ -25,7 +25,6 @@ import {
   relayCandidateRank,
   relayCandidateSearchText,
   relayCandidateSelectionState,
-  splitRelayCandidates,
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
@@ -139,10 +138,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     return ids;
   }, [accounts, ideActiveEmail, appCliActiveEmail]);
 
-  const candidates = useMemo(
-    () => splitRelayCandidates(accounts, hostAccountIDs),
-    [accounts, hostAccountIDs]
-  );
+  const candidates = accounts;
   const candidateTags = useMemo(
     () => Array.from(new Set(candidates.flatMap((account) => account.tags || []))).sort(),
     [candidates]
@@ -167,6 +163,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const orderedCandidateIDs = relayCandidateIDsInPriority(candidates, relayContext);
   const primaryStandbyID = orderedCandidateIDs[0] || null;
   const hasSufficientCandidate = candidates.some((account) => {
+    if (hostAccountIDs.has(account.id)) return false;
     const percent = relayAccountMinPercent(account, quotas[account.id]);
     return percent == null || percent > candidateMinPercent;
   });
@@ -639,7 +636,7 @@ const RankBadge: React.FC<{ rank: ReturnType<typeof relayCandidateRank> }> = ({ 
     LOW_QUOTA: t('relayDialogStandbyLowQuota'),
     INVALID_TOKEN: t('relayDialogStandbyInvalidToken'),
     EXCLUDED: t('relayDialogStandbyExcluded'),
-    SERVING: t('relayDialogStatusRelaying'),
+    SERVING: t('relayDialogHostAccount'),
   };
   const color =
     rank === 'PRIMARY'

@@ -1526,14 +1526,16 @@ async function main() {
     candidateMinPercent: 5,
   };
   check(
-    'relay host accounts isolated',
-    relay.splitRelayCandidates(
+    'relay standby priority still excludes displayed host accounts',
+    relay.relayCandidateIDsInPriority(
       [account('primary', 'p@test.com'), account('rank1', 'r1@test.com')],
-      new Set(['primary'])
-    ).map((a) => a.id),
+      relayContext
+    ),
     ['rank1']
   );
-  check('relay rank serving first', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1', true), 'SERVING');
+  check('relay rank identifies included host', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1', true), 'SERVING');
+  check('relay rank respects excluded host', relay.relayCandidateRank(account('primary', 'p@test.com'),
+    { ...relayContext, excludedIDs: new Set(['primary']) }, 'rank1', true), 'EXCLUDED');
   check('relay rank low quota', relay.relayCandidateRank(account('low', 'l@test.com'), relayContext, 'rank1', true), 'LOW_QUOTA');
   check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@test.com'), relayContext, 'rank1', true), 'PRIMARY');
   check(

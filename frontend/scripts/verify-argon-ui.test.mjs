@@ -240,6 +240,52 @@ test('config defaults to all, keeps exactly three capability options and preserv
   assert.deepEqual(props.config.excluded_account_ids, ['hidden-excluded']);
 });
 
+test('all strategies include host accounts in the full pool list and count, without standby promotion', () => {
+  dictionary = enUS;
+  for (const strategy of accountTypes.ALL_RELAY_STRATEGIES) {
+    for (const hostMode of ['ide', 'ide-and-cli', 'active-fallback']) {
+      const { props, render } = dialogHarness();
+      props.config = { ...props.config, strategy, excluded_account_ids: [] };
+      props.accounts = Array.from({ length: 16 }, (_, i) => ({ id: `account-${i}`,
+        profile: { email: `account-${i}@example.test` }, tokens: { refresh_token: 'r' },
+        is_active: hostMode === 'active-fallback' && i === 0 }));
+      props.quotas = {};
+      props.ideActiveEmail = hostMode !== 'active-fallback' ? 'account-0@example.test' : undefined;
+      props.appCliActiveEmail = hostMode === 'ide-and-cli' ? 'account-1@example.test' : undefined;
+      const tree = render();
+      assert.equal(checks(tree).length, 16);
+      assert.ok(checks(tree).every((node) => node.props.checked));
+      assert.equal(findAll(tree, (node) => React.Children.toArray(node.props?.children)
+        .includes(t('relayDialogCandidateCount', { selected: 16, total: 16 }))).length, 1);
+      const badges = findAll(tree, (node) => node.type?.name === 'RankBadge');
+      assert.equal(badges[0].props.rank, 'SERVING');
+      if (hostMode === 'ide-and-cli') assert.equal(badges[1].props.rank, 'SERVING');
+      assert.notEqual(badges[0].props.rank, 'PRIMARY');
+    }
+  }
+});
+
+test('host membership can be deselected and restored without losing the host from the list', async () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  props.ideActiveEmail = 'argon@example.test';
+  let saved;
+  props.onSave = async (value) => { saved = value; };
+  let tree = render();
+  const host = () => checks(tree).find((node) => node.props['aria-label'] === props.ideActiveEmail);
+  host().props.onChange({ target: { checked: false } });
+  tree = render();
+  assert.equal(host().props.checked, false);
+  assert.equal(findAll(tree, (node) => node.type?.name === 'RankBadge')[0].props.rank, 'EXCLUDED');
+  await save(tree).props.onClick();
+  assert.deepEqual(saved.excluded_account_ids, ['hidden-excluded', 'argon']);
+  bulk(tree, enUS.relayDialogSelectAll).props.onClick();
+  tree = render();
+  assert.equal(host().props.checked, true);
+  await save(tree).props.onClick();
+  assert.deepEqual(saved.excluded_account_ids, []);
+});
+
 test('Opus capability filtering ignores Claude detection status, composes with search, and cancellation never saves', () => {
   dictionary = enUS;
   const { props, render } = dialogHarness();
