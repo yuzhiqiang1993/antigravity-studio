@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { StudioMenuSectionLabel, StudioMenuDivider, StudioDropdownMenuItem } from './StudioMenu';
+import { StudioSegmented } from '../../components/StudioSegmented';
 import {
   AccountsSortDirection,
   AccountsSortMode,
@@ -79,42 +80,25 @@ export const AccountsSortMenuContent: React.FC<AccountsSortMenuProps> = ({
 
       {/* 4. 排序方向 */}
       <StudioMenuSectionLabel text={t('accountsDirectionSection')} />
-      <div
-        className="mx-2 flex items-center gap-1 rounded-md p-0.5"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
-        }}
-      >
-        {(['ASC', 'DESC'] as AccountsSortDirection[]).map((value) => {
-          const selected = direction === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              onClick={() => onDirectionChange(value)}
-              className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded border transition-colors"
-              style={{
-                backgroundColor: selected
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
-                  : 'transparent',
-                borderColor: selected
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
-                  : 'transparent',
-                color: selected
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
-                fontSize: 12,
-                fontWeight: selected ? 600 : 500,
-              }}
-            >
-              {value === 'ASC' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-              <span className="truncate">
-                {directionLabel(value, s as unknown as Record<string, string>)}
-              </span>
-            </button>
-          );
-        })}
+      <div className="px-2 pt-0.5">
+        <StudioSegmented<AccountsSortDirection>
+          size="xs"
+          equalWidth
+          value={direction}
+          onChange={onDirectionChange}
+          options={[
+            {
+              value: 'ASC',
+              label: directionLabel('ASC', s as unknown as Record<string, string>),
+              icon: <ArrowUp size={13} />,
+            },
+            {
+              value: 'DESC',
+              label: directionLabel('DESC', s as unknown as Record<string, string>),
+              icon: <ArrowDown size={13} />,
+            },
+          ]}
+        />
       </div>
     </div>
   );

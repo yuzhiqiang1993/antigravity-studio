@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Monitor,
   ChevronDown,
-  Check,
   Zap,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
@@ -21,6 +20,12 @@ import { SettingRow, SettingsCard, SettingsDivider } from '../components/Setting
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+  StudioMenuSectionLabel,
+} from '../../../components/StudioMenu';
 import { FALLBACK_TITLE_MODEL_OPTIONS, type TitleModelOptionFallback } from './titleModelOptions';
 import { StudioApi } from '../../../ipc/bindings';
 
@@ -260,56 +265,32 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
                 />
               </button>
 
-              {modelMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setModelMenuOpen(false)} />
-                  <div
-                    className="studio-dialog-enter absolute right-0 top-[34px] z-50 max-h-[300px] w-[248px] overflow-y-auto rounded-xl border py-1 shadow-lg"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-surface-container-high)',
-                      borderColor: 'var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    {modelGroups.map(([groupName, models], groupIndex) => (
-                      <div key={groupName}>
-                        {groupIndex > 0 && (
-                          <div
-                            className="my-1 h-px w-full"
-                            style={{ backgroundColor: 'var(--md-sys-color-outline-variant)' }}
-                          />
-                        )}
-                        <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                          {groupName}
-                        </div>
-                        {models.map((option) => {
-                          const isSelected = currentModel === option.id;
-                          return (
-                            <button
-                              key={option.id}
-                              type="button"
-                              onClick={() => {
-                                onUpdateConfig({ ai_title_model: option.id });
-                                setModelMenuOpen(false);
-                              }}
-                              className={clsx(
-                                'flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors',
-                                isSelected
-                                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] font-semibold text-[var(--md-sys-color-primary)]'
-                                  : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                              )}
-                            >
-                              <span className="w-3.5 shrink-0">
-                                {isSelected && <Check size={12} />}
-                              </span>
-                              <span className="truncate">{option.displayName}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+              <StudioDropdownMenu
+                open={modelMenuOpen}
+                onClose={() => setModelMenuOpen(false)}
+                align="right"
+                minWidth={248}
+                maxHeight={300}
+              >
+                {modelGroups.map(([groupName, models], groupIndex) => (
+                  <div key={groupName}>
+                    {groupIndex > 0 && <StudioMenuDivider />}
+                    <StudioMenuSectionLabel text={groupName} />
+                    {models.map((option) => (
+                      <StudioDropdownMenuItem
+                        key={option.id}
+                        text={option.displayName}
+                        isSelected={currentModel === option.id}
+                        showCheckSlot
+                        onClick={() => {
+                          onUpdateConfig({ ai_title_model: option.id });
+                          setModelMenuOpen(false);
+                        }}
+                      />
                     ))}
                   </div>
-                </>
-              )}
+                ))}
+              </StudioDropdownMenu>
             </div>
           </SettingRow>
         </div>

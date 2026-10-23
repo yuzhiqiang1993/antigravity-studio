@@ -5,6 +5,12 @@ import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../components/SettingRow';
 import { StudioPillGroup } from '../components/StudioPillGroup';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+  StudioMenuSectionLabel,
+} from '../../../components/StudioMenu';
 import { toFrontendOfficialModel } from '../../Models/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../Models/types';
 import {
@@ -167,63 +173,38 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
                     />
                   </button>
 
-                  {modelMenuOpen && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setModelMenuOpen(false)} />
-                      <div
-                        className="studio-dialog-enter absolute right-0 top-[34px] z-50 max-h-[300px] w-[280px] overflow-y-auto rounded-xl border py-1 shadow-lg"
-                        style={{
-                          backgroundColor: 'var(--md-sys-color-surface-container-high)',
-                          borderColor: 'var(--md-sys-color-outline-variant)',
-                        }}
-                      >
-                        {candidates.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                            {s.settingsSubagentCandidateEmpty}
-                          </div>
-                        ) : (
-                          groupedCandidates.map(([sourceName, items], groupIndex) => (
-                            <div key={sourceName}>
-                              {groupIndex > 0 && (
-                                <div
-                                  className="my-1 h-px w-full"
-                                  style={{ backgroundColor: 'var(--md-sys-color-outline-variant)' }}
-                                />
-                              )}
-                              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                                {sourceName}
-                              </div>
-                              {items.map((candidate) => {
-                                const isSelected = candidate.id === selectedModelId;
-                                return (
-                                  <button
-                                    key={candidate.id}
-                                    type="button"
-                                    onClick={() => {
-                                      updatePolicy('custom', candidate.id);
-                                      setModelMenuOpen(false);
-                                    }}
-                                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors"
-                                    style={{
-                                      color: isSelected
-                                        ? 'var(--md-sys-color-primary)'
-                                        : 'var(--md-sys-color-on-surface)',
-                                      backgroundColor: isSelected
-                                        ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
-                                        : undefined,
-                                      fontWeight: isSelected ? 600 : 400,
-                                    }}
-                                  >
-                                    <span className="truncate">{candidate.displayName}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          ))
-                        )}
+                  <StudioDropdownMenu
+                    open={modelMenuOpen}
+                    onClose={() => setModelMenuOpen(false)}
+                    align="right"
+                    minWidth={280}
+                    maxHeight={300}
+                  >
+                    {candidates.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                        {s.settingsSubagentCandidateEmpty}
                       </div>
-                    </>
-                  )}
+                    ) : (
+                      groupedCandidates.map(([sourceName, items], groupIndex) => (
+                        <div key={sourceName}>
+                          {groupIndex > 0 && <StudioMenuDivider />}
+                          <StudioMenuSectionLabel text={sourceName} />
+                          {items.map((candidate) => (
+                            <StudioDropdownMenuItem
+                              key={candidate.id}
+                              text={candidate.displayName}
+                              isSelected={candidate.id === selectedModelId}
+                              showCheckSlot
+                              onClick={() => {
+                                updatePolicy('custom', candidate.id);
+                                setModelMenuOpen(false);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ))
+                    )}
+                  </StudioDropdownMenu>
                 </div>
               )}
             </SettingRow>

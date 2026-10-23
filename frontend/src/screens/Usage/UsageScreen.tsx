@@ -9,6 +9,7 @@ import { UsageDateRangePicker } from './components/UsageDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import type { UsageStats, DailyUsageBucket } from '../../types';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
+import { StudioSegmented } from '../../components/StudioSegmented';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -71,14 +72,6 @@ export const UsageScreen: React.FC = () => {
   const statsRequest = useRef(0);
   const isPageVisible = usePageVisibility();
 
-  // 滑动药丸指示器位置跟踪（1:1 对齐 CMP StudioSlidingTabLayout）
-  const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
-  const [indicatorStyle, setIndicatorStyle] = useState<{ left: number; width: number; opacity: number }>({
-    left: 0,
-    width: 0,
-    opacity: 0,
-  });
-
   // 模型与来源筛选
   const [selectedModel, setSelectedModel] = useState<string>('all');
   const [selectedSources, setSelectedSources] = useState<string[]>(['all']);
@@ -106,21 +99,14 @@ export const UsageScreen: React.FC = () => {
       { key: '7d', label: (s as any).usagePreset7Days || '7 天' },
       { key: '14d', label: (s as any).usagePreset14Days || '14 天' },
       { key: '30d', label: (s as any).usagePreset30Days || '30 天' },
-      { key: 'custom', label: customLabel, isCustom: true },
+      {
+        key: 'custom',
+        label: customLabel,
+        icon: <Calendar size={13} />,
+        trailingIcon: <ChevronDown size={12} />,
+      },
     ];
   }, [timeRange, customRange, s, isEnglish]);
-
-  // 监听选中的 Tab 节点几何位置，平滑移动指示器药丸（1:1 对齐 CMP StudioSlidingTabLayout）
-  useEffect(() => {
-    const el = tabRefs.current[timeRange];
-    if (el) {
-      setIndicatorStyle({
-        left: el.offsetLeft,
-        width: el.offsetWidth,
-        opacity: 1,
-      });
-    }
-  }, [timeRange, timePresets]);
 
   // 来源多选切换（含"全部"互斥语义）
   const toggleSource = (key: string) => {
@@ -239,71 +225,25 @@ export const UsageScreen: React.FC = () => {
           className="flex items-center justify-between p-1.5"
           style={noDragStyle}
         >
-          {/* 左侧：一体化平滑滑动时间选择器 (1:1 对齐 CMP Material 3 StudioSlidingTabLayout) */}
-          <div className="relative flex items-center p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 select-none">
-            {/* 滑动药丸指示器 (Sliding Tab Pill) */}
-            <div
-              className="absolute top-1 bottom-1 rounded-lg transition-all duration-200 ease-out pointer-events-none shadow-xs"
-              style={{
-                left: `${indicatorStyle.left}px`,
-                width: `${indicatorStyle.width}px`,
-                opacity: indicatorStyle.opacity,
-                backgroundColor: 'var(--md-sys-color-primary-container)',
-              }}
-            />
-
-            {timePresets.map((item) => {
-              const isSelected = timeRange === item.key;
-              if (item.isCustom) {
-                return (
-                  <button
-                    key={item.key}
-                    ref={(el) => { tabRefs.current[item.key] = el; }}
-                    type="button"
-                    onClick={() => setShowDatePicker(true)}
-                    className={`relative z-10 inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs transition-colors duration-200 cursor-pointer ${
-                      isSelected
-                        ? 'font-bold'
-                        : 'font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                    style={
-                      isSelected
-                        ? { color: 'var(--md-sys-color-primary)' }
-                        : undefined
-                    }
-                  >
-                    <Calendar size={13} />
-                    <span>{item.label}</span>
-                    <ChevronDown size={12} />
-                  </button>
-                );
+          {/* 左侧：一体化平滑滑动时间选择器 (StudioSegmented) */}
+          <StudioSegmented<string>
+            size="md"
+            value={timeRange}
+            onChange={(key) => {
+              if (key === 'custom') {
+                setShowDatePicker(true);
+              } else {
+                setTimeRange(key);
+                setCustomRange(null);
               }
-
-              return (
-                <button
-                  key={item.key}
-                  ref={(el) => { tabRefs.current[item.key] = el; }}
-                  type="button"
-                  onClick={() => {
-                    setTimeRange(item.key);
-                    setCustomRange(null);
-                  }}
-                  className={`relative z-10 inline-flex h-8 items-center rounded-lg px-3 text-xs transition-colors duration-200 cursor-pointer ${
-                    isSelected
-                      ? 'font-bold'
-                      : 'font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                  style={
-                    isSelected
-                      ? { color: 'var(--md-sys-color-primary)' }
-                      : undefined
-                  }
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+            }}
+            options={timePresets.map((item) => ({
+              value: item.key,
+              label: item.label,
+              icon: item.icon,
+              trailingIcon: item.trailingIcon,
+            }))}
+          />
 
           {/* 右侧控制组：模型筛选 + 来源筛选 + 自动刷新 + 刷新按钮 */}
           <div className="flex items-center gap-2">

@@ -3,7 +3,7 @@ import { X, Loader2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { ReasoningConfigDialog } from './ReasoningConfigDialog';
 import { ProviderPresetStep } from './ProviderPresetStep';
 import { ProviderConnectionStep } from './ProviderConnectionStep';
@@ -443,8 +443,17 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   ]);
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} disableBackdropClose={isFetching || isSaving}>
-      <div className="flex h-[650px] w-[880px] max-w-full flex-col overflow-hidden rounded-[20px] bg-[var(--md-sys-color-surface-container-high,#FFFFFF)] shadow-2xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] select-none">
+    <>
+      <StudioDialogScaffold
+        bare
+        maxWidth={880}
+        height={650}
+        maxHeight="92vh"
+        onDismiss={onDismiss}
+        disableBackdropClose={isFetching || isSaving}
+        disableEscapeKey={isFetching || isSaving}
+        cardClassName="select-none"
+      >
         {/* 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader） */}
         <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-slate-200/60 dark:border-slate-800/60 px-[22px] py-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -696,7 +705,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </StudioDialogScaffold>
       {reasoningModelId !== null &&
         (() => {
           const modelConfig = fetchedModelConfigs.find((config) => config.id === reasoningModelId);
@@ -721,6 +730,6 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
             />
           );
         })()}
-    </StudioModalBackdrop>
+    </>
   );
 };

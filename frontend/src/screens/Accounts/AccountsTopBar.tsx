@@ -21,6 +21,8 @@ import {
 } from '../../components/icons/StudioIcons';
 import type { AccountInfo } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioButton } from '../../components/StudioButton';
+import { StudioIconButton } from '../../components/StudioIconButton';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from './StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
@@ -201,9 +203,6 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
     ? 'var(--md-sys-color-on-primary-container, #075985)'
     : 'var(--studio-icon-base, #334155)';
 
-  const iconButtonClass =
-    'flex h-9 w-9 items-center justify-center rounded-md transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/10';
-
   return (
     <StudioGlassSurface
       variant="card"
@@ -302,22 +301,17 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
         {/* 右侧：添加账号 + 辅助图标组 */}
         <div className="flex shrink-0 items-center gap-2">
           <StudioTooltip text={t('accountsAddAccountTooltip')}>
-            <button
-              type="button"
+            <StudioButton
+              size="md"
+              icon={<AddIcon size={16} />}
               onClick={onAddAccountClick}
-              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[12px] font-semibold transition-all active:scale-[0.98]"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-              }}
             >
-              <AddIcon size={16} />
-              <span>{t('accountsAddAccount')}</span>
-            </button>
+              {t('accountsAddAccount')}
+            </StudioButton>
           </StudioTooltip>
 
           <div
-            className="flex h-9 items-center gap-0.5 rounded-md border px-1"
+            className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
             style={{
               backgroundColor:
                 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
@@ -326,13 +320,13 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
             }}
           >
             {/* 1. 刷新全量配额 */}
-            <StudioTooltip text={t('accountsRefreshAllTooltip')}>
-              <button
-                type="button"
-                disabled={isRefreshingQuotas}
-                onClick={onRefreshAllQuotas}
-                className={`${iconButtonClass} ${isRefreshingQuotas ? 'cursor-not-allowed' : ''}`}
-              >
+            <StudioIconButton
+              variant="text"
+              size={36}
+              disabled={isRefreshingQuotas}
+              onClick={onRefreshAllQuotas}
+              tooltip={t('accountsRefreshAllTooltip')}
+              icon={
                 <RefreshIcon
                   size={18}
                   className={isRefreshingQuotas ? 'animate-spin' : undefined}
@@ -342,16 +336,16 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                       : 'var(--studio-icon-base, #334155)',
                   }}
                 />
-              </button>
-            </StudioTooltip>
+              }
+            />
 
             {/* 2. 配额自动刷新设置 */}
-            <StudioTooltip text={autoRefreshTooltip}>
-              <button
-                type="button"
-                onClick={onOpenQuotaRefreshConfigDialog}
-                className={iconButtonClass}
-              >
+            <StudioIconButton
+              variant="text"
+              size={36}
+              onClick={onOpenQuotaRefreshConfigDialog}
+              tooltip={autoRefreshTooltip}
+              icon={
                 <TimerIcon
                   size={18}
                   style={{
@@ -360,44 +354,46 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                       : 'var(--studio-icon-base, #334155)',
                   }}
                 />
-              </button>
-            </StudioTooltip>
+              }
+            />
 
             {/* 3. 隐私脱敏开关 */}
-            <StudioTooltip
-              text={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
-            >
-              <button type="button" onClick={onTogglePrivacyMode} className={iconButtonClass}>
-                {isPrivacyMode ? (
+            <StudioIconButton
+              variant="text"
+              size={36}
+              onClick={onTogglePrivacyMode}
+              tooltip={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
+              icon={
+                isPrivacyMode ? (
                   <EyeOffIcon size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
                 ) : (
                   <EyeIcon size={18} style={{ color: 'var(--studio-icon-base, #334155)' }} />
-                )}
-              </button>
-            </StudioTooltip>
+                )
+              }
+            />
 
             {/* Claude 权限筛查后台运行指示器 */}
             {isClaudeScreeningRunning && (
-              <StudioTooltip
-                text={t('accountsClaudeScreeningRunningTooltip', {
+              <StudioIconButton
+                variant="text"
+                size={36}
+                onClick={() => onOpenClaudeScreening?.()}
+                tooltip={t('accountsClaudeScreeningRunningTooltip', {
                   finished: claudeScreeningFinishedCount,
                   total: claudeScreeningTotalCount,
                 })}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenClaudeScreening?.()}
-                  className={`${iconButtonClass} border border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400`}
-                >
-                  <RefreshIcon size={16} className="animate-spin" />
-                </button>
-              </StudioTooltip>
+                className="border border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                icon={<RefreshIcon size={16} className="animate-spin" />}
+              />
             )}
 
             {/* 4. 更多操作 */}
             <div className="relative">
-              <StudioTooltip
-                text={
+              <StudioIconButton
+                variant="text"
+                size={36}
+                onClick={() => setMoreMenuOpen(true)}
+                tooltip={
                   isWakeRunning
                     ? t('accountsWakeStatusRunning', {
                         current: wakeFinishedCount,
@@ -405,22 +401,17 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                       })
                     : t('accountsMoreActionsTooltip')
                 }
-              >
-                <button
-                  type="button"
-                  onClick={() => setMoreMenuOpen(true)}
-                  className={iconButtonClass}
-                >
-                  {isWakeRunning ? (
+                icon={
+                  isWakeRunning ? (
                     <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
                   ) : (
                     <MoreVertIcon
                       size={18}
                       style={{ color: 'var(--studio-icon-base, #334155)' }}
                     />
-                  )}
-                </button>
-              </StudioTooltip>
+                  )
+                }
+              />
 
               <StudioDropdownMenu
                 open={moreMenuOpen}

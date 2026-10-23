@@ -3,6 +3,7 @@ import { Route, Check, Search, TriangleAlert, Info, ChevronDown } from 'lucide-r
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSwitch } from '../../../components/StudioSwitch';
+import { StudioSelect } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import {
@@ -289,30 +290,38 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               />
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]" title={t('accountsRelayThresholdHint')}>
-                {t('accountsRelayThresholdLabel')}
-                <select
+              <div className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]" title={t('accountsRelayThresholdHint')}>
+                <span>{t('accountsRelayThresholdLabel')}</span>
+                <StudioSelect
                   value={candidateMinPercent}
-                  onChange={(event) => setCandidateMinPercent(Number(event.target.value))}
-                  className="h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)]"
-                >
-                  {Array.from(new Set([...PRESET_CANDIDATE_MIN_PERCENTS, candidateMinPercent])).sort((a, b) => a - b).map((value) => (
-                    <option key={value} value={value}>{value}%</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
-                {t('accountsRelayCooldownLabel')}
-                <select
+                  onChange={setCandidateMinPercent}
+                  size="sm"
+                  minWidth={90}
+                  triggerClassName="font-semibold text-[var(--md-sys-color-primary)]"
+                  options={Array.from(new Set([...PRESET_CANDIDATE_MIN_PERCENTS, candidateMinPercent]))
+                    .sort((a, b) => a - b)
+                    .map((value) => ({
+                      value,
+                      label: `${value}%`,
+                    }))}
+                />
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
+                <span>{t('accountsRelayCooldownLabel')}</span>
+                <StudioSelect
                   value={cooldownSeconds}
-                  onChange={(event) => setCooldownSeconds(Number(event.target.value))}
-                  className="h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--studio-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)]"
-                >
-                  {Array.from(new Set([...COOLDOWNS, cooldownSeconds])).sort((a, b) => a - b).map((value) => (
-                    <option key={value} value={value}>{value}s</option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setCooldownSeconds}
+                  size="sm"
+                  minWidth={90}
+                  triggerClassName="font-semibold text-[var(--studio-text-primary)]"
+                  options={Array.from(new Set([...COOLDOWNS, cooldownSeconds]))
+                    .sort((a, b) => a - b)
+                    .map((value) => ({
+                      value,
+                      label: `${value}s`,
+                    }))}
+                />
+              </div>
             </div>
           </div>
 

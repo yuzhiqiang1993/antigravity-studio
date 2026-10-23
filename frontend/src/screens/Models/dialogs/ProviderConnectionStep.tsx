@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, ChevronRight, AlertCircle, Check } from 'lucide-react';
+import { Eye, EyeOff, ChevronRight, AlertCircle } from 'lucide-react';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { PROTOCOL_OPTIONS, protocolDescriptionKey } from '../providerUtils';
 import type { ProviderProtocol } from '../types';
@@ -228,37 +229,24 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
               />
             </button>
 
-            {protocolMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-[60]" onClick={() => setProtocolMenuOpen(false)} />
-                <div
-                  className="absolute left-0 top-[calc(100%+6px)] z-[70] w-full min-w-[340px] overflow-hidden rounded-lg border py-1 shadow-lg"
-                  style={{
-                    backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                    borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            <StudioDropdownMenu
+              open={protocolMenuOpen}
+              onClose={() => setProtocolMenuOpen(false)}
+              minWidth={340}
+            >
+              {PROTOCOL_OPTIONS.map((option) => (
+                <StudioDropdownMenuItem
+                  key={option.protocol}
+                  text={option.label}
+                  isSelected={option.protocol === protocol}
+                  showCheckSlot
+                  onClick={() => {
+                    setProtocolMenuOpen(false);
+                    onProtocolChange(option.protocol);
                   }}
-                >
-                  {PROTOCOL_OPTIONS.map((option) => (
-                    <button
-                      key={option.protocol}
-                      type="button"
-                      onClick={() => {
-                        setProtocolMenuOpen(false);
-                        onProtocolChange(option.protocol);
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                    >
-                      <span className="w-4 shrink-0">
-                        {option.protocol === protocol && (
-                          <Check size={14} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-                        )}
-                      </span>
-                      <span>{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+                />
+              ))}
+            </StudioDropdownMenu>
           </div>
           <span className="text-[12px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)' }}>
             {s[protocolDescriptionKey(protocol)]}

@@ -605,7 +605,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     <button
       key={label}
       onClick={onClear}
-      className="inline-flex items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]"
+      className="inline-flex items-center gap-1 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer transition-all duration-150 active:scale-[0.98] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]"
     >
       {label}
       <X size={10} />

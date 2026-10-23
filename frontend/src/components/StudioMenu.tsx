@@ -34,7 +34,8 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
 }) => {
   const anchorRef = React.useRef<HTMLSpanElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = React.useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const [position, setPosition] = React.useState<{ top: number; left: number; maxHeight: number; placeAbove?: boolean } | null>(null);
+  const [visible, setVisible] = React.useState(false);
 
   /**
    * 菜单通过 Portal 渲染到 body：
@@ -67,17 +68,24 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
       ? Math.max(edge, rect.top - gap - Math.min(wantedHeight, resolvedMaxHeight))
       : rect.bottom + gap;
 
-    setPosition({ top, left, maxHeight: resolvedMaxHeight });
+    setPosition({ top, left, maxHeight: resolvedMaxHeight, placeAbove });
   }, [align, minWidth, maxHeight]);
 
   React.useLayoutEffect(() => {
     if (!open) {
       setPosition(null);
+      setVisible(false);
       return;
     }
     updatePosition();
-    const raf = requestAnimationFrame(updatePosition);
-    return () => cancelAnimationFrame(raf);
+    const raf = requestAnimationFrame(() => {
+      updatePosition();
+      setVisible(true);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      setVisible(false);
+    };
   }, [open, updatePosition]);
 
   React.useEffect(() => {
@@ -132,6 +140,12 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
                 backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
                 borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
                 boxShadow: '0 16px 36px -8px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.05)',
+                opacity: visible ? 1 : 0,
+                transform: visible ? 'scale(1)' : 'scale(0.97)',
+                transformOrigin: position.placeAbove
+                  ? (align === 'right' ? 'bottom right' : 'bottom left')
+                  : (align === 'right' ? 'top right' : 'top left'),
+                transition: 'opacity 150ms ease-out, transform 150ms ease-out',
               }}
               onMouseDown={(e) => e.stopPropagation()}
             >
@@ -212,10 +226,12 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${
+      className={`mx-1 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
         disabled
           ? 'cursor-not-allowed opacity-40'
-          : 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]'
+          : isSelected
+            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] cursor-pointer'
+            : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)] cursor-pointer'
       } ${className ?? ''}`}
       style={{ color, fontWeight: isSelected ? 600 : 500 }}
     >
@@ -277,6 +293,97 @@ export const StudioChipTrigger: React.FC<{
     }}
   >
     {children}
-    <ChevronDown size={13} className="shrink-0 opacity-70" />
+    <ChevronDown
+      size={13}
+      className={`shrink-0 opacity-70 transition-transform duration-200 ${active ? 'rotate-180' : ''}`}
+    />
   </button>
 );
+
+export interface StudioSelectOption<T> {
+  value: T;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  description?: string;
+  disabled?: boolean;
+}
+
+export interface StudioSelectProps<T> {
+  value: T;
+  options: StudioSelectOption<T>[];
+  onChange: (value: T) => void;
+  placeholder?: string;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  className?: string;
+  triggerClassName?: string;
+  triggerHeight?: number;
+  align?: 'left' | 'right';
+  minWidth?: number;
+  maxHeight?: number;
+}
+
+/**
+ * 通用单选下拉组件 (StudioSelect)
+ * 封装 StudioChipTrigger + StudioDropdownMenu + StudioDropdownMenuItem
+ */
+export function StudioSelect<T>({
+  value,
+  options,
+  onChange,
+  placeholder,
+  disabled = false,
+  size = 'md',
+  className,
+  triggerClassName,
+  triggerHeight,
+  align = 'left',
+  minWidth,
+  maxHeight,
+}: StudioSelectProps<T>): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const selectedOption = options.find((opt) => opt.value === value);
+  const resolvedHeight = triggerHeight ?? (size === 'sm' ? 28 : 34);
+
+  return (
+    <div className={`relative inline-flex ${className ?? ''}`}>
+      <StudioChipTrigger
+        disabled={disabled}
+        active={open}
+        height={resolvedHeight}
+        onClick={() => setOpen((prev) => !prev)}
+        className={triggerClassName}
+      >
+        {selectedOption?.icon && (
+          <span className="flex shrink-0 items-center mr-0.5">{selectedOption.icon}</span>
+        )}
+        <span className="truncate">
+          {selectedOption ? selectedOption.label : (placeholder ?? '')}
+        </span>
+      </StudioChipTrigger>
+      <StudioDropdownMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        align={align}
+        minWidth={minWidth}
+        maxHeight={maxHeight}
+      >
+        {options.map((opt, idx) => (
+          <StudioDropdownMenuItem
+            key={`${String(opt.value)}-${idx}`}
+            disabled={opt.disabled}
+            isSelected={opt.value === value}
+            leadingIcon={opt.icon}
+            trailingText={opt.description}
+            text={opt.label}
+            onClick={() => {
+              if (opt.disabled) return;
+              onChange(opt.value);
+              setOpen(false);
+            }}
+          />
+        ))}
+      </StudioDropdownMenu>
+    </div>
+  );
+}

@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X, UserCircle2, Copy, Check } from 'lucide-react';
+import { UserCircle2, Copy, Check } from 'lucide-react';
 import type { AccountInfo, HostDetailedStatus } from '../../../types';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioCheckbox } from '../StudioForm';
 import { useTranslation } from '../../../i18n';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../types';
 
 /** 默认切换目标（1:1 对齐 CMP `DefaultSwitchTarget`） */
@@ -281,86 +281,100 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
       ? t('accountsSwitchConfirmRestart')
       : t('accountsSwitchConfirm');
 
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSwitching) {
-        e.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSwitching, onDismiss]);
-
   return (
-    <StudioModalBackdrop
+    <StudioDialogScaffold
+      title={t('accountsSwitchDialogTitle')}
+      icon={<UserCircle2 size={22} />}
+      maxWidth={560}
       onDismiss={onDismiss}
       disableBackdropClose={isSwitching}
       disableEscapeKey={isSwitching}
-    >
-      <div
-        className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl outline-none transition-all duration-200 ease-out"
-        style={{
-          width: 'min(560px, 92vw)',
-          minWidth: 500,
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          transform: visible ? 'scale(1)' : 'scale(0.96)',
-          opacity: visible ? 1 : 0,
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('accountsSwitchDialogTitle')}
-      >
-        {/* 1. Header */}
-        <div className="flex w-full items-center justify-between px-4.5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-5.5 w-5.5 items-center justify-center"
-              style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-            >
-              <UserCircle2 size={22} />
-            </span>
-            <span
-              className="text-[16px] font-bold"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-            >
-              {t('accountsSwitchDialogTitle')}
-            </span>
-          </div>
+      actionsClassName="justify-between"
+      contentClassName="flex flex-col gap-3.5"
+      actions={
+        <>
           <button
             type="button"
             disabled={isSwitching}
-            onClick={onDismiss}
-            className={`flex h-6.5 w-6.5 items-center justify-center rounded-full transition-colors ${
-              isSwitching ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
+            onClick={() => setRememberChoice((v) => !v)}
+            className={`flex min-w-0 items-center gap-1.5 rounded-md px-0.5 py-0.5 transition-colors ${
+              isSwitching ? 'cursor-not-allowed' : 'cursor-pointer'
             }`}
-            aria-label={t('commonClose')}
           >
-            <X size={16} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+            <StudioCheckbox
+              checked={rememberChoice}
+              onCheckedChange={setRememberChoice}
+              enabled={!isSwitching}
+            />
+            <span
+              className="truncate text-[12px] font-medium"
+              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            >
+              {t('accountsSwitchRememberChoice')}
+            </span>
           </button>
-        </div>
 
-        <div
-          className="h-px w-full"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-          }}
-        />
+          <div className="flex shrink-0 items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isSwitching}
+              onClick={onDismiss}
+              className={`h-9 rounded-lg border px-3.5 text-[12px] font-semibold transition-colors ${
+                isSwitching ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+              style={{
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+                color: 'var(--md-sys-color-on-surface, #0F172A)',
+              }}
+            >
+              {t('commonCancel')}
+            </button>
 
-        {/* 2. 内容区 */}
-        <div className="flex w-full flex-1 flex-col gap-3.5 overflow-y-auto px-4.5 py-3.5">
-          {/* 目标账号信息卡片 */}
+            <button
+              type="button"
+              disabled={!canConfirm}
+              onClick={() => {
+                const shouldRestartIde = applyToIde && isIdeRunning && autoRestartRunningHosts;
+                const shouldRestartApp =
+                  applyToAppCli && (isAppRunning || isExtensionRunning) && autoRestartRunningHosts;
+                onConfirm({
+                  applyToIde,
+                  applyToAppCli,
+                  restartIde: shouldRestartIde,
+                  restartApp: shouldRestartApp,
+                  rememberChoice,
+                });
+              }}
+              className={`flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-all ${
+                canConfirm ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed'
+              }`}
+              style={{
+                backgroundColor: isSwitching
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : canConfirm
+                    ? 'var(--md-sys-color-primary, #0284C7)'
+                    : 'var(--md-sys-color-surface-variant, #F1F5F9)',
+                color: isSwitching
+                  ? 'var(--md-sys-color-on-primary, #FFFFFF)'
+                  : canConfirm
+                    ? 'var(--md-sys-color-on-primary, #FFFFFF)'
+                    : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 38%, transparent)',
+              }}
+            >
+              {isSwitching && (
+                <span
+                  className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-t-transparent"
+                  style={{ borderColor: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
+                />
+              )}
+              {confirmButtonText}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {/* 目标账号信息卡片 */}
           <div
             className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
             style={{
@@ -507,98 +521,6 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
               </div>
             )}
           </div>
-        </div>
-
-        <div
-          className="h-px w-full"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-          }}
-        />
-
-        {/* 3. 底部操作栏 */}
-        <div className="flex w-full items-center justify-between px-4.5 py-3">
-          <button
-            type="button"
-            disabled={isSwitching}
-            onClick={() => setRememberChoice((v) => !v)}
-            className={`flex min-w-0 items-center gap-1.5 rounded-md px-0.5 py-0.5 transition-colors ${
-              isSwitching ? 'cursor-not-allowed' : 'cursor-pointer'
-            }`}
-          >
-            <StudioCheckbox
-              checked={rememberChoice}
-              onCheckedChange={setRememberChoice}
-              enabled={!isSwitching}
-            />
-            <span
-              className="truncate text-[12px] font-medium"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-            >
-              {t('accountsSwitchRememberChoice')}
-            </span>
-          </button>
-
-          <div className="flex shrink-0 items-center gap-2.5">
-            <button
-              type="button"
-              disabled={isSwitching}
-              onClick={onDismiss}
-              className={`h-9 rounded-lg border px-3.5 text-[12px] font-semibold transition-colors ${
-                isSwitching ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-              style={{
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-                color: 'var(--md-sys-color-on-surface, #0F172A)',
-              }}
-            >
-              {t('commonCancel')}
-            </button>
-
-            <button
-              type="button"
-              disabled={!canConfirm}
-              onClick={() => {
-                const shouldRestartIde = applyToIde && isIdeRunning && autoRestartRunningHosts;
-                const shouldRestartApp =
-                  applyToAppCli && (isAppRunning || isExtensionRunning) && autoRestartRunningHosts;
-                onConfirm({
-                  applyToIde,
-                  applyToAppCli,
-                  restartIde: shouldRestartIde,
-                  restartApp: shouldRestartApp,
-                  rememberChoice,
-                });
-              }}
-              className={`flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-all ${
-                canConfirm ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed'
-              }`}
-              style={{
-                backgroundColor: isSwitching
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : canConfirm
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--md-sys-color-surface-variant, #F1F5F9)',
-                color: isSwitching
-                  ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-                  : canConfirm
-                    ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-                    : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 38%, transparent)',
-              }}
-            >
-              {isSwitching && (
-                <span
-                  className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-t-transparent"
-                  style={{ borderColor: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
-                />
-              )}
-              {confirmButtonText}
-            </button>
-          </div>
-        </div>
-      </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };

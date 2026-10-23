@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { X, Brain, Image as ImageIcon, FileText, Wrench, Info } from 'lucide-react';
+import React from 'react';
+import { Brain, Image as ImageIcon, FileText, Wrench, Info } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
 import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
 import type { ModelMetaInfo } from '../types';
 
@@ -11,7 +12,7 @@ import type { ModelMetaInfo } from '../types';
  * 三个弹窗共享同一套骨架：Header（图标 + 标题 + 模型名）→ 说明 → 明细列表 → 「知道了」。
  */
 
-/** 弹窗骨架（1:1 对齐 CMP 三处 `StudioDialogSurface` + Header + Footer 结构）。 */
+/** 弹窗骨架（统一使用 StudioDialogScaffold + Header + Footer 结构）。 */
 interface CapabilityDialogShellProps {
   icon: React.ReactNode;
   title: string;
@@ -30,102 +31,29 @@ const CapabilityDialogShell: React.FC<CapabilityDialogShellProps> = ({
   maxWidth = 480,
 }) => {
   const { s } = useTranslation();
-  const [visible, setVisible] = useState(false);
-
-  React.useEffect(() => {
-    const timer = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(timer);
-  }, []);
-
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onDismiss]);
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss} zIndex={9150}>
-      <div
-        className="flex max-h-[86vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          width: `min(${maxWidth}px, 92vw)`,
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          transform: visible ? 'scale(1)' : 'scale(0.97)',
-          opacity: visible ? 1 : 0,
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5.5">
-          {/* Header */}
-          <div className="flex w-full items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                  borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-                  color: 'var(--md-sys-color-primary, #0284C7)',
-                }}
-              >
-                {icon}
-              </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[16px] font-bold leading-tight">{title}</span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-                  title={modelName}
-                >
-                  {modelName}
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onDismiss}
-              aria-label={s.commonClose}
-              className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div
-            className="h-px w-full shrink-0"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)' }}
-          />
-
-          {children}
-
-          <div className="flex w-full justify-end">
-            <button
-              type="button"
-              onClick={onDismiss}
-              className="h-[34px] cursor-pointer rounded-lg px-4 text-[12px] font-medium transition-all hover:brightness-[1.05] active:scale-[0.98]"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-              }}
-            >
-              {s.commonGotIt}
-            </button>
-          </div>
-        </div>
+    <StudioDialogScaffold
+      title={title}
+      subtitle={modelName}
+      icon={icon}
+      maxWidth={maxWidth}
+      zIndex={9150}
+      onDismiss={onDismiss}
+      actions={
+        <StudioButton
+          variant="primary"
+          size="sm"
+          onClick={onDismiss}
+        >
+          {s.commonGotIt}
+        </StudioButton>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {children}
       </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
 

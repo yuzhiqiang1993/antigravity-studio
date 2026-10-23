@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { X, AlertCircle, Gauge, Scissors, Circle } from 'lucide-react';
+import { AlertCircle, Gauge, Scissors, Circle } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../providerUtils';
 import { defaultForCustomModel } from '../policyUtils';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
 import type { ModelCompressionPolicy, PolicyInputMode, PolicyPresetTab } from '../types';
 
 /** 策略快捷预设档（1:1 对齐 CMP `PolicyPresetTab`）。 */
@@ -397,69 +398,76 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   );
 
   return (
-    <StudioModalBackdrop
-      onDismiss={onDismiss}
+    <StudioDialogScaffold
+      title={
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-base font-bold leading-tight">{s.modelsCompressionPolicy}</span>
+          <span
+            className="truncate rounded px-2 py-0.5 text-[10px] font-bold"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 65%, transparent)',
+              color: 'var(--md-sys-color-primary, #0284C7)',
+            }}
+            title={cleanDisplayName}
+          >
+            {cleanDisplayName}
+          </span>
+        </div>
+      }
+      subtitle={
+        contextWindow !== undefined && contextWindow !== null
+          ? fillTemplate(s.policyModelContext, {
+              context: formatTokenDisplay(contextWindow, s.commonNotSet),
+            })
+          : undefined
+      }
+      maxWidth={840}
+      maxHeight="90vh"
+      zIndex={9100}
+      onDismiss={() => { if (!saving) onDismiss(); }}
       disableBackdropClose={saving}
       disableEscapeKey={saving}
-      zIndex={9100}
-    >
-      <div
-        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-200 ease-out"
-        style={{
-          width: 'min(840px, 94vw)',
-          minWidth: 700,
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={s.modelsCompressionPolicy}
-      >
-        {/* 1. Header */}
-        <div className="flex shrink-0 items-start justify-between gap-3 px-6 pt-5 pb-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="text-[18px] font-bold leading-tight">{s.modelsCompressionPolicy}</h2>
-              <span
-                className="truncate rounded px-2 py-0.5 text-[10px] font-bold"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 65%, transparent)',
-                  color: 'var(--md-sys-color-primary, #0284C7)',
-                }}
-                title={cleanDisplayName}
-              >
-                {cleanDisplayName}
-              </span>
-            </div>
-            {contextWindow !== undefined && contextWindow !== null && (
-              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-                {fillTemplate(s.policyModelContext, {
-                  context: formatTokenDisplay(contextWindow, s.commonNotSet),
-                })}
-              </span>
+      actionsClassName="justify-between"
+      contentClassName="flex flex-col gap-3.5"
+      actions={
+        <>
+          <div className="min-w-0 flex-1">
+            {validationError && (
+              <div className="flex items-center gap-1.5">
+                <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
+                <span
+                  className="truncate text-[12px]"
+                  style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+                  title={validationError}
+                >
+                  {validationError}
+                </span>
+              </div>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onDismiss}
-            disabled={saving}
-            aria-label={s.commonClose}
-            className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:cursor-not-allowed dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-
-        {/* 2. Body */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 py-4">
-          {/* 预设分段选择器 */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <StudioButton
+              variant="outlined"
+              size="sm"
+              onClick={onDismiss}
+              disabled={saving}
+            >
+              {s.commonCancel}
+            </StudioButton>
+            <StudioButton
+              variant="primary"
+              size="sm"
+              onClick={handleSave}
+              disabled={!isValid || saving}
+            >
+              {s.policySaveStrategy}
+            </StudioButton>
+          </div>
+        </>
+      }
+    >
+      {/* 预设分段选择器 */}
           <div className="flex flex-col gap-1.5">
             <div
               className="flex w-full items-center gap-1 rounded-[10px] border p-1"
@@ -565,60 +573,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
               </span>
             </div>
           )}
-        </div>
-
-        <div className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--md-sys-color-outline-variant, #CBD5E1)' }} />
-
-        {/* 3. Footer */}
-        <div
-          className="flex shrink-0 items-center justify-between gap-4 px-6 py-3.5"
-          style={{ backgroundColor: 'var(--md-sys-color-surface-container-lowest, #F8FAFC)' }}
-        >
-          <div className="min-w-0 flex-1">
-            {validationError && (
-              <div className="flex items-center gap-1.5">
-                <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
-                <span
-                  className="truncate text-[12px]"
-                  style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                  title={validationError}
-                >
-                  {validationError}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onDismiss}
-              disabled={saving}
-              className="h-8 cursor-pointer rounded-md border px-4 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-55 dark:hover:bg-white/10"
-              style={{
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--md-sys-color-on-surface, #0F172A)',
-                backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              }}
-            >
-              {s.commonCancel}
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!isValid || saving}
-              className="h-8 cursor-pointer rounded-md px-4 text-[12px] font-bold transition-all hover:brightness-[1.05] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-              }}
-            >
-              {s.policySaveStrategy}
-            </button>
-          </div>
-        </div>
-      </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
 

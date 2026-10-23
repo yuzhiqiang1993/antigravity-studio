@@ -968,7 +968,7 @@ async function main() {
       const React = { useEffect: () => {}, createElement: (type, props, ...children) =>
         ({ type, props: { ...props, children: children.flat(Infinity) } }) };
       const leaves = Object.fromEntries(['Route', 'Check', 'Search', 'TriangleAlert', 'Info', 'ChevronDown',
-        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
+        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioSelect', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
         .map((name) => [name, name]));
       const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
         ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
@@ -990,8 +990,12 @@ async function main() {
       const alert = (root) => findElement(root.props.actions, (node) => node.props?.role === 'alert');
       let tree = renderDialog();
       check('relay default cooldown shared with backend', relayTypes.DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS, 60);
-      const threshold = findElement(tree, (node) => node.type === 'select' && node.props.value === 5);
-      threshold.props.onChange({ target: { value: '15' } });
+      const threshold = findElement(tree, (node) => (node.type === 'StudioSelect' || node.type === 'select') && node.props.value === 5);
+      if (threshold.type === 'StudioSelect') {
+        threshold.props.onChange(15);
+      } else {
+        threshold.props.onChange({ target: { value: '15' } });
+      }
       tree = renderDialog();
       const pendingDialog = saveButton(tree).props.onClick();
       tree.props.onDismiss(); // 同一 tick，ref 必须已阻止关闭和重复提交。
@@ -1012,7 +1016,7 @@ async function main() {
       check('relay dialog failure stays open', closes, 0);
       check('relay dialog failure has no success/refresh effects', effects, []);
       check('relay dialog failure displays readable inline error', alert(tree)?.props.children.join('').includes(relayError.message), true);
-      check('relay dialog failure preserves draft threshold', !!findElement(tree, (node) => node.type === 'select' && node.props.value === 15), true);
+      check('relay dialog failure preserves draft threshold', !!findElement(tree, (node) => (node.type === 'StudioSelect' || node.type === 'select') && node.props.value === 15), true);
       check('relay dialog failure re-enables editing', findElement(tree, (node) => node.type === 'fieldset').props.disabled, false);
 
       rejectRefresh = true;

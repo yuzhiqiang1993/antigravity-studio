@@ -3,8 +3,17 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2 } from 'lucide-react';
 
-export type StudioButtonVariant = 'primary' | 'tonal' | 'outlined' | 'text' | 'danger' | 'destructive';
-export type StudioButtonSize = 'sm' | 'md' | 'lg';
+export type StudioButtonVariant =
+  | 'primary'
+  | 'tonal'
+  | 'neutral'
+  | 'outlined'
+  | 'text'
+  | 'danger'
+  | 'destructive'
+  | 'destructive-outline';
+
+export type StudioButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 export interface StudioButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: StudioButtonVariant;
@@ -28,12 +37,13 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
   const effectiveVariant = isDestructive ? 'destructive' : variant;
 
   const baseClasses =
-    'relative inline-flex items-center justify-center font-semibold rounded-xl select-none transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed cursor-pointer';
+    'relative inline-flex items-center justify-center font-semibold select-none transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed cursor-pointer';
 
   const sizeClasses = {
-    sm: 'h-[32px] text-xs px-3 gap-1.5',
-    md: 'h-[36px] text-xs px-4 gap-2',
-    lg: 'h-[40px] text-sm px-5 gap-2.5',
+    xs: 'h-[26px] text-[11px] px-2 gap-1 rounded-lg',
+    sm: 'h-[32px] text-xs px-3 gap-1.5 rounded-lg',
+    md: 'h-[36px] text-xs px-4 gap-2 rounded-lg',
+    lg: 'h-[40px] text-sm px-5 gap-2.5 rounded-xl',
   }[size];
 
   const variantClasses = {
@@ -41,6 +51,8 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
       'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 shadow-2xs active:brightness-95',
     tonal:
       'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:brightness-95 dark:hover:brightness-110 active:brightness-90',
+    neutral:
+      'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:border-[var(--md-sys-color-outline)] active:bg-[var(--md-sys-color-surface-container-highest)]',
     outlined:
       'border border-[var(--md-sys-color-outline-variant)] bg-transparent text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container)] hover:border-[var(--md-sys-color-outline)]',
     text:
@@ -49,7 +61,11 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
       'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] border border-[var(--studio-status-destructive-border,rgba(185,28,28,0.4))] hover:brightness-105 shadow-2xs active:brightness-95',
     destructive:
       'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] border border-[var(--studio-status-destructive-border,rgba(185,28,28,0.4))] hover:brightness-105 shadow-2xs active:brightness-95',
+    'destructive-outline':
+      'border border-[color-mix(in_srgb,var(--md-sys-color-error,#B91C1C)_55%,transparent)] bg-transparent text-[var(--md-sys-color-error,#B91C1C)] hover:bg-red-500/10 active:scale-[0.98]',
   }[effectiveVariant];
+
+  const spinnerSize = size === 'xs' ? 12 : 16;
 
   return (
     <button
@@ -59,9 +75,9 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
       {...props}
     >
       {loading ? (
-        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+        <Loader2 size={spinnerSize} className="animate-spin shrink-0" />
       ) : icon ? (
-        <span className="shrink-0">{icon}</span>
+        <span className="shrink-0 flex items-center justify-center">{icon}</span>
       ) : null}
       {children}
     </button>

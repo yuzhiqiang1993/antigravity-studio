@@ -3,6 +3,7 @@ import { Search, RotateCcw, Filter } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
+import { StudioSegmented } from '../../components/StudioSegmented';
 import { resolveActivityEndpoint } from './endpointClassifier';
 
 /**
@@ -324,31 +325,28 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
             />
             <div className="space-y-2">
               {/* 端点分类 Tab（1:1 对齐 CMP ActivityFilterDialog.selectedCategoryTab） */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(
-                  [
-                    { key: 'all', label: (s as any).activityFilterTabAll || '全部', count: endpointFacets.length },
-                    { key: 'core', label: (s as any).activityFilterTabAiChat || '核心会话', count: coreEndpointCount },
-                    { key: 'system', label: (s as any).activityFilterTabSystem || '系统通信', count: systemEndpointCount },
-                  ] as { key: EndpointCategoryTab; label: string; count: number }[]
-                ).map((tab) => {
-                  const active = endpointTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setEndpointTab(tab.key)}
-                      className={`px-2 py-0.5 text-[11px] rounded-full border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-sky-50 text-sky-600 border-sky-200/60 font-bold dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800'
-                          : 'bg-slate-50 text-slate-500 border-slate-200/60 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-                      }`}
-                    >
-                      {tab.label} ({tab.count})
-                    </button>
-                  );
-                })}
-              </div>
+              <StudioSegmented<EndpointCategoryTab>
+                size="sm"
+                value={endpointTab}
+                onChange={setEndpointTab}
+                options={[
+                  {
+                    value: 'all',
+                    label: (s as any).activityFilterTabAll || '全部',
+                    count: endpointFacets.length,
+                  },
+                  {
+                    value: 'core',
+                    label: (s as any).activityFilterTabAiChat || '核心会话',
+                    count: coreEndpointCount,
+                  },
+                  {
+                    value: 'system',
+                    label: (s as any).activityFilterTabSystem || '系统通信',
+                    count: systemEndpointCount,
+                  },
+                ]}
+              />
 
               <FacetGroup
                 title={(s as any).activityFilterEndpoints || "端点"}

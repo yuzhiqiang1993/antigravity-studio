@@ -1,7 +1,8 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioModalBackdrop } from '../../../components/StudioModalBackdrop';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 
 /**
  * 复合型日期与时间范围选择面板弹窗
@@ -205,44 +206,24 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
   };
 
   return (
-    <StudioModalBackdrop onDismiss={onDismiss}>
-      <div
-        className="w-[620px] max-w-[92vw] rounded-3xl border shadow-2xl p-5 overflow-hidden transition-all bg-[var(--md-sys-color-surface-container-high,#FFFFFF)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-primary,#0F172A)] select-none"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* 顶部标题栏 */}
-        <div className="flex items-center justify-between mb-4">
-          <span className="text-sm font-bold text-[var(--studio-text-primary,#0F172A)]">
-            {isEnglish ? 'Select Date & Time Range' : (s as any).usageDateRangeDialogTitle || '选择日期区间'}
-          </span>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
-          >
-            <X size={15} />
-          </button>
-        </div>
-
-        {/* 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天] (1:1 对齐 CMP PresetCapsule) */}
-        <div className="flex items-center gap-2 mb-4">
-          {PRESET_CAPSULES.map((p) => {
-            const isSelected = selectedPreset === p.key;
-            return (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => applyPreset(p.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer active:scale-95 ${
-                  isSelected
-                    ? 'font-bold shadow-xs bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-400/50'
-                    : 'font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 border border-transparent'
-                }`}
-              >
-                {isEnglish ? p.labelEn : p.labelZh}
-              </button>
-            );
-          })}
+    <StudioDialogScaffold
+      title={isEnglish ? 'Select Date & Time Range' : (s as any).usageDateRangeDialogTitle || '选择日期区间'}
+      icon={<Calendar size={18} />}
+      maxWidth={620}
+      onDismiss={onDismiss}
+      contentClassName="pb-6"
+    >
+      {/* 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天] (1:1 对齐 CMP PresetCapsule) */}
+        <div className="mb-4">
+          <StudioSegmented<string>
+            size="sm"
+            value={selectedPreset}
+            onChange={(key) => applyPreset(key)}
+            options={PRESET_CAPSULES.map((p) => ({
+              value: p.key,
+              label: isEnglish ? p.labelEn : p.labelZh,
+            }))}
+          />
         </div>
 
         {/* 分割线 */}
@@ -441,7 +422,6 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </StudioModalBackdrop>
+    </StudioDialogScaffold>
   );
 };
