@@ -42,7 +42,10 @@ const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: 
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
-  StudioMarqueeBorder: ({ enabled, dualComet, children, className }) => React.createElement('div', { 'data-serving': enabled, 'data-beams': enabled ? dualComet ? 2 : 1 : 0, className }, children),
+  StudioMarqueeBorder: ({ enabled, dualComet, primaryColor, secondaryColor, beamRatio, children, className }) => React.createElement('div', {
+    'data-serving': enabled, 'data-beams': enabled ? dualComet ? 2 : 1 : 0,
+    'data-primary': primaryColor, 'data-secondary': secondaryColor, 'data-beam-ratio': beamRatio, className,
+  }, children),
   StudioCircularGauge: ({ percentage }) => React.createElement('svg', { 'data-quota': percentage }),
   useAnimatedQuotaPercentage: (value) => value,
   StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
@@ -145,7 +148,12 @@ test('Gemini cards count ordinary Gemini and Argon independently; Claude remains
       // Explicit false means no session: do not use the compatibility family fallback here.
       state.isActivelyServing = modelTab === 'CLAUDE' ? isClaudeActive : isGeminiActive || isArgonActive;
       const expected = modelTab === 'CLAUDE' ? Number(isClaudeActive) : Number(isGeminiActive) + Number(isArgonActive);
-      assert.match(renderCard({ state }), new RegExp(`data-beams="${expected}"`));
+      const html = renderCard({ state });
+      assert.match(html, new RegExp(`data-beams="${expected}"`));
+      const colorGroup = modelTab === 'CLAUDE' ? 'claude' : isArgonActive && !isGeminiActive ? 'argon' : 'gemini';
+      assert.ok(html.includes(`data-primary="var(--studio-model-${colorGroup})"`));
+      assert.ok(html.includes('data-secondary="var(--studio-model-argon)"'));
+      assert.ok(html.includes(`data-beam-ratio="${expected === 2 ? 0.36 : 0.48}"`));
     }
   }
 });
@@ -157,7 +165,16 @@ test('model dots separate Gemini/Argon availability, activity and account errors
   assert.match(idle, /aria-label="Argon · Quota exhausted" data-model-state="unavailable"/);
   const active = renderCard({ state: { modelTab: 'GEMINI', isActivelyServing: true, isGeminiActive: true, isArgonActive: true } });
   assert.equal((active.match(/data-model-state="active"/g) || []).length, 2);
-  assert.match(active, /studio-model-status-pulse/);
+  assert.equal((active.match(/studio-model-status-pulse/g) || []).length, 2);
+  assert.equal((active.match(/title="In use"/g) || []).length, 2);
+  assert.ok(active.includes('color:var(--studio-model-gemini, var(--md-sys-color-primary))'));
+  assert.ok(active.includes('color:var(--studio-model-argon, var(--md-sys-color-primary))'));
+  assert.match(active, /border-2 border-current/);
+  assert.doesNotMatch(idle, /studio-model-status-pulse|title="In use"/);
+  dictionary = zhCN;
+  const activeZh = renderCard({ state: { modelTab: 'GEMINI', isGeminiActive: true, isArgonActive: true } });
+  assert.equal((activeZh.match(/title="使用中"/g) || []).length, 2);
+  dictionary = enUS;
   const expired = renderCard({ account: { ...cardProps.account, status: 'EXPIRED' } });
   assert.equal((expired.match(/data-model-state="error"/g) || []).length, 2);
   for (const extra of [{ quotaRefreshFailed: true }, { availabilityNowSeconds: 2_200_000_000 }]) {

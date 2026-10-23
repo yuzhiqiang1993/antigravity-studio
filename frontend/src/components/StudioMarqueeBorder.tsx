@@ -13,6 +13,8 @@ export interface StudioMarqueeBorderProps {
   glowWidth?: number;
   primaryColor?: string;
   accentColor?: string;
+  /** 第二条流光独立着色；不影响第一条的尾部渐变。 */
+  secondaryColor?: string;
   dualComet?: boolean;
   /** 基准周长下的巡航周期；默认 5 秒，灵动流畅。 */
   durationMs?: number;
@@ -31,6 +33,7 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   glowWidth = 4,
   primaryColor = 'var(--md-sys-color-primary, #0284C7)',
   accentColor = primaryColor,
+  secondaryColor = primaryColor,
   dualComet = false,
   durationMs = 5000,
   beamRatio,
@@ -74,6 +77,7 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
       style={{
         ...style,
         '--marquee-primary': primaryColor,
+        '--marquee-secondary': dualComet ? secondaryColor : primaryColor,
         '--marquee-radius': `${cornerRadius}px`,
         '--marquee-stroke': `${strokeWidth}px`,
       } as React.CSSProperties}
@@ -89,30 +93,47 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
           opacity: enabled && outline.perimeter > 0 ? 1 : 0,
           '--marquee-perimeter': `${outline.perimeter}px`,
           '--marquee-cycle': `${cycleMs}ms`,
-          filter: `drop-shadow(0 0 ${glowWidth / 4}px color-mix(in srgb, ${primaryColor} 25%, transparent))`,
         } as React.CSSProperties}
       >
         {/* Keep both phases mounted so enabling the second beam does not restart its orbit. */}
-        {Array.from({ length: 2 }, (_, comet) => (
-          <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round"
-            opacity={comet === 0 || dualComet ? 1 : 0}>
-            {Array.from({ length: sliceCount }, (_, index) => {
-              const progress = (index + 1) / sliceCount;
-              return (
-                <path
-                  key={index}
-                  d={outline.path}
-                  className="studio-marquee-slice"
-                  stroke={`color-mix(in srgb, ${accentColor}, ${primaryColor} ${Math.round(progress * 100)}%)`}
-                  strokeOpacity={0.06 + 0.94 * progress * progress}
-                  strokeLinecap={index === sliceCount - 1 ? 'round' : 'butt'}
-                  strokeDasharray={`${sliceLength} ${Math.max(0, outline.perimeter - sliceLength)}`}
-                  style={{ '--marquee-start': `${beamLength - index * sliceLength - comet * outline.perimeter / 2}px` } as React.CSSProperties}
-                />
-              );
-            })}
-          </g>
-        ))}
+        {Array.from({ length: 2 }, (_, comet) => {
+          const color = comet === 0 ? primaryColor : secondaryColor;
+          const tailColor = comet === 0 ? accentColor : secondaryColor;
+          const phase = comet * outline.perimeter / 2;
+          const headLength = Math.min(8, outline.perimeter);
+          const headStyle = { '--marquee-start': `${headLength - phase}px` } as React.CSSProperties;
+          return (
+            <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round"
+              style={{ color }} opacity={comet === 0 || dualComet ? 1 : 0}>
+              {Array.from({ length: sliceCount }, (_, index) => {
+                const progress = (index + 1) / sliceCount;
+                return (
+                  <path
+                    key={index}
+                    d={outline.path}
+                    className="studio-marquee-slice"
+                    stroke={`color-mix(in srgb, ${tailColor}, ${color} ${Math.round(progress * 100)}%)`}
+                    strokeOpacity={0.08 + 0.92 * Math.pow(progress, 1.2)}
+                    strokeLinecap={index === sliceCount - 1 ? 'round' : 'butt'}
+                    strokeDasharray={`${sliceLength} ${Math.max(0, outline.perimeter - sliceLength)}`}
+                    style={{ '--marquee-start': `${beamLength - index * sliceLength - phase}px` } as React.CSSProperties}
+                  />
+                );
+              })}
+              {/* 头部与彗尾共用 dash 时钟和轮廓，过弯与跨周界时不会脱节。 */}
+              <path d={outline.path} className="studio-marquee-slice studio-marquee-head-glow"
+                stroke="currentColor" strokeWidth={strokeWidth + glowWidth * 2} strokeOpacity={0.45}
+                strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`}
+                style={{ ...headStyle, filter: `blur(${glowWidth / 2}px)` }} />
+              <path d={outline.path} className="studio-marquee-slice studio-marquee-head"
+                stroke="currentColor" strokeWidth={strokeWidth + 2.4} strokeLinecap="round"
+                strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`} style={headStyle} />
+              <path d={outline.path} className="studio-marquee-slice studio-marquee-head-core"
+                stroke={`color-mix(in srgb, ${color} 15%, white)`} strokeWidth={Math.max(1, strokeWidth * 0.85)}
+                strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`} style={headStyle} />
+            </g>
+          );
+        })}
       </svg>
     </div>
   );

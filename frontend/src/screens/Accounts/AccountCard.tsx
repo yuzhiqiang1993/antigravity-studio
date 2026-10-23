@@ -390,18 +390,27 @@ const ModelStatusDot: React.FC<{
     using: 'accountsModelUsing', available: 'accountsModelAvailable', exhausted: 'accountsModelExhausted',
     disabled: 'accountsModelDisabled', unknown: 'accountsModelUnknown', 'account-error': 'accountsModelAccountError',
   } as const;
+  const isActive = availability.state === 'active';
   const color = availability.state === 'error' ? 'var(--studio-status-error, #B91C1C)'
-    : availability.state === 'active' || availability.state === 'available' ? 'var(--studio-status-success, #047857)'
+    : isActive ? `var(--studio-model-${modelFamily.toLowerCase()}, var(--md-sys-color-primary))`
+    : availability.state === 'available' ? 'var(--studio-status-success, #047857)'
     : 'var(--studio-text-muted, #64748B)';
-  const tooltip = `${modelFamily} · ${t(labels[availability.reason])}`;
+  const statusLabel = t(isActive ? 'accountsModelUsing' : labels[availability.reason]);
+  const tooltip = `${modelFamily} · ${statusLabel}`;
   return (
-    <StudioTooltip text={tooltip}>
+    <StudioTooltip text={isActive ? statusLabel : tooltip} delay={100}>
       <span role="img" aria-label={tooltip} data-model-state={availability.state}
-        className="relative ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center">
+        className="relative ml-1 inline-flex h-5 w-5 shrink-0 items-center justify-center"
+        style={{ color }}>
         <span aria-hidden="true"
-          className={`absolute h-3 w-3 rounded-full ${availability.state === 'active' ? 'studio-model-status-pulse' : ''}`}
-          style={{ backgroundColor: color, opacity: isDark ? 0.25 : 0.16 }} />
-        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
+          className={isActive ? 'studio-model-status-pulse absolute h-4 w-4 rounded-full border-2 border-current' : 'absolute h-3 w-3 rounded-full'}
+          style={isActive ? undefined : { backgroundColor: color, opacity: isDark ? 0.25 : 0.16 }} />
+        <span aria-hidden="true"
+          className={`relative rounded-full ${isActive ? 'h-2 w-2' : 'h-1.5 w-1.5'}`}
+          style={{
+            backgroundColor: color,
+            boxShadow: isActive ? '0 0 0 3px color-mix(in srgb, currentColor 18%, transparent), 0 0 8px color-mix(in srgb, currentColor 45%, transparent)' : undefined,
+          }} />
       </span>
     </StudioTooltip>
   );
@@ -881,10 +890,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     ? calculateAccountDiagnosis(scoreSnapshot, 'gemini-argon', scoreNowSeconds)
     : null;
 
-  const primaryColor =
-    state.modelTab === 'CLAUDE'
-      ? 'var(--studio-brand-claude, #C2410C)'
-      : 'var(--md-sys-color-primary, #0284C7)';
+  const primaryColor = state.modelTab === 'CLAUDE'
+    ? 'var(--studio-model-claude)'
+    : effectiveArgonActive(state) && !effectiveGeminiActive(state)
+      ? 'var(--studio-model-argon)'
+      : 'var(--studio-model-gemini)';
 
   // 认证失败时隐藏订阅徽章（无法准确获取真实订阅状态）
   const isAuthFailed =
@@ -1299,6 +1309,8 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       fallbackBorderOnReducedMotion
       cornerRadius={16}
       primaryColor={primaryColor}
+      secondaryColor="var(--studio-model-argon)"
+      beamRatio={beamCount === 2 ? 0.36 : 0.48}
       className={`group/card relative flex h-full w-full flex-col rounded-2xl border transition-all duration-200 select-none ${
         menuOpen ? 'z-30' : 'z-0'
       } ${
