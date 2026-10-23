@@ -130,13 +130,6 @@ export function isRelayAccountAvailable(
   return percent == null || percent > 0;
 }
 
-export function splitRelayCandidates(
-  accounts: AccountInfo[],
-  hostAccountIDs: Set<string>
-): AccountInfo[] {
-  return accounts.filter((account) => !hostAccountIDs.has(account.id));
-}
-
 export function relayCandidateRank(
   account: AccountInfo,
   context: RelayCandidateContext,
@@ -145,8 +138,8 @@ export function relayCandidateRank(
 ): RelayStandbyRank {
   const snapshot = context.quotas[account.id];
   if (isRelayTokenInvalid(account, snapshot)) return 'INVALID_TOKEN';
-  if (context.servingIDs.has(account.id)) return 'SERVING';
   if (!isAccountPoolMember(account, snapshot, context.excludedIDs)) return 'EXCLUDED';
+  if (context.servingIDs.has(account.id)) return 'SERVING';
   const minPercent = relayAccountMinPercent(account, snapshot);
   const threshold = hasSufficientCandidate ? context.candidateMinPercent : 0;
   if (minPercent != null && minPercent <= threshold) return 'LOW_QUOTA';
