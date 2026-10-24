@@ -9,6 +9,7 @@ package network
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -154,7 +155,13 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 		if proxyURL := resolveGlobalProxyURL(req, cfg, gatewayPort); proxyURL != nil {
 			return proxyURL, nil
 		}
-		return http.ProxyFromEnvironment(req)
+		// resolveGlobalProxyURL 已覆盖 auto/system 的系统与环境变量代理（含 NO_PROXY），
+		// 不能再回落到 http.ProxyFromEnvironment：否则 direct 模式仍会走环境代理，
+		// 关闭直连回退的 system/manual 模式也会静默直连。
+		if reason := strictRouteBlockedReason(cfg); reason != "" {
+			return nil, errors.New(reason)
+		}
+		return nil, nil
 	}
 }
 

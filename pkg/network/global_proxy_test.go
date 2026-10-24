@@ -2,6 +2,7 @@ package network
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -22,7 +23,8 @@ func TestGlobalProxyFuncFollowsConfig(t *testing.T) {
 	proxyFunc := registry.globalProxyFunc()
 
 	if got, err := proxyFunc(req); err != nil || got != nil {
-		t.Fatalf("direct mode proxy = %v, err = %v, want nil", got, err)
+		// 不要直接格式化 *url.URL：Go 1.27 的 fmt 对 nil Stringer 指针会卡死。
+		t.Fatalf("direct mode proxy non-nil=%v, err = %v, want nil", got != nil, err)
 	}
 
 	current = model.OutboundProxyConfig{
@@ -34,7 +36,7 @@ func TestGlobalProxyFuncFollowsConfig(t *testing.T) {
 	}
 	got, err := proxyFunc(req)
 	if err != nil || got == nil {
-		t.Fatalf("manual mode proxy = %v, err = %v, want a proxy URL", got, err)
+		t.Fatalf("manual mode proxy non-nil=%v, err = %v, want a proxy URL", got != nil, err)
 	}
 	if got.Host != "manual.local:8081" || got.Scheme != "http" {
 		t.Fatalf("manual proxy = %s, want http://manual.local:8081", got)
@@ -54,10 +56,11 @@ func TestGlobalProxyFuncRejectsSelfProxy(t *testing.T) {
 
 	registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
 		return model.OutboundProxyConfig{
-			Mode:     model.OutboundProxyModeManual,
-			Protocol: model.OutboundProxyProtocolHTTP,
-			Host:     "127.0.0.1",
-			Port:     8321,
+			Mode:             model.OutboundProxyModeManual,
+			Protocol:         model.OutboundProxyProtocolHTTP,
+			Host:             "127.0.0.1",
+			Port:             8321,
+			FallbackToDirect: true,
 		}
 	})
 	registry.SetGatewayPortProvider(func() int { return 8321 })
@@ -67,6 +70,57 @@ func TestGlobalProxyFuncRejectsSelfProxy(t *testing.T) {
 		t.Fatalf("build request: %v", err)
 	}
 	if got, err := registry.globalProxyFunc()(req); err != nil || got != nil {
-		t.Fatalf("self proxy should be dropped, got %v err %v", got, err)
+		// 不要直接格式化 *url.URL：Go 1.27 的 fmt 对 nil Stringer 指针会卡死。
+		t.Fatalf("self proxy should be dropped, got non-nil=%v err=%v", got != nil, err)
+	}
+}
+
+// 关闭直连回退后，无可用代理必须显式阻断，而不是静默直连。
+func TestGlobalProxyFuncBlocksWhenStrictAndNoRoute(t *testing.T) {
+	registry := NewRegistry()
+	defer registry.CloseAll()
+
+	registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+		return model.OutboundProxyConfig{
+			Mode:             model.OutboundProxyModeManual,
+			Protocol:         model.OutboundProxyProtocolHTTP,
+			Host:             "127.0.0.1",
+			Port:             8321,
+			FallbackToDirect: false,
+		}
+	})
+	registry.SetGatewayPortProvider(func() int { return 8321 })
+
+	req, err := http.NewRequest(http.MethodGet, "https://daily-cloudcode-pa.googleapis.com", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	got, err := registry.globalProxyFunc()(req)
+	if err == nil || got != nil {
+		t.Fatalf("strict mode should block, got non-nil=%v err=%v", got != nil, err)
+	}
+	if !strings.Contains(err.Error(), "直连回退") {
+		t.Fatalf("block reason should mention direct fallback, got %v", err)
+	}
+}
+
+// direct 模式必须真正忽略环境变量代理。
+func TestGlobalProxyFuncDirectIgnoresEnvironmentProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://env.local:7890")
+	t.Setenv("HTTP_PROXY", "http://env.local:7890")
+	t.Setenv("ALL_PROXY", "socks5://env.local:1080")
+
+	registry := NewRegistry()
+	defer registry.CloseAll()
+	registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+		return model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect}
+	})
+
+	req, err := http.NewRequest(http.MethodGet, "https://daily-cloudcode-pa.googleapis.com", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if got, err := registry.globalProxyFunc()(req); err != nil || got != nil {
+		t.Fatalf("direct mode must ignore env proxies, got non-nil=%v err=%v", got != nil, err)
 	}
 }
