@@ -56,6 +56,8 @@ export const L6_SETTINGS_ZH = {
   settingsGeneralCardTitle: '常规偏好',
   settingsGeneralCardDesc: '界面语言、外观主题与启动行为',
   settingsAccountCardDesc: '切号默认目标应用与宿主安装路径',
+  settingsDesktopNotifications: '桌面通知',
+  settingsDesktopNotificationsDesc: '账号切换等后台操作完成后，弹出系统级通知提醒',
 
   // ── 宿主路径 ──
   settingsHostPathDialogTitleIde: 'Antigravity IDE',
@@ -63,7 +65,6 @@ export const L6_SETTINGS_ZH = {
   settingsHostPathDialogTitleCli: 'Antigravity CLI',
   settingsHostPathDialogTitleExtension: 'Visual Studio Code',
   settingsHostPathPlaceholder: '留空则自动探测安装位置',
-  settingsHostPathBrowse: '选择可执行文件',
   settingsHostPathSaveFailed: '宿主路径保存失败：$error',
   settingsHostPathSaved: '宿主路径已更新',
   settingsHostPathClear: '恢复自动探测',
@@ -115,6 +116,7 @@ export const L6_SETTINGS_ZH = {
   settingsDataPricingSelected: '已选择：$file',
   settingsDataOpenDirFailed: '打开配置目录失败：$error',
   settingsDataStorageUnavailable: '当前平台不支持直接打开文件夹',
+  settingsActivityDbDirTitle: 'SQLite 本地数据库目录',
 
   // ── 性能监控 ──
   settingsPerfCardTitle: '性能监控与诊断',
@@ -156,6 +158,8 @@ export const L6_SETTINGS_ZH = {
   settingsAboutRuntimeDesc: '当前进程与宿主环境的实时元数据',
   settingsAboutCopyRuntimeInfo: '复制运行时信息',
   settingsAboutCopied: '运行时信息已复制到剪贴板',
+  settingsAboutReleases: '发布页',
+  settingsAboutLatestJsonSource: '对比 GitHub Releases 的 latest.json 元数据',
 
   // ── 开发者模式彩蛋 ──
   settingsDeveloperUnlockTitle: '开发者模式',
@@ -273,13 +277,15 @@ export const L6_SETTINGS_EN = {
   settingsGeneralCardTitle: 'General',
   settingsGeneralCardDesc: 'Language, appearance and startup behaviour',
   settingsAccountCardDesc: 'Default switch target and host install paths',
+  settingsDesktopNotifications: 'Desktop notifications',
+  settingsDesktopNotificationsDesc:
+    'Show a system notification when a background action such as account switching finishes',
 
   settingsHostPathDialogTitleIde: 'Antigravity IDE',
   settingsHostPathDialogTitleApp: 'Antigravity App',
   settingsHostPathDialogTitleCli: 'Antigravity CLI',
   settingsHostPathDialogTitleExtension: 'Visual Studio Code',
   settingsHostPathPlaceholder: 'Leave empty to auto-detect the install location',
-  settingsHostPathBrowse: 'Choose executable',
   settingsHostPathSaveFailed: 'Failed to save host path: $error',
   settingsHostPathSaved: 'Host path updated',
   settingsHostPathClear: 'Restore auto-detection',
@@ -329,6 +335,7 @@ export const L6_SETTINGS_EN = {
   settingsDataPricingSelected: 'Selected: $file',
   settingsDataOpenDirFailed: 'Failed to open the config directory: $error',
   settingsDataStorageUnavailable: 'This platform does not support opening folders directly',
+  settingsActivityDbDirTitle: 'Local SQLite database directory',
 
   settingsPerfCardTitle: 'Performance & diagnostics',
   settingsPerfCardDesc: 'Live runtime memory, goroutine and GC metrics',
@@ -368,6 +375,8 @@ export const L6_SETTINGS_EN = {
   settingsAboutRuntimeDesc: 'Live metadata for the current process and host environment',
   settingsAboutCopyRuntimeInfo: 'Copy runtime info',
   settingsAboutCopied: 'Runtime info copied to clipboard',
+  settingsAboutReleases: 'Releases',
+  settingsAboutLatestJsonSource: 'Compare against the latest.json metadata on GitHub Releases',
 
   settingsDeveloperUnlockTitle: 'Developer mode',
   settingsDeveloperUnlockHint: 'Enter the access passphrase to unlock developer mode',

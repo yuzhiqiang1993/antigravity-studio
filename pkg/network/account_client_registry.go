@@ -39,6 +39,12 @@ const (
 	GatewayTimeout = 900 * time.Second
 )
 
+// OutboundProxyProvider 每次请求返回当前生效的全局出站代理配置。
+//
+// 与 CMP `PlatformNetworkConfig.createSmartProxySelector()` 等价：配置变更后
+// 无需重建 Client，下一次请求即按最新配置选路。
+type OutboundProxyProvider func() model.OutboundProxyConfig
+
 // Registry 账号专属 HTTP 客户端注册表。
 type Registry struct {
 	mu sync.Mutex
@@ -50,31 +56,74 @@ type Registry struct {
 	// 全局单例：未配置专属代理时全链路复用，避免重复建连。
 	apiClient     *http.Client
 	gatewayClient *http.Client
+	// globalTransport 全局单例共享的 Transport，切换出站代理时整体替换。
+	globalTransport *http.Transport
+
+	outboundProvider OutboundProxyProvider
+	// gatewayPort 返回 Studio 本地监听端口，用于防止代理自环。
+	gatewayPort func() int
 }
 
 // NewRegistry 创建注册表，并初始化全局单例客户端。
 func NewRegistry() *Registry {
-	return &Registry{
+	r := &Registry{
 		apiClients:     map[string]*http.Client{},
 		gatewayClients: map[string]*http.Client{},
 		transports:     map[string]*http.Transport{},
-		apiClient:      buildGlobalClient(APITimeout),
-		gatewayClient:  buildGlobalClient(GatewayTimeout),
+	}
+	r.globalTransport = r.buildGlobalTransport()
+	r.apiClient = &http.Client{Timeout: APITimeout, Transport: r.globalTransport}
+	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: r.globalTransport}
+	return r
+}
+
+// SetOutboundProxyProvider 注入全局出站代理提供者（可重复调用，仅替换引用）。
+//
+// 提供者按请求调用，因此无需在配置变更时手动刷新连接池；
+// 但代理目标发生切换时旧连接应尽快释放，见 InvalidateGlobalPool。
+func (r *Registry) SetOutboundProxyProvider(provider OutboundProxyProvider) {
+	r.mu.Lock()
+	r.outboundProvider = provider
+	r.mu.Unlock()
+}
+
+// SetGatewayPortProvider 注入 Studio 本地监听端口，用于剔除指向自身的代理路由。
+func (r *Registry) SetGatewayPortProvider(provider func() int) {
+	r.mu.Lock()
+	r.gatewayPort = provider
+	r.mu.Unlock()
+}
+
+// InvalidateGlobalPool 关闭全局连接池的空闲连接并重建 Transport。
+//
+// 出站代理目标变化后必须调用，否则旧 Transport 仍持有指向旧代理的空闲连接。
+func (r *Registry) InvalidateGlobalPool() {
+	r.mu.Lock()
+	old := r.globalTransport
+	r.globalTransport = r.buildGlobalTransport()
+	r.apiClient.Transport = r.globalTransport
+	r.gatewayClient.Transport = r.globalTransport
+	r.mu.Unlock()
+	if old != nil {
+		old.CloseIdleConnections()
 	}
 }
 
 // buildGlobalClient 构造全局单例客户端。
-func buildGlobalClient(timeout time.Duration) *http.Client {
+func (r *Registry) buildGlobalClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: defaultSharedTransport(),
+		Transport: r.buildGlobalTransport(),
 	}
 }
 
-// defaultSharedTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
-func defaultSharedTransport() *http.Transport {
+// buildGlobalTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
+//
+// Proxy 走动态选路：未配置出站代理时等价于 `http.ProxyFromEnvironment`，
+// 配置了 auto/system/manual 时按 Studio 设置下发。
+func (r *Registry) buildGlobalTransport() *http.Transport {
 	return &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 r.globalProxyFunc(),
 		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:          ScopedPoolMaxIdleConns,
 		MaxIdleConnsPerHost:   ScopedMaxConnsPerHost,
@@ -83,6 +132,29 @@ func defaultSharedTransport() *http.Transport {
 		TLSHandshakeTimeout:   ConnectTimeout,
 		ResponseHeaderTimeout: 0,
 		ForceAttemptHTTP2:     true,
+	}
+}
+
+// globalProxyFunc 返回全局出站代理的动态选路函数。
+func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		r.mu.Lock()
+		provider := r.outboundProvider
+		portProvider := r.gatewayPort
+		r.mu.Unlock()
+
+		cfg := model.OutboundProxyConfig{Mode: model.OutboundProxyModeAuto}
+		if provider != nil {
+			cfg = provider()
+		}
+		gatewayPort := 0
+		if portProvider != nil {
+			gatewayPort = portProvider()
+		}
+		if proxyURL := resolveGlobalProxyURL(req, cfg, gatewayPort); proxyURL != nil {
+			return proxyURL, nil
+		}
+		return http.ProxyFromEnvironment(req)
 	}
 }
 

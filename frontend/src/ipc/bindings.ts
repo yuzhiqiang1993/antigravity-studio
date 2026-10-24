@@ -539,6 +539,26 @@ export const StudioApi = {
     }
   },
 
+  /** 活动日志库物理占用（db + wal + shm），返回字节数。 */
+  getActivityDbSizeBytes: async (): Promise<number> => {
+    try {
+      return (await StudioService.getActivityDbSizeBytes()) || 0;
+    } catch (err) {
+      console.warn('[IPC] getActivityDbSizeBytes fallback:', err);
+      return 0;
+    }
+  },
+
+  /** 自定义宿主路径存在性校验（文件或目录）。 */
+  hostPathExists: async (targetPath: string): Promise<boolean> => {
+    try {
+      return Boolean(await StudioService.hostPathExists(targetPath));
+    } catch (err) {
+      console.warn('[IPC] hostPathExists fallback:', err);
+      return false;
+    }
+  },
+
   // Usage Metrics
   getUsageMetrics: async (): Promise<any> => {
     try {

@@ -45,6 +45,10 @@ type AppInfo struct {
 	AppID          string `json:"app_id"`
 	ProxyPort      int    `json:"proxy_port"`
 	IsProxyRunning bool   `json:"is_proxy_running"`
+	// RepoURL / ReleasesURL / IssuesURL 关于页快捷入口，避免前端另存一份仓库地址。
+	RepoURL     string `json:"repo_url"`
+	ReleasesURL string `json:"releases_url"`
+	IssuesURL   string `json:"issues_url"`
 }
 
 // MemoryTrimStats 内存修剪与垃圾回收结果

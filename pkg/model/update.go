@@ -14,6 +14,11 @@ import (
 // 与 mygo.config.ts 中的应用版本保持一致。
 const AppVersion = "1.12.0"
 
+// BuildTime 构建时间，由构建脚本通过 -ldflags "-X ...BuildTime=..." 注入。
+//
+// 未注入时为空字符串，界面据此隐藏该字段，而不是把"进程启动时间"伪装成构建时间。
+var BuildTime = ""
+
 const (
 	// UpdateGithubOwner / UpdateGithubRepo 发布仓库。
 	UpdateGithubOwner = "yuzhiqiang1993"
@@ -22,6 +27,10 @@ const (
 	UpdateLatestMetadataURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo + "/releases/latest/download/latest.json"
 	// UpdateReleasesPageURL 发布页地址。
 	UpdateReleasesPageURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo + "/releases"
+	// UpdateRepositoryURL 开源仓库首页。
+	UpdateRepositoryURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo
+	// UpdateIssuesURL 问题反馈入口。
+	UpdateIssuesURL = UpdateRepositoryURL + "/issues"
 )
 
 // ReleaseAsset 单个发布产物。

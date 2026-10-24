@@ -397,7 +397,6 @@ export interface AppConfig {
   reduce_motion: boolean;
   theme_palette: string;
   auto_check_update: boolean;
-  include_prerelease: boolean;
   ignored_version: string | null;
   last_check_update_timestamp: number;
   developer_mode: boolean;
@@ -431,6 +430,12 @@ export interface AppInfo {
   app_id: string;
   proxy_port: number;
   is_proxy_running: boolean;
+  /** 开源仓库首页（关于页快捷入口） */
+  repo_url: string;
+  /** Releases 发布页 */
+  releases_url: string;
+  /** 问题反馈入口 */
+  issues_url: string;
 }
 
 /** BatchImportResult 批量导入结果 */
@@ -1285,6 +1290,14 @@ export const StudioService = {
   /** ClearLogs 清空历史日志与报文 */
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");
+  },
+  /** GetActivityDbSizeBytes 返回活动日志库的物理占用（db + wal + shm），单位为字节 */
+  getActivityDbSizeBytes(): Promise<number> {
+    return call("StudioService.GetActivityDbSizeBytes");
+  },
+  /** HostPathExists 判定自定义宿主路径是否真实存在 */
+  hostPathExists(targetPath: string): Promise<boolean> {
+    return call("StudioService.HostPathExists", targetPath);
   },
   /** Close 幂等停止后台任务并等待服务自有协程退出。 */
   close(): Promise<void> {

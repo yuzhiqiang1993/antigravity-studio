@@ -262,7 +262,15 @@ func (s *Server) SetCatalogProbe(cp *catalog.Probe) {
 	s.catalogProbe = cp
 }
 
+// buildHttpClient 构造无账号上下文时的上游客户端（官方目录拉取等控制面链路）。
+//
+// 出站代理选路统一由 network.Registry 的动态 Proxy 函数负责：优先复用注册表
+// 注入的全局客户端，保证用户在设置页保存的出站代理对控制面同样生效；
+// 注册表缺失时（测试或极简装配）回退到仅遵循环境代理的独立连接池。
 func (s *Server) buildHttpClient() *http.Client {
+	if s.clientRegistry != nil {
+		return s.clientRegistry.GlobalAPIClient()
+	}
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
@@ -275,26 +283,9 @@ func (s *Server) buildHttpClient() *http.Client {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
 
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		if cfg.OutboundProxy.Mode == "custom" && cfg.OutboundProxy.Port > 0 {
-			host := cfg.OutboundProxy.Host
-			if host == "" {
-				host = "127.0.0.1"
-			}
-			proxyURLStr := fmt.Sprintf("http://%s:%d", host, cfg.OutboundProxy.Port)
-			if cfg.OutboundProxy.Protocol == "socks5" {
-				proxyURLStr = fmt.Sprintf("socks5://%s:%d", host, cfg.OutboundProxy.Port)
-			}
-			if u, err := url.Parse(proxyURLStr); err == nil {
-				transport.Proxy = http.ProxyURL(u)
-			}
-		}
-	}
-
 	return &http.Client{
 		Transport: transport,
-		Timeout:   300 * time.Second,
+		Timeout:   network.APITimeout,
 	}
 }
 

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Folder, Check } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Folder, Check, TriangleAlert } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { notify } from '../../../stores/useNotificationStore';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
+import { StudioApi } from '../../../ipc/bindings';
 
 export interface CustomHostPathDialogProps {
   hostKey: string;
@@ -12,6 +13,8 @@ export interface CustomHostPathDialogProps {
   onSave: (path: string) => void | boolean | Promise<void | boolean>;
   onDismiss: () => void;
 }
+
+type PathStatus = 'empty' | 'checking' | 'valid' | 'not-found';
 
 export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
   hostTitle,
@@ -22,6 +25,28 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
   const { s } = useTranslation();
   const [pathInput, setPathInput] = useState(initialPath);
   const [isSaving, setIsSaving] = useState(false);
+  const [pathStatus, setPathStatus] = useState<PathStatus>('empty');
+
+  // 即时存在性校验：手输路径最容易出错，保存前给出明确反馈。
+  useEffect(() => {
+    const trimmed = pathInput.trim();
+    if (!trimmed) {
+      setPathStatus('empty');
+      return undefined;
+    }
+    let cancelled = false;
+    setPathStatus('checking');
+    StudioApi.hostPathExists(trimmed)
+      .then((exists) => {
+        if (!cancelled) setPathStatus(exists ? 'valid' : 'not-found');
+      })
+      .catch(() => {
+        if (!cancelled) setPathStatus('not-found');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathInput]);
 
   const handleSave = async () => {
     if (isSaving) return;
@@ -39,9 +64,9 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title="自定义宿主安装路径"
+      title={`配置 ${hostTitle} 路径`}
       subtitle={`配置 ${hostTitle} 的可执行文件或 App Bundle 绝对路径`}
-      icon={<Folder size={18} className="text-sky-500" />}
+      icon={<Folder size={18} className="text-[var(--md-sys-color-primary)]" />}
       maxWidth={520}
       onDismiss={onDismiss}
       actions={
@@ -49,15 +74,20 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
           <button
             type="button"
             onClick={() => setPathInput('')}
-            className="text-xs text-rose-500 hover:text-rose-600 font-medium cursor-pointer transition-colors"
+            className="text-xs font-medium cursor-pointer transition-colors"
+            style={{ color: 'var(--md-sys-color-error)' }}
           >
-            恢复默认检测路径
+            {s.settingsHostPathClear || '恢复默认检测路径'}
           </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onDismiss}
-              className="px-4 py-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[var(--studio-text-secondary,#334155)] cursor-pointer transition-colors"
+              className="px-4 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors"
+              style={{
+                borderColor: 'var(--md-sys-color-outline-variant)',
+                color: 'var(--md-sys-color-on-surface)',
+              }}
             >
               {s.commonCancel || '取消'}
             </button>
@@ -65,7 +95,11 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
               type="button"
               onClick={handleSave}
               disabled={isSaving}
-              className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              className="px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              style={{
+                backgroundColor: 'var(--md-sys-color-primary)',
+                color: 'var(--md-sys-color-on-primary)',
+              }}
             >
               <Check size={14} />
               <span>{s.commonSave || '保存配置'}</span>
@@ -76,17 +110,39 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
     >
       <div className="space-y-3 pt-1">
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+          <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
             可执行文件 / 应用程序路径
           </label>
           <input
             type="text"
             value={pathInput}
             onChange={(e) => setPathInput(e.target.value)}
-            placeholder="/Applications/Antigravity.app 或 C:\Program Files\..."
-            className="w-full px-3 py-2 rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-white dark:bg-slate-900 text-xs font-mono font-medium outline-none focus:border-sky-500 text-[var(--studio-text-primary,#0F172A)]"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void handleSave();
+            }}
+            placeholder={s.settingsHostPathPlaceholder || '/Applications/Antigravity.app'}
+            className="w-full px-3 py-2 rounded-xl border text-xs font-mono font-medium outline-none"
+            style={{
+              borderColor:
+                pathStatus === 'not-found'
+                  ? 'var(--md-sys-color-error)'
+                  : 'var(--md-sys-color-outline-variant)',
+              backgroundColor: 'var(--md-sys-color-surface-variant)',
+              color: 'var(--md-sys-color-on-surface)',
+            }}
           />
-          <p className="text-[11px] text-[var(--studio-text-muted,#64748B)]">
+          {pathStatus === 'valid' && (
+            <p className="text-[11px]" style={{ color: 'var(--studio-status-success, #047857)' }}>
+              路径存在，保存后立即生效
+            </p>
+          )}
+          {pathStatus === 'not-found' && (
+            <p className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
+              <TriangleAlert size={12} />
+              路径不存在，请确认后重试（留空将恢复自动探测）
+            </p>
+          )}
+          <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
             当宿主未安装在系统默认目录（例如便携版或自选安装目录）时，在此指定可使 Studio 正常感知与调度。
           </p>
         </div>

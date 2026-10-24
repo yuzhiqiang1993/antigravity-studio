@@ -165,6 +165,15 @@ func NewStudioServiceWithDependencies(
 	}
 
 	clientRegistry := network.NewRegistry()
+	if configStore != nil {
+		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
+		clientRegistry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+			return configStore.Get().OutboundProxy
+		})
+	}
+	if proxyServer != nil {
+		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)
+	}
 	var hostManager *host.HostManager
 	hostManager = host.NewHostManager(func(hostKey string, info model.HostVersionInfo) {
 		if eventBus == nil || hostManager == nil {
@@ -578,7 +587,7 @@ func (s *StudioService) GetAppInfo() model.AppInfo {
 	return model.AppInfo{
 		Name:           "Antigravity Studio",
 		Version:        model.AppVersion,
-		BuildTime:      time.Now().Format("2006-01-02 15:04:05"),
+		BuildTime:      model.BuildTime,
 		GoVersion:      runtime.Version(),
 		Platform:       runtime.GOOS,
 		Architecture:   runtime.GOARCH,
@@ -587,6 +596,9 @@ func (s *StudioService) GetAppInfo() model.AppInfo {
 		AppID:          "com.yuzhiqiang.antigravity.studio",
 		ProxyPort:      actualPort,
 		IsProxyRunning: isRunning,
+		RepoURL:        model.UpdateRepositoryURL,
+		ReleasesURL:    model.UpdateReleasesPageURL,
+		IssuesURL:      model.UpdateIssuesURL,
 	}
 }
 
@@ -984,6 +996,7 @@ var ErrConfigConflict = errors.New("configuration changed; reload before saving"
 // SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
+	previousOutbound := s.configStore.Get().OutboundProxy
 	if _, err := s.updateConfig(func(current *model.AppConfig) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
@@ -1005,6 +1018,10 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	}
 	if relayChanged {
 		s.applyRelayConfig()
+	}
+	if previousOutbound != s.configStore.Get().OutboundProxy && s.clientRegistry != nil {
+		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
+		s.clientRegistry.InvalidateGlobalPool()
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Wake()
@@ -1866,7 +1883,41 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		})
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
+	s.notifySwitchResult(report, err)
 	return report, err
+}
+
+// notifySwitchResult 在开启桌面通知时汇报切号结果。
+//
+// 对齐 CMP `AccountDelegate` 的通知语义：仅成功/失败两个终态各推一条系统通知，
+// 明细交给事件流与前端 toast，避免重复打扰。
+func (s *StudioService) notifySwitchResult(report *model.AccountSwitchReport, err error) {
+	if err != nil {
+		s.notifyDesktop("账号切换失败: " + err.Error())
+		return
+	}
+	if report == nil {
+		return
+	}
+	target := strings.TrimSpace(report.TargetEmail)
+	if target == "" {
+		target = report.AppliedAccount.Profile.Email
+	}
+	switch report.OverallStatus {
+	case model.SwitchOverallSuccess:
+		s.notifyDesktop("已切换到 " + target)
+	case model.SwitchOverallError:
+		message := "账号切换失败"
+		if report.ErrorMessage != nil && strings.TrimSpace(*report.ErrorMessage) != "" {
+			message += ": " + *report.ErrorMessage
+		}
+		s.notifyDesktop(message)
+	case model.SwitchOverallWarning:
+		if target == "" {
+			target = "目标账号"
+		}
+		s.notifyDesktop("账号切换部分完成: " + target)
+	}
 }
 
 // GetQuotas 获取所有账号配额快照
@@ -3499,6 +3550,19 @@ func (s *StudioService) ClearLogs() error {
 	return s.activityStore.ClearLogs()
 }
 
+// GetActivityDbSizeBytes 返回活动日志库的物理占用（db + wal + shm），供设置页展示。
+func (s *StudioService) GetActivityDbSizeBytes() int64 {
+	if s.activityStore == nil {
+		return 0
+	}
+	size, err := s.activityStore.DatabaseSizeBytes()
+	if err != nil {
+		log.Printf("[ActivityStore] 统计数据库体积失败: %v", err)
+		return 0
+	}
+	return size
+}
+
 // =========================================================================
 // 8. 宿主生态探测与控制 (Host Ecosystem Probing)
 // =========================================================================
@@ -3519,6 +3583,18 @@ func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
 		return s.hostManager.DetectAllFresh(port)
 	}
 	return s.hostManager.DetectAll(port)
+}
+
+// HostPathExists 判定自定义宿主路径是否真实存在（文件或目录）。
+//
+// 供设置页在用户手输路径时给三态提示，避免保存后才在探测阶段静默失效。
+func (s *StudioService) HostPathExists(targetPath string) bool {
+	trimmed := strings.TrimSpace(targetPath)
+	if trimmed == "" {
+		return false
+	}
+	_, err := os.Stat(trimmed)
+	return err == nil
 }
 
 // CheckHostVersions 强制或非强制检测所有宿主组件最新版本

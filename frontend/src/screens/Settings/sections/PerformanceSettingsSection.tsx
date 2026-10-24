@@ -105,6 +105,23 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
           </button>
         </SettingRow>
       </div>
+
+      {/* 原生轻量优势说明：解释 Go + MyGo 相比 JVM 版本的常驻内存差异 */}
+      <SettingsDivider />
+      <div
+        className="mx-1 mb-1 rounded-xl px-3.5 py-2.5"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent)',
+        }}
+      >
+        <div className="text-xs font-semibold text-[var(--md-sys-color-primary)]">
+          {s.settingsPerfAdvantageTitle}
+        </div>
+        <p className="mt-1 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+          {s.settingsPerfAdvantageDesc}
+        </p>
+      </div>
     </SettingsCard>
   );
 };
