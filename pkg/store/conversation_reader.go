@@ -303,20 +303,52 @@ func usageEntryQuality(entry ParsedEntry) int {
 	return quality
 }
 
+func usageTokenCountsEqual(a, b ParsedEntry) bool {
+	return a.Input == b.Input && a.Output == b.Output &&
+		a.CacheRead == b.CacheRead && a.CacheWrite == b.CacheWrite &&
+		a.Reasoning == b.Reasoning && a.Unattributed == b.Unattributed &&
+		a.TotalTokens == b.TotalTokens
+}
+
 func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry {
 	combined := make([]ParsedEntry, 0, len(genEntries)+len(stepEntries))
-	seen := make(map[string]int)
+	type responseEvidence struct {
+		index                           int
+		knownModelID                    string
+		usageConflict, identityConflict bool
+	}
+	seen := make(map[string]responseEvidence)
 	appendEntry := func(entry ParsedEntry) {
-		if id := strongUsageResponseID(entry.ResponseID); id != "" {
-			if idx, exists := seen[id]; exists {
-				if usageEntryQuality(entry) > usageEntryQuality(combined[idx]) {
-					combined[idx] = entry
-				}
-				return
-			}
-			seen[id] = len(combined)
+		id := strongUsageResponseID(entry.ResponseID)
+		if id == "" {
+			combined = append(combined, entry)
+			return
 		}
-		combined = append(combined, entry)
+		evidence, exists := seen[id]
+		if exists {
+			old := combined[evidence.index]
+			evidence.usageConflict = evidence.usageConflict || !usageTokenCountsEqual(old, entry)
+			if usageEntryQuality(entry) > usageEntryQuality(old) {
+				combined[evidence.index] = entry
+			}
+		} else {
+			evidence.index = len(combined)
+			combined = append(combined, entry)
+		}
+		evidence.usageConflict = evidence.usageConflict || entry.UsageConflict
+		evidence.identityConflict = evidence.identityConflict || entry.IdentityConflict
+		known := entry.ObservedModelID
+		if known == "" && !entry.IdentityUncertain && entry.ModelID != "unknown" {
+			known = entry.ModelID
+		}
+		if known != "" {
+			// 确定身份的落选记录也是证据，不改变整条选出的快照身份。
+			evidence.identityConflict = evidence.identityConflict || evidence.knownModelID != "" && evidence.knownModelID != known
+			if evidence.knownModelID == "" {
+				evidence.knownModelID = known
+			}
+		}
+		seen[id] = evidence
 	}
 	genHasWeakID := false
 	for _, entry := range genEntries {
@@ -337,6 +369,15 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 			entry.UsageIncomplete = true
 		}
 		appendEntry(entry)
+	}
+	// 选优完成后才附加累计证据，避免冲突降低 quality 或被后续优选快照覆盖。
+	for _, evidence := range seen {
+		entry := &combined[evidence.index]
+		entry.UsageConflict = evidence.usageConflict
+		entry.IdentityConflict = evidence.identityConflict
+		entry.ObservedModelID = evidence.knownModelID
+		entry.UsageIncomplete = entry.UsageIncomplete || evidence.usageConflict
+		entry.IdentityUncertain = entry.IdentityUncertain || evidence.identityConflict
 	}
 	if ambiguousSteps {
 		for i := range combined {

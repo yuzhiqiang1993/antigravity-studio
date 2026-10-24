@@ -105,12 +105,15 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 func TestUsageStrongResponseDedup(t *testing.T) {
 	base := ParsedEntry{ResponseID: "response-1", RecordID: "gen:1", ModelID: "unknown", IdentityUncertain: true, UsageIncomplete: true, TimeEstimated: true, Input: 100, TotalTokens: 100}
 	better := ParsedEntry{ResponseID: "response-1", RecordID: "gen:2", ModelID: "gemini-4-argon", RawModelID: "MODEL_PLACEHOLDER_M417", Input: 3, Output: 2, TotalTokens: 5}
+	conflicted := better
+	conflicted.UsageIncomplete, conflicted.UsageConflict = true, true // 100 与 5 是冲突证据，不能因整条选优而消失。
+	conflicted.ObservedModelID = better.ModelID
 	entries := mergeConversationUsage([]ParsedEntry{base, better}, []ParsedEntry{base, better})
-	if len(entries) != 1 || !reflect.DeepEqual(entries[0], better) {
+	if len(entries) != 1 || !reflect.DeepEqual(entries[0], conflicted) {
 		t.Fatalf("strong duplicates must select one whole record: %+v", entries)
 	}
 	entries = mergeConversationUsage(nil, []ParsedEntry{base, better, better})
-	if len(entries) != 1 || !reflect.DeepEqual(entries[0], better) {
+	if len(entries) != 1 || !reflect.DeepEqual(entries[0], conflicted) {
 		t.Fatalf("steps-only duplicates: %+v", entries)
 	}
 
@@ -137,6 +140,94 @@ func TestUsageStrongResponseDedup(t *testing.T) {
 	if len(entries) != 2 || entries[1].UsageIncomplete {
 		t.Fatalf("distinct strong IDs are separate calls: %+v", entries)
 	}
+}
+
+func TestUsageStrongResponseConflictEvidence(t *testing.T) {
+	best := ParsedEntry{ResponseID: "response-1", RecordID: "best", ModelID: "gemini-4-argon", RawModelID: "MODEL_PLACEHOLDER_M417", Input: 3, Output: 2, TotalTokens: 5}
+	check := func(t *testing.T, observations []ParsedEntry, want ParsedEntry) {
+		t.Helper()
+		want.UsageConflict, want.IdentityConflict = want.UsageIncomplete, want.IdentityUncertain
+		want.ObservedModelID = best.ModelID
+		// 同表、跨表及 steps-only 都必须保留相同证据与整条优选记录。
+		for split := 0; split <= len(observations); split++ {
+			got := mergeConversationUsage(observations[:split], observations[split:])
+			if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+				t.Fatalf("split %d: got %+v, want %+v", split, got, want)
+			}
+		}
+	}
+	t.Run("correct-incomplete-unknown-without-conflict", func(t *testing.T) {
+		old := best
+		old.RecordID, old.ModelID, old.RawModelID = "old", "unknown", ""
+		old.UsageIncomplete, old.IdentityUncertain, old.TimeEstimated = true, true, true
+		check(t, []ParsedEntry{old, best, old, best}, best)
+	})
+	for _, field := range []string{"Input", "Output", "CacheRead", "CacheWrite", "Reasoning", "Unattributed", "TotalTokens"} {
+		t.Run("token-"+field, func(t *testing.T) {
+			other := best
+			other.RecordID = "other"
+			count := reflect.ValueOf(&other).Elem().FieldByName(field)
+			count.SetInt(count.Int() + 1)
+			want := best
+			want.UsageIncomplete = true
+			check(t, []ParsedEntry{best, other, best}, want)
+		})
+	}
+	t.Run("equal-total-different-dimensions", func(t *testing.T) {
+		other := best
+		other.Input, other.Unattributed = 2, 1
+		want := best
+		want.UsageIncomplete = true
+		check(t, []ParsedEntry{best, other, best}, want)
+	})
+	t.Run("conflicts-survive-better-replacement", func(t *testing.T) {
+		old, other := best, best
+		old.RecordID, old.TimeEstimated = "old", true
+		other.RecordID, other.ModelID, other.RawModelID = "other", "gemini-3.8-flash", "MODEL_PLACEHOLDER_M322"
+		other.Input, other.TotalTokens, other.TimeEstimated = 4, 6, true
+		want := best
+		want.UsageIncomplete, want.IdentityUncertain = true, true
+		check(t, []ParsedEntry{old, other, best, best}, want)
+	})
+	t.Run("token-conflict-must-not-demote-winner", func(t *testing.T) {
+		other, worse := best, best
+		other.Input, other.TotalTokens = 4, 6
+		other.RecordID, other.TimeEstimated = "other", true
+		worse.RecordID, worse.UsageIncomplete = "worse", true
+		want := best
+		want.UsageIncomplete = true
+		check(t, []ParsedEntry{best, other, worse}, want)
+	})
+	t.Run("model-conflict-must-not-demote-winner", func(t *testing.T) {
+		other, worse := best, best
+		other.RecordID, other.ModelID, other.RawModelID = "other", "gemini-3.8-flash", "MODEL_PLACEHOLDER_M322"
+		other.TimeEstimated = true
+		worse.RecordID, worse.TimeEstimated, worse.RawDisplayName = "worse", true, "Argon"
+		want := best
+		want.IdentityUncertain = true
+		check(t, []ParsedEntry{best, other, worse}, want)
+	})
+	t.Run("known-model-evidence-from-losing-records", func(t *testing.T) {
+		unknown, known, other := best, best, best
+		unknown.RecordID, unknown.ModelID, unknown.RawModelID = "unknown", "unknown", ""
+		unknown.IdentityUncertain = true
+		known.UsageIncomplete = true
+		other.UsageIncomplete, other.ModelID = true, "gemini-3.8-flash"
+		other.RawModelID = "MODEL_PLACEHOLDER_M322"
+		want := best
+		want.IdentityUncertain = true
+		check(t, []ParsedEntry{unknown, known, other, best}, want)
+	})
+	t.Run("uncertain-model-is-not-conflict-evidence", func(t *testing.T) {
+		other := best
+		other.ModelID, other.RawModelID, other.IdentityUncertain = "MODEL_PLACEHOLDER_M500", "MODEL_PLACEHOLDER_M500", true
+		check(t, []ParsedEntry{other, best, other}, best)
+	})
+	t.Run("canonical-alias-is-not-conflict", func(t *testing.T) {
+		other := best
+		other.RawModelID = "MODEL_PLACEHOLDER_M418"
+		check(t, []ParsedEntry{best, other, best}, best)
+	})
 }
 
 func usageTestDB(t *testing.T, gen, steps [][]byte) string {
@@ -241,7 +332,7 @@ func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if disk.Version != 12 || len(disk.Conversations) != 1 || len(disk.Conversations[0].Entries) != 1 {
+	if disk.Version != 13 || len(disk.Conversations) != 1 || len(disk.Conversations[0].Entries) != 1 {
 		t.Fatalf("cache = %s", data)
 	}
 	entry := disk.Conversations[0].Entries[0]
@@ -384,6 +475,199 @@ func TestUsageObservationReconciliation(t *testing.T) {
 	entries, _ = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{other})
 	if len(entries) != 2 {
 		t.Fatal("response IDs from different conversations collided")
+	}
+}
+
+func TestUsageConflictCacheReconciliation(t *testing.T) {
+	for _, scenario := range []string{"tokens", "identity", "both", "correctable-missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			repo, db, pricing, custom, at := usageQueryTestRepository(t)
+			a := ParsedEntry{RecordID: "host:a", ResponseID: "response", ConversationID: "log-session", AppSource: "ide", ModelID: "m", RawModelID: "m", EpochMillis: at, Input: 10, TotalTokens: 10}
+			b := a
+			b.RecordID, b.TimeEstimated = "host:b", true
+			if scenario == "tokens" || scenario == "both" {
+				b.Input, b.TotalTokens = 20, 20
+			}
+			if scenario == "identity" || scenario == "both" {
+				b.ModelID, b.RawModelID = "other", "other"
+			}
+			if scenario == "correctable-missing" {
+				a.ModelID, a.RawModelID = "unknown", ""
+				a.IdentityUncertain, a.UsageIncomplete = true, true
+				b = a
+			}
+			host := mergeConversationUsage([]ParsedEntry{a}, []ParsedEntry{b})
+			wantUsageConflict := scenario == "tokens" || scenario == "both"
+			wantIdentityConflict := scenario == "identity" || scenario == "both"
+			if len(host) != 1 || host[0].UsageConflict != wantUsageConflict || host[0].IdentityConflict != wantIdentityConflict {
+				t.Fatalf("host conflict evidence: %+v", host)
+			}
+			cache := UsageDiskCacheFile{Version: usageDiskCacheVersion, Conversations: []RawConversation{usageScanRawConversation(host)}}
+			data, err := json.Marshal(cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"usageConflict"`)) != wantUsageConflict || bytes.Contains(data, []byte(`"identityConflict"`)) != wantIdentityConflict {
+				t.Fatalf("optional conflict JSON fields: %s", data)
+			}
+			if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			loaded, _, _ := repo.loadDiskCacheEntries()
+			if repo.cacheLoadErr != nil || len(loaded) != 1 || loaded[0].UsageIncomplete != host[0].UsageIncomplete || loaded[0].IdentityUncertain != host[0].IdentityUncertain || loaded[0].UsageConflict != wantUsageConflict || loaded[0].IdentityConflict != wantIdentityConflict {
+				t.Fatalf("cache round trip: %+v, %v", loaded, repo.cacheLoadErr)
+			}
+			usageQueryTestInsert(t, db, "log", at, 10)
+			if _, err := db.Exec(`UPDATE activity_logs SET extra_metadata_json = '{"response_id":"response","usage_semantics_version":1,"usage_complete":true}'`); err != nil {
+				t.Fatal(err)
+			}
+			stats, err := repo.GetUsageStatsWithPricing("custom", custom, nil, pricing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			uncertain := int64(1)
+			if scenario == "correctable-missing" {
+				uncertain = 0
+			}
+			unpriced, cost := int64(0), 0.00001
+			if wantIdentityConflict {
+				// 确定模型冲突无法安全选定计价身份，现有汇总不为它估价。
+				unpriced, cost = 1, 0
+			}
+			if stats.TotalCalls != 1 || stats.TotalTokens != 10 || stats.UncertainCalls != uncertain || stats.CostLowerBound != (uncertain > 0) || stats.UnpricedCalls != unpriced {
+				t.Fatalf("conflict lost or missing observation not corrected: %+v", stats)
+			}
+			assertPricingAmount(t, stats.EstimatedCostUsd, cost)
+		})
+	}
+}
+
+func TestUsageLosingKnownModelSurvivesCacheAndLog(t *testing.T) {
+	for _, tc := range []struct {
+		name, logModel string
+		conflict       bool
+	}{{"different-model", "gemini-4-argon", true}, {"same-model", "gemini-3.8-flash", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, db, _, custom, at := usageQueryTestRepository(t)
+			pricing := NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1},"gemini-4-argon":{"input":2}}`))
+			unknown := ParsedEntry{RecordID: "host:a", ResponseID: "response", ConversationID: "log-session", AppSource: "ide", ModelID: "unknown", IdentityUncertain: true, EpochMillis: at, Input: 10, TotalTokens: 10}
+			gemini := unknown
+			gemini.RecordID, gemini.ModelID, gemini.RawModelID = "host:b", "gemini-3.8-flash", "gemini-3.8-flash"
+			gemini.IdentityUncertain, gemini.UsageIncomplete = false, true
+			host := mergeConversationUsage([]ParsedEntry{unknown, gemini}, nil)
+			if len(host) != 1 || host[0].RecordID != "host:a" || host[0].IdentityConflict || host[0].UsageConflict || host[0].UsageIncomplete || host[0].ObservedModelID != gemini.ModelID {
+				t.Fatalf("host winner or evidence: %+v", host)
+			}
+			cache := UsageDiskCacheFile{Version: usageDiskCacheVersion, Conversations: []RawConversation{usageScanRawConversation(host)}}
+			data, err := json.Marshal(cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var encoded UsageDiskCacheFile
+			if err := json.Unmarshal(data, &encoded); err != nil || encoded.Conversations[0].Entries[0].ObservedModelID != gemini.ModelID {
+				t.Fatalf("serialized model evidence: %s, %v", data, err)
+			}
+			if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			loaded, _, _ := repo.loadDiskCacheEntries()
+			if repo.cacheLoadErr != nil || len(loaded) != 1 || loaded[0].ObservedModelID != gemini.ModelID || loaded[0].ModelID != "unknown" {
+				t.Fatalf("cache reload: %+v, %v", loaded, repo.cacheLoadErr)
+			}
+			usageQueryTestInsert(t, db, "log", at, 10)
+			if _, err := db.Exec(`UPDATE activity_logs SET model_id = ?, extra_metadata_json = '{"response_id":"response","usage_semantics_version":1,"usage_complete":true}'`, tc.logModel); err != nil {
+				t.Fatal(err)
+			}
+			stats, err := repo.GetUsageStatsWithPricing("custom", custom, nil, pricing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var uncertain, unpriced int64
+			cost := 0.00001
+			if tc.conflict {
+				uncertain, unpriced, cost = 1, 1, 0
+			}
+			if stats.TotalCalls != 1 || stats.TotalTokens != 10 || stats.UncertainCalls != uncertain || stats.CostLowerBound != tc.conflict || stats.UnpricedCalls != unpriced || len(stats.ModelBuckets) != 1 || stats.ModelBuckets[0].ID != tc.logModel {
+				t.Fatalf("lost known model evidence or rewrote winning model: %+v", stats)
+			}
+			assertPricingAmount(t, stats.EstimatedCostUsd, cost)
+		})
+	}
+}
+
+func TestUsageV12ConflictCacheRescan(t *testing.T) {
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 0), usageTestBytes(11, []byte("response")))
+	other := usageTestJoin(usageTestVarint(2, 20), usageTestVarint(10, 0), usageTestBytes(11, []byte("response")))
+	path := usageTestDB(t, [][]byte{usageTestGen(usage, "m", ""), usageTestGen(other, "other", "")}, nil)
+	paths := NewAppDataPaths(t.TempDir())
+	old := []byte(`{"version":12,"conversations":[{"conversationId":"conversation","appSource":"cli","entries":[{"responseId":"response","rawModelId":"m","input":10,"totalTokens":10,"epochMillis":1000}]}]}`)
+	if err := os.WriteFile(paths.DeepStatsCacheFile(), old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewUsageRepository(paths, NewPricingCatalogFromJSON([]byte(`{}`)))
+	defer repo.Close()
+	repo.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
+	if _, _, err := repo.ScanHostConversations(); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(paths.DeepStatsCacheFile() + ".v12.bak")
+	if err != nil || !bytes.Equal(backup, old) {
+		t.Fatalf("v12 backup: %s, %v", backup, err)
+	}
+	data, err := os.ReadFile(paths.DeepStatsCacheFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk UsageDiskCacheFile
+	if err := json.Unmarshal(data, &disk); err != nil {
+		t.Fatal(err)
+	}
+	if disk.Version != 13 || len(disk.Conversations) != 1 || len(disk.Conversations[0].Entries) != 1 {
+		t.Fatalf("rebuilt cache: %s", data)
+	}
+	entry := disk.Conversations[0].Entries[0]
+	if !entry.UsageConflict || !entry.IdentityConflict || !entry.UsageIncomplete || !entry.IdentityUncertain || entry.Input != 10 {
+		t.Fatalf("rescan did not recover conflict evidence: %+v", entry)
+	}
+}
+
+func TestUsageReconciliationConflictEvidence(t *testing.T) {
+	best := ParsedEntry{RecordID: "best", ResponseID: "response", ConversationID: "conversation", AppSource: "ide", ModelID: "m", RawModelID: "m", Input: 10, TotalTokens: 10}
+	for _, scenario := range []string{"tokens", "identity", "both", "unattributed", "losing-model-evidence"} {
+		t.Run(scenario, func(t *testing.T) {
+			old, other, worse := best, best, best
+			old.RecordID, old.TimeEstimated = "old", true
+			other.RecordID, other.TimeEstimated = "other", true
+			worse.RecordID, worse.TimeEstimated = "worse", true
+			want := best
+			if scenario == "tokens" || scenario == "both" {
+				other.Input, other.TotalTokens = 20, 20
+				want.UsageIncomplete = true
+			}
+			if scenario == "identity" || scenario == "both" {
+				other.ModelID, other.RawModelID = "other", "other"
+				want.IdentityUncertain = true
+			}
+			if scenario == "unattributed" {
+				other.Unattributed = 1
+				want.UsageIncomplete = true
+			}
+			if scenario == "losing-model-evidence" {
+				old.ModelID, old.RawModelID, old.IdentityUncertain = "unknown", "", true
+				other.UsageIncomplete, worse.UsageIncomplete = true, true
+				worse.ModelID, worse.RawModelID = "other", "other"
+				want.IdentityUncertain = true
+			}
+			want.UsageConflict, want.IdentityConflict = want.UsageIncomplete, want.IdentityUncertain
+			want.ObservedModelID = best.ModelID
+			// 最后一个低质量副本不能靠已附加的冲突标记击败 best，也不再提供新冲突。
+			last := best
+			last.RecordID, last.TimeEstimated = "last", true
+			entries, excluded := reconcileUsageEntries([]ParsedEntry{old}, []ParsedEntry{other, worse, best, last})
+			if len(entries) != 1 || len(excluded) != 0 || !reflect.DeepEqual(entries[0], want) {
+				t.Fatalf("cumulative evidence/whole winner: %+v, excluded %+v, want %+v", entries, excluded, want)
+			}
+		})
 	}
 }
 
@@ -1148,6 +1432,105 @@ func TestUsageQueryCacheConcurrentScanQueryClose(t *testing.T) {
 	if !repo.query.closed || repo.query.timer != nil || repo.cachedEntries != nil || len(repo.query.entries) != 0 {
 		t.Fatal("Close did not leave terminal, released state")
 	}
+}
+
+func TestUsageCrossDayReconciliation(t *testing.T) {
+	for _, scenario := range []string{"host-after-log", "host-before-log", "logs-only"} {
+		t.Run(scenario, func(t *testing.T) {
+			repo, db, pricing, _, at := usageQueryTestRepository(t)
+			boundary := time.UnixMilli(at).UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+			logAt, hostAt := boundary.Add(-time.Second).UnixMilli(), boundary.Add(time.Second).UnixMilli()
+			if scenario == "host-before-log" {
+				logAt, hostAt = hostAt, logAt
+			}
+			if scenario != "logs-only" {
+				cache := UsageDiskCacheFile{Version: usageDiskCacheVersion, Conversations: []RawConversation{{
+					ConversationID: "log-session", AppSource: "ide", Entries: []RawEntry{{
+						ResponseID: "response", RecordID: "host", RawModelID: "m", EpochMillis: hostAt,
+						Input: 10, TotalTokens: 10, TimeEstimated: true,
+					}},
+				}}}
+				data, err := json.Marshal(cache)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			usageQueryTestInsert(t, db, "log", logAt, 20)
+			if scenario == "logs-only" {
+				usageQueryTestInsert(t, db, "duplicate", hostAt, 20)
+			}
+			if _, err := db.Exec(`UPDATE activity_logs SET extra_metadata_json = '{"response_id":"response","usage_semantics_version":1,"usage_complete":true}'`); err != nil {
+				t.Fatal(err)
+			}
+			query := func(start, end time.Time) *model.UsageStats {
+				t.Helper()
+				stats, err := repo.GetUsageStatsWithPricing("custom", &model.CustomDateRange{
+					StartDate: start.Format(time.RFC3339Nano), EndDate: end.Format(time.RFC3339Nano),
+				}, nil, pricing)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return stats
+			}
+			start, end := boundary.Add(-24*time.Hour), boundary.Add(24*time.Hour-time.Millisecond)
+			whole := query(start, end)
+			left, right := query(start, boundary.Add(-time.Millisecond)), query(boundary, end)
+			if whole.TotalCalls != 1 || whole.TotalTokens != 20 || left.TotalCalls+right.TotalCalls != whole.TotalCalls || left.TotalTokens+right.TotalTokens != whole.TotalTokens {
+				t.Fatalf("cross-day accounting: whole=%+v left=%+v right=%+v", whole, left, right)
+			}
+			assertPricingAmount(t, left.EstimatedCostUsd+right.EstimatedCostUsd, whole.EstimatedCostUsd)
+			if scenario == "host-before-log" && left.TotalCalls != 0 || scenario != "host-before-log" && right.TotalCalls != 0 {
+				t.Fatal("query boundary changed the winning observation's date")
+			}
+		})
+	}
+}
+
+func TestUsageCurrentPricingAliasesOverrideRecordedKey(t *testing.T) {
+	repo, db, _, custom, at := usageQueryTestRepository(t)
+	usageQueryTestInsert(t, db, "recorded", at, 1000000)
+	if _, err := db.Exec(`UPDATE activity_logs SET extra_metadata_json = '{"pricing_key":"vendor/old","usage_semantics_version":1,"usage_complete":true}'`); err != nil {
+		t.Fatal(err)
+	}
+	pricing := pricingTestCatalog(t, `{"vendor/old":{"input":1},"vendor/new":{"input":3},"other/m":{"input":9}}`)
+	for _, tc := range []struct {
+		alias string
+		cost  float64
+	}{{"vendor/old", 1}, {"vendor/new", 3}, {"missing", 0}} {
+		if err := pricing.Configure("", map[string][]string{"m": {tc.alias}}); err != nil {
+			t.Fatal(err)
+		}
+		stats, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPricingAmount(t, stats.EstimatedCostUsd, tc.cost)
+		if stats.CostLowerBound != (tc.cost == 0) {
+			t.Fatalf("missing current alias reused a recorded price: %+v", stats)
+		}
+	}
+	// A saved foreign price key or global alias cannot escape the executed BYOK namespace.
+	if _, err := db.Exec(`UPDATE activity_logs SET model_identity_json = '{"provider_config_id":"actual","provider_model_id":"m","canonical_model_id":"m"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := pricing.Configure("", map[string][]string{"m": {"other/m"}}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), true)
+	if err != nil || stats.EstimatedCostUsd != 0 || !stats.CostLowerBound {
+		t.Fatalf("BYOK crossed provider boundary: %+v, %v", stats, err)
+	}
+	if err := pricing.Configure("", map[string][]string{"actual/m": {"vendor/new"}}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPricingAmount(t, stats.EstimatedCostUsd, 3)
 }
 
 func BenchmarkUsageQueryCache(b *testing.B) {

@@ -467,6 +467,41 @@ func TestUsagePricingMetadata(t *testing.T) {
 			}
 		}
 	})
+	t.Run("partial frames retain explicit total", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, usage                 string
+			initialTotal, output, total int
+			complete                    bool
+		}{
+			{"same output", `{"completion_tokens":40}`, 160, 40, 160, false},
+			{"empty usage", `{}`, 160, 40, 160, false},
+			{"partially explained", `{"completion_tokens":50}`, 160, 50, 160, false},
+			{"components reach total", `{"completion_tokens":60}`, 160, 60, 160, true},
+			{"components exceed total", `{"completion_tokens":70}`, 160, 70, 170, true},
+			{"explicit replacement", `{"total_tokens":140}`, 160, 40, 140, true},
+			{"explicit replacement still inconsistent", `{"total_tokens":150}`, 160, 40, 150, false},
+			{"consistent total becomes stale", `{"completion_tokens":50}`, 140, 50, 150, true},
+			{"underreported total with empty usage", `{}`, 130, 40, 130, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				wire := fmt.Sprintf("data: {\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40,\"total_tokens\":%d}}\n\ndata: {\"usage\":%s}\n\ndata: [DONE]\n\n", tc.initialTotal, tc.usage)
+				w := httptest.NewRecorder()
+				metrics, err := StreamSSEThrough(w, strings.NewReader(wire), nil)
+				if err != nil || metrics.ResponseError || w.Body.String() != wire {
+					t.Fatalf("usage changed forwarding or response classification: metrics=%+v err=%v", metrics, err)
+				}
+				got := []int{metrics.InputTokens, metrics.OutputTokens, metrics.CacheReadTokens, metrics.CacheWriteTokens, metrics.ReasoningTokens, metrics.TotalTokens}
+				if !reflect.DeepEqual(got, []int{100, tc.output, 0, 0, 0, tc.total}) || metrics.UsageComplete != tc.complete {
+					t.Errorf("metrics=%+v; want output=%d total=%d complete=%v", metrics, tc.output, tc.total, tc.complete)
+				}
+				meta := s.activityUsageMetadata("full", metrics, true, false)
+				cost := float64(100+2*tc.output) / 1e6
+				if meta["usage_complete"] != tc.complete || meta["cost_lower_bound"] != !tc.complete || meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-cost) > 1e-12 {
+					t.Fatalf("partial usage erased total evidence or changed component pricing: %v", meta)
+				}
+			})
+		}
+	})
 	m := &SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, CacheWriteTokens: 5, ReasoningTokens: 10, UsageComplete: true, ResponseID: "upstream-id"}
 	for _, tc := range []struct {
 		key                      string
