@@ -6,6 +6,7 @@ import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../provider
 import { defaultForCustomModel } from '../policyUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 import type { ModelCompressionPolicy, PolicyInputMode, PolicyPresetTab } from '../types';
 
 /** 策略快捷预设档（1:1 对齐 CMP `PolicyPresetTab`）。 */
@@ -469,45 +470,17 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     >
       {/* 预设分段选择器 */}
           <div className="flex flex-col gap-1.5">
-            <div
-              className="flex w-full items-center gap-1 rounded-[10px] border p-1"
-              style={{
-                backgroundColor: 'var(--md-sys-color-surface-container-lowest, #F8FAFC)',
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              }}
-            >
-              {PRESET_TABS.map((definition) => {
-                const isSelected = selectedTab === definition.tab;
-                const exceeded = !isPresetAvailable(definition.tab);
-                return (
-                  <button
-                    key={definition.tab}
-                    type="button"
-                    disabled={exceeded}
-                    onClick={() => selectPreset(definition.tab)}
-                    className={`h-8 flex-1 rounded-lg text-[12px] transition-all duration-150 ${
-                      exceeded
-                        ? 'cursor-not-allowed'
-                        : isSelected
-                          ? 'cursor-default font-bold'
-                          : 'cursor-pointer font-medium hover:brightness-[1.03]'
-                    }`}
-                    style={{
-                      backgroundColor: isSelected
-                        ? 'var(--md-sys-color-primary, #0284C7)'
-                        : 'transparent',
-                      color: isSelected
-                        ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-                        : exceeded
-                          ? 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)'
-                          : 'var(--md-sys-color-on-surface-variant, #475569)',
-                    }}
-                  >
-                    {presetLabel(definition.tab, s)}
-                  </button>
-                );
-              })}
-            </div>
+            <StudioSegmented<PolicyPresetTab>
+              size="md"
+              equalWidth
+              value={selectedTab}
+              onChange={selectPreset}
+              options={PRESET_TABS.map((definition) => ({
+                value: definition.tab,
+                label: presetLabel(definition.tab, s),
+                disabled: !isPresetAvailable(definition.tab),
+              }))}
+            />
 
             <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
               {isDefaultMode ? s.policyDefaultDesc : isCustomMode ? s.policyCustomDesc : s.policyPresetDesc}

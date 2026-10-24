@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 import type { PresetCategory, PresetProviderTemplate } from '../types';
 
 export interface ProviderPresetStepProps {
@@ -56,25 +57,15 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
     <div className={`flex w-full flex-col gap-3 overflow-hidden px-6 py-4 ${className ?? ''}`}>
       {/* 分类 Tab + 搜索（1:1 对齐 CMP ProviderPresetStep） */}
       <div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-0.5 rounded-lg bg-slate-100/60 dark:bg-slate-800/50 p-0.5 border border-slate-200/50 dark:border-slate-700/50">
-          {CATEGORY_TABS.map((tab) => {
-            const selected = category === tab.category;
-            return (
-              <button
-                key={tab.category}
-                type="button"
-                onClick={() => setCategory(tab.category)}
-                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-all duration-150 ${
-                  selected
-                    ? 'bg-white dark:bg-slate-700 text-sky-600 dark:text-sky-400 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {s[tab.labelKey]}
-              </button>
-            );
-          })}
-        </div>
+        <StudioSegmented<PresetCategory>
+          size="sm"
+          value={category}
+          onChange={setCategory}
+          options={CATEGORY_TABS.map((tab) => ({
+            value: tab.category,
+            label: s[tab.labelKey],
+          }))}
+        />
 
         <div className="flex h-9 w-[220px] items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80 px-2.5">
           <Search size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />

@@ -10,6 +10,7 @@ import {
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -216,42 +217,18 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               />
             </div>
 
-            <div
-              className="flex items-center gap-0.5 rounded-full p-0.5"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
-              }}
-            >
-              {filterTabs.map((tab) => {
-                const active = filterTab === tab.filter;
-                return (
-                  <button
-                    key={tab.filter}
-                    type="button"
-                    onClick={() => setFilterTab(tab.filter)}
-                    className={`cursor-pointer rounded-full px-2 py-1 text-[10px] transition-colors ${
-                      active ? 'font-bold' : 'font-normal'
-                    }`}
-                    style={{
-                      backgroundColor: active
-                        ? tab.isWarning
-                          ? 'var(--studio-status-warning-container, #FEF3C7)'
-                          : 'var(--md-sys-color-surface, #FFFFFF)'
-                        : 'transparent',
-                      color: active
-                        ? tab.isWarning
-                          ? 'var(--studio-status-on-warning-container, #78350F)'
-                          : 'var(--md-sys-color-primary, #0284C7)'
-                        : tab.isWarning
-                          ? 'var(--studio-status-warning, #92400E)'
-                          : 'var(--md-sys-color-on-surface-variant, #475569)',
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <StudioSegmented<ModelSelectionFilter>
+              size="xs"
+              value={filterTab}
+              onChange={setFilterTab}
+              options={filterTabs.map((tab) => ({
+                value: tab.filter,
+                label: tab.label,
+                activeColor: tab.isWarning
+                  ? 'var(--studio-status-warning, #92400E)'
+                  : undefined,
+              }))}
+            />
           </div>
 
           <div className="flex items-center gap-2">

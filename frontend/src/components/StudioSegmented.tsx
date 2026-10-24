@@ -59,6 +59,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const sizesRef = useRef<Map<HTMLElement, { w: number; h: number }>>(new Map());
   const hasEverPositioned = useRef(false);
 
   const buttonRef = useMemo(() => {
@@ -73,6 +74,34 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       cache.set(key, callback);
       return callback;
     };
+  }, []);
+
+  const optionsLayoutKey = useMemo(
+    () =>
+      options
+        .map((opt) => {
+          const labelText =
+            typeof opt.label === 'string' || typeof opt.label === 'number' ? String(opt.label) : '';
+          const badgeText =
+            typeof opt.badge === 'string' || typeof opt.badge === 'number' ? String(opt.badge) : '';
+          return `${String(opt.value)}:${labelText}:${opt.count ?? ''}:${badgeText}:${opt.disabled ? 1 : 0}`;
+        })
+        .join('|'),
+    [options]
+  );
+
+  const recordCurrentSizes = useCallback(() => {
+    const container = containerRef.current;
+    const sizes = sizesRef.current;
+    sizes.clear();
+    if (container) {
+      sizes.set(container, { w: container.offsetWidth, h: container.offsetHeight });
+    }
+    for (const btn of buttonsRef.current.values()) {
+      if (btn) {
+        sizes.set(btn, { w: btn.offsetWidth, h: btn.offsetHeight });
+      }
+    }
   }, []);
 
   const syncPill = useCallback(
@@ -132,18 +161,17 @@ export function StudioSegmented<T extends string | number | boolean = string>({
 
   useLayoutEffect(() => {
     syncPill(true);
-  }, [syncPill, options]);
+    recordCurrentSizes();
+  }, [syncPill, optionsLayoutKey, recordCurrentSizes]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
 
-    const sizes = new Map<HTMLElement, { w: number; h: number }>();
-    const recordSize = (el: HTMLElement) => {
-      sizes.set(el, { w: el.offsetWidth, h: el.offsetHeight });
-    };
+    recordCurrentSizes();
 
     const observer = new ResizeObserver(() => {
+      const sizes = sizesRef.current;
       let changed = false;
       for (const [el, prev] of sizes.entries()) {
         if (el.offsetWidth !== prev.w || el.offsetHeight !== prev.h) {
@@ -152,33 +180,41 @@ export function StudioSegmented<T extends string | number | boolean = string>({
         }
       }
       if (changed) {
-        syncPillRef.current(false);
+        const pill = pillRef.current;
+        syncPillRef.current(Boolean(pill && gsap.isTweening(pill)));
       }
     });
 
-    recordSize(container);
     observer.observe(container);
     for (const btn of buttonsRef.current.values()) {
       if (btn) {
-        recordSize(btn);
         observer.observe(btn);
       }
     }
 
     return () => observer.disconnect();
-  }, [options]);
+  }, [optionsLayoutKey, recordCurrentSizes]);
 
   useLayoutEffect(() => {
-    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+    if (
+      typeof document !== 'undefined' &&
+      document.fonts &&
+      document.fonts.status !== 'loaded' &&
+      document.fonts.ready
+    ) {
       let active = true;
       document.fonts.ready.then(() => {
-        if (active) syncPill(false);
+        const pill = pillRef.current;
+        if (active && (!pill || !gsap.isTweening(pill))) {
+          syncPillRef.current(false);
+          recordCurrentSizes();
+        }
       });
       return () => {
         active = false;
       };
     }
-  }, [syncPill]);
+  }, [recordCurrentSizes]);
 
   const sizeTrackClasses = {
     xs: 'h-7 p-0.5 rounded-xl text-[11px]',
@@ -192,6 +228,11 @@ export function StudioSegmented<T extends string | number | boolean = string>({
     md: 'px-3 py-1 gap-2 h-full text-xs',
   }[size];
 
+  const activeOption = options.find(
+    (opt) => value !== null && value !== undefined && opt.value === value
+  );
+  const activeColorVar = activeOption?.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+
   return (
     <div
       ref={containerRef}
@@ -199,15 +240,13 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       aria-label={ariaLabel}
       data-app-region={dataAppRegion}
       style={{
-        backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 85%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        ['--segmented-active-color' as string]: activeColorVar,
         ...(height ? { height: `${height}px` } : {}),
         ...style,
       }}
       className={twMerge(
         clsx(
-          'relative items-center border select-none transition-colors overflow-hidden',
+          'studio-segmented-track relative items-center border select-none transition-colors overflow-hidden',
           equalWidth ? 'flex w-full' : 'inline-flex',
           sizeTrackClasses,
           className
@@ -218,14 +257,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       <span
         ref={pillRef}
         aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-0 rounded-lg z-0"
-        style={{
-          opacity: 0,
-          backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.06)',
-        }}
+        className="studio-segmented-pill opacity-0 pointer-events-none absolute left-0 top-0 rounded-lg z-0"
       />
 
       {options.map((opt) => {
