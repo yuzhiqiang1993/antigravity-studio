@@ -314,7 +314,7 @@ export interface ActivityLog {
  *
  * 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter`：
  * clients / endpoints / routes / statuses / compressionStates / onlyAiChat 六个维度，
- * 其中 statuses 使用 "2xx" / "4xx" / "5xx" 分档键。
+ * 其中 statuses 使用 "success" / "failed" / "pending" / "retried"。
  */
 export interface ActivityLogFilter {
   search?: string;
@@ -328,7 +328,7 @@ export interface ActivityLogFilter {
   endpoints?: string[];
   /** 路由键集合（模型或上游归属），空表示不限制 */
   routes?: string[];
-  /** 状态码分档集合："2xx" / "4xx" / "5xx"，空表示不限制 */
+  /** 状态集合："success" / "failed" / "pending" / "retried"，空表示不限制 */
   statuses?: string[];
   /** 压缩状态集合，空表示不限制 */
   compression_states?: string[];
@@ -360,9 +360,15 @@ export interface ActivityStatistics {
   total_count: number;
   failed_count: number;
   average_first_token_ms: number;
+  first_token_samples: number;
   average_tps: number;
+  tps_samples: number;
+  average_e2e_tps: number;
+  e2e_tps_samples: number;
   average_duration: number;
+  duration_samples: number;
   cache_hit_rate: number;
+  cache_samples: number;
 }
 
 /** AppConfig 对应 config.v2.json 权威规范 */
@@ -1692,6 +1698,10 @@ export const StudioService = {
   /** SetMainWindow 设置关联的主窗口引用 */
   setMainWindow(win: Window | null): Promise<void> {
     return call("StudioService.SetMainWindow", win);
+  },
+  /** SetWindowBackgroundColor 同步窗口及 WebView 底色 */
+  setWindowBackgroundColor(color: string): Promise<void> {
+    return call("StudioService.SetWindowBackgroundColor", color);
   },
   /** SetPrimaryAccount 设为主账号 */
   setPrimaryAccount(id: string): Promise<void> {

@@ -448,6 +448,94 @@ func inClause(column string, values []string) (string, []any) {
 	return column + " IN (" + strings.Join(placeholders, ",") + ")", args
 }
 
+// activityRouteKeySQL 对齐 CMP routeKey：官方直连 / 未知服务商 / 服务商名。
+func activityRouteKeySQL() string {
+	return "(case when is_official_passthrough = 1 then '__official_passthrough__'" +
+		" when provider_name is null or trim(provider_name) = '' then '__unknown_provider__'" +
+		" else trim(provider_name) end)"
+}
+
+// searchGroup 是一组语义搜索别名与对应 SQL 条件。
+// 仅用于搜索，不参与落库、分类或统计判定。
+type searchGroup struct {
+	terms   []string
+	clauses []string
+	args    []any
+}
+
+var compressionSearchGroups = []searchGroup{
+	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compression_task"}},
+	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compressed"}},
+	{terms: []string{"会话标题", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"title_generation"}},
+	{terms: []string{"终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
+	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"web_search"}},
+}
+
+// endpointSearchGroups 把端点展示名/描述映射到路径片段；
+// 展示名与 frontend/src/screens/Activity/endpointClassifier.ts 保持同源。
+var endpointSearchGroups = []searchGroup{
+	{terms: []string{"服务连通性探测", "connectivity ping", "客户端网络连通", "liveness check"}, clauses: []string{"path = '/'"}},
+	{terms: []string{"服务健康检查", "health check", "运行状态健康"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%health%"}},
+	{terms: []string{"流式内容生成", "stream generation", "流式文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%streamgeneratecontent%"}},
+	{terms: []string{"内容生成", "content generation", "单次文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%generatecontent%"}},
+	{terms: []string{"代码智能补全", "code completion", "编辑器代码补全"}, clauses: []string{"lower(path) LIKE ? OR lower(path) LIKE ? OR lower(path) LIKE ?"}, args: []any{"%completecode%", "%inlinecompletion%", "%getcompletions%"}},
+	{terms: []string{"指标数据上报", "telemetry", "性能监控"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%recordmetrics%"}},
+	{terms: []string{"可用模型拉取", "available models", "模型目录"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%models%"}},
+	{terms: []string{"账号配额同步", "quota sync", "账号配额"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%quotas%"}},
+	{terms: []string{"用户资料同步", "user profile", "用户账号信息"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%userinfo%"}},
+	{terms: []string{"实验特性检测", "experiment", "灰度"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%experiments%"}},
+	{terms: []string{"新手指引", "onboarding", "引导"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%nuxes%"}},
+	{terms: []string{"辅助模块配置", "assist config", "辅助配置"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%loadcodeassist%"}},
+	{terms: []string{"企业策略", "admin controls", "管理员控制"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%fetchadmincontrols%"}},
+	{terms: []string{"消息接口", "messages api", "anthropic messages"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%messages%"}},
+	{terms: []string{"响应接口", "responses api", "openai responses"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%responses%"}},
+}
+
+// routeSearchGroups 覆盖路由与重试的展示文案（CMP additionalSearchTerms）。
+var routeSearchGroups = []searchGroup{
+	{terms: []string{"官方直连", "official passthrough"}, clauses: []string{"is_official_passthrough = 1"}},
+	{terms: []string{"三方路由", "custom route"}, clauses: []string{"is_official_passthrough = 0"}},
+	{terms: []string{"重试", "retry"}, clauses: []string{"retry_count > 0"}},
+}
+
+var actionSearchGroups = []searchGroup{
+	{terms: []string{"代码检索", "代码搜索", "search", "grep"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('grep_search', 'find_by_name', 'list_dir')"}},
+	{terms: []string{"文件阅读", "查看文件", "view", "read"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('view_file', 'read_resource')"}},
+	{terms: []string{"代码编辑", "修改代码", "edit", "write"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('replace_file_content', 'write_to_file')"}},
+	{terms: []string{"命令执行", "终端命令", "command", "run"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('run_command', 'manage_task')"}},
+	{terms: []string{"联网检索", "web"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('search_web', 'read_url_content')"}},
+	{terms: []string{"委派代理", "子代理", "subagent"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'manage_subagents', 'send_message', 'define_subagent')"}},
+}
+
+// semanticSearchClauses 匹配方向与 CMP 一致：展示名/别名包含查询词即命中。
+func semanticSearchClauses(search string) ([]string, []any) {
+	query := strings.ToLower(strings.TrimSpace(search))
+	if query == "" {
+		return nil, nil
+	}
+	var clauses []string
+	var args []any
+	for _, groups := range [][]searchGroup{compressionSearchGroups, endpointSearchGroups, actionSearchGroups, routeSearchGroups} {
+		for _, group := range groups {
+			if !matchesSearchTerm(query, group.terms) {
+				continue
+			}
+			clauses = append(clauses, group.clauses...)
+			args = append(args, group.args...)
+		}
+	}
+	return clauses, args
+}
+
+func matchesSearchTerm(query string, terms []string) bool {
+	for _, term := range terms {
+		if strings.Contains(strings.ToLower(term), query) {
+			return true
+		}
+	}
+	return false
+}
+
 // clientKindAliases 定义 client_source 原始值到归并 kind 的映射表。
 //
 // 1:1 对齐 CMP `ActivityClientKind`（IDE / CLI / APP / VSCODE / PLUGIN / OTHER）的归并语义，
@@ -527,16 +615,27 @@ func (s *ActivityStore) QueryLogsMulti(
 		// 富匹配字段（1:1 对齐 CMP matchesLogQuery 的可结构化字段子集）：
 		// 命中任一列即可（OR 连接），全部参数化；NULL 列 LIKE 结果为空、自然不命中。
 		searchColumns := []string{
-			"id", "path", "model_id", "routed_account_email",
-			"host_account_email", "session_id", "error_message",
+			"id", "path", "method", "model_id", "routed_account_email",
+			"host_account_email", "session_id", "error_message", "error_source",
 			"tool_call_name", "provider_name", "compression_state",
+			// 模型身份与工具元数据以 JSON 文本存储：LIKE 可覆盖全部模型 ID、展示名
+			// 以及工具 target / summary，无需为每个字段单独建列。
+			"model_identity_json", "extra_metadata_json",
 		}
-		parts := make([]string, 0, len(searchColumns))
+		parts := make([]string, 0, len(searchColumns)+8)
 		pattern := "%" + search + "%"
 		for _, col := range searchColumns {
 			parts = append(parts, col+" LIKE ?")
 			args = append(args, pattern)
 		}
+		parts = append(parts, "CAST(status_code AS TEXT) LIKE ?")
+		args = append(args, pattern)
+
+		// 语义别名：压缩状态、端点展示名/描述、工具动作、子代理。
+		semanticClauses, semanticArgs := semanticSearchClauses(search)
+		parts = append(parts, semanticClauses...)
+		args = append(args, semanticArgs...)
+
 		whereClauses = append(whereClauses, "("+strings.Join(parts, " OR ")+")")
 	}
 	if modelID != "" {
@@ -565,7 +664,8 @@ func (s *ActivityStore) QueryLogsMulti(
 			args = append(args, clauseArgs...)
 		}
 		if len(filter.Routes) > 0 {
-			clause, clauseArgs := inClause("coalesce(model_id, '')", filter.Routes)
+			// 路由维度按 CMP routeKey：官方直连 / 未知服务商 / 服务商名。
+			clause, clauseArgs := inClause(activityRouteKeySQL(), filter.Routes)
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
@@ -573,18 +673,26 @@ func (s *ActivityStore) QueryLogsMulti(
 			var bands []string
 			for _, st := range filter.Statuses {
 				switch st {
-				case "2xx":
-					bands = append(bands, "(status_code >= 200 AND status_code < 300)")
-				case "4xx":
-					bands = append(bands, "(status_code >= 400 AND status_code < 500)")
-				case "5xx":
-					bands = append(bands, "(status_code >= 500 AND status_code < 600)")
+				case "success":
+					// 成功含 3xx（1:1 对齐 CMP ActivityStatusKind.SUCCESS）
+					bands = append(bands, "(status_code >= 200 AND status_code < 400)")
+				case "failed":
+					bands = append(bands, "(status_code >= 400)")
 				case "pending":
 					// 在途：尚未回填状态码（1:1 对齐 CMP ActivityStatusKind.PENDING）
 					bands = append(bands, "(status_code = 0 OR status_code IS NULL)")
 				case "retried":
 					// 重试：发生过重试（1:1 对齐 CMP ActivityStatusKind.RETRIED，与状态码正交）
 					bands = append(bands, "(retry_count > 0)")
+				// 兼容旧筛选值与外部调用方
+				case "2xx":
+					bands = append(bands, "(status_code >= 200 AND status_code < 300)")
+				case "3xx":
+					bands = append(bands, "(status_code >= 300 AND status_code < 400)")
+				case "4xx":
+					bands = append(bands, "(status_code >= 400 AND status_code < 500)")
+				case "5xx":
+					bands = append(bands, "(status_code >= 500 AND status_code < 600)")
 				}
 			}
 			if len(bands) > 0 {
@@ -597,24 +705,55 @@ func (s *ActivityStore) QueryLogsMulti(
 			args = append(args, clauseArgs...)
 		}
 		if filter.OnlyAiChat {
-			// 大模型会话/生成：路径命中生成类关键词
-			whereClauses = append(whereClauses, "(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%')")
+			// 对齐 CMP isAiChatRequest：排除压缩任务/标题生成/联网搜索等辅助请求，
+			// 覆盖官方生成路径与 BYOK 的 chat / messages / responses 协议。
+			whereClauses = append(whereClauses, "(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%')")
+			whereClauses = append(whereClauses, "(compression_state IS NULL OR lower(compression_state) NOT IN ('terminal_classifier', 'title_generation', 'web_search'))")
 		}
 	}
 
 	whereSQL := " WHERE " + strings.Join(whereClauses, " AND ")
 
-	// 1. 统计符合条件的 6 大真实 KPI 指标
-	statsQuery := `SELECT count(*),
+	// 1. 统计筛选范围内（整库，非单页）的 6 大 KPI。
+	//    口径对齐 CMP `calculateActivityStatistics`：
+	//    - 首字/耗时/速率只取成功请求（2xx–3xx）；
+	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
+	//    - 缓存命中率分母 = 输入 + 缓存读取 + 缓存写入。
+	//    *Samples 为 0 时前端展示“--”，不能用 0 冒充真实测量值。
+	const success = "status_code >= 200 and status_code < 400"
+	const tpsEligible = success + " and tokens_per_second > 0 and speed_metrics_version = 5 and speed_unmeasurable_reason is null"
+	const e2eEligible = success + " and output_tokens > 0 and duration_ms > 0"
+	const ttftEligible = success + " and first_token_ms > 0"
+	const durationEligible = success + " and duration_ms > 0"
+	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
+
+	statsQuery := fmt.Sprintf(`SELECT count(*),
 	                      coalesce(count(case when status_code >= 400 then 1 end), 0),
-	                      coalesce(avg(case when first_token_ms > 0 then first_token_ms end), 0),
-	                      coalesce(avg(case when tokens_per_second > 0 then tokens_per_second end), 0),
-	                      coalesce(avg(case when duration_ms > 0 then duration_ms end), 0),
-	                      coalesce(sum(cache_read_tokens) * 100.0 / nullif(sum(coalesce(input_tokens, 0)) + sum(coalesce(cache_read_tokens, 0)), 0), 0)
-	               FROM activity_logs` + whereSQL
+	                      coalesce(avg(case when %s then first_token_ms end), 0),
+	                      coalesce(count(case when %s then 1 end), 0),
+	                      coalesce(avg(case when %s then tokens_per_second end), 0),
+	                      coalesce(count(case when %s then 1 end), 0),
+	                      coalesce(avg(case when %s then output_tokens * 1000.0 / duration_ms end), 0),
+	                      coalesce(count(case when %s then 1 end), 0),
+	                      coalesce(avg(case when %s then duration_ms end), 0),
+	                      coalesce(count(case when %s then 1 end), 0),
+	                      coalesce(sum(case when %s then cache_read_tokens end) * 100.0 /
+	                        nullif(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0), 0),
+	                      coalesce(count(case when %s then 1 end), 0)
+	               FROM activity_logs%s`,
+		ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, e2eEligible,
+		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, whereSQL)
 	var total, failed int
-	var avgFirstToken, avgTps, avgDuration, cacheHitRate float64
-	if err := s.db.QueryRow(statsQuery, args...).Scan(&total, &failed, &avgFirstToken, &avgTps, &avgDuration, &cacheHitRate); err != nil {
+	var avgFirstToken, avgTps, avgE2E, avgDuration, cacheHitRate float64
+	var firstTokenSamples, tpsSamples, e2eSamples, durationSamples, cacheSamples int
+	if err := s.db.QueryRow(statsQuery, args...).Scan(
+		&total, &failed,
+		&avgFirstToken, &firstTokenSamples,
+		&avgTps, &tpsSamples,
+		&avgE2E, &e2eSamples,
+		&avgDuration, &durationSamples,
+		&cacheHitRate, &cacheSamples,
+	); err != nil {
 		return model.ActivityLogPage{}, err
 	}
 
@@ -622,9 +761,15 @@ func (s *ActivityStore) QueryLogsMulti(
 		TotalCount:          total,
 		FailedCount:         failed,
 		AverageFirstTokenMs: avgFirstToken,
+		FirstTokenSamples:   firstTokenSamples,
 		AverageTps:          avgTps,
+		TpsSamples:          tpsSamples,
+		AverageE2eTps:       avgE2E,
+		E2eTpsSamples:       e2eSamples,
 		AverageDuration:     avgDuration,
+		DurationSamples:     durationSamples,
 		CacheHitRate:        cacheHitRate,
+		CacheSamples:        cacheSamples,
 	}
 
 	// 2. 查询分页数据 (45 列完整查询)
@@ -706,7 +851,6 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 		out    *[]model.ActivityFilterFacet
 	}{
 		{"path", &facets.Endpoints},
-		{"coalesce(model_id, '')", &facets.Routes},
 		{"coalesce(compression_state, '')", &facets.CompressionStates},
 	}
 	for _, q := range groupQueries {
@@ -742,23 +886,36 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 		clientRows.Close()
 	}
 
-	// 状态码分档：2xx / 4xx / 5xx + pending(在途) + retried(重试)
-	// 1:1 对齐 CMP ActivityStatusKind 四类的可 SQL 化子集，counts 均按真实行数统计。
+	// 路由维度：按 CMP routeKey 归并为官方直连 / 未知服务商 / 服务商名。
+	routeRows, err := s.db.Query(
+		"SELECT "+activityRouteKeySQL()+" AS k, count(*) AS c FROM activity_logs GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
+		limit,
+	)
+	if err == nil {
+		for routeRows.Next() {
+			var f model.ActivityFilterFacet
+			if err := routeRows.Scan(&f.Key, &f.Count); err == nil {
+				facets.Routes = append(facets.Routes, f)
+			}
+		}
+		routeRows.Close()
+	}
+
+	// 状态码分档：成功（2xx–3xx）/ 失败（4xx–5xx）/ 在途 / 有重试
+	// （1:1 对齐 CMP ActivityStatusKind）。
 	statusRows, err := s.db.Query(`SELECT
-		coalesce(sum(case when status_code >= 200 and status_code < 300 then 1 else 0 end), 0),
-		coalesce(sum(case when status_code >= 400 and status_code < 500 then 1 else 0 end), 0),
-		coalesce(sum(case when status_code >= 500 and status_code < 600 then 1 else 0 end), 0),
+		coalesce(sum(case when status_code >= 200 and status_code < 400 then 1 else 0 end), 0),
+		coalesce(sum(case when status_code >= 400 then 1 else 0 end), 0),
 		coalesce(sum(case when status_code = 0 or status_code is null then 1 else 0 end), 0),
 		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
 		FROM activity_logs`)
 	if err == nil {
 		if statusRows.Next() {
-			var ok2xx, ok4xx, ok5xx, pending, retried int64
-			if err := statusRows.Scan(&ok2xx, &ok4xx, &ok5xx, &pending, &retried); err == nil {
+			var success, failed, pending, retried int64
+			if err := statusRows.Scan(&success, &failed, &pending, &retried); err == nil {
 				facets.Statuses = append(facets.Statuses,
-					model.ActivityFilterFacet{Key: "2xx", Count: ok2xx},
-					model.ActivityFilterFacet{Key: "4xx", Count: ok4xx},
-					model.ActivityFilterFacet{Key: "5xx", Count: ok5xx},
+					model.ActivityFilterFacet{Key: "success", Count: success},
+					model.ActivityFilterFacet{Key: "failed", Count: failed},
 					model.ActivityFilterFacet{Key: "pending", Count: pending},
 					model.ActivityFilterFacet{Key: "retried", Count: retried},
 				)
