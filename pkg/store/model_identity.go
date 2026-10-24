@@ -3,12 +3,21 @@ package store
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 var (
 	internalResponseSuffixRegex = regexp.MustCompile(`(?i)-(?:control|safety(?:-[a-z0-9]+)*|exp(?:-[a-z0-9]+)*|n)$`)
 	reasoningSuffixRegex2       = regexp.MustCompile(`(?i)-(?:extra-low|adaptive|x-high|x_high|xhigh|medium|standard|minimal|thinking|direct|default|auto|high|max|low|off)$`)
+	resolvedModelIdentityCache  sync.Map
 )
+
+type resolvedModelIdentity struct {
+	canonicalID  string
+	displayName  string
+	uncertain    bool
+	officialKeys []string
+}
 
 // 只允许已确认的官方模型去掉路由/思考后缀，不能把任意 BYOK ID 当作模型别名。
 var usageOfficialModels = map[string]string{
@@ -53,6 +62,45 @@ var usagePlaceholderModels = map[string]string{
 // ResolveModelIdentity 不以展示名推断身份；只有明确确认的代号/响应别名才合并。
 // 展示名由 canonical ID 确定，避免同一分组随扫描顺序保留冲突的 Trial 名称。
 func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displayName string) {
+	info := resolveModelIdentityCached(rawModelID)
+	return info.canonicalID, info.displayName
+}
+
+func resolveModelIdentityCached(rawModelID string) resolvedModelIdentity {
+	if len(rawModelID) <= 256 {
+		if cached, ok := resolvedModelIdentityCache.Load(rawModelID); ok {
+			return cached.(resolvedModelIdentity)
+		}
+	}
+	canonicalID, displayName := computeModelIdentity(rawModelID)
+	uncertain := canonicalID == "unknown" || strings.HasPrefix(strings.TrimPrefix(strings.ToUpper(canonicalID), "MODELS/"), "MODEL_PLACEHOLDER_")
+	keys := []string{rawModelID}
+	if canonicalID != rawModelID {
+		keys = append(keys, canonicalID)
+	}
+	if _, known := usageOfficialModels[canonicalID]; known {
+		switch {
+		case strings.HasPrefix(canonicalID, "gemini-"):
+			keys = append(keys, "google/"+canonicalID)
+		case strings.HasPrefix(canonicalID, "claude-"):
+			keys = append(keys, "anthropic/"+canonicalID)
+		case strings.HasPrefix(canonicalID, "gpt-"):
+			keys = append(keys, "openai/"+canonicalID)
+		}
+	}
+	info := resolvedModelIdentity{
+		canonicalID:  canonicalID,
+		displayName:  displayName,
+		uncertain:    uncertain,
+		officialKeys: keys,
+	}
+	if len(rawModelID) <= 256 {
+		resolvedModelIdentityCache.Store(rawModelID, info)
+	}
+	return info
+}
+
+func computeModelIdentity(rawModelID string) (canonicalID, displayName string) {
 	id := strings.TrimSpace(rawModelID)
 	if id == "" || strings.EqualFold(id, "unknown") {
 		return "unknown", "未知模型"
@@ -87,6 +135,9 @@ func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displ
 }
 
 func usageIdentityUncertain(rawID string) bool {
-	id, _ := ResolveModelIdentity(rawID, "")
-	return id == "unknown" || strings.HasPrefix(strings.TrimPrefix(strings.ToUpper(id), "MODELS/"), "MODEL_PLACEHOLDER_")
+	return resolveModelIdentityCached(rawID).uncertain
+}
+
+func officialUsagePriceKeysReadOnly(rawID string) []string {
+	return resolveModelIdentityCached(rawID).officialKeys
 }

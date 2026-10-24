@@ -17,7 +17,7 @@ const (
 	usageHistoricalTTL   = 5 * time.Minute
 	usageDynamicTTL      = 10 * time.Second
 	usageScanInterval    = 60 * time.Second
-	usageRawIdle         = 30 * time.Second
+	usageRawIdle         = 3 * time.Minute
 	usageSummaryIdle     = 5 * time.Minute
 	usageQueryMaxEntries = 8
 	usageQueryMaxBytes   = 2 << 20

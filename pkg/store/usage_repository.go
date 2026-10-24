@@ -230,7 +230,8 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 	if err != nil {
 		return nil, err
 	}
-	entries, excluded := reconcileUsageEntries(host, activity)
+	filteredHost := filterUsageHostEntries(host, activity, start, end)
+	entries, excluded := reconcileUsageEntries(filteredHost, activity)
 	return aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
 }
 
@@ -311,8 +312,13 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
 		return nil, 0, 0
 	}
-	entries := make([]ParsedEntry, 0)
+	totalEntries := 0
 	for _, conv := range cache.Conversations {
+		totalEntries += len(conv.Entries)
+	}
+	entries := make([]ParsedEntry, 0, totalEntries)
+	for _, conv := range cache.Conversations {
+		convSource := normalizeSource(conv.AppSource)
 		for i, raw := range conv.Entries {
 			entry := ParsedEntry{ResponseID: raw.ResponseID, RecordID: raw.RecordID, ConversationID: conv.ConversationID,
 				AppSource: raw.AppSource, RawModelID: raw.RawModelID, RawDisplayName: raw.RawDisplayName,
@@ -322,9 +328,10 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 				Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
 				EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
 			if entry.AppSource == "" {
-				entry.AppSource = conv.AppSource
+				entry.AppSource = convSource
+			} else {
+				entry.AppSource = normalizeSource(entry.AppSource)
 			}
-			entry.AppSource = normalizeSource(entry.AppSource)
 			if entry.RecordID == "" {
 				entry.RecordID = fmt.Sprintf("%s:%s:cache:%d", entry.AppSource, conv.ConversationID, i)
 			}
@@ -350,11 +357,13 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 				}
 			}
 			if entry.RawModelID != "" {
-				entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
-				entry.IdentityUncertain = entry.IdentityUncertain || usageIdentityUncertain(entry.RawModelID)
+				info := resolveModelIdentityCached(entry.RawModelID)
+				entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
+				entry.IdentityUncertain = entry.IdentityUncertain || info.uncertain
 			} else {
 				if entry.ModelID == "" || entry.ModelID == "unknown" {
-					entry.ModelID, entry.DisplayName = ResolveModelIdentity("", "")
+					info := resolveModelIdentityCached("")
+					entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
 				} else {
 					entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")
 					entry.DisplayName = entry.ModelID
@@ -387,7 +396,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
 	}
 	defer tx.Rollback()
-	read := func(where string, related map[string]bool, args ...any) ([]ParsedEntry, error) {
+	read := func(where string, related map[usageRespKey]bool, args ...any) ([]ParsedEntry, error) {
 		rows, err := tx.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
 			coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
 			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
@@ -405,13 +414,13 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 	}
 	// Only responses that could contribute to this range need their out-of-range
 	// observations. Keep source + conversation + strong response identity intact.
-	related := make(map[string]bool)
+	related := make(map[usageRespKey]bool)
 	sessions := make(map[string]bool)
 	seed := func(entry ParsedEntry) {
 		if entry.EpochMillis < start || entry.EpochMillis > end {
 			return
 		}
-		if key := usageResponseKey(entry); key != "" {
+		if key, ok := makeUsageRespKey(entry); ok {
 			related[key] = true
 			sessions[entry.ConversationID] = true
 		}
@@ -451,7 +460,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 
 // Counts from legacy logs remain visible, but without the semantics marker they
 // cannot assert completeness. Missing dimensions are not inferred from price.
-func readUsageActivityRows(rows *sql.Rows, related map[string]bool) ([]ParsedEntry, error) {
+func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
 	defer rows.Close()
 	var entries []ParsedEntry
 	for rows.Next() {
@@ -476,8 +485,10 @@ func readUsageActivityRows(rows *sql.Rows, related map[string]bool) ([]ParsedEnt
 		}
 		_ = json.Unmarshal([]byte(metadataJSON), &metadata)
 		entry.ResponseID = metadata.ResponseID
-		if related != nil && !related[usageResponseKey(entry)] {
-			continue
+		if related != nil {
+			if key, ok := makeUsageRespKey(entry); !ok || !related[key] {
+				continue
+			}
 		}
 		entry.UsageIncomplete = metadata.UsageSemanticsVersion != 1 || !metadata.UsageComplete || !input.Valid || !output.Valid
 		var identity model.ActivityModelIdentity
@@ -510,7 +521,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[string]bool) ([]ParsedEnt
 			}
 		} else {
 			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
-			entry.PricingKeys = append(entry.PricingKeys, OfficialUsagePriceKeys(entry.ModelID)...)
+			entry.PricingKeys = append(entry.PricingKeys, officialUsagePriceKeysReadOnly(entry.ModelID)...)
 		}
 		normalizeUsageCounts(&entry)
 		entries = append(entries, entry)
@@ -518,15 +529,22 @@ func readUsageActivityRows(rows *sql.Rows, related map[string]bool) ([]ParsedEnt
 	return entries, rows.Err()
 }
 
+func addUsageDimension(sum, value *int64, incomplete *bool) {
+	if *value < 0 || *value > math.MaxInt64-*sum {
+		*value = 0
+		*incomplete = true
+	}
+	*sum += *value
+}
+
 func normalizeUsageCounts(entry *ParsedEntry) {
 	var sum int64
-	for _, value := range []*int64{&entry.Input, &entry.Output, &entry.CacheRead, &entry.CacheWrite, &entry.Reasoning, &entry.Unattributed} {
-		if *value < 0 || *value > math.MaxInt64-sum {
-			*value = 0
-			entry.UsageIncomplete = true
-		}
-		sum += *value
-	}
+	addUsageDimension(&sum, &entry.Input, &entry.UsageIncomplete)
+	addUsageDimension(&sum, &entry.Output, &entry.UsageIncomplete)
+	addUsageDimension(&sum, &entry.CacheRead, &entry.UsageIncomplete)
+	addUsageDimension(&sum, &entry.CacheWrite, &entry.UsageIncomplete)
+	addUsageDimension(&sum, &entry.Reasoning, &entry.UsageIncomplete)
+	addUsageDimension(&sum, &entry.Unattributed, &entry.UsageIncomplete)
 	if entry.TotalTokens > sum {
 		entry.Unattributed += entry.TotalTokens - sum
 		sum = entry.TotalTokens
@@ -540,38 +558,77 @@ func normalizeUsageCounts(entry *ParsedEntry) {
 // OfficialUsagePriceKeys resolves only confirmed official aliases. BYOK requests
 // must use their executed provider key, not this reference-price fallback.
 func OfficialUsagePriceKeys(rawID string) []string {
-	id, _ := ResolveModelIdentity(rawID, "")
-	keys := []string{rawID}
-	if id != rawID {
-		keys = append(keys, id)
+	return append([]string(nil), officialUsagePriceKeysReadOnly(rawID)...)
+}
+
+type usageConvKey struct {
+	source, id string
+}
+
+type usageRespKey struct {
+	source, convID, respID string
+}
+
+func makeUsageConvKey(entry ParsedEntry) (usageConvKey, bool) {
+	if entry.ConversationID == "" {
+		return usageConvKey{}, false
 	}
-	if _, known := usageOfficialModels[id]; known {
-		switch {
-		case strings.HasPrefix(id, "gemini-"):
-			keys = append(keys, "google/"+id)
-		case strings.HasPrefix(id, "claude-"):
-			keys = append(keys, "anthropic/"+id)
-		case strings.HasPrefix(id, "gpt-"):
-			keys = append(keys, "openai/"+id)
+	return usageConvKey{source: usageScanSource(entry.AppSource), id: entry.ConversationID}, true
+}
+
+func makeUsageRespKey(entry ParsedEntry) (usageRespKey, bool) {
+	id := strongUsageResponseID(entry.ResponseID)
+	if id == "" || entry.ConversationID == "" {
+		return usageRespKey{}, false
+	}
+	return usageRespKey{
+		source: usageScanSource(entry.AppSource),
+		convID: entry.ConversationID,
+		respID: id,
+	}, true
+}
+
+func filterUsageHostEntries(host, activity []ParsedEntry, start, end int64) []ParsedEntry {
+	if len(host) <= 256 {
+		return host
+	}
+	inRangeCount := 0
+	for i := range host {
+		if host[i].EpochMillis >= start && host[i].EpochMillis <= end {
+			inRangeCount++
 		}
 	}
-	return keys
-}
-
-func usageConversationKey(entry ParsedEntry) string {
-	if entry.ConversationID == "" {
-		return ""
+	if inRangeCount > len(host)/2 {
+		return host
 	}
-	return usageScanKey(entry.AppSource, entry.ConversationID)
-}
-
-func usageResponseKey(entry ParsedEntry) string {
-	id := strongUsageResponseID(entry.ResponseID)
-	conv := usageConversationKey(entry)
-	if id == "" || conv == "" {
-		return ""
+	if inRangeCount == 0 && len(activity) == 0 {
+		return nil
 	}
-	return conv + "\x00" + id
+	activeConvs := make(map[usageConvKey]bool, inRangeCount+len(activity))
+	for i := range host {
+		if host[i].EpochMillis >= start && host[i].EpochMillis <= end {
+			if key, ok := makeUsageConvKey(host[i]); ok {
+				activeConvs[key] = true
+			}
+		}
+	}
+	for i := range activity {
+		if key, ok := makeUsageConvKey(activity[i]); ok {
+			activeConvs[key] = true
+		}
+	}
+	filtered := make([]ParsedEntry, 0, inRangeCount+len(activeConvs)*4)
+	for i := range host {
+		entry := host[i]
+		if entry.EpochMillis >= start && entry.EpochMillis <= end {
+			filtered = append(filtered, entry)
+			continue
+		}
+		if key, ok := makeUsageConvKey(entry); !ok || activeConvs[key] {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
 }
 
 // Strong identities merge observations. Without a shared ID, the full host
@@ -579,20 +636,21 @@ func usageResponseKey(entry ParsedEntry) string {
 // host times may be response/completion times. Their min/max cannot prove that
 // an unlinked log is a new call. Such logs are disclosed separately.
 func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []ParsedEntry) {
-	entries := make([]ParsedEntry, 0, len(host)+len(activity))
+	totalCap := len(host) + len(activity)
+	entries := make([]ParsedEntry, 0, totalCap)
 	var excluded []ParsedEntry
-	covered := map[string]bool{} // value indicates host observations without a strong ID
-	responses, records := map[string]int{}, map[string]int{}
+	covered := make(map[usageConvKey]bool, 64) // value indicates host observations without a strong ID
+	responses := make(map[usageRespKey]int, totalCap)
+	records := make(map[string]int, totalCap)
 	type responseEvidence struct {
 		knownModelID                    string
 		usageConflict, identityConflict bool
 	}
-	var evidence []responseEvidence
-	add := func(entry ParsedEntry) {
-		key := usageResponseKey(entry)
-		index, exists := responses[key]
-		if key == "" {
-			exists = false
+	evidence := make([]responseEvidence, 0, totalCap)
+	add := func(entry ParsedEntry, respKey usageRespKey, hasResp bool) {
+		index, exists := 0, false
+		if hasResp {
+			index, exists = responses[respKey]
 		}
 		if !exists && entry.RecordID != "" {
 			index, exists = records[entry.RecordID]
@@ -621,40 +679,45 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 				observed.knownModelID = known
 			}
 		}
-		if key != "" {
-			responses[key] = index
+		if hasResp {
+			responses[respKey] = index
 		}
 		if entry.RecordID != "" {
 			records[entry.RecordID] = index
 		}
 	}
 	for _, entry := range host {
-		key := usageConversationKey(entry)
-		if key != "" {
-			covered[key] = covered[key] || usageResponseKey(entry) == ""
+		convKey, hasConv := makeUsageConvKey(entry)
+		respKey, hasResp := makeUsageRespKey(entry)
+		if hasConv {
+			covered[convKey] = covered[convKey] || !hasResp
 		}
-		add(entry)
+		add(entry, respKey, hasResp)
 	}
 	for _, entry := range activity {
-		if key := usageResponseKey(entry); key != "" {
-			if _, exists := responses[key]; exists {
-				add(entry)
+		convKey, hasConv := makeUsageConvKey(entry)
+		respKey, hasResp := makeUsageRespKey(entry)
+		if hasResp {
+			if _, exists := responses[respKey]; exists {
+				add(entry, respKey, true)
 				continue
 			}
 			// Distinct strong IDs establish separate calls only if the host records
 			// also have strong IDs; otherwise the same call may still be unlinked.
-			weak, overlap := covered[usageConversationKey(entry)]
+			weak, overlap := covered[convKey]
 			if !overlap || !weak {
-				add(entry)
+				add(entry, respKey, true)
 				continue
 			}
 		}
-		if _, exists := covered[usageConversationKey(entry)]; exists {
-			excluded = append(excluded, entry)
-			continue
+		if hasConv {
+			if _, exists := covered[convKey]; exists {
+				excluded = append(excluded, entry)
+				continue
+			}
 		}
-		entry.UsageIncomplete = entry.UsageIncomplete || usageConversationKey(entry) == ""
-		add(entry)
+		entry.UsageIncomplete = entry.UsageIncomplete || !hasConv
+		add(entry, respKey, hasResp)
 	}
 	// Do not lower candidate quality with intermediate conflict flags, or discard
 	// proven conflicts when a more complete observation replaces the winner.
@@ -668,13 +731,39 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	return entries, excluded
 }
 
+type usageTimeBucketKey struct {
+	year   int
+	month  time.Month
+	day    int
+	hour   int
+	offset int
+}
+
+type cachedPricingLookup struct {
+	rate ModelPricingRate
+	key  string
+	ok   bool
+}
+
 func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
 	sources := map[string]*model.UsageSourceBucket{}
 	candidates := map[string]*model.UsageModelFilterOption{}
-	days := map[string]*model.DailyUsageBucket{}
-	conversations := map[string]bool{}
+	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
+	conversations := map[usageConvKey]bool{}
+	priceLookups := map[string]cachedPricingLookup{}
+	lookupPrice := func(key string) cachedPricingLookup {
+		if res, exists := priceLookups[key]; exists {
+			return res
+		}
+		pricing.mu.RLock()
+		rate, matchedKey, ok := pricing.lookupPricingKeyLocked(key)
+		pricing.mu.RUnlock()
+		res := cachedPricingLookup{rate: rate, key: matchedKey, ok: ok}
+		priceLookups[key] = res
+		return res
+	}
 	// Rolling 24h includes a date in the label, so equal hours on two days never merge.
 	hourly := kind == "today" || kind == "1d" || kind == "24h"
 	dayStart := time.UnixMilli(start).In(loc)
@@ -688,6 +777,17 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			return t.Format("2006-01-02 15:00 -0700")
 		}
 		return t.Format("2006-01-02")
+	}
+	timeBucketKey := func(t time.Time) usageTimeBucketKey {
+		if shortHours {
+			return usageTimeBucketKey{hour: t.Hour()}
+		}
+		year, month, day := t.Date()
+		if hourly {
+			_, offset := t.Zone()
+			return usageTimeBucketKey{year: year, month: month, day: day, hour: t.Hour(), offset: offset / 60}
+		}
+		return usageTimeBucketKey{year: year, month: month, day: day}
 	}
 	inRange := func(entry ParsedEntry) bool {
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
@@ -703,7 +803,8 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			continue
 		}
 		if entry.ModelID == "" {
-			entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
+			info := resolveModelIdentityCached(entry.RawModelID)
+			entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
 		}
 		candidate := candidates[entry.ModelID]
 		if candidate == nil {
@@ -717,14 +818,23 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		}
 		var estimate PricingEstimate
 		if !entry.IdentityUncertain {
-			keys := entry.PricingKeys
-			if len(keys) == 0 {
-				keys = append([]string{entry.RawModelID}, OfficialUsagePriceKeys(entry.ModelID)...)
-			}
-			for _, key := range keys {
-				estimate = pricing.EstimateCost(key, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-				if estimate.Matched {
-					break
+			if len(entry.PricingKeys) == 0 {
+				if res := lookupPrice(entry.RawModelID); res.ok {
+					estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+				} else {
+					for _, key := range officialUsagePriceKeysReadOnly(entry.ModelID) {
+						if res := lookupPrice(key); res.ok {
+							estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+							break
+						}
+					}
+				}
+			} else {
+				for _, key := range entry.PricingKeys {
+					if res := lookupPrice(key); res.ok {
+						estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+						break
+					}
 				}
 			}
 		}
@@ -748,7 +858,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			stats.UnpricedCalls++
 			stats.UnpricedTokens += entry.TotalTokens
 		}
-		if key := usageConversationKey(entry); key != "" {
+		if key, ok := makeUsageConvKey(entry); ok {
 			conversations[key] = true
 		}
 		mb := models[entry.ModelID]
@@ -785,11 +895,11 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		sb.Calls++
 		sb.TotalTokens += entry.TotalTokens
 		sb.CostUsd += estimate.CostUSD
-		key := bucketKey(time.UnixMilli(entry.EpochMillis).In(loc))
-		db := days[key]
+		tKey := timeBucketKey(time.UnixMilli(entry.EpochMillis).In(loc))
+		db := days[tKey]
 		if db == nil {
-			db = &model.DailyUsageBucket{Date: key}
-			days[key] = db
+			db = &model.DailyUsageBucket{}
+			days[tKey] = db
 		}
 		db.CallCount++
 		db.TotalTokens += entry.TotalTokens
@@ -855,7 +965,8 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	}
 	for t := first; !t.After(last); {
 		key := bucketKey(t)
-		if bucket := days[key]; bucket != nil {
+		if bucket := days[timeBucketKey(t)]; bucket != nil {
+			bucket.Date = key
 			stats.DailyBuckets = append(stats.DailyBuckets, *bucket)
 		} else {
 			stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{Date: key})
@@ -906,6 +1017,12 @@ func (m *usageFilterMatcher) matchModel(id, display string) bool {
 }
 
 func normalizeSource(source string) string {
+	switch source {
+	case "standalone", "ide", "cli", "vscode":
+		return source
+	case "":
+		return "ide"
+	}
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
 	case "app", "antigravity 2.0":

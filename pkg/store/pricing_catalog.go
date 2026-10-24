@@ -655,13 +655,17 @@ func (pc *PricingCatalog) EstimateCost(model string, input, output, cacheRead, c
 	pc.mu.RLock()
 	rate, key, ok := pc.lookupPricingKeyLocked(model)
 	pc.mu.RUnlock()
+	return estimateCostWithRate(rate, key, ok, input, output, cacheRead, cacheWrite, reasoning)
+}
+
+func estimateCostWithRate(rate ModelPricingRate, key string, ok bool, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {
 	estimate := PricingEstimate{Matched: ok, Key: key}
 	if !ok || input < 0 || output < 0 || cacheRead < 0 || cacheWrite < 0 || reasoning < 0 {
 		return estimate
 	}
 	prompt := input
 	promptOverflow := false
-	for _, tokens := range []int64{cacheRead, cacheWrite} {
+	for _, tokens := range [...]int64{cacheRead, cacheWrite} {
 		if prompt > math.MaxInt64-tokens {
 			promptOverflow = true
 			prompt = math.MaxInt64
@@ -673,12 +677,20 @@ func (pc *PricingCatalog) EstimateCost(model string, input, output, cacheRead, c
 		if !promptOverflow && prompt <= tier.ThresholdTokens {
 			break
 		}
-		values := []*float64{&rate.Input, &rate.Output, &rate.CacheRead, &rate.CacheWrite, &rate.Reasoning}
-		prices := [...]float64{tier.Input, tier.Output, tier.CacheRead, tier.CacheWrite, tier.Reasoning}
-		for i, dim := range pricingDimensions {
-			if tier.present&dim.bit != 0 {
-				*values[i] = prices[i]
-			}
+		if tier.present&pricingInput != 0 {
+			rate.Input = tier.Input
+		}
+		if tier.present&pricingOutput != 0 {
+			rate.Output = tier.Output
+		}
+		if tier.present&pricingCacheRead != 0 {
+			rate.CacheRead = tier.CacheRead
+		}
+		if tier.present&pricingCacheWrite != 0 {
+			rate.CacheWrite = tier.CacheWrite
+		}
+		if tier.present&pricingReasoning != 0 {
+			rate.Reasoning = tier.Reasoning
 		}
 		rate.present |= tier.present
 		if tier.present&pricingReasoning != 0 {
