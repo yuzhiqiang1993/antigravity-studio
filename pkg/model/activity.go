@@ -77,9 +77,9 @@ type ActivityLogFilter struct {
 	Clients []string `json:"clients,omitempty"`
 	// 端点路径集合（原始 path 精确匹配），空表示不限制
 	Endpoints []string `json:"endpoints,omitempty"`
-	// 路由键集合（模型或上游归属），空表示不限制
+	// 路由键集合（官方直连 / 未知服务商 / 服务商名），空表示不限制
 	Routes []string `json:"routes,omitempty"`
-	// 状态码分档集合："2xx" / "4xx" / "5xx"，空表示不限制
+	// 状态集合："success" / "failed" / "pending" / "retried"，空表示不限制
 	Statuses []string `json:"statuses,omitempty"`
 	// 压缩状态集合，空表示不限制
 	CompressionStates []string `json:"compression_states,omitempty"`
@@ -102,14 +102,25 @@ type ActivityFilterFacets struct {
 	CompressionStates []ActivityFilterFacet `json:"compression_states"`
 }
 
-// ActivityStatistics 日志聚合指标 (对齐 ActivityScreen 6 个 KPI 卡片)
+// ActivityStatistics 日志聚合指标 (对齐 ActivityScreen 6 个 KPI 卡片)。
+//
+// 聚合范围是当前筛选下的全部日志（不是单页）；各 *Samples 表示该指标的有效样本数，
+// 为 0 时前端必须显示“--”，不能用 0 冒充真实测量值。
+// 首字/耗时/速率只统计成功请求（2xx–3xx），与 CMP `calculateActivityStatistics` 一致；
+// 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
 type ActivityStatistics struct {
 	TotalCount          int     `json:"total_count"`
 	FailedCount         int     `json:"failed_count"`
 	AverageFirstTokenMs float64 `json:"average_first_token_ms"`
+	FirstTokenSamples   int     `json:"first_token_samples"`
 	AverageTps          float64 `json:"average_tps"`
+	TpsSamples          int     `json:"tps_samples"`
+	AverageE2eTps       float64 `json:"average_e2e_tps"`
+	E2eTpsSamples       int     `json:"e2e_tps_samples"`
 	AverageDuration     float64 `json:"average_duration"`
+	DurationSamples     int     `json:"duration_samples"`
 	CacheHitRate        float64 `json:"cache_hit_rate"`
+	CacheSamples        int     `json:"cache_samples"`
 }
 
 // ActivityLogPage 分页返回结构体

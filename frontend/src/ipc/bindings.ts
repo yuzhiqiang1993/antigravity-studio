@@ -478,9 +478,15 @@ export const StudioApi = {
           total_count: 0,
           failed_count: 0,
           average_first_token_ms: 0,
+          first_token_samples: 0,
           average_tps: 0,
+          tps_samples: 0,
+          average_e2e_tps: 0,
+          e2e_tps_samples: 0,
           average_duration: 0,
+          duration_samples: 0,
           cache_hit_rate: 0,
+          cache_samples: 0,
         },
       };
     }
