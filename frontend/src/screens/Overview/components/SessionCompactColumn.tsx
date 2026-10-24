@@ -8,7 +8,7 @@ import {
   maskOverviewEmail,
   quotaBadgeColor,
 } from '../types';
-import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor, themePrimary } from './hostTheme';
+import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor } from './hostTheme';
 import {
   useTopologyAppear,
   useTopologyCardMotion,
@@ -200,28 +200,35 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     };
   }, [card.key, onAnchorPositioned, layoutKey]);
 
-  const primary = themePrimary();
   const modelColor = modelBrandColor(card.modelName, isDark);
   const topologyColors = hostTopologyColors(card.sourceHost, isDark);
 
-  // 边框色严格对齐 CMP：按阶段使用模型色的半透明描边，而非实心色
+  // 提取接入当前目标卡片的光缆连线实际颜色（与 TopologyCanvas / TopologyPin 严格 1:1 同源）
+  const primaryRequestId = card.requestIds[0];
+  const cableColor =
+    (primaryRequestId ? (sessionColors?.get(primaryRequestId) ?? pinSnapshot.current.sessionColors?.get(primaryRequestId)) : undefined)
+    ?? topologyColors.returnPipe;
+  const secondaryRequestId = card.requestIds[1];
+  const secondaryCableColor =
+    (secondaryRequestId ? (sessionColors?.get(secondaryRequestId) ?? pinSnapshot.current.sessionColors?.get(secondaryRequestId)) : undefined)
+    ?? cableColor;
+
+  // 边框色：跟随左侧光缆连线的实际颜色（cableColor），实现全链路拓扑色彩贯通
   const borderColor = (() => {
-    const modelAlpha = (percent: number) => `color-mix(in srgb, ${modelColor} ${percent}%, transparent)`;
+    const cableAlpha = (percent: number) => `color-mix(in srgb, ${cableColor} ${percent}%, transparent)`;
     switch (card.phase) {
       case 'COMPLETED':
-        return modelAlpha(isDark ? 55 : 35);
+        return cableAlpha(isDark ? 55 : 35);
       case 'STREAMING_BACK':
-        return isDark ? 'rgba(16, 185, 129, 0.65)' : 'rgba(4, 120, 87, 0.45)';
       case 'THINKING':
-        return modelAlpha(isDark ? 60 : 40);
       case 'DISPATCHING':
-        return modelAlpha(isDark ? 50 : 30);
+        return cableAlpha(isDark ? 60 : 40);
       case 'FAILED':
       case 'INTERRUPTED':
       case 'CANCELLED':
         return 'color-mix(in srgb, var(--md-sys-color-error) 40%, transparent)';
       default:
-        return 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 35%, transparent)';
+        return cableAlpha(isDark ? 45 : 30);
     }
   })();
 
@@ -245,7 +252,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
 
   // 直连真理源：跑马灯仅在底层执行状态切实为 WORKING 且节点尚未进入淡出退场时点亮
   const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
-  const deeperStreamerColor = deeperServingStreamerColor(primary, isDark);
+  const deeperStreamerColor = deeperServingStreamerColor(cableColor, isDark);
+  const secondaryStreamerColor = deeperServingStreamerColor(secondaryCableColor, isDark);
 
   const displayAccount =
     isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
@@ -269,8 +277,13 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
       <StudioMarqueeBorder
         enabled={isServingActive}
         cornerRadius={12}
+        strokeWidth={1.6}
+        glowWidth={4}
+        beamRatio={0.34}
+        dualComet={card.requestIds.length > 1}
         primaryColor={deeperStreamerColor}
-        accentColor={`color-mix(in srgb, ${primary} 55%, transparent)`}
+        secondaryColor={secondaryStreamerColor}
+        accentColor={`color-mix(in srgb, ${cableColor} ${isDark ? 55 : 85}%, transparent)`}
       >
         <div
           className="w-full rounded-[12px] border"
@@ -328,33 +341,25 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                     {clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel}
                   </span>
 
-                  {card.isOfficial && card.fiveHourQuotaPercent !== null && (
+                  {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
+                  {card.isOfficial && (card.quotaPercent ?? card.fiveHourQuotaPercent) !== null && Boolean(card.quotaBadgeText) && (
                     <span
                       className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none"
                       style={{
-                        backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(card.fiveHourQuotaPercent, isDark)} ${
-                          isDark ? 15 : 10
-                        }%, transparent)`,
-                        borderColor: `color-mix(in srgb, ${quotaBadgeColor(card.fiveHourQuotaPercent, isDark)} ${
-                          isDark ? 35 : 25
-                        }%, transparent)`,
-                        color: quotaBadgeColor(card.fiveHourQuotaPercent, isDark),
+                        backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(
+                          (card.quotaPercent ?? card.fiveHourQuotaPercent)!,
+                          isDark
+                        )} ${isDark ? 15 : 10}%, transparent)`,
+                        borderColor: `color-mix(in srgb, ${quotaBadgeColor(
+                          (card.quotaPercent ?? card.fiveHourQuotaPercent)!,
+                          isDark
+                        )} ${isDark ? 35 : 25}%, transparent)`,
+                        color: quotaBadgeColor((card.quotaPercent ?? card.fiveHourQuotaPercent)!, isDark),
                       }}
                     >
-                      5h {card.fiveHourQuotaPercent}%
-                    </span>
-                  )}
-
-                  {!card.isOfficial && card.quotaBadgeText && (
-                    <span
-                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${topologyColors.forwardPipe} ${isDark ? 15 : 10}%, transparent)`,
-                        borderColor: `color-mix(in srgb, ${topologyColors.forwardPipe} ${isDark ? 35 : 25}%, transparent)`,
-                        color: topologyColors.forwardPipe,
-                      }}
-                    >
-                      {card.quotaBadgeText}
+                      {card.quotaWindow === 'weekly'
+                        ? `${s.accountsPoolQuotaWeeklyLabel} ${card.quotaPercent ?? card.fiveHourQuotaPercent}%`
+                        : card.quotaBadgeText}
                     </span>
                   )}
                 </div>
