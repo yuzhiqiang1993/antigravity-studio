@@ -1,5 +1,7 @@
 import { StudioTextColors, normalizePaletteId } from './tokens';
 import { Palettes } from './palettes';
+import { StudioApi } from '../ipc/bindings';
+import { isMyGo } from 'mygo-runtime';
 
 /**
  * Apply Material 3 Theme CSS Custom Properties & Dark Mode Class
@@ -86,4 +88,10 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
   root.style.setProperty('--studio-text-secondary', textColors.secondary);
   root.style.setProperty('--studio-text-tertiary', textColors.tertiary);
   root.style.setProperty('--studio-text-muted', textColors.muted);
+
+  if (isMyGo()) {
+    void StudioApi.setWindowBackgroundColor(scheme.surface).catch((error) => {
+      console.warn('[Theme] Failed to sync window background:', error);
+    });
+  }
 }

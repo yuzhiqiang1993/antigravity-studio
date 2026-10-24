@@ -23,7 +23,7 @@ import { useThemeStore } from '../../stores/useThemeStore';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
 import { UsageStatsController, emptyUsageView, usageQueryKey } from './lib/usageStatsController';
-import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 /**
  * 后端 GetUsageStats 返回的扩展统计。
@@ -221,7 +221,6 @@ export const UsageScreen: React.FC = () => {
           className="flex items-center justify-between app-region-drag cursor-default"
           data-app-region="drag"
           style={dragRegionStyle}
-          onDoubleClick={handleTitleBarDoubleClick}
         >
           <h1
             className="text-2xl font-bold tracking-tight"

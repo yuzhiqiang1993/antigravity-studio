@@ -924,6 +924,8 @@ export const StudioApi = {
   },
 
   // App Configuration
+  setWindowBackgroundColor: (color: string): Promise<void> => StudioService.setWindowBackgroundColor(color),
+
   getConfig: async (): Promise<AppConfig> => {
     try {
       const cfg = await StudioService.getConfig();

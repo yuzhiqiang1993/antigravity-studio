@@ -97,6 +97,7 @@ body {
 
 /* 隐藏滚动条但保留滚动能力（对齐 CMP Compose 滚动容器不绘制可见滚动条） */
 html {
+  background-color: var(--md-sys-color-surface, #FFFFFF);
   scrollbar-width: none; /* Firefox / 新版 WebKit */
   -ms-overflow-style: none; /* 旧版 Edge / IE */
 }
