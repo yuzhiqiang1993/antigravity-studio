@@ -65,31 +65,7 @@ const CapabilityPill: React.FC<CapabilityPillProps> = ({ icon, label, fgVar, bgV
   );
 };
 
-/** 推理档位标记（1:1 对齐 CMP `reasoningVariants` 绿色圆点列表）。 */
-const ReasoningVariantChip: React.FC<{ label: string }> = ({ label }) => (
-  <span
-    className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold"
-    style={{
-      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 50%, transparent)',
-      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-      color: 'var(--studio-text-primary, #0F172A)',
-    }}
-  >
-    <span
-      className="h-1.5 w-1.5 shrink-0 rounded-full"
-      style={{ backgroundColor: 'var(--studio-status-success, #047857)' }}
-    />
-    {label}
-  </span>
-);
-
-/**
- * 通用模型卡片（1:1 对齐 CMP `UniversalModelCard.kt`）。
- *
- * 结构：品牌胶囊 + 标题/副标题 + 右侧动作栏（测速 / 显隐 / 更多菜单）
- * → 能力胶囊行（多模态 / 工具调用 / 思考推理 / 上下文规格）
- * → 推理档位标记 → 分隔线 → 压缩策略入口。
- */
+/** 通用模型卡片：模型与操作 → 能力和规格 → 推理档位 → 上下文配置。 */
 export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, testStatus, className }) => {
   const { s } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -150,7 +126,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
     <div
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`relative flex w-full flex-col gap-3.5 rounded-2xl border px-[18px] py-4 transition-all duration-200 ${
+      className={`relative flex min-w-0 w-full flex-col gap-4 rounded-2xl border p-5 transition-all duration-200 ${
         state.isEnabled
           ? isHovered
             ? '-translate-y-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.06)]'
@@ -169,27 +145,18 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
           <ModelBrandChip brand={state.brand} size={36} />
 
           <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[16px] font-semibold leading-tight">{state.title}</span>
-              {!state.isEnabled && (
-                <span
-                  className="shrink-0 rounded px-1.5 py-px text-[10px]"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 80%, transparent)',
-                    color: 'var(--studio-text-tertiary, #475569)',
-                  }}
-                >
-                  {s.modelsDisabledDesc}
-                </span>
-              )}
-            </div>
-            <span
-              className="truncate font-mono text-[11px] leading-snug"
-              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-            >
-              {state.subtitle ?? brand.brandName}
+            <span className="min-w-0 break-words text-[16px] font-semibold leading-snug" title={state.title}>
+              {state.title}
             </span>
+            {state.subtitle && state.subtitle !== state.title && (
+              <span
+                className="truncate font-mono text-xs leading-snug"
+                style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+                title={state.subtitle}
+              >
+                {state.subtitle}
+              </span>
+            )}
           </div>
         </div>
 
@@ -302,10 +269,10 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
             onClick={null}
           />
         )}
-        {(state.supportsReasoning || state.reasoningVariants.length > 0) && (
+        {state.supportsReasoning && state.reasoningVariants.length === 0 && (
           <CapabilityPill
             icon={<Brain size={14} />}
-            label={s.modelsReasoningLevelLabel}
+            label={s.modelsReasoning}
             fgVar="var(--studio-feature-reasoning-fg, #6B21A8)"
             bgVar="var(--studio-feature-reasoning-bg, #F7F3FA)"
             onClick={state.onOpenReasoningDetail}
@@ -322,47 +289,40 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         )}
       </div>
 
-      {/* 3. 推理档位标记 */}
       {state.reasoningVariants.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className="text-[12px] font-medium"
-            style={{
-              color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)',
-            }}
-          >
-            {s.modelsReasoningLevelLabel}
+        <button
+          type="button"
+          onClick={state.onOpenReasoningDetail ?? undefined}
+          disabled={!state.onOpenReasoningDetail}
+          className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-left text-[13px] text-[var(--md-sys-color-on-surface-variant)] transition-colors enabled:cursor-pointer enabled:hover:text-[var(--md-sys-color-primary)]"
+        >
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <Brain size={14} />
+            {s.modelsReasoning}
           </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {state.reasoningVariants.map((variant) => (
-              <ReasoningVariantChip key={variant} label={variant} />
-            ))}
-          </div>
-        </div>
+          <span className="font-medium">{state.reasoningVariants.join(' / ')}</span>
+        </button>
       )}
 
-      <div
-        className="h-px w-full"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-        }}
-      />
-
       {/* 4. Footer：压缩策略入口 */}
-      <div className="flex items-center justify-between gap-3">
+      <div
+        className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+      >
         <span
           className="text-[12px] font-medium"
           style={{
             color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)',
           }}
         >
-          {s.modelsCompressionPolicyLabel}
+          {s.modelSpecsContextWindow}
         </span>
 
-        <StudioTooltip text={s.modelsEditPolicy} position="above">
+        <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
           <button
             type="button"
             onClick={state.onEditCompressionPolicy}
+            aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] transition-all duration-150 hover:brightness-[1.05] active:scale-[0.98]"
             style={{
               backgroundColor: state.isCompressionCustom
