@@ -925,12 +925,21 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const activeSuspendedServingAccountId = targetRelay
               ? targetRelay.serving_account_id || targetRelay.servingAccountId
               : null;
+            // 代跑关系在空闲时仍然保留，但只有代跑账号此刻真的在承接官方请求时才提示主号让位。
+            const servingActivity = activeSuspendedServingAccountId
+              ? accountActivity.get(activeSuspendedServingAccountId)
+              : undefined;
+            const servingHasActiveRequest =
+              modelTab === 'GEMINI'
+                ? Boolean(servingActivity && (servingActivity.gemini || servingActivity.argon))
+                : Boolean(servingActivity?.claude);
 
             const isHostSuspended =
               isRelayEnabled &&
               (isFailoverRelay || isExpiringRelay) &&
               isHostAccount &&
-              activeSuspendedServingAccountId != null;
+              activeSuspendedServingAccountId != null &&
+              servingHasActiveRequest;
 
             let suspendedBadgeLabel: string | null = null;
             let suspendedTooltip: string | null = null;
