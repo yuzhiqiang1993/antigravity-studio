@@ -82,7 +82,7 @@ export const L5_ACTIVITY_ZH = {
   activityDetailHeadersTitle: '请求 / 响应 Headers',
   activityDetailPayloadTitle: '请求报文与模型响应',
   activityDetailPayloadLoading: '正在检索存储报文...',
-  activityDetailPayloadDisabled: '未开启开发者模式 Payload 采集或该请求无持久化报文',
+  activityDetailPayloadDisabled: '该请求没有可用的持久化报文（可能已被保留期清理）',
   activityDetailUnidentifiedModel: '未标识模型',
   activityToolCount: '共 $count 个动作',
 } as const;
@@ -159,7 +159,7 @@ export const L5_ACTIVITY_EN = {
   activityDetailHeadersTitle: 'Request / Response Headers',
   activityDetailPayloadTitle: 'Request & Model Response',
   activityDetailPayloadLoading: 'Loading stored payload...',
-  activityDetailPayloadDisabled: 'Developer payload capture is off, or this request has no stored payload',
+  activityDetailPayloadDisabled: 'No stored payload for this request (it may have been pruned by the retention window)',
   activityDetailUnidentifiedModel: 'Unidentified model',
   activityToolCount: '$count actions',
 } as const;

@@ -363,6 +363,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const handleSelectLog = async (log: ActivityLog) => {
     setSelectedLog(log);
     setSelectedPayload(null);
+    // 调试报文只在开发者模式下展示，关闭时不发起无意义的 IPC 查询。
+    if (!modelConfig?.developer_mode) {
+      setLoadingPayload(false);
+      return;
+    }
     setLoadingPayload(true);
     try {
       const p = await StudioApi.getLogPayload(log.id);
