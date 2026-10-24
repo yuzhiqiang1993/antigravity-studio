@@ -107,6 +107,19 @@ export function suggestedEndpoints(baseUrl: string, protocol: ProviderProtocol):
   };
 }
 
+const ENDPOINT_PROTOCOLS: ProviderProtocol[] = [
+  'openai_chat_completions',
+  'openai_responses',
+  'anthropic_messages',
+  'gemini_generate_content',
+];
+
+/** 端点为空或等于任一协议对该 Base URL 的推荐值时视为自动值，可随协议 / Base URL 变化重新推算。 */
+export function isSuggestedEndpoint(endpoint: string, baseUrl: string, kind: 'models' | 'generate'): boolean {
+  const value = endpoint.trim();
+  return value === '' || ENDPOINT_PROTOCOLS.some((protocol) => suggestedEndpoints(baseUrl, protocol)[kind] === value);
+}
+
 /**
  * 解析超时文本并按 CMP 语义钳制（1:1 对齐 `ProviderEditorDialog` 的秒→毫秒换算）。
  *
