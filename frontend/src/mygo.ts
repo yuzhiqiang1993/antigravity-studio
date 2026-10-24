@@ -1008,6 +1008,8 @@ export interface RelayServingAssignment {
   serving_account_id: string;
   family: string;
   scheduling_group?: string;
+  /** 宿主让位原因：RATE_LIMITED | QUOTA_LOW | PREEMPTIVE，未记录时为空 */
+  suspended_reason?: string;
 }
 
 /** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。 */

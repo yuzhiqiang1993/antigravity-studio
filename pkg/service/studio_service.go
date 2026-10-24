@@ -1206,11 +1206,12 @@ func (s *StudioService) ResetToHostActive() error {
 }
 
 // GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
+// 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
 func (s *StudioService) GetActiveRelayAssignments() []model.RelayServingAssignment {
 	if s.accountPool == nil {
 		return []model.RelayServingAssignment{}
 	}
-	return s.accountPool.GetActiveRelayAssignments()
+	return s.accountPool.AnnotateSuspendedReasons(s.accountPool.GetActiveRelayAssignments())
 }
 
 // GetHostServingAccounts 获取当前宿主代跑服务账号映射表 (1:1 对齐 CMP AccountPoolManager.hostServingAccounts)

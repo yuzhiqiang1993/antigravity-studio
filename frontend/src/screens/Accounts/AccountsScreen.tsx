@@ -919,6 +919,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 (a.serving_account_id || a.servingAccountId) &&
                 (a.serving_account_id || a.servingAccountId) !== acc.id
             );
+            // 让位原因由后端统一判定（429 冷却优先于低额度），前端只负责映射文案。
+            const targetRelayReason = String(
+              targetRelay?.suspended_reason || targetRelay?.suspendedReason || ''
+            ).toUpperCase();
             const activeSuspendedServingAccountId = targetRelay
               ? targetRelay.serving_account_id || targetRelay.servingAccountId
               : null;
@@ -936,8 +940,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               const servingEmail = servingAccount?.profile?.email || activeSuspendedServingAccountId || '';
               const displayServingEmail = (isPrivacyMode ? maskEmail(servingEmail) : servingEmail) || '';
 
-              suspendedBadgeLabel = t('accountsBadgeBackupRelay');
-              suspendedTooltip = t('accountsBadgeBackupRelayTooltip', { servingEmail: displayServingEmail });
+              if (targetRelayReason === 'RATE_LIMITED') {
+                suspendedBadgeLabel = t('accountsBadgeSuspendedRateLimitedLabel');
+                suspendedTooltip = t('accountsBadgeSuspendedRateLimitedTooltip', { servingEmail: displayServingEmail });
+              } else if (targetRelayReason === 'QUOTA_LOW') {
+                suspendedBadgeLabel = t('accountsBadgeSuspendedQuotaLowLabel');
+                suspendedTooltip = t('accountsBadgeSuspendedQuotaLowTooltip', {
+                  threshold: relayConfig.candidate_min_percent,
+                  servingEmail: displayServingEmail,
+                });
+              } else {
+                suspendedBadgeLabel = t('accountsBadgeSuspendedPreemptiveLabel');
+                suspendedTooltip = t('accountsBadgeSuspendedPreemptiveTooltip', { servingEmail: displayServingEmail });
+              }
             }
 
             const cardState: AccountCardState = {
