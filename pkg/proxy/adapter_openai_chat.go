@@ -99,12 +99,13 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 
 // encodeOpenAIChatMessage 把单条中立消息编码为 OpenAI Chat 消息。
 //
-// 返回 nil 表示该消息无需下发（例如仅含思考内容的 assistant 消息）。
+// 返回 nil 表示该消息没有可下发的内容。
 func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 	var texts []string
 	var images []NeutralContent
 	var toolCalls []any
 	var toolResult *NeutralContent
+	var reasoning []string
 
 	for i := range message.Contents {
 		content := message.Contents[i]
@@ -128,7 +129,11 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 			result := content
 			toolResult = &result
 		case NeutralContentThinking:
-			// OpenAI Chat 无对应的思考回传字段，按 CMP 语义丢弃。
+			// 签名只对来源协议有效；Chat 只保留可见思考正文
+			// （对齐 CMP OpenAiChatCompletionsCodec）。
+			if content.Text != "" {
+				reasoning = append(reasoning, content.Text)
+			}
 		}
 	}
 
@@ -151,6 +156,9 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 
 	if len(toolCalls) > 0 {
 		payload := map[string]any{"role": "assistant", "tool_calls": toolCalls}
+		if len(reasoning) > 0 {
+			payload["reasoning_content"] = joinText(reasoning)
+		}
 		if len(texts) > 0 {
 			payload["content"] = joinText(texts)
 		} else {
@@ -165,6 +173,9 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 			parts = append(parts, map[string]any{"type": "text", "text": text})
 		}
 		for _, image := range images {
+			if image.Data == "" {
+				return nil, fmt.Errorf("Chat 图片缺少可转换的 base64 数据")
+			}
 			parts = append(parts, map[string]any{
 				"type": "image_url",
 				"image_url": map[string]any{
@@ -172,13 +183,21 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 				},
 			})
 		}
-		return map[string]any{"role": role, "content": parts}, nil
+		payload := map[string]any{"role": role, "content": parts}
+		if len(reasoning) > 0 {
+			payload["reasoning_content"] = joinText(reasoning)
+		}
+		return payload, nil
 	}
 
-	if len(texts) == 0 {
+	if len(texts) == 0 && len(reasoning) == 0 {
 		return nil, nil
 	}
-	return map[string]any{"role": role, "content": joinText(texts)}, nil
+	payload := map[string]any{"role": role, "content": joinText(texts)}
+	if len(reasoning) > 0 {
+		payload["reasoning_content"] = joinText(reasoning)
+	}
+	return payload, nil
 }
 
 func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {

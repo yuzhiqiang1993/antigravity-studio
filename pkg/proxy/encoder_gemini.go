@@ -329,7 +329,13 @@ func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
 	if usage.ReasoningTokens != nil {
 		reasoning = *usage.ReasoningTokens
 	}
-	prompt := input + cacheRead + cacheWrite
+	prompt := input
+	if usage.InputExcludesCache {
+		prompt += cacheRead + cacheWrite
+	}
+	if !usage.OutputExcludesReasoning && reasoning > 0 && output >= reasoning {
+		output -= reasoning
+	}
 	if usage.TotalTokens != nil && *usage.TotalTokens > 0 {
 		total = *usage.TotalTokens
 	} else {

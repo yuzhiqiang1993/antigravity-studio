@@ -106,6 +106,10 @@ type NeutralUsage struct {
 	CacheWriteTokens *int64
 	ReasoningTokens  *int64
 	TotalTokens      *int64
+	// Anthropic input_tokens 不包含单列的缓存用量；OpenAI/Gemini 的输入总数包含缓存。
+	InputExcludesCache bool
+	// Gemini candidatesTokenCount 不包含另列的 thoughtsTokenCount；OpenAI 输出总数包含推理。
+	OutputExcludesReasoning bool
 }
 
 // Merge 合并用量：新值非零时覆盖旧值（对齐 CMP mergeNonZero）。
@@ -122,6 +126,12 @@ func (u *NeutralUsage) Merge(next *NeutralUsage) *NeutralUsage {
 			*dst = &v
 		}
 	}
+	if next.InputTokens != nil {
+		u.InputExcludesCache = next.InputExcludesCache
+	}
+	if next.OutputTokens != nil {
+		u.OutputExcludesReasoning = next.OutputExcludesReasoning
+	}
 	mergeInt64(&u.InputTokens, next.InputTokens)
 	mergeInt64(&u.OutputTokens, next.OutputTokens)
 	mergeInt64(&u.CacheReadTokens, next.CacheReadTokens)
@@ -129,6 +139,33 @@ func (u *NeutralUsage) Merge(next *NeutralUsage) *NeutralUsage {
 	mergeInt64(&u.ReasoningTokens, next.ReasoningTokens)
 	mergeInt64(&u.TotalTokens, next.TotalTokens)
 	return u
+}
+
+func inclusiveInputTokens(usage *NeutralUsage) int64 {
+	if usage == nil || usage.InputTokens == nil {
+		return 0
+	}
+	input := *usage.InputTokens
+	if usage.InputExcludesCache {
+		if usage.CacheReadTokens != nil {
+			input += *usage.CacheReadTokens
+		}
+		if usage.CacheWriteTokens != nil {
+			input += *usage.CacheWriteTokens
+		}
+	}
+	return input
+}
+
+func inclusiveOutputTokens(usage *NeutralUsage) int64 {
+	if usage == nil || usage.OutputTokens == nil {
+		return 0
+	}
+	output := *usage.OutputTokens
+	if usage.OutputExcludesReasoning && usage.ReasoningTokens != nil {
+		output += *usage.ReasoningTokens
+	}
+	return output
 }
 
 // NeutralChunkKind 流式分片类型。

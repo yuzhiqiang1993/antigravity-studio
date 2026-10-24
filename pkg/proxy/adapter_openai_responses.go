@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -85,7 +86,8 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 		role = "assistant"
 	}
 
-	items := make([]any, 0, 2)
+	reasonings := make([]any, 0, 1)
+	toolCalls := make([]any, 0, 1)
 	content := make([]any, 0, 2)
 	for _, block := range message.Contents {
 		switch block.Kind {
@@ -99,12 +101,28 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			}
 			content = append(content, map[string]any{"type": partType, "text": block.Text})
 		case NeutralContentImage:
+			if block.Data == "" {
+				return nil, fmt.Errorf("Responses 图片缺少可转换的 base64 数据")
+			}
 			content = append(content, map[string]any{
 				"type":      "input_image",
 				"image_url": fmt.Sprintf("data:%s;base64,%s", block.MimeType, block.Data),
 			})
+		case NeutralContentThinking:
+			// 对齐 CMP OpenAiResponsesCodec：可见思考作为 reasoning summary 回放，
+			// 签名只对来源协议有效，不能带到 Responses。
+			if strings.TrimSpace(block.Text) == "" {
+				continue
+			}
+			reasonings = append(reasonings, map[string]any{
+				"type": "reasoning",
+				"summary": []any{
+					map[string]any{"type": "summary_text", "text": block.Text},
+				},
+				"content": []any{},
+			})
 		case NeutralContentToolCall:
-			items = append(items, map[string]any{
+			toolCalls = append(toolCalls, map[string]any{
 				"type":      "function_call",
 				"call_id":   block.ToolCallID,
 				"name":      block.ToolName,
@@ -112,9 +130,13 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			})
 		}
 	}
+
+	items := make([]any, 0, len(reasonings)+1+len(toolCalls))
+	items = append(items, reasonings...)
 	if len(content) > 0 {
-		items = append([]any{map[string]any{"role": role, "content": content}}, items...)
+		items = append(items, map[string]any{"role": role, "content": content})
 	}
+	items = append(items, toolCalls...)
 	return items, nil
 }
 

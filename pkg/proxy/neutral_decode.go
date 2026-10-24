@@ -59,6 +59,7 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 			for _, key := range []string{"reasoning_content", "reasoning"} {
 				if text, ok := delta[key].(string); ok && text != "" {
 					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: choiceIndex})
+					break
 				}
 			}
 			for toolPos, toolItem := range arrayValue(delta, "tool_calls", "toolCalls") {
@@ -140,6 +141,12 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 		}
 		message, _ := mapValue(choice, "message")
 		if message != nil {
+			for _, key := range []string{"reasoning_content", "reasoning"} {
+				if text, ok := message[key].(string); ok && text != "" {
+					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: choiceIndex})
+					break
+				}
+			}
 			chunks = appendTextDelta(chunks, message["content"], choiceIndex)
 			for toolPos, toolItem := range arrayValue(message, "tool_calls", "toolCalls") {
 				tool, ok := toolItem.(map[string]any)

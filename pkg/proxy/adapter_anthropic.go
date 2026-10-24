@@ -195,12 +195,11 @@ func encodeAnthropicMessage(message NeutralMessage) (map[string]any, error) {
 			}
 			blocks = append(blocks, map[string]any{"type": "text", "text": content.Text})
 		case NeutralContentThinking:
-			block := map[string]any{"type": "thinking", "thinking": content.Text}
-			if content.Signature != nil && *content.Signature != "" {
-				block["signature"] = *content.Signature
-			}
-			blocks = append(blocks, block)
+			return nil, fmt.Errorf("跨协议可见思考文本缺少 Anthropic 有效签名，不能回放为 thinking 块")
 		case NeutralContentImage:
+			if content.Data == "" {
+				return nil, fmt.Errorf("Anthropic 图片缺少可转换的 base64 数据")
+			}
 			blockType := "document"
 			if len(content.MimeType) >= 6 && content.MimeType[:6] == "image/" {
 				blockType = "image"
