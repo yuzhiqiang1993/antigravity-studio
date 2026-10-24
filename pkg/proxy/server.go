@@ -2808,13 +2808,10 @@ func (s *Server) resolveQuotaBadgeText(accountID, accountEmail, modelID string) 
 	if !ok {
 		return ""
 	}
-	quotaFamily := pool.ResolveQuotaFamily(modelID)
-	weeklyInfo, fiveHour := pool.ExtractFamilyQuotaInfo(&snap, quotaFamily)
+	family := pool.ResolveModelFamily(modelID)
+	_, fiveHour := pool.ExtractFamilyQuotaInfo(&snap, family)
 	if fiveHour != nil {
 		return fmt.Sprintf("5h %d%%", fiveHour.Percentage)
-	}
-	if weeklyInfo != nil {
-		return fmt.Sprintf("周 %d%%", weeklyInfo.Percentage)
 	}
 	return ""
 }
