@@ -109,6 +109,10 @@ func TestUsageAccountingSnapshots(t *testing.T) {
 	}{
 		{"chat cumulative", frame(chat) + frame(chat) + frame("[DONE]"), "chat-upstream", 70, 30, 30, 0, 10, 140, true, false},
 		{"official cumulative", frame(gemini) + frame(gemini), "official-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"unattributed total", frame(strings.Replace(chat, `"total_tokens":140`, `"total_tokens":160`, 1)) + frame("[DONE]"), "chat-upstream", 70, 30, 30, 0, 10, 160, false, false},
+		{"partial total then complete", frame(`{"usageMetadata":{"promptTokenCount":100,"totalTokenCount":140}}`) + frame(gemini), "official-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"partial details then complete", frame(`{"usage":{"total_tokens":20,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10}}}`) + frame(chat) + frame("[DONE]"), "chat-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"invalid numbers remain incomplete", frame(`{"usage":{"prompt_tokens":1.5}}`) + frame(chat) + frame("[DONE]"), "chat-upstream", 70, 30, 30, 0, 10, 140, false, false},
 		{"anthropic partial snapshots", anthropic, "msg-upstream", 70, 40, 30, 5, 0, 145, true, false},
 		{"anthropic missing final usage", frame(`{"type":"message_start","message":{"id":"msg-upstream","usage":{"input_tokens":70,"output_tokens":0,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}}`) + frame(`{"type":"message_stop"}`), "msg-upstream", 70, 0, 30, 5, 0, 105, false, false},
 		{"responses", frame(responses), "resp-upstream", 70, 30, 30, 0, 10, 140, true, false},
@@ -134,6 +138,9 @@ func TestUsageAccountingSnapshots(t *testing.T) {
 			}
 			if w.Body.String() != tc.stream {
 				t.Fatal("observation changed wire bytes")
+			}
+			if m.ResponseError != (tc.name == "incomplete response") {
+				t.Fatalf("usage observation changed response error classification: %+v", m)
 			}
 		})
 	}
@@ -430,6 +437,36 @@ func TestUsageActivityForwarding(t *testing.T) {
 func TestUsagePricingMetadata(t *testing.T) {
 	s := &Server{}
 	s.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"full":{"input":1,"output":2,"cache_read":0.1,"cache_write":3,"reasoning":4},"partial":{"input":1},"free":{"input":0,"output":0,"cache_read":0,"cache_write":0,"reasoning":0}}`)))
+	t.Run("observed total reconciliation", func(t *testing.T) {
+		for _, total := range []int{140, 160} {
+			body := fmt.Sprintf(`{"responseId":"upstream-id","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10,"totalTokenCount":%d}}}`, total)
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("total=%d/stream=%v", total, stream), func(t *testing.T) {
+					var metrics *SSEMetrics
+					if stream {
+						// The first snapshot cannot yet account for the reported total.
+						wire := "data: " + `{"usageMetadata":{"promptTokenCount":100,"totalTokenCount":140}}` + "\n\ndata: " + body + "\n\n"
+						var err error
+						metrics, err = StreamSSEThrough(httptest.NewRecorder(), strings.NewReader(wire), nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						metrics = observeNonStreamUsage([]byte(body), nil)
+					}
+					complete := total == 140
+					got := []int{metrics.InputTokens, metrics.OutputTokens, metrics.CacheReadTokens, metrics.CacheWriteTokens, metrics.ReasoningTokens, metrics.TotalTokens}
+					if !reflect.DeepEqual(got, []int{70, 30, 30, 0, 10, total}) || metrics.UsageComplete != complete || metrics.ResponseError {
+						t.Fatalf("metrics=%+v", metrics)
+					}
+					meta := s.activityUsageMetadata("full", metrics, true, true)
+					if meta["usage_complete"] != complete || meta["cost_lower_bound"] != !complete || meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-0.000173) > 1e-12 {
+						t.Fatalf("unattributed tokens must not be priced as known dimensions: %v", meta)
+					}
+				})
+			}
+		}
+	})
 	m := &SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, CacheWriteTokens: 5, ReasoningTokens: 10, UsageComplete: true, ResponseID: "upstream-id"}
 	for _, tc := range []struct {
 		key                      string
