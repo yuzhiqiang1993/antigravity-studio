@@ -619,7 +619,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           hostTypes={activeHostKeys}
           motionEnabled={true}
           sessionColors={sessionColorMap}
-          highlightedRequestId={hoveredRequestId}
+          highlightedRequestId={normalizedSessions.some((session) => session.requestId === hoveredRequestId) ? hoveredRequestId : null}
         />
       </div>
 
