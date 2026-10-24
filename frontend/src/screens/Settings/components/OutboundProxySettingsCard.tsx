@@ -24,13 +24,16 @@ export interface OutboundProxyDraft {
   password?: string;
 }
 
-/** 连通性测试结果（1:1 对齐 CMP `OutboundProxyTestResult`）。 */
+/** 连通性测试结果（字段与 Go 端 `OutboundProxyTestResult` 的 json tag 严格对齐）。 */
 export interface OutboundProxyTestResult {
   success: boolean;
-  latencyMs: number;
+  latency_ms: number;
+  status_code?: number;
   direct: boolean;
-  fellBackToDirect: boolean;
-  endpointLabel?: string;
+  fell_back_to_direct: boolean;
+  endpoint_label?: string;
+  session_verified: boolean;
+  warning?: string;
   error?: string;
 }
 
@@ -255,15 +258,16 @@ export const OutboundProxyStatusBar: React.FC<{
 }> = ({ draft, inspection, environmentProxyLabel, testResult, isTesting, onTest }) => {
   const { t, s } = useTranslation();
 
-  const isFallback = testResult?.success === true && testResult.fellBackToDirect;
-  const isSuccess = testResult?.success === true && !isFallback;
-  const isFailed = testResult?.success === false;
+  const isFallback = testResult?.fell_back_to_direct === true;
+  const isWarning = !isFallback && testResult?.success === true && Boolean(testResult?.warning);
+  const isSuccess = !isFallback && !isWarning && testResult?.success === true;
+  const isFailed = !isFallback && !isWarning && testResult?.success === false;
 
   const dotColor = isTesting
     ? 'var(--md-sys-color-primary)'
     : isSuccess
       ? 'var(--studio-status-success, #047857)'
-      : isFallback
+      : isFallback || isWarning
         ? 'var(--studio-status-warning, #92400E)'
         : isFailed
           ? 'var(--studio-status-error, #B91C1C)'
@@ -271,7 +275,7 @@ export const OutboundProxyStatusBar: React.FC<{
 
   const containerBg = isSuccess
     ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 22%, transparent)'
-    : isFallback
+    : isFallback || isWarning
       ? 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 22%, transparent)'
       : isFailed
         ? 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 22%, transparent)'
@@ -279,7 +283,7 @@ export const OutboundProxyStatusBar: React.FC<{
 
   const borderColor = isSuccess
     ? 'color-mix(in srgb, var(--studio-status-success, #047857) 35%, transparent)'
-    : isFallback
+    : isFallback || isWarning
       ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 35%, transparent)'
       : isFailed
         ? 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 35%, transparent)'
@@ -287,7 +291,7 @@ export const OutboundProxyStatusBar: React.FC<{
 
   const textColor = isSuccess
     ? 'var(--studio-status-on-success-container, #064E3B)'
-    : isFallback
+    : isFallback || isWarning
       ? 'var(--studio-status-on-warning-container, #78350F)'
       : isFailed
         ? 'var(--studio-status-on-error-container, #7F1D1D)'
@@ -319,20 +323,29 @@ export const OutboundProxyStatusBar: React.FC<{
       break;
   }
 
+  const endpointLabel =
+    testResult?.endpoint_label ??
+    (testResult?.direct
+      ? s.settingsOutboundDirectRoute
+      : formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`));
+
   const displayText = isTesting
     ? s.settingsOutboundTesting
     : isFallback
-      ? t('settingsOutboundTestFallback', { latencyMs: String(testResult?.latencyMs ?? 0) })
-      : isSuccess
-        ? t('settingsOutboundTestSuccess', {
-            endpoint: testResult?.direct
-              ? s.settingsOutboundDirectRoute
-              : (testResult?.endpointLabel ?? formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`)),
-            latencyMs: String(testResult?.latencyMs ?? 0),
-          })
-        : isFailed
-          ? t('settingsOutboundTestFailed', { error: testResult?.error ?? s.commonUnknown })
-          : defaultDescription;
+      ? s.settingsOutboundTestFallback
+      : isWarning
+        ? `${s.settingsOutboundTestWarningPrefix}${testResult?.warning ?? ''}`
+        : isSuccess
+          ? `${t('settingsOutboundTestSuccess', {
+              endpoint: endpointLabel,
+              latencyMs: String(testResult?.latency_ms ?? 0),
+            })}${testResult?.session_verified ? s.settingsOutboundTestSessionVerified : ''}`
+          : isFailed
+            ? t('settingsOutboundTestFailed', { error: testResult?.error ?? s.commonUnknown })
+            : defaultDescription;
+
+  // 状态条只放一行结论，完整诊断（代理错误、凭据问题）通过悬停与通知展示。
+  const detailText = testResult?.error || testResult?.warning || undefined;
 
   return (
     <div
@@ -341,7 +354,7 @@ export const OutboundProxyStatusBar: React.FC<{
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
-        <span className="truncate text-xs" style={{ color: textColor }}>
+        <span className="truncate text-xs" style={{ color: textColor }} title={detailText}>
           {displayText}
         </span>
       </div>

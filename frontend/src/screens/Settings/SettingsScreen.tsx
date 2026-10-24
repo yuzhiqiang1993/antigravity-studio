@@ -179,19 +179,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       });
       setOutboundTestResult(res);
       if (res?.success) {
-        notify.success("出站网络代理连通性测试通过！");
+        // 链路可达但会话未验证（未登录、凭据被拒）：给黄色提示，避免误报为完全成功。
+        if (res.warning) {
+          notify.warning(res.warning);
+        } else {
+          notify.success(s.settingsOutboundTestPassed);
+        }
+      } else if (res?.fell_back_to_direct) {
+        notify.warning(res.error || s.settingsOutboundTestFallback);
       } else {
-        notify.error(`出站网络代理测试失败: ${res?.error || "连接超时"}`);
+        notify.error(t('settingsOutboundTestFailed', { error: res?.error || s.commonUnknown }));
       }
     } catch (err: any) {
       setOutboundTestResult({
         success: false,
-        latencyMs: 0,
+        latency_ms: 0,
         direct: false,
-        fellBackToDirect: false,
+        fell_back_to_direct: false,
+        session_verified: false,
         error: err?.message || "网络探测异常",
       });
-      notify.error(`探测失败: ${err?.message || "未知错误"}`);
+      notify.error(t('settingsOutboundTestFailed', { error: err?.message || s.commonUnknown }));
     } finally {
       setIsTestingOutbound(false);
     }
@@ -204,7 +212,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       () => StudioApi.saveConfig(updated),
       () => {
         setLocalConfig(updated);
-        notify.success("出站代理配置已成功保存并生效");
+        notify.success(s.settingsOutboundProxySaved);
         onRefresh();
       },
       (error) => {
