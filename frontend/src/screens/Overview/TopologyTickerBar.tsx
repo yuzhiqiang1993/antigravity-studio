@@ -10,6 +10,8 @@ import { useTickerQueue } from './useTickerQueue';
 import { buildTickerAttributions } from './tickerAttribution';
 import { useTranslation } from '../../i18n';
 import { formatDuration, formatTokens } from '../../utils/format';
+import { readableModelName } from '../../utils/modelDisplayName';
+import { useModelStore } from '../../stores/useModelStore';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
@@ -58,6 +60,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
+  const config = useModelStore((state) => state.config);
   const [isHovered, setIsHovered] = useState(false);
   const liveIds = useMemo(() => new Set(activeSessions
     .filter((session) => isPhaseInFlight(session.phase) && session.exitAlpha > 0)
@@ -69,10 +72,14 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const display = (text: string) => isPrivacy
     ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
     : text;
-  const mappedModel = currentItem?.requestedModel && currentItem.runtimeModel
-    && currentItem.runtimeModel.toLowerCase() !== currentItem.requestedModel.toLowerCase()
-    ? currentItem.runtimeModel : '';
-  const targetModel = currentItem?.responseModel || currentItem?.upstreamModel || currentItem?.runtimeModel;
+  const modelName = currentItem && readableModelName(
+    currentItem.requestedModel || currentItem.runtimeModel,
+    currentItem.official && currentItem.requestedModel ? currentItem.requestedModel : currentItem.displayModel,
+    config,
+  );
+  const upstreamModel = currentItem?.responseModel || currentItem?.upstreamModel || '';
+  const showUpstream = Boolean(upstreamModel && modelName
+    && upstreamModel.replace(/^models\//i, '').toLowerCase() !== modelName.replace(/^models\//i, '').toLowerCase());
   const isReported = Boolean(currentItem?.responseModel);
   const modelDetails = currentItem ? [
     `${en ? 'Source' : '会话来源'}: ${display(currentItem.source)}`,
@@ -154,29 +161,13 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 </span>
                 <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
                   <span className="block truncate text-slate-600 dark:text-slate-300">
-                    {en ? 'From' : '来自'} <span className="font-semibold text-sky-800 dark:text-sky-300">{display(currentItem.source)}</span>
+                    {en ? 'Session from ' : '来自'}<span className="font-semibold text-sky-800 dark:text-sky-300">{display(currentItem.source)}</span>
                     {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
-                    {' · '}
-                    {currentItem.requestedModel ? (
-                      <>{en ? 'requested' : '请求'} <span className="font-mono font-semibold text-sky-900 dark:text-sky-200">{currentItem.requestedModel}</span>
-                        {mappedModel && <> → <span className="font-mono font-semibold text-sky-900 dark:text-sky-200">{mappedModel}</span></>}
-                      </>
-                    ) : (en ? 'Requested model not recorded' : '请求模型未记录')}
+                    {en ? ' chose ' : ' 的会话，选择的是'}
+                    {modelName && <><span className="font-semibold text-sky-900 dark:text-sky-200">{modelName}</span>{en ? ' model' : ' 模型'}</>}
                   </span>
                 </StudioTooltip>
-                {targetModel && (
-                  <StudioTooltip position="above" maxWidth={560} className="min-w-0 max-w-[38%]" text={modelDetails}>
-                    <span className={`block truncate rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium shadow-2xs ${
-                      isReported
-                        ? 'border-slate-300/80 bg-white/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                        : 'border-sky-300/70 bg-sky-50/80 text-sky-800 dark:border-sky-800/80 dark:bg-sky-950/40 dark:text-sky-300'
-                    }`}>
-                      {isReported
-                        ? (en ? 'Reported' : '实际响应')
-                        : (en ? 'Target' : '目标模型')} {targetModel}
-                    </span>
-                  </StudioTooltip>
-                )}
+
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {queuedCount > 0 && (
@@ -199,6 +190,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
             <div className="flex min-w-0 items-center justify-between gap-3 text-[11px]">
               <div className="flex min-w-0 items-center gap-2">
+                {currentItem.official && <span className="shrink-0 text-slate-600 dark:text-slate-300">{en ? 'Routing strategy:' : '调度策略是'}</span>}
                 <StudioTooltip position="above" maxWidth={560}
                   text={display([
                                       currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
@@ -210,6 +202,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
                   </span>
                 </StudioTooltip>
+                {showUpstream && (
+                  <StudioTooltip position="above" maxWidth={560} className="shrink-0" text={modelDetails}>
+                    <span className={`inline-flex whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium shadow-2xs ${
+                      isReported
+                        ? 'border-slate-300/80 bg-white/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        : 'border-sky-300/70 bg-sky-50/80 text-sky-800 dark:border-sky-800/80 dark:bg-sky-950/40 dark:text-sky-300'
+                    }`}>
+                      {en ? 'Upstream' : '上游'} {upstreamModel}
+                    </span>
+                  </StudioTooltip>
+                )}
                 <span className="min-w-0 truncate text-slate-600 dark:text-slate-300" title={display(currentItem.reason)}>
                   {display(currentItem.reason)}
                 </span>
