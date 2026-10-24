@@ -2577,6 +2577,31 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 	return &cp
 }
 
+// findActiveAppAccount 返回 App 侧真实活跃账号（忽略宿主登录态）。
+//
+// 用于官方目录拉取等「以 App 账号数据为准」的控制面请求：
+// IDE 与 App 同时登录时双方账号权限视角可能不同，目录内容须与 App 的
+// syncOfficialModels 口径一致。找不到时返回 nil，由调用方自行回落。
+func (s *Server) findActiveAppAccount() *model.AccountInfo {
+	if s.accountStore == nil {
+		return nil
+	}
+	accounts := s.accountStore.GetAccounts()
+	for i := range accounts {
+		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
+			cp := accounts[i]
+			return &cp
+		}
+	}
+	for i := range accounts {
+		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
+			cp := accounts[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
 // ensureAccountAccessToken 确保账号持有未过期的有效 AccessToken；过期或为空时用 RefreshToken 自动续期。
 func (s *Server) ensureAccountAccessToken(acc *model.AccountInfo, forceRefresh bool) string {
 	if acc == nil {
@@ -2758,6 +2783,14 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 	hostAccount := s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
 	tokenRefreshed := false
 
+	// 目录拉取以 App 活跃账号为准：IDE 与 App 同时登录时，双方账号权限视角可能不同
+	// （如 Argon 仅部分账号可见），目录内容必须与 App「模型管理」页的 syncOfficialModels 口径一致。
+	// 找不到 App 活跃账号时才回落宿主匹配账号。
+	catalogAccount := s.findActiveAppAccount()
+	if catalogAccount == nil {
+		catalogAccount = hostAccount
+	}
+
 	var respBody []byte
 	var respStatus int
 	for attempt := 0; attempt < 2; attempt++ {
@@ -2775,14 +2808,17 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		upstreamReq.Header.Set("Accept-Encoding", "identity")
 		upstreamReq.Header.Del("Content-Length")
 
-		token := s.resolveUpstreamBearerToken(hostAccount, hostAccount, incomingToken, false, false, tokenRefreshed)
+		token := s.resolveUpstreamBearerToken(catalogAccount, catalogAccount, "", false, false, tokenRefreshed)
+		if token == "" && incomingToken != "" {
+			token = incomingToken
+		}
 		if token != "" {
 			upstreamReq.Header.Set("Authorization", "Bearer "+token)
 		}
 
 		client := s.httpClient
-		if s.clientRegistry != nil && hostAccount != nil {
-			client = s.clientRegistry.GetGatewayClient(hostAccount)
+		if s.clientRegistry != nil && catalogAccount != nil {
+			client = s.clientRegistry.GetGatewayClient(catalogAccount)
 		}
 		if client == nil {
 			client = s.buildHttpClient()
@@ -2815,7 +2851,12 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		if probe != nil {
 			// 1:1 对齐 CMP `OfficialPassthroughCatalogHandler`：代理只负责对下游客户端的目录过滤与
 			// 自定义模型注入，不用禁用名单冲刷 Studio 业务层探针缓存，避免已禁用模型从模型管理页消失。
-			_ = probe.SetRawCatalog(rawStr, nil)
+			// 仅在探针尚无数据时播种（冷启动）；已有数据时不覆盖——宿主（IDE）登录账号与 App 活跃账号的
+			// 权限视角可能不同（如 Argon 仅部分账号可见），模型管理页目录一律以 App 账号的
+			// syncOfficialModels 同步结果为准，避免被宿主账号的拉取结果冲掉。
+			if !probe.HasData() {
+				_ = probe.SetRawCatalog(rawStr, nil)
+			}
 		}
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, s.actualPort); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
