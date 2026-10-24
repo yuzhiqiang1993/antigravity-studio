@@ -85,6 +85,7 @@ export const UsageScreen: React.FC = () => {
   // 定时自动刷新状态机（默认 60 秒，状态提升至 useUsageStore 避免切页后被重置）
   const autoRefreshInterval = useUsageStore((st) => st.autoRefreshInterval);
   const setAutoRefreshInterval = useUsageStore((st) => st.setAutoRefreshInterval);
+  const setLastFinishedAt = useUsageStore((st) => st.setLastFinishedAt);
   const [showAutoRefreshDropdown, setShowAutoRefreshDropdown] = useState<boolean>(false);
 
   // 一体化滑动时间切换指示器
@@ -154,8 +155,16 @@ export const UsageScreen: React.FC = () => {
   const loadError = matchesQuery ? usageView.error : null;
   const isLoading = !matchesQuery || usageView.loading;
 
-  const fetchStats = useCallback((force = false) => statsController.request(query, force),
-    [statsController, query]);
+  const fetchStats = useCallback(
+    async (force = false) => {
+      try {
+        await statsController.request(query, force);
+      } finally {
+        setLastFinishedAt(Date.now());
+      }
+    },
+    [statsController, query, setLastFinishedAt]
+  );
 
   useEffect(() => {
     statsController.connect(setUsageView);
@@ -173,8 +182,16 @@ export const UsageScreen: React.FC = () => {
 
   // Cached summaries still validate prices on every entry/switch; hidden pages stop polling.
   // 定时自动刷新时传入 force=true，调用 refreshUsageStats 绕过 60s 内存缓存与扫描间隔以获取真实增量。
-  // 必须返回 Promise 以确保 useVisibilityAwarePolling 在本轮刷新完成后才开始下一轮倒计时。
-  useVisibilityAwarePolling(isPageVisible, () => fetchStats(true), autoRefreshInterval * 1000);
+  // 必须返回 Promise 确保在上一轮刷新完成后才开始计时；可见时智能对比上次完成时刻，不足周期时计算剩余时间补齐。
+  useVisibilityAwarePolling(
+    isPageVisible,
+    () => fetchStats(true),
+    autoRefreshInterval * 1000,
+    {
+      getLastFinishedAt: () => useUsageStore.getState().lastFinishedAt,
+      onPollFinished: (ts) => setLastFinishedAt(ts),
+    }
+  );
 
   // 来源展示名映射
   const currentSourceLabel = useMemo(() => {
