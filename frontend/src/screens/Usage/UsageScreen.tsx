@@ -20,6 +20,7 @@ import { StudioTooltip } from '../../components/StudioTooltip';
 import { useTranslation } from '../../i18n';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
 import { UsageStatsController, emptyUsageView, usageQueryKey } from './lib/usageStatsController';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
@@ -81,8 +82,9 @@ export const UsageScreen: React.FC = () => {
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
   const [showSourceDropdown, setShowSourceDropdown] = useState<boolean>(false);
 
-  // 定时自动刷新状态机（默认 60 秒，选项与 CMP 保持一致）
-  const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(60);
+  // 定时自动刷新状态机（默认 60 秒，状态提升至 useUsageStore 避免切页后被重置）
+  const autoRefreshInterval = useUsageStore((st) => st.autoRefreshInterval);
+  const setAutoRefreshInterval = useUsageStore((st) => st.setAutoRefreshInterval);
   const [showAutoRefreshDropdown, setShowAutoRefreshDropdown] = useState<boolean>(false);
 
   // 一体化滑动时间切换指示器
@@ -170,7 +172,9 @@ export const UsageScreen: React.FC = () => {
   }, [fetchStats, queryKey, isPageVisible]);
 
   // Cached summaries still validate prices on every entry/switch; hidden pages stop polling.
-  useVisibilityAwarePolling(isPageVisible, () => fetchStats(), autoRefreshInterval * 1000);
+  // 定时自动刷新时传入 force=true，调用 refreshUsageStats 绕过 60s 内存缓存与扫描间隔以获取真实增量。
+  // 必须返回 Promise 以确保 useVisibilityAwarePolling 在本轮刷新完成后才开始下一轮倒计时。
+  useVisibilityAwarePolling(isPageVisible, () => fetchStats(true), autoRefreshInterval * 1000);
 
   // 来源展示名映射
   const currentSourceLabel = useMemo(() => {
@@ -323,7 +327,7 @@ export const UsageScreen: React.FC = () => {
                 >
                   <span className="flex items-center gap-1.5">
                     {autoRefreshInterval > 0 && (
-                      <RefreshCw size={12} className="shrink-0" />
+                      <RefreshCw size={12} className={`shrink-0 ${isLoading ? 'animate-spin text-sky-600' : ''}`} />
                     )}
                     <span>
                       {formatAutoRefreshOption(autoRefreshInterval, isEnglish, s)}
@@ -346,6 +350,7 @@ export const UsageScreen: React.FC = () => {
                     onClick={() => {
                       setAutoRefreshInterval(sec);
                       setShowAutoRefreshDropdown(false);
+                      if (sec > 0) void fetchStats(true);
                     }}
                   />
                 ))}
