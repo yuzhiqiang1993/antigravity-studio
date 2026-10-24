@@ -288,20 +288,28 @@ func TestUsageActivityForwarding(t *testing.T) {
 		stream, official, retry       bool
 		output, write, reasoning      int
 		upstreamModel                 string
+		firstText                     bool
 	}{
-		{"byok chat passthrough", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "priced-model"},
-		{"byok chat converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:generateContent", chat, false, false, false, 30, 0, 10, "priced-model"},
-		{"byok vendor price", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "vendor/priced-model"},
-		{"byok unknown vendor stays unpriced", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "unknown-vendor/priced-model"},
-		{"byok stream converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:streamGenerateContent", "data: " + chat + "\n\ndata: [DONE]\n\n", true, false, false, 30, 0, 10, "priced-model"},
-		{"byok anthropic stream passthrough", model.ProtocolAnthropicMessages, "/v1/messages", anthropicStream, true, false, false, 40, 5, 0, "priced-model"},
-		{"byok anthropic stream converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", anthropicStream, true, false, false, 40, 5, 0, "priced-model"},
-		{"byok anthropic converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", `{"id":"msg-upstream","type":"message","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":70,"output_tokens":40,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}`, false, false, false, 40, 5, 0, "priced-model"},
-		{"byok gemini converted", model.ProtocolGeminiGenerateContent, "/v1/chat/completions", `{"responseId":"gemini-upstream","candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}`, false, false, false, 30, 0, 10, "priced-model"},
-		{"byok responses converted", model.ProtocolOpenAIResponses, "/v1/chat/completions", `{"id":"resp-upstream","object":"response","status":"completed","output":[],"usage":{"input_tokens":100,"output_tokens":40,"input_tokens_details":{"cached_tokens":30},"output_tokens_details":{"reasoning_tokens":10}}}`, false, false, false, 30, 0, 10, "priced-model"},
-		{"official", "", "/v1internal:generateContent", `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, false, 30, 0, 10, "claude-sonnet-4"},
-		{"official metadata-only stream", "", "/v1internal:streamGenerateContent", "data: " + `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}` + "\n\ndata: [DONE]\n\n", true, true, false, 30, 0, 10, "claude-sonnet-4"},
-		{"official retry", "", "/v1internal:generateContent", `{"responseId":"final-attempt","response":{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, true, 30, 0, 10, "claude-sonnet-4"},
+		{"byok chat passthrough", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "priced-model", false},
+		{"byok chat converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:generateContent", chat, false, false, false, 30, 0, 10, "priced-model", false},
+		{"byok vendor price", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "vendor/priced-model", false},
+		{"byok unknown vendor stays unpriced", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "unknown-vendor/priced-model", false},
+		{"byok stream converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:streamGenerateContent", "data: " + chat + "\n\ndata: [DONE]\n\n", true, false, false, 30, 0, 10, "priced-model", false},
+		{
+			"byok chat stream text",
+			model.ProtocolOpenAIChatCompletions, "/v1/chat/completions",
+			"data: " + `{"id":"chat-upstream","model":"priced-model","choices":[{"delta":{"content":"hello"}}]}` + "\n\n" +
+				"data: " + `{"id":"chat-upstream","model":"priced-model","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}` + "\n\ndata: [DONE]\n\n",
+			true, false, false, 30, 0, 10, "priced-model", true,
+		},
+		{"byok anthropic stream passthrough", model.ProtocolAnthropicMessages, "/v1/messages", anthropicStream, true, false, false, 40, 5, 0, "priced-model", false},
+		{"byok anthropic stream converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", anthropicStream, true, false, false, 40, 5, 0, "priced-model", false},
+		{"byok anthropic converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", `{"id":"msg-upstream","type":"message","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":70,"output_tokens":40,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}`, false, false, false, 40, 5, 0, "priced-model", false},
+		{"byok gemini converted", model.ProtocolGeminiGenerateContent, "/v1/chat/completions", `{"responseId":"gemini-upstream","candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}`, false, false, false, 30, 0, 10, "priced-model", false},
+		{"byok responses converted", model.ProtocolOpenAIResponses, "/v1/chat/completions", `{"id":"resp-upstream","object":"response","status":"completed","output":[],"usage":{"input_tokens":100,"output_tokens":40,"input_tokens_details":{"cached_tokens":30},"output_tokens_details":{"reasoning_tokens":10}}}`, false, false, false, 30, 0, 10, "priced-model", false},
+		{"official", "", "/v1internal:generateContent", `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, false, 30, 0, 10, "claude-sonnet-4", false},
+		{"official metadata-only stream", "", "/v1internal:streamGenerateContent", "data: " + `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}` + "\n\ndata: [DONE]\n\n", true, true, false, 30, 0, 10, "claude-sonnet-4", false},
+		{"official retry", "", "/v1internal:generateContent", `{"responseId":"final-attempt","response":{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, true, 30, 0, 10, "claude-sonnet-4", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
@@ -392,6 +400,24 @@ func TestUsageActivityForwarding(t *testing.T) {
 					}
 					if entry.InputTokens == nil || *entry.InputTokens != 70 || entry.OutputTokens == nil || *entry.OutputTokens != tc.output || entry.CacheReadTokens == nil || *entry.CacheReadTokens != 30 || entry.CacheWriteTokens == nil || *entry.CacheWriteTokens != tc.write || entry.ReasoningTokens == nil || *entry.ReasoningTokens != tc.reasoning {
 						t.Fatalf("activity=%+v", entry)
+					}
+					// 压缩状态与重试次数必须真实落库；首文本只认正文文本帧。
+					if entry.CompressionState == nil || *entry.CompressionState != "none" {
+						t.Fatalf("compression_state=%v, want none", entry.CompressionState)
+					}
+					wantRetry := 0
+					if tc.retry {
+						wantRetry = 1
+					}
+					if entry.RetryCount != wantRetry {
+						t.Fatalf("retry_count=%d, want %d", entry.RetryCount, wantRetry)
+					}
+					if tc.firstText {
+						if entry.FirstTextMs == nil || *entry.FirstTextMs <= 0 {
+							t.Fatalf("first_text_ms=%v, want >0", entry.FirstTextMs)
+						}
+					} else if entry.FirstTextMs != nil {
+						t.Fatalf("unexpected first_text_ms=%d", *entry.FirstTextMs)
 					}
 					var meta map[string]any
 					if entry.ExtraMetadataJSON == nil {
@@ -856,6 +882,148 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestActivityPersistsCompressionAndFirstText(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	s.accountPool = nil
+	activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer activity.Close()
+	s.activityStore = activity
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.ActivityPersistenceEnabled = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stream := "data: " + `{"candidates":[{"content":{"parts":[{"text":"Session title"}]}}]}` + "\n\n" +
+		"data: " + `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}` + "\n\n" +
+		"data: [DONE]\n\n"
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       io.NopCloser(strings.NewReader(stream)),
+		}, nil
+	})}
+
+	// checkpoint/... + 标题生成指令 → title_generation（CMP ContextCompressionDetector 同款判定）。
+	body := `{"model":"claude-sonnet-4","requestId":"checkpoint/11111111-1111-1111-1111-111111111111","systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]},"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent?alt=sse", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("X-Antigravity-Client", "Zed")
+	req.Header.Set("Accept", "text/event-stream")
+	s.handleOfficialRequest(httptest.NewRecorder(), req)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		page, err := activity.QueryLogs(1, 20, "", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range page.Items {
+			entry := &page.Items[i]
+			if entry.StatusCode != 200 {
+				continue
+			}
+			if entry.CompressionState == nil || *entry.CompressionState != "title_generation" {
+				t.Fatalf("compression_state=%v, want title_generation", entry.CompressionState)
+			}
+			if entry.FirstTextMs == nil || *entry.FirstTextMs <= 0 {
+				t.Fatalf("first_text_ms=%v, want >0", entry.FirstTextMs)
+			}
+			if entry.FirstTokenMs == nil || *entry.FirstTokenMs <= 0 {
+				t.Fatalf("first_token_ms=%v, want >0", entry.FirstTokenMs)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no completed activity")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestStreamObserverFirstText(t *testing.T) {
+	frame := func(payload string) string { return "data: " + payload + "\n\n" }
+
+	for _, tc := range []struct {
+		name      string
+		stream    string
+		wantText  bool
+		wantToken bool
+	}{
+		{
+			name:      "openai reasoning is not text",
+			stream:    frame(`{"choices":[{"delta":{"reasoning_content":"think"}}]}`),
+			wantToken: true,
+		},
+		{
+			name:      "openai content is text",
+			stream:    frame(`{"choices":[{"delta":{"reasoning_content":"think"}}]}`) + frame(`{"choices":[{"delta":{"content":"hello"}}]}`),
+			wantText:  true,
+			wantToken: true,
+		},
+		{
+			name:      "tool arguments are not text",
+			stream:    frame(`{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"run_command","arguments":"{}"}}]}}]}`),
+			wantToken: true,
+		},
+		{
+			name:      "anthropic thinking is not text",
+			stream:    frame(`{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hmm"}}`),
+			wantToken: true,
+		},
+		{
+			name:      "anthropic text is text",
+			stream:    frame(`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}`),
+			wantText:  true,
+			wantToken: true,
+		},
+		{
+			name:      "gemini thought part is not text",
+			stream:    frame(`{"candidates":[{"content":{"parts":[{"text":"hmm","thought":true}]}}]}`),
+			wantToken: true,
+		},
+		{
+			name:      "gemini text part is text",
+			stream:    frame(`{"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}`),
+			wantText:  true,
+			wantToken: true,
+		},
+		{
+			name:      "responses output text delta is text",
+			stream:    frame(`{"type":"response.output_text.delta","delta":"hello"}`),
+			wantText:  true,
+			wantToken: true,
+		},
+		{
+			name:      "responses reasoning delta is not text",
+			stream:    frame(`{"type":"response.reasoning_text.delta","delta":"hmm"}`),
+			wantToken: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obs := NewStreamObserver(nil)
+			if err := obs.FeedBytes([]byte(tc.stream)); err != nil {
+				t.Fatal(err)
+			}
+			metrics := obs.Finalize(100, http.StatusOK)
+			if got := metrics.FirstTextMs > 0; got != tc.wantText {
+				t.Fatalf("first_text_ms=%d, want text=%v", metrics.FirstTextMs, tc.wantText)
+			}
+			if got := metrics.FirstTokenMs > 0; got != tc.wantToken {
+				t.Fatalf("first_token_ms=%d, want token=%v", metrics.FirstTokenMs, tc.wantToken)
+			}
+			if tc.wantText && metrics.FirstTextMs < metrics.FirstTokenMs {
+				t.Fatalf("first_text_ms=%d before first_token_ms=%d", metrics.FirstTextMs, metrics.FirstTokenMs)
+			}
+		})
 	}
 }
 

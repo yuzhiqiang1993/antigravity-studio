@@ -124,7 +124,7 @@ func (s *Server) SetActiveHostEmailsProvider(provider func() []string) {
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
 //
 // 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
-func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, byokRoute *BYOKRoute) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, byokRoute *BYOKRoute) {
 	if s.activityStore == nil {
 		return
 	}
@@ -151,6 +151,10 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 	if sessionID != "" {
 		sid := sessionID
 		pending.SessionID = &sid
+	}
+	if compressionState != "" {
+		state := string(compressionState)
+		pending.CompressionState = &state
 	}
 	if byokRoute != nil {
 		pending.ProviderName = nonEmptyString(strings.TrimSpace(byokRoute.Provider.Name))
@@ -816,7 +820,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
-	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, byokRoute)
+	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, byokRoute)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	var statusCode int
@@ -858,7 +862,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	if s.activityStore != nil {
 		totalTokens := 0
-		var firstTokenMs, lastTokenMs *int64
+		var firstTokenMs, firstTextMs, lastTokenMs *int64
 		var tps *float64
 		var genDurationMs *int64
 		var inputTokens, outputTokens *int
@@ -866,6 +870,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			totalTokens = metrics.TotalTokens
 			if metrics.FirstTokenMs > 0 {
 				firstTokenMs = &metrics.FirstTokenMs
+			}
+			if metrics.FirstTextMs > 0 {
+				firstTextMs = &metrics.FirstTextMs
 			}
 			lastTokenMs = &metrics.LastTokenMs
 			tps = &metrics.TokensPerSecond
@@ -913,6 +920,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			StatusCode:            statusCode,
 			DurationMs:            duration,
 			FirstTokenMs:          firstTokenMs,
+			FirstTextMs:           firstTextMs,
 			LastTokenMs:           lastTokenMs,
 			GenerationDurationMs:  genDurationMs,
 			TokensPerSecond:       tps,
@@ -929,6 +937,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			ExtraMetadataJSON:     extraMetaJSON,
 			IsSubagent:            isSubagent,
 		}
+		state := string(compressionState)
+		finalLog.CompressionState = &state
 
 		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
 		// 会话、调度策略、BYOK 供应商、流式性能细分与缓存 Token 维度
@@ -1531,13 +1541,14 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		isSubagent = true
 	}
 
+	compressionState := DetectContextCompressionState(bodyBytes)
 	dCtx := model.AccountDecisionContext{
 		ModelID:         modelID,
 		SessionID:       sessionID,
 		IsSubagent:      isSubagent,
 		ParentSessionID: parentSessionID,
 		ClientSource:    clientSource,
-		IsAuxiliaryTask: IsAuxiliaryTask(DetectContextCompressionState(bodyBytes)),
+		IsAuxiliaryTask: IsAuxiliaryTask(compressionState),
 	}
 	var account *model.AccountInfo
 	var isRelayed bool
@@ -1629,7 +1640,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			if s.inFlightRegistry != nil {
 				preReqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, "", modelID, isSubagent, true, attribution)
 			}
-			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, nil)
+			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, nil)
 
 			isStreaming := strings.Contains(r.Header.Get("Accept"), "text/event-stream") ||
 				strings.Contains(cleanPath, "streamGenerateContent")
@@ -1689,6 +1700,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 					ErrorMessage:          &errMsg,
 					ErrorSource:           &errorSource,
 				}
+				state := string(compressionState)
+				failedLog.CompressionState = &state
 				if sessionID != "" {
 					failedLog.SessionID = &sessionID
 				}
@@ -1746,7 +1759,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// 在途半成品日志：AI 会话请求进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
 	if isAiChat {
-		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, nil)
+		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, nil)
 	}
 
 	publishAttribution := func() {
@@ -1918,6 +1931,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 实际向上游发起的尝试次数；重试次数 = 尝试次数 - 1（首次请求为 0）。
+	upstreamAttempts := 0
 	recordFailure := func(statusCode int, message, source string) {
 		if s.activityStore == nil || (!isAiChat && (s.configStore == nil || !s.configStore.Get().CollectNonChatLogs)) {
 			return
@@ -1930,7 +1945,10 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			RoutedAccountEmail: nonEmptyString(accountEmail), IsRelayed: isRelayed,
 			SessionID: nonEmptyString(sessionID), HostAccountEmail: nonEmptyString(dCtx.HostAccountEmail),
 			IsSubagent: isSubagent, ErrorMessage: &message, ErrorSource: &source,
+			RetryCount: max(0, upstreamAttempts-1),
 		}
+		state := string(compressionState)
+		failedLog.CompressionState = &state
 		applyOfficialActivityAttribution(failedLog, attribution)
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		s.enqueueActivity(failedLog, payload)
@@ -1950,7 +1968,6 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		return admitted
 	}
 	var finalAttempt *pool.RelayAttempt
-	upstreamAttempts := 0
 	var attemptStart time.Time
 	defer func() { finalAttempt.Cancel() }()
 retryLoop:
@@ -2247,7 +2264,7 @@ retryLoop:
 	shouldRecordLog := isAiChat || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)
 	if s.activityStore != nil && shouldRecordLog {
 		totalTokens := 0
-		var firstTokenMs, lastTokenMs *int64
+		var firstTokenMs, firstTextMs, lastTokenMs *int64
 		var tps *float64
 		var genDurationMs *int64
 		var inputTokens, outputTokens *int
@@ -2255,6 +2272,9 @@ retryLoop:
 			totalTokens = metrics.TotalTokens
 			if metrics.FirstTokenMs > 0 {
 				firstTokenMs = &metrics.FirstTokenMs
+			}
+			if metrics.FirstTextMs > 0 {
+				firstTextMs = &metrics.FirstTextMs
 			}
 			lastTokenMs = &metrics.LastTokenMs
 			tps = &metrics.TokensPerSecond
@@ -2285,6 +2305,7 @@ retryLoop:
 			StatusCode:            upstreamResp.StatusCode,
 			DurationMs:            duration,
 			FirstTokenMs:          firstTokenMs,
+			FirstTextMs:           firstTextMs,
 			LastTokenMs:           lastTokenMs,
 			GenerationDurationMs:  genDurationMs,
 			TokensPerSecond:       tps,
@@ -2299,7 +2320,11 @@ retryLoop:
 			IsRelayed:             isRelayed,
 			ExtraMetadataJSON:     extraMetaJSON,
 			IsSubagent:            isSubagent,
+			// 重试次数按 CMP 口径 = 实际尝试次数 - 1（首次请求为 0）。
+			RetryCount: max(0, upstreamAttempts-1),
 		}
+		state := string(compressionState)
+		finalLog.CompressionState = &state
 
 		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
 		// 会话、调度策略、宿主登录账号、流式性能细分与缓存 Token 维度

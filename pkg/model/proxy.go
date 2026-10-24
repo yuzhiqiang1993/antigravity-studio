@@ -2,7 +2,9 @@ package model
 
 // StreamMetrics 流式响应性能指标（由 SSE 字节流观测器生成并写入日志库）
 type StreamMetrics struct {
-	FirstTokenMs                int64    `json:"first_token_ms"`
+	FirstTokenMs int64 `json:"first_token_ms"`
+	// FirstTextMs 是首个正文文本的交付耗时，不含思考与工具参数；0 表示未观测。
+	FirstTextMs                 int64    `json:"first_text_ms"`
 	LastTokenMs                 int64    `json:"last_token_ms"`
 	GenerationDurationMs        int64    `json:"generation_duration_ms"`
 	TokensPerSecond             *float64 `json:"tokens_per_second"`

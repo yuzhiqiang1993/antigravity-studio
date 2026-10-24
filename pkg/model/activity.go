@@ -2,7 +2,11 @@ package model
 
 import "strings"
 
-// ActivityLog 映射 activity_logs SQLite 表 (v8 完整 45 列)
+// ActivityLog 映射 activity_logs SQLite 表。
+//
+// CMP v8 的 45 列是基线；Go 额外持有 first_text_ms（首个正文文本交付耗时，
+// 不含思考与工具参数），与 first_token_ms 同族，故作为独立列而非塞进
+// extra_metadata_json，避免列表每行重复解析 JSON。
 type ActivityLog struct {
 	ID                          string   `json:"id"`
 	Timestamp                   int64    `json:"timestamp"`
@@ -11,6 +15,7 @@ type ActivityLog struct {
 	StatusCode                  int      `json:"status_code"`
 	DurationMs                  int64    `json:"duration_ms"`
 	FirstTokenMs                *int64   `json:"first_token_ms"`
+	FirstTextMs                 *int64   `json:"first_text_ms"`
 	LastTokenMs                 *int64   `json:"last_token_ms"`
 	GenerationDurationMs        *int64   `json:"generation_duration_ms"`
 	TokensPerSecond             *float64 `json:"tokens_per_second"`

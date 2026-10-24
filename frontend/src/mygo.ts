@@ -268,6 +268,7 @@ export interface ActivityLog {
   status_code: number;
   duration_ms: number;
   first_token_ms: number | null;
+  first_text_ms: number | null;
   last_token_ms: number | null;
   generation_duration_ms: number | null;
   tokens_per_second: number | null;

@@ -33,6 +33,7 @@ type SSEMetrics struct {
 	ResponseID                  string
 	UsageComplete               bool
 	FirstTokenMs                int64
+	FirstTextMs                 int64
 	LastTokenMs                 int64
 	TotalTokens                 int
 	TokensPerSecond             float64
@@ -64,6 +65,7 @@ type DefaultStreamObserver struct {
 	thirdPreviousByte  byte
 
 	firstTokenMs         *int64
+	firstTextMs          *int64
 	lastTokenMs          *int64
 	firstChunkTokens     int
 	performanceTokens    int
@@ -292,6 +294,8 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 	// 3. 提取文本内容与计算该 Chunk 的增量 Token
 	chunkTokens := 0
 	hasText := false
+	// deliversText 只认正文文本（不含思考、工具参数），用于 first_text_ms。
+	deliversText := false
 
 	// OpenAI 格式 choices
 	choicesList, okChoices := effectiveRoot["choices"].([]any)
@@ -304,6 +308,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 				if content, ok := delta["content"].(string); ok && len(content) > 0 {
 					chunkTokens += max(1, len(content)/3)
 					hasText = true
+					deliversText = true
 				}
 				if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
 					chunkTokens += max(1, len(reasoning)/3)
@@ -353,6 +358,11 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 					o.recordToolCall(digest)
 				}
 			}
+			if text := stringValue(block, "text"); text != "" {
+				chunkTokens += max(1, len(text)/3)
+				hasText = true
+				deliversText = true
+			}
 		}
 	}
 	if stringValue(effectiveRoot, "type") == "content_block_delta" {
@@ -360,6 +370,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 			if text, ok := delta["text"].(string); ok && len(text) > 0 {
 				chunkTokens += max(1, len(text)/3)
 				hasText = true
+				deliversText = true
 			}
 			if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
 				chunkTokens += max(1, len(thinking)/3)
@@ -384,8 +395,11 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 					chars := 0
 					for _, p := range parts {
 						if partMap, ok := p.(map[string]any); ok {
-							if text, ok := partMap["text"].(string); ok {
+							if text, ok := partMap["text"].(string); ok && text != "" {
 								chars += len(text)
+								if thought, _ := partMap["thought"].(bool); !thought {
+									deliversText = true
+								}
 							}
 							if thoughtStr, ok := partMap["thought"].(string); ok {
 								chars += len(thoughtStr)
@@ -421,6 +435,44 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 		}
 	}
 
+	// OpenAI Responses 流事件：此前完全未解析，导致该协议的 TTFT/TPS 缺失。
+	switch stringValue(root, "type") {
+	case "response.output_text.delta":
+		if delta := stringValue(root, "delta"); delta != "" {
+			chunkTokens += max(1, len(delta)/3)
+			hasText = true
+			deliversText = true
+		}
+	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+		if delta := stringValue(root, "delta"); delta != "" {
+			chunkTokens += max(1, len(delta)/3)
+			hasText = true
+		}
+	case "response.function_call_arguments.delta":
+		if delta := stringValue(root, "delta"); delta != "" {
+			chunkTokens += max(1, len(delta)/3)
+			hasText = true
+		}
+	case "response.output_item.done":
+		// 工具调用的可读身份只在 item 收尾事件上完整；增量事件只有参数片段。
+		if item, ok := mapValue(root, "item"); ok && stringValue(item, "type") == "function_call" {
+			if name := stringValue(item, "name"); name != "" {
+				o.toolCallName = name
+				digest := model.ActivityToolCall{ID: firstStringValue([]string{"call_id", "id"}, item), Name: name}
+				if args := stringValue(item, "arguments"); args != "" {
+					var callArgs map[string]any
+					_ = json.Unmarshal([]byte(args), &callArgs)
+					parsed := ExtractToolDigest(name, callArgs)
+					if parsed.ID == "" {
+						parsed.ID = digest.ID
+					}
+					digest = parsed
+				}
+				o.recordToolCall(digest)
+			}
+		}
+	}
+
 	if !hasText && chunkTokens == 0 {
 		return
 	}
@@ -444,6 +496,14 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 			o.stallCount++
 			o.stallDurationMs += gap
 		}
+	}
+
+	if deliversText && o.firstTextMs == nil {
+		firstText := elapsed
+		if firstText <= 0 {
+			firstText = 1
+		}
+		o.firstTextMs = &firstText
 	}
 
 	o.meaningfulChunkCount++
@@ -510,6 +570,10 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 	if o.firstTokenMs != nil {
 		firstMs = *o.firstTokenMs
 	}
+	firstTextMs := int64(0)
+	if o.firstTextMs != nil {
+		firstTextMs = *o.firstTextMs
+	}
 	lastMs := int64(0)
 	if o.lastTokenMs != nil {
 		lastMs = *o.lastTokenMs
@@ -521,6 +585,7 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 
 	return &model.StreamMetrics{
 		FirstTokenMs:                firstMs,
+		FirstTextMs:                 firstTextMs,
 		LastTokenMs:                 lastMs,
 		GenerationDurationMs:        genDuration,
 		TokensPerSecond:             metrics.TokensPerSecond,
@@ -615,6 +680,7 @@ func StreamSSEThroughWithStart(
 		ResponseID:                  observer.responseID,
 		UsageComplete:               observer.usageComplete() && streamErr == nil,
 		FirstTokenMs:                m.FirstTokenMs,
+		FirstTextMs:                 m.FirstTextMs,
 		LastTokenMs:                 m.LastTokenMs,
 		TotalTokens:                 m.TotalTokens,
 		TokensPerSecond:             tps,

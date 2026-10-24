@@ -806,7 +806,7 @@ export const zhCN = {
   activityEndpointCustomTool: "工具: $name",
   activityFilterMatches: "匹配 $shown / $total 条",
   activityFilterSelectedDimension: "$label $count",
-  activitySpeedUnmeasurableReason: "单包交付\"\n        SpeedUnmeasurableReason.BUFFERED_BURST -> \"突发缓冲\"\n        SpeedUnmeasurableReason.NON_STREAMING -> \"非流式传输\"\n        SpeedUnmeasurableReason.ZERO_TIME_SPAN -> \"零时间跨度\"\n        SpeedUnmeasurableReason.ZERO_DURATION -> \"耗时为零\"\n        SpeedUnmeasurableReason.MISSING_OBSERVATION -> \"观测缺失\"\n        SpeedUnmeasurableReason.INSUFFICIENT_TOKENS -> \"Token 不足\"\n        SpeedUnmeasurableReason.OBSERVATION_LOST -> \"观测丢失\"\n        SpeedUnmeasurableReason.STATISTICS_PENDING -> \"统计处理中\"\n        SpeedUnmeasurableReason.STATISTICS_OVERLOADED -> \"统计过载\"\n        SpeedUnmeasurableReason.STATISTICS_FAILED -> \"统计失败\"\n        SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED -> \"内容超限\"\n        SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> \"非文本内容",
+  activitySpeedUnmeasurableReason: "不可测原因：$reason",
   activityTooltipDirect: "主号稳定服务 · 账号：$host",
   activityTooltipRelayed: "故障转移接管 · 主号 $host 额度告急或限流，由备用号接力",
   activityTooltipExpiring: "重置优先抢跑 · 周额度清零更早，优先消耗防浪费 (主号 $host)",

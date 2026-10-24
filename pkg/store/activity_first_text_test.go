@@ -1,0 +1,73 @@
+package store_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// 历史库（CMP Room v8）没有 first_text_ms：打开时必须幂等补列，且不丢失已有行。
+func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+
+	first, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("new activity store: %v", err)
+	}
+	// 模拟加列之前写入的数据库。
+	if _, err := first.DB().Exec(`ALTER TABLE activity_logs DROP COLUMN first_text_ms`); err != nil {
+		t.Fatalf("simulate legacy schema: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+
+	reopened, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+
+	firstToken, firstText := int64(120), int64(480)
+	state := "title_generation"
+	reopened.Enqueue(&model.ActivityLog{
+		ID:               "compressed-title",
+		Timestamp:        time.Now().Add(-time.Minute).UnixMilli(),
+		Method:           "POST",
+		Path:             "/v1internal:streamGenerateContent",
+		StatusCode:       200,
+		DurationMs:       1200,
+		FirstTokenMs:     &firstToken,
+		FirstTextMs:      &firstText,
+		CompressionState: &state,
+		RetryCount:       2,
+	}, nil)
+	if err := reopened.Close(); err != nil {
+		t.Fatalf("flush store: %v", err)
+	}
+
+	reader, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("reopen store for read: %v", err)
+	}
+	defer reader.Close()
+
+	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, nil)
+	if err != nil {
+		t.Fatalf("query logs: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("rows = %d, want 1", len(page.Items))
+	}
+	item := page.Items[0]
+	if item.FirstTextMs == nil || *item.FirstTextMs != firstText {
+		t.Fatalf("first_text_ms = %v, want %d", item.FirstTextMs, firstText)
+	}
+	if item.CompressionState == nil || *item.CompressionState != state {
+		t.Fatalf("compression_state = %v, want %s", item.CompressionState, state)
+	}
+	if item.RetryCount != 2 {
+		t.Fatalf("retry_count = %d, want 2", item.RetryCount)
+	}
+}

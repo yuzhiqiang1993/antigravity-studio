@@ -806,7 +806,7 @@ export const enUS = {
   activityEndpointCustomTool: "Tool: $name",
   activityFilterMatches: "$shown of $total matching",
   activityFilterSelectedDimension: "$label: $count",
-  activitySpeedUnmeasurableReason: "Single Chunk\"\n        SpeedUnmeasurableReason.BUFFERED_BURST -> \"Buffered Burst\"\n        SpeedUnmeasurableReason.NON_STREAMING -> \"Non-Streaming\"\n        SpeedUnmeasurableReason.ZERO_TIME_SPAN -> \"Zero Time Span\"\n        SpeedUnmeasurableReason.ZERO_DURATION -> \"Zero Duration\"\n        SpeedUnmeasurableReason.MISSING_OBSERVATION -> \"Missing Observation\"\n        SpeedUnmeasurableReason.INSUFFICIENT_TOKENS -> \"Insufficient Tokens\"\n        SpeedUnmeasurableReason.OBSERVATION_LOST -> \"Observation Lost\"\n        SpeedUnmeasurableReason.STATISTICS_PENDING -> \"Statistics Pending\"\n        SpeedUnmeasurableReason.STATISTICS_OVERLOADED -> \"Statistics Overloaded\"\n        SpeedUnmeasurableReason.STATISTICS_FAILED -> \"Statistics Failed\"\n        SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED -> \"Content Limit Exceeded\"\n        SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> \"Unsupported Content",
+  activitySpeedUnmeasurableReason: "Not measurable: $reason",
   activityTooltipDirect: "Primary host account serving: $host",
   activityTooltipRelayed: "Failover takeover: primary $host low quota or rate-limited",
   activityTooltipExpiring: "Reset first sprint: weekly quota expires sooner (primary $host)",
