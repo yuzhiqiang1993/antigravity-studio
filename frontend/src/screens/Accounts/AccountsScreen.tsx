@@ -32,8 +32,7 @@ import {
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
 import { calculateDisplayAccounts } from './displaySorter';
-import { StudioSelect } from '../../components/StudioMenu';
-import { accountCapabilities, runtimeSchedulingGroup, type NewModelCohort } from './modelCapabilities';
+import { runtimeSchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
@@ -96,7 +95,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
-  const [proFilter, setProFilter] = useState<NewModelCohort | 'all'>('all');
 
 
   // 3. 排序模式与升降序
@@ -505,12 +503,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义
   const visibleAccounts = useMemo(
     () => displayAccounts.filter((account) =>
-      (tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter) &&
-      (tierFilter !== 'PRO' || proFilter === 'all' || accountCapabilities(quotas[account.id]).cohort === proFilter)),
-    [displayAccounts, tierFilter, proFilter, quotas]
+      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter),
+    [displayAccounts, tierFilter, quotas]
   );
 
-  const orderResetKey = JSON.stringify([modelTab, searchQuery, selectedTag, tierFilter, proFilter, sortMode, sortDirection]);
+  const orderResetKey = JSON.stringify([modelTab, searchQuery, selectedTag, tierFilter, sortMode, sortDirection]);
   const renderedAccounts = useCoalescedGridOrder(visibleAccounts, orderResetKey);
   const gridContainerRef = useFlipGridAnimation(renderedAccounts, {
     animate: true,
@@ -757,20 +754,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         </div>
 
 
-        {tierFilter === 'PRO' && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--studio-text-secondary)]">
-            <div title={t('accountsNewModelsHint')}>
-              <StudioSelect value={proFilter} onChange={setProFilter} size="sm" options={[
-                { value: 'all', label: t('accountsProAll') },
-                { value: 'enabled', label: t('accountsNewModelsEnabled') },
-                { value: 'unopened', label: t('accountsNewModelsUnopened') },
-                { value: 'partial', label: t('accountsNewModelsPartial') },
-                { value: 'unknown', label: t('accountsCapabilityUnknown') },
-              ]} />
-            </div>
-          </div>
-        )}
-
         {/* 2. 一体化合并顶栏卡片 (搜索 + 排序 + 调度池合并为单一卡片整体，1:1 对齐 CMP) */}
         <AccountsTopBar
           searchQuery={searchQuery}
@@ -850,7 +833,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setSearchQuery('');
                 setSelectedTag(null);
                 setTierFilter('ALL');
-                setProFilter('all');
 
               }}
               className="mt-3 text-xs text-sky-600 dark:text-sky-400 underline cursor-pointer"
