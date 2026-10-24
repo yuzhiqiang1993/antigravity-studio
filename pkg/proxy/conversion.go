@@ -273,6 +273,7 @@ func ConvertStreamWithStart(
 
 	metrics := &SSEMetrics{SpeedMetricsVersion: 5}
 	var firstTokenMs int64
+	var firstTextMs int64
 	var lastTokenMs int64
 	var outputChars int
 	sawFirst := false
@@ -342,6 +343,12 @@ func ConvertStreamWithStart(
 			if chunk.Kind == NeutralChunkText || chunk.Kind == NeutralChunkReasoning {
 				outputChars += utf8.RuneCountInString(chunk.Text)
 				elapsed := time.Since(start).Milliseconds()
+				if chunk.Kind == NeutralChunkText && chunk.Text != "" && firstTextMs == 0 {
+					firstTextMs = elapsed
+					if firstTextMs <= 0 {
+						firstTextMs = 1
+					}
+				}
 				if !sawFirst && chunk.Text != "" {
 					sawFirst = true
 					firstTokenMs = elapsed
@@ -409,6 +416,7 @@ func ConvertStreamWithStart(
 
 	totalDuration := time.Since(start).Milliseconds()
 	metrics.FirstTokenMs = firstTokenMs
+	metrics.FirstTextMs = firstTextMs
 	metrics.LastTokenMs = lastTokenMs
 	metrics.GenerationDurationMs = totalDuration
 	fillUsageMetrics(metrics, encoder.Usage(), outputChars, totalDuration)

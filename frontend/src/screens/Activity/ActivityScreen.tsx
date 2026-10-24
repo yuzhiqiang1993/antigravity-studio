@@ -49,7 +49,7 @@ import {
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
-import { ActivityDetailDrawer } from './ActivityDetailDrawer';
+import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
 import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types';
 import { useTranslation } from '../../i18n';
@@ -57,7 +57,7 @@ import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
-  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens } from './activityRow';
+  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs } from './activityRow';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 interface ActivityScreenProps {
@@ -847,7 +847,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
           const clientInfo = classifyClientSource(log.client_source);
           const ClientIcon = clientSourceIcon(clientInfo.kind);
-          const firstTokenMs = log.first_token_ms != null && log.first_token_ms > 0 ? log.first_token_ms : null;
+          const firstTokenMs = activityFirstOutputMs(log);
           const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--md-sys-color-on-surface)]'
             : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
             : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
@@ -1078,7 +1078,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onDismiss={() => setShowFilterDialog(false)}
       />
 
-      {/* 报文详情抽屉 (Inspector 1:1 对齐 CMP ActivityDetailDialog) */}
+      {/* 报文详情弹窗（1:1 对齐 CMP ActivityDetailDialog） */}
       {showLatencyStats && (
         <ModelLatencyStatsDialog
           logs={pageData?.items ?? []}
@@ -1086,7 +1086,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         />
       )}
 
-      <ActivityDetailDrawer
+      <ActivityDetailDialog
         log={selectedLog}
         payload={selectedPayload}
         loadingPayload={loadingPayload}

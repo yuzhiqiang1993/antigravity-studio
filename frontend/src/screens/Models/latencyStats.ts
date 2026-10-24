@@ -15,6 +15,8 @@ export interface LatencyLogLike {
   first_token_ms?: number | null;
   duration_ms: number;
   tokens_per_second?: number | null;
+  speed_metrics_version?: number | null;
+  speed_unmeasurable_reason?: string | null;
   generation_duration_ms?: number | null;
   performance_output_tokens?: number | null;
   max_chunk_gap_ms?: number | null;
@@ -83,31 +85,20 @@ export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
     .filter((value): value is number => typeof value === 'number' && value >= 0);
 }
 
-/** 生成速率样本（1:1 对齐 CMP `throughputSamples`）。 */
+/** 生成速率样本：仅取 Version 5 且无不可测原因的有效值（1:1 对齐 CMP `generationTokensPerSecond`）。 */
 export function throughputSamples(logs: LatencyLogLike[]): number[] {
   return logs
     .filter((log) => isSuccess(log))
+    .filter((log) => log.speed_metrics_version === 5 && !log.speed_unmeasurable_reason)
     .map((log) => log.tokens_per_second)
     .filter((value): value is number => typeof value === 'number' && value > 0);
 }
 
-/** 平均生成速率：按「输出 Token 总数 / 生成耗时总和」加权（1:1 对齐 CMP `averageGenerationTokensPerSecond`）。 */
+/** 平均生成速率：逐条已校验样本的算术平均（1:1 对齐 CMP `averageGenerationTokensPerSecond`）。 */
 export function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
-  let totalTokens = 0;
-  let totalDurationMs = 0;
-
-  logs.forEach((log) => {
-    if (!isSuccess(log)) return;
-    const tokens = log.performance_output_tokens;
-    const duration = log.generation_duration_ms;
-    if (typeof tokens !== 'number' || tokens <= 0) return;
-    if (typeof duration !== 'number' || duration <= 0) return;
-    totalTokens += tokens;
-    totalDurationMs += duration;
-  });
-
-  if (totalTokens <= 0 || totalDurationMs <= 0) return null;
-  return totalTokens / (totalDurationMs / 1000);
+  const samples = throughputSamples(logs);
+  if (samples.length === 0) return null;
+  return samples.reduce((sum, value) => sum + value, 0) / samples.length;
 }
 
 /** 整数百分位（1:1 对齐 CMP `calculatePercentile`，ceil 取位）。 */

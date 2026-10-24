@@ -3,6 +3,7 @@ import { test } from 'bun:test';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
+  activityFirstOutputMs, activityGenerationTps, activityThroughputTps,
 } from '../src/screens/Activity/activityRow.ts';
 import { resolveActivityEndpoint } from '../src/screens/Activity/endpointClassifier.ts';
 import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
@@ -72,4 +73,26 @@ test('email masking keeps the CMP prefix rule and hides addresses without a doma
   assert.equal(displayActivityEmail('nodomain', true, 'fallback'), '***');
   assert.equal(displayActivityEmail('abcd@x.com', false, 'fallback'), 'abcd@x.com');
   assert.equal(displayActivityEmail(null, true, 'fallback'), 'fallback');
+});
+
+test('TTFT falls back to first text and keeps the 0ms unknown sentinel', () => {
+  assert.equal(activityFirstOutputMs({ first_token_ms: 320, first_text_ms: 900 }), 320);
+  assert.equal(activityFirstOutputMs({ first_token_ms: 0, first_text_ms: 900 }), 900);
+  assert.equal(activityFirstOutputMs({ first_token_ms: null, first_text_ms: 0 }), null);
+  assert.equal(activityFirstOutputMs({ first_token_ms: null, first_text_ms: null }), null);
+});
+
+test('generation TPS only accepts validated version-5 samples', () => {
+  const valid = { tokens_per_second: 70.8, speed_metrics_version: 5, speed_unmeasurable_reason: null };
+  assert.equal(activityGenerationTps(valid), 70.8);
+  assert.equal(activityGenerationTps({ ...valid, speed_metrics_version: 4 }), null, 'legacy E2E speed is not generation TPS');
+  assert.equal(activityGenerationTps({ ...valid, speed_unmeasurable_reason: 'buffered_burst' }), null);
+  assert.equal(activityGenerationTps({ tokens_per_second: 0, speed_metrics_version: 5 }), null);
+});
+
+test('end-to-end throughput uses output tokens over total duration', () => {
+  assert.equal(activityThroughputTps({ output_tokens: 120, duration_ms: 2000 }), 60);
+  assert.equal(activityThroughputTps({ output_tokens: 0, duration_ms: 2000 }), null);
+  assert.equal(activityThroughputTps({ output_tokens: 120, duration_ms: 0 }), null);
+  assert.equal(activityThroughputTps({ output_tokens: null, duration_ms: 2000 }), null);
 });

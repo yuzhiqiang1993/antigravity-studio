@@ -101,6 +101,7 @@ func (s *ActivityStore) initTables() error {
 		status_code INTEGER NOT NULL,
 		duration_ms INTEGER NOT NULL,
 		first_token_ms INTEGER,
+		first_text_ms INTEGER,
 		last_token_ms INTEGER,
 		generation_duration_ms INTEGER,
 		tokens_per_second REAL,
@@ -163,13 +164,58 @@ func (s *ActivityStore) initTables() error {
 		return err
 	}
 
-	// 保持与 Kotlin Room v8 版本号对齐
+	// 历史库由 CMP Room v8 创建，没有 first_text_ms；SQLite ADD COLUMN 只改元数据，
+	// 可重复执行，不重写现有行。
+	if err := s.ensureActivityColumn("activity_logs", "first_text_ms", "INTEGER"); err != nil {
+		return fmt.Errorf("failed to add first_text_ms column: %w", err)
+	}
+
+	// Go 的库结构已比 CMP v8 多一列，user_version 仅作为本实现的修订号；
+	// CMP 已归档，Room 的 schema 校验不再作为兼容目标。
 	var userVer int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 8 {
-		_, _ = s.db.Exec(`PRAGMA user_version = 8;`)
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 9 {
+		_, _ = s.db.Exec(`PRAGMA user_version = 9;`)
 	}
 
 	return nil
+}
+
+// ensureActivityColumn 为历史库补列。table / column / decl 均为代码内常量，不接受外部输入。
+func (s *ActivityStore) ensureActivityColumn(table, column, decl string) error {
+	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+
+	found := false
+	for rows.Next() {
+		var (
+			cid          int
+			name         string
+			columnType   string
+			notNull      int
+			defaultValue any
+			primaryKey   int
+		)
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	if found {
+		return nil
+	}
+	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + decl)
+	return err
 }
 
 // Enqueue 异步投递日志项到写入队列
@@ -237,7 +283,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	logStmt, err := tx.Prepare(`
 		INSERT OR REPLACE INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,
-			first_token_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
+			first_token_ms, first_text_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
 			performance_output_tokens, first_chunk_performance_tokens, speed_metrics_version, speed_unmeasurable_reason,
 			max_chunk_gap_ms, stall_count, stall_duration_ms,
 			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, unattributed_tokens, total_tokens,
@@ -294,7 +340,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 
 		if _, err := logStmt.Exec(
 			l.ID, l.Timestamp, l.Method, l.Path, l.StatusCode, l.DurationMs,
-			l.FirstTokenMs, l.LastTokenMs, l.GenerationDurationMs, l.TokensPerSecond, l.TimePerOutputTokenMs,
+			l.FirstTokenMs, l.FirstTextMs, l.LastTokenMs, l.GenerationDurationMs, l.TokensPerSecond, l.TimePerOutputTokenMs,
 			l.PerformanceOutputTokens, l.FirstChunkPerformanceTokens, l.SpeedMetricsVersion, l.SpeedUnmeasurableReason,
 			l.MaxChunkGapMs, l.StallCount, l.StallDurationMs,
 			l.InputTokens, l.OutputTokens, l.CacheReadTokens, l.CacheWriteTokens, l.ReasoningTokens, l.UnattributedTokens, l.TotalTokens,
@@ -335,7 +381,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 
 const fullActivityLogColumns = `
 	id, timestamp, method, path, status_code, duration_ms,
-	first_token_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
+	first_token_ms, first_text_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
 	performance_output_tokens, first_chunk_performance_tokens, speed_metrics_version, speed_unmeasurable_reason,
 	max_chunk_gap_ms, stall_count, stall_duration_ms,
 	input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, unattributed_tokens, total_tokens,
@@ -351,7 +397,7 @@ func scanFullActivityLog(scanner interface{ Scan(dest ...any) error }) (model.Ac
 
 	err := scanner.Scan(
 		&l.ID, &l.Timestamp, &l.Method, &l.Path, &l.StatusCode, &l.DurationMs,
-		&l.FirstTokenMs, &l.LastTokenMs, &l.GenerationDurationMs, &l.TokensPerSecond, &l.TimePerOutputTokenMs,
+		&l.FirstTokenMs, &l.FirstTextMs, &l.LastTokenMs, &l.GenerationDurationMs, &l.TokensPerSecond, &l.TimePerOutputTokenMs,
 		&l.PerformanceOutputTokens, &l.FirstChunkPerformanceTokens, &l.SpeedMetricsVersion, &l.SpeedUnmeasurableReason,
 		&l.MaxChunkGapMs, &l.StallCount, &l.StallDurationMs,
 		&l.InputTokens, &l.OutputTokens, &l.CacheReadTokens, &l.CacheWriteTokens, &l.ReasoningTokens, &l.UnattributedTokens, &l.TotalTokens,

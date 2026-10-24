@@ -87,11 +87,4 @@ export interface UsageTopModelItem {
   calls: number;
 }
 
-export interface ActivityKpis {
-  totalRequests: number;
-  failedRequests: number;
-  avgTtftMs: number;
-  avgTps: number;
-  avgDurationMs: number;
-  cacheHitRate: number;
-}
+
