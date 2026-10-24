@@ -797,7 +797,7 @@ export const zhCN = {
   activityPagePrev: "上一页",
   activityPageNext: "下一页",
   activityItemsPerPage: "条/页",
-  activityBackToLive: "activityBackToLive",
+  activityBackToLive: "回到实时",
   activityModelLatencyCallsCount: "$count 次调用",
   activityModelLatencyCompletedCalls: "$completed / $total 次完成",
   activityRequestPhase: "等待上游响应\"\n        ActivityRequestPhase.WAITING_MODEL -> \"等待模型继续\"\n        ActivityRequestPhase.RECEIVING_RESPONSE -> \"接收模型响应\"\n        ActivityRequestPhase.PREPARING_TOOL -> \"准备工具参数\"\n        ActivityRequestPhase.TOOL_DELIVERED -> \"工具调用已发送\"\n        ActivityRequestPhase.RETRYING -> \"等待重试",

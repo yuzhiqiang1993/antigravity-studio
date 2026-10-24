@@ -19,7 +19,9 @@ export const L5_ACTIVITY_ZH = {
   activityClearLogsButton: '清空日志',
 
   // 指标卡
-  activityMetricTotal: '最近请求',
+  activityMetricTotal: '筛选内请求',
+  activityMetricScopeTooltip: '统计当前筛选条件下的全部日志，不受分页影响',
+  activityMetricE2eBadge: 'E2E',
   activityMetricFailed: '异常请求',
   activityMetricFirstToken: '首字耗时',
   activityMetricTps: '输出速率',
@@ -30,9 +32,9 @@ export const L5_ACTIVITY_ZH = {
   activityMetricLatencyDrillTitle: '点击查看模型延迟统计下钻',
 
   // 行内徽章与 tooltip
-  activityStrategyRelay: '接力容灾',
-  activityStrategySticky: '粘性锁定',
-  activityStrategyRoundRobin: '轮询调度',
+  activityStrategyRelay: '故障转移',
+  activityStrategySticky: '粘性会话',
+  activityStrategyRoundRobin: '负载均衡',
   activityStrategyResetFirst: '重置优先',
   activityBadgeSubagent: '子代理',
   activityBadgeSubagentTitle: '该请求来自子代理（Subagent）会话',
@@ -49,6 +51,29 @@ export const L5_ACTIVITY_ZH = {
   activityFilterStatusPending: '在途 pending',
   activityFilterStatusRetried: '重试 retried',
   activityFilterEndpointsHint: '按端点分类快速筛选',
+
+  // 详情抽屉增量
+  activityDetailStatusPrefix: '上游返回状态码',
+  activityDetailOfficialAccount: '官方直连',
+  activityDetailUnknownHost: '未知宿主',
+  activityDetailUnrecorded: '未记录',
+  activityDetailRequestId: '请求 ID',
+  activityDetailStickySession: '粘性会话',
+  activityDetailStall: '流式卡顿',
+  activityDetailStallCount: '$count 次',
+  activityDetailStallMaxGap: '最大间隔',
+  activityDetailTimingTitle: '时延与吞吐细分',
+  activityDetailGenerationDuration: '生成吐字耗时',
+  activityDetailStallDetected: '观测到流式传输卡顿 $count 次',
+  activityDetailStallDetail: '卡顿累计时长 $duration · 最大单分片等待间隔 $gap',
+  activityDetailSavings: '缓存节省',
+  activityDetailOpenNetworkSettings: '打开网络设置',
+  activityDetailHeadersTitle: '请求 / 响应 Headers',
+  activityDetailPayloadTitle: '请求报文与模型响应',
+  activityDetailPayloadLoading: '正在检索存储报文...',
+  activityDetailPayloadDisabled: '未开启开发者模式 Payload 采集或该请求无持久化报文',
+  activityDetailUnidentifiedModel: '未标识模型',
+  activityToolCount: '共 $count 个动作',
 } as const;
 
 export const L5_ACTIVITY_EN = {
@@ -60,7 +85,9 @@ export const L5_ACTIVITY_EN = {
   activityClearLogsButton: 'Clear Logs',
 
   // Metric cards
-  activityMetricTotal: 'Recent Requests',
+  activityMetricTotal: 'Filtered Requests',
+  activityMetricScopeTooltip: 'Aggregates every log matching the current filters, independent of pagination',
+  activityMetricE2eBadge: 'E2E',
   activityMetricFailed: 'Failed Requests',
   activityMetricFirstToken: 'First Token',
   activityMetricTps: 'Throughput',
@@ -72,7 +99,7 @@ export const L5_ACTIVITY_EN = {
 
   // Row badges and tooltips
   activityStrategyRelay: 'Failover',
-  activityStrategySticky: 'Sticky',
+  activityStrategySticky: 'Sticky Session',
   activityStrategyRoundRobin: 'Round Robin',
   activityStrategyResetFirst: 'Reset First',
   activityBadgeSubagent: 'Subagent',
@@ -90,4 +117,27 @@ export const L5_ACTIVITY_EN = {
   activityFilterStatusPending: 'In-flight (pending)',
   activityFilterStatusRetried: 'Retried',
   activityFilterEndpointsHint: 'Quick filter by endpoint category',
+
+  // Detail drawer extras
+  activityDetailStatusPrefix: 'Upstream returned status',
+  activityDetailOfficialAccount: 'Official passthrough',
+  activityDetailUnknownHost: 'Unknown host',
+  activityDetailUnrecorded: 'Not recorded',
+  activityDetailRequestId: 'Request ID',
+  activityDetailStickySession: 'Sticky session',
+  activityDetailStall: 'Stream stalls',
+  activityDetailStallCount: '$count stalls',
+  activityDetailStallMaxGap: 'Max gap',
+  activityDetailTimingTitle: 'Latency & Throughput',
+  activityDetailGenerationDuration: 'Generation duration',
+  activityDetailStallDetected: 'Observed $count stream stalls',
+  activityDetailStallDetail: 'Total stall time $duration · max chunk gap $gap',
+  activityDetailSavings: 'Cache savings',
+  activityDetailOpenNetworkSettings: 'Open network settings',
+  activityDetailHeadersTitle: 'Request / Response Headers',
+  activityDetailPayloadTitle: 'Request & Model Response',
+  activityDetailPayloadLoading: 'Loading stored payload...',
+  activityDetailPayloadDisabled: 'Developer payload capture is off, or this request has no stored payload',
+  activityDetailUnidentifiedModel: 'Unidentified model',
+  activityToolCount: '$count actions',
 } as const;

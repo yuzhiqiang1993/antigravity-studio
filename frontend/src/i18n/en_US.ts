@@ -797,7 +797,7 @@ export const enUS = {
   activityPagePrev: "Prev",
   activityPageNext: "Next",
   activityItemsPerPage: "/ page",
-  activityBackToLive: "activityBackToLive",
+  activityBackToLive: "Back to live",
   activityModelLatencyCallsCount: "$count calls",
   activityModelLatencyCompletedCalls: "$completed / $total completed",
   activityRequestPhase: "Waiting for upstream\"\n        ActivityRequestPhase.WAITING_MODEL -> \"Waiting for model\"\n        ActivityRequestPhase.RECEIVING_RESPONSE -> \"Receiving response\"\n        ActivityRequestPhase.PREPARING_TOOL -> \"Preparing tool arguments\"\n        ActivityRequestPhase.TOOL_DELIVERED -> \"Tool call delivered\"\n        ActivityRequestPhase.RETRYING -> \"Retrying",

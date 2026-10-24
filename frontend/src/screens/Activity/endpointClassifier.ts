@@ -198,6 +198,20 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
       zhDesc: '管理员控制策略', enDesc: 'Admin control policies',
     }, 'system', isEnglish);
   }
+  // BYOK 下游协议：Anthropic Messages 与 OpenAI Responses。
+  // 缺少这两条会让它们落入 system 分支，显示裸路径且不计入“仅看会话”。
+  if (clean.includes('messages')) {
+    return endpointInfo(path, {
+      zh: '消息接口', en: 'Messages API',
+      zhDesc: 'Anthropic Messages 协议会话生成', enDesc: 'Anthropic Messages protocol chat generation',
+    }, 'ai_chat', isEnglish);
+  }
+  if (clean.includes('responses')) {
+    return endpointInfo(path, {
+      zh: '响应接口', en: 'Responses API',
+      zhDesc: 'OpenAI Responses 协议会话生成', enDesc: 'OpenAI Responses protocol chat generation',
+    }, 'ai_chat', isEnglish);
+  }
 
   const isAi = clean.includes('chat') || clean.includes('generate') || clean.includes('complet');
   return endpointInfo(path, {
@@ -306,6 +320,9 @@ export function resolveEndpointPhaseLabel(
     custom_tool: { zh: '工具', en: 'Tool' },
   };
   if (actionType !== 'chat_response') {
+    if (actionType === 'custom_tool' && log.tool_call_name) {
+      return isEnglish ? `Tool: ${log.tool_call_name}` : `工具: ${log.tool_call_name}`;
+    }
     const label = actionLabel[actionType];
     return isEnglish ? label.en : label.zh;
   }
@@ -315,4 +332,40 @@ export function resolveEndpointPhaseLabel(
     return isEnglish ? 'Chat Response' : '会话回复';
   }
   return endpoint.displayName;
+}
+
+export interface ActivityToolCall {
+  id?: string;
+  name: string;
+  target?: string;
+  summary?: string;
+}
+
+/** 从 extra_metadata_json 解析出完整的 tool_calls 列表（1:1 对齐 CMP ActivityLog.toolCalls）。 */
+export function extractToolCalls(extraJson?: string | null): ActivityToolCall[] {
+  if (!extraJson) return [];
+  try {
+    const extra = typeof extraJson === 'string' ? JSON.parse(extraJson) : extraJson;
+    if (extra && Array.isArray(extra.tool_calls)) {
+      return extra.tool_calls;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+/** 获取主要工具调用的展示信息（1:1 对齐 CMP ActivityLog.primaryToolTarget 与 primaryToolSummary）。 */
+export function extractPrimaryToolCall(log: {
+  tool_call_name?: string | null;
+  extra_metadata_json?: string | null;
+}): ActivityToolCall | null {
+  const list = extractToolCalls(log.extra_metadata_json);
+  if (list.length > 0) {
+    return list[0];
+  }
+  if (log.tool_call_name) {
+    return { name: log.tool_call_name };
+  }
+  return null;
 }

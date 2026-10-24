@@ -68,12 +68,10 @@ const COMPRESSION_LABELS: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  '2xx': '成功 2xx',
-  '4xx': '客户端错误 4xx',
-  '5xx': '服务端错误 5xx',
-  // 新增虚拟档（1:1 对齐 CMP ActivityStatusKind.PENDING / RETRIED）
-  pending: '在途 pending',
-  retried: '重试 retried',
+  success: '成功',
+  failed: '失败',
+  pending: '请求中',
+  retried: '有重试',
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -92,6 +90,7 @@ interface ActivityFilterDialogProps {
   filter: ActivityFilterState;
   totalCount: number;
   matchingCount: number;
+  showEndpointsFilter?: boolean;
   onChange: (next: ActivityFilterState) => void;
   onResetAll: () => void;
   onDismiss: () => void;
@@ -195,6 +194,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   filter,
   totalCount,
   matchingCount,
+  showEndpointsFilter = true,
   onChange,
   onResetAll,
   onDismiss,
@@ -325,54 +325,63 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
             />
             <div className="space-y-2">
               {/* 端点分类 Tab（1:1 对齐 CMP ActivityFilterDialog.selectedCategoryTab） */}
-              <StudioSegmented<EndpointCategoryTab>
-                size="sm"
-                value={endpointTab}
-                onChange={setEndpointTab}
-                options={[
-                  {
-                    value: 'all',
-                    label: (s as any).activityFilterTabAll || '全部',
-                    count: endpointFacets.length,
-                  },
-                  {
-                    value: 'core',
-                    label: (s as any).activityFilterTabAiChat || '核心会话',
-                    count: coreEndpointCount,
-                  },
-                  {
-                    value: 'system',
-                    label: (s as any).activityFilterTabSystem || '系统通信',
-                    count: systemEndpointCount,
-                  },
-                ]}
-              />
+              {showEndpointsFilter && (
+                <>
+				  <StudioSegmented<EndpointCategoryTab>
+				    size="sm"
+				    value={endpointTab}
+				    onChange={setEndpointTab}
+				    options={[
+				      {
+				        value: 'all',
+				        label: (s as any).activityFilterTabAll || '全部',
+				        count: endpointFacets.length,
+				      },
+				      {
+				        value: 'core',
+				        label: (s as any).activityFilterTabAiChat || '核心会话',
+				        count: coreEndpointCount,
+				      },
+				      {
+				        value: 'system',
+				        label: (s as any).activityFilterTabSystem || '系统通信',
+				        count: systemEndpointCount,
+				      },
+				    ]}
+				  />
 
-              <FacetGroup
-                title={(s as any).activityFilterEndpoints || "端点"}
-                items={endpointItems}
-                selected={draft.endpoints}
-                onToggle={(k) => toggle('endpoints', k)}
-                searchLabel={searchLabel}
-                noMatchLabel={noMatchLabel}
-              />
+                  <FacetGroup
+                    title={(s as any).activityFilterEndpoints || "端点"}
+                    items={endpointItems}
+                    selected={draft.endpoints}
+                    onToggle={(k) => toggle('endpoints', k)}
+                    searchLabel={searchLabel}
+                    noMatchLabel={noMatchLabel}
+                  />
+                </>
+              )}
             </div>
             <FacetGroup
-              title={(s as any).activityFilterRoutes || "模型 / 路由"}
+              title={(s as any).activityFilterRoutes || "路由 / 服务商"}
               items={facets.routes}
               selected={draft.routes}
+              labels={{
+                __official_passthrough__: (s as any).activityPassthrough || '官方直连',
+                __unknown_provider__: (s as any).activityUnknownProvider || '未知服务商',
+              }}
               onToggle={(k) => toggle('routes', k)}
               searchLabel={searchLabel}
               noMatchLabel={noMatchLabel}
             />
             <FacetGroup
-              title={(s as any).activityFilterStatuses || "状态码"}
+              title={(s as any).activityFilterStatuses || "请求状态"}
               items={facets.statuses}
               selected={draft.statuses}
               labels={{
-                ...STATUS_LABELS,
-                pending: (s as any).activityFilterStatusPending || STATUS_LABELS.pending,
-                retried: (s as any).activityFilterStatusRetried || STATUS_LABELS.retried,
+                success: (s as any).activityFilterSuccess || STATUS_LABELS.success,
+                failed: (s as any).activityFilterFailedStatus || STATUS_LABELS.failed,
+                pending: (s as any).activityPending || STATUS_LABELS.pending,
+                retried: (s as any).activityFilterRetried || STATUS_LABELS.retried,
               }}
               onToggle={(k) => toggle('statuses', k)}
               searchLabel={searchLabel}
@@ -390,18 +399,20 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
           </>
         )}
 
-        <div className="space-y-2">
-          <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)]">{(s as any).activityFilterRequestType || "请求类型"}</span>
-          <label className="flex items-center space-x-2 px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={draft.onlyAiChat}
-              onChange={toggleOnlyAiChat}
-              className="w-3.5 h-3.5 rounded border-slate-300 text-sky-500 cursor-pointer"
-            />
-            <span className="text-xs text-[var(--studio-text-secondary,#334155)]">{(s as any).activityFilterOnlyAiChat || "仅看大模型会话 / 生成"}</span>
-          </label>
-        </div>
+        {showEndpointsFilter && (
+          <div className="space-y-2">
+            <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)]">{(s as any).activityFilterRequestType || "请求类型"}</span>
+            <label className="flex items-center space-x-2 px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.onlyAiChat}
+                onChange={toggleOnlyAiChat}
+                className="w-3.5 h-3.5 rounded border-slate-300 text-sky-500 cursor-pointer"
+              />
+              <span className="text-xs text-[var(--studio-text-secondary,#334155)]">{(s as any).activityFilterOnlyAiChat || "仅看大模型会话 / 生成"}</span>
+            </label>
+          </div>
+        )}
       </div>
     </StudioDialogScaffold>
   );

@@ -36,18 +36,18 @@ import {
   Code2,
   Monitor,
   X,
+  SearchX,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 import {
-  resolveActivityEndpoint,
   resolveEndpointPhaseLabel,
   resolveEndpointVisualCategory,
   type ActivityEndpointVisualCategory,
 } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
-import { displayActivityEmail } from './displayPrivacy';
+import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityDetailDrawer } from './ActivityDetailDrawer';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
@@ -55,7 +55,10 @@ import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types'
 import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
-import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
+import { useModelStore } from '../../stores/useModelStore';
+import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
+  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens } from './activityRow';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -75,9 +78,9 @@ function totalActiveFilterCount(f: ActivityFilterState): number {
 }
 
 /**
- * 调度策略微标解析（1:1 对齐 CMP ActivityLogBadges 的策略语义）：
- * FAILOVER_RELAY 接力容灾 / STICKY_SESSION 粘性锁定 /
- * ROUND_ROBIN 轮询 / RESET_FIRST 重置优先。
+ * 调度策略微标解析（统一对齐账号模块的 4 个全局策略）：
+ * FAILOVER_RELAY 故障转移 / STICKY_SESSION 粘性会话 /
+ * ROUND_ROBIN 负载均衡 / RESET_FIRST 重置优先。
  *
  * 后端未落 strategy 时（历史数据或 BYOK 链路）不渲染徽标，
  * 避免像旧版那样把所有行都错误标注为"重置优先"。
@@ -87,10 +90,11 @@ function resolveStrategyBadge(
   isRelayed?: boolean | null,
   labels?: Record<string, string>
 ): { label: string; className: string } | null {
-  const strategy = (routingStrategy || '').trim();
-  const relay = labels?.relay ?? '接力容灾';
-  const sticky = labels?.sticky ?? '粘性锁定';
-  const roundRobin = labels?.roundRobin ?? '轮询调度';
+  const raw = (routingStrategy || '').trim().toUpperCase();
+  const strategy = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
+  const relay = labels?.relay ?? '故障转移';
+  const sticky = labels?.sticky ?? '粘性会话';
+  const roundRobin = labels?.roundRobin ?? '负载均衡';
   const resetFirst = labels?.resetFirst ?? '重置优先';
   if (strategy) {
     switch (strategy) {
@@ -103,7 +107,7 @@ function resolveStrategyBadge(
       case 'RESET_FIRST':
         return { label: resetFirst, className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800/60' };
       default:
-        return { label: strategy, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' };
+        return null;
     }
   }
   if (isRelayed) {
@@ -112,36 +116,7 @@ function resolveStrategyBadge(
   return null;
 }
 
-/**
- * 首字延迟分档（1:1 对齐 CMP `getFirstTokenLatencyTier`）：
- * 极快 / 快 / 一般 / 慢，用于行内 TTFT 着色与 tooltip。
- */
-function resolveLatencyTier(
-  ms?: number | null,
-  labels?: { instant: string; fast: string; normal: string; slow: string }
-): { label: string; className: string } | null {
-  if (ms == null || ms <= 0) return null;
-  const instant = labels?.instant ?? '极快';
-  const fast = labels?.fast ?? '快';
-  const normal = labels?.normal ?? '一般';
-  const slow = labels?.slow ?? '慢';
-  if (ms < 500) return { label: instant, className: 'text-emerald-600' };
-  if (ms < 1500) return { label: fast, className: 'text-sky-600' };
-  if (ms < 4000) return { label: normal, className: 'text-amber-600' };
-  return { label: slow, className: 'text-rose-600' };
-}
 
-/** Token 明细 tooltip 文案（1:1 对齐 CMP ActivityLogBadges 的 token tooltip）。 */
-function buildTokenTooltip(log: any, tpl?: string): string {
-  const inp = log?.input_tokens ?? 0;
-  const out = log?.output_tokens ?? 0;
-  const cache = log?.cache_read_tokens ?? 0;
-  const template = tpl ?? '输入 $input · 输出 $output · 缓存读取 $cache';
-  return template
-    .replace('$input', String(inp))
-    .replace('$output', String(out))
-    .replace('$cache', String(cache));
-}
 
 /** 端点视觉样式（1:1 对齐 CMP `ActivityEndpointBadge` 的分类着色与图标）。 */
 const ENDPOINT_VISUAL_STYLES: Record<
@@ -214,19 +189,21 @@ function clientSourceIcon(kind: string): LucideIcon {
   }
 }
 
-/** 路由策略徽章图标（1:1 对齐 CMP `AccountBadge`）。 */
-function strategyIcon(strategy?: string | null): LucideIcon {
-  switch (strategy) {
-    case 'reset_first':
+/** 路由策略徽章图标（统一对齐 4 大调度策略）。 */
+function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): LucideIcon {
+  const raw = (strategy || '').trim().toUpperCase();
+  const normalized = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
+  switch (normalized) {
+    case 'RESET_FIRST':
       return Clock;
-    case 'round_robin':
+    case 'ROUND_ROBIN':
       return RefreshCw;
-    case 'sticky_session':
+    case 'STICKY_SESSION':
       return Link2;
-    case 'failover_relay':
+    case 'FAILOVER_RELAY':
       return Bolt;
     default:
-      return Activity;
+      return isRelayed ? Bolt : Activity;
   }
 }
 
@@ -239,6 +216,7 @@ interface MetricCardProps {
   warning?: boolean;
   selected?: boolean;
   drillDown?: boolean;
+  badge?: string;
   title?: string;
   onClick?: () => void;
 }
@@ -253,6 +231,7 @@ const MetricCard: React.FC<MetricCardProps> = ({
   warning,
   selected,
   drillDown,
+  badge,
   title,
   onClick,
 }) => {
@@ -311,6 +290,17 @@ const MetricCard: React.FC<MetricCardProps> = ({
           <Icon size={16} style={{ color: labelColor, opacity: 0.85 }} className="shrink-0" />
           <span className="truncate">{label}</span>
         </span>
+        {badge && (
+          <span
+            className="shrink-0 rounded px-1 py-0.5 text-[10px] font-bold"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container) 80%, transparent)',
+              color: 'var(--md-sys-color-on-secondary-container)',
+            }}
+          >
+            {badge}
+          </span>
+        )}
         {drillDown && (
           <ArrowUpRight
             size={12}
@@ -333,41 +323,6 @@ const MetricCard: React.FC<MetricCardProps> = ({
   );
 };
 
-/** 解析 model_identity_json（容错字符串/对象两种形态）。 */
-function parseModelIdentity(raw?: string | null): Record<string, any> {
-  if (!raw) return {};
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-/** 模型展示名：优先 display_name，其次 canonical / requested，最后裸 model_id。 */
-function resolveModelLabel(log: ActivityLog): string {
-  const identity = parseModelIdentity(log.model_identity_json);
-  return (
-    identity.display_name ||
-    identity.detailed_display_name ||
-    identity.canonical_model_id ||
-    identity.requested_model_id ||
-    log.model_id ||
-    ''
-  );
-}
-
-/** 上游实际模型：优先 response_model_id；官方直连缺少回执时回退到实际使用的模型 ID。 */
-function resolveUpstreamModel(log: ActivityLog): string {
-  const identity = parseModelIdentity(log.model_identity_json);
-  const reported = typeof identity.response_model_id === 'string' ? identity.response_model_id.trim() : '';
-  if (reported) return reported;
-  if (!log.is_official_passthrough) return '';
-  return (
-    (typeof identity.canonical_model_id === 'string' && identity.canonical_model_id.trim()) ||
-    (log.model_id || '').trim()
-  );
-}
 
 /** 搜索命中高亮：把命中片段包上 <mark>（1:1 对齐 CMP HighlightedText）。 */
 function highlightMatch(text: string, keyword: string): React.ReactNode {
@@ -385,7 +340,7 @@ function highlightMatch(text: string, keyword: string): React.ReactNode {
 }
 
 export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSettings }) => {
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -400,7 +355,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [filter, setFilter] = useState<ActivityFilterState>(EMPTY_FILTER);
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [showLatencyStats, setShowLatencyStats] = useState(false);
+  const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
+  const [liveTick, setLiveTick] = useState(0);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const modelConfig = useModelStore((state) => state.config);
 
   const handleSelectLog = async (log: ActivityLog) => {
     setSelectedLog(log);
@@ -435,6 +393,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     }
   }, [currentPage, pageSize, debouncedSearch, filter]);
 
+  // 实时事件只负责即时 upsert；聚合指标与总数需要重新取一次，用短防抖合并突发写入。
+  const fetchLogsRef = React.useRef(fetchLogs);
+  useEffect(() => {
+    fetchLogsRef.current = fetchLogs;
+  }, [fetchLogs]);
+  useEffect(() => {
+    if (liveTick === 0) return;
+    const timer = window.setTimeout(() => {
+      void fetchLogsRef.current();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [liveTick]);
+
   // 搜索防抖 200ms（1:1 对齐 CMP ActivityScreen 的 debouncedQuery）
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 200);
@@ -452,9 +423,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
   const handleCopy = (text: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(text);
-    setCopiedId(text);
-    setTimeout(() => setCopiedId(null), 1500);
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopiedId(text);
+      notify.success(language === 'en-US' ? 'Copied' : '已复制');
+      setTimeout(() => setCopiedId(null), 1500);
+    }).catch(() => notify.error(language === 'en-US' ? 'Copy failed' : '复制失败'));
   };
 
   const handleClearLogs = () => {
@@ -467,6 +440,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         try {
           await StudioApi.clearLogs();
           notify.success(t('activityClearSuccess' as never) || '调用日志已清空');
+          setSelectedLog(null);
+          setSelectedPayload(null);
+          setFilter(EMPTY_FILTER);
+          setSearchTerm('');
+          setCurrentPage(1);
           fetchLogs();
         } catch (err: any) {
           notify.error(err?.message || '清空日志失败');
@@ -480,6 +458,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const totalPages = pageData?.total_pages || 1;
   const listTopRef = React.useRef<HTMLDivElement>(null);
 
+  // 翻页或改页大小后回到列表顶部，避免停在上一页的滚动位置。
+  useEffect(() => {
+    listTopRef.current?.scrollIntoView({ block: 'start' });
+  }, [currentPage, pageSize]);
+
+  // 选中的日志会被终态覆写：抽屉跟随列表里的同 id 最新对象，避免一直显示在途快照。
+  useEffect(() => {
+    if (!selectedLog) return;
+    const fresh = logs.find((item) => item.id === selectedLog.id);
+    if (fresh && fresh !== selectedLog) setSelectedLog(fresh);
+  }, [logs, selectedLog]);
+
   // 自动滚动开关持久化：初始值取后端配置，切换即写回
   // （1:1 对齐 CMP ActivityScreen 的 autoScroll 状态机）
   useEffect(() => {
@@ -489,6 +479,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         const cfg = (await StudioApi.getConfig()) as any;
         if (!cancelled && cfg && typeof cfg.activity_auto_scroll === 'boolean') {
           setAutoScroll(cfg.activity_auto_scroll);
+        }
+        if (!cancelled && cfg) {
+          setCollectNonChatLogs(cfg.collect_non_chat_logs === true);
         }
       } catch (err) {
         console.warn('[ActivityScreen] failed to load autoScroll config:', err);
@@ -527,6 +520,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         }
         return { ...prev, items, total: Math.max(prev.total, prev.total + (idx >= 0 ? 0 : 1)) };
       });
+      setLiveTick((tick) => tick + 1);
     });
     return () => unsubscribe();
   }, [currentPage, pageSize]);
@@ -541,66 +535,51 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     total_count: total,
     failed_count: 0,
     average_first_token_ms: 0,
+    first_token_samples: 0,
     average_tps: 0,
+    tps_samples: 0,
+    average_e2e_tps: 0,
+    e2e_tps_samples: 0,
     average_duration: 0,
+    duration_samples: 0,
     cache_hit_rate: 0,
+    cache_samples: 0,
   };
 
-  // 格式化时长（对齐 CMP `splitDuration`：<1s 用 ms，否则保留一位小数的 s）
-  const splitDuration = (ms?: number | null): { value: string; unit: string } => {
-    if (!ms || ms <= 0) return { value: '0', unit: 'ms' };
+  // 时长拆分；无有效样本时返回 null，由卡片显示“--”，不能用 0 冒充真实测量值。
+  const splitDuration = (ms?: number | null): { value: string; unit: string } | null => {
+    if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
     if (ms < 1000) return { value: `${Math.round(ms)}`, unit: 'ms' };
     return { value: (ms / 1000).toFixed(1), unit: 's' };
   };
 
-  // 行内时长（保留旧格式：0.0s / 123ms）
-  const formatSec = (ms: number) => {
-    if (!ms || ms <= 0) return '0.0s';
-    if (ms < 1000) return `${ms}ms`;
-    return `${(ms / 1000).toFixed(1)}s`;
-  };
-
-  // 格式化 Token
-  const formatTokens = (tokens?: number | null) => {
-    if (!tokens || tokens <= 0) return '0';
-    if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-    if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-    return `${tokens}`;
-  };
-
-  // 预估费用 (真实读取后端 PricingCatalog 写入的 extra_metadata_json 或 estimated_cost_usd)
-  const formatCost = (tokens?: number | null, log?: any) => {
-    if (log && log.extra_metadata_json) {
-      try {
-        const extra = typeof log.extra_metadata_json === 'string'
-          ? JSON.parse(log.extra_metadata_json)
-          : log.extra_metadata_json;
-        if (typeof extra?.cost_usd === 'number') {
-          return `≈$${extra.cost_usd.toFixed(4)}`;
-        }
-      } catch (e) {}
-    }
-    if (log && typeof log.estimated_cost_usd === 'number' && log.estimated_cost_usd > 0) {
-      return `≈$${log.estimated_cost_usd.toFixed(4)}`;
-    }
-    if (!tokens || tokens <= 0) return '≈$0.000';
-    return '≈$0.000';
-  };
 
   // 账号展示（无账号时展示本地化兜底文案；隐私模式才脱敏）
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, (s as any).activityDefaultAccount || '默认账号');
 
-  const ttftSplit = splitDuration(stats.average_first_token_ms);
-  const durationSplit = splitDuration(stats.average_duration);
+  const ttftSplit = stats.first_token_samples > 0 ? splitDuration(stats.average_first_token_ms) : null;
+  const durationSplit = stats.duration_samples > 0 ? splitDuration(stats.average_duration) : null;
+  const generationTps = stats.tps_samples > 0 && stats.average_tps > 0 ? stats.average_tps : null;
+  const e2eTps =
+    generationTps == null && stats.e2e_tps_samples > 0 && stats.average_e2e_tps > 0
+      ? stats.average_e2e_tps
+      : null;
+  const tpsValue = generationTps ?? e2eTps;
+  const cacheAvailable = stats.cache_samples > 0;
 
   const statusLabels: Record<string, string> = {
-    '2xx': '2xx 成功',
-    '4xx': '4xx 客户端错误',
-    '5xx': '5xx 服务端错误',
-    pending: '进行中',
-    retried: '重试',
+    success: (s as any).activityFilterSuccess || '成功',
+    failed: (s as any).activityFilterFailedStatus || '失败',
+    pending: (s as any).activityPending || '请求中',
+    retried: (s as any).activityFilterRetried || '有重试',
   };
+  const routeLabel = (key: string) =>
+    key === '__official_passthrough__'
+      ? (s as any).activityPassthrough || '官方直连'
+      : key === '__unknown_provider__'
+        ? (s as any).activityUnknownProvider || '未知服务商'
+        : key;
   const renderFilterChip = (label: string, onClear: () => void) => (
     <button
       key={label}
@@ -621,7 +600,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           className="flex items-center justify-between min-h-[36px] app-region-drag"
           data-app-region="drag"
           style={dragRegionStyle}
-          onDoubleClick={handleTitleBarDoubleClick}
         >
           <div className="flex items-center space-x-2.5">
             <h1 className="text-2xl font-bold text-[var(--md-sys-color-primary)] tracking-tight">{(s as any).activityPageTitle || '调用日志'}</h1>
@@ -714,7 +692,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               )}
             {filter.routes.length > 0 &&
               renderFilterChip(
-                filter.routes.length === 1 ? filter.routes[0] : `路由 (${filter.routes.length})`,
+                filter.routes.length === 1 ? routeLabel(filter.routes[0]) : `路由 (${filter.routes.length})`,
                 () => setFilter((prev) => ({ ...prev, routes: [] }))
               )}
             {filter.endpoints.length > 0 &&
@@ -747,26 +725,26 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       <div className="grid grid-cols-6 gap-2">
         <MetricCard
           icon={Layers}
-          label={(s as any).activityMetricTotal || '最近请求'}
+          label={(s as any).activityMetricTotal || '筛选内请求'}
           value={String(stats.total_count)}
           selected={filter.statuses.length === 0}
           onClick={() => setFilter((prev) => ({ ...prev, statuses: [] }))}
-          title={(s as any).activityMetricTotalFilterTitle || '点击查看全部请求'}
+          title={(s as any).activityMetricScopeTooltip || '统计当前筛选条件下的全部日志，不受分页影响'}
         />
         <MetricCard
           icon={CircleAlert}
           label={(s as any).activityMetricFailed || '异常请求'}
           value={String(stats.failed_count)}
           warning
-          selected={filter.statuses.length === 2 && filter.statuses.includes('4xx') && filter.statuses.includes('5xx')}
-          onClick={() => setFilter((prev) => ({ ...prev, statuses: ['4xx', '5xx'] }))}
+          selected={filter.statuses.length === 1 && filter.statuses.includes('failed')}
+          onClick={() => setFilter((prev) => ({ ...prev, statuses: ['failed'] }))}
           title={(s as any).activityMetricFailedFilterTitle || '点击筛选失败请求 (4xx / 5xx)'}
         />
         <MetricCard
           icon={Bolt}
           label={(s as any).activityMetricFirstToken || '首字耗时'}
-          value={ttftSplit.value}
-          unit={ttftSplit.unit}
+          value={ttftSplit?.value ?? '--'}
+          unit={ttftSplit?.unit}
           tone="#E11D48"
           drillDown
           onClick={() => setShowLatencyStats(true)}
@@ -775,18 +753,23 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         <MetricCard
           icon={Gauge}
           label={(s as any).activityMetricTps || '输出速率'}
-          value={stats.average_tps > 0 ? stats.average_tps.toFixed(1) : '--'}
-          unit="t/s"
+          value={tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : '--'}
+          unit={tpsValue != null ? 't/s' : undefined}
+          badge={e2eTps != null ? (s as any).activityE2eBadge || 'E2E' : undefined}
           tone="var(--md-sys-color-primary)"
           drillDown
           onClick={() => setShowLatencyStats(true)}
-          title={(s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'}
+          title={
+            e2eTps != null
+              ? (s as any).activityAvgE2eTpsTooltip || '无可测生成速率时展示端到端吞吐（输出 Token ÷ 总耗时）'
+              : (s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'
+          }
         />
         <MetricCard
           icon={Timer}
           label={(s as any).activityMetricDuration || '会话耗时'}
-          value={durationSplit.value}
-          unit={durationSplit.unit}
+          value={durationSplit?.value ?? '--'}
+          unit={durationSplit?.unit}
           tone="#D97706"
           drillDown
           onClick={() => setShowLatencyStats(true)}
@@ -795,10 +778,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         <MetricCard
           icon={Database}
           label={(s as any).activityMetricCacheHit || '缓存命中率'}
-          value={stats.cache_hit_rate > 0 ? stats.cache_hit_rate.toFixed(1) : '0.0'}
-          unit="%"
+          value={cacheAvailable ? stats.cache_hit_rate.toFixed(1) : '--'}
+          unit={cacheAvailable ? '%' : undefined}
           tone="#059669"
-          title={(s as any).activityMetricCacheHitTooltip || '缓存读取占总输入的比例'}
+          title={(s as any).activityMetricCacheHitTooltip || '缓存读取占总输入的比例（含缓存写入）'}
         />
       </div>
 
@@ -807,82 +790,78 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       <div ref={listTopRef} />
       <div className="flex flex-col space-y-3 pb-4">
         {logs.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-16 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400 space-y-2">
-            <Clock size={36} className="text-slate-300 stroke-[1.5]" />
-            <div className="text-sm font-medium">暂无匹配的历史调用日志</div>
-            <div className="text-xs text-slate-400">所有宿主的推理交互将在此实时归档</div>
+          <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
+            {hasActiveQuery ? <SearchX size={36} className="stroke-[1.5] opacity-60" /> : <Clock size={36} className="stroke-[1.5] opacity-60" />}
+            <div className="text-sm font-medium">
+              {hasActiveQuery
+                ? (s as any).activityNoMatchingLogs || '未找到匹配日志'
+                : (s as any).activityEmpty || '暂无请求日志'}
+            </div>
+            <div className="text-xs opacity-70">
+              {hasActiveQuery
+                ? (s as any).activityNoMatchingDesc || '尝试调整关键词或清除筛选条件'
+                : (s as any).activityEmptyDesc || '模型调用发生后将在此实时归档'}
+            </div>
           </div>
         )}
         {logs.map((log) => {
-          const shortId = log.id.slice(0, 8);
-          const date = new Date(log.timestamp);
-          const mainTime = date.toLocaleTimeString('zh-CN', {
-            hour12: false,
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          });
-          const millisPart = `.${String(date.getMilliseconds()).padStart(3, '0')}`;
+
+          const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp);
 
           // 端点语义按真实路径与工具名解析
-          const endpoint = resolveActivityEndpoint(log.path);
-          const phaseLabel = resolveEndpointPhaseLabel(log);
+          const phaseLabel = log.status_code === 0 && !log.path?.trim()
+            ? (language === 'en-US' ? 'Request in progress' : '请求处理中')
+            : resolveEndpointPhaseLabel(log, language === 'en-US');
           const visualCategory = resolveEndpointVisualCategory(log);
-          const identity = parseModelIdentity(log.model_identity_json);
-          const modelLabel = resolveModelLabel(log) || endpoint.displayName;
-          const provider = log.provider_name || identity.provider_vendor || '';
-          const modelDisplay =
-            !log.is_official_passthrough && provider ? `${provider} / ${modelLabel}` : modelLabel;
-          const upstream = resolveUpstreamModel(log);
+          const modelDisplay = activityModelSubtitle(log, modelConfig, language === 'en-US');
+          const upstream = activityResponseModel(log);
+          const tokenTotal = activityTotalTokens(log);
+          const cost = activityCost(log, language === 'en-US');
+          const routeReason = maskActivityTextEmails(activityRoutingReason(log), isPrivacyMode);
 
           // 状态语义 1:1 对齐 CMP ActivityLogRow：
-          // 200..399 成功色条；3xx/4xx 徽章 warning；5xx error；取消态中性。
+          // 3xx/4xx 徽章 warning；5xx error；取消态中性。
           const code = log.status_code || 0;
           const isCancelled = log.error_source === 'REQUEST_CANCELLED';
           const isZero = code === 0 && !isCancelled;
-          const isSuccess = code >= 200 && code < 400;
-          const statusBarColor = isZero
-            ? 'var(--md-sys-color-primary)'
-            : isCancelled
-              ? 'var(--md-sys-color-on-surface-variant)'
-              : isSuccess
-                ? '#10B981'
-                : '#F43F5E';
           const statusClass = isCancelled
             ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
             : isZero
-              ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+              ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60'
               : code < 300
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
                 : code < 500
                   ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
                   : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
-          const statusText = isCancelled ? '已取消' : String(code);
+          const en = language === 'en-US';
+          const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
+          const statusBorder = isZero ? 'border-l-sky-500' : isCancelled ? 'border-l-slate-400'
+            : code >= 200 && code < 400 ? 'border-l-emerald-500' : 'border-l-rose-500';
 
           const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
-            relay: (s as any).activityStrategyRelay,
-            sticky: (s as any).activityStrategySticky,
-            roundRobin: (s as any).activityStrategyRoundRobin,
-            resetFirst: (s as any).activityStrategyResetFirst,
+            relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
+            sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
+            roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
+            resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
           });
-          const StrategyIcon = strategyIcon(log.routing_strategy);
+          const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
           const clientInfo = classifyClientSource(log.client_source);
           const ClientIcon = clientSourceIcon(clientInfo.kind);
-          const latencyTier = resolveLatencyTier(log.first_token_ms != null ? Number(log.first_token_ms) : null, {
-            instant: (s as any).activityLatencyTierInstant,
-            fast: (s as any).activityLatencyTierFast,
-            normal: (s as any).activityLatencyTierNormal,
-            slow: (s as any).activityLatencyTierSlow,
-          });
-          const sessionId = log.session_id || '';
-          const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : 0;
+          const firstTokenMs = log.first_token_ms != null && log.first_token_ms > 0 ? log.first_token_ms : null;
+          const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--md-sys-color-on-surface)]'
+            : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
+            : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+          const durationTone = log.duration_ms <= 0 ? 'text-[var(--md-sys-color-on-surface)]'
+            : log.duration_ms <= 5000 ? 'text-emerald-600 dark:text-emerald-400'
+            : log.duration_ms <= 15000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+
           const isSelected = selectedLog?.id === log.id;
 
           return (
             <div
               key={log.id}
               onClick={() => handleSelectLog(log)}
-              className={`group relative overflow-hidden rounded-[10px] border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+              className={`group relative min-h-[72px] overflow-hidden rounded-[10px] border border-l-4 ${statusBorder} cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
                 isSelected
                   ? 'border-[var(--md-sys-color-primary)]'
                   : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_60%,transparent)]'
@@ -895,11 +874,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   : 'var(--md-sys-color-surface)',
               }}
             >
-              <span
-                className="absolute left-0 top-0 bottom-0 w-1"
-                style={{ backgroundColor: statusBarColor }}
-              />
-              <div className="flex flex-col gap-2.5 px-4 py-3.5 pl-5">
+              <div className="flex flex-col gap-2.5 px-4 py-3.5">
                 {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
@@ -907,24 +882,27 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       label={phaseLabel}
                       category={visualCategory}
                       retryCount={log.retry_count}
-                      retryLabel={`重试 ${log.retry_count}`}
+                      retryLabel={`${en ? 'Retry' : '重试'} ${log.retry_count}`}
                     />
+
                     {searchTerm.trim() &&
                       log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
                         <span className="truncate text-[11px] font-mono text-[var(--md-sys-color-on-surface-variant)]/70">
                           {highlightMatch(log.path, searchTerm)}
                         </span>
                       )}
-                    <span className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-                      {highlightMatch(modelDisplay, searchTerm)}
-                    </span>
+                    {modelDisplay && (
+                      <span className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                        {highlightMatch(modelDisplay, searchTerm)}
+                      </span>
+                    )}
                     {upstream && (
                       <button
                         onClick={(e) => handleCopy(upstream, e)}
                         className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-1.5 py-0.5 text-[11px] font-mono font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
                         title={`${(s as any).topologyTickerUpstreamModelTooltip || '上游实际模型'}: ${upstream}`}
                       >
-                        上游 {upstream}
+                        {en ? 'Upstream' : '上游'} {upstream}
                       </button>
                     )}
                   </div>
@@ -933,10 +911,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     <span className="text-xs font-mono font-medium text-[var(--md-sys-color-on-surface-variant)]/85">
                       {mainTime}
                     </span>
-                    <span className="text-[11px] font-mono text-[var(--md-sys-color-on-surface-variant)]/40">
-                      {millisPart}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
+                    {millisPart && <span className="text-[11px] font-mono text-[var(--md-sys-color-on-surface-variant)]/40">{millisPart}</span>}
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
+                      {isZero && <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" />}
                       {statusText}
                     </span>
                   </div>
@@ -961,73 +938,58 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       <ClientIcon size={11} />
                       {clientInfo.label}
                     </span>
-                    {strategyBadge && (
+                    {log.routed_account_email?.trim() && (
                       <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${strategyBadge.className}`}
+                        className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
+                        title={[clientInfo.label, modelDisplay, strategyBadge?.label, displayEmail(log.routed_account_email), routeReason].filter(Boolean).join(' · ')}
                       >
-                        <StrategyIcon size={11} />
-                        {strategyBadge.label}
+                        <StrategyIcon size={11} className="shrink-0" />
+                        <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
+                          {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
+                        </span>
                       </span>
                     )}
-                    {sessionId && (
+                    {log.session_id && (
                       <button
-                        onClick={(e) => handleCopy(sessionId, e)}
-                        className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
-                        title={`${(s as any).activityBadgeSessionTitle || '会话'} ${sessionId}`}
+                        onClick={(e) => handleCopy(log.session_id!, e)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
+                        title={en ? 'Copy full session ID' : '点击复制完整会话 ID' }
                       >
-                        {sessionId.slice(0, 8)}
+                        <span>ID: {log.session_id.slice(0, 8)}</span>
+                        {copiedId === log.session_id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
                       </button>
                     )}
-                    <span className="max-w-[180px] truncate font-medium text-[var(--md-sys-color-on-surface)]">
-                      {displayEmail(log.routed_account_email || log.host_account_email)}
-                    </span>
-                    <button
-                      onClick={(e) => handleCopy(log.id, e)}
-                      className="flex shrink-0 items-center gap-1 font-mono text-[var(--md-sys-color-on-surface-variant)]/70 hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
-                      title="点击复制完整 ID"
-                    >
-                      <span>ID: {shortId}</span>
-                      {copiedId === log.id ? (
-                        <Check size={11} className="text-emerald-600" />
-                      ) : (
-                        <Copy size={11} />
-                      )}
-                    </button>
                   </div>
 
-                  {/* 右侧性能指标链条（1:1 对齐 CMP ActivityRowMetricsSummary） */}
-                  <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px]">
-                    {firstTokenMs > 0 && (
-                      <>
-                        <span
-                          className={`font-semibold ${latencyTier?.className ?? 'text-rose-500'}`}
-                          title={latencyTier ? `首字延迟分档：${latencyTier.label}` : undefined}
-                        >
-                          首字 {formatSec(firstTokenMs)}
+                  {/* 指标仅显示已观测到的值，按 CMP 的首字 · 总耗时 ·〔Token 费用〕分组。 */}
+                  {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 font-mono text-[11px]">
+                      {firstTokenMs !== null && (
+                        <span className={`font-semibold ${firstTone}`} title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}>
+                          {en ? 'TTFT' : '首字'} {activityDuration(firstTokenMs)}
                         </span>
-                        <span className="text-[var(--md-sys-color-outline)]/40">·</span>
-                      </>
-                    )}
-                    <span className="font-semibold text-[var(--md-sys-color-on-surface)]">
-                      总耗时 {formatSec(log.duration_ms)}
-                    </span>
-                    <span className="text-[var(--md-sys-color-outline)]/40">·</span>
-                    <span
-                      className="text-[var(--md-sys-color-on-surface-variant)]"
-                      title={buildTokenTooltip(log, (s as any).activityTokenTooltip)}
-                    >
-                      {formatTokens(log.total_tokens)}
-                    </span>
-                    <span className="font-semibold text-[var(--md-sys-color-primary)]">
-                      {formatCost(log.total_tokens, log)}
-                    </span>
-                  </div>
+                      )}
+                      {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && <span className="opacity-40">·</span>}
+                      {!isZero && <span className={`font-semibold ${durationTone}`}>{en ? 'Duration' : '总耗时'} {activityDuration(log.duration_ms)}</span>}
+                      {!isZero && (tokenTotal !== null || cost) && <span className="opacity-40">·</span>}
+                      {(tokenTotal !== null || cost) && (
+                        <span className="inline-flex items-center gap-1.5">
+                          {tokenTotal !== null && (
+                            <span className="text-[var(--md-sys-color-on-surface-variant)]" title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}>
+                              {activityTokenLabel(tokenTotal)}
+                            </span>
+                          )}
+                          {cost && <span className="font-semibold text-[var(--md-sys-color-primary)]" title={cost.tooltip}>{cost.label}</span>}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 错误原因：1:1 对齐 CMP ActivityLogRow 的行内错误展示 */}
-                {(log.error_message || log.error_source) && (
+                {log.error_message?.trim() && (
                   <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)]">
-                    {highlightMatch(log.error_message || log.error_source || '', searchTerm)}
+                    {highlightMatch(log.error_message, searchTerm)}
                   </div>
                 )}
               </div>
@@ -1041,6 +1003,15 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       <div className="flex items-center justify-between pt-2 pb-6 border-t border-[var(--md-sys-color-outline-variant)]/70 text-xs text-[var(--md-sys-color-on-surface-variant)]">
         <div>
           共 <strong className="text-[var(--md-sys-color-on-surface)] font-mono">{total}</strong> 条
+          {currentPage > 1 && (
+            <button
+              onClick={() => setCurrentPage(1)}
+              className="ml-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] cursor-pointer"
+            >
+              <Zap size={11} />
+              {(s as any).activityBackToLive || '回到实时'}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center space-x-4">
@@ -1093,6 +1064,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         filter={filter}
         totalCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
         matchingCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
+        showEndpointsFilter={collectNonChatLogs}
         onChange={(next) => {
           setFilter(next);
           setCurrentPage(1);
