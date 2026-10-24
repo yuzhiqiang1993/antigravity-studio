@@ -2892,8 +2892,8 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		respBody = data
 
 		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(hostAccount); ok {
-				hostAccount = refreshedAcc
+			if refreshedAcc, ok := s.recoverFromUnauthorized(catalogAccount); ok {
+				catalogAccount = refreshedAcc
 				tokenRefreshed = true
 				continue
 			}
