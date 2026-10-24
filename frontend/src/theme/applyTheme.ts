@@ -83,11 +83,14 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
   root.style.setProperty('--md-sys-color-error-container', scheme.errorContainer);
   root.style.setProperty('--md-sys-color-on-error-container', scheme.onErrorContainer);
 
-  // WCAG AAA Text Tokens
+  // WCAG AA/AAA Text Tokens
   root.style.setProperty('--studio-text-primary', textColors.primary);
   root.style.setProperty('--studio-text-secondary', textColors.secondary);
   root.style.setProperty('--studio-text-tertiary', textColors.tertiary);
   root.style.setProperty('--studio-text-muted', textColors.muted);
+  // 强调文字：浅色取 onPrimaryContainer（比 primary 深一档，可过 4.5:1），
+  // 深色取 primary（保留色相，且各色板在深色底上均 ≥4.7:1）。
+  root.style.setProperty('--studio-text-accent', isDark ? scheme.primary : scheme.onPrimaryContainer);
 
   if (isMyGo()) {
     void StudioApi.setWindowBackgroundColor(scheme.surface).catch((error) => {

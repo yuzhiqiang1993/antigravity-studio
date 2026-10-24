@@ -29,7 +29,7 @@ export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
       themeMode: 'dark',
-      palette: 'purple', // 默认对齐 CMP 核心默认/dawn 配色
+      palette: 'white', // 默认白曜极简；历史色板由 normalizePaletteId 映射到最近的一套
       language: 'zh-CN',
       reduceMotion: false,
 

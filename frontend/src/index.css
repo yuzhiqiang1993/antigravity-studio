@@ -63,6 +63,9 @@
   --studio-text-secondary: #334155;
   --studio-text-tertiary: #475569;
   --studio-text-muted: #5A6B80;
+  /* 强调文字：浅色取调色板 onPrimaryContainer（比 primary 深一档），
+     深色取 primary。primary 保留给填充、图标、进度条等非文字场景。 */
+  --studio-text-accent: #0369A1;
 
   /* Icon Design Tokens (1:1 对齐 CMP ThemePalettes 高对比度石板深灰，彻底消除发浅发虚) */
   --studio-icon-base: #334155;
@@ -145,14 +148,16 @@ html {
    自适应 8 大主题色彩体系（赤橙黄绿青蓝紫 + 极简纯白）
    ========================================================================== */
 .studio-ambient-background {
-  background-color: var(--md-sys-color-surface, #FAF4F6);
+  /* 页面底读 background 而非 surface：surface 是卡片/弹窗的浅色，
+     两者同值时页面和卡片会糊成一片。 */
+  background-color: var(--md-sys-color-background, #FAF4F6);
   background-image: linear-gradient(
     135deg,
-    var(--md-sys-color-surface) 0%,
-    var(--md-sys-color-surface) 20%,
+    var(--md-sys-color-background) 0%,
+    var(--md-sys-color-background) 20%,
     color-mix(in srgb, var(--md-sys-color-primary-container) 30%, transparent) 50%,
     color-mix(in srgb, var(--md-sys-color-secondary-container) 35%, transparent) 80%,
-    var(--md-sys-color-surface) 100%
+    var(--md-sys-color-background) 100%
   );
   transition: background-color 0.25s ease, background-image 0.25s ease;
 }
@@ -168,7 +173,7 @@ html.dark .studio-ambient-background {
   );
 }
 
-/* 纯白调色板下浅色模式为 100% 极致纯白 */
+/* 纯白调色板下浅色模式保持 100% 纯白底，卡片靠 #F8FAFC 与描边、阴影分层。 */
 html[data-palette="white"]:not(.dark) .studio-ambient-background {
   background-color: #FFFFFF;
   background-image: none;

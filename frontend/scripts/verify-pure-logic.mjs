@@ -1151,7 +1151,7 @@ async function main() {
     let failNativeSave = true;
     let configReads = 0;
     let backendConfig = {
-      theme_mode: 'light', theme_palette: 'purple', language: 'zh-CN', reduce_motion: false,
+      theme_mode: 'light', theme_palette: 'red', language: 'zh-CN', reduce_motion: false,
       providers: [{ id: 'existing' }],
     };
     globalThis.mygo = {
@@ -1189,7 +1189,7 @@ async function main() {
     useThemeStore.getState().syncFromConfig(backendConfig);
     for (const [action, key, value, previous] of [
       ['setThemeMode', 'themeMode', 'dark', 'light'],
-      ['setPalette', 'palette', 'blue', 'purple'],
+      ['setPalette', 'palette', 'blue', 'red'],
       ['setLanguage', 'language', 'en-US', 'zh-CN'],
     ]) {
       useNotificationStore.getState().reset();
