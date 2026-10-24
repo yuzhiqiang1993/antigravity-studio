@@ -223,20 +223,22 @@ test('Gemini scope keeps all accounts regardless of Argon capability; Claude ret
   }
 });
 
-test('screen Pro subfilter composes with existing search/sort results; only both denied is unopened', () => {
-  const displayAccounts = ['enabled', 'unopened', 'partial', 'unknown'].map((id) => ({ id }));
+test('screen tier filter preserves search/sort results and includes all Pro capabilities', () => {
+  const proAccounts = ['enabled', 'unopened', 'partial', 'unknown'].map((id) => ({ id }));
+  const displayAccounts = [...proAccounts, { id: 'free' }];
   const quotas = {
     enabled: independent,
     unopened: { ...independent, models: enabledModels.map((model) => ({ ...model, disabled: true })) },
     partial: { ...independent, models: [enabledModels[0]] },
     unknown: { ...independent, models: [] },
+    free: { paidTierId: 'free-tier' },
   };
-  for (const proFilter of ['all', 'enabled', 'unopened', 'partial', 'unknown']) {
-    const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts, quotas, tierFilter: 'PRO', proFilter });
-    assert.deepEqual(visibleAccounts.map((a) => a.id), proFilter === 'all' ? displayAccounts.map((a) => a.id) : [proFilter]);
+  for (const tierFilter of ['ALL', 'PRO']) {
+    const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts, quotas, tierFilter });
+    assert.deepEqual(visibleAccounts, tierFilter === 'ALL' ? displayAccounts : proAccounts);
   }
-  const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts: displayAccounts.slice(1), quotas, tierFilter: 'PRO', proFilter: 'enabled' });
-  assert.deepEqual(visibleAccounts, []);
+  const { visibleAccounts } = screenValues(['visibleAccounts'], { displayAccounts: displayAccounts.slice(1), quotas, tierFilter: 'PRO' });
+  assert.deepEqual(visibleAccounts, proAccounts.slice(1));
 });
 
 test('screen relay state never falls back to another group or unscoped serving IDs', () => {

@@ -2,12 +2,6 @@
 export const enUS = {
 
 
-  accountsProAll: "All Pro",
-  accountsNewModelsEnabled: "New models enabled",
-  accountsNewModelsUnopened: "New models not enabled",
-  accountsNewModelsPartial: "Partially enabled",
-  accountsCapabilityUnknown: "Unconfirmed",
-
   accountsNewModelsHint: "Gemini 4 Argon and Opus 5.5 enabled",
   accountsSupportsArgon: "Supports Argon",
   accountsSupportsOpus55: "Supports Opus 5.5",

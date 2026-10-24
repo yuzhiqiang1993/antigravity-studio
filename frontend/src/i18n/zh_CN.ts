@@ -2,12 +2,6 @@
 export const zhCN = {
 
 
-  accountsProAll: "全部 Pro",
-  accountsNewModelsEnabled: "新模型已开放",
-  accountsNewModelsUnopened: "新模型未开放",
-  accountsNewModelsPartial: "部分开放",
-  accountsCapabilityUnknown: "待确认",
-
   accountsNewModelsHint: "已开放 Gemini 4 Argon 和 Opus 5.5",
   accountsSupportsArgon: "支持 Argon",
   accountsSupportsOpus55: "支持 Opus 5.5",
