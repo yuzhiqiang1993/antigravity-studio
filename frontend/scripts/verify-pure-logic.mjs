@@ -484,6 +484,15 @@ async function main() {
   };
   const zhKeys = dictKeys('src/i18n/zh_CN.ts');
   const enKeys = dictKeys('src/i18n/en_US.ts');
+  // 各攻坚线增量词条（l5_*/l6_*）在运行时合并进同一字典，校验必须一并纳入，
+  // 否则新增分区词条会被误判为悬空键。
+  const incrementalDirs = ['l5_sessions', 'l5_activity', 'l5_usage', 'l6_settings', 'l6_global'];
+  for (const name of incrementalDirs) {
+    for (const key of dictKeys(`src/i18n/${name}.ts`)) {
+      zhKeys.add(key);
+      enKeys.add(key);
+    }
+  }
 
   const onlyZh = [...zhKeys].filter((k) => !enKeys.has(k));
   const onlyEn = [...enKeys].filter((k) => !zhKeys.has(k));
@@ -1192,19 +1201,16 @@ async function main() {
       check('theme save rejection reports error ' + key, useNotificationStore.getState().notice?.kind, 'ERROR');
     }
     const { useModelStore } = await loadModule('src/stores/useModelStore.ts');
-    const { useSettingsStore } = await loadModule('src/stores/useSettingsStore.ts');
     useModelStore.setState({ config: backendConfig });
-    useSettingsStore.setState({ config: backendConfig });
     const readsBeforeFailedSaves = configReads;
     for (const [name, action] of [
       ['model.saveConfig', () => useModelStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
       ['model.saveProvider', () => useModelStore.getState().saveProvider({ id: 'new' })],
       ['model.deleteProvider', () => useModelStore.getState().deleteProvider('existing')],
-      ['settings.saveConfig', () => useSettingsStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
     ]) {
       await expectSaveRejection(name + ' propagates rejection', action);
       check(name + ' does not publish failed config',
-        useModelStore.getState().config === backendConfig && useSettingsStore.getState().config === backendConfig, true);
+        useModelStore.getState().config === backendConfig, true);
     }
     check('store rejection skips success refresh', configReads, readsBeforeFailedSaves);
     failNativeSave = false;
@@ -1222,8 +1228,6 @@ async function main() {
       check('theme successful save has no error ' + key, useNotificationStore.getState().notice, null);
     }
     const savedConfig = { ...backendConfig, theme_mode: 'system' };
-    await useSettingsStore.getState().saveConfig(savedConfig);
-    check('settings store publishes after success', useSettingsStore.getState().config === savedConfig, true);
     const readsBeforeSuccess = configReads;
     await useModelStore.getState().saveConfig(savedConfig);
     check('model store refreshes after success', configReads, readsBeforeSuccess + 1);

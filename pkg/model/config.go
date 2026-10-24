@@ -43,7 +43,6 @@ type AppConfig struct {
 	ReduceMotion                    bool                               `json:"reduce_motion"`
 	ThemePalette                    string                             `json:"theme_palette"`
 	AutoCheckUpdate                 bool                               `json:"auto_check_update"`
-	IncludePrerelease               bool                               `json:"include_prerelease"`
 	IgnoredVersion                  *string                            `json:"ignored_version"`
 	LastCheckUpdateTimestamp        int64                              `json:"last_check_update_timestamp"`
 	DeveloperMode                   bool                               `json:"developer_mode"`

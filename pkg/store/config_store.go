@@ -85,7 +85,6 @@ func DefaultAppConfig() model.AppConfig {
 		ReduceMotion:                   false,
 		ThemePalette:                   "purple",
 		AutoCheckUpdate:                true,
-		IncludePrerelease:              false,
 		DeveloperMode:                  false,
 		ActivityAutoScroll:             true,
 		CollectNonChatLogs:             false,

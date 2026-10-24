@@ -19,6 +19,9 @@ export interface OutboundProxyDraft {
   host: string;
   port: number;
   fallbackToDirect: boolean;
+  /** 代理基础认证（可选），与后端 `outbound_proxy.auth` 一一对应。 */
+  username?: string;
+  password?: string;
 }
 
 /** 连通性测试结果（1:1 对齐 CMP `OutboundProxyTestResult`）。 */
@@ -43,17 +46,23 @@ export const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
 export function readOutboundProxy(config: AppConfig | null): OutboundProxyDraft {
   const raw = (config as unknown as { outbound_proxy?: Record<string, unknown> } | null)?.outbound_proxy;
   if (!raw) return DEFAULT_OUTBOUND_PROXY;
+  const auth = raw.auth as { username?: string; password?: string } | undefined;
   return {
     mode: ((raw.mode as OutboundProxyMode) ?? 'auto'),
     protocol: ((raw.protocol as OutboundProxyProtocol) ?? 'http'),
     host: String(raw.host ?? ''),
     port: Number(raw.port ?? 0),
     fallbackToDirect: raw.fallback_to_direct !== false,
+    username: auth?.username ?? '',
+    password: auth?.password ?? '',
   };
 }
 
 /** 写回 AppConfig（保持其余字段不变，对齐 CMP `settingsViewModel.saveOutboundProxy`）。 */
 export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft): AppConfig {
+  // 任一凭据为空时不写 auth，避免把空用户名下发给上游。
+  const username = (draft.username ?? '').trim();
+  const auth = username ? { username, password: draft.password ?? '' } : undefined;
   return {
     ...config,
     outbound_proxy: {
@@ -62,6 +71,7 @@ export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft)
       host: draft.host,
       port: draft.port,
       fallback_to_direct: draft.fallbackToDirect,
+      ...(auth ? { auth } : {}),
     },
   } as unknown as AppConfig;
 }
@@ -121,9 +131,10 @@ export const CompactManualProxyForm: React.FC<{
   onProtocolChange: (protocol: OutboundProxyProtocol) => void;
   onHostChange: (host: string) => void;
   onPortChange: (port: number) => void;
+  onAuthChange: (auth: { username: string; password: string }) => void;
   onApply: () => void;
-}> = ({ draft, hasChanges, onProtocolChange, onHostChange, onPortChange, onApply }) => {
-  const { s } = useTranslation();
+}> = ({ draft, hasChanges, onProtocolChange, onHostChange, onPortChange, onAuthChange, onApply }) => {
+  const { t, s } = useTranslation();
 
   const hostError = draft.host.trim() === '' || draft.host.includes('://') || draft.host.includes('/');
   const portError = draft.port < 1 || draft.port > 65535;
@@ -132,73 +143,98 @@ export const CompactManualProxyForm: React.FC<{
     'h-[30px] rounded-md border bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 text-xs font-medium text-[var(--md-sys-color-on-surface)] outline-none transition-colors';
 
   return (
-    <div
-      className={clsx(
-        'flex w-full items-center gap-2 rounded-xl border px-4 py-2',
-        'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]',
-        'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)]'
-      )}
-    >
-      {/* 协议切换胶囊 (HTTP / SOCKS5) */}
-      <StudioPillGroup<OutboundProxyProtocol>
-        selectedValue={draft.protocol}
-        onSelect={onProtocolChange}
-        itemPaddingX={8}
-        fontSize={11}
-        options={[
-          { value: 'http', label: 'HTTP' },
-          { value: 'socks5', label: 'SOCKS5' },
-        ]}
-      />
-
-      {/* 主机输入框 */}
-      <input
-        type="text"
-        value={draft.host}
-        placeholder={s.settingsOutboundHost}
-        onChange={(e) => onHostChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !hostError && !portError) onApply();
-        }}
-        className={clsx(inputBase, 'min-w-0 flex-1')}
-        style={{
-          borderColor: hostError
-            ? 'var(--md-sys-color-error)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)',
-        }}
-      />
-
-      <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">:</span>
-
-      {/* 端口输入框 */}
-      <input
-        type="text"
-        inputMode="numeric"
-        value={draft.port > 0 ? String(draft.port) : ''}
-        placeholder={s.settingsOutboundPort}
-        onChange={(e) => {
-          const digits = e.target.value.replace(/\D/g, '');
-          onPortChange(digits === '' ? 0 : Number(digits));
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !hostError && !portError) onApply();
-        }}
-        className={clsx(inputBase, 'w-[76px] text-center font-mono')}
-        style={{
-          borderColor: portError
-            ? 'var(--md-sys-color-error)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)',
-        }}
-      />
-
-      <button
-        type="button"
-        onClick={onApply}
-        disabled={hostError || portError || !hasChanges}
-        className="h-[30px] shrink-0 cursor-pointer rounded-md bg-[var(--md-sys-color-primary)] px-3 text-[11px] font-semibold text-[var(--md-sys-color-on-primary)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+    <div className="flex w-full flex-col gap-2">
+      <div
+        className={clsx(
+          'flex w-full items-center gap-2 rounded-xl border px-4 py-2',
+          'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]',
+          'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)]'
+        )}
       >
-        {s.commonSave}
-      </button>
+        {/* 协议切换胶囊 (HTTP / SOCKS5) */}
+        <StudioPillGroup<OutboundProxyProtocol>
+          selectedValue={draft.protocol}
+          onSelect={onProtocolChange}
+          itemPaddingX={8}
+          fontSize={11}
+          options={[
+            { value: 'http', label: 'HTTP' },
+            { value: 'socks5', label: 'SOCKS5' },
+          ]}
+        />
+
+        {/* 主机输入框 */}
+        <input
+          type="text"
+          value={draft.host}
+          placeholder={s.settingsOutboundHost}
+          onChange={(e) => onHostChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !hostError && !portError) onApply();
+          }}
+          className={clsx(inputBase, 'min-w-0 flex-1')}
+          style={{
+            borderColor: hostError
+              ? 'var(--md-sys-color-error)'
+              : 'color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)',
+          }}
+        />
+
+        <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">:</span>
+
+        {/* 端口输入框 */}
+        <input
+          type="text"
+          inputMode="numeric"
+          value={draft.port > 0 ? String(draft.port) : ''}
+          placeholder={s.settingsOutboundPort}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, '');
+            onPortChange(digits === '' ? 0 : Number(digits));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !hostError && !portError) onApply();
+          }}
+          className={clsx(inputBase, 'w-[76px] text-center font-mono')}
+          style={{
+            borderColor: portError
+              ? 'var(--md-sys-color-error)'
+              : 'color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)',
+          }}
+        />
+
+        <button
+          type="button"
+          onClick={onApply}
+          disabled={hostError || portError || !hasChanges}
+          className="h-[30px] shrink-0 cursor-pointer rounded-md bg-[var(--md-sys-color-primary)] px-3 text-[11px] font-semibold text-[var(--md-sys-color-on-primary)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {s.commonSave}
+        </button>
+      </div>
+
+      {/* 代理认证（可选）：留空表示该代理无需鉴权 */}
+      <div className="flex w-full items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
+        <span className="shrink-0 text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+          {t('settingsOutboundAuthTitle' as never) || '代理认证（可选）'}
+        </span>
+        <input
+          type="text"
+          value={draft.username ?? ''}
+          placeholder={t('settingsOutboundAuthUsername' as never) || '用户名'}
+          autoComplete="off"
+          onChange={(e) => onAuthChange({ username: e.target.value, password: draft.password ?? '' })}
+          className={clsx(inputBase, 'min-w-0 flex-1')}
+        />
+        <input
+          type="password"
+          value={draft.password ?? ''}
+          placeholder={t('settingsOutboundAuthPassword' as never) || '密码'}
+          autoComplete="new-password"
+          onChange={(e) => onAuthChange({ username: draft.username ?? '', password: e.target.value })}
+          className={clsx(inputBase, 'min-w-0 flex-1 font-mono')}
+        />
+      </div>
     </div>
   );
 };
@@ -499,6 +535,7 @@ export const OutboundProxySettingsCard: React.FC<{
               }}
               onHostChange={(host) => updateDraftOnly({ ...draft, host })}
               onPortChange={(port) => updateDraftOnly({ ...draft, port })}
+              onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
               onApply={() => {
                 if (!hostError && !portError) updateDraftAndSave(draft);
               }}

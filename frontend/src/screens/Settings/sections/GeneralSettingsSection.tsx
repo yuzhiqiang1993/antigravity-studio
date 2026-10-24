@@ -10,6 +10,7 @@ import {
   Monitor,
   ChevronDown,
   Zap,
+  Bell,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
@@ -37,26 +38,6 @@ export type DefaultSwitchTarget = 'all' | 'ide_only' | 'app_cli_only' | 'remembe
 /** 宿主路径键（1:1 对齐 CMP `config.customHostPaths` 的四个键）。 */
 export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
 export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
-
-/** 按世代与类型分组（1:1 对齐 CMP GeneralSettingsSection 的 `modelGroups` 分组规则）。 */
-export function groupTitleModels(models: string[]): [string, string[]][] {
-  const groups = new Map<string, string[]>();
-  for (const modelId of models) {
-    const groupName = modelId.startsWith('gemini-3.8')
-      ? 'Gemini 3.8 Flash'
-      : modelId.startsWith('gemini-3.7')
-        ? 'Gemini 3.7 Flash'
-        : modelId.startsWith('gemini-3.6')
-          ? 'Gemini 3.6 Flash'
-          : modelId.startsWith('gemini-3.1')
-            ? 'Gemini 3.1 Pro'
-            : 'Gemini';
-    const bucket = groups.get(groupName);
-    if (bucket) bucket.push(modelId);
-    else groups.set(groupName, [modelId]);
-  }
-  return [...groups.entries()];
-}
 
 /** 主题调色板选项（完整对齐 CMP 8 大核心预设）。 */
 const PALETTE_IDS: ThemePaletteId[] = [
@@ -306,6 +287,23 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
           <StudioSwitch
             checked={config?.auto_check_update !== false}
             onChange={(checked) => onUpdateConfig({ auto_check_update: checked })}
+          />
+        </SettingRow>
+
+        <SettingsDivider />
+
+        {/* 桌面通知：控制账号切换等长耗时操作的系统级通知 */}
+        <SettingRow
+          icon={<Bell size={18} />}
+          title={s.settingsDesktopNotifications || '桌面通知'}
+          description={
+            s.settingsDesktopNotificationsDesc ||
+            '账号切换等后台操作完成后，弹出系统级通知提醒'
+          }
+        >
+          <StudioSwitch
+            checked={config?.desktop_notifications_enabled !== false}
+            onChange={(checked) => onUpdateConfig({ desktop_notifications_enabled: checked })}
           />
         </SettingRow>
       </SettingsCard>

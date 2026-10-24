@@ -11,6 +11,10 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
+
+/** 本地网关端口的可提交区间，与后端 `Server.Start` 的有效范围一致。 */
+const MIN_GATEWAY_PORT = 1024;
+const MAX_GATEWAY_PORT = 65535;
 import { dragRegionStyle } from "../../utils/windowControls";
 import type { OutboundProxyInspection } from "../../mygo";
 
@@ -28,7 +32,7 @@ import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSe
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { CustomHostPathDialog } from "./dialogs/CustomHostPathDialog";
-import { SettingsCard } from "./components/SettingRow";
+import { SettingsCard, SettingRow } from "./components/SettingRow";
 import { StudioSegmented } from "../../components/StudioSegmented";
 import { useTabContentTransition } from "../../components/motion/gsapMotion";
 import {
@@ -54,7 +58,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const storeConfig = useModelStore((s) => s.config);
   const activeConfig = propConfig ?? storeConfig;
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const str: Record<string, string> = s as any;
 
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
@@ -62,6 +66,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   // 本地代理端口
   const [proxyPort, setProxyPort] = useState(activeConfig?.go_proxy_port || DEFAULT_GATEWAY_PORT);
+  const [proxyPortError, setProxyPortError] = useState<string | null>(null);
   const [isRestartingProxy, setIsRestartingProxy] = useState(false);
 
   // 出站代理真实测试状态
@@ -138,15 +143,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   );
 
   const handleRestartProxy = async () => {
+    // 端口仅在 1024..65535 内可提交；否则后端会静默回退默认端口，用户得不到提示。
+    if (!Number.isInteger(proxyPort) || proxyPort < MIN_GATEWAY_PORT || proxyPort > MAX_GATEWAY_PORT) {
+      setProxyPortError(t("settingsPortInvalidRange", { min: MIN_GATEWAY_PORT, max: MAX_GATEWAY_PORT }));
+      return;
+    }
+    setProxyPortError(null);
     setIsRestartingProxy(true);
     try {
       const port = await StudioApi.restartProxy(proxyPort);
       setProxyPort(port);
       if (await handleUpdateConfig({ go_proxy_port: port })) {
-        notify.success(`本地代理已成功重启在端口 ${port}`);
+        notify.success(t("settingsPortUpdated", { port }));
       }
     } catch (err: any) {
-      notify.error(`重启本地代理失败: ${err?.message || "端口占用"}`);
+      notify.error(t("settingsPortRestartFailed", { error: err?.message || "端口占用" }));
     } finally {
       setIsRestartingProxy(false);
     }
@@ -162,6 +173,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         host: draft.host,
         port: draft.port,
         fallback_to_direct: draft.fallbackToDirect,
+        ...(draft.username?.trim()
+          ? { auth: { username: draft.username.trim(), password: draft.password ?? "" } }
+          : {}),
       });
       setOutboundTestResult(res);
       if (res?.success) {
@@ -244,32 +258,51 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {activeTab === "network" && (
         <div className="flex w-full flex-col gap-4">
           {/* 本地代理端口配置卡片 */}
-          <SettingsCard title="本地网关服务端口" icon={<Network size={18} />}>
-            <div className="flex items-center justify-between py-1">
-              <div>
-                <div className="text-xs font-bold text-slate-700">网关监听端口 (HTTP 反向代理)</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Studio 本地反向代理服务器监听的端口号 (默认 8321，遇占用自动顺延)
-                </div>
-              </div>
+          <SettingsCard title={s.settingsLocalProxyTitle} icon={<Network size={18} />}>
+            <SettingRow
+              icon={<Network size={18} />}
+              title={s.settingsPort}
+              description={s.settingsPortDescription}
+              error={proxyPortError}
+            >
               <div className="flex items-center gap-2">
                 <input
                   type="number"
+                  min={MIN_GATEWAY_PORT}
+                  max={MAX_GATEWAY_PORT}
                   value={proxyPort}
-                  onChange={(e) => setProxyPort(Number(e.target.value))}
-                  className="w-24 px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-center font-mono font-bold"
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setProxyPort(next);
+                    setProxyPortError(
+                      Number.isInteger(next) && next >= MIN_GATEWAY_PORT && next <= MAX_GATEWAY_PORT
+                        ? null
+                        : t("settingsPortInvalidRange", { min: MIN_GATEWAY_PORT, max: MAX_GATEWAY_PORT }),
+                    );
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleRestartProxy();
+                  }}
+                  className="w-24 px-3 py-1.5 rounded-xl border text-xs text-center font-mono font-bold"
+                  style={{
+                    borderColor: proxyPortError
+                      ? "var(--md-sys-color-error)"
+                      : "var(--md-sys-color-outline-variant)",
+                    backgroundColor: "var(--md-sys-color-surface-variant)",
+                    color: "var(--md-sys-color-on-surface)",
+                  }}
                 />
                 <button
                   type="button"
                   onClick={handleRestartProxy}
-                  disabled={isRestartingProxy}
-                  className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1"
+                  disabled={isRestartingProxy || Boolean(proxyPortError)}
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
                 >
                   {isRestartingProxy && <RefreshCw size={12} className="animate-spin" />}
-                  <span>应用端口</span>
+                  <span>{isRestartingProxy ? t("settingsPortApplying") : t("settingsPortApply")}</span>
                 </button>
               </div>
-            </div>
+            </SettingRow>
           </SettingsCard>
 
           {/* 出站代理设置卡片 (真实探测与网络配置) */}

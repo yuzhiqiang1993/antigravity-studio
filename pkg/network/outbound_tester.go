@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -126,7 +128,32 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 // 对齐 CMP PlatformNetworkConfig.inspectOutboundProxy 的纯路由判定，不发起网络请求。
 // actualProxyPort 为 Studio 本地监听端口；匹配该端口的本机代理必须剔除，避免请求打回自身。
 func InspectOutboundProxy(cfg model.OutboundProxyConfig, environment map[string]string, actualProxyPort int) model.OutboundProxyInspection {
-	return inspectOutboundProxy(cfg, environment, actualProxyPort, detectNativeSystemProxies)
+	return inspectOutboundProxy(cfg, environment, actualProxyPort, detectNativeSystemProxiesCached)
+}
+
+// systemProxyCacheTTL 系统代理探测结果的缓存时长。
+//
+// 全局出站代理在每次请求时选路，若每次都执行 scutil / reg 子进程会显著拖慢请求。
+// 系统代理设置变动对长连接影响很小，30s 足够及时。
+const systemProxyCacheTTL = 30 * time.Second
+
+var (
+	systemProxyCacheMu   sync.Mutex
+	systemProxyCache     []model.NetworkProxyEndpoint
+	systemProxyCacheTime time.Time
+)
+
+// detectNativeSystemProxiesCached 带 TTL 缓存的系统代理探测。
+func detectNativeSystemProxiesCached() []model.NetworkProxyEndpoint {
+	systemProxyCacheMu.Lock()
+	defer systemProxyCacheMu.Unlock()
+	if time.Since(systemProxyCacheTime) < systemProxyCacheTTL {
+		return systemProxyCache
+	}
+	detected := detectNativeSystemProxies()
+	systemProxyCache = detected
+	systemProxyCacheTime = time.Now()
+	return detected
 }
 
 func inspectOutboundProxy(
@@ -274,6 +301,85 @@ func dedupeEndpoints(items []model.NetworkProxyEndpoint) []model.NetworkProxyEnd
 	return out
 }
 
+// resolveGlobalProxyURL 按 Studio 全局出站代理配置为单次请求选路。
+//
+// 与 CMP `PlatformNetworkConfig.selectProxies` 等价：
+//   - auto   ：优先系统/环境代理，未探测到时返回 nil
+//   - direct ：始终直连
+//   - system ：仅系统代理
+//   - manual ：指定代理，无效或指向自身时返回 nil
+//
+// 返回 nil 表示本次未命中显式代理。
+func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gatewayPort int) *url.URL {
+	pick := func(endpoint model.NetworkProxyEndpoint) *url.URL {
+		if isSelfProxy(endpoint, gatewayPort) {
+			return nil
+		}
+		return ProxyURL(model.AccountProxyConfig{
+			Enabled:  true,
+			Protocol: endpoint.Protocol,
+			Host:     endpoint.Host,
+			Port:     endpoint.Port,
+			Username: authUsername(cfg.Auth),
+			Password: authPassword(cfg.Auth),
+		})
+	}
+
+	switch cfg.Mode {
+	case model.OutboundProxyModeDirect:
+		return nil
+	case model.OutboundProxyModeManual:
+		if strings.TrimSpace(cfg.Host) == "" || cfg.Port < 1 || cfg.Port > 65535 {
+			return nil
+		}
+		return pick(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
+	case model.OutboundProxyModeSystem:
+		for _, endpoint := range detectSystemProxies(req, nil, detectNativeSystemProxiesCached) {
+			if proxyURL := pick(endpoint); proxyURL != nil {
+				return proxyURL
+			}
+		}
+		return nil
+	default: // auto
+		for _, endpoint := range detectSystemProxies(req, nil, detectNativeSystemProxiesCached) {
+			if proxyURL := pick(endpoint); proxyURL != nil {
+				return proxyURL
+			}
+		}
+		if envProxy := resolveEnvironmentProxy(environmentMapForProxy()); envProxy != nil {
+			return pick(*envProxy)
+		}
+		return nil
+	}
+}
+
+func authUsername(auth *model.ProxyAuth) *string {
+	if auth == nil {
+		return nil
+	}
+	return &auth.Username
+}
+
+func authPassword(auth *model.ProxyAuth) *string {
+	if auth == nil {
+		return nil
+	}
+	return &auth.Password
+}
+
+// environmentMapForProxy 快照当前进程环境变量（只读）。
+func environmentMapForProxy() map[string]string {
+	env := os.Environ()
+	out := make(map[string]string, len(env))
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
 // TestOutboundProxy 真实测试出站代理连通性与往返延迟。
 // 1:1 对齐 CMP ConnectionTester.testOutboundProxy。
 func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig) *model.OutboundProxyTestResult {
@@ -305,6 +411,8 @@ func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig) *mode
 			Protocol: cfg.Protocol,
 			Host:     cfg.Host,
 			Port:     cfg.Port,
+			Username: authUsername(cfg.Auth),
+			Password: authPassword(cfg.Auth),
 		})
 
 		res := testProxyRoute(ctx, testTarget, proxyURL)

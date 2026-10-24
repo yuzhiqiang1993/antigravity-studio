@@ -22,6 +22,7 @@ type logItem struct {
 
 type ActivityStore struct {
 	db            *sql.DB
+	path          string
 	queue         chan logItem
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -69,6 +70,7 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 
 	store := &ActivityStore{
 		db:    db,
+		path:  dbPath,
 		queue: make(chan logItem, 2000),
 	}
 	store.ctx, store.cancel = context.WithCancel(context.Background())
@@ -245,7 +247,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 			tool_call_name, model_identity_json, extra_metadata_json, routing_strategy, is_subagent
 		) VALUES (
 			?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
 			?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
@@ -1057,9 +1059,42 @@ func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
 }
 
 // ClearLogs 清理全部日志
+//
+// DELETE 只打空闲页标记，不会缩小 db 文件；WAL 也需要 checkpoint 才能截断。
+// 两步都不做的话，用户清空日志后在文件管理器里看到的体积毫无变化。
 func (s *ActivityStore) ClearLogs() error {
-	_, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
-	return err
+	if _, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`); err != nil {
+		return err
+	}
+	// VACUUM 把释放出的页交还操作系统；必须先于 checkpoint，否则 WAL 会重新膨胀。
+	if _, err := s.db.Exec(`VACUUM;`); err != nil {
+		return fmt.Errorf("failed to compact activity db: %w", err)
+	}
+	return s.CheckpointWAL(context.Background())
+}
+
+// DatabaseSizeBytes 返回活动库的物理占用（db + wal + shm）。
+//
+// SQLite 的删除只会打空闲页标记，不计入 WAL 时体积感知会明显偏低，
+// 因此三者一并统计，与用户在文件管理器里看到的总量一致。
+func (s *ActivityStore) DatabaseSizeBytes() (int64, error) {
+	if s.path == "" {
+		return 0, fmt.Errorf("activity db path is unknown")
+	}
+	var total int64
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		info, err := os.Stat(s.path + suffix)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return total, err
+		}
+		if info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
+	return total, nil
 }
 
 // Close 优雅退出：先关闭队列通知 Worker Drain 所有积压日志，等待落盘完成后关闭数据库
