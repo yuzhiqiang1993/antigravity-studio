@@ -300,6 +300,7 @@ func TestUsageActivityForwarding(t *testing.T) {
 		{"byok gemini converted", model.ProtocolGeminiGenerateContent, "/v1/chat/completions", `{"responseId":"gemini-upstream","candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}`, false, false, false, 30, 0, 10, "priced-model"},
 		{"byok responses converted", model.ProtocolOpenAIResponses, "/v1/chat/completions", `{"id":"resp-upstream","object":"response","status":"completed","output":[],"usage":{"input_tokens":100,"output_tokens":40,"input_tokens_details":{"cached_tokens":30},"output_tokens_details":{"reasoning_tokens":10}}}`, false, false, false, 30, 0, 10, "priced-model"},
 		{"official", "", "/v1internal:generateContent", `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, false, 30, 0, 10, "claude-sonnet-4"},
+		{"official metadata-only stream", "", "/v1internal:streamGenerateContent", "data: " + `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}` + "\n\ndata: [DONE]\n\n", true, true, false, 30, 0, 10, "claude-sonnet-4"},
 		{"official retry", "", "/v1internal:generateContent", `{"responseId":"final-attempt","response":{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, true, 30, 0, 10, "claude-sonnet-4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -386,6 +387,9 @@ func TestUsageActivityForwarding(t *testing.T) {
 					}
 				}
 				if entry != nil {
+					if (!tc.stream || tc.name == "official metadata-only stream") && entry.FirstTokenMs != nil {
+						t.Fatalf("unobserved first token = %d ms, want nil", *entry.FirstTokenMs)
+					}
 					if entry.InputTokens == nil || *entry.InputTokens != 70 || entry.OutputTokens == nil || *entry.OutputTokens != tc.output || entry.CacheReadTokens == nil || *entry.CacheReadTokens != 30 || entry.CacheWriteTokens == nil || *entry.CacheWriteTokens != tc.write || entry.ReasoningTokens == nil || *entry.ReasoningTokens != tc.reasoning {
 						t.Fatalf("activity=%+v", entry)
 					}
@@ -853,4 +857,43 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestStreamObserverTTFTDetection(t *testing.T) {
+	t.Run("Gemini ToolCall detects TTFT", func(t *testing.T) {
+		reqStart := time.Now().Add(-500 * time.Millisecond) // 500ms 前发起请求
+		obs := NewStreamObserverWithStartTime(reqStart, nil)
+		toolCallChunk := `data: {"response":{"candidates":[{"content":{"parts":[{"functionCall":{"name":"edit_file","args":{"Path":"test.go"}}}]}}]}}` + "\n\n"
+		if err := obs.FeedBytes([]byte(toolCallChunk)); err != nil {
+			t.Fatal(err)
+		}
+		metrics := obs.Finalize(600, http.StatusOK)
+		if metrics.FirstTokenMs < 450 {
+			t.Fatalf("expected FirstTokenMs >= 450ms, got %dms", metrics.FirstTokenMs)
+		}
+	})
+
+	t.Run("Anthropic content_block_delta detects TTFT", func(t *testing.T) {
+		reqStart := time.Now().Add(-300 * time.Millisecond)
+		obs := NewStreamObserverWithStartTime(reqStart, nil)
+		anthropicChunk := `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello world"}}` + "\n\n"
+		if err := obs.FeedBytes([]byte(anthropicChunk)); err != nil {
+			t.Fatal(err)
+		}
+		metrics := obs.Finalize(400, http.StatusOK)
+		if metrics.FirstTokenMs < 250 {
+			t.Fatalf("expected FirstTokenMs >= 250ms, got %dms", metrics.FirstTokenMs)
+		}
+	})
+
+	t.Run("Fast buffered first chunk is bounded to at least 1ms", func(t *testing.T) {
+		// 即便没有传 startTime，首块也至少被保底为 1ms，绝不产出 0ms
+		obs := NewStreamObserver(nil)
+		chunk := `data: {"choices":[{"delta":{"content":"hi"}}]}` + "\n\n"
+		_ = obs.FeedBytes([]byte(chunk))
+		metrics := obs.Finalize(50, http.StatusOK)
+		if metrics.FirstTokenMs <= 0 {
+			t.Fatalf("expected FirstTokenMs >= 1ms, got %dms", metrics.FirstTokenMs)
+		}
+	})
 }

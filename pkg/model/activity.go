@@ -60,6 +60,14 @@ type ActivityPayload struct {
 	ResponseBody        *string `json:"response_body"`
 }
 
+// ActivityToolCall 工具调用交付证据（1:1 对齐 CMP ActivityToolCall）
+type ActivityToolCall struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name"`
+	Target  string `json:"target,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
 // ActivityLogFilter 日志条件分页查询参数
 // ActivityLogFilter 调用日志多维过滤条件。
 //

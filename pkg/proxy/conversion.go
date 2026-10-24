@@ -235,6 +235,21 @@ func ConvertStream(
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
+	return ConvertStreamWithStart(w, body, providerProtocol, downstream, cloudCode, modelID, time.Time{}, onChunk, onModel...)
+}
+
+// ConvertStreamWithStart 使用请求进入 handler 时的起点统计流式指标。
+func ConvertStreamWithStart(
+	w http.ResponseWriter,
+	body io.Reader,
+	providerProtocol string,
+	downstream DownstreamProtocol,
+	cloudCode bool,
+	modelID string,
+	start time.Time,
+	onChunk func(tokens int, isFirst bool),
+	onModel ...func(string),
+) (*SSEMetrics, error) {
 	adapter, ok := protocolAdapters[providerProtocol]
 	if !ok {
 		return nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol)}
@@ -249,7 +264,9 @@ func ConvertStream(
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	start := time.Now()
+	if start.IsZero() {
+		start = time.Now()
+	}
 	encoder := NewDownstreamEncoder(downstream, cloudCode, modelID)
 	decoder := adapter.newDecoder()
 	reader := bufio.NewReaderSize(body, 16*1024)
@@ -319,22 +336,52 @@ func ConvertStream(
 				if !sawFirst && chunk.Text != "" {
 					sawFirst = true
 					firstTokenMs = elapsed
+					if firstTokenMs <= 0 {
+						firstTokenMs = 1
+					}
 					if onChunk != nil {
 						onChunk(estimateTokens(chunk.Text), true)
 					}
 				} else if onChunk != nil {
 					onChunk(estimateTokens(chunk.Text), false)
 				}
-				lastTokenMs = elapsed
+				if chunk.Text != "" {
+					lastTokenMs = max(elapsed, firstTokenMs)
+				}
+			}
+			if chunk.Kind == NeutralChunkToolCall && (chunk.ToolName != "" || chunk.ArgsText != "") {
+				outputChars += utf8.RuneCountInString(chunk.ToolName) + utf8.RuneCountInString(chunk.ArgsText)
+				elapsed := time.Since(start).Milliseconds()
+				if !sawFirst {
+					sawFirst = true
+					firstTokenMs = elapsed
+					if firstTokenMs <= 0 {
+						firstTokenMs = 1
+					}
+					if onChunk != nil {
+						tokens := max(1, (len(chunk.ToolName)+len(chunk.ArgsText))/3)
+						onChunk(tokens, true)
+					}
+				} else if onChunk != nil && len(chunk.ArgsText) > 0 {
+					onChunk(max(1, len(chunk.ArgsText)/3), false)
+				}
+				lastTokenMs = max(elapsed, firstTokenMs)
 			}
 			writeFrames(encoder.Encode(chunk))
 			if downstreamWriteErr != nil {
 				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 			}
+			if errored, ok := encoder.(interface{ Failure() error }); ok && chunk.Kind != NeutralChunkError && errored.Failure() != nil {
+				metrics.ResponseError = true
+				return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: errored.Failure()}
+			}
 		}
 	}
 
-	if !completed && !failed {
+	if failed {
+		return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("上游返回错误事件")}
+	}
+	if !completed {
 		return metrics, &conversionFailure{
 			source: "UPSTREAM_PROTOCOL",
 			err:    fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束", providerProtocol),

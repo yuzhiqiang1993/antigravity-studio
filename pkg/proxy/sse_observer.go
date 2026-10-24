@@ -50,6 +50,8 @@ type SSEMetrics struct {
 	CacheReadTokens             int
 	CacheWriteTokens            int
 	ReasoningTokens             int
+	ToolCallName                string
+	ToolCalls                   []model.ActivityToolCall
 }
 
 // DefaultStreamObserver 遵循 RFC 双换行状态机的 SSE 字节流观测器
@@ -79,6 +81,7 @@ type DefaultStreamObserver struct {
 	totalTokens              int
 	hasUpstreamUsage         bool
 	toolCallName             string
+	toolCalls                []model.ActivityToolCall
 	responseModelID          string
 	responseError            bool
 	responseID               string
@@ -97,9 +100,18 @@ type DefaultStreamObserver struct {
 
 // NewStreamObserver 创建 SSE 字节流观测器实例
 func NewStreamObserver(onChunk func(tokens int, isFirst bool), onModel ...func(string)) *DefaultStreamObserver {
+	return NewStreamObserverWithStartTime(time.Time{}, onChunk, onModel...)
+}
+
+// NewStreamObserverWithStartTime 创建带指定请求起始时间的 SSE 字节流观测器实例
+func NewStreamObserverWithStartTime(startTime time.Time, onChunk func(tokens int, isFirst bool), onModel ...func(string)) *DefaultStreamObserver {
 	now := time.Now()
+	reqStart := now
+	if !startTime.IsZero() {
+		reqStart = startTime
+	}
 	return &DefaultStreamObserver{
-		requestStartTime: now,
+		requestStartTime: reqStart,
 		lastChunkTime:    now,
 		onChunk:          onChunk,
 		onModel:          onModel,
@@ -290,18 +302,72 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 		if firstChoice, ok := choicesList[0].(map[string]any); ok {
 			if delta, ok := firstChoice["delta"].(map[string]any); ok {
 				if content, ok := delta["content"].(string); ok && len(content) > 0 {
-					chunkTokens = max(1, len(content)/3)
+					chunkTokens += max(1, len(content)/3)
+					hasText = true
+				}
+				if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
+					chunkTokens += max(1, len(reasoning)/3)
 					hasText = true
 				}
 				if toolCalls, ok := delta["tool_calls"].([]any); ok && len(toolCalls) > 0 {
-					if tc, ok := toolCalls[0].(map[string]any); ok {
-						if fn, ok := tc["function"].(map[string]any); ok {
-							if name, ok := fn["name"].(string); ok && name != "" {
-								o.toolCallName = name
+					for _, item := range toolCalls {
+						if tc, ok := item.(map[string]any); ok {
+							if fn, ok := tc["function"].(map[string]any); ok {
+								if name, ok := fn["name"].(string); ok && name != "" {
+									o.toolCallName = name
+									chunkTokens += max(1, len(name)/3)
+									hasText = true
+									var callArgs map[string]any
+									if argsStr, ok := fn["arguments"].(string); ok && argsStr != "" {
+										_ = json.Unmarshal([]byte(argsStr), &callArgs)
+									}
+									digest := ExtractToolDigest(name, callArgs)
+									if id, ok := tc["id"].(string); ok {
+										digest.ID = id
+									}
+									o.recordToolCall(digest)
+								}
+								if args, ok := fn["arguments"].(string); ok && len(args) > 0 {
+									chunkTokens += max(1, len(args)/3)
+									hasText = true
+								}
 							}
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// Anthropic 格式 content_block_start / content_block_delta
+	if stringValue(effectiveRoot, "type") == "content_block_start" {
+		if block, ok := effectiveRoot["content_block"].(map[string]any); ok {
+			if stringValue(block, "type") == "tool_use" {
+				name := stringValue(block, "name")
+				if name != "" {
+					o.toolCallName = name
+					digest := model.ActivityToolCall{
+						ID:   stringValue(block, "id"),
+						Name: name,
+					}
+					o.recordToolCall(digest)
+				}
+			}
+		}
+	}
+	if stringValue(effectiveRoot, "type") == "content_block_delta" {
+		if delta, ok := effectiveRoot["delta"].(map[string]any); ok {
+			if text, ok := delta["text"].(string); ok && len(text) > 0 {
+				chunkTokens += max(1, len(text)/3)
+				hasText = true
+			}
+			if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
+				chunkTokens += max(1, len(thinking)/3)
+				hasText = true
+			}
+			if partialJSON, ok := delta["partial_json"].(string); ok && len(partialJSON) > 0 {
+				chunkTokens += max(1, len(partialJSON)/3)
+				hasText = true
 			}
 		}
 	}
@@ -321,15 +387,33 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 							if text, ok := partMap["text"].(string); ok {
 								chars += len(text)
 							}
+							if thoughtStr, ok := partMap["thought"].(string); ok {
+								chars += len(thoughtStr)
+							}
 							if fc, ok := partMap["functionCall"].(map[string]any); ok {
 								if name, ok := fc["name"].(string); ok && name != "" {
 									o.toolCallName = name
+									chars += len(name)
+									var callArgs map[string]any
+									if args, ok := fc["args"].(map[string]any); ok {
+										callArgs = args
+									}
+									digest := ExtractToolDigest(name, callArgs)
+									if id, ok := fc["id"].(string); ok {
+										digest.ID = id
+									}
+									o.recordToolCall(digest)
+								}
+								if args, ok := fc["args"]; ok && args != nil {
+									if argsBytes, err := json.Marshal(args); err == nil {
+										chars += len(argsBytes)
+									}
 								}
 							}
 						}
 					}
 					if chars > 0 {
-						chunkTokens = max(1, chars/3)
+						chunkTokens += max(1, chars/3)
 						hasText = true
 					}
 				}
@@ -345,7 +429,11 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 	isFirst := o.firstTokenMs == nil
 
 	if isFirst {
-		o.firstTokenMs = &elapsed
+		ttft := elapsed
+		if ttft <= 0 {
+			ttft = 1
+		}
+		o.firstTokenMs = &ttft
 		o.firstChunkTokens = chunkTokens
 	} else {
 		gap := now.Sub(o.lastChunkTime).Milliseconds()
@@ -366,6 +454,24 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 	if o.onChunk != nil {
 		o.onChunk(chunkTokens, isFirst)
 	}
+}
+
+func (o *DefaultStreamObserver) recordToolCall(tc model.ActivityToolCall) {
+	if tc.Name == "" {
+		return
+	}
+	for i, existing := range o.toolCalls {
+		if existing.Name == tc.Name && (existing.ID == tc.ID || tc.ID == "") {
+			if tc.Target != "" {
+				o.toolCalls[i].Target = tc.Target
+			}
+			if tc.Summary != "" {
+				o.toolCalls[i].Summary = tc.Summary
+			}
+			return
+		}
+	}
+	o.toolCalls = append(o.toolCalls, tc)
 }
 
 // Finalize 最终计算流式指标，生成 model.StreamMetrics
@@ -441,6 +547,17 @@ func StreamSSEThrough(
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
+	return StreamSSEThroughWithStart(w, r, time.Time{}, onChunk, onModel...)
+}
+
+// StreamSSEThroughWithStart 增量直通传输（支持注入全局请求起始时间，确保 TTFT 涵盖上游建连与首字前置耗时）
+func StreamSSEThroughWithStart(
+	w http.ResponseWriter,
+	r io.Reader,
+	startTime time.Time,
+	onChunk func(tokens int, isFirst bool),
+	onModel ...func(string),
+) (*SSEMetrics, error) {
 	flusher, _ := w.(http.Flusher)
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -449,7 +566,10 @@ func StreamSSEThrough(
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	start := time.Now()
-	observer := NewStreamObserver(onChunk, onModel...)
+	if !startTime.IsZero() {
+		start = startTime
+	}
+	observer := NewStreamObserverWithStartTime(start, onChunk, onModel...)
 	bufPtr := sseBufferPool.Get().(*[]byte)
 	defer sseBufferPool.Put(bufPtr)
 	buf := *bufPtr
@@ -512,6 +632,8 @@ func StreamSSEThrough(
 		CacheReadTokens:             observer.cacheReadTokens,
 		CacheWriteTokens:            observer.cacheWriteTokens,
 		ReasoningTokens:             observer.reasoningTokens,
+		ToolCallName:                observer.toolCallName,
+		ToolCalls:                   observer.toolCalls,
 	}, streamErr
 }
 
@@ -708,6 +830,8 @@ func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *
 	metrics.InputTokens, metrics.OutputTokens = o.inputTokens, o.outputTokens
 	metrics.CacheReadTokens, metrics.CacheWriteTokens = o.cacheReadTokens, o.cacheWriteTokens
 	metrics.ReasoningTokens, metrics.TotalTokens = o.reasoningTokens, o.totalTokens
+	metrics.ToolCallName = o.toolCallName
+	metrics.ToolCalls = o.toolCalls
 	return metrics
 }
 
