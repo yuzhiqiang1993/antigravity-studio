@@ -232,7 +232,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
                     } ${
                       isActive
-                        ? 'text-[var(--md-sys-color-primary)] font-semibold'
+                        ? 'text-[var(--studio-text-accent)] font-semibold'
                         : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
                     }`}
                     aria-label={item.label}
@@ -241,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span
                       className={`flex items-center justify-center shrink-0 transition-colors ${
                         isActive
-                          ? 'text-[var(--md-sys-color-primary)]'
+                          ? 'text-[var(--studio-text-accent)]'
                           : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -285,7 +285,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={noDragStyle}
                   className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
                     isSettingsActive
-                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
                       : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                   }`}
                   aria-label={t('navSettings')}
@@ -294,7 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span
                       className={`flex items-center justify-center shrink-0 transition-colors ${
                         isSettingsActive
-                          ? 'text-[var(--md-sys-color-primary)]'
+                          ? 'text-[var(--studio-text-accent)]'
                           : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -321,7 +321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 style={noDragStyle}
                 className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
                   isSettingsActive
-                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
                     : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
               >
@@ -329,7 +329,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span
                     className={`flex items-center justify-center shrink-0 transition-colors ${
                       isSettingsActive
-                        ? 'text-[var(--md-sys-color-primary)]'
+                        ? 'text-[var(--studio-text-accent)]'
                         : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                     }`}
                   >

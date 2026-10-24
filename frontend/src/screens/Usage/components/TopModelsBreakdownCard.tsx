@@ -108,14 +108,14 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                     >
                       {idx + 1}
                     </span>
-                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-400" title={b.id}>
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={b.id}>
                       {b.display_name || b.id}
                     </span>
                   </div>
 
                   {/* 右侧：Tokens 总量 + 预估费用 + 人民币折算 */}
                   <div className="flex items-center gap-3 flex-wrap">
-                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                    <span className="text-sm font-medium text-[var(--studio-text-muted)]">
                       {formatTokens(b.total_tokens ?? 0, isEnglish)} Tokens
                     </span>
                     <div className="flex items-baseline gap-1">
@@ -132,7 +132,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                         {costText}
                       </span>
                       {!isEnglish && b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0 && (
-                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono">
+                        <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] font-mono">
                           ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
                         </span>
                       )}
@@ -205,7 +205,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {inputTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
-                      <span className="text-slate-400" title={s.usagePromptIncludesCacheWrite}>{s.usageTokenPromptInput}:</span>
+                      <span className="text-[var(--studio-text-muted)]" title={s.usagePromptIncludesCacheWrite}>{s.usageTokenPromptInput}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(inputTokens, isEnglish)}
                       </span>
@@ -214,7 +214,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {cacheReadTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
-                      <span className="text-slate-400">{s.usageTokenCacheRead}:</span>
+                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenCacheRead}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(cacheReadTokens, isEnglish)}
                       </span>
@@ -223,7 +223,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {outputTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.output }} />
-                      <span className="text-slate-400">{s.usageTokenModelOutput}:</span>
+                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenModelOutput}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(outputTokens, isEnglish)}
                       </span>
@@ -232,7 +232,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {reasoningTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.reasoning }} />
-                      <span className="text-slate-400">{s.usageTokenThinking}:</span>
+                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenThinking}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(reasoningTokens, isEnglish)}
                       </span>
@@ -241,7 +241,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {unattributedTokens > 0 && (
                     <span className="flex items-center gap-1.5" title={s.usageUnattributedHint}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.unattributed }} />
-                      <span className="text-slate-400">{s.usageTokenUnattributed}:</span>
+                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenUnattributed}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">{formatTokens(unattributedTokens, isEnglish)}</span>
                     </span>
                   )}

@@ -115,7 +115,7 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
           border: '1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent)',
         }}
       >
-        <div className="text-xs font-semibold text-[var(--md-sys-color-primary)]">
+        <div className="text-xs font-semibold text-[var(--studio-text-accent)]">
           {s.settingsPerfAdvantageTitle}
         </div>
         <p className="mt-1 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">

@@ -228,7 +228,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* 顶部固定吸顶区（标题 + 6 大 Tab 切换栏，固定在顶部不参与滚动） */}
       <div className="shrink-0 px-8 pt-7 pb-4 space-y-4 z-20">
         <div className="py-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
-          <h1 className="text-2xl font-bold text-[var(--md-sys-color-primary)] tracking-tight">
+          <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">
             {str.settingsTitle || "应用偏好与配置"}
           </h1>
         </div>

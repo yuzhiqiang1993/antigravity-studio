@@ -90,7 +90,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
             href="https://antigravity.google"
             target="_blank"
             rel="noreferrer"
-            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer ml-3 transition-colors"
+            className="px-3 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] font-bold flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer ml-3 transition-colors"
           >
             <Download size={13} />
             <span>访问官网</span>

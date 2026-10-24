@@ -1316,7 +1316,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       } ${
         isServingNow || isSelected
           ? 'hover:-translate-y-0.5'
-          : 'border-slate-200/90 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:-translate-y-0.5'
+          : 'border-slate-200/90 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_10px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',

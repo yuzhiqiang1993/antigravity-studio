@@ -287,7 +287,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                   onChange={setCandidateMinPercent}
                   size="sm"
                   minWidth={90}
-                  triggerClassName="font-semibold text-[var(--md-sys-color-primary)]"
+                  triggerClassName="font-semibold text-[var(--studio-text-accent)]"
                   options={Array.from(new Set([...PRESET_CANDIDATE_MIN_PERCENTS, candidateMinPercent]))
                     .sort((a, b) => a - b)
                     .map((value) => ({
@@ -353,7 +353,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               {enabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}
             </p>
             <details className="group relative shrink-0">
-              <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2">
+              <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[var(--studio-text-accent)] focus-visible:outline-2 focus-visible:outline-offset-2">
                 {t('relayDialogStrategyRulesHelp')}
                 <ChevronDown size={12} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
               </summary>
@@ -379,7 +379,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                   total: candidates.length,
                 })}
                 {isFiltered && (
-                  <span className="ml-2 text-[var(--md-sys-color-primary)]">
+                  <span className="ml-2 text-[var(--studio-text-accent)]">
                     {t('relayDialogVisibleSelectionCount', {
                       selected: visibleSelection.selectedCount,
                       total: filteredCandidates.length,

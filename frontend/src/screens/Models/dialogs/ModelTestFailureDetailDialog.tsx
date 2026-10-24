@@ -49,7 +49,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
             <button
               type="button"
               onClick={onRetryTest}
-              className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              className="px-4 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
               <RefreshCw size={12} />
               <span>{s.commonRetry || '重试探测'}</span>

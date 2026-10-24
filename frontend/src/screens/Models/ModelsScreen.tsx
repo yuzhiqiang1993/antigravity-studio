@@ -774,7 +774,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             onCopyNotice={(msg) => notify.info(msg)}
           />
         ) : (
-          <div className="flex h-64 flex-col items-center justify-center gap-2 text-slate-400">
+          <div className="flex h-64 flex-col items-center justify-center gap-2 text-[var(--studio-text-muted)]">
             <AlertTriangle size={32} />
             <span className="text-xs">未找到该服务商配置</span>
           </div>

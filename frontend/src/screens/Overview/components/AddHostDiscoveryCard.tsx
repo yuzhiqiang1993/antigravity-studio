@@ -22,16 +22,16 @@ export const AddHostDiscoveryCard: React.FC<AddHostDiscoveryCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-sky-500/70 dark:hover:border-sky-500/50 bg-slate-50/50 dark:bg-slate-900/40 hover:bg-sky-50/30 dark:hover:bg-sky-950/20 p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 hover:-translate-y-0.5 shadow-2xs hover:shadow-xs group ${
+      className={`rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-slate-50/50 dark:bg-slate-900/40 hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_35%,transparent)] p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 hover:-translate-y-0.5 shadow-2xs hover:shadow-xs group ${
         className ?? ''
       }`}
       style={{ minHeight: 250 }}
     >
-      <div className="w-12 h-12 rounded-full bg-sky-500/10 dark:bg-sky-500/20 group-hover:bg-sky-500/20 dark:group-hover:bg-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center transition-colors mb-3">
+      <div className="w-12 h-12 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] group-hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)] flex items-center justify-center transition-colors mb-3">
         <Plus size={24} className="stroke-[2.5]" />
       </div>
 
-      <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
+      <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-[var(--studio-text-accent)] transition-colors">
         {(s as any).hostDiscoverMoreTitle || '接入更多开发工具'}
       </h4>
 
@@ -39,7 +39,7 @@ export const AddHostDiscoveryCard: React.FC<AddHostDiscoveryCardProps> = ({
         {(s as any).hostDiscoverMoreSubtitle || '一键探索并连接 Antigravity 丰富客户端生态'}
       </p>
 
-      <div className="mt-4 px-3.5 py-1.5 rounded-xl border border-sky-200 dark:border-sky-800/80 bg-white dark:bg-slate-800 group-hover:bg-sky-50 dark:group-hover:bg-sky-950/40 text-xs font-semibold text-sky-600 dark:text-sky-400 shadow-2xs transition-colors">
+      <div className="mt-4 px-3.5 py-1.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] bg-[var(--md-sys-color-surface)] group-hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_50%,transparent)] text-xs font-semibold text-[var(--studio-text-accent)] shadow-2xs transition-colors">
         {(s as any).hostDiscoverMoreButton || '浏览客户端生态'}
       </div>
     </div>

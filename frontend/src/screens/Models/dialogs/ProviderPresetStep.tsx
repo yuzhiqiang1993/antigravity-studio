@@ -68,7 +68,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
         />
 
         <div className="flex h-9 w-[220px] items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80 px-2.5">
-          <Search size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />
+          <Search size={14} className="shrink-0 text-[var(--studio-icon-muted)]" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -79,7 +79,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] hover:text-slate-600 dark:hover:text-slate-200"
             >
               <X size={12} />
             </button>
@@ -128,9 +128,9 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
                 <span
                   className={`min-w-0 flex-1 truncate text-sm font-semibold ${
                     isCustomCard
-                      ? 'text-sky-600 dark:text-sky-400'
+                      ? 'text-[var(--studio-text-accent)]'
                       : isSelected
-                        ? 'text-sky-600 dark:text-sky-400'
+                        ? 'text-[var(--studio-text-accent)]'
                         : 'text-slate-800 dark:text-slate-100 group-hover:text-slate-900 dark:group-hover:text-white'
                   }`}
                 >

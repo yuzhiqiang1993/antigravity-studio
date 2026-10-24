@@ -100,7 +100,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               <button
                 type="button"
                 onClick={() => void StudioApi.showUpdateInFolder()}
-                className="flex items-center gap-1.5 text-xs font-medium text-[var(--md-sys-color-primary)] cursor-pointer"
+                className="flex items-center gap-1.5 text-xs font-medium text-[var(--studio-text-accent)] cursor-pointer"
               >
                 <FolderOpen size={14} />
                 {s.updateDialogShowInFolder}
@@ -198,12 +198,12 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
             <div className="mt-1 font-mono text-base font-bold">v{result.current_version}</div>
           </div>
-          <div className="text-[var(--md-sys-color-primary)]">→</div>
+          <div className="text-[var(--studio-text-accent)]">→</div>
           <div className="text-right">
-            <div className="text-[11px] font-semibold text-[var(--md-sys-color-primary)]">
+            <div className="text-[11px] font-semibold text-[var(--studio-text-accent)]">
               {s.updateDialogLatestVersion}
             </div>
-            <div className="mt-1 font-mono text-base font-bold text-[var(--md-sys-color-primary)]">
+            <div className="mt-1 font-mono text-base font-bold text-[var(--studio-text-accent)]">
               v{result.latest_version}
             </div>
           </div>
@@ -248,7 +248,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           {downloading && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-[var(--md-sys-color-primary)]">
+                <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-accent)]">
                   <RefreshCw size={13} className="animate-spin" />
                   {s.updateDialogDownloading}
                 </span>

@@ -628,7 +628,7 @@ const CatalogModelRowCard: React.FC<{
             <button
               type="button"
               onClick={onRemoveModel}
-              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-icon-muted)] transition-colors hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
               title={s.commonDelete}
             >
               <Trash2 size={13} />

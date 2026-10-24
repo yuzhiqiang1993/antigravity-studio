@@ -136,7 +136,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               条件之间为「满足其一即可」的或关系
             </span>
           </div>
-          <span className="text-base font-bold tabular-nums text-[var(--md-sys-color-primary)]">
+          <span className="text-base font-bold tabular-nums text-[var(--studio-text-accent)]">
             {matchedSessionIds.size} / {allSessions.length}
           </span>
         </div>
@@ -152,7 +152,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               <Calendar size={14} />
               <span>长期未活动会话</span>
             </label>
-            <span className="text-xs font-semibold tabular-nums text-[var(--md-sys-color-primary)]">
+            <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
               {inactiveDays} 天以上
             </span>
           </div>
@@ -198,7 +198,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               <MessageSquare size={14} />
               <span>极少交互的测试会话</span>
             </label>
-            <span className="text-xs font-semibold tabular-nums text-[var(--md-sys-color-primary)]">
+            <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
               最多 {maxInteractions} 步
             </span>
           </div>

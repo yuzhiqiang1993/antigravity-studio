@@ -35,8 +35,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       dot: 'bg-rose-500',
     },
     info: {
-      badge: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 border-sky-200/60 dark:border-sky-800/40',
-      dot: 'bg-sky-500',
+      badge: 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)]',
+      dot: 'bg-[var(--md-sys-color-primary)]',
     },
     neutral: {
       badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/40',

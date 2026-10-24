@@ -206,7 +206,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   return (
     <StudioGlassSurface
       variant="card"
-      className="w-full overflow-visible rounded-2xl border bg-white dark:bg-slate-900 shadow-xs"
+      className="w-full overflow-visible rounded-2xl border shadow-xs"
       style={{
         borderColor: isDark
           ? 'rgba(255, 255, 255, 0.1)'

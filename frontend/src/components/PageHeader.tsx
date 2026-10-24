@@ -31,7 +31,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
     >
       <div className="flex flex-col gap-1 min-w-0">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--md-sys-color-primary)] truncate">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--studio-text-accent)] truncate">
             {title}
           </h1>
           {badge}

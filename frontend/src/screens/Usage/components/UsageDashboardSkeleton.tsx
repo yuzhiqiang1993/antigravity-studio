@@ -81,7 +81,7 @@ const Bone: React.FC<BoneProps> = ({ className = '', width = '100%', height = 12
 
 /** A. Hero KPI 概览骨架（镜像 UsageKpiGrid 的真实结构）。 */
 export const UsageKpiGridSkeleton: React.FC = () => (
-  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-white/90 dark:bg-slate-800/50 p-5 space-y-4">
+  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-[var(--md-sys-color-surface)] p-5 space-y-4">
     <div className="flex items-center justify-between gap-4 flex-wrap">
       <div className="flex items-center gap-3.5">
         <Bone width={46} height={46} radius={14} />
@@ -119,7 +119,7 @@ export const UsageKpiGridSkeleton: React.FC = () => (
 
 /** B. 走势图骨架（镜像 UsageTrendChart 的真实结构）。 */
 export const UsageTrendChartSkeleton: React.FC = () => (
-  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-white/90 dark:bg-slate-800/50 p-5 space-y-3">
+  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-[var(--md-sys-color-surface)] p-5 space-y-3">
     <div className="flex items-center justify-between">
       <Bone width={110} height={14} />
       <div className="flex items-center gap-3">
@@ -149,7 +149,7 @@ export const UsageTrendChartSkeleton: React.FC = () => (
 
 /** C. 热门模型排行与来源分布骨架。 */
 export const TopModelsAndSourcesSkeleton: React.FC = () => (
-  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-white/90 dark:bg-slate-800/50 p-5 space-y-3">
+  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-[var(--md-sys-color-surface)] p-5 space-y-3">
     <Bone width={140} height={14} />
     {[0, 1, 2, 3, 4].map((i) => (
       <div key={i} className="flex items-center gap-3">

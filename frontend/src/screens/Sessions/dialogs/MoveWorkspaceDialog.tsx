@@ -131,7 +131,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
 
           {/* 命中现有工程时不再提示自定义路径，避免和列表重复表达 */}
           {customPath && !selectedWorkspace && sanitizeWorkspacePath(customPath) && (
-            <div className="flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_8%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--md-sys-color-primary,#0284C7)]">
+            <div className="flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_8%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--studio-text-accent)]">
               <CornerDownRight size={12} className="shrink-0" />
               <span className="shrink-0">将迁至新路径</span>
               <span className="truncate font-mono">{sanitizeWorkspacePath(customPath)}</span>
@@ -157,7 +157,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                   {t('commonNoMatches' as never) || '没有匹配的现有工程'}
                 </span>
                 {sanitizeWorkspacePath(customPath) && (
-                  <span className="text-[11px] text-[var(--md-sys-color-primary,#0284C7)]">
+                  <span className="text-[11px] text-[var(--studio-text-accent)]">
                     确认后将按新路径归类
                   </span>
                 )}
@@ -189,7 +189,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
                       isSelected
-                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--md-sys-color-primary,#0284C7)]'
+                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--studio-text-accent)]'
                         : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
                     }`}
                   >
@@ -219,7 +219,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] text-[var(--md-sys-color-primary,#0284C7)]'
+                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] text-[var(--studio-text-accent)]'
                             : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
                         }`}
                       >
