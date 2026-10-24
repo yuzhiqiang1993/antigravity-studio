@@ -134,7 +134,7 @@ func SynchronizeProviderModels(cfg *AppConfig, provider Provider, selectedBindin
 		synchronizedBindings = append(synchronizedBindings, syncBinding)
 
 		variants, err := synchronizeVariants(
-			syncBinding, existingVariants, primaryRuntimeID,
+			provider.Protocol, syncBinding, existingVariants, primaryRuntimeID,
 			occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs,
 		)
 		if err != nil {
@@ -160,12 +160,13 @@ func SynchronizeProviderModels(cfg *AppConfig, provider Provider, selectedBindin
 
 // synchronizeVariants 依据期望档位同步单绑定的变体集合。
 func synchronizeVariants(
+	protocol ProviderProtocol,
 	binding ProviderModelBinding,
 	existingVariants []ModelRouteVariant,
 	primaryRuntimeID string,
 	occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs map[string]bool,
 ) ([]ModelRouteVariant, error) {
-	desired := desiredReasoningLevels(binding, existingVariants)
+	desired := desiredReasoningLevels(protocol, binding, existingVariants)
 
 	// 无存量变体：按期望档位全量创建
 	if len(existingVariants) == 0 {
@@ -322,7 +323,7 @@ func kindFor(level *ReasoningLevel) ModelVariantKind {
 
 // desiredReasoningLevels 依据能力协商期望档位集合
 // （1:1 对齐 Kotlin desiredReasoningLevels 的优先级顺序）。
-func desiredReasoningLevels(binding ProviderModelBinding, existingVariants []ModelRouteVariant) []*ReasoningLevel {
+func desiredReasoningLevels(protocol ProviderProtocol, binding ProviderModelBinding, existingVariants []ModelRouteVariant) []*ReasoningLevel {
 	reasoning := binding.Capabilities.Reasoning
 
 	// 1. 能力表显式配置的档位优先（剔除 off）
@@ -380,13 +381,7 @@ func desiredReasoningLevels(binding ProviderModelBinding, existingVariants []Mod
 		return []*ReasoningLevel{nil}
 	}
 	// 7. 回退到协议默认档位
-	return toLevelPointers(defaultReasoningLevels(bindingProtocolHint(binding)))
-}
-
-// bindingProtocolHint 目前 Go 的绑定不直接携带协议，默认按 Gemini 语义给出档位；
-// 调用方（service 层）会用 Provider.Protocol 覆盖该默认值。
-func bindingProtocolHint(_ ProviderModelBinding) ProviderProtocol {
-	return ProtocolGeminiGenerateContent
+	return toLevelPointers(defaultReasoningLevels(protocol))
 }
 
 // defaultReasoningLevels 协议默认档位（1:1 对齐 ReasoningMappingSupport.defaultLevels）。
