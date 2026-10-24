@@ -294,7 +294,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
           type="button"
           onClick={state.onOpenReasoningDetail ?? undefined}
           disabled={!state.onOpenReasoningDetail}
-          className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-left text-[13px] text-[var(--md-sys-color-on-surface-variant)] transition-colors enabled:cursor-pointer enabled:hover:text-[var(--md-sys-color-primary)]"
+          className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-left text-[13px] text-[var(--md-sys-color-on-surface-variant)] transition-colors enabled:cursor-pointer enabled:hover:text-[var(--studio-text-accent)]"
         >
           <span className="inline-flex shrink-0 items-center gap-1.5">
             <Brain size={14} />

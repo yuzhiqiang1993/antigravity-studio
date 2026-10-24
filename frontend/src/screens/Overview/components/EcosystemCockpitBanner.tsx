@@ -29,14 +29,10 @@ export const EcosystemCockpitBanner: React.FC<EcosystemCockpitBannerProps> = ({
 
   return (
     <div
-      className={`w-full rounded-2xl border p-4.5 flex items-center justify-between gap-4 transition-all duration-200 shadow-2xs ${
-        isDark
-          ? 'bg-sky-500/10 border-sky-500/25 text-slate-200'
-          : 'bg-sky-50/80 border-sky-200/90 text-slate-800'
-      } ${className ?? ''}`}
+      className={`w-full rounded-2xl border p-4.5 flex items-center justify-between gap-4 transition-all duration-200 shadow-2xs bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_45%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] text-[var(--md-sys-color-on-surface)] ${className ?? ''}`}
     >
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
+        <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] flex items-center justify-center shrink-0 text-[var(--studio-text-accent)]">
           <Blocks size={20} />
         </div>
 
@@ -54,7 +50,7 @@ export const EcosystemCockpitBanner: React.FC<EcosystemCockpitBannerProps> = ({
             {features.map((feature) => (
               <span
                 key={feature}
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-400 border border-sky-500/25"
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] text-[var(--studio-text-accent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)]"
               >
                 {feature}
               </span>
@@ -77,7 +73,7 @@ export const EcosystemCockpitBanner: React.FC<EcosystemCockpitBannerProps> = ({
           href="https://agycockpit.com/"
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold shadow-2xs transition-colors cursor-pointer"
         >
           <span>{s.ecosystemCockpitWebsiteBtn || '官方网站 ↗'}</span>
         </a>

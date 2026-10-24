@@ -303,7 +303,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
             <button
               type="button"
               onClick={() => onChange(draft)}
-              className="px-4 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 shadow-xs rounded-lg cursor-pointer transition-all"
+              className="px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 shadow-xs rounded-lg cursor-pointer transition-all"
             >
               {applyLabel}
             </button>

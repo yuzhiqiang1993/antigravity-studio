@@ -158,7 +158,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
         {/* 会话上下文与工程徽章提示（1:1 对齐 CMP 精致紧凑微卡片） */}
         <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40 bg-[var(--md-sys-color-surface-container-high,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-high,#1E293B)]">
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--md-sys-color-primary,#0284C7)] border border-[var(--md-sys-color-primary,#0284C7)]/20">
+          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary,#0284C7)]/20">
             <Folder size={12} />
             <span className="max-w-[140px] truncate">
               {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace' as never) || '通用工程'}
@@ -296,7 +296,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
                           type="button"
                           onClick={() => handleSelectModel(option.id)}
                           className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                            isSelected ? 'font-semibold text-[var(--md-sys-color-primary,#0284C7)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                            isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
                           }`}
                         >
                           <span className="truncate">{option.display_name}</span>
@@ -313,7 +313,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
               type="button"
               onClick={() => triggerAiSuggest(aiSuggestions)}
               disabled={isAiGenerating}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--md-sys-color-primary,#0284C7)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
             >
               <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
               <span>{isAiGenerating ? '提炼中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>

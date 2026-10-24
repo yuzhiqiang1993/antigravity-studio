@@ -181,7 +181,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
 
             {/* 快速筛选生效微胶囊 */}
             {isCustomRuleActive && (
-              <div className="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--md-sys-color-primary,#0284C7)] border-[var(--md-sys-color-primary,#0284C7)]/30">
+              <div className="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border-[var(--md-sys-color-primary,#0284C7)]/30">
                 <Filter size={11} />
                 <span>{t('sessionsQuickFilterActiveBadge' as never) || '已启用快速筛选'}</span>
                 {onResetCleanupRule && (
@@ -203,7 +203,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
             <button
               type="button"
               onClick={onOpenCleanupRuleDialog}
-              className="flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors bg-[var(--md-sys-color-surface,#FFFFFF)] border-[var(--md-sys-color-primary,#0284C7)]/40 text-[var(--md-sys-color-primary,#0284C7)] hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors bg-[var(--md-sys-color-surface,#FFFFFF)] border-[var(--md-sys-color-primary,#0284C7)]/40 text-[var(--studio-text-accent)] hover:bg-black/5 dark:hover:bg-white/5"
             >
               <Filter size={12} />
               <span>{t('sessionsQuickFilter' as never) || '快速筛选'}</span>
@@ -212,7 +212,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
             <button
               type="button"
               onClick={onSelectAllVisible}
-              className="flex h-7 items-center rounded-lg px-2 text-xs font-semibold text-[var(--md-sys-color-primary,#0284C7)] hover:underline"
+              className="flex h-7 items-center rounded-lg px-2 text-xs font-semibold text-[var(--studio-text-accent)] hover:underline"
             >
               {t('sessionsBatchSelectAll' as never) || '全选当前结果'}
             </button>
@@ -221,7 +221,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
               type="button"
               disabled={state.selectedSessionIds.size === 0}
               onClick={() => onBatchMove(selectedSessions)}
-              className="flex h-7 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:opacity-40 border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-surface,#FFFFFF)] text-[var(--md-sys-color-primary,#0284C7)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)]"
+              className="flex h-7 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:opacity-40 border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-surface,#FFFFFF)] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)]"
             >
               <FolderInput size={13} />
               <span>

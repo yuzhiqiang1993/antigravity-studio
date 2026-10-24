@@ -138,7 +138,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                 <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
                   {t('quotaRefreshActiveTitle' as never) || '活跃服务中账号同步间隔'}
                 </span>
-                <span className="text-[11px] font-mono text-[var(--md-sys-color-primary,#0284C7)] font-semibold">
+                <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
                   {PRESET_INTERVALS.find((p) => p.seconds === activeSeconds)?.label || `${activeSeconds} 秒`}
                 </span>
               </div>
@@ -155,7 +155,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       onClick={() => setActiveSeconds(p.seconds)}
                       className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${
                         isSel
-                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
                           : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -173,7 +173,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                 <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
                   {t('quotaRefreshBackgroundTitle' as never) || '备用候选账号同步间隔'}
                 </span>
-                <span className="text-[11px] font-mono text-[var(--md-sys-color-primary,#0284C7)] font-semibold">
+                <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
                   {PRESET_INTERVALS.find((p) => p.seconds === bgSeconds)?.label || `${bgSeconds} 秒`}
                 </span>
               </div>
@@ -190,7 +190,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       onClick={() => setBgSeconds(p.seconds)}
                       className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${
                         isSel
-                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-primary)] font-semibold shadow-xs'
+                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
                           : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >

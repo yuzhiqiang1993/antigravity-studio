@@ -279,7 +279,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             format={(v: number) => formatTokens(v, isEnglish)}
             className="text-[22px] font-bold text-slate-900 dark:text-slate-50 block"
           />
-          <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-muted)]">
             <div className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
               <span>{(s as any).usageCacheHitLabel || '缓存读取'}: {formatTokens(cacheReadTokens, isEnglish)}</span>

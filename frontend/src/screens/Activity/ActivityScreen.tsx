@@ -47,6 +47,7 @@ import {
   type ActivityEndpointVisualCategory,
 } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
+import { MUTED_BADGE_CLASS } from '../../theme/mutedBadge';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from './ActivityDetailDialog';
@@ -96,22 +97,24 @@ function resolveStrategyBadge(
   const sticky = labels?.sticky ?? '粘性会话';
   const roundRobin = labels?.roundRobin ?? '负载均衡';
   const resetFirst = labels?.resetFirst ?? '重置优先';
+  // 策略属于调度元信息，不承担语义状态，统一用低饱和中性徽标。
+  const className = MUTED_BADGE_CLASS;
   if (strategy) {
     switch (strategy) {
       case 'FAILOVER_RELAY':
-        return { label: relay, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' };
+        return { label: relay, className };
       case 'STICKY_SESSION':
-        return { label: sticky, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60' };
+        return { label: sticky, className };
       case 'ROUND_ROBIN':
-        return { label: roundRobin, className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/60' };
+        return { label: roundRobin, className };
       case 'RESET_FIRST':
-        return { label: resetFirst, className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800/60' };
+        return { label: resetFirst, className };
       default:
         return null;
     }
   }
   if (isRelayed) {
-    return { label: relay, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' };
+    return { label: relay, className };
   }
   return null;
 }
@@ -123,18 +126,18 @@ const ENDPOINT_VISUAL_STYLES: Record<
   ActivityEndpointVisualCategory,
   { icon: LucideIcon; className: string; bold?: boolean }
 > = {
-  compression_task: { icon: Minimize2, className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800/60', bold: true },
-  title_generation: { icon: Wand2, className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/60', bold: true },
-  terminal_classifier: { icon: Braces, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700', bold: true },
-  web_search: { icon: Globe, className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/60', bold: true },
-  command_exec: { icon: Terminal, className: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' },
-  code_edit: { icon: Pencil, className: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60' },
-  code_search: { icon: Search, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60' },
-  file_read: { icon: FileText, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' },
-  subagent: { icon: Bot, className: 'bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-400 border-fuchsia-200 dark:border-fuchsia-800/60' },
-  custom_tool: { icon: Puzzle, className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/60' },
-  ai_chat: { icon: MessageSquare, className: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60', bold: true },
-  default: { icon: Globe, className: 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700' },
+  compression_task: { icon: Minimize2, className: MUTED_BADGE_CLASS, bold: true },
+  title_generation: { icon: Wand2, className: MUTED_BADGE_CLASS, bold: true },
+  terminal_classifier: { icon: Braces, className: MUTED_BADGE_CLASS, bold: true },
+  web_search: { icon: Globe, className: MUTED_BADGE_CLASS, bold: true },
+  command_exec: { icon: Terminal, className: MUTED_BADGE_CLASS },
+  code_edit: { icon: Pencil, className: MUTED_BADGE_CLASS },
+  code_search: { icon: Search, className: MUTED_BADGE_CLASS },
+  file_read: { icon: FileText, className: MUTED_BADGE_CLASS },
+  subagent: { icon: Bot, className: MUTED_BADGE_CLASS },
+  custom_tool: { icon: Puzzle, className: MUTED_BADGE_CLASS },
+  ai_chat: { icon: MessageSquare, className: MUTED_BADGE_CLASS, bold: true },
+  default: { icon: Globe, className: MUTED_BADGE_CLASS },
 };
 
 function EndpointBadge({
@@ -607,8 +610,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           style={dragRegionStyle}
         >
           <div className="flex items-center space-x-2.5">
-            <h1 className="text-2xl font-bold text-[var(--md-sys-color-primary)] tracking-tight">{(s as any).activityPageTitle || '调用日志'}</h1>
-            <span className="px-1.5 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] text-[var(--md-sys-color-primary)] text-xs font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] font-mono">
+            <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">{(s as any).activityPageTitle || '调用日志'}</h1>
+            <span className="px-1.5 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] text-[var(--studio-text-accent)] text-xs font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] font-mono">
               {total}
             </span>
           </div>
@@ -630,7 +633,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               onClick={() => setShowFilterDialog(true)}
               className={`flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs transition-colors cursor-pointer ${
                 isFilterActive(filter)
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] text-[var(--md-sys-color-primary)] font-semibold'
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] text-[var(--studio-text-accent)] font-semibold'
                   : 'bg-[var(--md-sys-color-surface)] border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface-variant)] font-medium hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
               }`}
             >
@@ -651,7 +654,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               onClick={() => handleToggleAutoScroll(!autoScroll)}
               className={`flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs cursor-pointer transition-colors ${
                 autoScroll
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--md-sys-color-primary)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] font-semibold'
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] font-semibold'
                   : 'bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface-variant)] border-[var(--md-sys-color-outline-variant)] font-medium'
               }`}
             >
@@ -716,7 +719,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 setSearchTerm('');
                 setCurrentPage(1);
               }}
-              className="font-semibold text-[var(--md-sys-color-primary)] cursor-pointer"
+              className="font-semibold text-[var(--studio-text-accent)] cursor-pointer"
             >
               重置全部
             </button>
@@ -984,7 +987,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                               {activityTokenLabel(tokenTotal)}
                             </span>
                           )}
-                          {cost && <span className="font-semibold text-[var(--md-sys-color-primary)]" title={cost.tooltip}>{cost.label}</span>}
+                          {cost && <span className="font-semibold text-[var(--studio-text-accent)]" title={cost.tooltip}>{cost.label}</span>}
                         </span>
                       )}
                     </div>
@@ -1011,7 +1014,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           {currentPage > 1 && (
             <button
               onClick={() => setCurrentPage(1)}
-              className="ml-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] cursor-pointer"
+              className="ml-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] cursor-pointer"
             >
               <Zap size={11} />
               {(s as any).activityBackToLive || '回到实时'}
@@ -1030,7 +1033,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 }}
                 className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer ${
                   pageSize === sz
-                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--md-sys-color-primary)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                 }`}
               >

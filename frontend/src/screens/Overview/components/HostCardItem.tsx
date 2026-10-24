@@ -124,18 +124,18 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
     if (isRunning) {
       return {
         label: s.hostStatusRunning || '运行中',
-        bg: isDark ? 'bg-emerald-500/15 border-emerald-500/30' : 'bg-emerald-50 border-emerald-200',
-        text: isDark ? 'text-emerald-400' : 'text-emerald-700',
-        dot: 'bg-emerald-500',
+        bg: 'bg-[var(--md-sys-color-primary-container)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_30%,transparent)]',
+        text: 'text-[var(--md-sys-color-on-primary-container)]',
+        dot: 'bg-[var(--md-sys-color-primary)]',
         pulse: true,
       };
     }
     if (isInstalled) {
       return {
         label: s.hostStatusInstalled || '已安装',
-        bg: isDark ? 'bg-sky-500/15 border-sky-500/30' : 'bg-sky-50 border-sky-200',
-        text: isDark ? 'text-sky-400' : 'text-sky-700',
-        dot: 'bg-sky-500',
+        bg: 'bg-[var(--md-sys-color-surface-variant)] border-[var(--md-sys-color-outline-variant)]',
+        text: 'text-[var(--md-sys-color-on-surface-variant)]',
+        dot: 'bg-[var(--studio-icon-muted)]',
         pulse: false,
       };
     }
@@ -244,11 +244,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                     href={updateUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className={`group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none transition-colors cursor-pointer ${
-                      isDark
-                        ? 'bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
-                        : 'bg-sky-50 text-sky-700 hover:bg-sky-100'
-                    }`}
+                    className="group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none transition-colors cursor-pointer bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-primary-container)]"
                   >
                     <span>{updateBadgeText}</span>
                     <ArrowUpRight
@@ -330,7 +326,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                 {...events}
                 type="button"
                 disabled={isLoading || !isInstalled}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 title="更新代理端口配置"
               >
                 {icon}
@@ -344,7 +340,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
             disabled={isLoading || !isInstalled}
             onClick={() => onToggleProxy(hostKey, isProxyActive)}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-              isProxyActive ? 'bg-sky-600' : 'bg-slate-300 dark:bg-slate-700'
+              isProxyActive ? 'bg-[var(--md-sys-color-primary)]' : 'bg-[var(--md-sys-color-surface-container-highest)]'
             } ${isLoading || !isInstalled ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={isProxyActive ? '恢复直连' : '开启代理接管'}
           >
@@ -362,7 +358,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
         <div
           onClick={() => onConfigurePath?.(hostKey)}
           title="点击修改安装路径"
-          className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--studio-text-muted)] hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer mb-2 truncate"
+          className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--studio-text-muted)] hover:text-[var(--studio-text-accent)] cursor-pointer mb-2 truncate"
         >
           <Folder size={12} />
           <span className="truncate">{host.custom_path}</span>
@@ -389,7 +385,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                 isDark ? 'border-slate-700' : 'border-slate-200'
               }`}
             >
-              <span className={`inline-flex shrink-0 ${isRefreshing ? 'text-sky-500' : 'text-slate-500 dark:text-slate-400'}`}>{icon}</span>
+              <span className={`inline-flex shrink-0 ${isRefreshing ? 'text-[var(--studio-text-accent)]' : 'text-slate-500 dark:text-slate-400'}`}>{icon}</span>
               <span>刷新</span>
             </button>
           )}
@@ -427,10 +423,10 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
               !isProxyActive || isLoading
                 ? 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 cursor-pointer shadow-2xs'
-                : 'bg-sky-500 hover:bg-sky-600 text-white shadow-xs cursor-pointer'
+                : 'bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] shadow-xs cursor-pointer'
             }`}
           >
-            {copiedCmd ? <Check size={13} /> : <Copy size={13} className="text-slate-500 dark:text-slate-400" />}
+            {copiedCmd ? <Check size={13} /> : <Copy size={13} />}
             <span>{copiedCmd ? s.hostCopiedCliCommand || '已复制命令' : s.hostCopyCliLaunchCommand || '复制启动命令'}</span>
           </button>
         ) : isRunning ? (
@@ -446,7 +442,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
                 {...events}
                 type="button"
                 disabled={isLoading}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold shadow-xs transition-colors cursor-pointer"
               >
                 {icon}
                 <span>{s.hostRestart || '重启'}</span>
@@ -457,7 +453,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
           <button
             type="button"
             onClick={() => onControlHost(hostKey, 'launch')}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold shadow-xs transition-colors cursor-pointer"
           >
             <Play size={13} />
             <span>{s.hostLaunch || '打开'}</span>

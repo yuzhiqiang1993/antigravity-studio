@@ -346,8 +346,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                 }}
               >
                 <div className="flex items-center gap-2.5">
-                  <Loader2 size={16} className="text-sky-600 dark:text-sky-400 animate-spin" />
-                  <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
+                  <Loader2 size={16} className="text-[var(--studio-text-accent)] animate-spin" />
+                  <span className="text-xs font-bold text-[var(--studio-text-accent)]">
                     {t('accountsWaitingBrowserAuth') || '等待浏览器完成授权并回调...'}
                   </span>
                 </div>
@@ -471,7 +471,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             {tokenInput.trim() !== '' && (
               <div className="pt-0.5">
                 {recognizedCount > 0 ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--md-sys-color-primary)]">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-accent)]">
                     <CheckCircle2 size={15} />
                     <span>
                       已成功识别 {recognizedCount} 个账号{previewText}

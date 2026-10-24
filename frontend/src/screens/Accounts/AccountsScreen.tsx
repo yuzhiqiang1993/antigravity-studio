@@ -834,7 +834,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setTierFilter('ALL');
 
               }}
-              className="mt-3 text-xs text-sky-600 dark:text-sky-400 underline cursor-pointer"
+              className="mt-3 text-xs text-[var(--studio-text-accent)] underline cursor-pointer"
             >
               {t('accountsTierClearFilters')}
             </button>

@@ -261,7 +261,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   setShowWorkspaceMenu(false);
                 }}
                 className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                  !selectedWs ? 'font-semibold text-[var(--md-sys-color-primary,#0284C7)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                  !selectedWs ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
                 }`}
               >
                 <span>{t('sessionsFilterAllWorkspaces' as never) || '全部工程'}</span>
@@ -285,7 +285,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                       setShowWorkspaceMenu(false);
                     }}
                     className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                      isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--md-sys-color-primary,#0284C7)]' : ''
+                      isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--studio-text-accent)]' : ''
                     }`}
                   >
                     <div className="min-w-0 flex-1 pr-2">
@@ -353,7 +353,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                       setShowSortMenu(false);
                     }}
                     className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                      isSelected ? 'font-semibold text-[var(--md-sys-color-primary,#0284C7)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                      isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
                     }`}
                   >
                     <span>{label}</span>
@@ -405,7 +405,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 aria-label={allExpanded ? '全部折叠' : '全部展开'}
                 className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${
                   isGrouped
-                    ? 'text-[var(--md-sys-color-primary,#0284C7)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+                    ? 'text-[var(--studio-text-accent)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
                     : 'cursor-default text-[var(--studio-text-muted,#94A3B8)] border-transparent opacity-40'
                 }`}
               >
@@ -477,7 +477,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                     setShowWorkspaceMenu(false);
                   }}
                   className={`flex h-[34px] items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
-                    isAutoActive ? 'text-[var(--md-sys-color-primary,#0284C7)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
+                    isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
                   }`}
                 >
                   <Timer size={13} />
@@ -506,7 +506,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                         setShowAutoRefreshMenu(false);
                       }}
                       className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                        isSelected ? 'font-semibold text-[var(--md-sys-color-primary,#0284C7)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                        isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
                       }`}
                     >
                       <span>{label}</span>
@@ -526,7 +526,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
       {/* 2. 第二行：宿主工作台分面过滤栏 (SessionFacetFilterBar) */}
       <div className="flex flex-wrap items-center gap-2.5 px-4 py-2">
         {/* 左侧来源维度标识微标牌 */}
-        <div className="flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--md-sys-color-primary,#0284C7)] border-[var(--md-sys-color-primary,#0284C7)]/25">
+        <div className="flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border-[var(--md-sys-color-primary,#0284C7)]/25">
           <Laptop size={13} />
           <span>{t('sessionsDimensionSource' as never) || '来源'}</span>
         </div>
@@ -580,7 +580,7 @@ export const SessionRowActions: React.FC<SessionRowActionsProps> = ({
             }}
             className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
               isPinned
-                ? 'border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-primary-container,#E0F2FE)] text-[var(--md-sys-color-primary,#0284C7)]'
+                ? 'border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-primary-container,#E0F2FE)] text-[var(--studio-text-accent)]'
                 : 'border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] hover:text-[var(--studio-text-primary,#0F172A)]'
             }`}
           >

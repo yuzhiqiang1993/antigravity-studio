@@ -57,10 +57,9 @@ export const ModelListTokens = {
 } as const;
 
 /**
- * Token 维度语义色。
+ * Token 维度语义色（低饱和版）。
  *
- * 1:1 对齐 Kotlin `UsageTokenColors`：
- * 蓝色输入、紫色缓存、绿色输出、琥珀色思考、轮廓色未归属。
+ * 保留输入/缓存/输出/思考四类区分，但降低饱和度与亮度，避免在浅色主题下刺眼。
  */
 export interface UsageTokenColors {
   input: string;
@@ -71,18 +70,18 @@ export interface UsageTokenColors {
 }
 
 export const LIGHT_TOKEN_COLORS: UsageTokenColors = {
-  input: '#0284c7',
-  cacheRead: '#7c3aed',
-  output: '#059669',
-  reasoning: '#d97706',
+  input: '#4A7290',
+  cacheRead: '#6E6390',
+  output: '#4F7F6A',
+  reasoning: '#96805A',
   unattributed: '#94a3b8',
 };
 
 export const DARK_TOKEN_COLORS: UsageTokenColors = {
-  input: '#38bdf8',
-  cacheRead: '#a78bfa',
-  output: '#34d399',
-  reasoning: '#fbbf24',
+  input: '#7FA6C4',
+  cacheRead: '#9B8FBC',
+  output: '#7FA995',
+  reasoning: '#BFA37A',
   unattributed: '#64748b',
 };
 

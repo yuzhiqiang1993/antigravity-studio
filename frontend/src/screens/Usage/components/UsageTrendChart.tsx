@@ -345,7 +345,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
           borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)',
         }}
       >
-        <div className="text-xs text-slate-400 text-center py-12">
+        <div className="text-xs text-[var(--studio-text-muted)] text-center py-12">
           {(s as any).usageTrendChartEmpty || '当前时间范围暂无 Token 消耗数据'}
         </div>
       </div>
@@ -627,7 +627,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 {/* 第一行：时间/日期 */}
                 <span
                   className={`text-[11px] font-mono leading-tight transition-colors ${
-                    isHighlighted ? 'font-bold' : 'font-medium text-slate-400 dark:text-slate-500'
+                    isHighlighted ? 'font-bold' : 'font-medium text-[var(--studio-text-muted)]'
                   }`}
                   style={isHighlighted ? { color: 'var(--md-sys-color-primary, #0284c7)' } : undefined}
                   title={b.date}
@@ -642,7 +642,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                       ? 'font-extrabold'
                       : tokenVal > 0
                       ? 'font-semibold text-slate-700 dark:text-slate-200'
-                      : 'text-slate-400/60 dark:text-slate-500/60'
+                      : 'text-[var(--studio-text-muted)]'
                   }`}
                   style={isHighlighted ? { color: 'var(--md-sys-color-primary, #0284c7)' } : undefined}
                 >

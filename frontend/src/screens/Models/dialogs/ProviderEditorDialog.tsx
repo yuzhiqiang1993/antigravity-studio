@@ -611,8 +611,8 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                       <span
                         className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
                           isActive
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                            : 'bg-slate-200 dark:bg-slate-700 text-[var(--studio-text-muted)]'
                         }`}
                       >
                         {index + 1}
@@ -620,10 +620,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                       <span
                         className={`text-xs font-medium ${
                           isActive
-                            ? 'text-sky-600 dark:text-sky-400 font-semibold'
+                            ? 'text-[var(--studio-text-accent)] font-semibold'
                             : isPast
-                              ? 'text-slate-500 dark:text-slate-400'
-                              : 'text-slate-400 dark:text-slate-500'
+                              ? 'text-[var(--studio-text-muted)]'
+                              : 'text-[var(--studio-text-muted)]'
                         }`}
                       >
                         {labels[index]}
@@ -643,7 +643,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               type="button"
               onClick={requestDismiss}
               disabled={isFetching || isSaving}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-40 cursor-pointer transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--studio-icon-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-40 cursor-pointer transition-colors"
             >
               <X size={18} />
             </button>
@@ -772,7 +772,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     type="button"
                     onClick={() => setCurrentStep('SELECT_PRESET')}
                     disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     {s.providerPrevStep}
                   </button>
@@ -782,7 +782,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     type="button"
                     onClick={() => setCurrentStep('CONFIG_CONNECTION')}
                     disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     {s.providerPrevStep}
                   </button>
@@ -794,7 +794,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
           {/* 右侧：已选数量 / debug / 跳过 / 取消 / 主按钮 */}
           <div className="flex items-center gap-2.5">
             {currentStep === 'SELECT_MODELS' && !isSingleModelMode && (
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-[var(--studio-text-muted)]">
                 {selectedModelIds.length > 0
                   ? s.providerFilterSelected.replace('$count', String(selectedModelIds.length))
                   : s.providerNoModelsEmpty}
@@ -838,7 +838,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 type="button"
                 onClick={handleFetchModels}
                 disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-40 cursor-pointer transition-colors"
+                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 disabled:opacity-40 cursor-pointer transition-colors"
               >
                 {isFetching ? <Loader2 size={14} className="animate-spin" /> : null}
                 <span>{isFetching ? s.modelsFetchingModels : s.modelsFetchModels}</span>
@@ -856,7 +856,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 type="button"
                 onClick={handleFinalSave}
                 disabled={isSaving || selectedModelIds.length === 0 || hasIncompleteSelected}
-                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-white bg-sky-500 hover:bg-sky-600 disabled:opacity-40 cursor-pointer transition-colors"
+                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 disabled:opacity-40 cursor-pointer transition-colors"
               >
                 {isSaving ? <Loader2 size={14} className="animate-spin" /> : null}
                 <span>{s.commonSave}</span>

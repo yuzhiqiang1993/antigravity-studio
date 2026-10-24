@@ -7,6 +7,8 @@
  * 也有早期数据存的是 "antigravity" / "ide" 之类裸键；这里统一归并。
  */
 
+import { MUTED_BADGE_CLASS } from "../../theme/mutedBadge";
+
 export type ClientSourceKind =
   | 'app'
   | 'ide'
@@ -32,52 +34,52 @@ const CLIENT_SOURCE_TABLE: Record<ClientSourceKind, Omit<ClientSourceInfo, 'kind
   app: {
     label: 'Antigravity App',
     labelEn: 'Antigravity App',
-    badgeClass: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   ide: {
     label: 'Antigravity IDE',
     labelEn: 'Antigravity IDE',
-    badgeClass: 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   cli: {
     label: 'CLI',
     labelEn: 'CLI',
-    badgeClass: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   vscode: {
     label: 'VS Code',
     labelEn: 'VS Code',
-    badgeClass: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   cursor: {
     label: 'Cursor',
     labelEn: 'Cursor',
-    badgeClass: 'bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   windsurf: {
     label: 'Windsurf',
     labelEn: 'Windsurf',
-    badgeClass: 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   jetbrains: {
     label: 'JetBrains',
     labelEn: 'JetBrains',
-    badgeClass: 'bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   zed: {
     label: 'Zed',
     labelEn: 'Zed',
-    badgeClass: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   xcode: {
     label: 'Xcode',
     labelEn: 'Xcode',
-    badgeClass: 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-800/60',
+    badgeClass: MUTED_BADGE_CLASS,
   },
   unknown: {
     label: '未知宿主',
     labelEn: 'Unknown',
-    badgeClass: 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700',
+    badgeClass: MUTED_BADGE_CLASS,
   },
 };
 

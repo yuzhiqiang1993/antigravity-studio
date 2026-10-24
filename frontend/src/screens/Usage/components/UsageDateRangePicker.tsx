@@ -234,7 +234,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
           {/* 左侧：时间配置与操作面板 (宽 240px) */}
           <div className="w-60 shrink-0 flex flex-col justify-between space-y-3">
             <div className="space-y-3">
-              <div className="text-[11px] text-slate-400 dark:text-slate-500">
+              <div className="text-[11px] text-[var(--studio-text-muted)]">
                 {(s as any).usageSupportDateAndTime || '支持按日期和时间筛选'}
               </div>
 
@@ -251,7 +251,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
-                <div className="text-[10px] text-slate-400 dark:text-slate-500 mb-1">
+                <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
                   {(s as any).usageStartTimeLabel || '开始时间'}
                 </div>
                 <div className="flex items-center gap-2">
@@ -288,7 +288,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer'
                 }`}
               >
-                <div className="text-[10px] text-slate-400 dark:text-slate-500 mb-1">
+                <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
                   {(s as any).usageEndTimeLabel || '结束时间'}
                 </div>
                 <div className="flex items-center gap-2">
@@ -348,7 +348,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
               <button
                 type="button"
                 onClick={handleConfirm}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-sky-500 hover:bg-sky-600 rounded-lg shadow-xs cursor-pointer transition-all active:scale-95"
+                className="px-4 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 rounded-lg shadow-xs cursor-pointer transition-all active:scale-95"
               >
                 {(s as any).commonConfirm || '确定'}
               </button>
@@ -362,7 +362,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
               >
                 <ChevronLeft size={14} />
               </button>
@@ -374,7 +374,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
               <button
                 type="button"
                 onClick={() => shiftMonth(1)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
               >
                 <ChevronRight size={14} />
               </button>
@@ -383,7 +383,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
             {/* 星期行 */}
             <div className="grid grid-cols-7 gap-1 text-center mb-1">
               {(isEnglish ? WEEKDAYS_EN : WEEKDAYS).map((w) => (
-                <div key={w} className="text-[10px] text-slate-400 dark:text-slate-500 py-0.5">
+                <div key={w} className="text-[10px] text-[var(--studio-text-muted)] py-0.5">
                   {w}
                 </div>
               ))}
@@ -407,9 +407,9 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
                     onClick={() => pickDay(d)}
                     className={`h-7 rounded-lg text-[11px] transition-all active:scale-90 ${
                       isStart || isEnd
-                        ? 'bg-sky-500 text-white font-bold shadow-xs'
+                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-bold shadow-xs'
                         : inRange
-                          ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium'
+                          ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] font-medium'
                           : isFuture
                             ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
                             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 cursor-pointer'

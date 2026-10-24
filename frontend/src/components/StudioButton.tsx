@@ -56,7 +56,7 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
     outlined:
       'border border-[var(--md-sys-color-outline-variant)] bg-transparent text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container)] hover:border-[var(--md-sys-color-outline)]',
     text:
-      'bg-transparent text-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-surface-container-high)]',
+      'bg-transparent text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-container-high)]',
     danger:
       'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] border border-[var(--studio-status-destructive-border,rgba(185,28,28,0.4))] hover:brightness-105 shadow-2xs active:brightness-95',
     destructive:

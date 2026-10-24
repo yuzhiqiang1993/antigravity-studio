@@ -16,6 +16,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { MUTED_BADGE_CLASS } from '../../../theme/mutedBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../types';
@@ -138,28 +139,28 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     switch (session.sourceType) {
       case 'VSCODE':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <Code2 size={11} />
             <span>{sourceLabel}</span>
           </div>
         );
       case 'STANDALONE_APP':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <Sparkles size={11} />
             <span>{sourceLabel}</span>
           </div>
         );
       case 'IDE':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-slate-500/10 text-slate-700 dark:text-slate-300 border border-slate-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <Laptop size={11} />
             <span>{sourceLabel}</span>
           </div>
         );
       case 'CLI':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <Terminal size={11} />
             <span>{sourceLabel}</span>
           </div>
@@ -167,14 +168,14 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       case 'INTELLIJ_IDEA':
       case 'JETBRAINS':
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <Terminal size={11} />
             <span>{sourceLabel}</span>
           </div>
         );
       default:
         return (
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-slate-500/10 text-slate-700 dark:text-slate-300 border border-slate-500/25">
+          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
             <span>{sourceLabel}</span>
           </div>
         );
@@ -230,7 +231,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             <span
               className={`truncate text-sm leading-snug ${
                 isActive
-                  ? 'font-bold text-[var(--md-sys-color-primary,#0284C7)]'
+                  ? 'font-bold text-[var(--studio-text-accent)]'
                   : 'font-semibold text-[var(--studio-text-primary,#0F172A)]'
               }`}
               title={session.title}
@@ -250,7 +251,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
                     onClick={() => onTogglePin(session)}
                     className={`flex h-6 w-6 items-center justify-center rounded-md transition-[scale,background-color,color] duration-150 hover:scale-110 active:scale-95 ${
                       session.isPinned
-                        ? 'text-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-primary-container,#E0F2FE)]'
+                        ? 'text-[var(--studio-text-accent)] bg-[var(--md-sys-color-primary-container,#E0F2FE)]'
                         : 'text-[var(--studio-text-muted,#64748B)] hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
