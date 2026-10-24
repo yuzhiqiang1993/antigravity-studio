@@ -146,6 +146,7 @@ func (s *ActivityStore) initTables() error {
 	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);
 
 	CREATE TABLE IF NOT EXISTS activity_payloads (
 		log_id TEXT NOT NULL PRIMARY KEY,

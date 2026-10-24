@@ -16,9 +16,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Version 12 preserves source identities. Older canonical-only records cannot
-// establish identity until their host conversation has been read again.
-const usageDiskCacheVersion = 12
+// Version 13 preserves proven conflicts across host/log reconciliation.
+// Older caches need a host rescan to recover discarded observation evidence.
+const usageDiskCacheVersion = 13
 
 type UsageDiskCacheFile struct {
 	Version       int               `json:"version"`
@@ -40,6 +40,9 @@ type RawEntry struct {
 	RawDisplayName    string          `json:"rawDisplayName,omitempty"`
 	IdentityUncertain bool            `json:"identityUncertain,omitempty"`
 	UsageIncomplete   bool            `json:"usageIncomplete,omitempty"`
+	UsageConflict     bool            `json:"usageConflict,omitempty"`
+	IdentityConflict  bool            `json:"identityConflict,omitempty"`
+	ObservedModelID   string          `json:"observedModelId,omitempty"`
 	TimeEstimated     bool            `json:"timeEstimated,omitempty"`
 	Input             int64           `json:"input"`
 	Output            int64           `json:"output"`
@@ -72,7 +75,10 @@ type ParsedEntry struct {
 	EpochMillis                                                                int64
 	Timestamp                                                                  string
 	Input, Output, CacheRead, CacheWrite, Reasoning, Unattributed, TotalTokens int64
-	conversationTitle                                                          string
+	// Proven conflicts survive replacement; missing/uncertain observations may be corrected.
+	UsageConflict, IdentityConflict bool
+	ObservedModelID                 string // First certain canonical identity, not necessarily the winner's model.
+	conversationTitle               string
 }
 
 type ExchangeRateCache struct {
@@ -220,7 +226,7 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 	if cacheErr != nil {
 		return nil, cacheErr
 	}
-	activity, err := r.loadActivityEntries(start, end)
+	activity, err := r.loadActivityEntries(start, end, host)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +316,8 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		for i, raw := range conv.Entries {
 			entry := ParsedEntry{ResponseID: raw.ResponseID, RecordID: raw.RecordID, ConversationID: conv.ConversationID,
 				AppSource: raw.AppSource, RawModelID: raw.RawModelID, RawDisplayName: raw.RawDisplayName,
-				IdentityUncertain: raw.IdentityUncertain, UsageIncomplete: raw.UsageIncomplete, TimeEstimated: raw.TimeEstimated,
+				IdentityUncertain: raw.IdentityUncertain || raw.IdentityConflict, UsageIncomplete: raw.UsageIncomplete || raw.UsageConflict, TimeEstimated: raw.TimeEstimated,
+				UsageConflict: raw.UsageConflict, IdentityConflict: raw.IdentityConflict, ObservedModelID: raw.ObservedModelID,
 				Input: raw.Input, Output: raw.Output, CacheRead: raw.CacheRead, CacheWrite: raw.CacheWrite,
 				Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
 				EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
@@ -368,23 +375,83 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
 }
 
-// Counts from legacy logs remain visible, but without the semantics marker they
-// cannot assert completeness. Missing dimensions are not inferred from price.
-func (r *UsageRepository) loadActivityEntries(start, end int64) ([]ParsedEntry, error) {
+func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEntry) ([]ParsedEntry, error) {
 	db, err := r.getDB()
 	if err != nil || db == nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
-		coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
-		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
-		unattributed_tokens, total_tokens, is_official_passthrough
-		FROM activity_logs WHERE timestamp >= ? AND timestamp <= ?
-		AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL)
-		ORDER BY timestamp, id`, start, end)
+	// Both reads must see the same log snapshot, including when a writer replaces
+	// a record between the range read and the related-response lookup.
+	tx, err := db.Begin()
 	if err != nil {
-		return nil, fmt.Errorf("read usage logs: %w", err)
+		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
 	}
+	defer tx.Rollback()
+	read := func(where string, related map[string]bool, args ...any) ([]ParsedEntry, error) {
+		rows, err := tx.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
+			coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
+			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
+			unattributed_tokens, total_tokens, is_official_passthrough
+			FROM activity_logs WHERE (input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL)
+			AND `+where+` ORDER BY timestamp, id`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("read usage logs: %w", err)
+		}
+		return readUsageActivityRows(rows, related)
+	}
+	entries, err := read("timestamp >= ? AND timestamp <= ?", nil, start, end)
+	if err != nil {
+		return nil, err
+	}
+	// Only responses that could contribute to this range need their out-of-range
+	// observations. Keep source + conversation + strong response identity intact.
+	related := make(map[string]bool)
+	sessions := make(map[string]bool)
+	seed := func(entry ParsedEntry) {
+		if entry.EpochMillis < start || entry.EpochMillis > end {
+			return
+		}
+		if key := usageResponseKey(entry); key != "" {
+			related[key] = true
+			sessions[entry.ConversationID] = true
+		}
+	}
+	for _, entry := range host {
+		seed(entry)
+	}
+	for _, entry := range entries {
+		seed(entry)
+	}
+	if len(related) == 0 {
+		return entries, nil
+	}
+	ids := make([]string, 0, len(sessions))
+	for id := range sessions {
+		ids = append(ids, id)
+	}
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	// The session index bounds the lookup; stream and discard unrelated rows
+	// instead of retaining or decoding every historical log into ParsedEntry.
+	outside, err := read("session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)", related, string(encoded), start, end)
+	if err != nil {
+		return nil, err
+	}
+	entries = append(entries, outside...)
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].EpochMillis != entries[j].EpochMillis {
+			return entries[i].EpochMillis < entries[j].EpochMillis
+		}
+		return entries[i].RecordID < entries[j].RecordID
+	})
+	return entries, nil
+}
+
+// Counts from legacy logs remain visible, but without the semantics marker they
+// cannot assert completeness. Missing dimensions are not inferred from price.
+func readUsageActivityRows(rows *sql.Rows, related map[string]bool) ([]ParsedEntry, error) {
 	defer rows.Close()
 	var entries []ParsedEntry
 	for rows.Next() {
@@ -406,10 +473,12 @@ func (r *UsageRepository) loadActivityEntries(start, end int64) ([]ParsedEntry, 
 			ResponseID            string `json:"response_id"`
 			UsageComplete         bool   `json:"usage_complete"`
 			UsageSemanticsVersion int    `json:"usage_semantics_version"`
-			PricingKey            string `json:"pricing_key"`
 		}
 		_ = json.Unmarshal([]byte(metadataJSON), &metadata)
 		entry.ResponseID = metadata.ResponseID
+		if related != nil && !related[usageResponseKey(entry)] {
+			continue
+		}
 		entry.UsageIncomplete = metadata.UsageSemanticsVersion != 1 || !metadata.UsageComplete || !input.Valid || !output.Valid
 		var identity model.ActivityModelIdentity
 		if identityJSON != "" && json.Unmarshal([]byte(identityJSON), &identity) != nil {
@@ -429,9 +498,8 @@ func (r *UsageRepository) loadActivityEntries(start, end int64) ([]ParsedEntry, 
 			}
 		}
 		entry.IdentityUncertain = entry.IdentityUncertain || usageIdentityUncertain(entry.ModelID)
-		if metadata.PricingKey != "" {
-			entry.PricingKeys = append(entry.PricingKeys, metadata.PricingKey)
-		}
+		// pricing_key records the historical lookup result, not an authoritative
+		// model identity. Resolve today's aliases from the executed identity instead.
 		provider := firstUsageString(identity.ProviderConfigID)
 		providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
 		if !official && provider != "" {
@@ -515,6 +583,11 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	var excluded []ParsedEntry
 	covered := map[string]bool{} // value indicates host observations without a strong ID
 	responses, records := map[string]int{}, map[string]int{}
+	type responseEvidence struct {
+		knownModelID                    string
+		usageConflict, identityConflict bool
+	}
+	var evidence []responseEvidence
 	add := func(entry ParsedEntry) {
 		key := usageResponseKey(entry)
 		index, exists := responses[key]
@@ -526,29 +599,34 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		}
 		if exists {
 			old := entries[index]
-			conflict := old.TotalTokens != entry.TotalTokens || old.Input != entry.Input || old.Output != entry.Output || old.CacheRead != entry.CacheRead || old.CacheWrite != entry.CacheWrite || old.Reasoning != entry.Reasoning
+			evidence[index].usageConflict = evidence[index].usageConflict || !usageTokenCountsEqual(old, entry)
 			if usageEntryQuality(entry) > usageEntryQuality(old) {
 				entries[index] = entry
 			}
-			entries[index].UsageIncomplete = entries[index].UsageIncomplete || conflict
-			if !old.IdentityUncertain && !entry.IdentityUncertain && old.ModelID != entry.ModelID {
-				entries[index].IdentityUncertain = true
+		} else {
+			index = len(entries)
+			entries = append(entries, entry)
+			evidence = append(evidence, responseEvidence{})
+		}
+		observed := &evidence[index]
+		observed.usageConflict = observed.usageConflict || entry.UsageConflict
+		observed.identityConflict = observed.identityConflict || entry.IdentityConflict
+		known := entry.ObservedModelID
+		if known == "" && !entry.IdentityUncertain && entry.ModelID != "unknown" {
+			known = entry.ModelID
+		}
+		if known != "" {
+			observed.identityConflict = observed.identityConflict || observed.knownModelID != "" && observed.knownModelID != known
+			if observed.knownModelID == "" {
+				observed.knownModelID = known
 			}
-			if entry.RecordID != "" {
-				records[entry.RecordID] = index
-			}
-			if key != "" {
-				responses[key] = index
-			}
-			return
 		}
 		if key != "" {
-			responses[key] = len(entries)
+			responses[key] = index
 		}
 		if entry.RecordID != "" {
-			records[entry.RecordID] = len(entries)
+			records[entry.RecordID] = index
 		}
-		entries = append(entries, entry)
 	}
 	for _, entry := range host {
 		key := usageConversationKey(entry)
@@ -577,6 +655,15 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		}
 		entry.UsageIncomplete = entry.UsageIncomplete || usageConversationKey(entry) == ""
 		add(entry)
+	}
+	// Do not lower candidate quality with intermediate conflict flags, or discard
+	// proven conflicts when a more complete observation replaces the winner.
+	for i, observed := range evidence {
+		entries[i].UsageConflict = observed.usageConflict
+		entries[i].IdentityConflict = observed.identityConflict
+		entries[i].ObservedModelID = observed.knownModelID
+		entries[i].UsageIncomplete = entries[i].UsageIncomplete || observed.usageConflict
+		entries[i].IdentityUncertain = entries[i].IdentityUncertain || observed.identityConflict
 	}
 	return entries, excluded
 }

@@ -394,6 +394,7 @@ func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 			AppSource: entry.AppSource, TotalTokens: entry.TotalTokens,
 			RawModelID: entry.RawModelID, RawDisplayName: entry.RawDisplayName, RecordID: entry.RecordID,
 			IdentityUncertain: entry.IdentityUncertain, UsageIncomplete: entry.UsageIncomplete, TimeEstimated: entry.TimeEstimated,
+			UsageConflict: entry.UsageConflict, IdentityConflict: entry.IdentityConflict, ObservedModelID: entry.ObservedModelID,
 			ModelObservation: &RawObservation{ResponseModelID: &rawModelID, CanonicalModelID: &modelID, DisplayName: &displayName},
 		})
 	}

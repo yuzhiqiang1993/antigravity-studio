@@ -616,8 +616,6 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	merge(&o.usage.CacheReadTokens, next.CacheReadTokens)
 	merge(&o.usage.CacheWriteTokens, next.CacheWriteTokens)
 	merge(&o.usage.ReasoningTokens, next.ReasoningTokens)
-	// An older total is not authoritative after a partial cumulative update.
-	o.usage.TotalTokens = nil
 	merge(&o.usage.TotalTokens, next.TotalTokens)
 	value := func(p *int64) int {
 		if p == nil {
@@ -625,6 +623,7 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 		}
 		return int(*p)
 	}
+	previousComponents := o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
 	o.inputTokens = value(o.usage.InputTokens)
 	o.outputTokens = value(o.usage.OutputTokens)
 	o.cacheReadTokens = value(o.usage.CacheReadTokens)
@@ -648,6 +647,13 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 		o.outputTokens = max(0, o.outputTokens-o.reasoningTokens)
 	}
 	o.totalTokens = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
+	// A missing total cannot erase an unexplained gap. Retire the old explicit
+	// total only when valid cumulative components advance beyond it; otherwise
+	// keep it until the components reconcile or a new explicit total replaces it.
+	if next.TotalTokens == nil && o.usage.TotalTokens != nil && !o.usageInconsistent &&
+		o.totalTokens > previousComponents && o.totalTokens > value(o.usage.TotalTokens) {
+		o.usage.TotalTokens = nil
+	}
 	if o.usage.TotalTokens != nil {
 		if value(o.usage.TotalTokens) != o.totalTokens {
 			o.usageInconsistent = true
