@@ -1,21 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { ReasoningConfigDialog } from './ReasoningConfigDialog';
 import { ProviderPresetStep } from './ProviderPresetStep';
 import { ProviderConnectionStep } from './ProviderConnectionStep';
 import { ProviderModelSelectionStep } from './ProviderModelSelectionStep';
 import {
   suggestedEndpoints,
+  isSuggestedEndpoint,
   normalizeBaseUrl,
   detectPresetId,
   resolveTimeoutMs,
   resolveMaxRetries,
 } from '../providerUtils';
 import {
+  buildDiscoveredReasoningDraft,
   createManualCatalogConfigs,
   buildFinalProviderModelBindings,
   createManualCatalogModel,
@@ -103,6 +106,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   const [apiKey, setApiKey] = useState<string>(initialProvider?.api_key || '');
   const [modelsEndpoint, setModelsEndpoint] = useState<string>(initialProvider?.models_endpoint || '');
   const [generateEndpoint, setGenerateEndpoint] = useState<string>(initialProvider?.generate_endpoint || '');
+  // 上次自动填充的端点：Base URL 改变后旧推荐值无法再由新地址反推，需单独记住
+  const lastAutoEndpointsRef = useRef(
+    suggestedEndpoints(initialProvider?.base_url || '', (initialProvider?.protocol as ProviderProtocol) || 'openai_chat_completions')
+  );
 
   // 超时与重试
   const [connectTimeoutSeconds, setConnectTimeoutSeconds] = useState<string>(
@@ -134,6 +141,13 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState<boolean>(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+
+  const markDirty = useCallback(() => {
+    setIsDirty(true);
+    setSaveError(null);
+  }, []);
 
   // 已选但未完整配置 Token 上限的模型数量（对齐 CMP hasIncomplete 拦截：存在时禁止保存）
   const hasIncompleteSelected = fetchedModelConfigs.some(
@@ -157,6 +171,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
 
   // 预设选择回调
   const handleSelectPreset = useCallback((preset: PresetProviderTemplate) => {
+    markDirty();
     setSelectedPresetId(preset.id);
     setName(preset.name);
     setBaseUrl(preset.default_base_url || '');
@@ -167,40 +182,62 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     const { models: sugModels, generate: sugGen } = suggestedEndpoints(preset.default_base_url || '', proto);
     setModelsEndpoint(sugModels);
     setGenerateEndpoint(sugGen);
+    lastAutoEndpointsRef.current = { models: sugModels, generate: sugGen };
 
     setCurrentStep('CONFIG_CONNECTION');
-  }, []);
+  }, [markDirty]);
 
   const handleSelectCustom = useCallback(() => {
+    markDirty();
     setSelectedPresetId(null);
     if (!name) setName('自定义服务商');
     setCurrentStep('CONFIG_CONNECTION');
-  }, [name]);
+  }, [name, markDirty]);
+
+  // 按新的 Base URL / 协议重新推算端点；用户手动改过的端点保持不变
+  const refreshSuggestedEndpoints = useCallback(
+    (nextBaseUrl: string, nextProtocol: ProviderProtocol) => {
+      const next = suggestedEndpoints(nextBaseUrl, nextProtocol);
+      const last = lastAutoEndpointsRef.current;
+      const isAuto = (value: string, kind: 'models' | 'generate') =>
+        value.trim() === last[kind] || isSuggestedEndpoint(value, baseUrl, kind);
+      if (isAuto(modelsEndpoint, 'models')) setModelsEndpoint(next.models);
+      if (isAuto(generateEndpoint, 'generate')) setGenerateEndpoint(next.generate);
+      lastAutoEndpointsRef.current = next;
+    },
+    [baseUrl, modelsEndpoint, generateEndpoint]
+  );
 
   // BaseURL 规范化失焦
   const handleBaseUrlBlur = useCallback(
     (val: string) => {
+      markDirty();
       const normalized = normalizeBaseUrl(val);
       setBaseUrl(normalized);
-      const { models: sugModels, generate: sugGen } = suggestedEndpoints(normalized, protocol);
-      if (!modelsEndpoint.trim() || modelsEndpoint.includes('/models')) {
-        setModelsEndpoint(sugModels);
-      }
-      if (!generateEndpoint.trim() || generateEndpoint.includes('/chat/completions')) {
-        setGenerateEndpoint(sugGen);
-      }
+      refreshSuggestedEndpoints(normalized, protocol);
     },
-    [protocol, modelsEndpoint, generateEndpoint]
+    [protocol, refreshSuggestedEndpoints, markDirty]
+  );
+
+  // 切换协议时同步端点，避免协议与生成接口路径错配（如 Responses 请求体发往 /chat/completions）
+  const handleProtocolChange = useCallback(
+    (next: ProviderProtocol) => {
+      markDirty();
+      setProtocol(next);
+      refreshSuggestedEndpoints(baseUrl, next);
+    },
+    [baseUrl, refreshSuggestedEndpoints, markDirty]
   );
 
   // 跳过拉取，直接进入模型配置（对齐 CMP：仅基于已有绑定，不注入任何默认模型）
   const handleSkipFetch = useCallback(() => {
+    markDirty();
     const configs = createManualCatalogConfigs(initialModels);
     setFetchedModelConfigs(configs);
     setSelectedModelIds(initialModels.map((m) => m.provider_model_id));
     setFetchError(null);
     setCurrentStep('SELECT_MODELS');
-  }, [initialModels]);
+  }, [initialModels, markDirty]);
 
   // 当前表单对应的草稿 Provider（未保存，用于只读探测）
   const buildDraftProvider = useCallback((): Provider => ({
@@ -262,23 +299,69 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       // 编辑已有供应商时：同 ID 模型保留用户已配置的限额/能力/推理，未被上游返回的本地模型也保留
       const existingById = new Map(createManualCatalogConfigs(initialModels).map((config) => [config.id, config]));
       const discoveredModels = discovered.map((item) => {
+        const discoveredReasoning = buildDiscoveredReasoningDraft(item, false);
         const prior = existingById.get(item.id);
         if (prior) {
           existingById.delete(item.id);
+          // 若存量绑定未显式配置过推理（或仅开启推理但缺失具体档位），则用上游探测到的推理配置补齐
+          if (
+            (!prior.reasoningDraft.enabled &&
+              prior.reasoningDraft.configuredSupported === null &&
+              discoveredReasoning.reasoningDraft.enabled) ||
+            (prior.reasoningDraft.enabled &&
+              prior.reasoningDraft.levels.length === 0 &&
+              discoveredReasoning.reasoningDraft.levels.length > 0)
+          ) {
+            return {
+              ...prior,
+              isReasoning: true,
+              reasoningMappings: {
+                ...discoveredReasoning.reasoningMappings,
+                ...prior.reasoningMappings,
+              },
+              reasoningDraft: {
+                ...prior.reasoningDraft,
+                enabled: true,
+                levels:
+                  prior.reasoningDraft.levels.length > 0
+                    ? prior.reasoningDraft.levels
+                    : discoveredReasoning.reasoningDraft.levels,
+                thinkingBudget:
+                  prior.reasoningDraft.thinkingBudget ?? discoveredReasoning.reasoningDraft.thinkingBudget,
+                minThinkingBudget:
+                  prior.reasoningDraft.minThinkingBudget ?? discoveredReasoning.reasoningDraft.minThinkingBudget,
+                mappings: {
+                  ...discoveredReasoning.reasoningMappings,
+                  ...prior.reasoningDraft.mappings,
+                },
+              },
+            };
+          }
           return prior;
         }
-        const base = createManualCatalogModel(item.id, item.display_name || item.id, vendor);
+        const base = createManualCatalogModel(item.id, item.display_name || item.id, item.vendor || vendor);
+        const isVision = item.supports_vision ?? base.isVision;
+        const rawInputModalities =
+          item.input_modalities && item.input_modalities.length > 0
+            ? item.input_modalities
+            : base.inputModalities;
+        const inputModalities = Array.from(
+          new Set([
+            ...rawInputModalities.filter((modality) => (modality === 'image' ? isVision : true)),
+            ...(isVision ? ['image'] : []),
+            'text',
+          ]),
+        );
         return {
           ...base,
           inputTokenLimit: item.input_token_limit ?? item.context_window ?? base.inputTokenLimit,
           outputTokenLimit: item.output_token_limit ?? item.max_tokens ?? base.outputTokenLimit,
-          isVision: item.supports_vision ?? base.isVision,
+          isVision,
           isTools: item.supports_tools ?? base.isTools,
-          isReasoning: item.supports_reasoning ?? base.isReasoning,
-          inputModalities:
-            item.input_modalities && item.input_modalities.length > 0
-              ? item.input_modalities
-              : base.inputModalities,
+          isReasoning: discoveredReasoning.reasoningDraft.enabled,
+          reasoningMappings: discoveredReasoning.reasoningMappings,
+          reasoningDraft: discoveredReasoning.reasoningDraft,
+          inputModalities,
           outputModalities:
             item.output_modalities && item.output_modalities.length > 0
               ? item.output_modalities
@@ -296,13 +379,14 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
         `已从上游拉取 ${discovered.length} 个模型` +
           (preservedModels.length > 0 ? `，保留 ${preservedModels.length} 个本地模型` : '')
       );
+      markDirty();
       setCurrentStep('SELECT_MODELS');
     } catch (err: any) {
       setFetchError(err?.message || '拉取模型失败，请检查网络或地址');
     } finally {
       setIsFetching(false);
     }
-  }, [baseUrl, buildDraftProvider, initialModels, protocol, selectedModelIds]);
+  }, [baseUrl, buildDraftProvider, initialModels, protocol, selectedModelIds, markDirty]);
 
   // Debug：拉取上游模型列表原始报文并交由父级查看（对齐 CMP requestModelCatalogDebug）
   const [isDebugFetching, setIsDebugFetching] = useState(false);
@@ -337,6 +421,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
           success,
           latencyMs: res?.latency_ms || elapsed,
           error: res?.error,
+          statusCode: res?.status_code || null,
         };
       } catch (err: any) {
         return {
@@ -442,6 +527,29 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     onDismiss,
   ]);
 
+  // 脏状态：显式标记或处于非初始空草稿状态（对齐 CMP 退出拦截契约）
+  const isFormDirty =
+    isDirty ||
+    (!initialProvider && (Boolean(name.trim()) || Boolean(baseUrl.trim()) || currentStep !== 'SELECT_PRESET')) ||
+    (Boolean(initialProvider) && (
+      name !== (initialProvider?.name || '') ||
+      baseUrl !== (initialProvider?.base_url || '') ||
+      protocol !== initialProvider?.protocol ||
+      apiKey !== (initialProvider?.api_key || '') ||
+      modelsEndpoint !== (initialProvider?.models_endpoint || '') ||
+      generateEndpoint !== (initialProvider?.generate_endpoint || '')
+    ));
+
+  // 请求关闭弹窗：若有未保存修改则弹窗确认，无修改则直接关闭
+  const requestDismiss = useCallback(() => {
+    if (isSaving) return;
+    if (isFormDirty) {
+      setShowDiscardConfirm(true);
+    } else {
+      onDismiss();
+    }
+  }, [isSaving, isFormDirty, onDismiss]);
+
   return (
     <>
       <StudioDialogScaffold
@@ -449,9 +557,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
         maxWidth={880}
         height={650}
         maxHeight="92vh"
-        onDismiss={onDismiss}
-        disableBackdropClose={isFetching || isSaving}
-        disableEscapeKey={isFetching || isSaving}
+        onDismiss={requestDismiss}
+        disableBackdropClose={isFetching || isSaving || showDiscardConfirm}
+        disableEscapeKey={isFetching || isSaving || showDiscardConfirm}
         cardClassName="select-none"
       >
         {/* 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader） */}
@@ -517,8 +625,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
           <div className="flex min-w-0 flex-1 justify-end">
             <button
               type="button"
-              onClick={onDismiss}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
+              onClick={requestDismiss}
+              disabled={isFetching || isSaving}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-40 cursor-pointer transition-colors"
             >
               <X size={18} />
             </button>
@@ -539,25 +648,52 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
           {currentStep === 'CONFIG_CONNECTION' && (
             <ProviderConnectionStep
               name={name}
-              onNameChange={setName}
+              onNameChange={(val) => {
+                setName(val);
+                markDirty();
+              }}
               protocol={protocol}
-              onProtocolChange={setProtocol}
+              onProtocolChange={handleProtocolChange}
               baseUrl={baseUrl}
-              onBaseUrlChange={setBaseUrl}
+              onBaseUrlChange={(val) => {
+                setBaseUrl(val);
+                markDirty();
+              }}
               apiKey={apiKey}
-              onApiKeyChange={setApiKey}
+              onApiKeyChange={(val) => {
+                setApiKey(val);
+                markDirty();
+              }}
               modelsEndpoint={modelsEndpoint}
-              onModelsEndpointChange={setModelsEndpoint}
+              onModelsEndpointChange={(val) => {
+                setModelsEndpoint(val);
+                markDirty();
+              }}
               generateEndpoint={generateEndpoint}
-              onGenerateEndpointChange={setGenerateEndpoint}
+              onGenerateEndpointChange={(val) => {
+                setGenerateEndpoint(val);
+                markDirty();
+              }}
               connectTimeoutSeconds={connectTimeoutSeconds}
-              onConnectTimeoutSecondsChange={setConnectTimeoutSeconds}
+              onConnectTimeoutSecondsChange={(val) => {
+                setConnectTimeoutSeconds(val);
+                markDirty();
+              }}
               streamIdleTimeoutSeconds={streamIdleTimeoutSeconds}
-              onStreamIdleTimeoutSecondsChange={setStreamIdleTimeoutSeconds}
+              onStreamIdleTimeoutSecondsChange={(val) => {
+                setStreamIdleTimeoutSeconds(val);
+                markDirty();
+              }}
               requestTimeoutSeconds={requestTimeoutSeconds}
-              onRequestTimeoutSecondsChange={setRequestTimeoutSeconds}
+              onRequestTimeoutSecondsChange={(val) => {
+                setRequestTimeoutSeconds(val);
+                markDirty();
+              }}
               maxRetriesText={maxRetriesText}
-              onMaxRetriesTextChange={setMaxRetriesText}
+              onMaxRetriesTextChange={(val) => {
+                setMaxRetriesText(val);
+                markDirty();
+              }}
               fetchError={fetchError}
               isFetching={isFetching}
               onBaseUrlBlur={handleBaseUrlBlur}
@@ -569,7 +705,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
             <ProviderModelSelectionStep
               fetchedModelConfigs={fetchedModelConfigs}
               selectedModelIds={selectedModelIds}
-              onSelectedModelIdsChange={setSelectedModelIds}
+              onSelectedModelIdsChange={(ids) => {
+                setSelectedModelIds(ids);
+                markDirty();
+              }}
               isSingleModelMode={isSingleModelMode}
               protocol={protocol}
               onConfigureReasoning={setReasoningModelId}
@@ -577,20 +716,24 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 setFetchedModelConfigs((prev) =>
                   prev.map((item) => (item.id === cfg.id ? cfg : item))
                 );
+                markDirty();
               }}
               onBatchUpdateModelConfigs={(cfgs) => {
                 const map = new Map(cfgs.map((c) => [c.id, c]));
                 setFetchedModelConfigs((prev) =>
                   prev.map((item) => map.get(item.id) || item)
                 );
+                markDirty();
               }}
               onAddNewModel={(newCfg) => {
                 setFetchedModelConfigs((prev) => [...prev, newCfg]);
                 setSelectedModelIds((prev) => [...prev, newCfg.id]);
+                markDirty();
               }}
               onRemoveModel={(modelId) => {
                 setFetchedModelConfigs((prev) => prev.filter((item) => item.id !== modelId));
                 setSelectedModelIds((prev) => prev.filter((id) => id !== modelId));
+                markDirty();
               }}
               defaultVendor={vendorLabelOf(protocol)}
               onTestModel={handleTestModel}
@@ -667,7 +810,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
 
             <button
               type="button"
-              onClick={onDismiss}
+              onClick={requestDismiss}
               disabled={isFetching || isSaving}
               className="h-[38px] px-4 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
             >
@@ -726,10 +869,24 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                   ),
                 );
                 setReasoningModelId(null);
+                markDirty();
               }}
             />
           );
         })()}
+      {showDiscardConfirm && (
+        <ConfirmDialog
+          title={s.providerDiscardConfirmTitle}
+          message={s.providerDiscardConfirmMessage}
+          isDestructive
+          onConfirm={() => {
+            setShowDiscardConfirm(false);
+            onDismiss();
+          }}
+          onDismiss={() => setShowDiscardConfirm(false)}
+          zIndex={9999}
+        />
+      )}
     </>
   );
 };
