@@ -482,8 +482,6 @@ export const enUS = {
   onboardingPrev: "Previous",
   onboardingNext: "Next",
   onboardingFinish: "Get Started",
-  onboardingReopen: "Quick Start Guide",
-  onboardingReopenDesc: "Re-open the guide to review page features and workflows",
   onboardingCompletedToast: "Quick start guide completed. Enjoy using Studio!",
   tourStep1Title: "Main Navigation",
   tourStep1Desc: "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click the edge handle on the top right to collapse or expand anytime. Next, let's explore how each feature works.",

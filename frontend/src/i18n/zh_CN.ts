@@ -482,8 +482,6 @@ export const zhCN = {
   onboardingPrev: "上一步",
   onboardingNext: "下一步",
   onboardingFinish: "开始使用 Studio",
-  onboardingReopen: "新手指引",
-  onboardingReopenDesc: "重新打开向导，回顾各个页面的具体功能与操作技巧",
   onboardingCompletedToast: "向导已完成，祝你使用愉快！",
   tourStep1Title: "全局功能入口",
   tourStep1Desc: "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点击右上贴边手柄可随时收起或展开。接下来我们看看各项功能怎么用。",
