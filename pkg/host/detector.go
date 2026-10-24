@@ -191,7 +191,7 @@ func (m *HostManager) scanHosts() (*hostScan, error) {
 	return scan, nil
 }
 
-// DetectAll 扫描官方 4 大核心宿主环境的状态 (Antigravity 2.0, VS Code 扩展, CLI, Antigravity IDE)。
+// DetectAll 扫描官方 4 大核心宿主环境的状态 (Antigravity App, VS Code 扩展, CLI, Antigravity IDE)。
 // 结果在 detectTTL 内复用，避免 HostWatcher 与前端轮询重复扫描进程表。
 func (m *HostManager) DetectAll(actualPort int) []model.HostDetailedStatus {
 	return m.detectAll(actualPort, false)
@@ -462,7 +462,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		}
 
 	case model.HostTypeApp:
-		status.Name = "Antigravity 2.0"
+		status.Name = "Antigravity App"
 		candidates := []string{}
 		if custom := m.customPath("app"); custom != "" {
 			candidates = append(candidates, custom)
@@ -482,7 +482,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
-		// 检查 Antigravity 2.0 是否安装了 Shim 或环境变量收据包含 AppOwner
+		// 检查 Antigravity App 是否安装了 Shim 或环境变量收据包含 AppOwner
 		shimMgr := GetDefaultShimManager()
 		store := GetDefaultOwnershipStore()
 		envReceipt, _ := store.ReadEnvironmentReceipt()
@@ -634,7 +634,7 @@ func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error
 		// 宿主正在运行时必须确认下发成功，否则会出现界面已接管、实际直连的不一致。
 		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, port, 10) == 0 {
 			_ = store.DisableLaunchIntegration(model.HostTypeApp)
-			return fmt.Errorf("Antigravity 2.0 代理端点下发失败，请重启客户端后重试")
+			return fmt.Errorf("Antigravity App 代理端点下发失败，请重启客户端后重试")
 		}
 		return nil
 
@@ -858,7 +858,7 @@ func (m *HostManager) restoreProxyByType(hostType model.HostType) error {
 		// 运行时 ConnectRPC 热重置为空以恢复直连；运行中的客户端必须确认接收，
 		// 否则会出现界面已还原、实际仍在走本地代理的不一致。
 		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, 0, 10) == 0 {
-			return fmt.Errorf("Antigravity 2.0 恢复直连未生效，请重启客户端后重试")
+			return fmt.Errorf("Antigravity App 恢复直连未生效，请重启客户端后重试")
 		}
 		return nil
 

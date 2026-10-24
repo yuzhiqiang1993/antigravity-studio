@@ -24,7 +24,7 @@ export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNotice
 
   const noticeText = (
     s.hostExternalEnvironmentNotice ||
-    '检测到系统环境变量残留 CLOUD_CODE_URL=$endpoint。从系统直接打开的 Antigravity 2.0 与 Antigravity CLI 仍会被强制走此代理，在 Studio 里关掉也无法覆盖。'
+    '检测到系统环境变量残留 CLOUD_CODE_URL=$endpoint。从系统直接打开的 Antigravity App 与 Antigravity CLI 仍会被强制走此代理，在 Studio 里关掉也无法覆盖。'
   ).replace('$endpoint', endpoint);
 
   const btnText = s.hostMigrateSharedEnvironment || '迁移至当前环境';

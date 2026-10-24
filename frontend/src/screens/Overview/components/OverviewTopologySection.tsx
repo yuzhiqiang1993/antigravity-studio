@@ -136,7 +136,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return orderedKeys.map((k) => cardMap.get(k)).filter((c): c is TargetCardNode => Boolean(c));
   }, [rawTargetCards, hostIndexMap]);
 
-  // 3. 宿主节点状态（严格按顺序：2.0 -> VS Code -> CLI -> IDE）
+  // 3. 宿主节点状态（严格按顺序：App -> VS Code -> CLI -> IDE）
   const hostNodes = useMemo<HostCompactNode[]>(() => {
     return activeHostKeys.map((key) => {
       const hostSessions = normalizedSessions.filter(

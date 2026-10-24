@@ -68,7 +68,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
     switch (hostKey) {
       case 'app':
         return {
-          title: s.hostAppTitle || 'Antigravity 2.0',
+          title: s.hostAppTitle || 'Antigravity App',
           subtitle: s.hostAppSubtitle || '官方桌面客户端',
           officialUrl: 'https://antigravity.google/download#antigravity-2',
         };

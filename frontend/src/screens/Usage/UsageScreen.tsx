@@ -37,7 +37,7 @@ type UsageStatsExt = UsageStats;
 // 来源客户端配置（1:1 对齐 CMP usageSourceXxx 词条）
 const SOURCE_OPTIONS = [
   { key: 'all', labelKey: 'usageSourceAll', defaultLabel: '全部来源' },
-  { key: 'standalone', labelKey: 'usageSourceApp', defaultLabel: 'Antigravity 2.0' },
+  { key: 'standalone', labelKey: 'usageSourceApp', defaultLabel: 'Antigravity App' },
   { key: 'ide', labelKey: 'usageSourceIde', defaultLabel: 'Antigravity IDE' },
   { key: 'cli', labelKey: 'usageSourceCli', defaultLabel: 'Antigravity CLI' },
   { key: 'vscode', labelKey: 'usageSourceVsCode', defaultLabel: 'VS Code' },

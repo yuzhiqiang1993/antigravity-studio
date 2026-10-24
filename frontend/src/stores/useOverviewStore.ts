@@ -19,7 +19,8 @@ function mapSessionToTrack(s: any): ActiveSessionTrack {
   let host: 'ide' | 'cursor' | 'vscode' | 'cli' | 'app' = 'app';
   // `source_type` 是后端权威字段（source_host 在部分载荷里不存在）
   const sh = String(s.source_host || s.source_type || s.client || '').toLowerCase();
-  if (sh.includes('antigravity 2.0') || sh === 'app' || sh === 'standalone_app') host = 'app';
+  // 展示名 "Antigravity App" 与历史值 "Antigravity 2.0" 都要归到 app
+  if (sh.includes('antigravity app') || sh.includes('antigravity 2.0') || sh === 'app' || sh === 'standalone_app') host = 'app';
   else if (sh.includes('ide')) host = 'ide';
   else if (sh.includes('cursor')) host = 'cursor';
   else if (sh.includes('vscode') || sh.includes('vs code') || sh.includes('extension') || sh.includes('cockpit')) host = 'vscode';

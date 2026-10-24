@@ -560,7 +560,7 @@ async function main() {
     exitAlpha: 1,
     startedAtMs: 0,
     phase: 'THINKING',
-    clientSourceName: 'Antigravity 2.0',
+    clientSourceName: 'Antigravity App',
     requestId: 'req-1',
     isSubagent: false,
     isActivelyWorking: true,
@@ -656,8 +656,9 @@ async function main() {
   check('byok card quotaBadgeText is empty', byokCard.quotaBadgeText, '');
   check('byok card quotaPercent is null', byokCard.quotaPercent, null);
 
-  // 展示名必须能归一化成宿主键（后端 source_host 曾下发 "Antigravity 2.0"）
-  check('hostkey display app', topo.normalizeHostKey('Antigravity 2.0'), 'app');
+  // 展示名必须能归一化成宿主键（后端 source_host 现下发 "Antigravity App"，历史数据仍可能是 "Antigravity 2.0"）
+  check('hostkey display app', topo.normalizeHostKey('Antigravity App'), 'app');
+  check('hostkey legacy app display', topo.normalizeHostKey('Antigravity 2.0'), 'app');
   check('hostkey display cli', topo.normalizeHostKey('Antigravity CLI'), 'cli');
   check('hostkey display ide', topo.normalizeHostKey('Antigravity IDE'), 'ide');
   check('hostkey display vscode', topo.normalizeHostKey('Antigravity for VS Code'), 'extension');

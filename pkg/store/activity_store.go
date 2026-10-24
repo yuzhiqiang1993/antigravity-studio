@@ -590,14 +590,14 @@ func matchesSearchTerm(query string, terms []string) bool {
 // 按任务约定简化为 app / ide / cli / vscode / cursor / windsurf 六类（cursor、windsurf 单列，
 // IDE 插件（cockpit/plugin）并入 ide，其余如 JetBrains/Zed/Xcode 保留 lower(trim()) 原值）。
 // value 为匹配用的 `lower(trim(client_source))` 别名集合，同时收录常见多词展示名
-// （"Antigravity 2.0"/"Antigravity IDE"/"VS Code" 等，来自 proxy.DetectClientSource）
+// （"Antigravity App"/"Antigravity IDE"/"VS Code" 等，来自 proxy.DetectClientSource）
 // 以覆盖大小写与分隔符差异；未命中则保留其 lower(trim()) 结果（任务“其它保留原值小写”）。
 var clientKindAliases = []struct {
 	kind    string
 	aliases []string
 }{
 	{"app", []string{
-		"antigravity", "app", "standalone", "standalone_app", "antigravity_app",
+		"antigravity", "app", "standalone", "standalone_app", "antigravity_app", "antigravity app",
 		"antigravity 2.0", "antigravity_2.0", "antigravity2.0", "hub", "desktop", "electron", "agyhub",
 	}},
 	{"ide", []string{

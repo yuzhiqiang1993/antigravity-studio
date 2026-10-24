@@ -165,7 +165,7 @@ export function getSourceDisplayName(sourceType: SessionSourceType | null): stri
     case null:
       return '全部';
     case 'STANDALONE_APP':
-      return 'Antigravity 2.0';
+      return 'Antigravity App';
     case 'IDE':
       return 'Antigravity IDE';
     case 'CLI':

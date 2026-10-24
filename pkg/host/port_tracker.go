@@ -192,11 +192,11 @@ func ClassifyProcessCommand(commandLine string) string {
 		strings.Contains(lowerCmd, "--subclient_type ide"):
 		return "Antigravity IDE"
 
-	// 3. Antigravity 2.0 (独立桌面端)
+	// 3. Antigravity App (独立桌面端)
 	case strings.Contains(lowerCmd, "antigravity.app") ||
 		strings.Contains(lowerCmd, "antigravity app") ||
 		strings.HasSuffix(lowerCmd, "antigravity.exe"):
-		return "Antigravity 2.0"
+		return "Antigravity App"
 
 	// 4. JetBrains
 	case strings.Contains(lowerCmd, "intellij") ||
@@ -219,7 +219,7 @@ func ClassifyProcessCommand(commandLine string) string {
 
 	// 8. 官方 language_server 默认保底
 	case strings.Contains(lowerCmd, "language_server"):
-		return "Antigravity 2.0"
+		return "Antigravity App"
 
 	default:
 		return ""

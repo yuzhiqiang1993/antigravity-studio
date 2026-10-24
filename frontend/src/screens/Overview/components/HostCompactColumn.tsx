@@ -22,7 +22,7 @@ export interface HostCompactNode {
 }
 
 interface HostCompactColumnProps {
-  /** 严格按固定顺序由上而下展示：2.0 -> VS Code -> CLI -> IDE */
+  /** 严格按固定顺序由上而下展示：App -> VS Code -> CLI -> IDE */
   hosts: HostCompactNode[];
   isDark: boolean;
   /** 会话 -> 相对卡片中心的纵向偏移（稳定槽位驱动） */

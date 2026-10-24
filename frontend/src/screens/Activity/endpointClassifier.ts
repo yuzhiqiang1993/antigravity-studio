@@ -3,7 +3,7 @@
  *
  * 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter.kt` 的 `ActivityEndpointRegistry`
  * 与 `AgentActionClassifier`，以及 `ActivityLogRowUiModel.valPhase` 的端点展示名链路。
- * 该模块取代原先写死的 'Gemini 3.8 Flash (High)' / 'Antigravity 2.0' 兜底。
+ * 该模块取代原先写死的 'Gemini 3.8 Flash (High)' / 'Antigravity App' 兜底。
  */
 
 /** 端点业务分类（1:1 对齐 ActivityEndpointCategory）。 */
