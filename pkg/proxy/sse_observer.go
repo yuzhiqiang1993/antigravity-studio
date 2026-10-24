@@ -85,6 +85,7 @@ type DefaultStreamObserver struct {
 	usage                    *NeutralUsage
 	usageProtocol            string
 	usageInvalid             bool
+	usageInconsistent        bool
 	streamCompleted          bool
 	finalUsageObserved       bool
 	responseStatusIncomplete bool
@@ -629,24 +630,27 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	o.cacheReadTokens = value(o.usage.CacheReadTokens)
 	o.cacheWriteTokens = value(o.usage.CacheWriteTokens)
 	o.reasoningTokens = value(o.usage.ReasoningTokens)
+	// Recheck the merged snapshot: later fields can resolve partial-frame conflicts.
+	// Malformed or lost data remains sticky in usageInvalid.
+	o.usageInconsistent = false
 	// Only the accounting view is exclusive. NeutralUsage and downstream wire
 	// retain the original protocol's inclusive/exclusive definitions.
 	if o.usageProtocol != "anthropic" {
 		if o.cacheReadTokens > o.inputTokens {
-			o.usageInvalid = true
+			o.usageInconsistent = true
 		}
 		o.inputTokens = max(0, o.inputTokens-o.cacheReadTokens)
 	}
 	if o.usageProtocol == "openai" || o.usageProtocol == "responses" {
 		if o.reasoningTokens > o.outputTokens {
-			o.usageInvalid = true
+			o.usageInconsistent = true
 		}
 		o.outputTokens = max(0, o.outputTokens-o.reasoningTokens)
 	}
 	o.totalTokens = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
 	if o.usage.TotalTokens != nil {
-		if value(o.usage.TotalTokens) < o.totalTokens {
-			o.usageInvalid = true
+		if value(o.usage.TotalTokens) != o.totalTokens {
+			o.usageInconsistent = true
 		}
 		o.totalTokens = value(o.usage.TotalTokens)
 	}
@@ -684,7 +688,7 @@ func validUsageNumbers(usage map[string]any) bool {
 
 func (o *DefaultStreamObserver) usageComplete() bool {
 	return o.usage != nil && o.usage.InputTokens != nil && o.usage.OutputTokens != nil &&
-		o.streamCompleted && !o.usageInvalid && !o.responseError && !o.responseStatusIncomplete &&
+		o.streamCompleted && !o.usageInvalid && !o.usageInconsistent && !o.responseError && !o.responseStatusIncomplete &&
 		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
 }
 
