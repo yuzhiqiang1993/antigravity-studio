@@ -124,7 +124,7 @@ func geminiUsageFromRoot(root map[string]any) *NeutralUsage {
 	if !ok {
 		return nil
 	}
-	result := &NeutralUsage{}
+	result := &NeutralUsage{OutputExcludesReasoning: true}
 	if v, ok := int64Value(metadata, "promptTokenCount", "prompt_token_count"); ok {
 		result.InputTokens = &v
 	}

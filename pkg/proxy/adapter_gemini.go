@@ -103,6 +103,9 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
 	// 工具结果：Gemini 用 user 角色的 functionResponse 表达
 	if result := firstToolResult(message.Contents); result != nil {
+		if result.ToolName == "" {
+			return nil, fmt.Errorf("Gemini functionResponse 缺少可关联的工具名称")
+		}
 		response := map[string]any{}
 		if result.Text != "" {
 			if err := json.Unmarshal([]byte(result.Text), &response); err != nil {
@@ -132,12 +135,16 @@ func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
 				parts = append(parts, map[string]any{"text": content.Text})
 			}
 		case NeutralContentThinking:
-			part := map[string]any{"text": content.Text, "thought": true}
 			if content.Signature != nil && *content.Signature != "" {
-				part["thoughtSignature"] = *content.Signature
+				return nil, fmt.Errorf("跨协议思考签名不能冒充 Gemini thoughtSignature")
 			}
-			parts = append(parts, part)
+			if content.Text != "" {
+				parts = append(parts, map[string]any{"text": content.Text, "thought": true})
+			}
 		case NeutralContentImage:
+			if content.Data == "" {
+				return nil, fmt.Errorf("Gemini 图片缺少可转换的 base64 数据")
+			}
 			parts = append(parts, map[string]any{
 				"inlineData": map[string]any{"mimeType": content.MimeType, "data": content.Data},
 			})

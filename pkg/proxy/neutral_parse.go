@@ -22,7 +22,7 @@ func ParseInboundRequest(body []byte, streamHint bool) (*NeutralRequest, error) 
 }
 
 // ParseInboundRequestWithDiagnostics 解析请求并记录有损转换诊断。
-func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
+func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *model.DiagnosticCollector, downstream ...DownstreamProtocol) (*NeutralRequest, error) {
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
 		return nil, fmt.Errorf("请求体不是合法 JSON 对象: %w", err)
@@ -36,10 +36,45 @@ func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *mode
 		payload = req
 	}
 
+	if len(downstream) > 0 {
+		switch downstream[0] {
+		case DownstreamAnthropic:
+			if payload["messages"] == nil && root["messages"] == nil {
+				return nil, fmt.Errorf("Anthropic 请求缺少 messages")
+			}
+			return parseAnthropicNeutral(root, payload, streamHint)
+		case DownstreamOpenAIChat:
+			if payload["messages"] == nil && root["messages"] == nil {
+				return nil, fmt.Errorf("Chat 请求缺少 messages")
+			}
+			return parseOpenAIChatNeutral(root, payload, streamHint, diag)
+		case DownstreamOpenAIResponses:
+			if payload["input"] == nil && root["input"] == nil {
+				return nil, fmt.Errorf("Responses 请求缺少 input")
+			}
+			return parseResponsesNeutral(root, payload, streamHint, diag)
+		case DownstreamGemini:
+			if payload["contents"] != nil || root["contents"] != nil {
+				return parseGeminiNeutral(root, payload, streamHint, diag)
+			}
+			// 兼容既有 /v1internal 入口承载 Chat/Responses 请求体的调用方。
+			if payload["messages"] != nil || root["messages"] != nil {
+				return parseOpenAIChatNeutral(root, payload, streamHint, diag)
+			}
+			if payload["input"] != nil || root["input"] != nil {
+				return parseResponsesNeutral(root, payload, streamHint, diag)
+			}
+			return nil, fmt.Errorf("Gemini 请求缺少 contents")
+		}
+	}
+
 	switch {
 	case payload["contents"] != nil || root["contents"] != nil:
 		return parseGeminiNeutral(root, payload, streamHint, diag)
 	case payload["messages"] != nil || root["messages"] != nil:
+		if isAnthropicMessages(payload, root) {
+			return parseAnthropicNeutral(root, payload, streamHint)
+		}
 		return parseOpenAIChatNeutral(root, payload, streamHint, diag)
 	case payload["input"] != nil || root["input"] != nil:
 		return parseResponsesNeutral(root, payload, streamHint, diag)
@@ -78,7 +113,36 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 		for partIdx, partItem := range arrayValue(message, "parts") {
 			part, ok := partItem.(map[string]any)
 			if !ok {
-				continue
+				return nil, fmt.Errorf("Gemini 消息 %d 的 part %d 不是对象", msgIdx, partIdx)
+			}
+			hasPayload := false
+			for key, value := range part {
+				switch key {
+				case "functionCall", "function_call", "functionResponse", "function_response", "inlineData", "inline_data":
+					if _, ok := value.(map[string]any); !ok {
+						return nil, fmt.Errorf("Gemini part %d.%d 的 %s 不是对象", msgIdx, partIdx, key)
+					}
+					hasPayload = true
+				case "text":
+					if _, ok := value.(string); !ok {
+						return nil, fmt.Errorf("Gemini part %d.%d 的 text 不是字符串", msgIdx, partIdx)
+					}
+					hasPayload = true
+				case "thought":
+					if _, ok := value.(bool); !ok {
+						return nil, fmt.Errorf("Gemini part %d.%d 的 thought 不是布尔值", msgIdx, partIdx)
+					}
+				case "thoughtSignature", "thought_signature":
+					// 签名是 Gemini 专属的完整性标记，本身不是可转换内容；
+					// 跨协议时由 readGeminiPart 丢弃，不能据此拒绝整个请求
+					// （对齐 CMP sanitizeOfficialRequestBody 的处理）。
+					hasPayload = true
+				default:
+					return nil, fmt.Errorf("Gemini part %d.%d 的 %s 无法跨协议转换", msgIdx, partIdx, key)
+				}
+			}
+			if !hasPayload {
+				return nil, fmt.Errorf("Gemini 消息 %d 的 part %d 缺少可转换的内容", msgIdx, partIdx)
 			}
 			readGeminiPart(part, msgIdx, partIdx, pending, &contents, &toolResults)
 		}
@@ -169,11 +233,12 @@ func readGeminiPart(
 	text, hasText := part["text"].(string)
 	thought, _ := part["thought"].(bool)
 	signature := firstStringValue([]string{"thoughtSignature", "thought_signature"}, part, nil)
-	if !hasText && !thought && signature == "" {
+	if !hasText && !thought {
+		// 只有签名、没有正文或 thought 标记的 part 不携带可转换内容。
 		return
 	}
 
-	if thought || signature != "" {
+	if thought {
 		if n := len(*blocks); n > 0 && (*blocks)[n-1].Kind == NeutralContentThinking {
 			(*blocks)[n-1].Text += text
 			if signature != "" {
@@ -191,6 +256,8 @@ func readGeminiPart(
 		return
 	}
 
+	// thought=false 的正文即使带签名也按正文处理：签名只对 Gemini 有效，
+	// 不能把回答误判成思考块（对齐 CMP 的 !isThought && hasSignature 规则）。
 	*blocks = append(*blocks, NeutralContent{Kind: NeutralContentText, Text: text})
 }
 
@@ -260,6 +327,170 @@ func readGeminiTools(payload, root map[string]any) []NeutralToolDefinition {
 }
 
 // ---------------------------------------------------------------------------
+// Anthropic Messages 体
+// ---------------------------------------------------------------------------
+
+func isAnthropicMessages(payload, root map[string]any) bool {
+	if _, ok := firstElementValue([]string{"anthropic_version"}, payload, root); ok {
+		return true
+	}
+	if system, ok := firstElementValue([]string{"system"}, payload, root); ok {
+		if _, ok := system.([]any); ok {
+			return true
+		}
+		if _, ok := system.(string); ok {
+			return true
+		}
+	}
+	for _, value := range firstArrayValue([]string{"tools"}, payload, root) {
+		if tool, ok := value.(map[string]any); ok && tool["input_schema"] != nil {
+			return true
+		}
+	}
+	for _, value := range firstArrayValue([]string{"messages"}, payload, root) {
+		message, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, value := range arrayValue(message, "content") {
+			if part, ok := value.(map[string]any); ok {
+				switch stringValue(part, "type") {
+				case "thinking", "redacted_thinking", "tool_use", "tool_result", "image", "document":
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func parseAnthropicNeutral(root, payload map[string]any, streamHint bool) (*NeutralRequest, error) {
+	req := &NeutralRequest{
+		OriginalModelID: firstStringValue([]string{"model", "modelId", "model_id"}, root, payload),
+		Stream:          firstBoolValue([]string{"stream"}, payload, root) || streamHint,
+		Temperature:     firstFloatValue([]string{"temperature"}, payload, root),
+		MaxTokens:       firstIntValue([]string{"max_tokens"}, payload, root),
+		TopP:            firstFloatValue([]string{"top_p"}, payload, root),
+	}
+	req.OriginalModelID = strings.TrimPrefix(req.OriginalModelID, "models/")
+	if system, ok := firstElementValue([]string{"system"}, payload, root); ok {
+		switch value := system.(type) {
+		case string:
+			req.SystemPrompt = value
+		case []any:
+			var texts []string
+			for _, block := range value {
+				part, ok := block.(map[string]any)
+				if !ok || stringValue(part, "type") != "text" {
+					return nil, fmt.Errorf("Anthropic system 包含无法转换的内容块")
+				}
+				texts = append(texts, stringValue(part, "text"))
+			}
+			req.SystemPrompt = joinText(texts)
+		default:
+			return nil, fmt.Errorf("Anthropic system 格式无法转换")
+		}
+	}
+	toolNames := make(map[string]string)
+	for _, value := range firstArrayValue([]string{"messages"}, payload, root) {
+		message, ok := value.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("Anthropic messages 包含非对象项")
+		}
+		role := neutralRoleOf(stringValue(message, "role"))
+		var contents []NeutralContent
+		switch content := message["content"].(type) {
+		case string:
+			contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: content})
+		case []any:
+			for _, value := range content {
+				block, ok := value.(map[string]any)
+				if !ok {
+					return nil, fmt.Errorf("Anthropic content 包含非对象块")
+				}
+				switch stringValue(block, "type") {
+				case "text":
+					contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: stringValue(block, "text")})
+				case "thinking":
+					if block["signature"] != nil {
+						return nil, fmt.Errorf("Anthropic thinking 签名不可跨协议回放")
+					}
+					contents = append(contents, NeutralContent{Kind: NeutralContentThinking, Text: stringValue(block, "thinking")})
+				case "tool_use":
+					if block["input"] != nil {
+						if _, ok := block["input"].(map[string]any); !ok {
+							return nil, fmt.Errorf("Anthropic tool_use input 不是 JSON 对象")
+						}
+					}
+					toolNames[stringValue(block, "id")] = stringValue(block, "name")
+					args := jsonTextValue(block, "input")
+					if args == "" {
+						args = "{}"
+					}
+					contents = append(contents, NeutralContent{Kind: NeutralContentToolCall, ToolCallID: stringValue(block, "id"), ToolName: stringValue(block, "name"), Arguments: args})
+				case "tool_result":
+					if len(contents) > 0 {
+						req.Messages = append(req.Messages, NeutralMessage{Role: role, Contents: contents})
+						contents = nil
+					}
+					text, err := readAnthropicToolResult(block["content"])
+					if err != nil {
+						return nil, err
+					}
+					id := stringValue(block, "tool_use_id")
+					name := toolNames[id]
+					req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleTool, ToolCallID: id, Name: name, Contents: []NeutralContent{{Kind: NeutralContentToolResult, ToolCallID: id, ToolName: name, Text: text}}})
+				case "image":
+					source, _ := mapValue(block, "source")
+					if stringValue(source, "type") != "base64" {
+						return nil, fmt.Errorf("Anthropic 远程图片无法跨协议转换")
+					}
+					if stringValue(source, "data") == "" {
+						return nil, fmt.Errorf("Anthropic image 缺少 base64 数据")
+					}
+					contents = append(contents, NeutralContent{Kind: NeutralContentImage, MimeType: stringValue(source, "media_type"), Data: stringValue(source, "data")})
+				default:
+					return nil, fmt.Errorf("Anthropic 内容块 %q 无法跨协议转换", stringValue(block, "type"))
+				}
+			}
+		default:
+			return nil, fmt.Errorf("Anthropic content 格式无法转换")
+		}
+		if len(contents) > 0 {
+			req.Messages = append(req.Messages, NeutralMessage{Role: role, Contents: contents})
+		}
+	}
+	for _, value := range firstArrayValue([]string{"tools"}, payload, root) {
+		tool, ok := value.(map[string]any)
+		if !ok || stringValue(tool, "name") == "" || (stringValue(tool, "type") != "" && stringValue(tool, "type") != "custom") {
+			return nil, fmt.Errorf("Anthropic 工具定义无法转换")
+		}
+		params, _ := tool["input_schema"].(map[string]any)
+		req.Tools = append(req.Tools, NeutralToolDefinition{Name: stringValue(tool, "name"), Description: stringValue(tool, "description"), Parameters: params, Kind: NeutralToolFunction})
+	}
+	return req, nil
+}
+
+func readAnthropicToolResult(value any) (string, error) {
+	switch content := value.(type) {
+	case string:
+		return content, nil
+	case []any:
+		var texts []string
+		for _, value := range content {
+			part, ok := value.(map[string]any)
+			if !ok || stringValue(part, "type") != "text" {
+				return "", fmt.Errorf("Anthropic tool_result 含无法转换的非文本块")
+			}
+			texts = append(texts, stringValue(part, "text"))
+		}
+		return joinText(texts), nil
+	default:
+		return "", fmt.Errorf("Anthropic tool_result 格式无法转换")
+	}
+}
+
+// ---------------------------------------------------------------------------
 // OpenAI Chat Completions 体
 // ---------------------------------------------------------------------------
 
@@ -277,6 +508,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 	req.OriginalModelID = strings.TrimPrefix(req.OriginalModelID, "models/")
 
 	pending := newPendingToolCalls()
+	toolNames := make(map[string]string)
 	for msgIdx, item := range firstArrayValue([]string{"messages"}, payload, root) {
 		message, ok := item.(map[string]any)
 		if !ok {
@@ -295,7 +527,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 			for _, partItem := range content {
 				part, ok := partItem.(map[string]any)
 				if !ok {
-					continue
+					return nil, fmt.Errorf("Chat content 包含非对象块")
 				}
 				switch strings.ToLower(stringValue(part, "type")) {
 				case "text", "input_text", "output_text":
@@ -312,9 +544,42 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 					}
 					if mime, data, ok := parseDataURL(url); ok {
 						contents = append(contents, NeutralContent{Kind: NeutralContentImage, MimeType: mime, Data: data})
+					} else {
+						return nil, fmt.Errorf("Chat 远程或无效图片 URL 无法跨协议转换")
+					}
+				default:
+					return nil, fmt.Errorf("Chat 内容块 %q 无法跨协议转换", stringValue(part, "type"))
+				}
+			}
+		}
+
+		if roleText == "assistant" {
+			for _, key := range []string{"reasoning_content", "reasoning"} {
+				if value := message[key]; value != nil {
+					if _, ok := value.(string); !ok {
+						return nil, fmt.Errorf("Chat %s 不是可移植的可见思考文本", key)
 					}
 				}
 			}
+			text := stringValue(message, "reasoning_content")
+			if text == "" {
+				text = stringValue(message, "reasoning")
+			}
+			if text != "" {
+				contents = append([]NeutralContent{{Kind: NeutralContentThinking, Text: text}}, contents...)
+			}
+		}
+		if roleText == "system" || roleText == "developer" {
+			for _, content := range contents {
+				if content.Kind != NeutralContentText {
+					return nil, fmt.Errorf("Chat system/developer 包含无法转换的非文本内容")
+				}
+				if req.SystemPrompt != "" {
+					req.SystemPrompt += "\n"
+				}
+				req.SystemPrompt += content.Text
+			}
+			continue
 		}
 
 		for callIdx, callItem := range arrayValue(message, "tool_calls", "toolCalls") {
@@ -336,6 +601,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 				args = "{}"
 			}
 			pending.add(name, id)
+			toolNames[id] = name
 			contents = append(contents, NeutralContent{
 				Kind:       NeutralContentToolCall,
 				ToolCallID: id,
@@ -347,6 +613,9 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 		if roleText == "tool" || toolCallID != "" {
 			name := stringValue(message, "name")
 			id := pending.resolve(name, toolCallID, msgIdx, 0)
+			if name == "" {
+				name = toolNames[id]
+			}
 			text := jsonTextValue(message, "content")
 			if text == "" {
 				text = "{}"
@@ -472,6 +741,7 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 	req.OriginalModelID = strings.TrimPrefix(req.OriginalModelID, "models/")
 
 	pending := newPendingToolCalls()
+	toolNames := make(map[string]string)
 	if input, hasInput := firstElementValue([]string{"input"}, payload, root); hasInput {
 		switch value := input.(type) {
 		case string:
@@ -485,7 +755,7 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 			for itemIdx, itemValue := range value {
 				item, ok := itemValue.(map[string]any)
 				if !ok {
-					continue
+					return nil, fmt.Errorf("Responses input 包含非对象项")
 				}
 				switch strings.ToLower(stringValue(item, "type")) {
 				case "function_call":
@@ -499,6 +769,7 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 						args = "{}"
 					}
 					pending.add(name, id)
+					toolNames[id] = name
 					req.Messages = append(req.Messages, NeutralMessage{
 						Role: NeutralRoleAssistant,
 						Contents: []NeutralContent{{
@@ -507,6 +778,10 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 					})
 				case "function_call_output":
 					id := firstStringValue([]string{"call_id", "id"}, item)
+					if id == "" {
+						return nil, fmt.Errorf("Responses function_call_output 缺少 call_id")
+					}
+					name := toolNames[id]
 					output := jsonTextValue(item, "output", "content")
 					if output == "" {
 						output = "{}"
@@ -514,13 +789,52 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 					req.Messages = append(req.Messages, NeutralMessage{
 						Role: NeutralRoleTool,
 						Contents: []NeutralContent{{
-							Kind: NeutralContentToolResult, ToolCallID: id, Text: output,
+							Kind: NeutralContentToolResult, ToolCallID: id, ToolName: name, Text: output,
 						}},
 						ToolCallID: id,
+						Name:       name,
 					})
+				case "reasoning":
+					if item["encrypted_content"] != nil {
+						return nil, fmt.Errorf("Responses reasoning 密封内容不可跨协议回放")
+					}
+					var thinking []NeutralContent
+					key := "content"
+					if _, ok := item[key]; !ok {
+						key = "summary"
+					}
+					for _, value := range arrayValue(item, key) {
+						part, ok := value.(map[string]any)
+						if !ok || stringValue(part, "type") != "reasoning_text" {
+							return nil, fmt.Errorf("Responses reasoning 摘要或未知内容块不能冒充完整可见思考")
+						}
+						thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: stringValue(part, "text")})
+					}
+					if len(thinking) == 0 {
+						return nil, fmt.Errorf("Responses reasoning 无可移植的可见文本")
+					}
+					req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
 				default:
+					if kind := stringValue(item, "type"); kind != "" && kind != "message" {
+						return nil, fmt.Errorf("Responses input 类型 %q 无法跨协议转换", kind)
+					}
 					role := neutralRoleOf(stringValue(item, "role"))
-					contents := readResponsesContent(item)
+					contents, err := readResponsesContent(item)
+					if err != nil {
+						return nil, err
+					}
+					if role == NeutralRoleSystem || stringValue(item, "role") == "developer" {
+						for _, block := range contents {
+							if block.Kind != NeutralContentText {
+								return nil, fmt.Errorf("Responses system 包含非文本内容")
+							}
+							if req.SystemPrompt != "" {
+								req.SystemPrompt += "\n"
+							}
+							req.SystemPrompt += block.Text
+						}
+						continue
+					}
 					if len(contents) > 0 {
 						req.Messages = append(req.Messages, NeutralMessage{Role: role, Contents: contents})
 					}
@@ -532,11 +846,11 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 	for _, toolValue := range firstArrayValue([]string{"tools"}, payload, root) {
 		tool, ok := toolValue.(map[string]any)
 		if !ok || stringValue(tool, "type") != "function" {
-			continue
+			return nil, fmt.Errorf("Responses 工具类型无法跨协议转换")
 		}
 		name := stringValue(tool, "name")
 		if name == "" {
-			continue
+			return nil, fmt.Errorf("Responses 工具缺少名称")
 		}
 		params, _ := firstElementValue([]string{"parameters"}, tool)
 		paramsMap, _ := params.(map[string]any)
@@ -550,7 +864,7 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 	return req, nil
 }
 
-func readResponsesContent(item map[string]any) []NeutralContent {
+func readResponsesContent(item map[string]any) ([]NeutralContent, error) {
 	contents := make([]NeutralContent, 0, 2)
 	switch content := item["content"].(type) {
 	case string:
@@ -561,7 +875,7 @@ func readResponsesContent(item map[string]any) []NeutralContent {
 		for _, partValue := range content {
 			part, ok := partValue.(map[string]any)
 			if !ok {
-				continue
+				return nil, fmt.Errorf("Responses content 包含非对象块")
 			}
 			switch strings.ToLower(stringValue(part, "type")) {
 			case "input_text", "output_text", "text":
@@ -575,11 +889,15 @@ func readResponsesContent(item map[string]any) []NeutralContent {
 				}
 				if mime, data, ok := parseDataURL(url); ok {
 					contents = append(contents, NeutralContent{Kind: NeutralContentImage, MimeType: mime, Data: data})
+				} else {
+					return nil, fmt.Errorf("Responses 远程或无效图片 URL 无法跨协议转换")
 				}
+			default:
+				return nil, fmt.Errorf("Responses 内容块 %q 无法跨协议转换", stringValue(part, "type"))
 			}
 		}
 	}
-	return contents
+	return contents, nil
 }
 
 // ---------------------------------------------------------------------------

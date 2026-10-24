@@ -1131,12 +1131,18 @@ func (s *Server) forwardBYOK(
 	var upstreamBody []byte
 	imageIntent := false
 	if convertProtocol {
-		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag)
+		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag, downstream)
 		if parseErr != nil {
 			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, parseErr)
 			markFailure("STUDIO_ADAPTER", parseErr)
-			http.Error(w, "请求格式无法转换为上游协议: "+parseErr.Error(), http.StatusBadRequest)
-			return http.StatusBadRequest, nil
+			status := http.StatusBadRequest
+			if json.Valid(bodyBytes) {
+				status = http.StatusUnprocessableEntity
+				diag.RecordError(model.DiagnosticUnsupportedInputContent, parseErr.Error(), route.Provider.Protocol)
+				emitDiagnostics(w, diag)
+			}
+			http.Error(w, "请求格式无法转换为上游协议: "+parseErr.Error(), status)
+			return status, nil
 		}
 		neutralReq.TargetModelID = exec.TargetUpstreamModelID
 		if neutralReq.TargetModelID == "" {
@@ -1374,21 +1380,19 @@ func (s *Server) forwardBYOK(
 			}
 			markFailure(source, readErr)
 			emitDiagnostics(w, diag)
-			w.WriteHeader(upstreamResp.StatusCode)
-			return upstreamResp.StatusCode, nil
+			http.Error(w, "读取上游响应失败", http.StatusBadGateway)
+			return http.StatusBadGateway, nil
 		}
 		converted, metrics, convertErr := ConvertNonStream(rawBody, route.Provider.Protocol, downstream, cloudCode, requestedModelID, onResponseModel)
 		metrics = observeNonStreamUsage(rawBody, metrics)
 		if convertErr != nil {
-			// 转换失败时回退原始响应体，避免客户端拿到空响应
 			log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, convertErr)
 			markFailure(conversionFailureSource(convertErr), convertErr)
-			w.Header().Set("Content-Type", "application/json")
 			emitDiagnostics(w, diag)
-			w.WriteHeader(upstreamResp.StatusCode)
-			_, _ = w.Write(rawBody)
+			http.Error(w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
+			metrics.ResponseError = true
 			metrics.UsageComplete = false
-			return upstreamResp.StatusCode, metrics
+			return http.StatusBadGateway, metrics
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Del("Content-Length")

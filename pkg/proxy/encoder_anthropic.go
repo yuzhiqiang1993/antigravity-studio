@@ -198,7 +198,7 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 
 	usage := map[string]any{"output_tokens": 0}
 	if e.usage != nil && e.usage.OutputTokens != nil {
-		usage["output_tokens"] = *e.usage.OutputTokens
+		usage["output_tokens"] = inclusiveOutputTokens(e.usage)
 	}
 	frames = append(frames, e.eventFrame("message_delta", map[string]any{
 		"type": "message_delta",
@@ -228,6 +228,15 @@ func (e *AnthropicStreamEncoder) ensureStart() []string {
 	inputTokens := int64(0)
 	if e.usage != nil && e.usage.InputTokens != nil {
 		inputTokens = *e.usage.InputTokens
+		if !e.usage.InputExcludesCache {
+			if e.usage.CacheReadTokens != nil {
+				inputTokens -= *e.usage.CacheReadTokens
+			}
+			if e.usage.CacheWriteTokens != nil {
+				inputTokens -= *e.usage.CacheWriteTokens
+			}
+		}
+		inputTokens = max(inputTokens, 0)
 	}
 	return []string{e.eventFrame("message_start", map[string]any{
 		"type": "message_start",

@@ -214,7 +214,7 @@ func anthropicUsageFromRoot(root map[string]any) *NeutralUsage {
 }
 
 func anthropicUsage(usage map[string]any) *NeutralUsage {
-	result := &NeutralUsage{}
+	result := &NeutralUsage{InputExcludesCache: true}
 	if v, ok := int64Value(usage, "input_tokens"); ok {
 		result.InputTokens = &v
 	}

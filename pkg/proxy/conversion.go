@@ -322,6 +322,15 @@ func ConvertStreamWithStart(
 			completed = true
 		}
 		for _, chunk := range chunks {
+			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
+				err := fmt.Errorf("无法将上游可见思考转换为可回放的 Anthropic thinking（缺少有效签名）")
+				writeFrames(encoder.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: err.Error(), ErrStatus: 502}))
+				metrics.ResponseError = true
+				return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: err}
+			}
+			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
+				chunk.Signature = nil
+			}
 			if chunk.Kind == NeutralChunkError {
 				metrics.ResponseError = true
 				failed = true
@@ -392,6 +401,10 @@ func ConvertStreamWithStart(
 		if downstreamWriteErr != nil {
 			return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 		}
+		if errored, ok := encoder.(interface{ Failure() error }); ok && errored.Failure() != nil {
+			metrics.ResponseError = true
+			return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: errored.Failure()}
+		}
 	}
 
 	totalDuration := time.Since(start).Milliseconds()
@@ -419,6 +432,17 @@ func ConvertNonStream(
 	if err != nil {
 		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: err}
 	}
+	for index, chunk := range chunks {
+		if chunk.Kind == NeutralChunkError {
+			return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)}
+		}
+		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
+			return nil, nil, &conversionFailure{source: "STUDIO_ADAPTER", err: fmt.Errorf("无法将上游可见思考转换为可回放的 Anthropic thinking（缺少有效签名）")}
+		}
+		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
+			chunks[index].Signature = nil
+		}
+	}
 	// 只发布解码得到的上游元数据，不能使用编码阶段的 requested-model 回退值。
 	for _, chunk := range chunks {
 		if chunk.Kind == NeutralChunkMetadata && chunk.ModelID != "" {
@@ -440,6 +464,11 @@ func EncodeNeutralNonStream(
 	cloudCode bool,
 	modelID string,
 ) ([]byte, *SSEMetrics, error) {
+	for _, chunk := range chunks {
+		if chunk.Kind == NeutralChunkError {
+			return nil, nil, fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)
+		}
+	}
 	agg := aggregateNeutralChunks(chunks)
 	if agg.modelID == "" {
 		agg.modelID = modelID
@@ -589,6 +618,9 @@ func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, erro
 
 func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
 	message := map[string]any{"role": "assistant", "content": agg.text.String()}
+	if agg.reasoning.Len() > 0 {
+		message["reasoning_content"] = agg.reasoning.String()
+	}
 	if len(agg.toolCalls) > 0 {
 		calls := make([]any, 0, len(agg.toolCalls))
 		for _, index := range sortedToolIndexes(agg.toolCalls) {
@@ -607,7 +639,9 @@ func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
 		}
 		if len(calls) > 0 {
 			message["tool_calls"] = calls
-			message["content"] = nil
+			if agg.text.Len() == 0 {
+				message["content"] = nil
+			}
 		}
 	}
 
@@ -634,10 +668,7 @@ func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
 func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	content := make([]any, 0, 4)
 	if agg.reasoning.Len() > 0 {
-		content = append(content, map[string]any{
-			"type":     "thinking",
-			"thinking": agg.reasoning.String(),
-		})
+		return nil, fmt.Errorf("无法合成可回放的 Anthropic thinking（缺少有效签名）")
 	}
 	if agg.text.Len() > 0 {
 		content = append(content, map[string]any{
@@ -667,10 +698,19 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	usage := map[string]any{"input_tokens": 0, "output_tokens": 0}
 	if agg.usage != nil {
 		if agg.usage.InputTokens != nil {
-			usage["input_tokens"] = *agg.usage.InputTokens
+			input := *agg.usage.InputTokens
+			if !agg.usage.InputExcludesCache {
+				if agg.usage.CacheReadTokens != nil {
+					input -= *agg.usage.CacheReadTokens
+				}
+				if agg.usage.CacheWriteTokens != nil {
+					input -= *agg.usage.CacheWriteTokens
+				}
+			}
+			usage["input_tokens"] = max(input, 0)
 		}
 		if agg.usage.OutputTokens != nil {
-			usage["output_tokens"] = *agg.usage.OutputTokens
+			usage["output_tokens"] = inclusiveOutputTokens(agg.usage)
 		}
 		if agg.usage.CacheReadTokens != nil {
 			usage["cache_read_input_tokens"] = *agg.usage.CacheReadTokens
@@ -696,6 +736,12 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 // encodeResponsesNonStream 生成 Responses 非流式响应体。
 func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	output := make([]any, 0, 2)
+	if agg.reasoning.Len() > 0 {
+		output = append(output, map[string]any{
+			"id": fmt.Sprintf("rs_%d", time.Now().UnixNano()), "type": "reasoning",
+			"summary": []any{map[string]any{"type": "summary_text", "text": agg.reasoning.String()}},
+		})
+	}
 	if agg.text.Len() > 0 {
 		output = append(output, map[string]any{
 			"id":   fmt.Sprintf("msg_%d", time.Now().UnixNano()),
@@ -712,8 +758,13 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 			continue
 		}
 		name, namespace := splitNamespacedTool(tool.name, "")
+		callID := tool.id
+		if callID == "" {
+			callID = fmt.Sprintf("call_%d", index)
+		}
 		item := map[string]any{
-			"id":        tool.id,
+			"id":        fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), index),
+			"call_id":   callID,
 			"type":      "function_call",
 			"name":      name,
 			"arguments": tool.arguments,
@@ -725,16 +776,22 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		output = append(output, item)
 	}
 
-	usage := map[string]any{"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+	usage := map[string]any{}
 	if agg.usage != nil {
 		if agg.usage.InputTokens != nil {
-			usage["input_tokens"] = *agg.usage.InputTokens
+			usage["input_tokens"] = inclusiveInputTokens(agg.usage)
 		}
 		if agg.usage.OutputTokens != nil {
-			usage["output_tokens"] = *agg.usage.OutputTokens
+			usage["output_tokens"] = inclusiveOutputTokens(agg.usage)
 		}
 		if agg.usage.TotalTokens != nil {
 			usage["total_tokens"] = *agg.usage.TotalTokens
+		}
+		if agg.usage.CacheReadTokens != nil {
+			usage["input_tokens_details"] = map[string]any{"cached_tokens": *agg.usage.CacheReadTokens}
+		}
+		if agg.usage.ReasoningTokens != nil {
+			usage["output_tokens_details"] = map[string]any{"reasoning_tokens": *agg.usage.ReasoningTokens}
 		}
 	}
 
@@ -743,7 +800,20 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		"model":  agg.modelID,
 		"status": "completed",
 		"output": output,
-		"usage":  usage,
+	}
+	if len(usage) > 0 {
+		payload["usage"] = usage
+	}
+	if agg.finishReason != nil && !IsNormalNeutralFinishReason(agg.finishReason) {
+		payload["status"] = "incomplete"
+		reason := "unknown"
+		switch NeutralFinishReason(agg.finishReason) {
+		case "MAX_TOKENS":
+			reason = "max_output_tokens"
+		case "SAFETY":
+			reason = "content_filter"
+		}
+		payload["incomplete_details"] = map[string]any{"reason": reason}
 	}
 	return json.Marshal(payload)
 }

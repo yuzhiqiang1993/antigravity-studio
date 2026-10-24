@@ -198,10 +198,10 @@ func openAIFinishReason(reason *string) string {
 func openAIUsagePayload(usage *NeutralUsage) map[string]any {
 	var input, output, total, cacheRead, reasoning int64
 	if usage.InputTokens != nil {
-		input = *usage.InputTokens
+		input = inclusiveInputTokens(usage)
 	}
 	if usage.OutputTokens != nil {
-		output = *usage.OutputTokens
+		output = inclusiveOutputTokens(usage)
 	}
 	if usage.TotalTokens != nil {
 		total = *usage.TotalTokens
