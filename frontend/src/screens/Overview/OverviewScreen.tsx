@@ -8,7 +8,7 @@ import type {
 } from "../../types";
 import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
-import { dragRegionStyle, handleTitleBarDoubleClick } from "../../utils/windowControls";
+import { dragRegionStyle } from "../../utils/windowControls";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
@@ -273,7 +273,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         className="shrink-0 px-8 pt-7 pb-3 z-20 cursor-default select-none app-region-drag"
         data-app-region="drag"
         style={dragRegionStyle}
-        onDoubleClick={handleTitleBarDoubleClick}
       >
         <div className="flex items-center justify-between min-h-[36px]">
           <h1 className="text-2xl font-bold text-sky-600 dark:text-sky-400 tracking-tight select-none">概览</h1>

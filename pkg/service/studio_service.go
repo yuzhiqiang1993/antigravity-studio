@@ -543,6 +543,17 @@ func (s *StudioService) SetMainWindow(win *mygo.Window) {
 	s.mainWindow = win
 }
 
+// SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
+func (s *StudioService) SetWindowBackgroundColor(color string) error {
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	if win == nil {
+		return errors.New("main window is not initialized")
+	}
+	return win.SetBackgroundColor(color)
+}
+
 // SetApp 兼容桌面生命周期测试注入
 func (s *StudioService) SetApp(app any) {}
 

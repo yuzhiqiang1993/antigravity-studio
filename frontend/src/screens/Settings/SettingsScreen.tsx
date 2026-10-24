@@ -11,7 +11,7 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
-import { dragRegionStyle, handleTitleBarDoubleClick } from "../../utils/windowControls";
+import { dragRegionStyle } from "../../utils/windowControls";
 import type { OutboundProxyInspection } from "../../mygo";
 
 // 1:1 对齐 CMP Settings 分区分面组件
@@ -205,7 +205,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       {/* 顶部固定吸顶区（标题 + 6 大 Tab 切换栏，固定在顶部不参与滚动） */}
       <div className="shrink-0 px-8 pt-7 pb-4 space-y-4 z-20">
-        <div className="py-1 app-region-drag" data-app-region="drag" style={dragRegionStyle} onDoubleClick={handleTitleBarDoubleClick}>
+        <div className="py-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
           <h1 className="text-2xl font-bold text-[var(--md-sys-color-primary)] tracking-tight">
             {str.settingsTitle || "应用偏好与配置"}
           </h1>

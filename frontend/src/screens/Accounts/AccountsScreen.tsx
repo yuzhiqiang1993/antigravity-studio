@@ -42,7 +42,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
 import { relayCandidateSelectionState } from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
-import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
@@ -721,7 +721,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           className="flex flex-wrap items-center justify-between gap-3 app-region-drag cursor-default"
           data-app-region="drag"
           style={dragRegionStyle}
-          onDoubleClick={handleTitleBarDoubleClick}
         >
           <div className="flex min-w-0 items-center gap-3">
             <h1

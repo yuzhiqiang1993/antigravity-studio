@@ -12,7 +12,7 @@ import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 import { StudioBrandMark } from './StudioBrandMark';
 import type { NavTab } from '../types';
 import { useTranslation } from '../i18n';
-import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
 import { StudioTooltip } from './StudioTooltip';
 import { useThemeStore } from '../stores/useThemeStore';
 
@@ -139,7 +139,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="flex flex-col items-center justify-center pt-9 app-region-drag cursor-default"
           data-app-region="drag"
           style={dragRegionStyle}
-          onDoubleClick={handleTitleBarDoubleClick}
         >
           {/* Logo 容器 (64dp <-> 44dp 平滑过渡，折叠时点击触发展开) */}
           <div

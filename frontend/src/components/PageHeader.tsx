@@ -1,7 +1,7 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
 
 export interface PageHeaderProps {
   title: React.ReactNode;
@@ -28,7 +28,6 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       )}
       data-app-region="drag"
       style={dragRegionStyle}
-      onDoubleClick={handleTitleBarDoubleClick}
     >
       <div className="flex flex-col gap-1 min-w-0">
         <div className="flex items-center gap-3">
