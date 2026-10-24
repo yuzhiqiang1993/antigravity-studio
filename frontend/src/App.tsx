@@ -181,7 +181,7 @@ export default function App() {
   }, [autoCheckUpdate]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] antialiased select-none font-sans">
+    <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] select-none font-sans">
       <StudioAmbientBackground>
         {/* Left Navigation Sidebar */}
         <Sidebar

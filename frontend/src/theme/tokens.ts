@@ -235,21 +235,25 @@ export const StudioHostColors: Record<string, string> = {
 };
 
 /**
- * WCAG AAA Text Semantic Tokens
+ * WCAG AA/AAA Text Semantic Tokens
+ *
+ * 对比度按实际渲染底色测量（白卡 #FFFFFF / 页面底 #F8FAFC / 蓝调底 #F0F6FA /
+ * 高密度块 #E6EFF7 / 深色 #090D16~#1E293B），而不是只按纯白或纯黑估算。
+ * muted 必须在这四档浅色底上都过 4.5:1，否则它承载的元信息会集体发虚。
  */
 export const StudioTextColors = {
   light: {
-    primary: '#0F172A',   // Slate-900 (16.5:1 AAA)
-    secondary: '#334155', // Slate-700 (8.9:1 AAA)
-    tertiary: '#475569',  // Slate-600 (7.1:1 AAA)
-    muted: '#64748B',     // Slate-500 (4.6:1 AA)
+    primary: '#0F172A',   // Slate-900 (17.9:1 on white)
+    secondary: '#334155', // Slate-700 (10.4:1 on white)
+    tertiary: '#475569',  // Slate-600 (7.6:1 on white)
+    muted: '#5A6B80',     // 5.46 / 5.21 / 5.01 / 4.69 across light surfaces
     onColor: '#FFFFFF',
   },
   dark: {
-    primary: '#F8FAFC',   // Slate-50 (14.8:1 AAA)
-    secondary: '#CBD5E1', // Slate-300 (9.2:1 AAA)
-    tertiary: '#94A3B8',  // Slate-400 (5.4:1 AA+)
-    muted: '#64748B',     // Slate-500 (4.5:1 AA)
+    primary: '#F8FAFC',   // 18.6:1 on #090D16
+    secondary: '#CBD5E1', // 13.1:1 on #090D16
+    tertiary: '#94A3B8',  // 7.6:1 on #090D16
+    muted: '#8FA0B5',     // 7.28 / 6.64 / 5.48 across dark surfaces
     onColor: '#FFFFFF',
   },
 } as const;

@@ -143,7 +143,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             <div className="flex min-w-0 items-center gap-2.5">
               <GitBranch size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
               <span className="shrink-0 font-semibold text-slate-800 dark:text-slate-200">{s.topologyTickerLatestDispatch}</span>
-              <span className="truncate text-slate-500 dark:text-slate-400">{idleText}</span>
+              <span className="truncate text-[var(--studio-text-muted)]">{idleText}</span>
             </div>
             {collapseButton && (
               <div className="flex shrink-0 items-center">

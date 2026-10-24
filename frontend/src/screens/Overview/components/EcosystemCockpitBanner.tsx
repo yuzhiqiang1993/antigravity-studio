@@ -45,7 +45,7 @@ export const EcosystemCockpitBanner: React.FC<EcosystemCockpitBannerProps> = ({
             {s.ecosystemCockpitTitle ||
               '推荐安装 Antigravity Cockpit 插件，在编辑器状态栏实时查看配额与切号'}
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+          <p className="text-xs text-[var(--studio-text-muted)] truncate mt-0.5">
             {s.ecosystemCockpitSubtitle ||
               'IDE 扩展插件，在底部状态栏直接显示账号余量与 Token 消耗，支持快捷切号，并与 Studio 保持同步。'}
           </p>

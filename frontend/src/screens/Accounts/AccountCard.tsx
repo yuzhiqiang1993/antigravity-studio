@@ -659,7 +659,7 @@ const RingQuotaMatrixBlock: React.FC<{
             <div className="flex shrink-0 items-center gap-1.5">
               <span
                 className="w-[46px] text-right font-mono text-[16px] font-bold"
-                style={{ color: 'var(--studio-text-muted, #64748B)', opacity: 0.45 }}
+                style={{ color: 'var(--studio-text-muted, #5A6B80)' }}
               >
                 --%
               </span>
@@ -690,17 +690,17 @@ const RingQuotaMatrixBlock: React.FC<{
           isDark={isDark}
         />
       ) : (
-        <div className="flex h-11 w-full items-center justify-between opacity-40">
+        <div className="flex h-11 w-full items-center justify-between">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-            <span className="text-[12px] font-semibold text-slate-500">
+            <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">
               {t('accountsQuotaFiveHour')}
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-[var(--studio-text-muted)]">
               {t('accountsNoQuotaData')}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-slate-400">--%</span>
+            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>
@@ -715,17 +715,17 @@ const RingQuotaMatrixBlock: React.FC<{
           isDark={isDark}
         />
       ) : (
-        <div className="flex h-11 w-full items-center justify-between opacity-40">
+        <div className="flex h-11 w-full items-center justify-between">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-            <span className="text-[12px] font-semibold text-slate-500">
+            <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">
               {t('accountsQuotaWeekly')}
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-[var(--studio-text-muted)]">
               {t('accountsNoQuotaData')}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-slate-400">--%</span>
+            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>

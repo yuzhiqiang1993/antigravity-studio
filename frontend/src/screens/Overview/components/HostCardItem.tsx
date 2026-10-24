@@ -142,7 +142,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
     return {
       label: s.hostStatusNotInstalled || '未安装',
       bg: isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200',
-      text: isDark ? 'text-slate-400' : 'text-slate-500',
+      text: 'text-[var(--studio-text-muted)]',
       dot: 'bg-slate-400',
       pulse: false,
     };
@@ -361,7 +361,7 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
         <div
           onClick={() => onConfigurePath?.(hostKey)}
           title="点击修改安装路径"
-          className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer mb-2 truncate"
+          className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--studio-text-muted)] hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer mb-2 truncate"
         >
           <Folder size={12} />
           <span className="truncate">{host.custom_path}</span>

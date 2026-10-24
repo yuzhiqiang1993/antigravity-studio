@@ -58,11 +58,11 @@
   --md-sys-color-error-container: #FEE2E2;
   --md-sys-color-on-error-container: #7F1D1D;
 
-  /* WCAG AAA High-Contrast Text Tokens */
+  /* WCAG AA/AAA High-Contrast Text Tokens（按真实底色测量，非纯白估算） */
   --studio-text-primary: #0F172A;
   --studio-text-secondary: #334155;
   --studio-text-tertiary: #475569;
-  --studio-text-muted: #64748B;
+  --studio-text-muted: #5A6B80;
 
   /* Icon Design Tokens (1:1 对齐 CMP ThemePalettes 高对比度石板深灰，彻底消除发浅发虚) */
   --studio-icon-base: #334155;
@@ -88,8 +88,8 @@ body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--md-sys-color-background, #FFFFFF);
   color: var(--studio-text-primary, #0F172A);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* 不覆盖字体平滑：antialiased 在 macOS 上会让字重变细一档，
+     与浅灰小字叠加后明显发虚。保留系统默认次像素渲染。 */
   user-select: none;
   overflow: hidden;
   transition: background-color 0.2s ease, color 0.2s ease;

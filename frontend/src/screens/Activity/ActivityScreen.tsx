@@ -622,7 +622,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 placeholder={(s as any).activitySearchPlaceholder || '搜索接口、模型、账号或错误...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full h-8 pl-8 pr-3 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)]/60 focus:outline-none focus:border-[var(--md-sys-color-primary)]"
+                className="w-full h-8 pl-8 pr-3 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
               />
             </div>
 
@@ -892,7 +892,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
                     {searchTerm.trim() &&
                       log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
-                        <span className="truncate text-[11px] font-mono text-[var(--md-sys-color-on-surface-variant)]/70">
+                        <span className="truncate text-[11px] font-mono text-[var(--studio-text-tertiary)]">
                           {highlightMatch(log.path, searchTerm)}
                         </span>
                       )}
@@ -913,10 +913,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="text-xs font-mono font-medium text-[var(--md-sys-color-on-surface-variant)]/85">
+                    <span className="text-xs font-mono font-medium text-[var(--studio-text-tertiary)]">
                       {mainTime}
                     </span>
-                    {millisPart && <span className="text-[11px] font-mono text-[var(--md-sys-color-on-surface-variant)]/40">{millisPart}</span>}
+                    {millisPart && <span className="text-[11px] font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
                       {isZero && <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" />}
                       {statusText}
@@ -1037,7 +1037,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 {sz}
               </button>
             ))}
-            <span className="text-[var(--md-sys-color-on-surface-variant)]/70">条/页</span>
+            <span className="text-[var(--studio-text-muted)]">条/页</span>
           </div>
 
           <div className="flex items-center space-x-2">

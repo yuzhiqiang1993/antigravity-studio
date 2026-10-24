@@ -35,7 +35,7 @@ export const AddHostDiscoveryCard: React.FC<AddHostDiscoveryCardProps> = ({
         {(s as any).hostDiscoverMoreTitle || '接入更多开发工具'}
       </h4>
 
-      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[260px] leading-relaxed">
+      <p className="text-xs text-[var(--studio-text-muted)] mt-1 max-w-[260px] leading-relaxed">
         {(s as any).hostDiscoverMoreSubtitle || '一键探索并连接 Antigravity 丰富客户端生态'}
       </p>
 
