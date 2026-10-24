@@ -506,6 +506,7 @@ export interface DailyUsageBucket {
 export interface DiscoveredModelInfo {
   id: string;
   display_name?: string;
+  vendor?: string;
   context_window?: number;
   max_tokens?: number;
   input_token_limit?: number;
@@ -513,6 +514,11 @@ export interface DiscoveredModelInfo {
   supports_vision?: boolean;
   supports_tools?: boolean;
   supports_reasoning?: boolean;
+  default_reasoning_level?: string;
+  supported_reasoning_levels?: string[];
+  thinking_budget?: number;
+  min_thinking_budget?: number;
+  reasoning_mappings?: Record<string, unknown>;
   input_modalities?: string[];
   output_modalities?: string[];
 }

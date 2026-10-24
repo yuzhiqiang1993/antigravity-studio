@@ -4,7 +4,7 @@ import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { useTranslation } from '../../../i18n';
-import { createCustomCardState, buildCustomMetaInfo } from '../stateFactory';
+import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
 import { fillTemplate, protocolShortLabel } from '../providerUtils';
 import type {
   CompressionPolicyAssignment,
@@ -102,7 +102,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
               onOpenReasoningDetail: () =>
                 onOpenReasoningDetail(
                   model.display_name || model.provider_model_id,
-                  model.capabilities?.reasoning?.supported ? [s.modelsReasoning] : [],
+                  resolveCustomReasoningLevels(model),
                 ),
               onOpenInfoDetail: () => onOpenInfoDetail(buildCustomMetaInfo(model)),
             },

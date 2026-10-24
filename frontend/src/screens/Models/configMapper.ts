@@ -1,6 +1,12 @@
 import { createBindingId } from './providerUtils';
 import { defaultForCustomModel, normalizeLimitSource } from './policyUtils';
-import { encodeReasoningLevels, parseReasoningLevels } from './reasoningSupport';
+import {
+  customMapping,
+  encodeReasoningLevels,
+  parseReasoningLevels,
+  REASONING_LEVEL_ORDER,
+  resolveMapping,
+} from './reasoningSupport';
 import type {
   CatalogModelConfig,
   ModelModality,
@@ -22,7 +28,7 @@ export function draftFromCapabilities(model: ProviderModelBinding): ReasoningCon
   const mappings = parseReasoningLevels(reasoning.levels);
   const levels = (Object.keys(mappings) as ReasoningLevel[])
     .filter((level) => level !== 'OFF' && level !== 'AUTO')
-    .sort();
+    .sort((a, b) => REASONING_LEVEL_ORDER.indexOf(a) - REASONING_LEVEL_ORDER.indexOf(b));
 
   const autoMapping = mappings.AUTO;
   const customValue =
@@ -30,8 +36,14 @@ export function draftFromCapabilities(model: ProviderModelBinding): ReasoningCon
       ? String(autoMapping.value)
       : null;
 
+  const inferredSupport =
+    (reasoning.thinking_budget !== undefined && reasoning.thinking_budget !== null) ||
+    (reasoning.min_thinking_budget !== undefined && reasoning.min_thinking_budget !== null) ||
+    levels.length > 0 ||
+    customValue !== null;
+
   return {
-    enabled: reasoning.supported ?? false,
+    enabled: reasoning.supported ?? inferredSupport,
     levels,
     customValue,
     thinkingBudget: reasoning.thinking_budget ?? null,
@@ -56,6 +68,8 @@ export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelC
       ? normalizeLimitSource(model.token_limits?.input_token_limit_source)
       : 'unknown';
 
+  const reasoningDraft = draftFromCapabilities(model);
+
   return {
     id: model.provider_model_id,
     name: model.display_name?.trim() ? model.display_name : model.provider_model_id,
@@ -71,9 +85,9 @@ export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelC
     roles,
     isImageGeneration,
     compressionPolicy: model.compression_policy ?? null,
-    reasoningMappings: parseReasoningLevels(model.capabilities?.reasoning?.levels),
-    isReasoning: model.capabilities?.reasoning?.supported ?? false,
-    reasoningDraft: draftFromCapabilities(model),
+    reasoningMappings: reasoningDraft.mappings,
+    isReasoning: reasoningDraft.enabled,
+    reasoningDraft,
     isTools: model.capabilities?.tools ?? false,
     isUnavailable: false,
   };
@@ -91,27 +105,108 @@ export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]
   return result;
 }
 
-/** 远端探测到的模型信息（对齐 CMP `DiscoveredModelInfo` 的消费子集）。 */
+/** 远端探测到的模型信息（对齐 CMP `DiscoveredModelInfo` 的消费子集，同时兼容后端下发的 snake_case 字段）。 */
 export interface DiscoveredModelInfo {
   id: string;
   displayName?: string | null;
+  display_name?: string | null;
   vendor?: string | null;
+  context_window?: number | null;
+  max_tokens?: number | null;
   inputTokenLimit?: number | null;
+  input_token_limit?: number | null;
   inputTokenLimitSource?: TokenLimitSourceId | null;
   outputTokenLimit?: number | null;
+  output_token_limit?: number | null;
   outputTokenLimitSource?: TokenLimitSourceId | null;
   supportsVision?: boolean | null;
+  supports_vision?: boolean | null;
   supportsTools?: boolean | null;
+  supports_tools?: boolean | null;
   supportsReasoning?: boolean | null;
+  supports_reasoning?: boolean | null;
+  defaultReasoningLevel?: string | null;
+  default_reasoning_level?: string | null;
   supportedReasoningLevels?: string[] | null;
+  supported_reasoning_levels?: string[] | null;
   thinkingBudget?: number | null;
+  thinking_budget?: number | null;
   minThinkingBudget?: number | null;
+  min_thinking_budget?: number | null;
+  reasoningMappings?: Record<string, unknown> | null;
+  reasoning_mappings?: Record<string, unknown> | null;
   inputModalities?: string[] | null;
+  input_modalities?: string[] | null;
   outputModalities?: string[] | null;
+  output_modalities?: string[] | null;
   inputMimeTypes?: string[] | null;
   roles?: string[] | null;
   isImageGeneration?: boolean | null;
   compressionPolicy?: ProviderModelBinding['compression_policy'];
+}
+
+const DISCOVERED_LEVEL_MAP: Record<string, ReasoningLevel> = {
+  low: 'LOW',
+  medium: 'MEDIUM',
+  high: 'HIGH',
+  x_high: 'X_HIGH',
+  xhigh: 'X_HIGH',
+  max: 'MAX',
+  adaptive: 'ADAPTIVE',
+};
+
+/** 从上游发现的模型信息推导推理草稿与映射表。 */
+export function buildDiscoveredReasoningDraft(
+  discovered?: DiscoveredModelInfo | null,
+  isImageGeneration = false,
+): {
+  reasoningMappings: Partial<Record<ReasoningLevel, { kind: string; value?: unknown }>>;
+  reasoningDraft: ReasoningConfigDraft;
+} {
+  const rawMappings = discovered?.reasoningMappings ?? discovered?.reasoning_mappings ?? null;
+  const reasoningMappings = parseReasoningLevels(rawMappings);
+  const rawLevels = discovered?.supportedReasoningLevels ?? discovered?.supported_reasoning_levels ?? [];
+  const levels = Array.from(
+    new Set(
+      rawLevels
+        .map((raw) => DISCOVERED_LEVEL_MAP[raw.toLowerCase()])
+        .filter((level): level is ReasoningLevel => Boolean(level)),
+    ),
+  ).sort((a, b) => REASONING_LEVEL_ORDER.indexOf(a) - REASONING_LEVEL_ORDER.indexOf(b));
+
+  const thinkingBudget = discovered?.thinkingBudget ?? discovered?.thinking_budget ?? null;
+  const minThinkingBudget = discovered?.minThinkingBudget ?? discovered?.min_thinking_budget ?? null;
+  const supportsReasoning =
+    (discovered?.supportsReasoning ?? discovered?.supports_reasoning ?? false) ||
+    levels.length > 0 ||
+    thinkingBudget !== null ||
+    minThinkingBudget !== null;
+
+  if (supportsReasoning && !isImageGeneration) {
+    return {
+      reasoningMappings,
+      reasoningDraft: {
+        enabled: true,
+        levels: levels.length > 0 ? levels : ['LOW', 'MEDIUM', 'HIGH'],
+        customValue: null,
+        thinkingBudget,
+        minThinkingBudget,
+        mappings: reasoningMappings,
+      },
+    };
+  }
+
+  return {
+    reasoningMappings: {},
+    reasoningDraft: {
+      enabled: false,
+      levels: [],
+      customValue: null,
+      thinkingBudget: null,
+      minThinkingBudget: null,
+      mappings: {},
+    },
+  };
 }
 
 /** 合并远端探测结果与既有配置（1:1 对齐 CMP `mergeDiscoveredCatalogConfigs`）。 */
@@ -130,10 +225,21 @@ export function mergeDiscoveredCatalogConfigs(
     const discovered = discoveredMap.get(modelId);
     const isUnavailable = !discoveredMap.has(modelId);
 
+    const discoveredInputLimit =
+      discovered?.inputTokenLimit ??
+      discovered?.input_token_limit ??
+      discovered?.context_window ??
+      null;
+    const discoveredOutputLimit =
+      discovered?.outputTokenLimit ??
+      discovered?.output_token_limit ??
+      discovered?.max_tokens ??
+      null;
+
     const inputLimit =
       existing?.token_limits?.context_window ??
       existing?.token_limits?.input_token_limit ??
-      discovered?.inputTokenLimit ??
+      discoveredInputLimit ??
       null;
     const inputSource: TokenLimitSourceId = existing?.token_limits?.context_window !== undefined &&
       existing?.token_limits?.context_window !== null
@@ -142,7 +248,7 @@ export function mergeDiscoveredCatalogConfigs(
         ? normalizeLimitSource(existing.token_limits.input_token_limit_source)
         : discovered?.inputTokenLimitSource ?? 'unknown';
 
-    const outputLimit = existing?.token_limits?.output_token_limit ?? discovered?.outputTokenLimit ?? null;
+    const outputLimit = existing?.token_limits?.output_token_limit ?? discoveredOutputLimit ?? null;
     const outputSource: TokenLimitSourceId = existing?.token_limits?.output_token_limit !== undefined &&
       existing?.token_limits?.output_token_limit !== null
       ? normalizeLimitSource(existing.token_limits.output_token_limit_source)
@@ -153,14 +259,16 @@ export function mergeDiscoveredCatalogConfigs(
       ? existingRoles.includes('image_generation') && !existingRoles.includes('agent')
       : discovered?.isImageGeneration ?? false;
 
+    const discoveredVision = discovered?.supportsVision ?? discovered?.supports_vision;
     const isVision = existing
       ? existing.capabilities?.input_modalities?.includes('image') ?? false
-      : discovered?.supportsVision ?? !isImageGeneration;
+      : discoveredVision ?? !isImageGeneration;
 
+    const discoveredInputModalities = discovered?.inputModalities ?? discovered?.input_modalities ?? [];
     const baseInputModalities =
       existing?.capabilities?.input_modalities?.length
         ? existing.capabilities.input_modalities
-        : discovered?.inputModalities ?? [];
+        : discoveredInputModalities;
     const inputModalities = Array.from(
       new Set([
         ...(isVision && !isImageGeneration && !baseInputModalities.includes('image')
@@ -178,9 +286,10 @@ export function mergeDiscoveredCatalogConfigs(
         ? [...baseMimeTypes, 'image/png', 'image/jpeg', 'image/webp']
         : baseMimeTypes;
 
+    const discoveredOutputModalities = discovered?.outputModalities ?? discovered?.output_modalities ?? [];
     const outputModalities = existing?.capabilities?.output_modalities?.length
       ? existing.capabilities.output_modalities
-      : discovered?.outputModalities ?? [];
+      : discoveredOutputModalities;
     const roles = existingRoles.length ? existingRoles : discovered?.roles ?? [];
 
     const compressionPolicy = existing?.compression_policy
@@ -191,48 +300,32 @@ export function mergeDiscoveredCatalogConfigs(
         ? discovered.compressionPolicy
         : null;
 
-    const isTools = existing ? existing.capabilities?.tools ?? false : discovered?.supportsTools ?? true;
-    const reasoningMappings = existing
-      ? parseReasoningLevels(existing.capabilities?.reasoning?.levels)
-      : {};
+    const discoveredTools = discovered?.supportsTools ?? discovered?.supports_tools;
+    const isTools = existing ? existing.capabilities?.tools ?? false : discoveredTools ?? true;
 
-    let reasoningDraft: ReasoningConfigDraft;
+    const discoveredReasoning = buildDiscoveredReasoningDraft(discovered, isImageGeneration);
+    let reasoningMappings = discoveredReasoning.reasoningMappings;
+    let reasoningDraft = discoveredReasoning.reasoningDraft;
     if (existing) {
-      reasoningDraft = draftFromCapabilities(existing);
-    } else if (discovered?.supportsReasoning && !isImageGeneration) {
-      const levelMap: Record<string, ReasoningLevel> = {
-        low: 'LOW',
-        medium: 'MEDIUM',
-        high: 'HIGH',
-        x_high: 'X_HIGH',
-        xhigh: 'X_HIGH',
-        max: 'MAX',
-      };
-      const levels = (discovered.supportedReasoningLevels ?? [])
-        .map((raw) => levelMap[raw.toLowerCase()])
-        .filter((level): level is ReasoningLevel => Boolean(level));
-      reasoningDraft = {
-        enabled: true,
-        levels: levels.length > 0 ? Array.from(new Set(levels)) : ['LOW', 'MEDIUM', 'HIGH'],
-        customValue: null,
-        thinkingBudget: discovered.thinkingBudget ?? null,
-        minThinkingBudget: discovered.minThinkingBudget ?? null,
-        mappings: reasoningMappings,
-      };
-    } else {
-      reasoningDraft = {
-        enabled: false,
-        levels: [],
-        customValue: null,
-        thinkingBudget: null,
-        minThinkingBudget: null,
-        mappings: {},
-      };
+      const existingDraft = draftFromCapabilities(existing);
+      // 若存量绑定已有显式推理配置，则优先沿用存量；若存量未配置推理而本次探测发现支持推理，则补齐探测到的推理档位
+      if (existingDraft.configuredSupported !== null || existingDraft.enabled) {
+        reasoningDraft =
+          existingDraft.enabled && existingDraft.levels.length === 0 && discoveredReasoning.reasoningDraft.levels.length > 0
+            ? {
+                ...existingDraft,
+                levels: discoveredReasoning.reasoningDraft.levels,
+                mappings: { ...discoveredReasoning.reasoningMappings, ...existingDraft.mappings },
+              }
+            : existingDraft;
+        reasoningMappings = reasoningDraft.mappings;
+      }
     }
 
+    const discoveredDisplayName = (discovered?.displayName ?? discovered?.display_name)?.trim();
     return {
       id: modelId,
-      name: existing?.display_name?.trim() ? existing.display_name : discovered?.displayName?.trim() || modelId,
+      name: existing?.display_name?.trim() ? existing.display_name : discoveredDisplayName || modelId,
       vendor: existing?.provider_vendor ?? discovered?.vendor ?? null,
       inputTokenLimit: inputLimit,
       inputTokenLimitSource: inputSource,
@@ -282,14 +375,14 @@ export function draftToReasoningCapability(
   });
 
   draft.levels.forEach((level) => {
-    const existing = effectiveMappings[level];
-    if (existing) return;
-    // 无显式配置时由上层 resolveMapping 兜底，此处仅在草稿已带映射时保留
+    const resolved = resolveMapping(protocol, level, effectiveMappings, outputTokenLimit);
+    if (resolved) effectiveMappings[level] = resolved;
   });
 
   const autoMapping = draft.mappings.AUTO;
   if (draft.customValue !== null && draft.customValue !== undefined && draft.customValue.trim() !== '') {
-    effectiveMappings.AUTO = { kind: 'effort', value: draft.customValue.trim() };
+    const custom = customMapping(protocol, draft.customValue.trim(), outputTokenLimit);
+    if (custom) effectiveMappings.AUTO = custom;
   } else if (autoMapping) {
     effectiveMappings.AUTO = autoMapping;
   }
