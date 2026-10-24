@@ -1025,7 +1025,7 @@ func normalizeSource(source string) string {
 	}
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case "app", "antigravity 2.0":
+	case "app", "antigravity app", "antigravity 2.0":
 		return "standalone"
 	case "", "antigravity ide":
 		return "ide"
@@ -1040,7 +1040,7 @@ func normalizeSource(source string) string {
 func usageSourceDisplayName(source string) (string, bool) {
 	switch normalizeSource(source) {
 	case "standalone":
-		return "Antigravity 2.0", true
+		return "Antigravity App", true
 	case "ide":
 		return "Antigravity IDE", true
 	case "cli":

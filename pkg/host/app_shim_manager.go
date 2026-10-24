@@ -15,7 +15,7 @@ const (
 	ShimMarkerTag = "# ANTIGRAVITY_STUDIO_MANAGED_SHIM"
 )
 
-// AppHostShimManager 负责管理 Antigravity 2.0 (App) 的 language_server shim 包装与进程生命周期
+// AppHostShimManager 负责管理 Antigravity App 的 language_server shim 包装与进程生命周期
 type AppHostShimManager struct {
 	mu sync.Mutex
 }
@@ -32,7 +32,7 @@ func GetDefaultShimManager() *AppHostShimManager {
 	return defaultShimManager
 }
 
-// GetCandidateAppPaths 探测可用的 Antigravity 2.0 安装根目录
+// GetCandidateAppPaths 探测可用的 Antigravity App 安装根目录
 func (m *AppHostShimManager) GetCandidateAppPaths() []string {
 	if runtime.GOOS == "darwin" {
 		home, _ := os.UserHomeDir()
@@ -84,7 +84,7 @@ func (m *AppHostShimManager) InstallLanguageServerShim(proxyPort int) error {
 
 	bin, orig, found := m.GetLanguageServerFiles()
 	if !found {
-		return fmt.Errorf("未在系统中检测到 Antigravity 2.0 客户端组件")
+		return fmt.Errorf("未在系统中检测到 Antigravity App 客户端组件")
 	}
 
 	// 1. 若原始备份尚未创建，先备份原始二进制

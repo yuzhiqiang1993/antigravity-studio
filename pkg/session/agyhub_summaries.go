@@ -10,7 +10,7 @@ import (
 // AgyHubSummaryItem App 端 `agyhub_summaries_proto.pb` 索引中的单条会话摘要。
 //
 // 1:1 对齐 CMP `AgyHubSummariesDecoder.kt`：
-// 该索引由 Antigravity 2.0 官方维护，是标题、步数、工作区与子代理标记的权威真源。
+// 该索引由 Antigravity App 官方维护，是标题、步数、工作区与子代理标记的权威真源。
 type AgyHubSummaryItem struct {
 	ID              string
 	Title           string

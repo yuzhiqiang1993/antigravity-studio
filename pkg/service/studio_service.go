@@ -328,7 +328,7 @@ func NewStudioServiceWithDependencies(
 			switch clientSource {
 			case "Antigravity IDE":
 				return ide
-			case "Antigravity 2.0", "Antigravity CLI", "VS Code":
+			case "Antigravity App", "Antigravity 2.0", "Antigravity CLI", "VS Code":
 				return appCli
 			default:
 				return ""

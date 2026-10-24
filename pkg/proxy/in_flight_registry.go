@@ -137,7 +137,7 @@ func (r *InFlightRegistry) RegisterSession(
 		sessID = "sess_" + reqID
 	}
 
-	// `host` 传入的是客户端展示名（如 "Antigravity 2.0"），拓扑只认 4 个宿主键，
+	// `host` 传入的是客户端展示名（如 "Antigravity App"），拓扑只认 4 个宿主键，
 	// 必须先归一化，否则前端拿不到宿主锚点、整条光缆会被丢弃。
 	clientSourceName := strings.TrimSpace(host)
 	sourceHost := HostKeyFromClientSource(host)

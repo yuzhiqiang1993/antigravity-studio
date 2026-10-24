@@ -13,7 +13,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 
 export type HostKey = 'app' | 'extension' | 'cli' | 'ide';
 
-/** 拓扑大盘与宿主看板固定自上而下的视觉展示优先级：2.0 -> VS Code -> CLI -> IDE */
+/** 拓扑大盘与宿主看板固定自上而下的视觉展示优先级：App -> VS Code -> CLI -> IDE */
 export const HOST_DISPLAY_ORDER: Record<HostKey, number> = {
   app: 0,
   extension: 1,
@@ -53,7 +53,7 @@ export const CLI_LAUNCH_COMMAND = 'agy-studio --dangerously-skip-permissions';
  * 将后端任意宿主标识归一化为 4 种标准宿主键。
  * 明确拒绝 cursor / windsurf / trae 等非官方宿主，返回 null 交由调用方忽略。
  *
- * 同时兼容**客户端展示名**（"Antigravity 2.0" / "Antigravity CLI" / "VS Code" / "Cockpit Plugin"…）：
+ * 同时兼容**客户端展示名**（"Antigravity App" / "Antigravity CLI" / "VS Code" / "Cockpit Plugin"…）：
  * 后端 `DetectClientSource` 返回的是展示名，若直接当作 `source_host` 下发，
  * 早期实现会因为匹配不到宿主而丢掉整条光缆。
  */
@@ -63,11 +63,12 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
     .toLowerCase();
   if (!value) return null;
 
-  // App：Antigravity 2.0 桌面端
+  // App：Antigravity App 桌面端
   if (
     value === 'app' ||
     value === 'antigravity' ||
     value === 'standalone_app' ||
+    value.includes('antigravity app') ||
     value.includes('antigravity-2') ||
     value.includes('antigravity 2')
   ) {
@@ -112,7 +113,7 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
 
 /** 宿主键对应的客户端展示名（与 CMP `HostType.displayName` 一致） */
 export const HOST_DISPLAY_NAME: Record<HostKey, string> = {
-  app: 'Antigravity 2.0',
+  app: 'Antigravity App',
   extension: 'Antigravity for VS Code',
   cli: 'Antigravity CLI',
   ide: 'Antigravity IDE',

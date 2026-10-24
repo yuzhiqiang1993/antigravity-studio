@@ -56,7 +56,7 @@ export function hostBrandColor(hostType: HostKey | null, isDark: boolean): strin
  * 获取指定宿主的拓扑大盘光缆与流光球色彩配置
  *
  * 色彩设计原则（四分独立大色系，杜绝近色混淆）：
- * 1. APP (Antigravity 2.0)：经典科技蓝 (Blue)，发流 60A5FA/2563EB，回传 柔光冰蓝 93C5FD/1D4ED8；
+ * 1. APP (Antigravity App)：经典科技蓝 (Blue)，发流 60A5FA/2563EB，回传 柔光冰蓝 93C5FD/1D4ED8；
  * 2. EXTENSION (VS Code 插件)：炫彩亮紫 (Purple/Violet)，发流 A855F7/7C3AED，回传 极光亮紫 C084FC/6D28D9；
  * 3. CLI (命令行终端)：极客终端绿 (Emerald)，发流 34D399/059669，回传 极光薄荷 6EE7B7/047857；
  * 4. IDE (核心 IDE)：活力暖橙 (Orange)，发流 FB923C/EA580C，回传 晨曦暖橙 FDBA74/C2410C。

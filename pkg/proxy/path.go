@@ -153,15 +153,15 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 		}
 	}
 
-	// 7. 歧义客户端（包含 antigravity/hub/、antigravity-app 等）：在未命中端口与 VS Code 会话时，保底为 Antigravity 2.0
+	// 7. 歧义客户端（包含 antigravity/hub/、antigravity-app 等）：在未命中端口与 VS Code 会话时，保底为 Antigravity App
 	isHubOrAppUa := strings.Contains(lower, "antigravity/hub/") ||
 		strings.Contains(lower, "antigravity-app") ||
 		strings.Contains(lower, "antigravityapp")
 	if isHubOrAppUa {
-		return "Antigravity 2.0"
+		return "Antigravity App"
 	}
 	if strings.Contains(lower, "antigravity") {
-		return "Antigravity 2.0"
+		return "Antigravity App"
 	}
 
 	if ua != "" {
@@ -191,7 +191,7 @@ func normalizeClientName(raw string) string {
 	case strings.Contains(lower, "cli") || strings.Contains(lower, "agy"):
 		return "Antigravity CLI"
 	case strings.Contains(lower, "app") || strings.Contains(lower, "desktop"):
-		return "Antigravity 2.0"
+		return "Antigravity App"
 	case strings.Contains(lower, "plugin") || strings.Contains(lower, "cockpit"):
 		return "Cockpit Plugin"
 	default:
@@ -281,7 +281,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 
 // HostKeyFromClientSource 把客户端展示名归一化为拓扑宿主键。
 //
-// `DetectClientSource` 返回的是**展示名**（"Antigravity 2.0"、"Antigravity CLI"、"VS Code"…），
+// `DetectClientSource` 返回的是**展示名**（"Antigravity App"、"Antigravity CLI"、"VS Code"…），
 // 而拓扑只认 4 个宿主键（app / extension / cli / ide）。若把展示名直接当 `source_host` 下发，
 // 前端 `normalizeHostKey` 匹配不到任何宿主，会话就拿不到宿主锚点，整条光缆会被丢弃。
 // 无法识别时返回空串，交由调用方回落到 UA 探测。
@@ -319,6 +319,7 @@ func HostKeyFromClientSource(client string) string {
 		strings.Contains(value, "xcode"):
 		return "ide"
 	case strings.Contains(value, "antigravity"),
+		hasClientWord(value, "app"),
 		strings.Contains(value, "2.0"):
 		return "app"
 	}

@@ -77,7 +77,7 @@ const STATUS_LABELS: Record<string, string> = {
 const SOURCE_LABELS: Record<string, string> = {
   // facets 客户端维度已按 kind 归并（1:1 对齐 CMP ActivityClientKind）：
   // antigravity / app / standalone 等统一归并为 "app" 键。
-  app: 'Antigravity 2.0',
+  app: 'Antigravity App',
   ide: 'Antigravity IDE',
   cli: 'Antigravity CLI',
   vscode: 'VS Code',

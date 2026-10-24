@@ -254,7 +254,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const getHostMetaTitle = (key: HostKey) => {
     switch (key) {
       case "app":
-        return "Antigravity 2.0";
+        return "Antigravity App";
       case "extension":
         return "Antigravity for VS Code";
       case "cli":

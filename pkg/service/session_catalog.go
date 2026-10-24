@@ -414,7 +414,7 @@ func sessionSourceTypeFromClientMeta(raw string) model.SessionSourceType {
 func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 	switch sourceType {
 	case model.SessionSourceStandaloneApp:
-		return "Antigravity 2.0"
+		return "Antigravity App"
 	case model.SessionSourceIDE:
 		return "Antigravity IDE"
 	case model.SessionSourceCLI:

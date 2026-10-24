@@ -3,7 +3,7 @@
  * ClientSourceBadge / SessionSourceType 八类归并）。
  *
  * Go 后端 roster 下 client_source 存的是 DetectClientSource 的可读名
- * （"Antigravity 2.0" / "Antigravity IDE" / "VS Code" / "Cursor" ...），
+ * （"Antigravity App" / "Antigravity IDE" / "VS Code" / "Cursor" ...），
  * 也有早期数据存的是 "antigravity" / "ide" 之类裸键；这里统一归并。
  */
 
@@ -30,8 +30,8 @@ export interface ClientSourceInfo {
 
 const CLIENT_SOURCE_TABLE: Record<ClientSourceKind, Omit<ClientSourceInfo, 'kind'>> = {
   app: {
-    label: 'Antigravity 2.0',
-    labelEn: 'Antigravity 2.0',
+    label: 'Antigravity App',
+    labelEn: 'Antigravity App',
     badgeClass: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60',
   },
   ide: {

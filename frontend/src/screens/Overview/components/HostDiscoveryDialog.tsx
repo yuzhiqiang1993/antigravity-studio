@@ -22,7 +22,7 @@ interface HostDiscoveryMeta {
 const DISCOVERY_HOSTS: HostDiscoveryMeta[] = [
   {
     key: 'app',
-    title: 'Antigravity 2.0',
+    title: 'Antigravity App',
     subtitle: '新一代 AI 原生独立桌面应用环境',
     downloadUrl: 'https://antigravity.google/download#antigravity-2',
   },
