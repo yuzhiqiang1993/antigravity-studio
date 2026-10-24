@@ -862,6 +862,10 @@ export interface OutboundProxyTestResult {
   direct: boolean;
   fell_back_to_direct: boolean;
   endpoint_label?: string;
+  /** 携带账号凭据并拿到 Google 2xx 会话响应。 */
+  session_verified: boolean;
+  /** 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。 */
+  warning?: string;
   error?: string;
 }
 
