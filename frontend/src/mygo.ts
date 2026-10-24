@@ -369,7 +369,6 @@ export interface ActivityStatistics {
 export interface AppConfig {
   /** 固定为 2 */
   schema_version: number;
-  /** 整份配置保存的乐观并发版本，须原样传回后端。 */
   config_revision?: number;
   /** CMP 版端口，默认 8321 */
   proxy_port: number;
@@ -947,7 +946,7 @@ export interface ProxyStatusEvent {
   error?: string;
 }
 
-/** QuotaGroup 配额分组（模型族） */
+/** QuotaGroup 配额分组。ID 区分同族独立配额池；旧快照可能没有 ID。 */
 export interface QuotaGroup {
   id?: string;
   family: string;
@@ -1493,8 +1492,8 @@ export const StudioService = {
     return call("StudioService.GetSummary");
   },
   /**
-   * GetTopRelayBackupAccounts 返回指定模型族当前可用的接力候选预览。
-   * 1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts：只做展示预览，不修改服务绑定。
+   * GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
+   * 支持 gemini-argon；未指定具体档位时保守要求所有 Argon 档位权限明确可用。
    */
   getTopRelayBackupAccounts(hostAccountID: string, modelID: string): Promise<AccountInfo[]> {
     return call("StudioService.GetTopRelayBackupAccounts", hostAccountID, modelID);
@@ -1642,7 +1641,7 @@ export const StudioService = {
   saveCompressionPolicy(targetType: string, targetID: string, policy: ModelCompressionPolicy | null): Promise<void> {
     return call("StudioService.SaveCompressionPolicy", targetType, targetID, policy);
   },
-  /** SaveConfig 保存系统配置 */
+  /** SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。 */
   saveConfig(cfg: AppConfig): Promise<void> {
     return call("StudioService.SaveConfig", cfg);
   },
@@ -1743,9 +1742,14 @@ export const StudioService = {
   stopHostWatcher(): Promise<void> {
     return call("StudioService.StopHostWatcher");
   },
-  /** SubmitOAuthCode 提交授权码换取 Token 并保存新账号 */
-  submitOAuthCode(code: string): Promise<AccountInfo | null> {
-    return call("StudioService.SubmitOAuthCode", code);
+  /**
+   * SubmitOAuthCode 提交授权码换取 Token 并保存新账号
+   *
+   * 入参既可能是纯 code，也可能是浏览器地址栏里的完整回调 URL，
+   * 必须统一提取后再向 Google 换票。
+   */
+  submitOAuthCode(rawInput: string): Promise<AccountInfo | null> {
+    return call("StudioService.SubmitOAuthCode", rawInput);
   },
   /** SwitchAccount 执行宿主一键切号事务（带 4 阶段进度与回滚） */
   switchAccount(req: AccountSwitchRequest): Promise<AccountSwitchReport | null> {
