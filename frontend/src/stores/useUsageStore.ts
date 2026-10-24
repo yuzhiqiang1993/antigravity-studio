@@ -28,7 +28,7 @@ export const useUsageStore = create<UsageState>()((set, get) => ({
   customEndDate: null,
   selectedSource: 'all',
   selectedModel: 'all',
-  autoRefreshInterval: 30,
+  autoRefreshInterval: 60,
   metrics: null,
   dailyTrend: [],
   topModels: [],

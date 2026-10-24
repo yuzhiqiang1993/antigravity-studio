@@ -144,9 +144,8 @@ export const SessionScreen: React.FC = () => {
   }, [loadSessions]);
 
   // 自动刷新轮询定时器（默认 60s，为 0 时关闭）；页面不可见时暂停，恢复可见时先补一次。
-  useVisibilityAwarePolling(isPageVisible, () => {
-    void loadSessions();
-  }, uiState.autoRefreshIntervalSeconds * 1000);
+  // 必须返回 Promise 确保在上一轮会话加载完成后才开始下一轮倒计时。
+  useVisibilityAwarePolling(isPageVisible, () => loadSessions(), uiState.autoRefreshIntervalSeconds * 1000);
 
   // 窗口不可见时释放会话列表与派生分组，避免整份目录在后台驻留。
   // 依赖会话数据的弹窗打开时跳过释放，防止弹窗内容被清空。

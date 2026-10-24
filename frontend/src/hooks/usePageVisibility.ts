@@ -41,6 +41,7 @@ export interface VisibilityAwarePollingOptions {
  *
  * - 页面隐藏：立即清除定时器，不再产生后台请求；
  * - 页面恢复可见：先立即执行一次，再恢复定时器；
+ * - 间隔计算：严格从上一轮刷新完成（Promise settle）后再开始计时，而不是从刷新开始时计算；
  * - intervalMs <= 0：只保留恢复可见时的一次刷新。
  */
 export function useVisibilityAwarePolling(
@@ -60,18 +61,50 @@ export function useVisibilityAwarePolling(
   const wasActiveRef = useRef(pollOnMount ? false : active);
 
   useEffect(() => {
-    if (!active || intervalMs <= 0) return;
-    const timer = window.setInterval(() => {
-      void pollRef.current();
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [active, intervalMs]);
-
-  useEffect(() => {
-    const wasActive = wasActiveRef.current;
-    wasActiveRef.current = active;
-    if (active && !wasActive) {
-      void pollRef.current();
+    if (!active) {
+      wasActiveRef.current = false;
+      return;
     }
-  }, [active]);
+
+    let timer: number | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled || intervalMs <= 0) return;
+      timer = window.setTimeout(async () => {
+        try {
+          await pollRef.current();
+        } finally {
+          if (!cancelled) {
+            scheduleNext();
+          }
+        }
+      }, intervalMs);
+    };
+
+    const runRestoreOrSchedule = async () => {
+      const wasActive = wasActiveRef.current;
+      wasActiveRef.current = true;
+      if (!wasActive) {
+        try {
+          await pollRef.current();
+        } finally {
+          if (!cancelled) {
+            scheduleNext();
+          }
+        }
+      } else {
+        scheduleNext();
+      }
+    };
+
+    void runRestoreOrSchedule();
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [active, intervalMs]);
 }
