@@ -826,10 +826,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
   const isServingNow = isServingInCurrentTab(state);
   const beamCount = accountMarqueeBeamCount(state);
-  const isRealFailoverServing = isRelayServing && isEffectiveFailover;
+  const isRealFailoverServing = isServingNow && isRelayServing && isEffectiveFailover;
   const isEffectiveExpiring = strategy === 'RESET_FIRST' && isInPool;
   const effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring);
-  const isExpiringServing = isRelayServing && isEffectiveExpiring;
+  const isExpiringServing = isServingNow && isRelayServing && isEffectiveExpiring;
   const isEffectiveRoundRobin = strategy === 'ROUND_ROBIN';
   const isEffectiveSticky = strategy === 'STICKY_SESSION';
 
