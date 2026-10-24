@@ -234,6 +234,144 @@ func TestBYOKForwardingAndAttribution(t *testing.T) {
 	}
 }
 
+func TestBYOKPendingActivityHasRequestIdentity(t *testing.T) {
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer upstream.Close()
+	cfgStore, _, activityStore, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	port := startProxy(t, server)
+	result := make(chan error, 1)
+	go func() {
+		resp, err := http.Post(proxyURL(port, "/v1/chat/completions"), "application/json",
+			strings.NewReader(`{"model":"studio-custom-model","messages":[{"role":"user","content":"hi"}]}`))
+		if err == nil {
+			defer resp.Body.Close()
+			_, err = io.Copy(io.Discard, resp.Body)
+		}
+		result <- err
+	}()
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	pending := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+		return item.StatusCode == 0 && item.ModelID != nil && *item.ModelID == "studio-custom-model"
+	})
+	if pending.Path != "/v1/chat/completions" || pending.IsOfficialPassthrough ||
+		pending.ProviderName == nil || *pending.ProviderName != "Test Provider" || pending.ModelIdentityJSON == nil {
+		t.Fatalf("pending attribution = %+v", pending)
+	}
+	var identity model.ActivityModelIdentity
+	if err := json.Unmarshal([]byte(*pending.ModelIdentityJSON), &identity); err != nil ||
+		identity.DisplayName == nil || *identity.DisplayName != "Studio Custom Model" || identity.ResponseModelID != nil {
+		t.Fatalf("pending identity = %+v, err = %v", identity, err)
+	}
+	close(release)
+	released = true
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("BYOK request did not complete")
+	}
+}
+
+func TestBYOKFirstTokenUsesHandlerStart(t *testing.T) {
+	const headerDelay = 180 * time.Millisecond
+	for _, tc := range []struct {
+		name, path, body string
+		stream, empty    bool
+	}{
+		{"passthrough stream", "/v1/chat/completions", `{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`, true, false},
+		{"converted stream", "/v1beta/models/studio-custom-model:streamGenerateContent", `{"model":"studio-custom-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, true, false},
+		{"metadata-only stream", "/v1/chat/completions", `{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`, true, true},
+		{"non-stream", "/v1/chat/completions", `{"model":"studio-custom-model","messages":[{"role":"user","content":"hi"}]}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				timer := time.NewTimer(headerDelay)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+				case <-r.Context().Done():
+					return
+				}
+				if tc.stream {
+					w.Header().Set("Content-Type", "text/event-stream")
+					if tc.empty {
+						_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{}}]}\n\ndata: [DONE]\n\n")
+					} else {
+						_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					}
+				} else {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+				}
+			}))
+			defer upstream.Close()
+
+			cfgStore, _, activityStore, server := newSandboxServer(t)
+			configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+			port := startProxy(t, server)
+			resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, tc.path), tc.body, nil)
+			if resp.StatusCode != http.StatusOK || (!tc.empty && !strings.Contains(string(raw), "ok")) {
+				t.Fatalf("response = %d %s", resp.StatusCode, raw)
+			}
+			activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+				return item.Path == tc.path && item.StatusCode == http.StatusOK
+			})
+			if tc.stream && !tc.empty {
+				if activity.FirstTokenMs == nil {
+					t.Fatal("stream first token missing")
+				}
+				if *activity.FirstTokenMs < headerDelay.Milliseconds()-40 || activity.LastTokenMs == nil ||
+					*activity.LastTokenMs < *activity.FirstTokenMs || *activity.FirstTokenMs > activity.DurationMs {
+					t.Fatalf("first/last/duration = %d/%v/%d ms", *activity.FirstTokenMs, activity.LastTokenMs, activity.DurationMs)
+				}
+			} else if activity.FirstTokenMs != nil {
+				t.Fatalf("unobserved first token = %d ms, want nil", *activity.FirstTokenMs)
+			}
+		})
+	}
+}
+
+func TestConvertedEmptyToolMetadataDoesNotStartTTFT(t *testing.T) {
+	metadata := "data: " + `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1"}]}}]}` + "\n\n"
+	var metadataChunks int
+	metadataMetrics, _ := proxy.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(metadata), model.ProtocolOpenAIChatCompletions,
+		proxy.DownstreamGemini, false, "studio-custom-model", time.Now().Add(-200*time.Millisecond), func(_ int, _ bool) { metadataChunks++ })
+	if metadataChunks != 0 || metadataMetrics.FirstTokenMs != 0 {
+		t.Fatalf("metadata-only first token = %d, callbacks = %d", metadataMetrics.FirstTokenMs, metadataChunks)
+	}
+	stream := metadata +
+		"data: " + `{"choices":[{"delta":{"content":"ok"}}]}` + "\n\n" +
+		"data: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	var firstChunks int
+	start := time.Now().Add(-200 * time.Millisecond)
+	metrics, err := proxy.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(stream), model.ProtocolOpenAIChatCompletions,
+		proxy.DownstreamGemini, false, "studio-custom-model", start, func(_ int, isFirst bool) {
+			if isFirst {
+				firstChunks++
+			}
+		})
+	if err != nil || firstChunks != 1 || metrics.FirstTokenMs < 190 {
+		t.Fatalf("empty tool metadata recorded as first token: metrics=%+v firstChunks=%d err=%v", metrics, firstChunks, err)
+	}
+}
+
 func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
 	type attempt struct{ path, auth string }
 	attempts := make(chan attempt, 2)

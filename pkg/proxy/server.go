@@ -124,7 +124,7 @@ func (s *Server) SetActiveHostEmailsProvider(provider func() []string) {
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
 //
 // 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
-func (s *Server) recordPendingActivity(reqID, method, sessionID, clientSource, modelID string, ts int64, isSubagent bool) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, byokRoute *BYOKRoute) {
 	if s.activityStore == nil {
 		return
 	}
@@ -132,11 +132,13 @@ func (s *Server) recordPendingActivity(reqID, method, sessionID, clientSource, m
 		return
 	}
 	pending := &model.ActivityLog{
-		ID:         reqID,
-		Timestamp:  ts,
-		Method:     method,
-		StatusCode: 0, // 0 = 在途挂起
-		IsSubagent: isSubagent,
+		ID:                    reqID,
+		Timestamp:             ts,
+		Method:                method,
+		Path:                  path,
+		StatusCode:            0, // 0 = 在途挂起
+		IsSubagent:            isSubagent,
+		IsOfficialPassthrough: isOfficial,
 	}
 	if modelID != "" {
 		m := modelID
@@ -149,6 +151,13 @@ func (s *Server) recordPendingActivity(reqID, method, sessionID, clientSource, m
 	if sessionID != "" {
 		sid := sessionID
 		pending.SessionID = &sid
+	}
+	if byokRoute != nil {
+		pending.ProviderName = nonEmptyString(strings.TrimSpace(byokRoute.Provider.Name))
+		if byokRoute.Variant != nil && byokRoute.Binding != nil {
+			identity, _ := json.Marshal(resolvedBYOKModelIdentity(byokRoute, nil, modelID))
+			pending.ModelIdentityJSON = nonEmptyString(string(identity))
+		}
 	}
 	metadata, _ := json.Marshal(s.activityUsageMetadata(modelID, nil, false, false))
 	encoded := string(metadata)
@@ -816,12 +825,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
-	s.recordPendingActivity(reqID, r.Method, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent)
+	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, byokRoute)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	var statusCode int
 	var upstreamErrorSource, upstreamErrorMessage *string
-	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, byokObservation{
+	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, byokObservation{
 		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
 			isBYOK = true
 			isRelayed, routingStrategy, decisionReason = false, "", ""
@@ -864,7 +873,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		var inputTokens, outputTokens *int
 		if metrics != nil {
 			totalTokens = metrics.TotalTokens
-			firstTokenMs = &metrics.FirstTokenMs
+			if metrics.FirstTokenMs > 0 {
+				firstTokenMs = &metrics.FirstTokenMs
+			}
 			lastTokenMs = &metrics.LastTokenMs
 			tps = &metrics.TokensPerSecond
 			genDurationMs = &metrics.GenerationDurationMs
@@ -943,6 +954,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			finalLog.ProviderName = nonEmptyString(provider)
 		}
 		if metrics != nil {
+			if metrics.ToolCallName != "" {
+				name := metrics.ToolCallName
+				finalLog.ToolCallName = &name
+			}
 			finalLog.CacheWriteTokens = &metrics.CacheWriteTokens
 			cacheRead := metrics.CacheReadTokens
 			finalLog.CacheReadTokens = &cacheRead
@@ -1009,7 +1024,7 @@ func resolvedBYOKModelIdentity(route *BYOKRoute, exec *ResolvedExecution, reques
 		CanonicalModelID: nonEmptyString(route.CanonicalModelID),
 		DisplayName:      nonEmptyString(route.DisplayName),
 	}
-	if exec.FinalReasoningLevel != nil {
+	if exec != nil && exec.FinalReasoningLevel != nil {
 		level := *exec.FinalReasoningLevel
 		identity.ReasoningProfile = &model.ActivityReasoningProfile{Level: &level}
 	}
@@ -1027,9 +1042,9 @@ func (s *Server) forwardBYOK(
 	clientSource string,
 	errorSource **string,
 	errorMessage **string,
+	start time.Time,
 	observations ...byokObservation,
 ) (int, *SSEMetrics) {
-	start := time.Now()
 	onResponseModel := func(modelID string) {
 		for _, observation := range observations {
 			if observation.onResponseModel != nil {
@@ -1302,17 +1317,26 @@ func (s *Server) forwardBYOK(
 			emitDiagnostics(w, diag)
 			w.WriteHeader(upstreamResp.StatusCode)
 
-			usageObserver := NewStreamObserver(nil)
-			metrics, convertErr := ConvertStream(
+			var recordedTTFT int64
+			usageObserver := NewStreamObserverWithStartTime(start, nil)
+			metrics, convertErr := ConvertStreamWithStart(
 				w,
 				io.TeeReader(upstreamResp.Body, usageObserver),
 				route.Provider.Protocol,
 				downstream,
 				cloudCode,
 				requestedModelID,
+				start,
 				func(tokens int, isFirst bool) {
+					elapsed := time.Since(start).Milliseconds()
+					if elapsed <= 0 {
+						elapsed = 1
+					}
+					if isFirst && recordedTTFT == 0 {
+						recordedTTFT = elapsed
+					}
 					if s.inFlightRegistry != nil {
-						s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, time.Since(start).Milliseconds())
+						s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 					}
 					if s.onEvent != nil {
 						s.onEvent(model.TopologyEvent{
@@ -1327,6 +1351,9 @@ func (s *Server) forwardBYOK(
 			)
 			usageObserver.Finalize(time.Since(start).Milliseconds(), upstreamResp.StatusCode)
 			metrics = usageObserver.applyUsage(metrics, convertErr == nil)
+			if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
+				metrics.FirstTokenMs = recordedTTFT
+			}
 			if convertErr != nil {
 				log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, convertErr)
 				source := conversionFailureSource(convertErr)
@@ -1377,9 +1404,17 @@ func (s *Server) forwardBYOK(
 
 	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
 	if isStreaming {
-		metrics, streamErr := StreamSSEThrough(w, responseBody, func(tokens int, isFirst bool) {
+		var recordedTTFT int64
+		metrics, streamErr := StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
+			elapsed := time.Since(start).Milliseconds()
+			if elapsed <= 0 {
+				elapsed = 1
+			}
+			if isFirst && recordedTTFT == 0 {
+				recordedTTFT = elapsed
+			}
 			if s.inFlightRegistry != nil {
-				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, time.Since(start).Milliseconds())
+				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 			}
 			if s.onEvent != nil {
 				s.onEvent(model.TopologyEvent{
@@ -1390,6 +1425,9 @@ func (s *Server) forwardBYOK(
 				})
 			}
 		}, onResponseModel)
+		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
+			metrics.FirstTokenMs = recordedTTFT
+		}
 		markFailure(responseBody.errorSource(streamErr), streamErr)
 		return upstreamResp.StatusCode, metrics
 	}
@@ -1596,7 +1634,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			if s.inFlightRegistry != nil {
 				preReqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, "", modelID, isSubagent, true, attribution)
 			}
-			s.recordPendingActivity(preReqID, r.Method, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent)
+			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, nil)
 
 			isStreaming := strings.Contains(r.Header.Get("Accept"), "text/event-stream") ||
 				strings.Contains(cleanPath, "streamGenerateContent")
@@ -1713,7 +1751,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// 在途半成品日志：AI 会话请求进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
 	if isAiChat {
-		s.recordPendingActivity(reqID, r.Method, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent)
+		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, nil)
 	}
 
 	publishAttribution := func() {
@@ -2181,11 +2219,19 @@ retryLoop:
 	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream") ||
 		IsGenerationPath(cleanPath) && strings.Contains(strings.ToLower(cleanPath), "stream")
 
+	var recordedTTFT int64
 	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
 	if isStreaming {
-		metrics, responseErr = StreamSSEThrough(w, responseBody, func(tokens int, isFirst bool) {
+		metrics, responseErr = StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
+			elapsed := time.Since(start).Milliseconds()
+			if elapsed <= 0 {
+				elapsed = 1
+			}
+			if isFirst && recordedTTFT == 0 {
+				recordedTTFT = elapsed
+			}
 			if isAiChat && s.inFlightRegistry != nil {
-				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, time.Since(start).Milliseconds())
+				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 			}
 			if isAiChat && s.onEvent != nil {
 				s.onEvent(model.TopologyEvent{
@@ -2212,12 +2258,17 @@ retryLoop:
 		var inputTokens, outputTokens *int
 		if metrics != nil {
 			totalTokens = metrics.TotalTokens
-			firstTokenMs = &metrics.FirstTokenMs
+			if metrics.FirstTokenMs > 0 {
+				firstTokenMs = &metrics.FirstTokenMs
+			}
 			lastTokenMs = &metrics.LastTokenMs
 			tps = &metrics.TokensPerSecond
 			genDurationMs = &metrics.GenerationDurationMs
 			inputTokens = &metrics.InputTokens
 			outputTokens = &metrics.OutputTokens
+		}
+		if recordedTTFT > 0 && firstTokenMs == nil {
+			firstTokenMs = &recordedTTFT
 		}
 
 		// Earlier attempts may have consumed tokens but their usage is not retained.
@@ -2270,6 +2321,10 @@ retryLoop:
 			finalLog.HostAccountEmail = &hostEmail
 		}
 		if metrics != nil {
+			if metrics.ToolCallName != "" {
+				name := metrics.ToolCallName
+				finalLog.ToolCallName = &name
+			}
 			finalLog.CacheWriteTokens = &metrics.CacheWriteTokens
 			cacheRead := metrics.CacheReadTokens
 			finalLog.CacheReadTokens = &cacheRead
@@ -2336,6 +2391,9 @@ func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, comp
 	}
 	if metrics == nil {
 		return metadata
+	}
+	if len(metrics.ToolCalls) > 0 {
+		metadata["tool_calls"] = metrics.ToolCalls
 	}
 	if id := safeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
