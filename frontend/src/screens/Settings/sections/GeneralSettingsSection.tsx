@@ -39,17 +39,8 @@ export type DefaultSwitchTarget = 'all' | 'ide_only' | 'app_cli_only' | 'remembe
 export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
 export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 
-/** 主题调色板选项（完整对齐 CMP 8 大核心预设）。 */
-const PALETTE_IDS: ThemePaletteId[] = [
-  'white',
-  'red',
-  'orange',
-  'amber',
-  'green',
-  'teal',
-  'blue',
-  'purple',
-];
+/** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */
+const PALETTE_IDS: ThemePaletteId[] = ['white', 'red', 'green', 'blue'];
 
 export interface GeneralSettingsSectionProps {
   config: AppConfig | null;
@@ -153,7 +144,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 
         <SettingsDivider />
 
-        {/* 配色方案 (赤橙黄绿青蓝紫 + 极简纯白) */}
+        {/* 配色方案（白曜 / 赤霞 / 绿岚 / 蓝海） */}
         <div className="py-1">
           <SettingRow
             icon={<Sparkles size={18} />}
@@ -164,11 +155,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
               {PALETTE_IDS.map((paletteId) => {
                 const definition = Palettes[paletteId];
                 const label = (s as unknown as Record<string, string>)[definition.labelKey] ?? paletteId;
-                const isSelected =
-                  palette === paletteId ||
-                  (paletteId === 'purple' && (palette as string) === 'dawn') ||
-                  (paletteId === 'blue' && (palette as string) === 'deep_ocean') ||
-                  (paletteId === 'white' && !palette);
+                const isSelected = palette === paletteId || (paletteId === 'white' && !palette);
                 return (
                   <button
                     key={paletteId}
@@ -380,7 +367,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
                           className={clsx(
                             'h-full cursor-pointer rounded-md px-2.5 text-xs transition-colors',
                             hasCustom
-                              ? 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[var(--md-sys-color-surface)] font-bold text-[var(--md-sys-color-primary)] shadow-xs'
+                              ? 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[var(--md-sys-color-surface)] font-bold text-[var(--studio-text-accent)] shadow-xs'
                               : 'border border-transparent font-medium text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                           )}
                         >

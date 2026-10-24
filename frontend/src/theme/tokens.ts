@@ -46,19 +46,11 @@ export interface MD3ColorScheme {
   onErrorContainer: string;
 }
 
-export type ThemePaletteId =
-  | 'white'
-  | 'red'
-  | 'orange'
-  | 'amber'
-  | 'green'
-  | 'teal'
-  | 'blue'
-  | 'purple';
+export type ThemePaletteId = 'white' | 'red' | 'green' | 'blue';
 
 /**
- * 1:1 对齐 CMP ThemePalette.fromId 语义映射：
- * 支持 dawn/violet/indigo -> purple, rose -> red, ocean -> blue 等别名
+ * 只保留 4 套主题：白曜 / 赤霞 / 绿岚 / 蓝海。
+ * 历史配置里的其他色板映射到最接近的一套，避免升级后出现空主题。
  */
 export function normalizePaletteId(id?: string | null): ThemePaletteId {
   if (!id) return 'white';
@@ -68,27 +60,24 @@ export function normalizePaletteId(id?: string | null): ThemePaletteId {
       return 'white';
     case 'red':
     case 'rose':
-      return 'red';
     case 'orange':
-      return 'orange';
     case 'amber':
     case 'yellow':
-      return 'amber';
+      return 'red';
     case 'green':
     case 'emerald':
       return 'green';
-    case 'teal':
-    case 'cyan':
-      return 'teal';
     case 'blue':
     case 'ocean':
     case 'deep_ocean':
+    case 'teal':
+    case 'cyan':
       return 'blue';
     case 'purple':
     case 'dawn':
     case 'violet':
     case 'indigo':
-      return 'purple';
+      return 'blue';
     default:
       return 'white';
   }
@@ -182,7 +171,7 @@ export const StudioElevations = {
   level3: '0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.03)',
   level4: '0 20px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.04)',
   level5: '0 25px 50px -12px rgba(0, 0, 0, 0.18)',
-  card: '0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.02)',
+  card: '0 1px 2px 0 rgba(15, 23, 42, 0.06), 0 4px 10px -2px rgba(15, 23, 42, 0.08)',
   floating: '0 4px 12px 0 rgba(0, 0, 0, 0.08)',
   dialog: '0 20px 25px -5px rgba(0, 0, 0, 0.12)',
 } as const;
