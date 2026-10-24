@@ -93,6 +93,22 @@ export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelC
   };
 }
 
+/** 重新发现时只保护用户明确配置及无法溯源的旧值。 */
+export function mergeDiscoveredTokenLimit(
+  existingValue: number | null | undefined,
+  existingSource: string | null | undefined,
+  discoveredValue: number | null | undefined,
+): { value: number | null; source: TokenLimitSourceId } {
+  const source = normalizeLimitSource(existingSource);
+  if (existingValue != null && (source === 'configured' || source === 'unknown')) {
+    return { value: existingValue, source };
+  }
+  if (typeof discoveredValue === 'number' && Number.isFinite(discoveredValue) && discoveredValue > 0) {
+    return { value: discoveredValue, source: 'catalog' };
+  }
+  return { value: existingValue ?? null, source: existingValue != null ? source : 'unknown' };
+}
+
 /** 依据已有绑定生成手工配置列表（1:1 对齐 CMP `createManualCatalogConfigs`）。 */
 export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]): CatalogModelConfig[] {
   const seen = new Set<string>();
@@ -236,23 +252,21 @@ export function mergeDiscoveredCatalogConfigs(
       discovered?.max_tokens ??
       null;
 
-    const inputLimit =
-      existing?.token_limits?.context_window ??
-      existing?.token_limits?.input_token_limit ??
-      discoveredInputLimit ??
-      null;
-    const inputSource: TokenLimitSourceId = existing?.token_limits?.context_window !== undefined &&
-      existing?.token_limits?.context_window !== null
-      ? normalizeLimitSource(existing.token_limits.context_window_source)
-      : existing?.token_limits?.input_token_limit !== undefined && existing?.token_limits?.input_token_limit !== null
-        ? normalizeLimitSource(existing.token_limits.input_token_limit_source)
-        : discovered?.inputTokenLimitSource ?? 'unknown';
-
-    const outputLimit = existing?.token_limits?.output_token_limit ?? discoveredOutputLimit ?? null;
-    const outputSource: TokenLimitSourceId = existing?.token_limits?.output_token_limit !== undefined &&
-      existing?.token_limits?.output_token_limit !== null
-      ? normalizeLimitSource(existing.token_limits.output_token_limit_source)
-      : discovered?.outputTokenLimitSource ?? 'unknown';
+    const existingInputIsContext = existing?.token_limits?.context_window != null;
+    const input = mergeDiscoveredTokenLimit(
+      existingInputIsContext ? existing?.token_limits?.context_window : existing?.token_limits?.input_token_limit,
+      existingInputIsContext ? existing?.token_limits?.context_window_source : existing?.token_limits?.input_token_limit_source,
+      discoveredInputLimit,
+    );
+    const output = mergeDiscoveredTokenLimit(
+      existing?.token_limits?.output_token_limit,
+      existing?.token_limits?.output_token_limit_source,
+      discoveredOutputLimit,
+    );
+    const inputLimit = input.value;
+    const inputSource = input.source;
+    const outputLimit = output.value;
+    const outputSource = output.source;
 
     const existingRoles = existing?.capabilities?.roles ?? [];
     const isImageGeneration = existing

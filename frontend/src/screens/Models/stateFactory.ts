@@ -48,7 +48,7 @@ export function createOfficialCardState(
     : s.modelsOfficialDefault;
 
   const contextText = formatTokenDisplay(
-    resolveOfficialContextLimit(item) ?? item.maxTokens ?? null,
+    resolveOfficialContextLimit(item),
     s.commonNotSet,
   );
   const outputText = item.outputTokenLimit
@@ -80,7 +80,7 @@ export function buildOfficialMetaInfo(group: GroupedOfficialModel): ModelMetaInf
   return {
     name: group.baseName,
     id: group.baseItem.catalogModelId,
-    contextLimit: group.baseItem.inputTokenLimit ?? group.baseItem.maxTokens ?? null,
+    contextLimit: resolveOfficialContextLimit(group.baseItem),
     outputLimit: group.baseItem.outputTokenLimit ?? null,
     roles: group.baseItem.roles ?? [],
   };
