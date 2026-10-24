@@ -9,6 +9,7 @@ export interface UsageState {
   selectedSource: string;
   selectedModel: string;
   autoRefreshInterval: number;
+  lastFinishedAt: number | null;
   metrics: UsageMetricsSummary | null;
   dailyTrend: UsageDailyPoint[];
   topModels: UsageTopModelItem[];
@@ -20,6 +21,7 @@ export interface UsageState {
   setSelectedSource: (source: string) => void;
   setSelectedModel: (model: string) => void;
   setAutoRefreshInterval: (interval: number) => void;
+  setLastFinishedAt: (ts: number | null) => void;
 }
 
 export const useUsageStore = create<UsageState>()((set, get) => ({
@@ -29,6 +31,7 @@ export const useUsageStore = create<UsageState>()((set, get) => ({
   selectedSource: 'all',
   selectedModel: 'all',
   autoRefreshInterval: 60,
+  lastFinishedAt: null,
   metrics: null,
   dailyTrend: [],
   topModels: [],
@@ -102,4 +105,5 @@ export const useUsageStore = create<UsageState>()((set, get) => ({
   },
 
   setAutoRefreshInterval: (autoRefreshInterval) => set({ autoRefreshInterval }),
+  setLastFinishedAt: (lastFinishedAt) => set({ lastFinishedAt }),
 }));
