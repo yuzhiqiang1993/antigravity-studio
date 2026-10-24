@@ -345,6 +345,13 @@ html.dark {
 .studio-marquee {
   position: relative;
   min-width: 0;
+  transition: box-shadow 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 激活时赋予整张卡片未来科技感环境漫射光 */
+.studio-marquee[data-marquee-enabled="true"] {
+  box-shadow: 0 0 24px -4px color-mix(in srgb, var(--marquee-primary) 18%, transparent),
+              0 0 8px -2px color-mix(in srgb, var(--marquee-primary) 12%, transparent);
 }
 
 .studio-marquee-orbit {
@@ -354,12 +361,35 @@ html.dark {
   display: block;
   overflow: visible;
   pointer-events: none;
-  transition: opacity 800ms linear;
+  transition: opacity 600ms cubic-bezier(0.16, 1, 0.3, 1);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--marquee-primary) 72%, transparent))
+          drop-shadow(0 0 6px color-mix(in srgb, var(--marquee-primary) 26%, transparent));
 }
 
 .studio-marquee-slice {
   stroke-dashoffset: var(--marquee-start);
   animation: studio-marquee-orbit var(--marquee-cycle) linear infinite;
+}
+
+/* 头部等离子光核与光晕呼吸律动，赋予粒子澎湃生命力 */
+.studio-marquee-head-core {
+  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
+             studio-marquee-head-spark 2s ease-in-out infinite alternate;
+}
+
+.studio-marquee-head-glow {
+  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
+             studio-marquee-head-corona 2s ease-in-out infinite alternate;
+}
+
+@keyframes studio-marquee-head-spark {
+  0% { filter: brightness(1); opacity: 0.92; }
+  100% { filter: brightness(1.35); opacity: 1; }
+}
+
+@keyframes studio-marquee-head-corona {
+  0% { opacity: 0.55; }
+  100% { opacity: 0.9; }
 }
 
 .studio-marquee[data-marquee-enabled="false"] .studio-marquee-slice {
@@ -661,6 +691,56 @@ html.dark {
 .studio-version-chip:hover {
   background-color: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
   color: var(--md-sys-color-primary);
+}
+
+/* ==========================================================================
+   StudioSegmented — 分段切换槽与浮动滑块卡片
+   ========================================================================== */
+.studio-segmented-track {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-surface-variant, #F1F5F9) 78%,
+    var(--md-sys-color-surface-container-highest, #E2E8F0) 22%
+  );
+  border-color: color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.studio-segmented-pill {
+  background-color: var(--md-sys-color-surface-container-lowest, #FFFFFF);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--segmented-active-color, var(--md-sys-color-primary, #0284C7)) 24%,
+      var(--md-sys-color-outline-variant, #CBD5E1)
+    );
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.06);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+html.dark .studio-segmented-track {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-surface-container-lowest, #05080F) 82%,
+    var(--md-sys-color-surface-container, #111827) 18%
+  );
+  border-color: color-mix(in srgb, var(--md-sys-color-outline-variant, #475569) 65%, transparent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .studio-segmented-pill {
+  background-color: color-mix(
+    in srgb,
+    var(--segmented-active-color, var(--md-sys-color-primary, #38BDF8)) 18%,
+    var(--md-sys-color-surface-container-highest, #334155)
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--segmented-active-color, var(--md-sys-color-primary, #38BDF8)) 38%,
+      var(--md-sys-color-outline-variant, #475569)
+    );
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* ==========================================================================

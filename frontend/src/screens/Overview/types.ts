@@ -218,10 +218,14 @@ export interface TopologySession {
   sourceHost: HostKey | null;
   isOfficial: boolean;
   accountEmailOrProvider: string;
-  /** 如 "5h 92%" 或 "BYOK" */
+  /** 如 "5h 92%" 或 "周 85%" */
   quotaBadgeText: string;
   /** 官方模型 5 小时额度百分比 (0~100) */
   fiveHourQuotaPercent: number | null;
+  /** 模型额度百分比 (0~100) */
+  quotaPercent?: number | null;
+  /** 配额窗口类型 */
+  quotaWindow?: '5h' | 'weekly' | null;
   modelName: string;
   /** 如 "Fast 推理" */
   inferenceTier: string;
@@ -276,6 +280,8 @@ export interface TargetCardNode {
   isOfficial: boolean;
   quotaBadgeText: string;
   fiveHourQuotaPercent: number | null;
+  quotaPercent?: number | null;
+  quotaWindow?: '5h' | 'weekly' | null;
   activeSessionCount: number;
   elapsedSeconds: number;
   tokenCount: number | null;
@@ -290,8 +296,141 @@ export interface TargetCardNode {
   isActivelyWorking: boolean;
 }
 
+export interface ResolvedModelQuota {
+  percent: number;
+  window: '5h' | 'weekly';
+  badgeText: string;
+}
+
+export function isArgonModelName(modelName?: string): boolean {
+  return /argon|^model_placeholder_m41[789]$/i.test(modelName || '');
+}
+
 /**
- * 从全局账号与配额池中解析指定账号目标模型族的当前 5 小时剩余百分比。
+ * 从全局账号与配额池中解析指定账号目标模型的额度（优先 5 小时，次选周配额）。
+ * 规则：
+ * 1. 如果能获取到目标模型的 5 小时额度，就显示 5 小时额度；
+ * 2. 否则就尝试获取周额度显示（如 Argon 独立池）；
+ * 3. 都获取不到或者是三方模型，就不显示。
+ */
+export function resolveAccountModelQuota(
+  accounts?: AccountInfo[],
+  quotas?: Record<string, AccountQuotaSnapshot>,
+  email?: string,
+  modelName?: string
+): ResolvedModelQuota | null {
+  if (!email || !accounts || !quotas) return null;
+  const targetEmail = email.toLowerCase().trim();
+  const account = accounts.find((a) => a.profile?.email?.toLowerCase().trim() === targetEmail);
+  if (!account) return null;
+
+  const snapshot = quotas[account.id];
+  if (!snapshot || snapshot.isError || snapshot.isForbidden) return null;
+
+  const isArgon = isArgonModelName(modelName);
+  const isClaude = !isArgon && (modelName || '').toLowerCase().includes('claude');
+
+  if (isArgon) {
+    // 1. Argon 模型：优先检查是否有具体 5 小时配额桶（前瞻兼容）
+    const groups = snapshot.groups || [];
+    const argonBuckets = groups.flatMap((g) =>
+      g.id?.toLowerCase() === 'gemini-argon'
+        ? g.buckets || []
+        : (g.buckets || []).filter((b) => isArgonModelName(b.id))
+    );
+    const fiveHourBucket = argonBuckets.find((b) => b.window === '5h' && !b.disabled);
+    if (fiveHourBucket && typeof fiveHourBucket.percentage === 'number') {
+      const pct = fiveHourBucket.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourBucket.percentage));
+      return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+    }
+
+    // 2. 检查是否有周配额（Argon 独立池）
+    const weeklyBucket = argonBuckets.find((b) => b.window === 'weekly' && !b.disabled);
+    if (weeklyBucket && typeof weeklyBucket.percentage === 'number') {
+      const pct = weeklyBucket.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyBucket.percentage));
+      return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
+    }
+
+    // 若 groups 未命中，检查 models（兼容未带 groups 的轻量快照）
+    const argonModels = (snapshot.models || []).filter((m) => isArgonModelName(m.id) && !m.disabled);
+    const fiveHourModel = argonModels.find((m) => m.window === '5h');
+    if (fiveHourModel && typeof fiveHourModel.percentage === 'number') {
+      const pct = fiveHourModel.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourModel.percentage));
+      return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+    }
+    const weeklyModel = argonModels.find((m) => m.window === 'weekly');
+    if (weeklyModel && typeof weeklyModel.percentage === 'number') {
+      const pct = weeklyModel.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyModel.percentage));
+      return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
+    }
+
+    // 3. 若为 Argon 共享池（无独立 Argon 配额，但有 Gemini 共享额度），按共享池取 5h 或周配额
+    const hasEnabledArgon = (snapshot.models || []).some((m) => isArgonModelName(m.id) && !m.disabled);
+    if (hasEnabledArgon) {
+      const geminiGroups = groups.filter((g) => g.family?.toLowerCase() === 'gemini' && g.id?.toLowerCase() !== 'gemini-argon');
+      const geminiBuckets = geminiGroups.flatMap((g) => g.buckets || []);
+      const gemini5h = geminiBuckets.find((b) => b.window === '5h' && !b.disabled);
+      if (gemini5h && typeof gemini5h.percentage === 'number') {
+        const pct = gemini5h.isExhausted ? 0 : Math.max(0, Math.min(100, gemini5h.percentage));
+        return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+      }
+      const geminiWeekly = geminiBuckets.find((b) => b.window === 'weekly' && !b.disabled);
+      if (geminiWeekly && typeof geminiWeekly.percentage === 'number') {
+        const pct = geminiWeekly.isExhausted ? 0 : Math.max(0, Math.min(100, geminiWeekly.percentage));
+        return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
+      }
+    }
+
+    return null;
+  }
+
+  // 非 Argon 模型（标准 Gemini / Claude 模型）
+  const family = isClaude ? 'claude' : 'gemini';
+  const groups = snapshot.groups || [];
+  const familyGroups = groups.filter(
+    (g) => (g.family?.toLowerCase() === family || g.id?.toLowerCase() === family) && g.id?.toLowerCase() !== 'gemini-argon'
+  );
+  const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isArgonModelName(b.id)));
+
+  // 1. 优先尝试 5 小时额度
+  const fiveHourBucket = familyBuckets.find((b) => b.window === '5h' && !b.disabled);
+  if (fiveHourBucket && typeof fiveHourBucket.percentage === 'number') {
+    const pct = fiveHourBucket.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourBucket.percentage));
+    return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+  }
+
+  // 2. 次选周额度
+  const weeklyBucket = familyBuckets.find((b) => b.window === 'weekly' && !b.disabled);
+  if (weeklyBucket && typeof weeklyBucket.percentage === 'number') {
+    const pct = weeklyBucket.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyBucket.percentage));
+    return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
+  }
+
+  // 若 groups 无匹配，查 models
+  const familyModels = (snapshot.models || []).filter((m) => {
+    if (isArgonModelName(m.id)) return false;
+    if (m.disabled) return false;
+    if (m.family) return m.family.toLowerCase() === family;
+    return m.id.toLowerCase().includes(family) || m.displayName.toLowerCase().includes(family);
+  });
+
+  const fiveHourModel = familyModels.find((m) => m.window === '5h');
+  if (fiveHourModel && typeof fiveHourModel.percentage === 'number') {
+    const pct = fiveHourModel.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourModel.percentage));
+    return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+  }
+
+  const weeklyModel = familyModels.find((m) => m.window === 'weekly');
+  if (weeklyModel && typeof weeklyModel.percentage === 'number') {
+    const pct = weeklyModel.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyModel.percentage));
+    return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
+  }
+
+  return null;
+}
+
+/**
+ * 从全局账号与配额池中解析指定账号目标模型的当前 5 小时剩余百分比。
  * 作为前端拓扑大盘与会话节点的 Single Source of Truth，彻底避免各卡片数据因发起时间差而出现不一致。
  */
 export function resolveAccountFiveHourQuota(
@@ -300,26 +439,8 @@ export function resolveAccountFiveHourQuota(
   email?: string,
   modelName?: string
 ): number | null {
-  if (!email || !accounts || !quotas) return null;
-  const targetEmail = email.toLowerCase().trim();
-  const account = accounts.find((a) => a.profile?.email?.toLowerCase().trim() === targetEmail);
-  if (!account) return null;
-
-  const snapshot = quotas[account.id];
-  if (!snapshot || !snapshot.models || snapshot.models.length === 0) return null;
-
-  const isClaude = (modelName || '').toLowerCase().includes('claude');
-  const family = isClaude ? 'claude' : 'gemini';
-  const familyModels = snapshot.models.filter((m) => {
-    if (m.family) return m.family.toLowerCase() === family;
-    return m.id.toLowerCase().includes(family) || m.displayName.toLowerCase().includes(family);
-  });
-  const candidateModels = familyModels.length > 0 ? familyModels : snapshot.models;
-  const fiveHourSlot = candidateModels.find((m) => m.window === '5h') || candidateModels[0];
-  if (fiveHourSlot && typeof fiveHourSlot.percentage === 'number') {
-    return fiveHourSlot.percentage;
-  }
-  return null;
+  const resolved = resolveAccountModelQuota(accounts, quotas, email, modelName);
+  return resolved?.percent ?? null;
 }
 
 /** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
@@ -330,16 +451,29 @@ export function aggregateByAccountAndModel(
 ): TargetCardNode[] {
   if (sessions.length === 0) return [];
 
-  // 1. 扫描当前同屏所有会话，按 (账号邮箱, 模型族) 建立最新会话配额映射。
-  // 若同一账号在不同时刻发起了多个请求，按 startedAtMs 降序排列，取最新发起的请求所携带的配额。
-  const latestSessionQuotaMap = new Map<string, number>();
+  // 1. 扫描当前同屏所有会话，按 (账号邮箱, 模型分组) 建立最新会话配额映射。
+  const latestSessionQuotaMap = new Map<string, { percent: number; window: '5h' | 'weekly'; badgeText: string }>();
   const sortedSessions = [...sessions].sort((a, b) => b.startedAtMs - a.startedAtMs);
   for (const s of sortedSessions) {
-    if (!s.isOfficial || s.fiveHourQuotaPercent === null || s.fiveHourQuotaPercent === undefined) continue;
-    const isClaude = (s.modelName || '').toLowerCase().includes('claude');
-    const familyKey = `${(s.accountEmailOrProvider || '').toLowerCase().trim()}@@${isClaude ? 'claude' : 'gemini'}`;
-    if (!latestSessionQuotaMap.has(familyKey)) {
-      latestSessionQuotaMap.set(familyKey, s.fiveHourQuotaPercent);
+    if (!s.isOfficial) continue;
+    const isArgon = isArgonModelName(s.modelName);
+    const isClaude = !isArgon && (s.modelName || '').toLowerCase().includes('claude');
+    const groupKey = isArgon ? 'argon' : isClaude ? 'claude' : 'gemini';
+    const quotaKey = `${(s.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
+    if (!latestSessionQuotaMap.has(quotaKey)) {
+      if (s.quotaPercent !== null && s.quotaPercent !== undefined) {
+        latestSessionQuotaMap.set(quotaKey, {
+          percent: s.quotaPercent,
+          window: s.quotaWindow ?? '5h',
+          badgeText: s.quotaBadgeText || (s.quotaWindow === 'weekly' ? `周 ${s.quotaPercent}%` : `5h ${s.quotaPercent}%`),
+        });
+      } else if (s.fiveHourQuotaPercent !== null && s.fiveHourQuotaPercent !== undefined) {
+        latestSessionQuotaMap.set(quotaKey, {
+          percent: s.fiveHourQuotaPercent,
+          window: '5h',
+          badgeText: s.quotaBadgeText || `5h ${s.fiveHourQuotaPercent}%`,
+        });
+      }
     }
   }
 
@@ -355,39 +489,80 @@ export function aggregateByAccountAndModel(
   groups.forEach((list, key) => {
     const first = list[0];
     const totalTokens = list.map((s) => s.tokenCount).filter((v): v is number => v !== null && v !== undefined);
-
-    // 优先级 1: 全局 AccountStore 真理源
-    const globalQuota = resolveAccountFiveHourQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
-
-    // 优先级 2: 同屏同账号最新发起的会话携带的最新配额
-    const isClaude = (first.modelName || '').toLowerCase().includes('claude');
-    const familyKey = `${(first.accountEmailOrProvider || '').toLowerCase().trim()}@@${isClaude ? 'claude' : 'gemini'}`;
-    const latestSessionQuota = latestSessionQuotaMap.get(familyKey) ?? null;
-
-    // 优先级 3: 本组内会话携带的配额（按 startedAtMs 倒序取最新）
-    const localSessionQuota = list
-      .slice()
-      .sort((a, b) => b.startedAtMs - a.startedAtMs)
-      .map((s) => s.fiveHourQuotaPercent)
-      .find((v) => v !== null && v !== undefined) ?? null;
-
-    const quotaPercent = globalQuota ?? latestSessionQuota ?? localSessionQuota;
     const distinctSessions = Array.from(new Set(list.map((s) => s.sessionId)));
     const dominant = dominantFlowPhase(list.map((s) => s.phase)) ?? first.phase;
 
-    // 确保 quotaBadgeText 与配额百分比强同步
-    const quotaBadgeText = first.isOfficial && quotaPercent !== null
-      ? `5h ${quotaPercent}%`
-      : first.quotaBadgeText;
+    // 三方模型：都获取不到或者是三方模型，就不显示
+    if (!first.isOfficial) {
+      result.push({
+        key,
+        accountEmailOrProvider: first.accountEmailOrProvider,
+        modelName: first.modelName,
+        inferenceTier: first.inferenceTier,
+        isOfficial: false,
+        quotaBadgeText: '',
+        fiveHourQuotaPercent: null,
+        quotaPercent: null,
+        quotaWindow: null,
+        activeSessionCount: distinctSessions.length,
+        elapsedSeconds: list.reduce((acc, s) => Math.max(acc, s.elapsedSeconds), first.elapsedSeconds),
+        tokenCount: totalTokens.length > 0 ? totalTokens.reduce((a, b) => a + b, 0) : null,
+        exitAlpha: list.reduce((acc, s) => Math.max(acc, s.exitAlpha), 0),
+        sessionIds: distinctSessions,
+        requestIds: Array.from(new Set(list.map((s) => s.requestId))),
+        phase: dominant,
+        clientSourceNames: Array.from(new Set(list.map((s) => s.clientSourceName))),
+        sourceHost: first.sourceHost,
+        isSubagent: list.some((s) => s.isSubagent),
+        isActivelyWorking: list.some((s) => s.isActivelyWorking),
+      });
+      return;
+    }
+
+    // 官方模型：优先从全局真理源解析目标模型的 5h 或周配额
+    const globalQuota = resolveAccountModelQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
+
+    // 备选 2: 同屏同账号最新发起的会话携带的配额
+    const isArgon = isArgonModelName(first.modelName);
+    const isClaude = !isArgon && (first.modelName || '').toLowerCase().includes('claude');
+    const groupKey = isArgon ? 'argon' : isClaude ? 'claude' : 'gemini';
+    const quotaKey = `${(first.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
+    const latestSessionQuota = latestSessionQuotaMap.get(quotaKey) ?? null;
+
+    // 备选 3: 本组内会话携带的配额
+    const localSession = list
+      .slice()
+      .sort((a, b) => b.startedAtMs - a.startedAtMs)
+      .find((s) => (s.quotaPercent !== null && s.quotaPercent !== undefined) || (s.fiveHourQuotaPercent !== null && s.fiveHourQuotaPercent !== undefined));
+
+    let finalPercent: number | null = null;
+    let finalWindow: '5h' | 'weekly' | null = null;
+    let finalBadgeText = '';
+
+    if (globalQuota) {
+      finalPercent = globalQuota.percent;
+      finalWindow = globalQuota.window;
+      finalBadgeText = globalQuota.badgeText;
+    } else if (latestSessionQuota) {
+      finalPercent = latestSessionQuota.percent;
+      finalWindow = latestSessionQuota.window;
+      finalBadgeText = latestSessionQuota.badgeText;
+    } else if (localSession) {
+      finalPercent = localSession.quotaPercent ?? localSession.fiveHourQuotaPercent ?? null;
+      finalWindow = localSession.quotaWindow ?? (localSession.fiveHourQuotaPercent !== null ? '5h' : null);
+      finalBadgeText = localSession.quotaBadgeText || (finalPercent !== null ? (finalWindow === 'weekly' ? `周 ${finalPercent}%` : `5h ${finalPercent}%`) : '');
+    }
 
     result.push({
       key,
       accountEmailOrProvider: first.accountEmailOrProvider,
       modelName: first.modelName,
       inferenceTier: first.inferenceTier,
-      isOfficial: first.isOfficial,
-      quotaBadgeText,
-      fiveHourQuotaPercent: quotaPercent,
+      isOfficial: true,
+      quotaBadgeText: finalBadgeText,
+      fiveHourQuotaPercent: finalWindow === '5h' ? finalPercent : null,
+      quotaPercent: finalPercent,
+      quotaWindow: finalWindow,
       activeSessionCount: distinctSessions.length,
       elapsedSeconds: list.reduce((acc, s) => Math.max(acc, s.elapsedSeconds), first.elapsedSeconds),
       tokenCount: totalTokens.length > 0 ? totalTokens.reduce((a, b) => a + b, 0) : null,
@@ -447,11 +622,29 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
   );
   const quotaBadgeText = firstNonEmpty(raw.quota_badge_text, raw.quotaBadgeText, raw.quota_badge);
 
-  // 5h 额度百分比：优先取显式字段，其次从 "5h 92%" 形式的徽章文案解析
+  // 5h / 周额度百分比：优先取显式字段，其次从 "5h 92%" 或 "周 85%" 形式的徽章文案解析
   let fiveHourQuotaPercent = toNullableNumber(raw.five_hour_quota_percent ?? raw.fiveHourQuotaPercent);
-  if (fiveHourQuotaPercent === null && /^5h\s+/i.test(quotaBadgeText)) {
-    const parsed = Number.parseInt(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim(), 10);
-    if (Number.isFinite(parsed)) fiveHourQuotaPercent = parsed;
+  let quotaPercent = toNullableNumber(raw.quota_percent ?? raw.quotaPercent ?? fiveHourQuotaPercent);
+  let quotaWindow: '5h' | 'weekly' | null = (raw.quota_window ?? raw.quotaWindow) || null;
+
+  if (quotaPercent === null && quotaBadgeText) {
+    if (/^5h\s+/i.test(quotaBadgeText)) {
+      const parsed = Number.parseInt(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim(), 10);
+      if (Number.isFinite(parsed)) {
+        quotaPercent = parsed;
+        quotaWindow = '5h';
+      }
+    } else if (/^(?:周|7d|weekly)\s+/i.test(quotaBadgeText)) {
+      const parsed = Number.parseInt(quotaBadgeText.replace(/^(?:周|7d|weekly)\s+/i, '').replace('%', '').trim(), 10);
+      if (Number.isFinite(parsed)) {
+        quotaPercent = parsed;
+        quotaWindow = 'weekly';
+      }
+    }
+  }
+
+  if (quotaWindow === '5h' && fiveHourQuotaPercent === null) {
+    fiveHourQuotaPercent = quotaPercent;
   }
 
   const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
@@ -477,6 +670,8 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
     accountEmailOrProvider: account || firstNonEmpty(raw.provider_name, raw.providerName),
     quotaBadgeText,
     fiveHourQuotaPercent: isOfficial ? fiveHourQuotaPercent : null,
+    quotaPercent: isOfficial ? quotaPercent : null,
+    quotaWindow: isOfficial ? quotaWindow : null,
     modelName,
     inferenceTier: firstNonEmpty(raw.inference_tier, raw.inferenceTier),
     elapsedSeconds,
