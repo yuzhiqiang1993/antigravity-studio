@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { UsageStatsController, usageQueryKey } from './usageStatsController.ts';
+import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from './usageNumberFormatter.ts';
+import { downsampleBuckets, prepareUsageTrendBuckets } from './chartGeometry.ts';
+import { zhCN } from '../../../i18n/zh_CN.ts';
+import { enUS } from '../../../i18n/en_US.ts';
+
+for (const [locale, dict, known] of [
+  ['zh-CN', zhCN, '已知费用'],
+  ['en-US', enUS, 'Known cost'],
+]) {
+  test(`${locale}: unknown price, explicit zero and incomplete costs stay distinct`, () => {
+    assert.equal(usageCostLabel(0, false, true, dict), dict.usageCostUnavailable);
+    assert.equal(usageCostLabel(0, true, false, dict), '$0');
+    // A matched zero rate does not make the unpriced portion free.
+    assert.equal(usageCostLabel(0, true, true, dict), `${known} $0`);
+    assert.equal(usageCostLabel(1.5, true, true, dict), `${known} $1.5`);
+    // Identity/usage uncertainty is incomplete even when a price matched.
+    assert.notEqual(usageCostLabel(1.5, true, true, dict), '$1.5');
+    assert.equal(usageCostLabel(1.5, true, false, dict), '$1.5');
+    assert.notEqual(formatUsdAmount(0.000001), '0');
+  });
+}
+
+test('long-range downsampling preserves cache writes, unattributed tokens and composition totals', () => {
+  const buckets = Array.from({ length: 65 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    input_tokens: 10,
+    output_tokens: 20,
+    cache_tokens: 30,
+    cache_write_tokens: i + 1,
+    reasoning_tokens: 5,
+    unattributed_tokens: i + 2,
+    total_tokens: 68 + 2 * i,
+    call_count: 1,
+    cost_usd: 0.25,
+  }));
+  const result = downsampleBuckets(buckets);
+  assert.equal(result.length, 33);
+  for (const key of ['cache_write_tokens', 'unattributed_tokens', 'total_tokens', 'call_count', 'cost_usd']) {
+    const sum = (rows) => rows.reduce((n, row) => n + row[key], 0);
+    assert.equal(sum(result), sum(buckets), key);
+  }
+  for (const row of result) {
+    assert.equal(row.total_tokens, row.input_tokens + row.output_tokens + row.cache_tokens
+      + row.cache_write_tokens + row.reasoning_tokens + row.unattributed_tokens);
+  }
+  assert.deepEqual(buckets[0], downsampleBuckets(buckets.slice(0, 1))[0]);
+});
+
+test('hour axes use short labels without changing full dates and offsets', () => {
+  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0400', true), '01:00');
+  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0500', true, true), '01:00');
+  assert.equal(formatUsageAxisLabel('2026-10-23 15:00 +0530', true), '15:00');
+  assert.equal(formatUsageAxisLabel('09:00', true), '09:00');
+  assert.equal(formatUsageAxisLabel('2026-10-23', false), '10月23日');
+  assert.equal(formatUsageAxisLabel('2026-10-23', false, true), 'Oct 23');
+});
+
+test('rolling 24h keeps all 25 buckets in backend order across midnight', () => {
+  const buckets = Array.from({ length: 25 }, (_, i) => ({
+    date: `${new Date(Date.UTC(2026, 9, 22, 15 + i)).toISOString().slice(0, 16).replace('T', ' ')} +0800`,
+    total_tokens: i + 1,
+  }));
+  for (const range of ['1d', '24h']) {
+    const result = prepareUsageTrendBuckets(buckets, range, new Date('2026-10-23T07:30:00Z'));
+    assert.deepEqual(result, buckets);
+    assert.equal(result.length, 25);
+    assert.equal(formatUsageAxisLabel(result[0].date, true), '15:00');
+    assert.equal(formatUsageAxisLabel(result[24].date, true), '15:00');
+    assert.notEqual(result[0].date, result[24].date);
+  }
+});
+
+test('DST repeated hours remain separate and today filters by offset, not browser hour', () => {
+  const buckets = [
+    { date: '2026-11-01 00:00 -0400', total_tokens: 1 },
+    { date: '2026-11-01 01:00 -0400', total_tokens: 2 },
+    { date: '2026-11-01 01:00 -0500', total_tokens: 3 },
+    { date: '2026-11-01 02:00 -0500', total_tokens: 4 },
+  ];
+  assert.deepEqual(prepareUsageTrendBuckets(buckets, '24h'), buckets);
+  assert.deepEqual(prepareUsageTrendBuckets(buckets, 'today', new Date('2026-11-01T05:30:00Z')), buckets.slice(0, 2));
+  assert.deepEqual(prepareUsageTrendBuckets(buckets, 'today', new Date('2026-11-01T06:30:00Z')), buckets.slice(0, 3));
+  const ordinary = [{ date: '00:00' }, { date: '09:00' }, { date: '10:00' }];
+  assert.deepEqual(prepareUsageTrendBuckets(ordinary, 'today', new Date(2026, 9, 23, 9, 30)), ordinary.slice(0, 2));
+});
+
+const query = (timeRange = 'today', filter = null) => ({ timeRange, custom: null, filter });
+const summary = (cost = 42, revision = 'price-1') => ({ estimated_cost_usd: cost, pricing_revision: revision });
+
+function usageHarness(t) {
+  const requests = [];
+  const views = [];
+  const controller = new UsageStatsController((query, force) =>
+    new Promise((resolve, reject) => requests.push({ query, force, resolve, reject })));
+  controller.connect((view) => views.push(view));
+  t.after(() => controller.dispose());
+  return {
+    controller, requests, views,
+    get state() { return views.at(-1); },
+    async complete(query, stats = summary()) {
+      const done = controller.request(query);
+      requests.at(-1).resolve(stats);
+      await done;
+    },
+  };
+}
+
+test('Usage refresh retains same-query numbers and price errors until a successful validation', async (t) => {
+  const h = usageHarness(t);
+  const q = query();
+  await h.complete(q);
+  const failed = h.controller.request(q);
+  assert.equal(h.state.stats.estimated_cost_usd, 42);
+  assert.equal(h.state.loading, true);
+  h.requests.at(-1).reject(new Error('Invalid custom pricing file'));
+  await failed;
+  assert.equal(h.state.stats.estimated_cost_usd, 42);
+  assert.equal(h.state.error, 'Invalid custom pricing file');
+  assert.equal(h.state.loading, false);
+
+  const retry = h.controller.request(q);
+  assert.equal(h.state.error, 'Invalid custom pricing file');
+  assert.equal(h.state.loading, true);
+  h.requests.at(-1).resolve(summary(12));
+  await retry;
+  assert.equal(h.state.stats.estimated_cost_usd, 12);
+  assert.equal(h.state.error, null);
+
+  const empty = h.controller.request(q);
+  h.requests.at(-1).resolve(null);
+  await empty;
+  assert.equal(h.state.stats.estimated_cost_usd, 12);
+  assert.equal(h.state.error, ''); // Empty detail still renders the localized error banner.
+  assert.equal(h.state.loading, false);
+});
+
+for (const failStale of [false, true]) {
+  test(`Usage serializes switches, settles superseded callers and ignores stale ${failStale ? 'errors' : 'results'}`, async (t) => {
+    const h = usageHarness(t);
+    await h.complete(query());
+    const stale = h.controller.request(query());
+    const skipped = h.controller.request(query('7d'));
+    const latest = h.controller.request(query('30d', { sources: ['cli'], model: 'model-a' }));
+    await skipped;
+    assert.equal(h.requests.length, 2); // No intermediate selection reached the backend.
+    assert.equal(h.state.stats, null);
+    assert.equal(h.state.error, null);
+    assert.equal(h.state.loading, true);
+    if (failStale) h.requests[1].reject(new Error('obsolete failure'));
+    else h.requests[1].resolve(summary(99, 'obsolete-price'));
+    await stale;
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.requests[2].query.timeRange, '30d');
+    assert.equal(h.state.stats, null);
+    assert.equal(h.state.error, null);
+    assert.equal(h.state.loading, true);
+    h.requests[2].resolve(summary(13));
+    await latest;
+    assert.equal(h.state.stats.estimated_cost_usd, 13);
+    assert.equal(h.state.error, null);
+    assert.equal(h.state.loading, false);
+  });
+}
+
+test('Usage cache displays exact-query summaries immediately, validates again and evicts by LRU', async (t) => {
+  const h = usageHarness(t);
+  const a = { ...query('custom'), custom: {
+    start_date: '2026-01-01', end_date: '2026-01-02', start_time: '01:00', end_time: '02:00', follow_now: false,
+  } };
+  const b = query('7d');
+  const c = query('14d');
+  await h.complete(a, summary(1));
+  await h.complete(b, summary(2));
+  await h.complete(c, summary(3));
+  assert.equal(h.controller.peek(usageQueryKey(a)).estimated_cost_usd, 1); // Available during render, before effects.
+  const cached = h.controller.request(a);
+  assert.equal(h.state.stats.estimated_cost_usd, 1);
+  assert.equal(h.state.loading, true);
+  assert.equal(h.requests.length, 4); // A hit never skips price validation.
+  h.requests.at(-1).reject('price file invalid');
+  await cached;
+  assert.equal(h.state.stats.estimated_cost_usd, 1);
+  assert.equal(h.state.error, 'price file invalid');
+  await h.complete(query('30d'), summary(4));
+  const evicted = h.controller.request(b);
+  assert.equal(h.state.stats, null); // Accessing A made B the least recently used.
+  assert.equal(h.controller.peek(usageQueryKey(b)), null);
+  h.requests.at(-1).resolve(summary(2));
+  await evicted;
+});
+
+test('Usage cache respects the combined 1 MiB estimate and does not cache an oversized summary', async (t) => {
+  const h = usageHarness(t);
+  const large = { ...summary(), available_models: [{ id: 'x'.repeat(180_000) }] };
+  await h.complete(query('7d'), large);
+  await h.complete(query('14d'), large);
+  await h.complete(query('30d'), large);
+  const evicted = h.controller.request(query('7d'));
+  assert.equal(h.state.stats, null); // Three entries fit the count limit, but not the byte limit.
+  h.requests.at(-1).resolve(summary());
+  await evicted;
+  await h.complete(query('custom'), { ...summary(), available_models: [{ id: 'x'.repeat(600_000) }] });
+  assert.ok(h.state.stats); // Oversized results can be displayed, just not retained in the cache.
+  await h.complete(query());
+  h.controller.request(query('custom'));
+  assert.equal(h.state.stats, null);
+});
+
+test('Usage price revision changes invalidate other cached queries', async (t) => {
+  const h = usageHarness(t);
+  await h.complete(query('7d'));
+  await h.complete(query('14d'));
+  await h.complete(query(), summary(50, 'price-2'));
+  h.controller.request(query('7d'));
+  assert.equal(h.state.stats, null);
+});
+
+test('Usage force clears all cached queries and cannot be downgraded by polling or later selections', async (t) => {
+  const h = usageHarness(t);
+  await h.complete(query('7d'));
+  await h.complete(query());
+  const ordinary = h.controller.request(query());
+  assert.equal(h.controller.request(query()), ordinary); // Polling joins an identical in-flight request.
+  const forced = h.controller.request(query(), true);
+  assert.equal(h.state.stats.estimated_cost_usd, 42);
+  assert.equal(h.controller.request(query()), forced);
+  const latest = h.controller.request(query('7d'));
+  await forced; // The replaced pending promise must settle, even while IPC is blocked.
+  assert.equal(h.state.stats, null); // Force also cleared the cached 7d summary.
+  assert.equal(h.controller.request(query('7d')), latest);
+  assert.equal(h.requests.length, 3);
+  h.requests[2].resolve(summary(99));
+  await ordinary;
+  assert.equal(h.state.stats, null); // The pre-force response did not repopulate the cache.
+  assert.equal(h.requests.length, 4);
+  assert.equal(h.requests[3].force, true);
+  assert.equal(h.requests[3].query.timeRange, '7d');
+  h.requests[3].resolve(summary(12));
+  await latest;
+  assert.equal(h.state.stats.estimated_cost_usd, 12);
+  h.controller.request(query());
+  assert.equal(h.state.stats, null);
+});
+
+test('Usage releases hidden data after 30s, ignores late results, and cancels release on short hides', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = usageHarness(t);
+  await h.complete(query('7d'));
+  await h.complete(query());
+  h.controller.setVisible(false);
+  t.mock.timers.tick(29_999);
+  assert.equal(h.state.stats.estimated_cost_usd, 42);
+  h.controller.setVisible(true);
+  t.mock.timers.tick(30_000);
+  assert.ok(h.state.stats);
+  const cached = h.controller.request(query('7d'));
+  assert.ok(h.state.stats);
+  h.requests.at(-1).resolve(summary(7));
+  await cached;
+
+  const late = h.controller.request(query('7d'));
+  const pending = h.controller.request(query());
+  h.controller.setVisible(false);
+  await Promise.all([late, pending]);
+  t.mock.timers.tick(30_000);
+  assert.equal(h.state.stats, null);
+  const count = h.requests.length;
+  await h.controller.request(query());
+  assert.equal(h.requests.length, count);
+  h.requests.at(-1).resolve(summary(99));
+  await Promise.resolve();
+  assert.equal(h.state.stats, null);
+  assert.equal(h.requests.length, count);
+  h.controller.setVisible(true);
+  const resumed = h.controller.request(query('7d'));
+  assert.equal(h.state.stats, null);
+  h.requests.at(-1).resolve(summary(8));
+  await resumed;
+  assert.equal(h.state.stats.estimated_cost_usd, 8);
+});
+
+test('Usage disposal settles queued promises and never writes state or starts queued work afterwards', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = usageHarness(t);
+  await h.complete(query());
+  const running = h.controller.request(query());
+  const queued = h.controller.request(query('7d'));
+  h.controller.setVisible(false);
+  h.controller.dispose();
+  await Promise.all([running, queued]);
+  const viewCount = h.views.length;
+  t.mock.timers.tick(30_000);
+  h.requests.at(-1).reject(new Error('late failure'));
+  await Promise.resolve();
+  await h.controller.request(query());
+  assert.equal(h.views.length, viewCount);
+  assert.equal(h.requests.length, 2);
+});
+
+test('Usage effect cleanup/setup replay retains one in-flight slot and discards the old response', async (t) => {
+  const h = usageHarness(t);
+  const original = h.controller.request(query());
+  h.controller.dispose();
+  await original;
+  h.controller.connect((view) => h.views.push(view));
+  const remounted = h.controller.request(query());
+  assert.equal(h.requests.length, 1);
+  h.requests[0].resolve(summary(99));
+  await Promise.resolve();
+  assert.equal(h.state.stats, null);
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve(summary(12));
+  await remounted;
+  assert.equal(h.state.stats.estimated_cost_usd, 12);
+});
+
+test('Usage keys include full custom bounds, follow-now, sorted sources, model, local day and timezone boundaries', () => {
+  const custom = { start_date: '2026-01-01', end_date: '2026-01-02', start_time: '01:00', end_time: '02:00', follow_now: false };
+  const q = { ...query('custom', { sources: ['ide', 'cli'], model: 'a' }), custom };
+  const now = new Date(2026, 9, 23, 12);
+  const key = usageQueryKey(q, now);
+  assert.equal(key, usageQueryKey({ ...q, filter: { ...q.filter, sources: ['cli', 'ide', 'cli'] } }, now));
+  for (const [field, value] of Object.entries({ start_date: '2026-01-02', end_date: '2026-01-03', start_time: '01:01', end_time: '02:01', follow_now: true })) {
+    assert.notEqual(key, usageQueryKey({ ...q, custom: { ...custom, [field]: value } }, now), field);
+  }
+  assert.notEqual(key, usageQueryKey({ ...q, timeRange: 'today' }, now));
+  assert.notEqual(key, usageQueryKey({ ...q, filter: { ...q.filter, model: 'b' } }, now));
+  assert.notEqual(key, usageQueryKey({ ...q, filter: { ...q.filter, sources: ['cli'] } }, now));
+  assert.notEqual(key, usageQueryKey(q, new Date(2026, 9, 24, 12)));
+  assert.equal(key, usageQueryKey(q, new Date(2026, 9, 23, 13))); // Not a new cache entry every second.
+
+  const oldTZ = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    const beforeFallback = new Date('2026-11-01T05:30:00Z');
+    const afterFallback = new Date('2026-11-01T06:30:00Z');
+    assert.notEqual(usageQueryKey(q, beforeFallback), usageQueryKey(q, afterFallback));
+    const easternKey = usageQueryKey(q, beforeFallback);
+    process.env.TZ = 'UTC';
+    assert.notEqual(easternKey, usageQueryKey(q, beforeFallback));
+  } finally {
+    if (oldTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = oldTZ;
+  }
+});

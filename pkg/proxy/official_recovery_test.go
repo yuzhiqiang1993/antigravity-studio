@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -90,6 +93,374 @@ func runOfficialRecoveryRequest(t *testing.T, server *Server, path, incoming str
 	recorder := httptest.NewRecorder()
 	server.handleOfficialRequest(recorder, req)
 	return recorder
+}
+
+func TestUsageAccountingSnapshots(t *testing.T) {
+	frame := func(payload string) string { return "data: " + payload + "\n\n" }
+	chat := `{"id":"chat-upstream","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}`
+	gemini := `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10,"totalTokenCount":140}}}`
+	anthropic := frame(`{"type":"message_start","message":{"id":"msg-upstream","usage":{"input_tokens":70,"output_tokens":0,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}}`) +
+		frame(`{"type":"message_delta","usage":{"output_tokens":20}}`) + frame(`{"type":"message_delta","usage":{"output_tokens":40}}`) + frame(`{"type":"message_stop"}`)
+	responses := `{"type":"response.completed","response":{"id":"resp-upstream","status":"completed","usage":{"input_tokens":100,"output_tokens":40,"input_tokens_details":{"cached_tokens":30},"output_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}}`
+	for _, tc := range []struct {
+		name, stream, id                             string
+		input, output, read, write, reasoning, total int
+		complete, wantErr                            bool
+	}{
+		{"chat cumulative", frame(chat) + frame(chat) + frame("[DONE]"), "chat-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"official cumulative", frame(gemini) + frame(gemini), "official-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"anthropic partial snapshots", anthropic, "msg-upstream", 70, 40, 30, 5, 0, 145, true, false},
+		{"anthropic missing final usage", frame(`{"type":"message_start","message":{"id":"msg-upstream","usage":{"input_tokens":70,"output_tokens":0,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}}`) + frame(`{"type":"message_stop"}`), "msg-upstream", 70, 0, 30, 5, 0, 105, false, false},
+		{"responses", frame(responses), "resp-upstream", 70, 30, 30, 0, 10, 140, true, false},
+		{"explicit zero", frame(chat) + frame(`{"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":0}}}`) + frame("[DONE]"), "chat-upstream", 0, 0, 0, 0, 0, 0, true, false},
+		{"missing terminal", frame(chat), "chat-upstream", 70, 30, 30, 0, 10, 140, false, true},
+		{"missing event boundary", "data: " + responses, "resp-upstream", 70, 30, 30, 0, 10, 140, false, false},
+		{"incomplete response", frame(strings.ReplaceAll(responses, "completed", "incomplete")), "resp-upstream", 70, 30, 30, 0, 10, 140, false, false},
+		{"no usage is not estimated", frame(`{"choices":[{"delta":{"content":"a long enough text to estimate tokens"}}]}`) + frame("[DONE]"), "", 0, 0, 0, 0, 0, 0, false, false},
+		{"invalid cache", frame(`{"usage":{"prompt_tokens":2,"completion_tokens":0,"prompt_tokens_details":{"cached_tokens":3}}}`) + frame("[DONE]"), "", 0, 0, 3, 0, 0, 3, false, false},
+		{"fractional usage", frame(`{"usage":{"prompt_tokens":1.5,"completion_tokens":2}}`) + frame("[DONE]"), "", 0, 0, 0, 0, 0, 0, false, false},
+		{"anthropic DONE is not message_stop", strings.TrimSuffix(anthropic, frame(`{"type":"message_stop"}`)) + frame("[DONE]"), "msg-upstream", 70, 40, 30, 5, 0, 145, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			m, err := StreamSSEThrough(w, strings.NewReader(tc.stream), nil)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v", err)
+			}
+			got := []int{m.InputTokens, m.OutputTokens, m.CacheReadTokens, m.CacheWriteTokens, m.ReasoningTokens, m.TotalTokens}
+			want := []int{tc.input, tc.output, tc.read, tc.write, tc.reasoning, tc.total}
+			if !reflect.DeepEqual(got, want) || m.ResponseID != tc.id || m.UsageComplete != tc.complete {
+				t.Fatalf("metrics = %+v, counts want %v", m, want)
+			}
+			if w.Body.String() != tc.stream {
+				t.Fatal("observation changed wire bytes")
+			}
+		})
+	}
+	t.Run("read failure retains observed usage", func(t *testing.T) {
+		m, err := StreamSSEThrough(httptest.NewRecorder(), io.MultiReader(strings.NewReader(frame(chat)), usageErrorReader{}), nil)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || m.InputTokens != 70 || m.UsageComplete {
+			t.Fatalf("metrics=%+v err=%v", m, err)
+		}
+	})
+	t.Run("converted EOF retains upstream usage", func(t *testing.T) {
+		for _, tc := range []struct {
+			protocol, stream, id string
+			output               int
+		}{
+			{model.ProtocolOpenAIChatCompletions, frame(chat), "chat-upstream", 30},
+			{model.ProtocolAnthropicMessages, strings.TrimSuffix(anthropic, frame(`{"type":"message_stop"}`)), "msg-upstream", 40},
+		} {
+			observer := NewStreamObserver(nil)
+			w := httptest.NewRecorder()
+			metrics, err := ConvertStream(w, io.TeeReader(strings.NewReader(tc.stream), observer), tc.protocol, DownstreamGemini, false, "custom", nil)
+			observer.Finalize(0, http.StatusOK)
+			metrics = observer.applyUsage(metrics, err == nil)
+			if err == nil || metrics.UsageComplete || metrics.InputTokens != 70 || metrics.OutputTokens != tc.output || metrics.ResponseID != tc.id {
+				t.Fatalf("%s: metrics=%+v err=%v", tc.protocol, metrics, err)
+			}
+			if strings.Contains(w.Body.String(), `"finishReason":"STOP"`) {
+				t.Fatal("truncated conversion emitted successful completion")
+			}
+		}
+	})
+	t.Run("response ID safety", func(t *testing.T) {
+		for _, id := range []string{"upstream-id", strings.Repeat("x", maxUpstreamResponseIDBytes)} {
+			body := `{"choices":[],"id":"` + id + `"}`
+			if m := observeNonStreamUsage([]byte(body), nil); m.ResponseID != id {
+				t.Fatalf("valid ID was lost: %q", m.ResponseID)
+			}
+		}
+		for _, body := range []string{
+			`{"id":"event-local","type":"response.output_item.added","item":{"id":"tool-id"}}`,
+			`{"choices":[],"id":"bad\nid"}`,
+			`{"choices":[],"id":"bad id"}`,
+			`{"choices":[],"id":"` + strings.Repeat("x", 257) + `"}`,
+		} {
+			if m := observeNonStreamUsage([]byte(body), nil); m.ResponseID != "" {
+				t.Fatalf("unsafe ID %q", m.ResponseID)
+			}
+		}
+	})
+	t.Run("responses nonstream explicit status", func(t *testing.T) {
+		for _, status := range []string{"completed", "in_progress", "queued", "cancelled", "incomplete", "failed", "", "unknown"} {
+			for _, wrapped := range []bool{false, true} {
+				body := fmt.Sprintf(`{"object":"response","id":"resp-upstream","status":%q,"usage":{"input_tokens":100,"output_tokens":40}}`, status)
+				if wrapped {
+					body = `{"response":` + body + `}`
+				}
+				m := observeNonStreamUsage([]byte(body), nil)
+				meta := (&Server{}).activityUsageMetadata("model", m, true, false)
+				if m.UsageComplete != (status == "completed") || meta["usage_complete"] != (status == "completed") || m.InputTokens != 100 || m.OutputTokens != 40 || m.ResponseID != "resp-upstream" {
+					t.Fatalf("status=%q wrapped=%v: metrics=%+v metadata=%v", status, wrapped, m, meta)
+				}
+			}
+		}
+	})
+	t.Run("Gemini policy refusal is not transport EOF", func(t *testing.T) {
+		payload := `{"responseId":"blocked-upstream","promptFeedback":{"blockReason":"SAFETY"}}`
+		chunks, err := DecodeGeminiChunk([]byte(payload))
+		if err != nil || len(chunks) != 1 || chunks[0].Kind != NeutralChunkError || chunks[0].ErrStatus != 422 {
+			t.Fatalf("neutral refusal contract: chunks=%+v err=%v", chunks, err)
+		}
+		for _, body := range []string{payload, `{"response":` + payload + `}`} {
+			wire := frame(body)
+			reader := &responseTransportReader{Reader: strings.NewReader(wire)}
+			w := httptest.NewRecorder()
+			m, err := StreamSSEThrough(w, reader, nil)
+			if err != nil || reader.readErr != nil || !m.ResponseError || m.UsageComplete || m.ResponseID != "blocked-upstream" || w.Body.String() != wire {
+				t.Fatalf("refusal misclassified or wire changed: metrics=%+v err=%v", m, err)
+			}
+		}
+	})
+	t.Run("nonstream bounded capture", func(t *testing.T) {
+		for _, body := range []string{chat, strings.Repeat(" ", maxResponseIdentityBytes) + chat} {
+			var dst strings.Builder
+			m, err := copyResponseWithUsageObservation(&dst, strings.NewReader(body), nil)
+			if err != nil || dst.String() != body {
+				t.Fatal("copy changed response", err)
+			}
+			if m.UsageComplete != (len(body) <= maxResponseIdentityBytes) {
+				t.Fatalf("metrics=%+v", m)
+			}
+		}
+	})
+}
+
+type usageErrorReader struct{}
+
+func (usageErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+// Compare with the unobserved converter, not the exclusive accounting view.
+// This checks that logging leaves wire behavior alone without blessing legacy mappings.
+func wireUsageSnapshots(t *testing.T, body string, stream bool) []map[string]any {
+	t.Helper()
+	payloads := []string{body}
+	if stream {
+		payloads = nil
+		reader := bufio.NewReader(strings.NewReader(body))
+		for {
+			payload, done, err := readSSEData(reader)
+			if errors.Is(err, io.EOF) || done {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if payload != "" {
+				payloads = append(payloads, payload)
+			}
+		}
+	}
+	var snapshots []map[string]any
+	for _, payload := range payloads {
+		var root map[string]any
+		if err := json.Unmarshal([]byte(payload), &root); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"response", "message"} {
+			if nested, ok := mapValue(root, key); ok {
+				root = nested
+			}
+		}
+		if usage, ok := mapValue(root, "usage", "usageMetadata"); ok {
+			snapshots = append(snapshots, usage)
+		}
+	}
+	return snapshots
+}
+
+func TestUsageActivityForwarding(t *testing.T) {
+	anthropicStream := "data: " + `{"type":"message_start","message":{"id":"msg-upstream","model":"priced-model","usage":{"input_tokens":70,"output_tokens":0,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}}` + "\n\n" +
+		"data: " + `{"type":"message_delta","usage":{"output_tokens":20}}` + "\n\n" +
+		"data: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":40}}` + "\n\n" +
+		"data: " + `{"type":"message_stop"}` + "\n\n"
+	chat := `{"id":"chat-upstream","model":"priced-model","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}`
+	for _, tc := range []struct {
+		name, protocol, path, payload string
+		stream, official, retry       bool
+		output, write, reasoning      int
+		upstreamModel                 string
+	}{
+		{"byok chat passthrough", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "priced-model"},
+		{"byok chat converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:generateContent", chat, false, false, false, 30, 0, 10, "priced-model"},
+		{"byok vendor price", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "vendor/priced-model"},
+		{"byok unknown vendor stays unpriced", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "unknown-vendor/priced-model"},
+		{"byok stream converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:streamGenerateContent", "data: " + chat + "\n\ndata: [DONE]\n\n", true, false, false, 30, 0, 10, "priced-model"},
+		{"byok anthropic stream passthrough", model.ProtocolAnthropicMessages, "/v1/messages", anthropicStream, true, false, false, 40, 5, 0, "priced-model"},
+		{"byok anthropic stream converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", anthropicStream, true, false, false, 40, 5, 0, "priced-model"},
+		{"byok anthropic converted", model.ProtocolAnthropicMessages, "/v1/chat/completions", `{"id":"msg-upstream","type":"message","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":70,"output_tokens":40,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}`, false, false, false, 40, 5, 0, "priced-model"},
+		{"byok gemini converted", model.ProtocolGeminiGenerateContent, "/v1/chat/completions", `{"responseId":"gemini-upstream","candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}`, false, false, false, 30, 0, 10, "priced-model"},
+		{"byok responses converted", model.ProtocolOpenAIResponses, "/v1/chat/completions", `{"id":"resp-upstream","object":"response","status":"completed","output":[],"usage":{"input_tokens":100,"output_tokens":40,"input_tokens_details":{"cached_tokens":30},"output_tokens_details":{"reasoning_tokens":10}}}`, false, false, false, 30, 0, 10, "priced-model"},
+		{"official", "", "/v1internal:generateContent", `{"responseId":"official-upstream","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, false, 30, 0, 10, "claude-sonnet-4"},
+		{"official retry", "", "/v1internal:generateContent", `{"responseId":"final-attempt","response":{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10}}}`, false, true, true, 30, 0, 10, "claude-sonnet-4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+			s.accountPool = nil
+			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer activity.Close()
+			s.activityStore = activity
+			s.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"priced-model":{"input":1,"output":2,"cache_read":0.1,"cache_write":3,"reasoning":4},"vendor/priced-model":{"input":10,"output":20,"cache_read":1,"reasoning":40},"canonical-model":{"input":0,"output":0,"cache_read":0,"cache_write":0,"reasoning":0},"claude-sonnet-4":{"input":1,"output":2,"cache_read":0.1,"reasoning":4}}`)))
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.ActivityPersistenceEnabled = true
+				if !tc.official {
+					binding, canonical := "binding", "canonical-model"
+					cfg.Providers = []model.Provider{{ID: "provider", Name: "Fixture", Protocol: tc.protocol, BaseURL: "https://upstream.invalid", Enabled: true}}
+					cfg.ProviderModelBindings = []model.ProviderModelBinding{{BindingID: binding, ProviderConfigID: "provider", ProviderModelID: tc.upstreamModel, CanonicalModelID: &canonical, Enabled: true}}
+					cfg.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "custom", CatalogModelID: "custom", RuntimeModelID: "custom", BindingID: &binding, Kind: model.ModelVariantDirect, Enabled: true}}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+				attempts++
+				status, payload := 200, tc.payload
+				if tc.retry && attempts == 1 {
+					status, payload = 503, `{"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3}}`
+				}
+				contentType := "application/json"
+				if tc.stream {
+					contentType = "text/event-stream"
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(payload))}, nil
+			})}
+			w := httptest.NewRecorder()
+			if tc.official {
+				w = runOfficialRecoveryRequest(t, s, tc.path, "primary-token")
+			} else {
+				r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(fmt.Sprintf(`{"model":"custom","stream":%v,"messages":[{"role":"user","content":"hello"}]}`, tc.stream)))
+				s.handleChatCompletions(w, r)
+			}
+			if w.Code != 200 {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			downstream := DetectDownstreamProtocol(tc.path)
+			if tc.official || !NeedsConversion(downstream, tc.protocol) {
+				if w.Body.String() != tc.payload {
+					t.Fatal("passthrough wire changed")
+				}
+			} else {
+				var baseline string
+				if tc.stream {
+					recorder := httptest.NewRecorder()
+					if _, err := ConvertStream(recorder, strings.NewReader(tc.payload), tc.protocol, downstream, false, "custom", nil); err != nil {
+						t.Fatal(err)
+					}
+					baseline = recorder.Body.String()
+				} else {
+					payload, _, err := ConvertNonStream([]byte(tc.payload), tc.protocol, downstream, false, "custom")
+					if err != nil {
+						t.Fatal(err)
+					}
+					baseline = string(payload)
+				}
+				got, want := wireUsageSnapshots(t, w.Body.String(), tc.stream), wireUsageSnapshots(t, baseline, tc.stream)
+				if len(want) == 0 || !reflect.DeepEqual(got, want) {
+					t.Fatalf("accounting modified wire usage: got %v, baseline %v", got, want)
+				}
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				page, err := activity.QueryLogs(1, 20, "", "", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var entry *model.ActivityLog
+				for i := range page.Items {
+					if page.Items[i].StatusCode == 200 {
+						entry = &page.Items[i]
+						break
+					}
+				}
+				if entry != nil {
+					if entry.InputTokens == nil || *entry.InputTokens != 70 || entry.OutputTokens == nil || *entry.OutputTokens != tc.output || entry.CacheReadTokens == nil || *entry.CacheReadTokens != 30 || entry.CacheWriteTokens == nil || *entry.CacheWriteTokens != tc.write || entry.ReasoningTokens == nil || *entry.ReasoningTokens != tc.reasoning {
+						t.Fatalf("activity=%+v", entry)
+					}
+					var meta map[string]any
+					if entry.ExtraMetadataJSON == nil {
+						t.Fatal("missing metadata")
+					}
+					if err := json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &meta); err != nil {
+						t.Fatal(err)
+					}
+					wantPrice := s.GetPricingCatalog().EstimateCost(tc.upstreamModel, 70, int64(tc.output), 30, int64(tc.write), int64(tc.reasoning))
+					if wantPrice.Matched {
+						if meta["pricing_key"] != tc.upstreamModel || meta["cost_usd"] != wantPrice.CostUSD {
+							t.Fatalf("upstream price replaced by canonical/provider fallback: %v", meta)
+						}
+					} else if _, present := meta["cost_usd"]; present {
+						t.Fatalf("unknown vendor borrowed a price: %v", meta)
+					}
+					if meta["usage_complete"] != !tc.retry || meta["pricing_matched"] != wantPrice.Matched || meta["cost_lower_bound"] != (tc.retry || !wantPrice.Complete) || meta["response_id"] == nil || meta["usage_semantics_version"] != float64(1) {
+						t.Fatalf("metadata=%v", meta)
+					}
+					wantID := map[string]string{
+						model.ProtocolOpenAIChatCompletions: "chat-upstream",
+						model.ProtocolAnthropicMessages:     "msg-upstream",
+						model.ProtocolGeminiGenerateContent: "gemini-upstream",
+						model.ProtocolOpenAIResponses:       "resp-upstream",
+						"":                                  "official-upstream",
+					}[tc.protocol]
+					if tc.retry {
+						wantID = "final-attempt"
+					}
+					if meta["response_id"] != wantID {
+						t.Fatalf("response ID must come from upstream, not the encoder: %v", meta)
+					}
+					if tc.retry && (attempts != 2 || meta["response_id"] != "final-attempt") {
+						t.Fatalf("attempts=%d meta=%v", attempts, meta)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no completed activity")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestUsagePricingMetadata(t *testing.T) {
+	s := &Server{}
+	s.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"full":{"input":1,"output":2,"cache_read":0.1,"cache_write":3,"reasoning":4},"partial":{"input":1},"free":{"input":0,"output":0,"cache_read":0,"cache_write":0,"reasoning":0}}`)))
+	m := &SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, CacheWriteTokens: 5, ReasoningTokens: 10, UsageComplete: true, ResponseID: "upstream-id"}
+	for _, tc := range []struct {
+		key                      string
+		complete, matched, lower bool
+	}{
+		{"full", true, true, false}, {"full", false, true, true}, {"partial", true, true, true}, {"missing", true, false, true}, {"free", true, true, false},
+	} {
+		t.Run(fmt.Sprintf("%s/%v", tc.key, tc.complete), func(t *testing.T) {
+			meta := s.activityUsageMetadata(tc.key, m, tc.complete, false)
+			if meta["usage_complete"] != tc.complete || meta["pricing_matched"] != tc.matched || meta["cost_lower_bound"] != tc.lower || meta["usage_semantics_version"] != 1 || meta["response_id"] != "upstream-id" {
+				t.Fatalf("metadata=%v", meta)
+			}
+			if _, ok := meta["cost_usd"]; ok != tc.matched {
+				t.Fatalf("unknown price presented as free: %v", meta)
+			}
+			if tc.key == "full" && math.Abs(meta["cost_usd"].(float64)-0.000188) > 1e-12 {
+				t.Fatalf("exclusive dimensions or cache write priced incorrectly: %v", meta)
+			}
+			raw, _ := json.Marshal(meta)
+			encoded := string(raw)
+			entry := &model.ActivityLog{ExtraMetadataJSON: &encoded}
+			applyOfficialActivityAttribution(entry, model.SessionAttribution{RequestedModelID: "requested", DecisionReason: "retained"})
+			var merged map[string]any
+			if err := json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &merged); err != nil {
+				t.Fatal(err)
+			}
+			if merged["response_id"] != "upstream-id" || merged["decision_reason"] != "retained" || merged["pricing_matched"] != tc.matched {
+				t.Fatalf("attribution lost usage: %v", merged)
+			}
+		})
+	}
 }
 
 func TestOfficialUnauthorizedPoolRecovery(t *testing.T) {

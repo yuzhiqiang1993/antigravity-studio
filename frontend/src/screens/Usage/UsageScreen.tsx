@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import type { CustomDateRange } from '../../mygo';
@@ -21,6 +21,7 @@ import { useTranslation } from '../../i18n';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
+import { UsageStatsController, emptyUsageView, usageQueryKey } from './lib/usageStatsController';
 import { dragRegionStyle, noDragStyle, handleTitleBarDoubleClick } from '../../utils/windowControls';
 
 /**
@@ -66,10 +67,12 @@ export const UsageScreen: React.FC = () => {
   const [timeRange, setTimeRange] = useState<string>('today');
   const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
-  const [stats, setStats] = useState<UsageStatsExt | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
-  const statsRequest = useRef(0);
+  const [usageView, setUsageView] = useState(emptyUsageView);
+  const [statsController] = useState(() => new UsageStatsController((query, force) =>
+    force
+      ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
+      : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
+  ));
   const isPageVisible = usePageVisibility();
 
   // 模型与来源筛选
@@ -133,54 +136,34 @@ export const UsageScreen: React.FC = () => {
     };
   }, [selectedSources, selectedModel]);
 
-  // 数据拉取核心函数（筛选变化即重新拉取，对齐 CMP 筛选态即时重聚合）
-  const fetchStats = useCallback(
-    async (isSilent = false) => {
-      const requestId = ++statsRequest.current;
-      if (!isSilent) setIsLoading(true);
-      try {
-        const data = await StudioApi.getUsageStats(timeRange, customRange, usageFilter);
-        if (requestId !== statsRequest.current) return;
-        if (data) {
-          setStats(data);
-        }
-      } catch (err) {
-        if (requestId === statsRequest.current) {
-          console.error('[UsageScreen] failed to fetch usage stats:', err);
-        }
-      } finally {
-        if (requestId === statsRequest.current) {
-          setIsLoading(false);
-          setIsInitialLoading(false);
-        }
-      }
-    },
-    [timeRange, customRange, usageFilter]
-  );
+  const query = useMemo(() => ({ timeRange, custom: customRange, filter: usageFilter }),
+    [timeRange, customRange, usageFilter]);
+  const queryKey = usageQueryKey(query);
+  // Guard the render before effects run, so a new selection never borrows the previous result.
+  const matchesQuery = usageView.key === queryKey;
+  const stats = matchesQuery ? usageView.stats : statsController.peek(queryKey);
+  const loadError = matchesQuery ? usageView.error : null;
+  const isLoading = !matchesQuery || usageView.loading;
+
+  const fetchStats = useCallback((force = false) => statsController.request(query, force),
+    [statsController, query]);
 
   useEffect(() => {
-    void fetchStats();
-    // 筛选切换或卸载后，旧请求不能再发布数据或结束新请求的加载状态。
-    return () => { statsRequest.current++; };
-  }, [fetchStats]);
+    statsController.connect(setUsageView);
+    return () => statsController.dispose();
+  }, [statsController]);
 
-  // 真实运行的后台轮询定时器；页面不可见时暂停，恢复可见时先补一次。
-  useVisibilityAwarePolling(isPageVisible, () => {
-    void fetchStats(true);
-  }, autoRefreshInterval * 1000);
-
-  // 窗口不可见时释放聚合结果；恢复可见后由轮询 Hook 立即重拉。
   useEffect(() => {
-    if (isPageVisible) return;
+    statsController.setVisible(isPageVisible);
+    if (!isPageVisible) setShowModelDropdown(false);
+  }, [statsController, isPageVisible]);
 
-    statsRequest.current++;
-    setStats(null);
-    setIsLoading(false);
-    // 保证恢复可见后的第一帧直接展示骨架屏。
-    setIsInitialLoading(true);
-    // 模型下拉依赖 stats.available_models，释放后必须收起，其余弹层保持原状。
-    setShowModelDropdown(false);
-  }, [isPageVisible]);
+  useEffect(() => {
+    if (isPageVisible) void fetchStats();
+  }, [fetchStats, queryKey, isPageVisible]);
+
+  // Cached summaries still validate prices on every entry/switch; hidden pages stop polling.
+  useVisibilityAwarePolling(isPageVisible, () => fetchStats(), autoRefreshInterval * 1000);
 
   // 来源展示名映射
   const currentSourceLabel = useMemo(() => {
@@ -368,11 +351,11 @@ export const UsageScreen: React.FC = () => {
             </div>
 
             {/* 4. 手动即时刷新按钮 */}
-            <StudioTooltip text="立即刷新用量统计">
+            <StudioTooltip text={s.usageRefreshAction}>
               <button
                 type="button"
-                disabled={isLoading}
-                onClick={() => fetchStats(false)}
+                aria-label={s.usageRefreshAction}
+                onClick={() => { void fetchStats(true); }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer`}
               >
                 <RefreshCw size={14} className={isLoading ? 'animate-spin text-sky-600' : ''} />
@@ -380,32 +363,40 @@ export const UsageScreen: React.FC = () => {
             </StudioTooltip>
           </div>
         </StudioGlassSurface>
+        {loadError !== null && (
+          <div role="alert" className="rounded-xl border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] p-3 text-sm text-[var(--md-sys-color-on-error-container)]">
+            <p className="font-semibold">{s.usageRefreshFailedNotice}</p>
+            <p className="mt-1 text-xs">{s.usageRefreshFailedHint}</p>
+            {loadError && <p className="mt-1 max-h-24 overflow-y-auto break-words whitespace-pre-wrap text-xs select-text">{loadError}</p>}
+          </div>
+        )}
       </div>
 
       {/* 2. 独立内部平滑滚动区 (仅滚动大盘卡片列表，下滑时卡片穿入吸顶栏下方) */}
-      <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0 space-y-4">
-        {isInitialLoading && !stats ? (
+      <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0 space-y-4" aria-busy={isLoading}>
+        {isLoading && !stats ? (
           <UsageDashboardSkeleton />
-        ) : (
+        ) : stats ? (
           <>
             {/* A. Hero KPI 看板 (总 Token / total tokens、副面板、三指标卡、多维色彩构成条与图例) */}
-            <UsageKpiGrid stats={(stats ?? undefined) as any} isDark={isDark} />
+            <UsageKpiGrid stats={stats} isDark={isDark} />
 
             {/* B. 每日/每小时消耗走势平滑面积图 */}
             <UsageTrendChart
               buckets={((stats?.daily_buckets ?? []) as DailyUsageBucket[])}
               isDark={isDark}
               timeRange={timeRange}
+              costsIncomplete={!stats || stats.cost_lower_bound || stats.unpriced_calls > 0 || stats.unpriced_tokens > 0 || stats.uncertain_calls > 0}
             />
 
             {/* C. 热门模型消耗排行榜 */}
             <TopModelsBreakdownCard
-              buckets={((stats as UsageStatsExt | null)?.model_buckets ?? []) as any}
+              buckets={stats?.model_buckets ?? []}
               cnyRate={(stats as UsageStatsExt | null)?.cny_rate ?? 7.25}
               isDark={isDark}
             />
           </>
-        )}
+        ) : null}
       </div>
 
       {/* 3. 复合型日期与时间范围选择面板弹窗 (1:1 对齐 CMP UsageScreen.kt:385 根节点弹窗) */}

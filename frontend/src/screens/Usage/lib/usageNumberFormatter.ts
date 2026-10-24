@@ -58,10 +58,22 @@ export function formatCnyAmount(value: number): string {
 /** 美元金额（不带货币符号）。 */
 export function formatUsdAmount(value: number): string {
   const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  if (safe < 0.01) return '0';
+  if (safe === 0) return '0';
+  if (safe < 0.01) return safe.toLocaleString('en-US', { maximumSignificantDigits: 2, useGrouping: false });
   if (safe < 1.0) return fixed(safe, 2);
   if (safe < 10.0) return fixed(safe, 1);
   return formatCount(Math.round(safe));
+}
+
+export function usageCostLabel(
+  costUsd: number,
+  pricingMatched: boolean,
+  incomplete: boolean,
+  dict: { usageCostUnavailable: string; usageCostLowerBound: string; usageCostValue: string },
+): string {
+  if (!pricingMatched && costUsd <= 0) return dict.usageCostUnavailable;
+  return (incomplete ? dict.usageCostLowerBound : dict.usageCostValue)
+    .replace('$cost', formatUsdAmount(costUsd));
 }
 
 /** 整数千位分组（不使用 Token 缩写）。 */
@@ -87,6 +99,12 @@ export function formatCount(value: number): string {
 export function formatPercent(value: number, decimals = 1): string {
   const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
   return fixed(safe, decimals);
+}
+
+export function formatUsageAxisLabel(date: string, hourly: boolean, isEnglish = false): string {
+  if (!hourly) return formatShortDate(date, isEnglish);
+  // 仅缩短展示，原始日期和 UTC offset 留在桶中供 tooltip 使用。
+  return date.match(/(?:^| )(\d{1,2}:\d{2})(?: |$)/)?.[1].padStart(5, '0') ?? date;
 }
 
 /** 短日期：中文 "M月D日"，英文 "Mon D"。 */

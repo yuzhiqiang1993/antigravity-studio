@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { formatTokens, formatUsdAmount, formatShortDate, formatCount } from '../lib/usageNumberFormatter';
+import type { DailyUsageBucket } from '../../../mygo';
+import { formatTokens, formatUsdAmount, formatUsageAxisLabel, formatCount } from '../lib/usageNumberFormatter';
 import { TooltipTokens } from '../lib/usageTokens';
 import {
   appendSmoothSegments,
   calculateVisibleAxisIndices,
-  downsampleBuckets,
+  prepareUsageTrendBuckets,
   type PlotPoint,
 } from '../lib/chartGeometry';
 
@@ -21,21 +22,13 @@ import {
  * - 悬浮顶部常驻浮动气泡（Dark Slate 96% 质感 + 指向小三角形箭羽，防内容遮挡）。
  */
 
-export interface TrendBucket {
-  date: string;
-  total_tokens: number;
-  input_tokens: number;
-  output_tokens: number;
-  cache_tokens: number;
-  reasoning_tokens?: number;
-  call_count: number;
-  cost_usd?: number;
-}
+export type TrendBucket = DailyUsageBucket;
 
 interface UsageTrendChartProps {
   buckets: TrendBucket[];
   isDark?: boolean;
   timeRange?: string;
+  costsIncomplete?: boolean;
 }
 
 const VIEW_H = 220;
@@ -59,6 +52,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
   buckets,
   isDark = false,
   timeRange = '7d',
+  costsIncomplete = true,
 }) => {
   const { s, language } = useTranslation();
   const isEnglish = language === 'en-US';
@@ -85,38 +79,10 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
   const isHourlyTrend = timeRange === 'today' || timeRange === '1d' || timeRange === '24h';
 
-  // 1:1 对齐 CMP UsageTrendChart.kt 中的 toHourlyTrendBuckets 与 downsampleDailyBuckets:
-  // 1. 如果是 today，只展示 00:00 到当前本地小时（过滤未来未发生的小时，对齐 CMP: sorted.filter { it.hour <= currentHour }）；
-  // 2. 如果是 1d 或 24h，按 (hour - (currentHour + 1) + 24) % 24 进行过去 24 小时的环形滚动排序；
-  // 3. 如果是多日走势，超过 60 天时进行降采样合并。
-  const sourceBuckets = useMemo(() => {
-    if (!buckets || buckets.length === 0) return [];
-    if (isHourlyTrend) {
-      const now = new Date();
-      const currentHour = now.getHours();
-
-      const parseHour = (b: TrendBucket): number => {
-        const d = b.date || '';
-        const match = d.match(/(\d{1,2}):00/);
-        return match ? parseInt(match[1], 10) : 0;
-      };
-
-      if (timeRange === 'today') {
-        // "今天"：只展示 00:00 到当前小时（对齐 CMP 规范）
-        return buckets
-          .filter((b) => parseHour(b) <= currentHour)
-          .sort((a, b) => parseHour(a) - parseHour(b));
-      } else {
-        // "1天" / "24h"：以当前小时为尾部，过去 24 小时环形滚动排列
-        return [...buckets].sort((a, b) => {
-          const orderA = (parseHour(a) - (currentHour + 1) + 24) % 24;
-          const orderB = (parseHour(b) - (currentHour + 1) + 24) % 24;
-          return orderA - orderB;
-        });
-      }
-    }
-    return downsampleBuckets(buckets);
-  }, [buckets, isHourlyTrend, timeRange]);
+  const sourceBuckets = useMemo(
+    () => prepareUsageTrendBuckets(buckets, timeRange),
+    [buckets, timeRange],
+  );
 
   const values = useMemo(() => sourceBuckets.map((b) => b.total_tokens ?? 0), [sourceBuckets]);
   const maxValue = useMemo(() => Math.max(1, ...values), [values]);
@@ -631,13 +597,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
             if (!pt) return null;
             const isHighlighted = selectedIndex === idx;
 
-            const dateStr = b.date || '';
-            let label = dateStr;
-            if (isHourlyTrend) {
-              label = dateStr.includes(' ') ? dateStr.split(' ')[1] : dateStr;
-            } else {
-              label = formatShortDate(dateStr, isEnglish);
-            }
+            const label = formatUsageAxisLabel(b.date, isHourlyTrend, isEnglish);
 
             const tokenVal = b.total_tokens ?? 0;
 
@@ -653,6 +613,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                     isHighlighted ? 'font-bold' : 'font-medium text-slate-400 dark:text-slate-500'
                   }`}
                   style={isHighlighted ? { color: 'var(--md-sys-color-primary, #0284c7)' } : undefined}
+                  title={b.date}
                 >
                   {label}
                 </span>
@@ -696,15 +657,17 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
               {/* 头部日期 */}
               <div className="text-[12px] font-bold text-white border-b border-white/10 pb-1 mb-1.5 flex items-center justify-between">
                 <span>{selectedBucket.date}</span>
-                {selectedBucket.cost_usd != null && selectedBucket.cost_usd > 0 && (
-                  <span className="font-mono text-purple-300 font-semibold">
-                    ${formatUsdAmount(selectedBucket.cost_usd)}
-                  </span>
-                )}
               </div>
 
               {/* 指标明细列表 */}
               <div className="space-y-1 text-[11px]">
+                {/* 日桶没有计价状态；不完整区间的零金额不能据此判断为免费。 */}
+                {selectedBucket.cost_usd != null && (selectedBucket.cost_usd > 0 || !costsIncomplete) && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-white/80">{s.usageKnownCostTitle}:</span>
+                    <span className="font-mono text-purple-300 font-semibold">${formatUsdAmount(selectedBucket.cost_usd)}</span>
+                  </div>
+                )}
                 {/* 总消耗 */}
                 <div className="flex items-center justify-between">
                   <span className="text-white/80">{(s as any).usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
@@ -717,7 +680,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-white/70">{(s as any).usageKpiCallsTitle || 'API 调用次数'}:</span>
                   <span className="font-mono text-white/95">
-                    {formatCount(selectedBucket.call_count)} calls
+                    {formatCount(selectedBucket.call_count)}
                   </span>
                 </div>
 
@@ -725,23 +688,29 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 {(selectedBucket.total_tokens ?? 0) > 0 && (
                   <div className="pt-1 mt-1 border-t border-white/10 space-y-0.5 text-[11px]">
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{(s as any).usageTokenPromptInput || 'Prompt 输入'}:</span>
+                      <span className="text-white/70">{s.usageUncachedInputLabel}:</span>
                       <span className="font-mono text-white/90">
-                        {formatTokens(selectedBucket.input_tokens ?? 0, isEnglish)}
+                        {formatCount(selectedBucket.input_tokens ?? 0)}
                       </span>
                     </div>
 
+                    {(selectedBucket.cache_write_tokens ?? 0) > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-white/70">{s.usageTokenCacheWrite}:</span>
+                        <span className="font-mono text-white/90">{formatCount(selectedBucket.cache_write_tokens)}</span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between">
                       <span className="text-white/70">{(s as any).usageTokenCacheRead || '缓存读取'}:</span>
                       <span className="font-mono text-white/90">
-                        {formatTokens(selectedBucket.cache_tokens ?? 0, isEnglish)}
+                        {formatCount(selectedBucket.cache_tokens ?? 0)}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between">
                       <span className="text-white/70">{(s as any).usageTokenModelOutput || '模型输出'}:</span>
                       <span className="font-mono text-white/90">
-                        {formatTokens(selectedBucket.output_tokens ?? 0, isEnglish)}
+                        {formatCount(selectedBucket.output_tokens ?? 0)}
                       </span>
                     </div>
 
@@ -749,8 +718,14 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                       <div className="flex items-center justify-between">
                         <span className="text-white/70">{(s as any).usageTokenThinking || '思考推理'}:</span>
                         <span className="font-mono text-white/90">
-                          {formatTokens(selectedBucket.reasoning_tokens ?? 0, isEnglish)}
+                          {formatCount(selectedBucket.reasoning_tokens ?? 0)}
                         </span>
+                      </div>
+                    )}
+                    {(selectedBucket.unattributed_tokens ?? 0) > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-white/70">{s.usageTokenUnattributed}:</span>
+                        <span className="font-mono text-white/90">{formatCount(selectedBucket.unattributed_tokens)}</span>
                       </div>
                     )}
                   </div>

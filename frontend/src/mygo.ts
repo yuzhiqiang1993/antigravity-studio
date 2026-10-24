@@ -496,6 +496,8 @@ export interface DailyUsageBucket {
   input_tokens: number;
   output_tokens: number;
   cache_tokens: number;
+  cache_write_tokens: number;
+  unattributed_tokens: number;
   reasoning_tokens?: number;
   call_count: number;
   cost_usd: number;
@@ -1146,10 +1148,15 @@ export interface UsageModelBucket {
   cache_read: number;
   cache_write: number;
   reasoning: number;
+  unattributed: number;
+  unpriced_calls: number;
+  unpriced_tokens: number;
+  uncertain_calls: number;
+  pricing_status: string;
   calls: number;
   cost_usd: number;
   savings_usd: number;
-  /** PricingMatched 为真表示该模型在计价目录中命中价格 */
+  /** PricingMatched 表示至少一笔调用命中价格，不代表整组完整计价。 */
   pricing_matched: boolean;
   /** CostLowerBound 为真表示该模型成本只是下界 */
   cost_lower_bound: boolean;
@@ -1182,6 +1189,13 @@ export interface UsageStats {
   total_cache_read: number;
   total_cache_write: number;
   total_reasoning: number;
+  total_unattributed: number;
+  unpriced_calls: number;
+  unpriced_tokens: number;
+  uncertain_calls: number;
+  excluded_calls: number;
+  excluded_tokens: number;
+  pricing_revision: string;
   total_calls: number;
   total_conversations: number;
   estimated_cost_usd: number;
@@ -1189,11 +1203,7 @@ export interface UsageStats {
   daily_buckets: DailyUsageBucket[];
   /** AvailableModels 当前区间内真实出现过的模型清单（供前端模型筛选下拉） */
   available_models: UsageModelFilterOption[];
-  /**
-   * CostLowerBound 为真表示区间内存在未匹配到价格的模型，
-   * 此时 EstimatedCostUsd 只是下界而非完整成本
-   * （1:1 对齐 Kotlin `DeepUsageStats.costLowerBound`）。
-   */
+  /** CostLowerBound 表示价格、用量或身份不完整；金额仅为已知部分，不是完整账单。 */
   cost_lower_bound: boolean;
   /**
    * PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据
@@ -1595,6 +1605,10 @@ export const StudioService = {
   /** RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。 */
   refreshQuotas(): Promise<Record<string, QuotaRefreshResult>> {
     return call("StudioService.RefreshQuotas");
+  },
+  /** RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。 */
+  refreshUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {
+    return call("StudioService.RefreshUsageStats", timeRange, customRange, filters);
   },
   /** RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号 */
   renameCustomTag(oldTag: string, newTag: string): Promise<void> {

@@ -8,132 +8,85 @@ import (
 var (
 	internalResponseSuffixRegex = regexp.MustCompile(`(?i)-(?:control|safety(?:-[a-z0-9]+)*|exp(?:-[a-z0-9]+)*|n)$`)
 	reasoningSuffixRegex2       = regexp.MustCompile(`(?i)-(?:extra-low|adaptive|x-high|x_high|xhigh|medium|standard|minimal|thinking|direct|default|auto|high|max|low|off)$`)
-	displayLevelSuffixRegex     = regexp.MustCompile(`(?i)\s*(?:\(\s*(?:thinking(?:\s+(?:adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off))?|adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off)\s*\)|\s+(?:thinking|adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off))$`)
-	digitVersionPatternRegex    = regexp.MustCompile(`^(?:v)?\d+(?:\.\d+)*$`)
 )
 
-// ResolveModelIdentity 将原始模型观测值（ID 与 DisplayName）解析为标准 Canonical ID 与人类友好的正式展示名称。
-// 1:1 对齐 CMP ModelIdentityRegistry.kt 与 canonicalDisplayName 规则：
-// 1. 消除 MODEL_PLACEHOLDER_M... 内部代号并映射至真实旗舰模型；
-// 2. 剥离 provider 命名空间前缀（如 workbuddy-ai/）与内部路由后缀（-n, -exp-a, -thinking, -tiered 等）；
-// 3. 将同一模型家族的不同代号变体归一化并聚合并发，生成标题级展示名（如 "Gemini 3.8 Flash", "Claude Opus 4.6"）。
-func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displayName string) {
-	cleanID := strings.TrimSpace(rawModelID)
-	cleanID = strings.TrimPrefix(cleanID, "models/")
-
-	// 1. 解析 MODEL_PLACEHOLDER_M 代号
-	if strings.HasPrefix(strings.ToUpper(cleanID), "MODEL_PLACEHOLDER_M") || strings.HasPrefix(strings.ToUpper(rawDisplayName), "MODEL_PLACEHOLDER_M") {
-		upper := strings.ToUpper(cleanID)
-		if strings.Contains(upper, "M50") {
-			return "gemini-1.5-flash", "Gemini 1.5 Flash"
-		}
-		if strings.Contains(upper, "M298") || strings.Contains(upper, "M300") {
-			return "gemini-3.7-flash", "Gemini 3.7 Flash"
-		}
-		if strings.Contains(upper, "M26") || strings.Contains(upper, "M77") {
-			return "claude-opus-4-6", "Claude Opus 4.6"
-		}
-		// Antigravity 2.0 旗舰主力代理模型（M322 等）统一映射至 Gemini 3.8 Flash
-		return "gemini-3.8-flash", "Gemini 3.8 Flash"
-	}
-
-	// 2. 剥离 provider 命名空间前缀（例如 workbuddy-ai/deepseek-v4.1-flash -> deepseek-v4.1-flash）
-	leafID := cleanID
-	if slashIdx := strings.LastIndex(cleanID, "/"); slashIdx != -1 {
-		leafID = cleanID[slashIdx+1:]
-	}
-
-	// 3. 剥离变体后缀得到 canonicalFamilyID
-	familyID := leafID
-	familyID = strings.TrimSuffix(familyID, "-tiered")
-	familyID = internalResponseSuffixRegex.ReplaceAllString(familyID, "")
-	familyID = reasoningSuffixRegex2.ReplaceAllString(familyID, "")
-	familyID = strings.TrimSuffix(familyID, "-tiered")
-
-	if familyID == "" {
-		familyID = leafID
-	}
-
-	// 4. 计算标准人类展示名（Canonical Display Name）
-	displayName = canonicalDisplayName(familyID, rawDisplayName)
-	canonicalID = familyID
-	return canonicalID, displayName
+// 只允许已确认的官方模型去掉路由/思考后缀，不能把任意 BYOK ID 当作模型别名。
+var usageOfficialModels = map[string]string{
+	"gemini-1.5-flash": "Gemini 1.5 Flash", "gemini-1.5-pro": "Gemini 1.5 Pro",
+	"gemini-2.0-flash": "Gemini 2.0 Flash", "gemini-2.5-flash": "Gemini 2.5 Flash",
+	"gemini-2.5-pro": "Gemini 2.5 Pro", "gemini-3-pro": "Gemini 3 Pro",
+	"gemini-3-flash": "Gemini 3 Flash", "gemini-3.1-pro": "Gemini 3.1 Pro",
+	"gemini-3.6-flash": "Gemini 3.6 Flash", "gemini-3.7-flash": "Gemini 3.7 Flash",
+	"gemini-3.8-flash": "Gemini 3.8 Flash", "gemini-4-argon": "Gemini 4 Argon",
+	"gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite", "claude-opus-5-5": "Claude Opus 5.5",
+	"claude-sonnet-4": "Claude Sonnet 4", "claude-opus-4": "Claude Opus 4",
+	"claude-opus-4-1": "Claude Opus 4.1", "claude-sonnet-4-5": "Claude Sonnet 4.5",
+	"claude-haiku-4-5": "Claude Haiku 4.5", "claude-opus-4-5": "Claude Opus 4.5",
+	"claude-sonnet-4-6": "Claude Sonnet 4.6", "claude-opus-4-6": "Claude Opus 4.6",
+	"gpt-4o": "GPT-4o", "gpt-4o-mini": "GPT-4o mini", "gpt-4.1": "GPT-4.1",
+	"gpt-4.1-mini": "GPT-4.1 mini", "gpt-4.1-nano": "GPT-4.1 nano",
+	"gpt-5": "GPT-5", "gpt-5-mini": "GPT-5 mini", "gpt-5-nano": "GPT-5 nano",
+	"gpt-5.1": "GPT-5.1", "gpt-5.2": "GPT-5.2",
 }
 
-func canonicalDisplayName(familyID, rawDisplayName string) string {
-	rawDisp := strings.TrimSpace(rawDisplayName)
-	if rawDisp != "" && !strings.HasPrefix(strings.ToUpper(rawDisp), "MODEL_PLACEHOLDER") {
-		// 若不是纯小写横杠 ID 风格（包含空格或大写字母），清理括号后缀
-		if strings.Contains(rawDisp, " ") || regexp.MustCompile(`[A-Z]`).MatchString(rawDisp) {
-			cleaned := displayLevelSuffixRegex.ReplaceAllString(rawDisp, "")
-			cleaned = strings.TrimSpace(cleaned)
-			if cleaned != "" {
-				return cleaned
-			}
-		}
+var usagePlaceholderModels = map[string]string{
+	"MODEL_PLACEHOLDER_M50":  "gemini-1.5-flash",
+	"MODEL_PLACEHOLDER_M298": "gemini-3.7-flash",
+	"MODEL_PLACEHOLDER_M300": "gemini-3.7-flash",
+	"MODEL_PLACEHOLDER_M26":  "claude-opus-4-6",
+	"MODEL_PLACEHOLDER_M77":  "claude-opus-4-6",
+	// 官方目录确认的具体代号；未知占位符不能借用这些模型。
+	"MODEL_PLACEHOLDER_M198": "gemini-3.5-flash-lite",
+	"MODEL_PLACEHOLDER_M318": "gemini-3.8-flash",
+	"MODEL_PLACEHOLDER_M319": "gemini-3.8-flash",
+	"MODEL_PLACEHOLDER_M320": "gemini-3.8-flash",
+	"MODEL_PLACEHOLDER_M322": "gemini-3.8-flash",
+	"MODEL_PLACEHOLDER_M400": "claude-opus-5-5",
+	"MODEL_PLACEHOLDER_M401": "claude-opus-5-5",
+	"MODEL_PLACEHOLDER_M402": "claude-opus-5-5",
+	// 这些代号只确认属于 Argon，不能据此推断 High/Medium/Low。
+	"MODEL_PLACEHOLDER_M417": "gemini-4-argon",
+	"MODEL_PLACEHOLDER_M418": "gemini-4-argon",
+	"MODEL_PLACEHOLDER_M419": "gemini-4-argon",
+}
+
+// ResolveModelIdentity 不以展示名推断身份；只有明确确认的代号/响应别名才合并。
+// 展示名由 canonical ID 确定，避免同一分组随扫描顺序保留冲突的 Trial 名称。
+func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displayName string) {
+	id := strings.TrimSpace(rawModelID)
+	if id == "" || strings.EqualFold(id, "unknown") {
+		return "unknown", "未知模型"
+	}
+	if canonical, ok := usagePlaceholderModels[strings.TrimPrefix(strings.ToUpper(id), "MODELS/")]; ok {
+		return canonical, usageOfficialModels[canonical]
 	}
 
-	// 从 familyID 生成标准品牌名展示
-	cleaned := displayLevelSuffixRegex.ReplaceAllString(familyID, "")
-	cleaned = internalResponseSuffixRegex.ReplaceAllString(cleaned, "")
-	cleaned = reasoningSuffixRegex2.ReplaceAllString(cleaned, "")
-
-	// 替换数字间的连字符为小数点（例如 4-6 -> 4.6, 3-7 -> 3.7，1:1 对齐 CMP VERSION_HYPHEN_PATTERN）
-	cleaned = regexp.MustCompile(`(\d)-(\d)`).ReplaceAllString(cleaned, "$1.$2")
-
-	parts := regexp.MustCompile(`[-_\s]+`).Split(cleaned, -1)
-	var formatted []string
-	for _, part := range parts {
-		if part == "" {
-			continue
+	candidate := strings.ToLower(id)
+	// 官方 High/Medium 请求的响应身份为这个精确别名；不是通用 Trial 后缀规则。
+	if strings.TrimPrefix(candidate, "models/") == "gemini-4-argon-trial" {
+		return "gemini-4-argon", usageOfficialModels["gemini-4-argon"]
+	}
+	if strings.Contains(candidate, "trial") {
+		return id, id
+	}
+	// models/ 是官方资源前缀；任意服务商命名空间（包括 BYOK）必须保留。
+	candidate = strings.TrimPrefix(candidate, "models/")
+	for {
+		if name, ok := usageOfficialModels[candidate]; ok {
+			return candidate, name
 		}
-		lower := strings.ToLower(part)
-		switch lower {
-		case "gpt":
-			formatted = append(formatted, "GPT")
-		case "claude":
-			formatted = append(formatted, "Claude")
-		case "gemini":
-			formatted = append(formatted, "Gemini")
-		case "grok":
-			formatted = append(formatted, "Grok")
-		case "deepseek":
-			formatted = append(formatted, "DeepSeek")
-		case "glm":
-			formatted = append(formatted, "GLM")
-		case "qwen":
-			formatted = append(formatted, "Qwen")
-		case "llama":
-			formatted = append(formatted, "Llama")
-		case "mistral":
-			formatted = append(formatted, "Mistral")
-		case "sonnet":
-			formatted = append(formatted, "Sonnet")
-		case "opus":
-			formatted = append(formatted, "Opus")
-		case "haiku":
-			formatted = append(formatted, "Haiku")
-		case "flash":
-			formatted = append(formatted, "Flash")
-		case "pro":
-			formatted = append(formatted, "Pro")
-		case "argon":
-			formatted = append(formatted, "Argon")
-		default:
-			if digitVersionPatternRegex.MatchString(lower) {
-				if strings.HasPrefix(lower, "v") {
-					formatted = append(formatted, "V"+lower[1:])
-				} else {
-					formatted = append(formatted, lower)
-				}
-			} else {
-				formatted = append(formatted, strings.ToUpper(part[:1])+strings.ToLower(part[1:]))
-			}
+		previous := candidate
+		candidate = strings.TrimSuffix(candidate, "-tiered")
+		candidate = internalResponseSuffixRegex.ReplaceAllString(candidate, "")
+		candidate = reasoningSuffixRegex2.ReplaceAllString(candidate, "")
+		if candidate == previous {
+			break
 		}
 	}
+	return id, id
+}
 
-	if len(formatted) == 0 {
-		return familyID
-	}
-	return strings.Join(formatted, " ")
+func usageIdentityUncertain(rawID string) bool {
+	id, _ := ResolveModelIdentity(rawID, "")
+	return id == "unknown" || strings.HasPrefix(strings.TrimPrefix(strings.ToUpper(id), "MODELS/"), "MODEL_PLACEHOLDER_")
 }

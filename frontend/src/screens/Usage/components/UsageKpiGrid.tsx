@@ -8,12 +8,15 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
+import { StudioTooltip } from '../../../components/StudioTooltip';
+import type { UsageStats } from '../../../mygo';
 import {
   formatTokens,
   formatCount,
   formatUsdAmount,
   formatCnyAmount,
   formatPercent,
+  usageCostLabel,
 } from '../lib/usageNumberFormatter';
 import { usageTokenColors, CardPadding } from '../lib/usageTokens';
 
@@ -25,24 +28,10 @@ import { usageTokenColors, CardPadding } from '../lib/usageTokens';
  * 2. 弱化请求数与总成本（右上角紧凑微卡片承载，支持人民币折算）；
  * 3. 结构化输入/输出/缓存三指标卡（带专属图标与百分比）；
  * 4. 底部多维色彩比例条（按输入/输出/缓存读取/推理等真实比例无缝切割渲染，高度 6px）；
- * 5. 成本在"未定价"与"下界"之间诚实区分，不把未计价误读为免费。
+ * 5. 费用仅供估算，缺少价格时保留未定价状态，不在看板展开诊断说明。
  */
 
-export interface UsageKpiStats {
-  total_tokens: number;
-  total_input: number;
-  total_output: number;
-  total_cache_read: number;
-  total_cache_write: number;
-  total_reasoning: number;
-  total_calls: number;
-  estimated_cost_usd: number;
-  estimated_savings_usd?: number;
-  cost_lower_bound?: boolean;
-  prompt_cache_hit_ratio?: number | null;
-  cache_hit_rate_incomplete?: boolean;
-  cny_rate?: number;
-}
+export type UsageKpiStats = UsageStats;
 
 interface UsageKpiGridProps {
   stats: UsageKpiStats;
@@ -57,18 +46,18 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : 7.25;
   const totalTokens = stats.total_tokens ?? 0;
 
-  // 成本文案：区分"未定价"（1:1 对齐 CMP Kotlin costValue 分支）
-  const costAmount = formatUsdAmount(stats.estimated_cost_usd ?? 0);
-  let costValue: string;
-  if ((stats.total_calls ?? 0) === 0) {
-    costValue = `$${costAmount}`;
-  } else if ((stats.estimated_cost_usd ?? 0) === 0 && stats.cost_lower_bound) {
-    costValue = (s as any).usageCostUnavailable || '未定价';
-  } else if (stats.cost_lower_bound && isEnglish) {
-    costValue = `$${costAmount} (lower bound)`;
-  } else {
-    costValue = `$${costAmount}`;
-  }
+  const unpricedCalls = stats.unpriced_calls ?? 0;
+  const unpricedTokens = stats.unpriced_tokens ?? 0;
+  const uncertainCalls = stats.uncertain_calls ?? 0;
+  const incomplete = stats.cost_lower_bound || unpricedCalls > 0 || unpricedTokens > 0 || uncertainCalls > 0;
+  // 单次请求也可能只有部分价格匹配，不能仅凭 unpriced_calls == total_calls 判断全未定价。
+  const pricingMatched = (stats.model_buckets ?? []).some((b) => b.pricing_matched)
+    || stats.total_calls > unpricedCalls
+    || !incomplete;
+  const costValue = usageCostLabel(stats.estimated_cost_usd ?? 0, pricingMatched, false, s);
+  const pricingRevision = stats.pricing_revision
+    ? s.usagePricingRevision.replace('$revision', stats.pricing_revision)
+    : undefined;
 
   // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀（1:1 对齐 Kotlin）
   const ratio = stats.prompt_cache_hit_ratio;
@@ -77,7 +66,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
       ? '—'
       : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(ratio * 100)}%`;
 
-  // 中层三卡：输入 / 输出 / 缓存（正交独立、相加闭环）
+  // 缓存写入并入输入、推理并入输出；未归因单列，均直接使用后端聚合值。
   const totalInputTokens = (stats.total_input ?? 0) + (stats.total_cache_write ?? 0);
   const totalOutputTokens = (stats.total_output ?? 0) + (stats.total_reasoning ?? 0);
   const inputPct = totalTokens > 0 ? (totalInputTokens / totalTokens) * 100 : 0;
@@ -162,7 +151,9 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           {/* 预估总成本 (对齐 CMP: 无额外美元图标，主色高亮) */}
           <div>
             <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-              {(s as any).usageKpiCostTitle || '预估总花费'}
+              <StudioTooltip text={pricingRevision}>
+                <span tabIndex={pricingRevision ? 0 : undefined}>{s.usageKpiCostTitle}</span>
+              </StudioTooltip>
             </div>
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span
@@ -187,7 +178,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
         </div>
       </div>
 
-      {/* 2. 中层三指标卡：输入 / 输出 / 缓存（正交独立、相加闭环） */}
+      {/* 2. 输入 / 输出 / 缓存卡片。 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
         {/* 卡片 1：输入用量 (Prompt Input) */}
         <div
@@ -219,6 +210,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
             <span>{(s as any).usageUncachedInputLabel || '普通输入'}: {formatTokens(rawInputTokens, isEnglish)}</span>
           </div>
+
         </div>
 
         {/* 卡片 2：输出用量 (Model Output) */}
@@ -292,14 +284,15 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
               <span>{(s as any).usageCacheHitLabel || '缓存读取'}: {formatTokens(cacheReadTokens, isEnglish)}</span>
             </div>
-            {(stats.estimated_savings_usd ?? 0) > 0 && !stats.cost_lower_bound && (
+            {(stats.estimated_savings_usd ?? 0) > 0 && !incomplete && (
               <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                <span>已省 ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
+                <span>{s.usageSavedAmountLabel} ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
               </div>
             )}
           </div>
         </div>
       </div>
+
     </div>
   );
 };

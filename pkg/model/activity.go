@@ -144,14 +144,16 @@ type TopologyEvent struct {
 
 // DailyUsageBucket 每日用量聚合桶
 type DailyUsageBucket struct {
-	Date            string  `json:"date"`
-	TotalTokens     int64   `json:"total_tokens"`
-	InputTokens     int64   `json:"input_tokens"`
-	OutputTokens    int64   `json:"output_tokens"`
-	CacheTokens     int64   `json:"cache_tokens"`
-	ReasoningTokens int64   `json:"reasoning_tokens,omitempty"`
-	CallCount       int64   `json:"call_count"`
-	CostUsd         float64 `json:"cost_usd"`
+	Date               string  `json:"date"`
+	TotalTokens        int64   `json:"total_tokens"`
+	InputTokens        int64   `json:"input_tokens"`
+	OutputTokens       int64   `json:"output_tokens"`
+	CacheTokens        int64   `json:"cache_tokens"`
+	CacheWriteTokens   int64   `json:"cache_write_tokens"`
+	UnattributedTokens int64   `json:"unattributed_tokens"`
+	ReasoningTokens    int64   `json:"reasoning_tokens,omitempty"`
+	CallCount          int64   `json:"call_count"`
+	CostUsd            float64 `json:"cost_usd"`
 }
 
 // UsageStats 用量统计走势聚合实体 (对齐 Kotlin DeepUsageStats)
@@ -173,6 +175,13 @@ type UsageStats struct {
 	TotalCacheRead      int64              `json:"total_cache_read"`
 	TotalCacheWrite     int64              `json:"total_cache_write"`
 	TotalReasoning      int64              `json:"total_reasoning"`
+	TotalUnattributed   int64              `json:"total_unattributed"`
+	UnpricedCalls       int64              `json:"unpriced_calls"`
+	UnpricedTokens      int64              `json:"unpriced_tokens"`
+	UncertainCalls      int64              `json:"uncertain_calls"`
+	ExcludedCalls       int64              `json:"excluded_calls"`
+	ExcludedTokens      int64              `json:"excluded_tokens"`
+	PricingRevision     string             `json:"pricing_revision"`
 	TotalCalls          int64              `json:"total_calls"`
 	TotalConversations  int64              `json:"total_conversations"`
 	EstimatedCostUsd    float64            `json:"estimated_cost_usd"`
@@ -181,9 +190,7 @@ type UsageStats struct {
 	// AvailableModels 当前区间内真实出现过的模型清单（供前端模型筛选下拉）
 	AvailableModels []UsageModelFilterOption `json:"available_models"`
 
-	// CostLowerBound 为真表示区间内存在未匹配到价格的模型，
-	// 此时 EstimatedCostUsd 只是下界而非完整成本
-	// （1:1 对齐 Kotlin `DeepUsageStats.costLowerBound`）。
+	// CostLowerBound 表示价格、用量或身份不完整；金额仅为已知部分，不是完整账单。
 	CostLowerBound bool `json:"cost_lower_bound"`
 	// PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据
 	// （1:1 对齐 Kotlin `DeepUsageStats.promptCacheHitRatio`）。
@@ -202,18 +209,23 @@ type UsageStats struct {
 
 // UsageModelBucket 单模型聚合桶（1:1 对齐 Kotlin `usage/ModelUsageBucket`）。
 type UsageModelBucket struct {
-	ID          string  `json:"id"`
-	DisplayName string  `json:"display_name"`
-	TotalTokens int64   `json:"total_tokens"`
-	Input       int64   `json:"input"`
-	Output      int64   `json:"output"`
-	CacheRead   int64   `json:"cache_read"`
-	CacheWrite  int64   `json:"cache_write"`
-	Reasoning   int64   `json:"reasoning"`
-	Calls       int64   `json:"calls"`
-	CostUsd     float64 `json:"cost_usd"`
-	SavingsUsd  float64 `json:"savings_usd"`
-	// PricingMatched 为真表示该模型在计价目录中命中价格
+	ID             string  `json:"id"`
+	DisplayName    string  `json:"display_name"`
+	TotalTokens    int64   `json:"total_tokens"`
+	Input          int64   `json:"input"`
+	Output         int64   `json:"output"`
+	CacheRead      int64   `json:"cache_read"`
+	CacheWrite     int64   `json:"cache_write"`
+	Reasoning      int64   `json:"reasoning"`
+	Unattributed   int64   `json:"unattributed"`
+	UnpricedCalls  int64   `json:"unpriced_calls"`
+	UnpricedTokens int64   `json:"unpriced_tokens"`
+	UncertainCalls int64   `json:"uncertain_calls"`
+	PricingStatus  string  `json:"pricing_status"`
+	Calls          int64   `json:"calls"`
+	CostUsd        float64 `json:"cost_usd"`
+	SavingsUsd     float64 `json:"savings_usd"`
+	// PricingMatched 表示至少一笔调用命中价格，不代表整组完整计价。
 	PricingMatched bool `json:"pricing_matched"`
 	// CostLowerBound 为真表示该模型成本只是下界
 	CostLowerBound bool `json:"cost_lower_bound"`

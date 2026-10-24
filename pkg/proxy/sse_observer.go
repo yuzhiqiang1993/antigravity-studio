@@ -3,11 +3,15 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -26,6 +30,8 @@ type StreamObserver interface {
 // SSEMetrics 兼容既有调用方的流式性能指标结构体
 type SSEMetrics struct {
 	ResponseError               bool
+	ResponseID                  string
+	UsageComplete               bool
 	FirstTokenMs                int64
 	LastTokenMs                 int64
 	TotalTokens                 int
@@ -42,6 +48,7 @@ type SSEMetrics struct {
 	InputTokens                 int
 	OutputTokens                int
 	CacheReadTokens             int
+	CacheWriteTokens            int
 	ReasoningTokens             int
 }
 
@@ -65,15 +72,23 @@ type DefaultStreamObserver struct {
 	lastChunkTime        time.Time
 
 	// 上游汇报的真实 Usage
-	inputTokens      int
-	outputTokens     int
-	cacheReadTokens  int
-	reasoningTokens  int
-	totalTokens      int
-	hasUpstreamUsage bool
-	toolCallName     string
-	responseModelID  string
-	responseError    bool
+	inputTokens              int
+	outputTokens             int
+	cacheReadTokens          int
+	reasoningTokens          int
+	totalTokens              int
+	hasUpstreamUsage         bool
+	toolCallName             string
+	responseModelID          string
+	responseError            bool
+	responseID               string
+	usage                    *NeutralUsage
+	usageProtocol            string
+	usageInvalid             bool
+	streamCompleted          bool
+	finalUsageObserved       bool
+	responseStatusIncomplete bool
+	cacheWriteTokens         int
 
 	onChunk func(tokens int, isFirst bool)
 	onModel []func(string)
@@ -134,6 +149,7 @@ func (o *DefaultStreamObserver) appendEventBytes(data []byte) {
 	if len(data) > maxSSEEventBytes-o.eventBuffer.Len() {
 		o.eventBuffer = bytes.Buffer{}
 		o.eventOverflow = true
+		o.usageInvalid = true
 		return
 	}
 	_, _ = o.eventBuffer.Write(data)
@@ -161,6 +177,9 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 	o.thirdPreviousByte = 0
 
 	raw = bytes.TrimSpace(raw)
+	if bytes.Equal(raw, []byte("data: [DONE]")) || bytes.Equal(raw, []byte("[DONE]")) {
+		o.observeDoneMarker()
+	}
 	if len(raw) == 0 || bytes.Equal(raw, []byte("data: [DONE]")) || bytes.Equal(raw, []byte("[DONE]")) {
 		o.eventBuffer.Reset()
 		return
@@ -206,7 +225,11 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 	// 提取完数据后，重置 eventBuffer 供下一个 SSE 帧复用底层切片
 	o.eventBuffer.Reset()
 
-	if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
+	if bytes.Equal(payload, []byte("[DONE]")) {
+		o.observeDoneMarker()
+		return
+	}
+	if len(payload) == 0 {
 		return
 	}
 
@@ -216,6 +239,7 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time) {
 	var anyVal any
 	if err := json.Unmarshal(payload, &anyVal); err != nil {
+		o.usageInvalid = true
 		return
 	}
 
@@ -224,13 +248,14 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 	case map[string]any:
 		root = v
 	case []any:
-		if len(v) > 0 {
-			if last, ok := v[len(v)-1].(map[string]any); ok {
-				root = last
-			}
+		for _, item := range v {
+			raw, _ := json.Marshal(item)
+			o.parsePayloadBytes(raw, now)
 		}
+		return
 	}
 	if root == nil {
+		o.usageInvalid = true
 		return
 	}
 
@@ -249,77 +274,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 
 	o.responseError = o.responseError || rawResponseFailed(anyVal)
 
-	// 2. 检查 Google Cloud Code 的 usageMetadata（支持 effectiveRoot 与 root）
-	var um map[string]any
-	if u, ok := effectiveRoot["usageMetadata"].(map[string]any); ok {
-		um = u
-	} else if u, ok := root["usageMetadata"].(map[string]any); ok {
-		um = u
-	}
-
-	if um != nil {
-		o.hasUpstreamUsage = true
-		// 1:1 对齐 CMP OfficialPassthroughUsage.parseGeminiUsage:
-		// Google 的 promptTokenCount 包含 cachedContentTokenCount，纯输入需扣减缓存
-		prompt := 0
-		cached := 0
-		if p, ok := um["promptTokenCount"].(float64); ok {
-			prompt = int(p)
-		} else if p, ok := um["prompt_token_count"].(float64); ok {
-			prompt = int(p)
-		}
-		if cr, ok := um["cachedContentTokenCount"].(float64); ok {
-			cached = int(cr)
-		} else if cr, ok := um["cached_content_token_count"].(float64); ok {
-			cached = int(cr)
-		}
-
-		if cached > 0 && prompt >= cached {
-			o.inputTokens = prompt - cached
-			o.cacheReadTokens = cached
-		} else {
-			o.inputTokens = prompt
-			o.cacheReadTokens = cached
-		}
-
-		if c, ok := um["candidatesTokenCount"].(float64); ok {
-			o.outputTokens = int(c)
-		} else if c, ok := um["candidates_token_count"].(float64); ok {
-			o.outputTokens = int(c)
-		}
-		if th, ok := um["thoughtsTokenCount"].(float64); ok {
-			o.reasoningTokens = int(th)
-		} else if th, ok := um["thoughts_token_count"].(float64); ok {
-			o.reasoningTokens = int(th)
-		}
-		if tt, ok := um["totalTokenCount"].(float64); ok {
-			o.totalTokens = int(tt)
-		} else if tt, ok := um["total_token_count"].(float64); ok {
-			o.totalTokens = int(tt)
-		} else {
-			o.totalTokens = prompt + o.outputTokens + o.reasoningTokens
-		}
-	} else {
-		// OpenAI 格式 usage
-		var usage map[string]any
-		if u, ok := effectiveRoot["usage"].(map[string]any); ok {
-			usage = u
-		} else if u, ok := root["usage"].(map[string]any); ok {
-			usage = u
-		}
-		if usage != nil {
-			o.hasUpstreamUsage = true
-			if pt, ok := usage["prompt_tokens"].(float64); ok {
-				o.inputTokens = int(pt)
-			}
-			if ct, ok := usage["completion_tokens"].(float64); ok {
-				o.outputTokens = int(ct)
-			}
-			if tt, ok := usage["total_tokens"].(float64); ok {
-				o.totalTokens = int(tt)
-			}
-		}
-	}
+	o.observeUsage(root, effectiveRoot)
 
 	// 3. 提取文本内容与计算该 Chunk 的增量 Token
 	chunkTokens := 0
@@ -417,6 +372,10 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 	if o.eventOverflow {
 		o.dropEvent()
 	} else if o.eventBuffer.Len() > 0 {
+		// A payload without its SSE event boundary may be truncated, even if valid JSON.
+		if len(bytes.TrimSpace(o.eventBuffer.Bytes())) > 0 {
+			o.usageInvalid = true
+		}
 		o.processEvent(time.Now())
 	}
 
@@ -437,7 +396,7 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 
 	total := o.totalTokens
 	if total == 0 {
-		total = o.inputTokens + outTokens
+		total = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
 	}
 
 	firstMs := int64(0)
@@ -467,23 +426,21 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		StallCount:                  o.stallCount,
 		StallDurationMs:             o.stallDurationMs,
 		InputTokens:                 o.inputTokens,
-		OutputTokens:                outTokens,
+		OutputTokens:                o.outputTokens,
 		TotalTokens:                 total,
 	}
 }
 
-// StreamSSEThrough 零内存拷贝流式直通传输，兼顾实时打字机与 Version 5 Token / TPS 统计
+var errIncompleteSSE = errors.New("上游 SSE 在协议终止事件前结束")
+
+// StreamSSEThrough 增量直通传输，兼顾实时打字机与 Version 5 Token / TPS 统计
 func StreamSSEThrough(
 	w http.ResponseWriter,
 	r io.Reader,
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		_, err := io.Copy(w, r)
-		return nil, err
-	}
+	flusher, _ := w.(http.Flusher)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -496,6 +453,7 @@ func StreamSSEThrough(
 	defer sseBufferPool.Put(bufPtr)
 	buf := *bufPtr
 
+	var streamErr error
 	for {
 		n, err := r.Read(buf)
 		if n > 0 {
@@ -504,20 +462,27 @@ func StreamSSEThrough(
 			_ = observer.FeedBytes(chunk)
 			_, writeErr := w.Write(chunk)
 			if writeErr != nil {
-				return nil, writeErr
-			}
-			flusher.Flush()
-		}
-		if err != nil {
-			if err == io.EOF {
+				streamErr = writeErr
 				break
 			}
-			return nil, err
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			streamErr = err
+			break
 		}
 	}
 
 	duration := time.Since(start).Milliseconds()
 	m := observer.Finalize(duration, http.StatusOK)
+	if streamErr == nil && !observer.streamCompleted && !observer.responseError {
+		streamErr = errIncompleteSSE
+	}
 
 	tps := 0.0
 	if m.TokensPerSecond != nil {
@@ -526,6 +491,8 @@ func StreamSSEThrough(
 
 	return &SSEMetrics{
 		ResponseError:               observer.responseError,
+		ResponseID:                  observer.responseID,
+		UsageComplete:               observer.usageComplete() && streamErr == nil,
 		FirstTokenMs:                m.FirstTokenMs,
 		LastTokenMs:                 m.LastTokenMs,
 		TotalTokens:                 m.TotalTokens,
@@ -542,8 +509,236 @@ func StreamSSEThrough(
 		InputTokens:                 m.InputTokens,
 		OutputTokens:                m.OutputTokens,
 		CacheReadTokens:             observer.cacheReadTokens,
+		CacheWriteTokens:            observer.cacheWriteTokens,
 		ReasoningTokens:             observer.reasoningTokens,
-	}, nil
+	}, streamErr
+}
+
+// Write lets conversion observe the upstream bytes, never its locally encoded IDs/usage.
+func (o *DefaultStreamObserver) Write(p []byte) (int, error) {
+	_ = o.FeedBytes(p)
+	return len(p), nil
+}
+
+func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
+	if o.responseID == "" {
+		o.responseID = rawResponseID(root)
+	}
+	eventType := stringValue(root, "type")
+	switch eventType {
+	case "message_start", "message_delta", "message_stop":
+		o.usageProtocol = "anthropic"
+	case "response.created", "response.in_progress", "response.completed", "response.done", "response.incomplete", "response.failed":
+		o.usageProtocol = "responses"
+	}
+	if eventType == "message_stop" || eventType == "response.completed" || eventType == "response.done" {
+		o.streamCompleted = true
+		o.responseStatusIncomplete = false
+	}
+	if _, present := effective["status"]; present {
+		o.responseStatusIncomplete = stringValue(effective, "status") != "completed"
+	}
+	if message, ok := mapValue(root, "message"); ok && eventType == "message_start" {
+		effective = message
+	}
+	if stringValue(effective, "type") == "message" {
+		o.usageProtocol = "anthropic"
+	}
+	// Chat Completions permits a finish_reason followed by EOF; keep that contract.
+	for _, item := range arrayValue(effective, "choices") {
+		if choice, ok := item.(map[string]any); ok && stringValue(choice, "finish_reason") != "" {
+			o.streamCompleted = true
+		}
+	}
+	for _, item := range arrayValue(effective, "candidates") {
+		if candidate, ok := item.(map[string]any); ok && stringValue(candidate, "finishReason") != "" {
+			o.streamCompleted = true
+		}
+	}
+
+	var next *NeutralUsage
+	if _, ok := mapValue(effective, "usageMetadata"); ok {
+		o.usageProtocol = "gemini"
+		next = geminiUsageFromRoot(effective)
+	} else if _, ok := mapValue(root, "usageMetadata"); ok {
+		o.usageProtocol = "gemini"
+		next = geminiUsageFromRoot(root)
+	} else if usage, ok := mapValue(effective, "usage"); ok {
+		if _, present := usage["cache_read_input_tokens"]; present {
+			o.usageProtocol = "anthropic"
+		}
+		if _, present := usage["cache_creation_input_tokens"]; present {
+			o.usageProtocol = "anthropic"
+		}
+		if o.usageProtocol == "anthropic" {
+			next = anthropicUsage(usage)
+		} else {
+			if o.usageProtocol != "responses" {
+				o.usageProtocol = "openai"
+			}
+			next = parseOpenAIUsage(effective)
+		}
+	}
+	if next == nil {
+		return
+	}
+	for _, container := range []map[string]any{root, effective} {
+		for _, key := range []string{"usage", "usageMetadata"} {
+			if usage, ok := mapValue(container, key); ok && !validUsageNumbers(usage) {
+				o.usageInvalid = true
+				return
+			}
+		}
+	}
+	o.hasUpstreamUsage = true
+	if (eventType == "message_delta" && next.OutputTokens != nil) ||
+		((eventType == "response.completed" || eventType == "response.done") && next.InputTokens != nil && next.OutputTokens != nil) {
+		o.finalUsageObserved = true
+	}
+	if o.usage == nil {
+		o.usage = &NeutralUsage{}
+	}
+	// Usage frames are cumulative snapshots. Explicit zero replaces an older value;
+	// absent fields preserve message_start input and later message_delta output.
+	merge := func(dst **int64, src *int64) {
+		if src != nil {
+			v := *src
+			if v < 0 {
+				o.usageInvalid = true
+				v = 0
+			}
+			*dst = &v
+		}
+	}
+	merge(&o.usage.InputTokens, next.InputTokens)
+	merge(&o.usage.OutputTokens, next.OutputTokens)
+	merge(&o.usage.CacheReadTokens, next.CacheReadTokens)
+	merge(&o.usage.CacheWriteTokens, next.CacheWriteTokens)
+	merge(&o.usage.ReasoningTokens, next.ReasoningTokens)
+	// An older total is not authoritative after a partial cumulative update.
+	o.usage.TotalTokens = nil
+	merge(&o.usage.TotalTokens, next.TotalTokens)
+	value := func(p *int64) int {
+		if p == nil {
+			return 0
+		}
+		return int(*p)
+	}
+	o.inputTokens = value(o.usage.InputTokens)
+	o.outputTokens = value(o.usage.OutputTokens)
+	o.cacheReadTokens = value(o.usage.CacheReadTokens)
+	o.cacheWriteTokens = value(o.usage.CacheWriteTokens)
+	o.reasoningTokens = value(o.usage.ReasoningTokens)
+	// Only the accounting view is exclusive. NeutralUsage and downstream wire
+	// retain the original protocol's inclusive/exclusive definitions.
+	if o.usageProtocol != "anthropic" {
+		if o.cacheReadTokens > o.inputTokens {
+			o.usageInvalid = true
+		}
+		o.inputTokens = max(0, o.inputTokens-o.cacheReadTokens)
+	}
+	if o.usageProtocol == "openai" || o.usageProtocol == "responses" {
+		if o.reasoningTokens > o.outputTokens {
+			o.usageInvalid = true
+		}
+		o.outputTokens = max(0, o.outputTokens-o.reasoningTokens)
+	}
+	o.totalTokens = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
+	if o.usage.TotalTokens != nil {
+		if value(o.usage.TotalTokens) < o.totalTokens {
+			o.usageInvalid = true
+		}
+		o.totalTokens = value(o.usage.TotalTokens)
+	}
+}
+
+func (o *DefaultStreamObserver) observeDoneMarker() {
+	if o.usageProtocol != "anthropic" && o.usageProtocol != "responses" {
+		o.streamCompleted = true
+	}
+}
+
+func validUsageNumbers(usage map[string]any) bool {
+	for key, value := range usage {
+		switch key {
+		case "prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens",
+			"cached_tokens", "cache_read_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "reasoning_tokens",
+			"promptTokenCount", "candidatesTokenCount", "cachedContentTokenCount", "thoughtsTokenCount", "totalTokenCount",
+			"prompt_token_count", "candidates_token_count", "cached_content_token_count", "thoughts_token_count", "total_token_count":
+			n, ok := value.(float64)
+			// JSON numbers must be nonnegative, exact integers representable by the decoder.
+			if !ok || n < 0 || n >= 1<<53 || math.Trunc(n) != n {
+				return false
+			}
+		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details":
+			if value != nil {
+				details, ok := value.(map[string]any)
+				if !ok || !validUsageNumbers(details) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func (o *DefaultStreamObserver) usageComplete() bool {
+	return o.usage != nil && o.usage.InputTokens != nil && o.usage.OutputTokens != nil &&
+		o.streamCompleted && !o.usageInvalid && !o.responseError && !o.responseStatusIncomplete &&
+		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
+}
+
+func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *SSEMetrics {
+	if metrics == nil {
+		metrics = &SSEMetrics{}
+	}
+	metrics.ResponseID = o.responseID
+	metrics.ResponseError = metrics.ResponseError || o.responseError
+	metrics.UsageComplete = complete && o.usageComplete() && !metrics.ResponseError
+	metrics.InputTokens, metrics.OutputTokens = o.inputTokens, o.outputTokens
+	metrics.CacheReadTokens, metrics.CacheWriteTokens = o.cacheReadTokens, o.cacheWriteTokens
+	metrics.ReasoningTokens, metrics.TotalTokens = o.reasoningTokens, o.totalTokens
+	return metrics
+}
+
+func observeNonStreamUsage(body []byte, metrics *SSEMetrics, onModel ...func(string)) *SSEMetrics {
+	o := NewStreamObserver(nil, onModel...)
+	o.parsePayloadBytes(body, time.Now())
+	o.streamCompleted = true // Complete JSON body; explicit non-completed statuses still veto completeness.
+	o.finalUsageObserved = true
+	metrics = o.applyUsage(metrics, true)
+	reason := ReasonNonStreaming
+	metrics.SpeedUnmeasurableReason = &reason
+	return metrics
+}
+
+const maxUpstreamResponseIDBytes = 256
+
+func safeResponseID(id string) string {
+	if id == "" || len(id) > maxUpstreamResponseIDBytes || !utf8.ValidString(id) ||
+		strings.IndexFunc(id, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
+		return ""
+	}
+	return id
+}
+
+func rawResponseID(root map[string]any) string {
+	// Do not recurse through content/tool items: their IDs are not response IDs.
+	if id := safeResponseID(stringValue(root, "responseId")); id != "" {
+		return id
+	}
+	for _, key := range []string{"response", "message"} {
+		if nested, ok := mapValue(root, key); ok {
+			if id := safeResponseID(firstStringValue([]string{"responseId", "id"}, nested)); id != "" {
+				return id
+			}
+		}
+	}
+	if root["choices"] != nil || root["output"] != nil || root["object"] == "response" ||
+		root["object"] == "chat.completion" || root["object"] == "chat.completion.chunk" || root["type"] == "message" {
+		return safeResponseID(stringValue(root, "id"))
+	}
+	return ""
 }
 
 func rawResponseModelID(value any) string {
@@ -574,7 +769,11 @@ func rawResponseModelID(value any) string {
 func rawResponseFailed(value any) bool {
 	switch root := value.(type) {
 	case map[string]any:
-		if root["error"] != nil || root["type"] == "error" || root["type"] == "response.failed" {
+		// Match the Gemini neutral decoder: policy refusal can end without candidates.
+		if feedback, ok := mapValue(root, "promptFeedback"); ok && stringValue(feedback, "blockReason") != "" {
+			return true
+		}
+		if root["error"] != nil || root["type"] == "error" || root["type"] == "response.failed" || root["type"] == "response.incomplete" || root["status"] == "failed" || root["status"] == "incomplete" {
 			return true
 		}
 		for _, key := range []string{"response", "message"} {
@@ -634,12 +833,19 @@ func (c *responseIdentityCapture) Write(p []byte) (int, error) {
 }
 
 // copyResponseWithModelObservation 不预读、不改变响应字节，只旁路保留至多 64 KiB。
-// 超限、复制失败或非 JSON 的响应不推断模型身份。
+// 超限或非 JSON 的响应不推断身份；复制失败仍保留已取得的有效 JSON 观测。
 func copyResponseWithModelObservation(w io.Writer, body io.Reader, onModel func(string)) (bool, error) {
+	metrics, err := copyResponseWithUsageObservation(w, body, onModel)
+	return metrics.ResponseError, err
+}
+
+func copyResponseWithUsageObservation(w io.Writer, body io.Reader, onModel func(string)) (*SSEMetrics, error) {
 	capture := &responseIdentityCapture{}
 	_, err := io.Copy(w, io.TeeReader(body, capture))
-	if err == nil && !capture.overflow {
-		return observeResponseModel(capture.Bytes(), onModel), nil
+	if !capture.overflow {
+		metrics := observeNonStreamUsage(capture.Bytes(), nil, onModel)
+		metrics.UsageComplete = metrics.UsageComplete && err == nil
+		return metrics, err
 	}
-	return false, err
+	return &SSEMetrics{}, err
 }

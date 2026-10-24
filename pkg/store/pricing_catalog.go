@@ -1,34 +1,47 @@
 package store
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
 
-var (
-	dateSuffixRegex           = regexp.MustCompile(`[-@](?:default(?:-(?:20\d{6}|20\d{2}-\d{2}-\d{2}))?|(?:20\d{6}|20\d{2}-\d{2}-\d{2}))?$`)
-	versionHyphenRegex        = regexp.MustCompile(`(\d)-(\d)`)
-	versionDotRegex           = regexp.MustCompile(`(\d)\.(\d)`)
-	geminiInternalSuffixRegex = regexp.MustCompile(`-(?:n|control|safety(?:-[a-z0-9]+)*)$`)
-	reasoningSuffixRegex      = regexp.MustCompile(`-(?:extra-low|adaptive|x-high|x_high|xhigh|medium|standard|minimal|thinking|direct|default|auto|high|max|low|off)$`)
+// Only these version spellings are known equivalents. In particular, dates,
+// deployment names, reasoning variants and provider namespaces are not aliases.
+var pricingVersionPattern = regexp.MustCompile(`^(gemini-|claude-(?:opus|sonnet|haiku)-|gpt-|qwen|deepseek-v|glm-|grok-)([0-9]{1,2})([.-])([0-9]{1,2})(-[a-z][a-z0-9-]*)?$`)
+var pricingTokenTierPattern = regexp.MustCompile(`^(.+)_above_([1-9][0-9]*)(k?)_tokens$`)
+
+const (
+	pricingInput uint8 = 1 << iota
+	pricingOutput
+	pricingCacheRead
+	pricingCacheWrite
+	pricingReasoning
 )
 
-// TierRate 长上下文阶梯费率（单位：美元 / 百万 Token）
+// TierRate 长上下文阶梯费率（单位：美元 / 百万 Token）。未声明的维度继承前一档。
 type TierRate struct {
 	ThresholdTokens int64   `json:"threshold_tokens"`
 	Input           float64 `json:"input"`
 	Output          float64 `json:"output"`
 	CacheRead       float64 `json:"cache_read"`
 	CacheWrite      float64 `json:"cache_write"`
+	Reasoning       float64 `json:"reasoning"`
+	present         uint8
 }
 
-// ModelPricingRate 单模型计费费率（单位：美元 / 百万 Token）
+// ModelPricingRate 单模型计费费率（单位：美元 / 百万 Token）。
+// LookupRate 保留旧的数值接口；判断缺价应使用 EstimateCost，而不能用 rate == 0。
 type ModelPricingRate struct {
 	Input      float64   `json:"input"`
 	Output     float64   `json:"output"`
@@ -36,25 +49,48 @@ type ModelPricingRate struct {
 	CacheWrite float64   `json:"cache_write"`
 	Reasoning  float64   `json:"reasoning"`
 	AboveTier  *TierRate `json:"above_tier,omitempty"`
+
+	present             uint8
+	tiers               []TierRate
+	reasoningFromOutput bool
 }
 
-// PricingCatalog 5.6MB pricing_catalog.json 本地计价目录解析引擎
+// PricingEstimate 为单次请求的已知成本。Matched 表示找到价格键，Complete 表示
+// 所有实际使用的维度均有费率；缺价时仍返回已知部分，不能将其当作完整账单。
+type PricingEstimate struct {
+	CostUSD    float64
+	SavingsUSD float64
+	Matched    bool
+	Complete   bool
+	Key        string
+}
+
+// pricingData 发布后不可变，快照和后续 Configure 可以安全共享。
+type pricingData struct {
+	rates map[string]ModelPricingRate
+	hash  [sha256.Size]byte
+}
+
+// PricingCatalog 本地计价目录。不读取应用配置，不发起网络请求。
 type PricingCatalog struct {
-	mu       sync.RWMutex
-	rates    map[string]ModelPricingRate
-	filePath string
+	mu          sync.RWMutex
+	data        *pricingData
+	aliases     map[string][]string
+	revision    string
+	filePath    string
+	defaultPath string
+	defaultData *pricingData // FromJSON 的内存默认目录
+	frozen      bool
 }
 
 // NewPricingCatalog 创建计价目录引擎，优先读取 Studio 自身目录，
-// 缺失时自动探测试图复用宿主已有的 pricing_catalog.json（对齐 CMP 候选目录探测体系）。
+// 缺失时自动探测并复用宿主已有的 pricing_catalog.json。
 func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
 	p := NewAppDataPaths()
 	if len(paths) > 0 && paths[0] != nil {
 		p = paths[0]
 	}
 	catalogPath := filepath.Join(p.RootDir(), "pricing_catalog.json")
-
-	// 候选探测路径（当 Studio 目录尚未下载大盘文件时，复用本地 IDE 已下载的 5.5MB 官方权威大盘）
 	if fi, err := os.Stat(catalogPath); err != nil || fi.Size() == 0 {
 		userHome, _ := os.UserHomeDir()
 		candidates := []string{
@@ -69,437 +105,628 @@ func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
 			}
 		}
 	}
-
 	return NewPricingCatalogFromFile(catalogPath)
 }
 
-// NewPricingCatalogFromFile 从指定文件路径加载计价字典
+// NewPricingCatalogFromFile 保留旧构造签名；加载失败得到空目录。
+// 需要获知加载错误的调用方必须在查询前检查 Configure 或 Reload 的返回值。
 func NewPricingCatalogFromFile(filePath string) *PricingCatalog {
-	pc := &PricingCatalog{
-		rates:    make(map[string]ModelPricingRate),
-		filePath: filePath,
-	}
+	pc := NewPricingCatalogFromJSON([]byte(`{}`))
+	pc.defaultPath = filePath
+	pc.defaultData = nil
+	pc.filePath = filePath
 	_ = pc.Reload()
 	return pc
 }
 
-// NewPricingCatalogFromJSON 直接从 JSON 字节切片构建计价目录（用于测试）
+// NewPricingCatalogFromJSON 构建隔离的内存目录；无效 JSON 得到空目录。
 func NewPricingCatalogFromJSON(data []byte) *PricingCatalog {
-	pc := &PricingCatalog{
-		rates: make(map[string]ModelPricingRate),
+	parsed, err := parsePricingJSON(data)
+	if err != nil {
+		parsed, _ = parsePricingJSON([]byte(`{}`))
 	}
-	pc.parseJSON(data)
-	return pc
+	return &PricingCatalog{
+		data: parsed, defaultData: parsed,
+		revision: pricingRevision(parsed, nil),
+	}
 }
 
-// Reload 重新从磁盘加载价格目录
-func (pc *PricingCatalog) Reload() error {
+// Configure 原子切换价格来源及显式别名。空路径恢复构造时的默认来源；
+// FromJSON 的默认来源始终为原始内存目录。nil aliases 清除先前配置的别名。
+// 每次读取文件并核对内容 hash（即使 mtime/size 没变），内容不变时不重复解析。
+// 失败不改变旧状态，但调用方必须停止本次查询，不能把旧价当作指定文件的价。
+func (pc *PricingCatalog) Configure(filePath string, aliases map[string][]string) error {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
-
-	data, err := os.ReadFile(pc.filePath)
+	if pc.frozen {
+		return fmt.Errorf("pricing snapshot is read-only")
+	}
+	normalized, err := normalizePricingAliases(aliases)
 	if err != nil {
-		// 文件不存在时优雅降级为空目录，不产生致命崩溃
 		return err
 	}
+	if filePath == "" {
+		filePath = pc.defaultPath
+	}
+	return pc.configureLocked(filePath, normalized)
+}
 
-	pc.parseJSON(data)
+func (pc *PricingCatalog) configureLocked(filePath string, aliases map[string][]string) error {
+	data := pc.defaultData
+	if filePath != "" || data == nil {
+		raw, err := os.ReadFile(filePath)
+		if err != nil {
+			return fmt.Errorf("read pricing catalog %q: %w", filePath, err)
+		}
+		hash := sha256.Sum256(raw)
+		if pc.data != nil && hash == pc.data.hash {
+			data = pc.data
+		} else {
+			data, err = parsePricingJSON(raw)
+			if err != nil {
+				return fmt.Errorf("parse pricing catalog %q: %w", filePath, err)
+			}
+		}
+	}
+	pc.data = data
+	pc.filePath = filePath
+	pc.aliases = aliases
+	pc.revision = pricingRevision(data, aliases)
 	return nil
 }
 
-// Count 返回已加载有效计费模型的总数
+// Reload 刷新当前成功配置的来源，保留显式别名；加载失败保留有效表并返回错误。
+func (pc *PricingCatalog) Reload() error {
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	if pc.frozen {
+		return fmt.Errorf("pricing snapshot is read-only")
+	}
+	return pc.configureLocked(pc.filePath, pc.aliases)
+}
+
+// Snapshot 返回固定价格及别名的只读视图；一次统计的全部请求应使用同一快照。
+func (pc *PricingCatalog) Snapshot() *PricingCatalog {
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	return &PricingCatalog{data: pc.data, aliases: pc.aliases, revision: pc.revision, frozen: true}
+}
+
+// Revision 是价格文件内容与规范化、有序别名的 SHA-256，不依赖路径或 mtime。
+func (pc *PricingCatalog) Revision() string {
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	return pc.revision
+}
+
+func pricingRevision(data *pricingData, aliases map[string][]string) string {
+	encoded, _ := json.Marshal(aliases)
+	h := sha256.New()
+	_, _ = h.Write(data.hash[:])
+	_, _ = h.Write(encoded)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// Count 返回精确价格键数量，不包含配置别名或自动生成的拼写变体。
 func (pc *PricingCatalog) Count() int {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
-	return len(pc.rates)
+	if pc.data == nil {
+		return 0
+	}
+	return len(pc.data.rates)
 }
 
-func (pc *PricingCatalog) parseJSON(data []byte) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return
-	}
+func pricingKey(key string) string { return strings.ToLower(strings.TrimSpace(key)) }
 
-	rates := make(map[string]ModelPricingRate)
-
-	topKeys := make([]string, 0, len(root))
-	for k := range root {
-		topKeys = append(topKeys, k)
-	}
-	sort.Strings(topKeys)
-
-	for _, topKey := range topKeys {
-		topVal := root[topKey]
-		topObj, ok := topVal.(map[string]any)
-		if !ok {
+func normalizePricingAliases(aliases map[string][]string) (map[string][]string, error) {
+	var normalized map[string][]string
+	for canonical, keys := range aliases {
+		canonical = pricingKey(canonical)
+		if canonical == "" {
+			return nil, fmt.Errorf("empty canonical pricing alias")
+		}
+		if len(keys) == 0 {
 			continue
 		}
-
-		modelsObj, hasModels := topObj["models"].(map[string]any)
-		if hasModels {
-			providerID := topKey
-			if idStr, ok := topObj["id"].(string); ok && idStr != "" {
-				providerID = idStr
+		if normalized == nil {
+			normalized = make(map[string][]string)
+		}
+		if _, exists := normalized[canonical]; exists {
+			return nil, fmt.Errorf("duplicate canonical pricing alias %q", canonical)
+		}
+		for _, key := range keys {
+			key = pricingKey(key)
+			if key == "" {
+				return nil, fmt.Errorf("empty pricing key for alias %q", canonical)
 			}
+			normalized[canonical] = append(normalized[canonical], key)
+		}
+	}
+	return normalized, nil
+}
 
-			modelKeys := make([]string, 0, len(modelsObj))
-			for mk := range modelsObj {
-				modelKeys = append(modelKeys, mk)
+func parsePricingJSON(raw []byte) (*pricingData, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var root map[string]any
+	if err := decoder.Decode(&root); err != nil {
+		return nil, err
+	}
+	if root == nil {
+		return nil, fmt.Errorf("pricing catalog must be an object")
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("trailing pricing JSON: %v", err)
+	}
+	rates := make(map[string]ModelPricingRate)
+	// canonical_model_id is an explicit alias, but multiple providers claiming
+	// the same alias are ambiguous. Never select a provider by iteration order.
+	canonicalKeys := make(map[string]string)
+	for _, topKey := range sortedPricingKeys(root) {
+		if topKey == "sample_spec" {
+			continue // LiteLLM's schema documentation contains strings, not rates.
+		}
+		obj, ok := root[topKey].(map[string]any)
+		if !ok {
+			continue // Catalog metadata (e.g. LiteLLM sample_spec) is not a rate.
+		}
+		if models, ok := obj["models"].(map[string]any); ok {
+			provider := topKey
+			if id, ok := obj["id"].(string); ok && strings.TrimSpace(id) != "" {
+				provider = id
 			}
-			sort.Strings(modelKeys)
-
-			for _, modelKey := range modelKeys {
-				modelVal := modelsObj[modelKey]
-				modelObj, ok := modelVal.(map[string]any)
+			provider = pricingKey(provider)
+			for _, modelKey := range sortedPricingKeys(models) {
+				modelObj, ok := models[modelKey].(map[string]any)
 				if !ok {
 					continue
 				}
-				rate, valid := parseCost(modelObj)
+				rate, valid, err := parseCost(modelObj)
+				if err != nil {
+					return nil, fmt.Errorf("%s/%s: %w", provider, modelKey, err)
+				}
 				if !valid {
 					continue
 				}
-
-				registerKey(rates, modelKey, rate, providerID)
-				if id, ok := modelObj["id"].(string); ok && id != "" {
-					registerKey(rates, id, rate, providerID)
+				key := qualifiedPricingKey(provider, modelKey)
+				if err := registerPricingKey(rates, key, rate); err != nil {
+					return nil, err
 				}
-				if canon, ok := modelObj["canonical_model_id"].(string); ok && canon != "" {
-					registerKey(rates, canon, rate, "")
-				}
-			}
-		} else {
-			// 顶层平铺模型
-			rate, valid := parseCost(topObj)
-			if valid {
-				registerKey(rates, topKey, rate, "")
-			}
-		}
-	}
-
-	pc.rates = rates
-}
-
-func registerKey(rates map[string]ModelPricingRate, key string, rate ModelPricingRate, provider string) {
-	norm := strings.ToLower(strings.TrimSpace(key))
-	norm = strings.TrimPrefix(norm, "models/")
-	if norm == "" {
-		return
-	}
-
-	setRate(rates, norm, rate, provider)
-
-	if provider != "" && !strings.HasPrefix(norm, strings.ToLower(provider)+"/") {
-		setRate(rates, strings.ToLower(provider)+"/"+norm, rate, provider)
-	}
-	if versionDotRegex.MatchString(norm) {
-		setRate(rates, versionDotRegex.ReplaceAllString(norm, "$1-$2"), rate, provider)
-	}
-	if versionHyphenRegex.MatchString(norm) {
-		setRate(rates, versionHyphenRegex.ReplaceAllString(norm, "$1.$2"), rate, provider)
-	}
-}
-
-func setRate(rates map[string]ModelPricingRate, k string, rate ModelPricingRate, provider string) {
-	if k == "" {
-		return
-	}
-	existing, exists := rates[k]
-	if !exists {
-		rates[k] = rate
-		return
-	}
-
-	isPositive := rate.Input > 0 || rate.Output > 0
-	existingPositive := existing.Input > 0 || existing.Output > 0
-
-	if !existingPositive && isPositive {
-		rates[k] = rate
-	} else if existingPositive && !isPositive {
-		// 保留既有的有效正费率，拒绝被全零套餐冲洗
-		return
-	} else {
-		// 两者皆为正费率（或皆为0）时，若当前 provider 不包含 "plan"，优先使用
-		if !strings.Contains(strings.ToLower(provider), "plan") {
-			rates[k] = rate
-		}
-	}
-}
-
-func parseCost(obj map[string]any) (ModelPricingRate, bool) {
-	var rate ModelPricingRate
-
-	costObj, hasCost := obj["cost"].(map[string]any)
-	if hasCost {
-		inPrice, hasIn := toFloat(costObj["input"])
-		outPrice, hasOut := toFloat(costObj["output"])
-		if !hasIn && !hasOut {
-			return rate, false
-		}
-
-		rate.Input = inPrice
-		rate.Output = outPrice
-		rate.CacheRead, _ = toFloat(costObj["cache_read"])
-		if cw, ok := toFloat(costObj["cache_write"]); ok {
-			rate.CacheWrite = cw
-		} else {
-			rate.CacheWrite = inPrice
-		}
-		if reas, ok := toFloat(costObj["reasoning"]); ok {
-			rate.Reasoning = reas
-		} else {
-			rate.Reasoning = outPrice
-		}
-
-		// 解析长上下文阶梯
-		if tiers, ok := costObj["tiers"].([]any); ok && len(tiers) > 0 {
-			if firstTier, ok := tiers[0].(map[string]any); ok {
-				tInput, _ := toFloat(firstTier["input"])
-				tOutput, _ := toFloat(firstTier["output"])
-				tCacheRead, _ := toFloat(firstTier["cache_read"])
-				tCacheWrite, _ := toFloat(firstTier["cache_write"])
-
-				threshold := int64(272000)
-				if tierMeta, ok := firstTier["tier"].(map[string]any); ok {
-					if sz, ok := toInt64(tierMeta["size"]); ok && sz > 0 {
-						threshold = sz
+				if id, ok := modelObj["id"].(string); ok && pricingKey(id) != "" {
+					id = qualifiedPricingKey(provider, id)
+					if id != key {
+						if err := registerPricingKey(rates, id, rate); err != nil {
+							return nil, err
+						}
 					}
 				}
-
-				rate.AboveTier = &TierRate{
-					ThresholdTokens: threshold,
-					Input:           tInput,
-					Output:          tOutput,
-					CacheRead:       tCacheRead,
-					CacheWrite:      tCacheWrite,
+				if canonical, ok := modelObj["canonical_model_id"].(string); ok && pricingKey(canonical) != "" {
+					canonical = pricingKey(canonical)
+					if _, exists := canonicalKeys[canonical]; exists {
+						canonicalKeys[canonical] = ""
+					} else {
+						canonicalKeys[canonical] = key
+					}
 				}
 			}
-		} else if over200k, ok := costObj["context_over_200k"].(map[string]any); ok {
-			tInput, _ := toFloat(over200k["input"])
-			tOutput, _ := toFloat(over200k["output"])
-			tCacheRead, _ := toFloat(over200k["cache_read"])
-			tCacheWrite, _ := toFloat(over200k["cache_write"])
-
-			rate.AboveTier = &TierRate{
-				ThresholdTokens: 200000,
-				Input:           tInput,
-				Output:          tOutput,
-				CacheRead:       tCacheRead,
-				CacheWrite:      tCacheWrite,
+		} else {
+			rate, valid, err := parseCost(obj)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", topKey, err)
+			}
+			if valid {
+				if err := registerPricingKey(rates, topKey, rate); err != nil {
+					return nil, err
+				}
 			}
 		}
-
-		return rate, true
 	}
-
-	// 兼容扁平格式
-	inM, hasInM := toFloat(obj["input"])
-	outM, hasOutM := toFloat(obj["output"])
-	if hasInM || hasOutM {
-		rate.Input = inM
-		rate.Output = outM
-		rate.CacheRead, _ = toFloat(obj["cache_read"])
-		if cw, ok := toFloat(obj["cache_write"]); ok {
-			rate.CacheWrite = cw
-		} else {
-			rate.CacheWrite = inM
+	for alias, key := range canonicalKeys {
+		if _, exact := rates[alias]; !exact && key != "" {
+			rates[alias] = rates[key]
 		}
-		return rate, true
 	}
+	return &pricingData{rates: rates, hash: sha256.Sum256(raw)}, nil
+}
 
-	return rate, false
+func sortedPricingKeys(obj map[string]any) []string {
+	keys := make([]string, 0, len(obj))
+	for key := range obj {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func qualifiedPricingKey(provider, key string) string {
+	key = pricingKey(key)
+	key = strings.TrimPrefix(key, "models/")
+	if strings.HasPrefix(key, provider+"/") {
+		return key
+	}
+	return provider + "/" + key
+}
+
+func registerPricingKey(rates map[string]ModelPricingRate, key string, rate ModelPricingRate) error {
+	key = pricingKey(key)
+	if key == "" {
+		return fmt.Errorf("empty pricing key")
+	}
+	if _, exists := rates[key]; exists {
+		return fmt.Errorf("duplicate pricing key %q", key)
+	}
+	rates[key] = rate
+	return nil
+}
+
+var pricingDimensions = [...]struct {
+	flat  string
+	token string
+	bit   uint8
+}{
+	{"input", "input_cost_per_token", pricingInput},
+	{"output", "output_cost_per_token", pricingOutput},
+	{"cache_read", "cache_read_input_token_cost", pricingCacheRead},
+	{"cache_write", "cache_creation_input_token_cost", pricingCacheWrite},
+	{"reasoning", "output_cost_per_reasoning_token", pricingReasoning},
+}
+
+func parsePricingDimensions(obj map[string]any, modelMetadata bool) (ModelPricingRate, error) {
+	var rate ModelPricingRate
+	values := []*float64{&rate.Input, &rate.Output, &rate.CacheRead, &rate.CacheWrite, &rate.Reasoning}
+	for i, dim := range pricingDimensions {
+		for _, field := range []struct {
+			key   string
+			scale float64
+		}{{dim.flat, 1}, {dim.token, 1_000_000}} {
+			raw, exists := obj[field.key]
+			if !exists || raw == nil {
+				continue // null is unspecified, never an explicit free rate.
+			}
+			// At model level, reasoning: true/false is a capability flag, not a
+			// price. Inside cost or a tier, boolean rates remain invalid.
+			if _, capability := raw.(bool); modelMetadata && capability && field.key == "reasoning" {
+				continue
+			}
+			value, ok := toFloat(raw)
+			value *= field.scale
+			if !ok || math.IsInf(value, 0) || math.IsNaN(value) {
+				return rate, fmt.Errorf("%s must be a finite nonnegative rate", field.key)
+			}
+			if rate.present&dim.bit != 0 && *values[i] != value {
+				return rate, fmt.Errorf("conflicting units for %s", dim.flat)
+			}
+			*values[i] = value
+			rate.present |= dim.bit
+		}
+	}
+	return rate, nil
+}
+
+func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
+	cost := obj
+	nested := false
+	if raw, exists := obj["cost"]; exists && raw != nil {
+		var ok bool
+		cost, ok = raw.(map[string]any)
+		if !ok {
+			return ModelPricingRate{}, false, fmt.Errorf("cost must be an object")
+		}
+		nested = true
+	}
+	rate, err := parsePricingDimensions(cost, !nested)
+	if err != nil {
+		return rate, false, err
+	}
+	// The existing nested cost schema defines reasoning as output-priced unless
+	// explicitly overridden. Flat/LiteLLM schemas make no such promise.
+	rate.reasoningFromOutput = nested && rate.present&pricingReasoning == 0
+	if rate.reasoningFromOutput && rate.present&pricingOutput != 0 {
+		rate.Reasoning = rate.Output
+		rate.present |= pricingReasoning
+	}
+	addTier := func(threshold int64, obj map[string]any) error {
+		parsed, err := parsePricingDimensions(obj, false)
+		if err != nil {
+			return err
+		}
+		if threshold <= 0 || parsed.present == 0 {
+			return fmt.Errorf("tier needs a positive threshold and at least one rate")
+		}
+		// Catalogs may publish the same context tier in both tiers and
+		// context_over_200k. Merge only compatible, explicitly priced dimensions.
+		for i := range rate.tiers {
+			existing := &rate.tiers[i]
+			if existing.ThresholdTokens != threshold {
+				continue
+			}
+			values := []*float64{&existing.Input, &existing.Output, &existing.CacheRead, &existing.CacheWrite, &existing.Reasoning}
+			prices := [...]float64{parsed.Input, parsed.Output, parsed.CacheRead, parsed.CacheWrite, parsed.Reasoning}
+			for j, dim := range pricingDimensions {
+				if parsed.present&dim.bit == 0 {
+					continue
+				}
+				if existing.present&dim.bit != 0 && *values[j] != prices[j] {
+					return fmt.Errorf("conflicting tier dimension %q at threshold %d: %g != %g", dim.flat, threshold, *values[j], prices[j])
+				}
+				*values[j] = prices[j]
+			}
+			existing.present |= parsed.present
+			return nil
+		}
+		rate.tiers = append(rate.tiers, TierRate{
+			ThresholdTokens: threshold, Input: parsed.Input, Output: parsed.Output,
+			CacheRead: parsed.CacheRead, CacheWrite: parsed.CacheWrite,
+			Reasoning: parsed.Reasoning, present: parsed.present,
+		})
+		return nil
+	}
+	if raw, exists := cost["tiers"]; exists {
+		tiers, ok := raw.([]any)
+		if !ok {
+			return rate, false, fmt.Errorf("tiers must be an array")
+		}
+		for _, rawTier := range tiers {
+			tier, ok := rawTier.(map[string]any)
+			if !ok {
+				return rate, false, fmt.Errorf("tier must be an object")
+			}
+			size := tier["threshold_tokens"]
+			if meta, ok := tier["tier"].(map[string]any); ok && size == nil {
+				size = meta["size"]
+			}
+			threshold, ok := toInt64(size)
+			if !ok {
+				return rate, false, fmt.Errorf("tier needs an explicit integer threshold")
+			}
+			if err := addTier(threshold, tier); err != nil {
+				return rate, false, err
+			}
+		}
+	}
+	if raw, exists := cost["context_over_200k"]; exists {
+		tier, ok := raw.(map[string]any)
+		if !ok {
+			return rate, false, fmt.Errorf("context_over_200k must be an object")
+		}
+		if err := addTier(200000, tier); err != nil {
+			return rate, false, err
+		}
+	}
+	// LiteLLM keeps tiered per-token prices in sibling *_above_200k_tokens
+	// (and analogous threshold) fields rather than the nested cost schema.
+	tokenTiers := make(map[int64]map[string]any)
+	for key, value := range cost {
+		parts := pricingTokenTierPattern.FindStringSubmatch(key)
+		if parts == nil {
+			continue
+		}
+		known := false
+		for _, dim := range pricingDimensions {
+			known = known || parts[1] == dim.token
+		}
+		if !known {
+			continue
+		}
+		threshold, err := strconv.ParseInt(parts[2], 10, 64)
+		if err != nil || (parts[3] == "k" && threshold > math.MaxInt64/1000) {
+			return rate, false, fmt.Errorf("invalid tier threshold %q", key)
+		}
+		if parts[3] == "k" {
+			threshold *= 1000
+		}
+		if tokenTiers[threshold] == nil {
+			tokenTiers[threshold] = make(map[string]any)
+		}
+		if _, exists := tokenTiers[threshold][parts[1]]; exists {
+			return rate, false, fmt.Errorf("duplicate tier dimension %q at threshold %d", parts[1], threshold)
+		}
+		tokenTiers[threshold][parts[1]] = value
+	}
+	for threshold, tier := range tokenTiers {
+		if err := addTier(threshold, tier); err != nil {
+			return rate, false, err
+		}
+	}
+	sort.Slice(rate.tiers, func(i, j int) bool { return rate.tiers[i].ThresholdTokens < rate.tiers[j].ThresholdTokens })
+
+	if len(rate.tiers) > 0 {
+		first := rate.tiers[0]
+		rate.AboveTier = &first
+	}
+	return rate, rate.present != 0 || len(rate.tiers) != 0, nil
 }
 
 func toFloat(val any) (float64, bool) {
-	if val == nil {
+	var value float64
+	switch v := val.(type) {
+	case json.Number:
+		if strings.HasPrefix(v.String(), "-") {
+			return 0, false
+		}
+		var err error
+		value, err = v.Float64()
+		if err != nil {
+			return 0, false
+		}
+	case float64:
+		value = v
+	case float32:
+		value = float64(v)
+	case int:
+		value = float64(v)
+	case int64:
+		value = float64(v)
+	default:
 		return 0, false
 	}
-	switch v := val.(type) {
-	case float64:
-		return v, true
-	case float32:
-		return float64(v), true
-	case int:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	}
-	return 0, false
+	return value, value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func toInt64(val any) (int64, bool) {
-	if val == nil {
+	if number, ok := val.(json.Number); ok {
+		if value, err := number.Int64(); err == nil {
+			return value, value >= 0
+		}
+	}
+	value, ok := toFloat(val)
+	if !ok || value >= float64(math.MaxInt64) || math.Trunc(value) != value {
 		return 0, false
 	}
-	switch v := val.(type) {
-	case float64:
-		return int64(v), true
-	case int:
-		return int64(v), true
-	case int64:
-		return v, true
-	}
-	return 0, false
+	return int64(value), true
 }
 
-// LookupRate 检索指定模型名称的计费单价
+// lookupPricingKeyLocked never strips a provider or adds a guessed provider.
+func (pc *PricingCatalog) lookupPricingKeyLocked(model string) (ModelPricingRate, string, bool) {
+	if pc.data == nil {
+		return ModelPricingRate{}, "", false
+	}
+	key := pricingKey(model)
+	lookup := func(key string) (ModelPricingRate, string, bool) {
+		rate, ok := pc.data.rates[key]
+		if ok {
+			return rate, key, true
+		}
+		return ModelPricingRate{}, "", false
+	}
+	if rate, key, ok := lookup(key); ok {
+		return rate, key, true
+	}
+	for _, alias := range pc.aliases[key] {
+		if rate, key, ok := lookup(alias); ok {
+			return rate, key, true
+		}
+	}
+	// models/ is a resource prefix, only for a bare model ID, not a license
+	// to discard arbitrary segments of provider/deployment paths.
+	if strings.HasPrefix(key, "models/") && strings.Count(key, "/") == 1 {
+		key = strings.TrimPrefix(key, "models/")
+		if rate, key, ok := lookup(key); ok {
+			return rate, key, true
+		}
+		for _, alias := range pc.aliases[key] {
+			if rate, key, ok := lookup(alias); ok {
+				return rate, key, true
+			}
+		}
+	} else if !strings.Contains(key, "/") {
+		if rate, key, ok := lookup("models/" + key); ok {
+			return rate, key, true
+		}
+	}
+	namespace, leaf := "", key
+	if idx := strings.LastIndexByte(key, '/'); idx >= 0 {
+		namespace, leaf = key[:idx+1], key[idx+1:]
+	}
+	if parts := pricingVersionPattern.FindStringSubmatch(leaf); parts != nil {
+		separator := "."
+		if parts[3] == "." {
+			separator = "-"
+		}
+		alternate := namespace + parts[1] + parts[2] + separator + parts[4] + parts[5]
+		if rate, key, ok := lookup(alternate); ok {
+			return rate, key, true
+		}
+		if namespace == "" {
+			return lookup("models/" + alternate)
+		}
+	}
+	return ModelPricingRate{}, "", false
+}
+
+// LookupRate 保留现有签名，返回副本，调用方修改 AboveTier 不会污染目录或快照。
 func (pc *PricingCatalog) LookupRate(model string) (ModelPricingRate, bool) {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
-
-	norm := strings.ToLower(strings.TrimSpace(model))
-	norm = strings.TrimPrefix(norm, "models/")
-	if norm == "" {
-		return ModelPricingRate{}, false
+	rate, _, ok := pc.lookupPricingKeyLocked(model)
+	if rate.AboveTier != nil {
+		tier := *rate.AboveTier
+		rate.AboveTier = &tier
 	}
-
-	// 剥离第三方命名空间前缀（例如 workbuddy-ai/deepseek-v4.1-flash -> deepseek-v4.1-flash）
-	leaf := norm
-	if idx := strings.LastIndex(norm, "/"); idx != -1 {
-		leaf = norm[idx+1:]
-	}
-
-	// 1. 精确匹配（同时尝试原名与剥离命名空间后的叶子名）
-	if r, ok := pc.rates[norm]; ok {
-		return r, true
-	}
-	if r, ok := pc.rates[leaf]; ok {
-		return r, true
-	}
-
-	// 2. 剥离日期后缀（如 @default-20260424）
-	stripped := dateSuffixRegex.ReplaceAllString(norm, "")
-	strippedLeaf := dateSuffixRegex.ReplaceAllString(leaf, "")
-	if r, ok := pc.rates[stripped]; ok {
-		return r, true
-	}
-	if r, ok := pc.rates[strippedLeaf]; ok {
-		return r, true
-	}
-
-	// 3. 数字间的点与横杠智能互换（如 qwen3.6-plus <-> qwen3-6-plus）
-	candidates := []string{norm, leaf, stripped, strippedLeaf}
-	for _, c := range candidates {
-		if versionDotRegex.MatchString(c) {
-			alt := versionDotRegex.ReplaceAllString(c, "$1-$2")
-			if r, ok := pc.rates[alt]; ok {
-				return r, true
-			}
-		}
-		if versionHyphenRegex.MatchString(c) {
-			alt := versionHyphenRegex.ReplaceAllString(c, "$1.$2")
-			if r, ok := pc.rates[alt]; ok {
-				return r, true
-			}
-		}
-	}
-
-	// 4. 常见官方前缀匹配
-	knownProviders := []string{"google", "anthropic", "openai", "deepseek", "alibaba", "zhipuai", "siliconflow"}
-	for _, p := range knownProviders {
-		for _, c := range candidates {
-			if r, ok := pc.rates[p+"/"+c]; ok {
-				return r, true
-			}
-		}
-	}
-
-	// 5. 变体与内部后缀剥离（1:1 对齐 CMP PricingCatalogService.generateFallbackLookupCandidates）
-	// 依次剥离 -tiered、推理档位后缀（-high/-medium/-thinking 等）及 Gemini 内部后缀（-n/-control 等）
-	base := leaf
-	for {
-		next := base
-		next = strings.TrimSuffix(next, "-tiered")
-		next = geminiInternalSuffixRegex.ReplaceAllString(next, "")
-		next = reasoningSuffixRegex.ReplaceAllString(next, "")
-		if next == base {
-			break
-		}
-		base = next
-		if r, ok := pc.rates[base]; ok {
-			return r, true
-		}
-		for _, p := range knownProviders {
-			if r, ok := pc.rates[p+"/"+base]; ok {
-				return r, true
-			}
-		}
-	}
-
-	// 6. 版本代际兼容降级（如 3.8-flash 兼容映射到 2.5-flash 费率大盘）
-	if strings.Contains(base, "gemini") && strings.Contains(base, "flash") {
-		if r, ok := pc.rates["google/gemini-2.5-flash"]; ok {
-			return r, true
-		}
-		if r, ok := pc.rates["gemini-2.5-flash"]; ok {
-			return r, true
-		}
-	}
-	if strings.Contains(base, "gemini") && strings.Contains(base, "pro") {
-		if r, ok := pc.rates["google/gemini-2.5-pro"]; ok {
-			return r, true
-		}
-		if r, ok := pc.rates["gemini-2.5-pro"]; ok {
-			return r, true
-		}
-	}
-
-	return ModelPricingRate{}, false
+	rate.tiers = append([]TierRate(nil), rate.tiers...)
+	return rate, ok
 }
 
-// CalculateCost 根据输入、输出与缓存 Token 计算调用预估花费（单位：美元）
+// EstimateCost 必须逐请求调用：阶梯依据 input + cacheRead + cacheWrite，严格大于
+// 阈值时整次请求使用该档费率，不做累进计费。各 Token 维度须互斥，output 不应重复
+// 包含单列的 reasoning。负 Token 拒绝整个估算（Matched/Key 仍反映匹配结果）。
+func (pc *PricingCatalog) EstimateCost(model string, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {
+	pc.mu.RLock()
+	rate, key, ok := pc.lookupPricingKeyLocked(model)
+	pc.mu.RUnlock()
+	estimate := PricingEstimate{Matched: ok, Key: key}
+	if !ok || input < 0 || output < 0 || cacheRead < 0 || cacheWrite < 0 || reasoning < 0 {
+		return estimate
+	}
+	prompt := input
+	promptOverflow := false
+	for _, tokens := range []int64{cacheRead, cacheWrite} {
+		if prompt > math.MaxInt64-tokens {
+			promptOverflow = true
+			prompt = math.MaxInt64
+		} else {
+			prompt += tokens
+		}
+	}
+	for _, tier := range rate.tiers {
+		if !promptOverflow && prompt <= tier.ThresholdTokens {
+			break
+		}
+		values := []*float64{&rate.Input, &rate.Output, &rate.CacheRead, &rate.CacheWrite, &rate.Reasoning}
+		prices := [...]float64{tier.Input, tier.Output, tier.CacheRead, tier.CacheWrite, tier.Reasoning}
+		for i, dim := range pricingDimensions {
+			if tier.present&dim.bit != 0 {
+				*values[i] = prices[i]
+			}
+		}
+		rate.present |= tier.present
+		if tier.present&pricingReasoning != 0 {
+			rate.reasoningFromOutput = false
+		}
+		if rate.reasoningFromOutput && rate.present&pricingOutput != 0 {
+			rate.Reasoning = rate.Output
+			rate.present |= pricingReasoning
+		}
+	}
+	estimate.Complete = true
+	tokens := [...]int64{input, output, cacheRead, cacheWrite, reasoning}
+	prices := [...]float64{rate.Input, rate.Output, rate.CacheRead, rate.CacheWrite, rate.Reasoning}
+	for i, dim := range pricingDimensions {
+		if tokens[i] == 0 {
+			continue
+		}
+		if rate.present&dim.bit == 0 {
+			estimate.Complete = false
+			continue
+		}
+		cost := float64(tokens[i]) / 1_000_000 * prices[i]
+		if math.IsInf(cost, 0) || math.IsInf(estimate.CostUSD+cost, 0) {
+			estimate.Complete = false
+			continue
+		}
+		estimate.CostUSD += cost
+	}
+	if cacheRead > 0 && rate.present&(pricingInput|pricingCacheRead) == pricingInput|pricingCacheRead && rate.Input > rate.CacheRead {
+		savings := float64(cacheRead) / 1_000_000 * (rate.Input - rate.CacheRead)
+		if !math.IsInf(savings, 0) {
+			estimate.SavingsUSD = savings
+		} else {
+			estimate.Complete = false
+		}
+	}
+	return estimate
+}
+
+// CalculateCost 根据输入、输出与缓存 Token 计算已知成本（单位：美元）。
 func (pc *PricingCatalog) CalculateCost(model string, inputTokens, outputTokens, cachedTokens int64) float64 {
 	cost, _ := pc.CalculateCostAndSavings(model, inputTokens, outputTokens, cachedTokens, 0, 0)
 	return cost
 }
 
-// CalculateCostAndSavings 同时计算花费与由于上下文缓存命中节省的费用（单位：美元）。
-//
-// 计费口径 1:1 对齐 Kotlin `PricingCatalogService.calculateCostAndSavings`:
-// cost = input*rate.input + output*rate.output + cacheRead*rate.cacheRead
-//      + cacheWrite*rate.cacheWrite + reasoning*rate.reasoning
-// 全部按每百万 Token 美元计价；任一维度费率为 0 时该维度不计费。
-func (pc *PricingCatalog) CalculateCostAndSavings(
-	model string,
-	inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens int64,
-) (float64, float64) {
-	rate, ok := pc.LookupRate(model)
-	if !ok {
-		// 未能匹配到价格时，按 0 费率保底
-		return 0.0, 0.0
-	}
-
-	safeInput := max(0, inputTokens)
-	safeOutput := max(0, outputTokens)
-	safeCacheRead := max(0, cacheReadTokens)
-	safeCacheWrite := max(0, cacheWriteTokens)
-	safeReasoning := max(0, reasoningTokens)
-
-	effectiveRate := rate
-	promptTokens := safeInput + safeCacheRead + safeCacheWrite
-	if promptTokens < 0 {
-		promptTokens = math.MaxInt64
-	}
-	if rate.AboveTier != nil && promptTokens > rate.AboveTier.ThresholdTokens {
-		effectiveRate.Input = rate.AboveTier.Input
-		effectiveRate.Output = rate.AboveTier.Output
-		if rate.AboveTier.CacheRead > 0 {
-			effectiveRate.CacheRead = rate.AboveTier.CacheRead
-		}
-		if rate.AboveTier.CacheWrite > 0 {
-			effectiveRate.CacheWrite = rate.AboveTier.CacheWrite
-		}
-	}
-
-	cost := (float64(safeInput)*effectiveRate.Input +
-		float64(safeOutput)*effectiveRate.Output +
-		float64(safeCacheRead)*effectiveRate.CacheRead +
-		float64(safeCacheWrite)*effectiveRate.CacheWrite +
-		float64(safeReasoning)*effectiveRate.Reasoning) / 1_000_000.0
-
-	savings := 0.0
-	if effectiveRate.CacheRead > 0 && effectiveRate.Input > effectiveRate.CacheRead && safeCacheRead > 0 {
-		savings = float64(safeCacheRead) * (effectiveRate.Input - effectiveRate.CacheRead) / 1_000_000.0
-	}
-
-	return max(0.0, cost), max(0.0, savings)
+// CalculateCostAndSavings 保留旧签名；需要区分未知价格/免费/部分估价的调用方
+// 应使用 EstimateCost。不要将多次请求的 Token 汇总后再应用阶梯。
+func (pc *PricingCatalog) CalculateCostAndSavings(model string, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens int64) (float64, float64) {
+	estimate := pc.EstimateCost(model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens)
+	return estimate.CostUSD, estimate.SavingsUSD
 }
