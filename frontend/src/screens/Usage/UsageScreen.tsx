@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import type { CustomDateRange } from '../../mygo';
@@ -88,7 +88,7 @@ export const UsageScreen: React.FC = () => {
   // 一体化滑动时间切换指示器
   const timePresets = useMemo(() => {
     let customLabel = (s as any).usageTimeRangeCustom || '日期选择';
-    if (timeRange === 'custom' && customRange?.start_date) {
+    if (customRange?.start_date) {
       const startFmt = formatShortDate(customRange.start_date, isEnglish);
       const endFmt =
         customRange.follow_now || !customRange.end_date
@@ -97,19 +97,19 @@ export const UsageScreen: React.FC = () => {
       customLabel = `${startFmt}~${endFmt}`;
     }
     return [
-      { key: 'today', label: (s as any).usagePresetToday || '今天' },
-      { key: '1d', label: (s as any).usagePreset1Day || '1 天' },
-      { key: '7d', label: (s as any).usagePreset7Days || '7 天' },
-      { key: '14d', label: (s as any).usagePreset14Days || '14 天' },
-      { key: '30d', label: (s as any).usagePreset30Days || '30 天' },
+      { value: 'today', label: (s as any).usagePresetToday || '今天' },
+      { value: '1d', label: (s as any).usagePreset1Day || '1 天' },
+      { value: '7d', label: (s as any).usagePreset7Days || '7 天' },
+      { value: '14d', label: (s as any).usagePreset14Days || '14 天' },
+      { value: '30d', label: (s as any).usagePreset30Days || '30 天' },
       {
-        key: 'custom',
+        value: 'custom',
         label: customLabel,
         icon: <Calendar size={13} />,
         trailingIcon: <ChevronDown size={12} />,
       },
     ];
-  }, [timeRange, customRange, s, isEnglish]);
+  }, [customRange, s, isEnglish]);
 
   // 来源多选切换（含"全部"互斥语义）
   const toggleSource = (key: string) => {
@@ -139,9 +139,16 @@ export const UsageScreen: React.FC = () => {
   const query = useMemo(() => ({ timeRange, custom: customRange, filter: usageFilter }),
     [timeRange, customRange, usageFilter]);
   const queryKey = usageQueryKey(query);
-  // Guard the render before effects run, so a new selection never borrows the previous result.
   const matchesQuery = usageView.key === queryKey;
-  const stats = matchesQuery ? usageView.stats : statsController.peek(queryKey);
+  const exactStats = matchesQuery ? usageView.stats : statsController.peek(queryKey);
+  const lastDisplayRef = useRef<{ stats: UsageStatsExt; timeRange: string } | null>(null);
+  if (exactStats) {
+    lastDisplayRef.current = { stats: exactStats, timeRange };
+  } else if (!isPageVisible && !usageView.loading && usageView.key === '') {
+    lastDisplayRef.current = null;
+  }
+  const stats = exactStats ?? lastDisplayRef.current?.stats ?? null;
+  const chartTimeRange = exactStats ? timeRange : (lastDisplayRef.current?.timeRange ?? timeRange);
   const loadError = matchesQuery ? usageView.error : null;
   const isLoading = !matchesQuery || usageView.loading;
 
@@ -220,12 +227,7 @@ export const UsageScreen: React.FC = () => {
                 setCustomRange(null);
               }
             }}
-            options={timePresets.map((item) => ({
-              value: item.key,
-              label: item.label,
-              icon: item.icon,
-              trailingIcon: item.trailingIcon,
-            }))}
+            options={timePresets}
           />
 
           {/* 右侧控制组：模型筛选 + 来源筛选 + 自动刷新 + 刷新按钮 */}
@@ -385,7 +387,7 @@ export const UsageScreen: React.FC = () => {
             <UsageTrendChart
               buckets={((stats?.daily_buckets ?? []) as DailyUsageBucket[])}
               isDark={isDark}
-              timeRange={timeRange}
+              timeRange={chartTimeRange}
               costsIncomplete={!stats || stats.cost_lower_bound || stats.unpriced_calls > 0 || stats.unpriced_tokens > 0 || stats.uncertain_calls > 0}
             />
 
