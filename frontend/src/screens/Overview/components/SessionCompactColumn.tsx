@@ -269,7 +269,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   return (
     <div
       ref={cardRef}
-      className="relative w-full"
+      className="relative w-full rounded-[12px]"
       data-topo-card-key={card.key}
       data-topo-motion-key={card.key}
       style={{ pointerEvents: present && card.exitAlpha > 0 ? undefined : 'none' }}
@@ -284,9 +284,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
         primaryColor={deeperStreamerColor}
         secondaryColor={secondaryStreamerColor}
         accentColor={`color-mix(in srgb, ${cableColor} ${isDark ? 55 : 85}%, transparent)`}
+        className="rounded-[12px]"
       >
         <div
-          className="w-full rounded-[12px] border"
+          className="w-full rounded-[12px] border overflow-hidden"
           style={{
             minHeight: 68,
             backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 95%, transparent)',

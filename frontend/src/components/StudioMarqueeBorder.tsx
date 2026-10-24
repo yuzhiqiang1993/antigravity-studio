@@ -76,6 +76,7 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
       data-marquee-reduced-border={fallbackBorderOnReducedMotion}
       style={{
         ...style,
+        borderRadius: `${cornerRadius}px`,
         '--marquee-primary': primaryColor,
         '--marquee-secondary': dualComet ? secondaryColor : primaryColor,
         '--marquee-radius': `${cornerRadius}px`,

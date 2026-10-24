@@ -345,6 +345,7 @@ html.dark {
 .studio-marquee {
   position: relative;
   min-width: 0;
+  border-radius: var(--marquee-radius, 12px);
   transition: box-shadow 500ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
