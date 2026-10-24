@@ -1,6 +1,12 @@
 package service
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,15 +33,32 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	)
 	bus := NewEventBus()
 	pricing := store.NewPricingCatalogFromJSON(nil)
+	pricingPath := filepath.Join(paths.RootDir(), "custom-pricing.json")
+	if err := os.WriteFile(pricingPath, []byte(`{"vendor/model":{"input":2}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.CustomPricingPath = &pricingPath
+		cfg.CanonicalModels = []model.CanonicalModel{{CanonicalModelID: "test-model", PricingAliases: []string{"vendor/model"}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	server := &proxy.Server{}
 
 	svc := NewStudioServiceWithDependencies(
 		configStore,
 		accountStore,
 		nil,
 		accountPool,
-		nil,
+		server,
 		StudioServiceDependencies{Paths: paths, EventBus: bus, PricingCatalog: pricing},
 	)
+	if snapshot := server.GetPricingCatalog(); snapshot == nil {
+		t.Fatal("constructor did not publish pricing before proxy startup")
+	} else if rate, ok := snapshot.LookupRate("test-model"); !ok || rate.Input != 2 {
+		t.Fatalf("constructor ignored configured path/aliases: %+v, %v", rate, ok)
+	}
 	if svc.started || svc.closed || svc.lifecycleCtx != nil || svc.lifecycleCancel != nil {
 		t.Fatalf("constructor changed lifecycle state: started=%v closed=%v ctx=%v", svc.started, svc.closed, svc.lifecycleCtx)
 	}
@@ -85,7 +108,19 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 		},
 	)
 
+	svc.proxyServer = &proxy.Server{}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		path := filepath.Join(paths.RootDir(), "missing-pricing.json")
+		cfg.CustomPricingPath = &path
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.proxyServer.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"old":{"input":99}}`)))
 	StartStudioService(svc)
+	if svc.proxyServer.GetPricingCatalog() != nil {
+		t.Fatal("startup kept old proxy pricing after explicit source failure")
+	}
 	firstCtx := svc.lifecycleCtx
 	if !svc.started || firstCtx == nil {
 		t.Fatal("Start did not initialize lifecycle")
@@ -225,5 +260,243 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 	}
 	if persisted := reloadedAccounts.GetAccounts(); len(persisted) != 1 || persisted[0].ID != "backup" || !persisted[0].IsActive {
 		t.Fatalf("accounts were not persisted: %+v", persisted)
+	}
+}
+
+func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *StudioService {
+	t.Helper()
+	paths := store.NewAppDataPaths(t.TempDir())
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activity.Close() })
+	_, err = activity.DB().Exec(`INSERT INTO activity_logs
+		(id, timestamp, method, path, status_code, duration_ms, session_id, model_id, input_tokens, output_tokens, total_tokens, extra_metadata_json)
+		VALUES ('usage', ?, 'POST', '/generate', 200, 1, 'test-session', 'test-model', 1000000, 0, 1000000,
+		'{"usage_semantics_version":1,"usage_complete":true}')`, time.Now().UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := store.NewUsageRepository(paths, pricing)
+	repo.SetDB(activity.DB())
+	t.Cleanup(func() { _ = repo.Close() })
+	return &StudioService{paths: paths, configStore: config, activityStore: activity,
+		pricingCatalog: pricing, usageRepo: repo, proxyServer: &proxy.Server{}}
+}
+
+func TestStudioServiceUsageManualRefreshBypassesSummary(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON([]byte(`{"test-model":{"input":1}}`)))
+	first, err := svc.GetUsageStats("today", nil, nil)
+	if err != nil || first.TotalTokens != 1000000 {
+		t.Fatalf("initial usage: %+v, %v", first, err)
+	}
+	if _, err := svc.activityStore.DB().Exec(`UPDATE activity_logs SET input_tokens = 2000000, total_tokens = 2000000 WHERE id = 'usage'`); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := svc.GetUsageStats("today", nil, nil)
+	if err != nil || cached.TotalTokens != first.TotalTokens {
+		t.Fatalf("ordinary query should reuse the recent summary: %+v, %v", cached, err)
+	}
+	fresh, err := svc.RefreshUsageStats("today", nil, nil)
+	if err != nil || fresh.TotalTokens != 2000000 || fresh.EstimatedCostUsd != 2 {
+		t.Fatalf("manual refresh did not bypass summary: %+v, %v", fresh, err)
+	}
+	cached, err = svc.GetUsageStats("today", nil, nil)
+	if err != nil || cached.TotalTokens != fresh.TotalTokens {
+		t.Fatalf("manual result not reused: %+v, %v", cached, err)
+	}
+}
+
+func TestStudioServiceUsagePricingReload(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON([]byte(`{"test-model":{"input":1}}`)))
+	path := filepath.Join(svc.paths.RootDir(), "custom-pricing.json")
+	writePrice := func(input int) {
+		t.Helper()
+		data := fmt.Sprintf(`{"vendor/model":{"input":%d},"vendor/other":{"input":9}}`, input)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePrice(2)
+	cfg := svc.GetConfig()
+	cfg.CustomPricingPath = &path
+	cfg.CanonicalModels = []model.CanonicalModel{{CanonicalModelID: "test-model", PricingAliases: []string{"vendor/model"}}}
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	first := svc.proxyServer.GetPricingCatalog()
+	if first == nil {
+		t.Fatal("save did not publish pricing without opening usage")
+	}
+	if rate, ok := first.LookupRate("test-model"); !ok || rate.Input != 2 {
+		t.Fatalf("save ignored canonical pricing alias: %+v, %v", rate, ok)
+	}
+	custom := &model.CustomDateRange{
+		StartDate: time.Now().Add(-time.Minute).Format(time.RFC3339Nano),
+		EndDate:   time.Now().Add(time.Minute).Format(time.RFC3339Nano),
+	}
+	query := func(cost float64, lowerBound bool) *model.UsageStats {
+		t.Helper()
+		stats, err := svc.GetUsageStats("custom", custom, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.TotalCalls != 1 || stats.EstimatedCostUsd != cost || stats.CostLowerBound != lowerBound {
+			t.Fatalf("unexpected stats: %+v", stats)
+		}
+		if stats.PricingRevision != svc.proxyServer.GetPricingCatalog().Revision() {
+			t.Fatal("query and proxy used different price revisions")
+		}
+		return stats
+	}
+	query(2, false)
+	writePrice(7)
+	if got := query(7, false); got.PricingRevision == first.Revision() {
+		t.Fatal("same-length file rewrite did not change revision")
+	}
+	if rate, _ := first.LookupRate("test-model"); rate.Input != 2 {
+		t.Fatal("previous proxy snapshot changed during reload")
+	}
+	if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.CanonicalModels[0].PricingAliases = []string{"vendor/other"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	query(9, false)
+	if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.CanonicalModels = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	query(0, true)
+	cfg = svc.GetConfig()
+	cfg.CustomPricingPath = nil
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	query(1, false)
+
+	missing := filepath.Join(svc.paths.RootDir(), "missing.json")
+	cfg = svc.GetConfig()
+	cfg.CustomPricingPath = &missing
+	if err := svc.SaveConfig(cfg); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "configuration saved") {
+		t.Fatalf("save must report committed-but-unavailable pricing: %v", err)
+	}
+	if svc.proxyServer.GetPricingCatalog() != nil {
+		t.Fatal("save retained stale proxy pricing")
+	}
+	if stats, err := svc.GetUsageStats("custom", custom, nil); stats != nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("explicit missing source silently fell back: stats=%+v err=%v", stats, err)
+	}
+	if err := os.WriteFile(missing, []byte(`{"test-model":{"input":4}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	query(4, false)
+	if err := os.WriteFile(missing, []byte(`invalid`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetUsageStats("custom", custom, nil); err == nil || !strings.Contains(err.Error(), missing) {
+		t.Fatalf("invalid price JSON was not reported with its path: %v", err)
+	}
+	if svc.proxyServer.GetPricingCatalog() != nil {
+		t.Fatal("failed reload retained stale proxy pricing")
+	}
+}
+
+func TestStudioServiceMissingDefaultPricing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "default-pricing.json")
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromFile(path))
+	for _, price := range []string{"", `{"test-model":{"input":3}}`, ""} {
+		if price != "" {
+			if err := os.WriteFile(path, []byte(price), 0600); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		stats, err := svc.GetUsageStats("24h", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.TotalCalls != 1 || stats.CostLowerBound != (price == "") || (price == "" && stats.EstimatedCostUsd != 0) || (price != "" && stats.EstimatedCostUsd != 3) {
+			t.Fatalf("default source disappearance/recovery: %+v", stats)
+		}
+		if snapshot := svc.proxyServer.GetPricingCatalog(); snapshot == nil || snapshot.Revision() != stats.PricingRevision {
+			t.Fatal("default source did not publish the same (possibly empty) snapshot")
+		}
+	}
+	if err := os.WriteFile(path, []byte(`invalid`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetUsageStats("24h", nil, nil); err == nil || svc.proxyServer.GetPricingCatalog() != nil {
+		t.Fatal("malformed default source must not be treated as a missing file")
+	}
+}
+
+func TestStudioServiceConcurrentPricingSnapshots(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON(nil))
+	paths := [2]string{}
+	revisions := [2]string{}
+	for i := range paths {
+		paths[i] = filepath.Join(svc.paths.RootDir(), fmt.Sprintf("pricing-%d.json", i))
+		data := []byte(fmt.Sprintf(`{"vendor/model-%d":{"input":%d}}`, i, i+1))
+		if err := os.WriteFile(paths[i], data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		catalog := store.NewPricingCatalogFromJSON(data)
+		if err := catalog.Configure("", map[string][]string{"test-model": {fmt.Sprintf("vendor/model-%d", i)}}); err != nil {
+			t.Fatal(err)
+		}
+		revisions[i] = catalog.Revision()
+	}
+	save := func(i int) error {
+		cfg := svc.GetConfig()
+		cfg.CustomPricingPath = &paths[i]
+		cfg.CanonicalModels = []model.CanonicalModel{{CanonicalModelID: "test-model", PricingAliases: []string{fmt.Sprintf("vendor/model-%d", i)}}}
+		return svc.SaveConfig(cfg)
+	}
+	if err := save(0); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for worker := range 3 {
+		wg.Go(func() {
+			for i := range 32 {
+				if worker == 0 {
+					if err := save(i % 2); err != nil {
+						t.Error(err)
+						return
+					}
+					continue
+				}
+				stats, err := svc.GetUsageStats("24h", nil, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if stats.PricingRevision != revisions[0] && stats.PricingRevision != revisions[1] {
+					t.Errorf("mixed path/alias revision: %s", stats.PricingRevision)
+				}
+				want := float64(1)
+				if stats.PricingRevision == revisions[1] {
+					want = 2
+				}
+				if stats.EstimatedCostUsd != want || stats.CostLowerBound {
+					t.Errorf("query mixed price snapshots: cost=%v want=%v lowerBound=%v revision=%s", stats.EstimatedCostUsd, want, stats.CostLowerBound, stats.PricingRevision)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if got := svc.proxyServer.GetPricingCatalog(); got == nil || got.Revision() != revisions[1] {
+		t.Fatal("an older query overwrote the final saved pricing configuration")
 	}
 }

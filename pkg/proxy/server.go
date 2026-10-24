@@ -85,7 +85,17 @@ func (s *Server) GetInFlightRegistry() *InFlightRegistry {
 
 // GetPricingCatalog 获取模型计价目录
 func (s *Server) GetPricingCatalog() *store.PricingCatalog {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.pricingCatalog
+}
+
+// SetPricingCatalog shares the catalog managed by the configuration reload owner.
+// Pass nil when its configured source is unavailable; missing prices are not free.
+func (s *Server) SetPricingCatalog(catalog *store.PricingCatalog) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pricingCatalog = catalog
 }
 
 // SetClientRegistry 注入账号专属网络客户端注册表
@@ -140,6 +150,9 @@ func (s *Server) recordPendingActivity(reqID, method, sessionID, clientSource, m
 		sid := sessionID
 		pending.SessionID = &sid
 	}
+	metadata, _ := json.Marshal(s.activityUsageMetadata(modelID, nil, false, false))
+	encoded := string(metadata)
+	pending.ExtraMetadataJSON = &encoded
 	s.enqueueActivity(pending, nil)
 }
 
@@ -867,19 +880,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var extraMetaJSON *string
-		metaMap := map[string]any{}
-		if s.pricingCatalog != nil && metrics != nil {
-			cost, savings := s.pricingCatalog.CalculateCostAndSavings(
-				modelID,
-				int64(metrics.InputTokens),
-				int64(metrics.OutputTokens),
-				int64(metrics.CacheReadTokens),
-				0,
-				int64(metrics.ReasoningTokens),
-			)
-			metaMap["cost_usd"] = cost
-			metaMap["savings_usd"] = savings
-		}
+		// Keep the executed upstream namespace. A canonical identity is not evidence
+		// that another provider's price applies; an unmatched upstream stays unpriced.
+		metaMap := s.activityUsageMetadata(attribution.UpstreamModelID, metrics, upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil, false)
 		if relayCategory != "" {
 			metaMap["relay_category"] = relayCategory
 		}
@@ -940,6 +943,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			finalLog.ProviderName = nonEmptyString(provider)
 		}
 		if metrics != nil {
+			finalLog.CacheWriteTokens = &metrics.CacheWriteTokens
 			cacheRead := metrics.CacheReadTokens
 			finalLog.CacheReadTokens = &cacheRead
 			reasoning := metrics.ReasoningTokens
@@ -1270,6 +1274,7 @@ func (s *Server) forwardBYOK(
 		}
 		payload, metrics, encodeErr := EncodeNeutralNonStream(
 			chunks, downstream, IsCloudCodeEnvelope(r.URL.Path), requestedModelID)
+		metrics = observeNonStreamUsage(rawBody, metrics)
 		if encodeErr != nil {
 			markFailure("STUDIO_ADAPTER", encodeErr)
 			emitDiagnostics(w, diag)
@@ -1297,9 +1302,10 @@ func (s *Server) forwardBYOK(
 			emitDiagnostics(w, diag)
 			w.WriteHeader(upstreamResp.StatusCode)
 
+			usageObserver := NewStreamObserver(nil)
 			metrics, convertErr := ConvertStream(
 				w,
-				upstreamResp.Body,
+				io.TeeReader(upstreamResp.Body, usageObserver),
 				route.Provider.Protocol,
 				downstream,
 				cloudCode,
@@ -1319,6 +1325,8 @@ func (s *Server) forwardBYOK(
 				},
 				onResponseModel,
 			)
+			usageObserver.Finalize(time.Since(start).Milliseconds(), upstreamResp.StatusCode)
+			metrics = usageObserver.applyUsage(metrics, convertErr == nil)
 			if convertErr != nil {
 				log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, convertErr)
 				source := conversionFailureSource(convertErr)
@@ -1343,6 +1351,7 @@ func (s *Server) forwardBYOK(
 			return upstreamResp.StatusCode, nil
 		}
 		converted, metrics, convertErr := ConvertNonStream(rawBody, route.Provider.Protocol, downstream, cloudCode, requestedModelID, onResponseModel)
+		metrics = observeNonStreamUsage(rawBody, metrics)
 		if convertErr != nil {
 			// 转换失败时回退原始响应体，避免客户端拿到空响应
 			log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, convertErr)
@@ -1351,7 +1360,8 @@ func (s *Server) forwardBYOK(
 			emitDiagnostics(w, diag)
 			w.WriteHeader(upstreamResp.StatusCode)
 			_, _ = w.Write(rawBody)
-			return upstreamResp.StatusCode, nil
+			metrics.UsageComplete = false
+			return upstreamResp.StatusCode, metrics
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Del("Content-Length")
@@ -1384,12 +1394,12 @@ func (s *Server) forwardBYOK(
 		return upstreamResp.StatusCode, metrics
 	}
 
-	responseFailed, copyErr := copyResponseWithModelObservation(w, responseBody, onResponseModel)
+	metrics, copyErr := copyResponseWithUsageObservation(w, responseBody, onResponseModel)
 	markFailure(responseBody.errorSource(copyErr), copyErr)
-	if responseFailed {
+	if metrics.ResponseError {
 		markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
 	}
-	return upstreamResp.StatusCode, nil
+	return upstreamResp.StatusCode, metrics
 }
 
 // decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，
@@ -1907,6 +1917,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		return admitted
 	}
 	var finalAttempt *pool.RelayAttempt
+	upstreamAttempts := 0
 	var attemptStart time.Time
 	defer func() { finalAttempt.Cancel() }()
 retryLoop:
@@ -1947,6 +1958,7 @@ retryLoop:
 		}
 		attribution.UpstreamModelID = outgoingModelID(bodyBytes, upstreamReq.URL.Path)
 		syncAttemptAttribution()
+		upstreamAttempts++
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
 			code := http.StatusBadGateway
@@ -2185,7 +2197,8 @@ retryLoop:
 			}
 		}, onResponseModel)
 	} else {
-		responseFailed, responseErr = copyResponseWithModelObservation(w, responseBody, onResponseModel)
+		metrics, responseErr = copyResponseWithUsageObservation(w, responseBody, onResponseModel)
+		responseFailed = metrics.ResponseError
 	}
 
 	duration := time.Since(start).Milliseconds()
@@ -2207,23 +2220,12 @@ retryLoop:
 			outputTokens = &metrics.OutputTokens
 		}
 
-		var extraMetaJSON *string
-		if s.pricingCatalog != nil && metrics != nil {
-			cost, savings := s.pricingCatalog.CalculateCostAndSavings(
-				modelID,
-				int64(metrics.InputTokens),
-				int64(metrics.OutputTokens),
-				int64(metrics.CacheReadTokens),
-				0,
-				int64(metrics.ReasoningTokens),
-			)
-			meta, _ := json.Marshal(map[string]any{
-				"cost_usd":    cost,
-				"savings_usd": savings,
-			})
-			mStr := string(meta)
-			extraMetaJSON = &mStr
-		}
+		// Earlier attempts may have consumed tokens but their usage is not retained.
+		// Conservatively mark all retried requests incomplete, including transport retries.
+		metaMap := s.activityUsageMetadata(modelID, metrics, upstreamAttempts == 1 && responseErr == nil && upstreamResp.StatusCode < 400 && r.Context().Err() == nil, true)
+		meta, _ := json.Marshal(metaMap)
+		mStr := string(meta)
+		extraMetaJSON := &mStr
 
 		var loggedModelID *string
 		if modelID != "" {
@@ -2268,6 +2270,7 @@ retryLoop:
 			finalLog.HostAccountEmail = &hostEmail
 		}
 		if metrics != nil {
+			finalLog.CacheWriteTokens = &metrics.CacheWriteTokens
 			cacheRead := metrics.CacheReadTokens
 			finalLog.CacheReadTokens = &cacheRead
 			reasoning := metrics.ReasoningTokens
@@ -2322,6 +2325,48 @@ retryLoop:
 	}
 }
 
+// activityUsageMetadata prices one observed attempt, never an aggregate across retries.
+func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
+	usageComplete := metrics != nil && metrics.UsageComplete && complete
+	metadata := map[string]any{
+		"usage_semantics_version": 1,
+		"usage_complete":          usageComplete,
+		"pricing_matched":         false,
+		"cost_lower_bound":        true,
+	}
+	if metrics == nil {
+		return metadata
+	}
+	if id := safeResponseID(metrics.ResponseID); id != "" {
+		metadata["response_id"] = id
+	}
+	if catalog := s.GetPricingCatalog(); catalog != nil {
+		// All candidate lookups and the recorded revision must use one immutable snapshot.
+		snapshot := catalog.Snapshot()
+		metadata["pricing_revision"] = snapshot.Revision()
+		keys := []string{modelID}
+		if official {
+			keys = store.OfficialUsagePriceKeys(modelID)
+		}
+		var estimate store.PricingEstimate
+		for _, key := range keys {
+			estimate = snapshot.EstimateCost(key, int64(metrics.InputTokens), int64(metrics.OutputTokens),
+				int64(metrics.CacheReadTokens), int64(metrics.CacheWriteTokens), int64(metrics.ReasoningTokens))
+			if estimate.Matched {
+				break
+			}
+		}
+		metadata["pricing_matched"] = estimate.Matched
+		metadata["cost_lower_bound"] = !usageComplete || !estimate.Complete
+		if estimate.Matched {
+			metadata["pricing_key"] = estimate.Key
+			metadata["cost_usd"] = estimate.CostUSD
+			metadata["savings_usd"] = estimate.SavingsUSD
+		}
+	}
+	return metadata
+}
+
 // responseTransportReader 保留原始传输错误的来源，不改变读取内容或返回值。
 // SSE/Copy 的返回错误本身不区分上游 Read 和下游 Write。
 type responseTransportReader struct {
@@ -2341,7 +2386,7 @@ func (r *responseTransportReader) errorSource(err error) string {
 	if err == nil {
 		return ""
 	}
-	if r.readErr != nil && errors.Is(err, r.readErr) {
+	if errors.Is(err, errIncompleteSSE) || (r.readErr != nil && errors.Is(err, r.readErr)) {
 		return "UPSTREAM_TRANSPORT"
 	}
 	return "DOWNSTREAM_TRANSPORT"
@@ -2383,6 +2428,12 @@ func applyOfficialActivityAttribution(log *model.ActivityLog, attribution model.
 	}
 	if metadata == nil {
 		metadata = make(map[string]any)
+	}
+	if _, ok := metadata["usage_complete"]; !ok {
+		metadata["usage_complete"] = false
+		metadata["usage_semantics_version"] = 1
+		metadata["pricing_matched"] = false
+		metadata["cost_lower_bound"] = true
 	}
 	metadata["requested_model_id"] = attribution.RequestedModelID
 	metadata["upstream_model_id"] = attribution.UpstreamModelID

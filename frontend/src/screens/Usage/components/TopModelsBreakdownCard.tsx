@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from '../../../i18n';
-import { formatTokens, formatUsdAmount, formatCnyAmount } from '../lib/usageNumberFormatter';
+import { formatTokens, formatCount, formatCnyAmount, usageCostLabel } from '../lib/usageNumberFormatter';
+import type { UsageModelBucket } from '../../../mygo';
 import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from '../lib/usageTokens';
 
 /**
@@ -13,38 +14,12 @@ import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from
  * - 纯净精准的 Token 细项构成指示。
  */
 
-export interface TopModelBucket {
-  id: string;
-  display_name: string;
-  total_tokens: number;
-  input: number;
-  output: number;
-  cache_read: number;
-  cache_write: number;
-  reasoning: number;
-  calls: number;
-  cost_usd: number;
-  pricing_matched?: boolean;
-  cost_lower_bound?: boolean;
-}
+export type TopModelBucket = UsageModelBucket;
 
 interface TopModelsBreakdownCardProps {
   buckets: TopModelBucket[];
   cnyRate?: number;
   isDark?: boolean;
-}
-
-/** 单桶成本文案（1:1 对齐 CMP usageBucketCostLabel）。 */
-export function bucketCostLabel(
-  costUsd: number,
-  pricingMatched: boolean,
-  costLowerBound: boolean,
-  dict: Record<string, any>
-): string {
-  const unavailable = (typeof dict.usageCostUnavailable === 'string' && dict.usageCostUnavailable) || '未定价';
-  if (!pricingMatched && costUsd <= 0) return unavailable;
-  const amount = formatUsdAmount(costUsd);
-  return `$${amount}`;
 }
 
 const MAX_ROWS = 8;
@@ -88,17 +63,17 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
       ) : (
         <div className="space-y-2.5">
           {rows.map((b, idx) => {
-            const costText = bucketCostLabel(
-              b.cost_usd ?? 0,
-              b.pricing_matched !== false,
-              b.cost_lower_bound === true,
-              s as Record<string, any>
-            );
+            const incomplete = b.cost_lower_bound || b.pricing_status === 'partial'
+              || (b.unpriced_calls ?? 0) > 0 || (b.unpriced_tokens ?? 0) > 0 || (b.uncertain_calls ?? 0) > 0;
+            const costText = b.pricing_status === 'unpriced'
+              ? s.usageCostUnavailable
+              : usageCostLabel(b.cost_usd ?? 0, b.pricing_matched === true, incomplete, s);
 
             const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
             const cacheReadTokens = b.cache_read ?? 0;
             const outputTokens = b.output ?? 0;
             const reasoningTokens = b.reasoning ?? 0;
+            const unattributedTokens = b.unattributed ?? 0;
             const modelTokens = b.total_tokens ?? 0;
 
             return (
@@ -111,7 +86,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                 }}
               >
                 {/* 头部：排名徽章 + 模型名 + 消耗与成本 (1:1 对齐 CMP) */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-2 min-w-0" style={{ gap: ModelListTokens.headerGap }}>
                     <span
                       className="shrink-0 flex items-center justify-center rounded-full font-mono font-bold transition-transform duration-200 group-hover:scale-110"
@@ -141,7 +116,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   </div>
 
                   {/* 右侧：Tokens 总量 + 预估费用 + 人民币折算 */}
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
                       {formatTokens(b.total_tokens ?? 0, isEnglish)} Tokens
                     </span>
@@ -150,7 +125,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                         className="text-sm font-bold font-mono"
                         style={{
                           color:
-                            b.pricing_matched !== false && (b.cost_usd ?? 0) > 0
+                            b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0
                               ? 'var(--md-sys-color-primary, #0284c7)'
                               : undefined,
                         }}
@@ -158,7 +133,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       >
                         {costText}
                       </span>
-                      {!isEnglish && b.pricing_matched !== false && (b.cost_usd ?? 0) > 0 && (
+                      {!isEnglish && b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0 && (
                         <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono">
                           ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
                         </span>
@@ -178,7 +153,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                     <>
                       {inputTokens > 0 && (
                         <div
-                          title={`Prompt 输入: ${formatTokens(inputTokens, isEnglish)} (${Math.round((inputTokens / modelTokens) * 100)}%)`}
+                          title={`${s.usageTokenPromptInput}: ${formatTokens(inputTokens, isEnglish)} (${Math.round((inputTokens / modelTokens) * 100)}%) · ${s.usagePromptIncludesCacheWrite}`}
                           style={{
                             width: `${(inputTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.input,
@@ -188,7 +163,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       )}
                       {cacheReadTokens > 0 && (
                         <div
-                          title={`缓存读取: ${formatTokens(cacheReadTokens, isEnglish)} (${Math.round((cacheReadTokens / modelTokens) * 100)}%)`}
+                          title={`${s.usageTokenCacheRead}: ${formatTokens(cacheReadTokens, isEnglish)} (${Math.round((cacheReadTokens / modelTokens) * 100)}%)`}
                           style={{
                             width: `${(cacheReadTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.cacheRead,
@@ -198,7 +173,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       )}
                       {outputTokens > 0 && (
                         <div
-                          title={`内容生成: ${formatTokens(outputTokens, isEnglish)} (${Math.round((outputTokens / modelTokens) * 100)}%)`}
+                          title={`${s.usageTokenModelOutput}: ${formatTokens(outputTokens, isEnglish)} (${Math.round((outputTokens / modelTokens) * 100)}%)`}
                           style={{
                             width: `${(outputTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.output,
@@ -208,11 +183,18 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       )}
                       {reasoningTokens > 0 && (
                         <div
-                          title={`思考推理: ${formatTokens(reasoningTokens, isEnglish)} (${Math.round((reasoningTokens / modelTokens) * 100)}%)`}
+                          title={`${s.usageTokenThinking}: ${formatTokens(reasoningTokens, isEnglish)} (${Math.round((reasoningTokens / modelTokens) * 100)}%)`}
                           style={{
                             width: `${(reasoningTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.reasoning,
                           }}
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                        />
+                      )}
+                      {unattributedTokens > 0 && (
+                        <div
+                          title={`${s.usageTokenUnattributed}: ${formatCount(unattributedTokens)} (${Math.round((unattributedTokens / modelTokens) * 100)}%)`}
+                          style={{ width: `${(unattributedTokens / modelTokens) * 100}%`, backgroundColor: colors.unattributed }}
                           className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
                         />
                       )}
@@ -225,7 +207,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {inputTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
-                      <span className="text-slate-400">Prompt 输入:</span>
+                      <span className="text-slate-400" title={s.usagePromptIncludesCacheWrite}>{s.usageTokenPromptInput}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(inputTokens, isEnglish)}
                       </span>
@@ -234,7 +216,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {cacheReadTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
-                      <span className="text-slate-400">缓存读取:</span>
+                      <span className="text-slate-400">{s.usageTokenCacheRead}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(cacheReadTokens, isEnglish)}
                       </span>
@@ -243,7 +225,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {outputTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.output }} />
-                      <span className="text-slate-400">模型输出:</span>
+                      <span className="text-slate-400">{s.usageTokenModelOutput}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(outputTokens, isEnglish)}
                       </span>
@@ -252,13 +234,28 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                   {reasoningTokens > 0 && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.reasoning }} />
-                      <span className="text-slate-400">思考推理:</span>
+                      <span className="text-slate-400">{s.usageTokenThinking}:</span>
                       <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
                         {formatTokens(reasoningTokens, isEnglish)}
                       </span>
                     </span>
                   )}
+                  {unattributedTokens > 0 && (
+                    <span className="flex items-center gap-1.5" title={s.usageUnattributedHint}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.unattributed }} />
+                      <span className="text-slate-400">{s.usageTokenUnattributed}:</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">{formatTokens(unattributedTokens, isEnglish)}</span>
+                    </span>
+                  )}
                 </div>
+                {incomplete && <div className="space-y-1 text-[11px] text-[var(--studio-text-secondary)]">
+                  {((b.unpriced_calls ?? 0) > 0 || (b.unpriced_tokens ?? 0) > 0) && (
+                    <p>{s.usageUnpricedSummary.replace('$calls', formatCount(b.unpriced_calls ?? 0)).replace('$tokens', formatCount(b.unpriced_tokens ?? 0))}</p>
+                  )}
+                  {(b.uncertain_calls ?? 0) > 0 && (
+                    <p>{s.usageUncertainSummary.replace('$calls', formatCount(b.uncertain_calls))}</p>
+                  )}
+                </div>}
               </div>
             );
           })}

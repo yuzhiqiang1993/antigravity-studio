@@ -124,10 +124,31 @@ export interface DownsampleableBucket {
   output_tokens: number;
   cache_tokens: number;
   cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  unattributed_tokens?: number;
   reasoning_tokens?: number;
   call_count: number;
   total_tokens: number;
   cost_usd?: number;
+}
+
+export function prepareUsageTrendBuckets<T extends DownsampleableBucket>(
+  buckets: T[], timeRange: string, now = new Date(),
+): T[] {
+  // 后端按真实时间顺序返回小时桶；不按 HH:00 或日期字符串重排，避免跨日与 DST 错序。
+  if (timeRange === '1d' || timeRange === '24h') return buckets;
+  if (timeRange === 'today') {
+    return buckets.filter(({ date }) => {
+      const full = date.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) ([+-]\d{2})(\d{2})$/);
+      if (full) {
+        const timestamp = Date.parse(`${full[1]}T${full[2]}:00${full[3]}:${full[4]}`);
+        return !Number.isFinite(timestamp) || timestamp <= now.getTime();
+      }
+      const hour = date.match(/^(\d{1,2}):00$/);
+      return !hour || Number(hour[1]) <= now.getHours();
+    });
+  }
+  return downsampleBuckets(buckets);
 }
 
 /** 单桶合并结果（字段名与输入保持同构，便于直接替换渲染）。 */
@@ -153,6 +174,8 @@ export function downsampleBuckets<T extends DownsampleableBucket>(buckets: T[]):
       input_tokens: sum((b) => b.input_tokens),
       output_tokens: sum((b) => b.output_tokens),
       cache_tokens: sum((b) => b.cache_tokens),
+      cache_write_tokens: sum((b) => b.cache_write_tokens ?? 0),
+      unattributed_tokens: sum((b) => b.unattributed_tokens ?? 0),
       reasoning_tokens: sum((b) => b.reasoning_tokens ?? 0),
       call_count: sum((b) => b.call_count),
       total_tokens: sum((b) => b.total_tokens),

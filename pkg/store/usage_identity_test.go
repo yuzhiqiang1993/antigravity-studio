@@ -1,0 +1,1192 @@
+package store
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func TestUsageModelIdentity(t *testing.T) {
+	for _, tc := range []struct{ raw, display, id, name string }{
+		{"MODEL_PLACEHOLDER_M417", "Gemini Flash Trial", "gemini-4-argon", "Gemini 4 Argon"},
+		{"MODEL_PLACEHOLDER_M418", "", "gemini-4-argon", "Gemini 4 Argon"},
+		{"model_placeholder_m419", "", "gemini-4-argon", "Gemini 4 Argon"},
+		{"models/MODEL_PLACEHOLDER_M417", "", "gemini-4-argon", "Gemini 4 Argon"},
+		{"MODEL_PLACEHOLDER_M4170", "Gemini 4 Argon", "MODEL_PLACEHOLDER_M4170", "MODEL_PLACEHOLDER_M4170"},
+		{"MODEL_PLACEHOLDER_M500", "Gemini Flash", "MODEL_PLACEHOLDER_M500", "MODEL_PLACEHOLDER_M500"},
+		{"MODEL_PLACEHOLDER_M322", "Gemini 3.8 Flash", "gemini-3.8-flash", "Gemini 3.8 Flash"},
+		{"", "Gemini 4 Argon", "unknown", "未知模型"},
+		{"unknown", "MODEL_PLACEHOLDER_M417", "unknown", "未知模型"},
+		{"models/gemini-4-argon-high-tiered", "Gemini Flash Trial", "gemini-4-argon", "Gemini 4 Argon"},
+		{"gemini-3.8-flash-high-n", "Trial", "gemini-3.8-flash", "Gemini 3.8 Flash"},
+		{"claude-opus-4-6-thinking", "Claude Trial", "claude-opus-4-6", "Claude Opus 4.6"},
+		{"gemini-3.8-flash-trial", "Gemini 3.8 Flash", "gemini-3.8-flash-trial", "gemini-3.8-flash-trial"},
+		{"gemini-3.8-flash-exp-trial", "", "gemini-3.8-flash-exp-trial", "gemini-3.8-flash-exp-trial"},
+		{"vendor/gemini-4-argon-high", "Gemini 4 Argon", "vendor/gemini-4-argon-high", "vendor/gemini-4-argon-high"},
+		{"models/custom-high", "GPT-5", "models/custom-high", "models/custom-high"},
+		{"custom-thinking", "Claude Opus 4.6", "custom-thinking", "custom-thinking"},
+	} {
+		t.Run(tc.raw+"/"+tc.display, func(t *testing.T) {
+			id, name := ResolveModelIdentity(tc.raw, tc.display)
+			if id != tc.id || name != tc.name {
+				t.Fatalf("identity = (%q, %q), want (%q, %q)", id, name, tc.id, tc.name)
+			}
+			if id2, name2 := ResolveModelIdentity(id, name); id2 != id || name2 != name {
+				t.Fatalf("identity is not idempotent: (%q, %q)", id2, name2)
+			}
+		})
+	}
+}
+
+func usageTestVarint(number int, value uint64) []byte {
+	data := binary.AppendUvarint(nil, uint64(number<<3))
+	return binary.AppendUvarint(data, value)
+}
+
+func usageTestBytes(number int, value []byte) []byte {
+	data := binary.AppendUvarint(nil, uint64(number<<3|wireLengthDelim))
+	data = binary.AppendUvarint(data, uint64(len(value)))
+	return append(data, value...)
+}
+
+func usageTestJoin(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+
+func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		fields     []byte
+		output     int64
+		incomplete bool
+	}{
+		{"explicit-zero-first", usageTestJoin(usageTestVarint(10, 0), usageTestVarint(3, 5), usageTestVarint(9, 5)), 0, false},
+		{"explicit-zero-last", usageTestJoin(usageTestVarint(9, 5), usageTestVarint(3, 5), usageTestVarint(10, 0)), 0, false},
+		{"total-output-only", usageTestJoin(usageTestVarint(3, 12), usageTestVarint(9, 5)), 7, false},
+		{"response-output", usageTestJoin(usageTestVarint(10, 12), usageTestVarint(9, 5)), 12, false},
+		{"reasoning-exceeds-total", usageTestJoin(usageTestVarint(3, 2), usageTestVarint(9, 5)), 0, true},
+		{"contradictory-output", usageTestJoin(usageTestVarint(10, 8), usageTestVarint(3, 2)), 8, true},
+		{"missing-output", nil, 0, true},
+		{"negative-output", usageTestVarint(10, math.MaxUint64), 0, true},
+		{"negative-cache", usageTestJoin(usageTestVarint(10, 1), usageTestVarint(5, math.MaxUint64)), 1, true},
+		{"wrong-wire-type", usageTestBytes(10, []byte("12")), 0, true},
+		{"sum-overflow", usageTestVarint(10, math.MaxInt64), 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields, err := ReadProtoFields(usageTestJoin(usageTestVarint(2, 10), tc.fields))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := readConversationUsage(fields)
+			if entry.Output != tc.output || entry.UsageIncomplete != tc.incomplete {
+				t.Fatalf("usage = %+v", entry)
+			}
+			if entry.TotalTokens < 0 || entry.TotalTokens != entry.Input+entry.Output+entry.CacheRead+entry.CacheWrite+entry.Reasoning {
+				t.Fatalf("invalid total: %+v", entry)
+			}
+		})
+	}
+	if entry := readConversationUsage([]ProtoField{{Number: 10, WireType: wireVarint, Varint: 1}}); !entry.UsageIncomplete {
+		t.Fatal("missing input was treated as complete")
+	}
+}
+
+func TestUsageStrongResponseDedup(t *testing.T) {
+	base := ParsedEntry{ResponseID: "response-1", RecordID: "gen:1", ModelID: "unknown", IdentityUncertain: true, UsageIncomplete: true, TimeEstimated: true, Input: 100, TotalTokens: 100}
+	better := ParsedEntry{ResponseID: "response-1", RecordID: "gen:2", ModelID: "gemini-4-argon", RawModelID: "MODEL_PLACEHOLDER_M417", Input: 3, Output: 2, TotalTokens: 5}
+	entries := mergeConversationUsage([]ParsedEntry{base, better}, []ParsedEntry{base, better})
+	if len(entries) != 1 || !reflect.DeepEqual(entries[0], better) {
+		t.Fatalf("strong duplicates must select one whole record: %+v", entries)
+	}
+	entries = mergeConversationUsage(nil, []ParsedEntry{base, better, better})
+	if len(entries) != 1 || !reflect.DeepEqual(entries[0], better) {
+		t.Fatalf("steps-only duplicates: %+v", entries)
+	}
+
+	weak1, weak2 := better, better
+	weak1.ResponseID, weak1.RecordID = "cli-gen-1", "gen:1"
+	weak2.ResponseID, weak2.RecordID = "cli-gen-2", "gen:2"
+	entries = mergeConversationUsage([]ParsedEntry{weak1, weak2}, nil)
+	if len(entries) != 2 {
+		t.Fatalf("identical token/time values swallowed real calls: %+v", entries)
+	}
+	step := better
+	step.ResponseID, step.RecordID = "steps-1", "steps:1"
+	entries = mergeConversationUsage([]ParsedEntry{weak1, weak2}, []ParsedEntry{step})
+	if len(entries) != 2 || !entries[0].UsageIncomplete || !entries[1].UsageIncomplete {
+		t.Fatalf("unlinked tables must use primary source and expose uncertainty: %+v", entries)
+	}
+	entries = mergeConversationUsage(nil, []ParsedEntry{step, step})
+	if len(entries) != 2 || !entries[0].UsageIncomplete {
+		t.Fatalf("local IDs must not deduplicate: %+v", entries)
+	}
+	other := better
+	other.ResponseID = "response-2"
+	entries = mergeConversationUsage([]ParsedEntry{better}, []ParsedEntry{other, other})
+	if len(entries) != 2 || entries[1].UsageIncomplete {
+		t.Fatalf("distinct strong IDs are separate calls: %+v", entries)
+	}
+}
+
+func usageTestDB(t *testing.T, gen, steps [][]byte) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "conversations")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "conversation.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, query := range []string{"CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)", "CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB)"} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, blob := range gen {
+		if _, err := db.Exec("INSERT INTO gen_metadata VALUES (?, ?)", i, blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, blob := range steps {
+		if _, err := db.Exec("INSERT INTO steps VALUES (?, ?)", i, blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func usageTestGen(usage []byte, model, display string) []byte {
+	return usageTestBytes(1, usageTestJoin(usageTestBytes(4, usage), usageTestBytes(19, []byte(model)), usageTestBytes(21, []byte(display))))
+}
+
+func TestUsageReaderRawIdentityAndTime(t *testing.T) {
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 0), usageTestVarint(3, 5), usageTestVarint(9, 5))
+	path := usageTestDB(t, [][]byte{
+		usageTestGen(usage, "MODEL_PLACEHOLDER_M417", "Gemini Flash Trial"),
+		usageTestGen(usage, "", "Gemini 3.8 Flash"),
+		usageTestGen(usage, "", "Gemini 3.8 Flash"),
+		usageTestBytes(1, usageTestBytes(19, []byte("custom-model"))), // 缺失整个 usage。
+	}, nil)
+	entries, _, err := ReadConversationEntries(path, "conversation", "cli")
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("read = %+v, %v", entries, err)
+	}
+	for i, entry := range entries {
+		if !entry.TimeEstimated || entry.Timestamp == "" || entry.RecordID == "" {
+			t.Fatalf("missing provenance: %+v", entry)
+		}
+		if i > 0 && entry.RecordID == entries[i-1].RecordID {
+			t.Fatal("record IDs are not row-specific")
+		}
+	}
+	if entries[0].ModelID != "gemini-4-argon" || entries[0].RawModelID != "MODEL_PLACEHOLDER_M417" || entries[0].RawDisplayName != "Gemini Flash Trial" || entries[0].Output != 0 || entries[0].TotalTokens != 15 || entries[0].UsageIncomplete {
+		t.Fatalf("raw identity or presence lost: %+v", entries[0])
+	}
+	if entries[1].ModelID != "unknown" || !entries[1].IdentityUncertain || entries[1].RawModelID != "" {
+		t.Fatalf("missing identity inferred from display: %+v", entries[1])
+	}
+	if !entries[3].UsageIncomplete || entries[3].TotalTokens != 0 {
+		t.Fatalf("missing usage silently dropped: %+v", entries[3])
+	}
+
+	stepUsage := usageTestJoin(usage, usageTestVarint(1, 1418), usageTestBytes(11, []byte("step-response")))
+	step := usageTestJoin(usageTestBytes(9, stepUsage), usageTestBytes(1, usageTestVarint(1, 1700000000)))
+	path = usageTestDB(t, nil, [][]byte{step, step, usageTestBytes(9, usage)})
+	entries, _, err = ReadConversationEntries(path, "conversation", "ide")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("steps read = %+v, %v", entries, err)
+	}
+	if entries[0].RawModelID != "MODEL_PLACEHOLDER_M418" || entries[0].ModelID != "gemini-4-argon" || entries[0].Output != 0 || entries[0].TimeEstimated || entries[0].UsageIncomplete {
+		t.Fatalf("step usage = %+v", entries[0])
+	}
+	if entries[1].ModelID != "unknown" || !entries[1].IdentityUncertain || !entries[1].TimeEstimated || !entries[1].UsageIncomplete {
+		t.Fatalf("unknown step usage = %+v", entries[1])
+	}
+}
+
+func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+	path := usageTestDB(t, [][]byte{usageTestGen(usage, "MODEL_PLACEHOLDER_M419", "Flash Trial")}, nil)
+	paths := NewAppDataPaths(t.TempDir())
+	// 模拟旧缓存已把原始 Argon 身份丢失并误归 Flash；源存在时冷启动必须重扫。
+	oldCache := `{"version":11,"conversations":[{"conversationId":"conversation","appSource":"cli","entries":[{"input":10,"output":2,"epochMillis":1700000000000,"modelObservation":{"canonicalModelId":"gemini-3.8-flash"}}]}]}`
+	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(oldCache), 0600); err != nil {
+		t.Fatal(err)
+	}
+	repository := NewUsageRepository(paths, NewPricingCatalogFromJSON([]byte(`{}`)))
+	defer repository.Close()
+	repository.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
+	if _, _, err := repository.ScanHostConversations(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(paths.DeepStatsCacheFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk UsageDiskCacheFile
+	if err := json.Unmarshal(data, &disk); err != nil {
+		t.Fatal(err)
+	}
+	if disk.Version != 12 || len(disk.Conversations) != 1 || len(disk.Conversations[0].Entries) != 1 {
+		t.Fatalf("cache = %s", data)
+	}
+	entry := disk.Conversations[0].Entries[0]
+	if entry.RawModelID != "MODEL_PLACEHOLDER_M419" || entry.RawDisplayName != "Flash Trial" || entry.RecordID != "cli:conversation:gen_metadata:0" || entry.TotalTokens != 12 || !entry.TimeEstimated || entry.IdentityUncertain || entry.UsageIncomplete {
+		t.Fatalf("cache lost provenance: %+v", entry)
+	}
+	if entry.ModelObservation == nil || entry.ModelObservation.CanonicalModelID == nil || *entry.ModelObservation.CanonicalModelID != "gemini-4-argon" {
+		t.Fatalf("canonical observation = %+v", entry.ModelObservation)
+	}
+	if repository.cachedEntries[0].RawModelID != entry.RawModelID || repository.cachedEntries[0].RawDisplayName != entry.RawDisplayName {
+		t.Fatal("scanner overwrote raw identity")
+	}
+	// 三个布尔标记与 total 都必须独立持久化，不能从 token 分量或 canonical 身份重建。
+	parsed := repository.cachedEntries[0]
+	parsed.IdentityUncertain, parsed.UsageIncomplete, parsed.TimeEstimated = true, true, true
+	parsed.TotalTokens = 99
+	encoded, err := json.Marshal(usageScanRawConversation([]ParsedEntry{parsed}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw RawConversation
+	if err := json.Unmarshal(encoded, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := raw.Entries[0]; !got.IdentityUncertain || !got.UsageIncomplete || !got.TimeEstimated || got.TotalTokens != 99 {
+		t.Fatalf("flags/total lost: %+v", got)
+	}
+}
+
+func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	activity, err := NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { activity.Close() })
+	pricing := NewPricingCatalogFromJSON([]byte(`{
+		"gemini-4-argon":{"cost":{"input":1,"output":2,"cache_read":0.1,"tiers":[{"tier":{"size":200000},"input":10}]}},
+		"free":{"input":0,"output":0},
+		"partial":{"input":1,"output":2}
+	}`))
+	repo := NewUsageRepository(paths, pricing)
+	repo.SetDB(activity.DB())
+	t.Cleanup(func() { repo.Close() })
+	now := time.Now()
+	at := now.UnixMilli()
+	for _, row := range []struct {
+		id, model, source   string
+		input, cache, total int64
+	}{
+		{"a", "gemini-4-argon-high", "ide", 150000, 0, 150000},
+		{"b", "gemini-4-argon-low", "ide", 150000, 0, 150000},
+		{"c", "free", "cli", 10, 0, 10},
+		{"d", "unknown-price", "cli", 20, 0, 20},
+		{"e", "partial", "cli", 10, 20, 30},
+		{"f", "free", "cli", 0, 0, 5},
+	} {
+		_, err := activity.DB().Exec(`INSERT INTO activity_logs (id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,output_tokens,cache_read_tokens,total_tokens,extra_metadata_json) VALUES (?,?, 'POST','/v1/chat/completions',200,1,'conversation',?,?,?,0,?,?,?)`,
+			row.id, at, row.source, row.model, row.input, row.cache, row.total, `{"usage_semantics_version":1,"usage_complete":true}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Legacy precomputed costs must not bypass the same raw aggregation as other ranges.
+	if err := os.WriteFile(paths.DeepStatsSummaryFile(), []byte(`{"version":11,"stats":{"todayInput":999999999,"todayCostUsd":999}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"today", "7d"} {
+		stats, err := repo.GetUsageStats(kind, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.TotalTokens != 300065 || stats.TotalCalls != 6 || stats.TotalUnattributed != 5 || stats.UnpricedCalls != 3 || stats.UnpricedTokens != 55 || !stats.CostLowerBound {
+			t.Fatalf("%s accounting: %+v", kind, stats)
+		}
+		if math.Abs(stats.EstimatedCostUsd-0.30001) > 1e-10 {
+			t.Fatalf("applied tier to aggregate: %v", stats.EstimatedCostUsd)
+		}
+		var dayTotal int64
+		for _, bucket := range stats.DailyBuckets {
+			dayTotal += bucket.TotalTokens
+			if bucket.TotalTokens != bucket.InputTokens+bucket.OutputTokens+bucket.CacheTokens+bucket.CacheWriteTokens+bucket.ReasoningTokens+bucket.UnattributedTokens {
+				t.Fatalf("day token conservation: %+v", bucket)
+			}
+		}
+		if dayTotal != stats.TotalTokens {
+			t.Fatalf("day total = %d", dayTotal)
+		}
+		if stats.ModelBuckets[0].ID != "gemini-4-argon" || stats.ModelBuckets[0].PricingStatus != "complete" || stats.ModelBuckets[0].Calls != 2 {
+			t.Fatalf("Argon identity: %+v", stats.ModelBuckets)
+		}
+	}
+	filtered, err := repo.GetUsageStats("7d", nil, &model.UsageFilter{Model: "gemini-4-argon", Sources: []string{"all", "cli"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filtered.TotalTokens != 300000 || filtered.TotalCalls != 2 || len(filtered.AvailableModels) != 4 || filtered.CostLowerBound {
+		t.Fatalf("canonical filter: %+v", filtered)
+	}
+	if filtered.PricingRevision != pricing.Revision() {
+		t.Fatal("query lost price revision")
+	}
+}
+
+func TestUsageObservationReconciliation(t *testing.T) {
+	base := ParsedEntry{RecordID: "host:1", ResponseID: "resp-1", ConversationID: "conversation", AppSource: "ide", ModelID: "gemini-4-argon", RawModelID: "gemini-4-argon-high", EpochMillis: 1000, Input: 10, TotalTokens: 10}
+	duplicate := base
+	duplicate.RecordID = "activity:1"
+	retry := duplicate
+	retry.RecordID, retry.ResponseID = "activity:2", "resp-2"
+	entries, excluded := reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{duplicate, retry})
+	if len(entries) != 2 || len(excluded) != 0 {
+		t.Fatalf("strong dedup/retry: %+v, %+v", entries, excluded)
+	}
+	conflict := duplicate
+	conflict.Input, conflict.TotalTokens = 20, 20
+	entries, _ = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{conflict})
+	if len(entries) != 1 || !entries[0].UsageIncomplete || entries[0].Input != 10 {
+		t.Fatalf("conflict must not sum snapshots: %+v", entries)
+	}
+	weak := base
+	weak.ResponseID = "cli-gen-0"
+	entries, excluded = reconcileUsageEntries([]ParsedEntry{weak}, []ParsedEntry{duplicate})
+	if len(entries) != 1 || len(excluded) != 1 {
+		t.Fatalf("strong log with weak host still ambiguous: %+v, %+v", entries, excluded)
+	}
+	weakLog := duplicate
+	weakLog.ResponseID = ""
+	entries, excluded = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{weakLog})
+	if len(entries) != 1 || len(excluded) != 1 {
+		t.Fatalf("weak overlap: %+v, %+v", entries, excluded)
+	}
+	pricing := NewPricingCatalogFromJSON([]byte(`{"gemini-4-argon":{"input":1}}`))
+	stats := aggregateUsageEntries(entries, excluded, 0, 2000, time.UTC, "custom", nil, pricing.Snapshot(), 7.25)
+	if stats.TotalTokens != 10 || stats.ExcludedTokens != 10 || stats.TotalCalls != 1 || stats.ExcludedCalls != 1 || !stats.CostLowerBound {
+		t.Fatalf("excluded added to totals: %+v", stats)
+	}
+	other := duplicate
+	other.ConversationID = "other"
+	entries, _ = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{other})
+	if len(entries) != 2 {
+		t.Fatal("response IDs from different conversations collided")
+	}
+}
+
+func TestUsageHoursAndDSTConserveTotals(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, kind string
+		start, end time.Time
+		location   *time.Location
+		want       int
+	}{
+		{"rolling", "24h", time.Date(2026, 10, 22, 17, 30, 0, 0, time.UTC), time.Date(2026, 10, 23, 17, 30, 0, 0, time.UTC), time.UTC, 25},
+		{"fall-back", "today", time.Date(2026, 11, 1, 0, 0, 0, 0, newYork), time.Date(2026, 11, 1, 23, 59, 59, 0, newYork), newYork, 25},
+		{"spring-forward", "today", time.Date(2026, 3, 8, 0, 0, 0, 0, newYork), time.Date(2026, 3, 8, 23, 59, 59, 0, newYork), newYork, 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var entries []ParsedEntry
+			for at := tc.start; !at.After(tc.end); at = at.Add(time.Hour) {
+				entries = append(entries, ParsedEntry{ModelID: "m", EpochMillis: at.UnixMilli(), Input: 1, TotalTokens: 1})
+			}
+			stats := aggregateUsageEntries(entries, nil, tc.start.UnixMilli(), tc.end.UnixMilli(), tc.location, tc.kind, nil, NewPricingCatalogFromJSON(nil), 7.25)
+			var total int64
+			seen := map[string]bool{}
+			for _, bucket := range stats.DailyBuckets {
+				if seen[bucket.Date] {
+					t.Fatalf("duplicate bucket %q", bucket.Date)
+				}
+				seen[bucket.Date] = true
+				total += bucket.TotalTokens
+			}
+			if len(stats.DailyBuckets) != tc.want || total != int64(len(entries)) || total != stats.TotalTokens {
+				t.Fatalf("hour conservation: buckets=%d total=%d stats=%d", len(stats.DailyBuckets), total, stats.TotalTokens)
+			}
+		})
+	}
+}
+
+func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cache := `{"version":11,"conversations":[{"conversationId":"old","appSource":"cli","entries":[{"input":10,"epochMillis":1700000000000,"modelObservation":{"canonical_model_id":"gemini-3.8-flash"}}]}]}`
+	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(cache), 0600); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewUsageRepository(paths, NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)))
+	entries, _, _ := repo.loadDiskCacheEntries()
+	if len(entries) != 1 || !entries[0].IdentityUncertain || entries[0].ModelID != "unresolved:gemini-3.8-flash" {
+		t.Fatalf("legacy identity fabricated: %+v", entries)
+	}
+	stats := aggregateUsageEntries(entries, nil, 1699999999999, 1700000000001, time.UTC, "custom", nil, repo.pricingCatalog.Snapshot(), 7.25)
+	if stats.UnpricedCalls != 1 || stats.EstimatedCostUsd != 0 || stats.UncertainCalls != 1 {
+		t.Fatalf("legacy silently repriced: %+v", stats)
+	}
+	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	repo.conversationRoots = []conversationScanRoot{}
+	if _, _, err := repo.ScanHostConversations(); err == nil {
+		t.Fatal("corrupt cache silently overwritten")
+	}
+	data, err := os.ReadFile(paths.DeepStatsCacheFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "broken" {
+		t.Fatal("scanner overwrote failed cache")
+	}
+}
+
+func usageQueryTestRepository(t testing.TB) (*UsageRepository, *sql.DB, *PricingCatalog, *model.CustomDateRange, int64) {
+	t.Helper()
+	paths := NewAppDataPaths(t.TempDir())
+	activity, err := NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activity.Close() })
+	pricing := NewPricingCatalogFromJSON([]byte(`{"m":{"input":1,"output":2,"tiers":[{"threshold_tokens":200000,"input":10}]}}`)).Snapshot()
+	repo := NewUsageRepository(paths, pricing)
+	// Explicitly isolated, missing roots preserve synthetic committed host data.
+	repo.conversationRoots = []conversationScanRoot{{filepath.Join(paths.RootDir(), "no-host"), "cli"}}
+	repo.SetDB(activity.DB())
+	t.Cleanup(func() { _ = repo.Close() })
+	day := time.Now().AddDate(0, 0, -2)
+	at := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location())
+	custom := &model.CustomDateRange{StartDate: at.Format("2006-01-02"), EndDate: at.Format("2006-01-02")}
+	return repo, activity.DB(), pricing, custom, at.UnixMilli()
+}
+
+func usageQueryTestInsert(t testing.TB, db *sql.DB, id string, at, input int64) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO activity_logs
+		(id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,output_tokens,total_tokens,extra_metadata_json)
+		VALUES (?,?,'POST','/generate',200,1,'log-session','ide','m',?,0,?, '{"usage_semantics_version":1,"usage_complete":true}')`, id, at, input, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUsageQueryCacheHistoryPricingForce(t *testing.T) {
+	repo, db, pricing, custom, at := usageQueryTestRepository(t)
+	usageQueryTestInsert(t, db, "one", at, 150000)
+	usageQueryTestInsert(t, db, "two", at, 150000)
+	filter := &model.UsageFilter{Sources: []string{"Antigravity IDE", "cli", "ide"}, Model: " M "}
+	query := func(p *PricingCatalog, force bool) *model.UsageStats {
+		t.Helper()
+		stats, err := repo.QueryUsageStatsWithPricing("custom", custom, filter, p, force)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
+	}
+	first := query(pricing, false)
+	if first.TotalCalls != 2 || math.Abs(first.EstimatedCostUsd-0.3) > 1e-10 {
+		t.Fatalf("per-request tiers changed: %+v", first)
+	}
+	first.ModelBuckets[0].ID = "caller mutation"
+	*first.PromptCacheHitRatio = 1
+	usageQueryTestInsert(t, db, "late", at, 150000)
+	usageQueryTestInsert(t, db, "today", time.Now().UnixMilli(), 10)
+	repo.queryMu.Lock()
+	repo.query.lastScan = time.Now().Add(-2 * usageScanInterval)
+	lastScan := repo.query.lastScan
+	repo.queryMu.Unlock()
+	filter = &model.UsageFilter{Sources: []string{"CLI", "ide"}, Model: "m"}
+	hit := query(pricing, false)
+	if hit.TotalCalls != 2 || hit.ModelBuckets[0].ID != "m" || *hit.PromptCacheHitRatio != 0 || repo.query.lastScan != lastScan {
+		t.Fatalf("history/normalized key/owned response did not hit: %+v", hit)
+	}
+	if err := os.WriteFile(repo.paths.ExchangeRateCacheFile(), []byte(`{"usdToCny":8.5}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if hit := query(pricing, false); hit.CnyRate != 8.5 || hit.TotalCalls != 2 {
+		t.Fatalf("FX should update without recomputing history: %+v", hit)
+	}
+	// A second key must also be removed when the price revision changes.
+	if _, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	newPricing := NewPricingCatalogFromJSON([]byte(`{"m":{"input":2,"output":2}}`)).Snapshot()
+	if got := query(newPricing, false); got.TotalCalls != 3 || math.Abs(got.EstimatedCostUsd-0.9) > 1e-10 || len(repo.query.entries) != 1 {
+		t.Fatalf("price revision did not invalidate all summaries: %+v", got)
+	}
+	usageQueryTestInsert(t, db, "later", at, 150000)
+	lastScan = repo.query.lastScan
+	if got := query(newPricing, true); got.TotalCalls != 4 || !repo.query.lastScan.After(lastScan) {
+		t.Fatalf("force did not scan/recompute: %+v", got)
+	}
+	usageQueryTestInsert(t, db, "strong", at, 150000)
+	if got, err := repo.GetUsageStatsWithPricing("custom", custom, filter, pricing); err != nil || got.TotalCalls != 5 {
+		t.Fatalf("legacy strong query reused summary: %+v, %v", got, err)
+	}
+	usageQueryTestInsert(t, db, "strong-default", at, 150000)
+	if got, err := repo.GetUsageStats("custom", custom, filter); err != nil || got.TotalCalls != 6 {
+		t.Fatalf("legacy default query reused summary: %+v, %v", got, err)
+	}
+	query(pricing, false)
+	if _, err := db.Exec("DROP TABLE activity_logs"); err != nil {
+		t.Fatal(err)
+	}
+	for _, force := range []bool{true, false} {
+		if got, err := repo.QueryUsageStatsWithPricing("custom", custom, filter, pricing, force); got != nil || err == nil || len(repo.query.entries) != 0 {
+			t.Fatalf("failed query returned/cached old success: %+v, %v", got, err)
+		}
+	}
+}
+
+func TestUsageQueryCacheTTLAndCalendar(t *testing.T) {
+	if usageModelFilterKey("İ") == usageModelFilterKey("i") || usageModelFilterKey("Σ") != usageModelFilterKey("ς") {
+		t.Fatal("model key disagrees with EqualFold filtering")
+	}
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, loc)
+	lastScan := now.Add(-55 * time.Second)
+	if expiry := usageQueryExpiry(now, lastScan, usageHistoricalTTL); expiry != lastScan.Add(usageHistoricalTTL) {
+		t.Fatal("reused scan extended historical staleness beyond five minutes")
+	}
+	if expiry := usageQueryExpiry(now, lastScan, usageDynamicTTL); expiry != lastScan.Add(usageScanInterval) {
+		t.Fatal("dynamic summary hid the next due scan")
+	}
+	key := func(kind string, custom *model.CustomDateRange, at time.Time) (string, time.Duration) {
+		start, end, valid := usageTimeRange(kind, custom, at)
+		if !valid {
+			t.Fatal("invalid test range")
+		}
+		return usageQueryKey(kind, custom, nil, "price", at, start, end)
+	}
+	for _, tc := range []struct {
+		kind   string
+		custom *model.CustomDateRange
+		ttl    time.Duration
+	}{
+		{"custom", &model.CustomDateRange{StartDate: "2026-10-18", EndDate: "2026-10-19"}, usageHistoricalTTL},
+		{"custom", &model.CustomDateRange{StartDate: "2026-10-19", EndDate: "2026-10-20"}, usageDynamicTTL},
+		{"custom", &model.CustomDateRange{StartDate: "2026-10-19", EndDate: "2026-10-20T00:00:00-04:00"}, usageDynamicTTL},
+		{"custom", &model.CustomDateRange{StartDate: "2026-10-18", EndDate: "2026-10-19", FollowNow: true}, usageDynamicTTL},
+		{"custom", &model.CustomDateRange{StartDate: "2026-10-18"}, usageDynamicTTL},
+		{"today", nil, usageDynamicTTL}, {"24h", nil, usageDynamicTTL}, {"7d", nil, usageDynamicTTL},
+	} {
+		first, ttl := key(tc.kind, tc.custom, now)
+		next, _ := key(tc.kind, tc.custom, now.Add(time.Millisecond))
+		if ttl != tc.ttl || first != next {
+			t.Fatalf("unstable key/TTL: %s %+v %v", tc.kind, tc.custom, ttl)
+		}
+	}
+	before := time.Date(2026, 10, 20, 23, 59, 59, 0, loc)
+	first, _ := key("24h", nil, before)
+	second, _ := key("24h", nil, before.Add(2*time.Second))
+	if first == second {
+		t.Fatal("local midnight did not change rolling key")
+	}
+	// Fall-back repeats 01:30 on the same local date, with a different offset.
+	before, _ = time.Parse(time.RFC3339, "2026-11-01T05:30:00Z")
+	first, _ = key("24h", nil, before.In(loc))
+	second, _ = key("24h", nil, before.Add(time.Hour).In(loc))
+	if first == second {
+		t.Fatal("DST offset did not change rolling key")
+	}
+	first, _ = key("7d", nil, now)
+	second, _ = key("7d", nil, now.In(time.FixedZone("other-zone", -4*3600)))
+	if first == second {
+		t.Fatal("zone identity did not change key")
+	}
+
+	for _, kind := range []string{"custom", "24h"} {
+		t.Run(kind, func(t *testing.T) {
+			repo, db, pricing, custom, at := usageQueryTestRepository(t)
+			if kind != "custom" {
+				at = time.Now().Add(-time.Minute).UnixMilli()
+			}
+			usageQueryTestInsert(t, db, "one", at, 10)
+			first, err := repo.QueryUsageStatsWithPricing(kind, custom, nil, pricing, false)
+			if err != nil || first.TotalCalls != 1 {
+				t.Fatalf("first: %+v, %v", first, err)
+			}
+			usageQueryTestInsert(t, db, "late", at, 20)
+			hit, err := repo.QueryUsageStatsWithPricing(kind, custom, nil, pricing, false)
+			if err != nil || hit.TotalCalls != 1 {
+				t.Fatalf("hit: %+v, %v", hit, err)
+			}
+			repo.queryMu.Lock()
+			repo.query.entries[0].expires = time.Now().Add(-time.Nanosecond)
+			lastScan := repo.query.lastScan
+			repo.queryMu.Unlock()
+			fresh, err := repo.QueryUsageStatsWithPricing(kind, custom, nil, pricing, false)
+			if err != nil || fresh.TotalCalls != 2 || repo.query.lastScan != lastScan {
+				t.Fatalf("TTL miss must reload logs without early scan: %+v, %v", fresh, err)
+			}
+		})
+	}
+}
+
+func TestUsageQueryCacheCommittedFileAndScanInterval(t *testing.T) {
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+	path := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+	repo, _, pricing, _, _ := usageQueryTestRepository(t)
+	repo.conversationRoots = []conversationScanRoot{{filepath.Dir(path), "cli"}}
+	query := func(filters *model.UsageFilter, force bool) *model.UsageStats {
+		t.Helper()
+		stats, err := repo.QueryUsageStatsWithPricing("7d", nil, filters, pricing, force)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
+	}
+	if got := query(nil, false); got.TotalCalls != 1 || len(repo.scannedMtimes) != 1 {
+		t.Fatalf("first query did not scan: %+v", got)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	add := func(idx int) {
+		t.Helper()
+		if _, err := db.Exec("INSERT INTO gen_metadata VALUES (?, ?)", idx, usageTestGen(usage, "m", "m")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1)
+	if got := query(&model.UsageFilter{Model: "m"}, false); got.TotalCalls != 1 {
+		t.Fatalf("ordinary miss scanned before interval: %+v", got)
+	}
+	if got := query(nil, true); got.TotalCalls != 2 {
+		t.Fatalf("force skipped changed conversation: %+v", got)
+	}
+	// A same-size, same-mtime atomic replacement must invalidate summaries AND
+	// the raw cache; it is still a new committed file identity.
+	cachePath := repo.paths.DeepStatsCacheFile()
+	info, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.ReplaceAll(data, []byte(`"input":10`), []byte(`"input":20`))
+	data = bytes.ReplaceAll(data, []byte(`"totalTokens":12`), []byte(`"totalTokens":22`))
+	if err := WriteFileAtomically(cachePath, data, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(cachePath, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(nil, false); got.TotalTokens != 44 {
+		t.Fatalf("committed replacement was not loaded: %+v", got)
+	}
+	checkpoint := repo.scannedMtimes[path]
+	repo.queryMu.Lock()
+	repo.query.rawUsed = time.Now().Add(-usageRawIdle)
+	generation := repo.query.generation
+	repo.queryMu.Unlock()
+	repo.runUsageCleanup(generation)
+	if repo.cachedEntries != nil || repo.scannedMtimes[path] != checkpoint {
+		t.Fatal("raw eviction lost checkpoints or retained details")
+	}
+	if got := query(&model.UsageFilter{Sources: []string{"cli"}}, false); got.TotalTokens != 44 || repo.cachedEntries == nil {
+		t.Fatalf("miss did not reload committed data after idle release: %+v", got)
+	}
+	if _, _, err := repo.ScanHostConversations(); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(nil, false); got.TotalTokens != 44 {
+		t.Fatalf("idle release caused unchanged host databases to be reparsed: %+v", got)
+	}
+	add(2)
+	repo.queryMu.Lock()
+	repo.query.lastScan = time.Now().Add(-usageScanInterval)
+	repo.queryMu.Unlock()
+	if got := query(&model.UsageFilter{Sources: []string{"cli", "ide"}}, false); got.TotalCalls != 3 || got.TotalTokens != 36 {
+		t.Fatalf("due miss did not rescan: %+v", got)
+	}
+	if err := os.WriteFile(cachePath, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, true); stats != nil || err == nil || len(repo.query.entries) != 0 || !repo.query.lastScan.IsZero() {
+		t.Fatalf("failed force retained success: %+v, %v", stats, err)
+	}
+}
+
+func TestUsageQueryCacheDeletedFileRebuild(t *testing.T) {
+	for _, evictRaw := range []bool{false, true} {
+		for _, failRead := range []bool{false, true} {
+			t.Run(fmt.Sprintf("evicted=%t/readFailure=%t", evictRaw, failRead), func(t *testing.T) {
+				repo, db, pricing, custom, at := usageQueryTestRepository(t)
+				usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+				path := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+				repo.conversationRoots = []conversationScanRoot{{filepath.Dir(path), "cli"}}
+				source, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stamp := time.UnixMilli(at)
+				if err := os.Chtimes(path, stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
+				usageQueryTestInsert(t, db, "log", at, 7)
+				query := func() (*model.UsageStats, error) {
+					return repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false)
+				}
+				if stats, err := query(); err != nil || stats.TotalCalls != 2 || stats.TotalTokens != 19 {
+					t.Fatalf("warm-up: %+v, %v", stats, err)
+				}
+				repo.queryMu.Lock()
+				lastScan := repo.query.lastScan
+				if evictRaw {
+					repo.query.rawUsed = time.Now().Add(-usageRawIdle)
+					repo.expireUsageIdleLocked(time.Now())
+				}
+				repo.queryMu.Unlock()
+				if err := os.Remove(repo.paths.DeepStatsCacheFile()); err != nil {
+					t.Fatal(err)
+				}
+				if failRead {
+					if err := os.WriteFile(path, []byte("broken database"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					// A second ordinary query must retry too, not accept the partial
+					// disk snapshot or fall back to activity-only history for five minutes.
+					for i := 0; i < 2; i++ {
+						stats, err := query()
+						if err == nil || stats != nil || !strings.Contains(err.Error(), path) || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+							t.Fatalf("failed rebuild returned/cached success: %+v, %v", stats, err)
+						}
+					}
+					if err := os.WriteFile(path, source, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(path, stamp, stamp); err != nil {
+						t.Fatal(err)
+					}
+				}
+				stats, err := query()
+				if err != nil || stats.TotalCalls != 2 || stats.TotalTokens != 19 || !repo.query.lastScan.After(lastScan) {
+					t.Fatalf("deleted cache was not rebuilt immediately: %+v, %v", stats, err)
+				}
+				if _, err := os.Stat(repo.paths.DeepStatsCacheFile()); err != nil {
+					t.Fatalf("successful rebuild did not restore disk cache: %v", err)
+				}
+				usageQueryTestInsert(t, db, "late", at, 5)
+				if stats, err := query(); err != nil || stats.TotalTokens != 19 {
+					t.Fatalf("rebuilt complete result was not cached: %+v, %v", stats, err)
+				}
+			})
+		}
+	}
+}
+
+func TestUsageScannerPartialFailureCommitsAndRetries(t *testing.T) {
+	repo, _, pricing, _, _ := usageQueryTestRepository(t)
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+	failedPath := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+	dir := filepath.Dir(failedPath)
+	repo.conversationRoots = []conversationScanRoot{{dir, "cli"}}
+	source, err := os.ReadFile(failedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodPath := filepath.Join(dir, "healthy.db")
+	if err := os.WriteFile(goodPath, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false); err != nil || stats.TotalCalls != 2 {
+		t.Fatalf("warm-up: %+v, %v", stats, err)
+	}
+	oldCheckpoint := repo.scannedMtimes[failedPath]
+	db, err := sql.Open("sqlite", goodPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := db.Exec("INSERT INTO gen_metadata VALUES (1, ?)", usageTestGen(usage, "m", "m"))
+	closeErr := db.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(goodPath, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(failedPath, []byte("broken database"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// ENOTDIR is deterministic even when tests run with privileges that bypass
+	// permission bits; a missing (uninstalled) root is tested after repair below.
+	badRoot := filepath.Join(repo.paths.RootDir(), "not-a-directory")
+	if err := os.WriteFile(badRoot, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	repo.conversationRoots = append(repo.conversationRoots, conversationScanRoot{badRoot, "ide"})
+	count, tokens, err := repo.ScanHostConversations()
+	var pathErr *os.PathError
+	if err == nil || !strings.Contains(err.Error(), failedPath) || !strings.Contains(err.Error(), badRoot) || !errors.As(err, &pathErr) {
+		t.Fatalf("partial scan lost underlying errors: %v", err)
+	}
+	if count != 2 || tokens != 36 || len(repo.cachedEntries) != 3 || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+		t.Fatalf("partial commit was not published or was marked fresh: count=%d tokens=%d", count, tokens)
+	}
+	if repo.scannedMtimes[failedPath] != oldCheckpoint || repo.scannedMtimes[goodPath] != conversationChangeSignature(goodPath) {
+		t.Fatal("failed target advanced checkpoint or successful target lost checkpoint")
+	}
+	data, err := os.ReadFile(repo.paths.DeepStatsCacheFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var committed UsageDiskCacheFile
+	if err := json.Unmarshal(data, &committed); err != nil {
+		t.Fatal(err)
+	}
+	lengths := map[string]int{}
+	for _, conv := range committed.Conversations {
+		lengths[conv.ConversationID] = len(conv.Entries)
+	}
+	if lengths["conversation"] != 1 || lengths["healthy"] != 2 || committed.UpdatedAt != repo.diskCacheUpdatedAt {
+		t.Fatalf("disk and memory did not publish the same partial commit: %+v", committed)
+	}
+	for _, force := range []bool{false, true} {
+		stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, force)
+		if err == nil || stats != nil || !strings.Contains(err.Error(), failedPath) || !strings.Contains(err.Error(), badRoot) || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+			t.Fatalf("query accepted partial refresh (force=%t): %+v, %v", force, stats, err)
+		}
+	}
+	if stats, err := repo.GetUsageStatsWithPricing("7d", nil, nil, pricing); err == nil || stats != nil {
+		t.Fatalf("strong query swallowed partial scan error: %+v, %v", stats, err)
+	}
+	if err := os.Remove(badRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(failedPath, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(failedPath, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false)
+	if err != nil || stats.TotalCalls != 3 || stats.TotalTokens != 36 || repo.query.lastScan.IsZero() || len(repo.query.entries) != 1 {
+		t.Fatalf("repaired scan / missing optional root did not recover: %+v, %v", stats, err)
+	}
+	// Discovery errors must also survive the all-unchanged fast path.
+	if err := os.WriteFile(badRoot, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.ScanHostConversations(); err == nil || !strings.Contains(err.Error(), badRoot) || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+		t.Fatalf("unchanged scan hid discovery failure: %v", err)
+	}
+}
+
+func TestUsageScannerEmptyPlaceholderLifecycle(t *testing.T) {
+	for _, emptyWAL := range []bool{false, true} {
+		t.Run(fmt.Sprintf("emptyWAL=%t", emptyWAL), func(t *testing.T) {
+			repo, _, pricing, _, _ := usageQueryTestRepository(t)
+			usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+			validPath := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+			data, err := os.ReadFile(validPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(validPath)
+			placeholder := filepath.Join(dir, "uninitialized.db")
+			if err := os.WriteFile(placeholder, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if emptyWAL {
+				if err := os.WriteFile(placeholder+"-wal", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			repo.conversationRoots = []conversationScanRoot{{dir, "cli"}}
+			for _, force := range []bool{false, true} {
+				stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, force)
+				if err != nil || stats.TotalCalls != 1 || stats.TotalTokens != 12 {
+					t.Fatalf("new empty placeholder blocked usage: %+v, %v", stats, err)
+				}
+				if _, exists := repo.scannedMtimes[placeholder]; exists {
+					t.Fatal("uninitialized placeholder acquired a success checkpoint")
+				}
+			}
+			if err := os.WriteFile(placeholder, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			stamp := time.Now().Add(-time.Minute)
+			if err := os.Chtimes(placeholder, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, true)
+			if err != nil || stats.TotalCalls != 2 || stats.TotalTokens != 24 {
+				t.Fatalf("initialized placeholder was not discovered: %+v, %v", stats, err)
+			}
+			checkpoint, exists := repo.scannedMtimes[placeholder]
+			if !exists {
+				t.Fatal("initialized conversation has no checkpoint")
+			}
+			if err := os.WriteFile(placeholder, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			stats, err = repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, true)
+			if err == nil || stats != nil || !strings.Contains(err.Error(), placeholder) || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+				t.Fatalf("known conversation truncation was hidden: %+v, %v", stats, err)
+			}
+			if len(repo.cachedEntries) != 2 || repo.scannedMtimes[placeholder] != checkpoint {
+				t.Fatal("failed known conversation lost old records or advanced checkpoint")
+			}
+		})
+	}
+}
+
+func TestUsageScannerEmptyPlaceholderRejectsAmbiguousFiles(t *testing.T) {
+	for _, failure := range []string{"nonempty-wal", "wal-stat", "db-stat", "db-permission", "wal-permission", "nonzero-corrupt"} {
+		t.Run(failure, func(t *testing.T) {
+			repo, _, pricing, _, _ := usageQueryTestRepository(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "placeholder.db")
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			switch failure {
+			case "nonempty-wal":
+				// Do not attempt to classify nonempty WAL bytes as disposable.
+				if err := os.WriteFile(path+"-wal", []byte("possibly committed frames"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "db-stat", "wal-stat":
+				target := path + "-wal"
+				if failure == "db-stat" {
+					target = path
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Symlink(target, target); err != nil {
+					t.Fatal(err)
+				}
+			case "db-permission", "wal-permission":
+				target := path
+				if failure == "wal-permission" {
+					target += "-wal"
+					if err := os.WriteFile(target, nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Chmod(target, 0); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(target, 0600) })
+				if file, err := os.Open(target); err == nil {
+					_ = file.Close()
+					t.Skip("current user bypasses file read permissions")
+				} else if !os.IsPermission(err) {
+					t.Fatal(err)
+				}
+			case "nonzero-corrupt":
+				if err := os.WriteFile(path, []byte("broken database"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			repo.conversationRoots = []conversationScanRoot{{dir, "cli"}}
+			stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false)
+			if err == nil || stats != nil || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
+				t.Fatalf("ambiguous/failed target was skipped: %+v, %v", stats, err)
+			}
+			if _, exists := repo.scannedMtimes[path]; exists {
+				t.Fatal("failed target acquired a checkpoint")
+			}
+			if strings.HasSuffix(failure, "stat") || strings.HasSuffix(failure, "permission") {
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) {
+					t.Fatalf("underlying filesystem error was lost: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestUsageQueryCacheLimitsIdleAndClose(t *testing.T) {
+	repo, _, pricing, custom, _ := usageQueryTestRepository(t)
+	stats := emptyUsageStats(7.25, pricing.Revision())
+	repo.queryMu.Lock()
+	now := time.Now()
+	repo.query.used = now
+	for i := 0; i < usageQueryMaxEntries; i++ {
+		repo.storeUsageQueryLocked(fmt.Sprint(i), stats, now.Add(usageHistoricalTTL))
+	}
+	repo.query.sequence++
+	repo.query.entries[0].used = repo.query.sequence
+	repo.storeUsageQueryLocked("new", stats, now.Add(usageHistoricalTTL))
+	if len(repo.query.entries) != usageQueryMaxEntries {
+		t.Error("entry bound not enforced")
+	}
+	for _, entry := range repo.query.entries {
+		if entry.key == "1" {
+			t.Error("LRU did not evict oldest unused entry")
+		}
+	}
+	repo.clearUsageQueriesLocked()
+	stats.ModelBuckets = []model.UsageModelBucket{{ID: "large", DisplayName: strings.Repeat("x", 300<<10)}}
+	for i := 0; i < usageQueryMaxEntries; i++ {
+		repo.storeUsageQueryLocked(fmt.Sprint(i), stats, now.Add(usageHistoricalTTL))
+		if repo.query.bytes > usageQueryMaxBytes {
+			t.Error("byte budget exceeded")
+		}
+	}
+	if len(repo.query.entries) >= usageQueryMaxEntries {
+		t.Error("byte budget did not evict entries")
+	}
+	count, size := len(repo.query.entries), repo.query.bytes
+	stats.ModelBuckets[0].DisplayName = strings.Repeat("x", usageQueryMaxBytes)
+	repo.storeUsageQueryLocked("oversize", stats, now.Add(usageHistoricalTTL))
+	if len(repo.query.entries) != count || repo.query.bytes != size {
+		t.Error("oversized summary admitted/evicted valid entries")
+	}
+	repo.cachedEntries = []ParsedEntry{{RecordID: "raw"}}
+	repo.scannedMtimes = map[string]int64{"checkpoint": 123}
+	repo.query.rawUsed = now.Add(-usageRawIdle)
+	repo.scheduleUsageCleanupLocked()
+	generation := repo.query.generation
+	repo.queryMu.Unlock()
+	repo.runUsageCleanup(generation)
+	repo.queryMu.Lock()
+	if repo.cachedEntries != nil || repo.scannedMtimes["checkpoint"] != 123 || len(repo.query.entries) != count {
+		t.Error("raw cleanup affected summaries/checkpoints")
+	}
+	repo.query.used = now.Add(-usageSummaryIdle)
+	generation = repo.query.generation
+	repo.queryMu.Unlock()
+	repo.runUsageCleanup(generation - 1)
+	repo.queryMu.Lock()
+	if len(repo.query.entries) != count {
+		t.Error("stale timer generation cleaned current state")
+	}
+	repo.queryMu.Unlock()
+	repo.runUsageCleanup(generation)
+	repo.queryMu.Lock()
+	if repo.query.entries != nil || repo.query.bytes != 0 || repo.query.timer != nil {
+		t.Error("summary idle cleanup retained memory/timer")
+	}
+	repo.queryMu.Unlock()
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repo.runUsageCleanup(generation)
+	repo.queryMu.Lock()
+	repo.scheduleUsageCleanupLocked()
+	if repo.query.timer != nil {
+		t.Error("closed repository restarted timer")
+	}
+	repo.queryMu.Unlock()
+	if _, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false); !errors.Is(err, errUsageRepositoryClosed) {
+		t.Fatalf("query after close: %v", err)
+	}
+	if _, err := repo.GetUsageStats("today", nil, nil); !errors.Is(err, errUsageRepositoryClosed) {
+		t.Fatalf("strong query after close: %v", err)
+	}
+	if _, _, err := repo.ScanHostConversations(); !errors.Is(err, errUsageRepositoryClosed) {
+		t.Fatalf("scan after close: %v", err)
+	}
+}
+
+func TestUsageQueryCacheConcurrentScanQueryClose(t *testing.T) {
+	repo, db, pricing, custom, at := usageQueryTestRepository(t)
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+	path := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+	repo.conversationRoots = []conversationScanRoot{{filepath.Dir(path), "cli"}}
+	usageQueryTestInsert(t, db, "one", at, 10)
+	if _, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	repo.queryMu.Lock()
+	generation := repo.query.generation
+	repo.queryMu.Unlock()
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 24; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			var err error
+			switch i % 4 {
+			case 0:
+				_, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, i%8 == 0)
+			case 1:
+				_, _, err = repo.ScanHostConversations()
+			case 2:
+				repo.runUsageCleanup(generation)
+			case 3:
+				err = repo.Close()
+			}
+			if err != nil && !errors.Is(err, errUsageRepositoryClosed) {
+				t.Errorf("concurrent operation: %v", err)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	repo.queryMu.Lock()
+	defer repo.queryMu.Unlock()
+	if !repo.query.closed || repo.query.timer != nil || repo.cachedEntries != nil || len(repo.query.entries) != 0 {
+		t.Fatal("Close did not leave terminal, released state")
+	}
+}
+
+func BenchmarkUsageQueryCache(b *testing.B) {
+	for _, cached := range []bool{false, true} {
+		name := "strong"
+		if cached {
+			name = "hit"
+		}
+		b.Run(name, func(b *testing.B) {
+			repo, db, pricing, custom, at := usageQueryTestRepository(b)
+			usageQueryTestInsert(b, db, "log", at, 150000)
+			raw := RawConversation{ConversationID: "synthetic-host", AppSource: "cli"}
+			for i := 0; i < 256; i++ {
+				raw.Entries = append(raw.Entries, RawEntry{RecordID: fmt.Sprint(i), ResponseID: fmt.Sprint(i), RawModelID: "m", Input: 150000, TotalTokens: 150000, EpochMillis: at})
+			}
+			data, err := json.Marshal(UsageDiskCacheFile{Version: usageDiskCacheVersion, Conversations: []RawConversation{raw}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
+				b.Fatal(err)
+			}
+			query := func() (*model.UsageStats, error) {
+				if cached {
+					return repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false)
+				}
+				return repo.GetUsageStatsWithPricing("custom", custom, nil, pricing)
+			}
+			if stats, err := query(); err != nil || stats.TotalCalls != 257 {
+				b.Fatalf("warm-up: %+v, %v", stats, err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := query(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.StopTimer()
+		})
+	}
+}

@@ -731,12 +731,11 @@ export const StudioApi = {
 
   // Usage Analytics & Trends
   getUsageStats: async (timeRange: string = '7d', customRange?: any, filters?: any) => {
-    try {
-      return (await StudioService.getUsageStats(timeRange, customRange, filters ?? null)) as any;
-    } catch (err) {
-      console.warn('[IPC] getUsageStats fallback:', err);
-      return null;
-    }
+    // 计价加载失败必须由用量页展示，不能回退成空值后继续显示旧金额。
+    return await StudioService.getUsageStats(timeRange, customRange ?? null, filters ?? null);
+  },
+  refreshUsageStats: async (timeRange: string = '7d', customRange?: any, filters?: any) => {
+    return await StudioService.refreshUsageStats(timeRange, customRange ?? null, filters ?? null);
   },
 
   // 日志页自动滚动开关持久化

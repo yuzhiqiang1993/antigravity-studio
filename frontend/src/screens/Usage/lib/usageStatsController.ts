@@ -1,0 +1,203 @@
+import type { CustomDateRange, UsageFilter, UsageStats } from '../../../mygo';
+
+export interface UsageQuery {
+  timeRange: string;
+  custom: CustomDateRange | null;
+  filter: UsageFilter | null;
+}
+
+export function usageQueryKey(query: UsageQuery, now = new Date()): string {
+  const { timeRange, custom, filter } = query;
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return JSON.stringify([
+    timeRange,
+    custom && [custom.start_date, custom.end_date, custom.start_time, custom.end_time, custom.follow_now],
+    [...new Set(filter?.sources ?? [])].sort(), filter?.model ?? '',
+    Intl.DateTimeFormat().resolvedOptions().timeZone, now.getTimezoneOffset(),
+    dayStart.getTime(), dayEnd.getTime(),
+  ]);
+}
+
+export interface UsageView {
+  key: string | null;
+  stats: UsageStats | null;
+  error: string | null;
+  loading: boolean;
+}
+
+export const emptyUsageView = (): UsageView => ({ key: null, stats: null, error: null, loading: false });
+
+interface Request {
+  query: UsageQuery;
+  key: string;
+  force: boolean;
+  generation: number;
+  done: Promise<void>;
+  settle: () => void;
+}
+
+const MAX_CACHE_ENTRIES = 3;
+const MAX_CACHE_BYTES = 1024 * 1024;
+const HIDDEN_RELEASE_MS = 30_000;
+
+/** Only summaries live here; the backend owns scan throttling and freshness. */
+export class UsageStatsController {
+  private load: (query: UsageQuery, force: boolean) => Promise<UsageStats | null>;
+  private listener: ((view: UsageView) => void) | null = null;
+  private view = emptyUsageView();
+  private cache = new Map<string, { stats: UsageStats; bytes: number }>();
+  private cacheBytes = 0;
+  private revision: string | undefined;
+  private generation = 0;
+  private running: Request | null = null;
+  private pending: Request | null = null;
+  private visible = true;
+  private releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(load: (query: UsageQuery, force: boolean) => Promise<UsageStats | null>) {
+    this.load = load;
+  }
+
+  // Reconnecting also supports React's effect cleanup/setup replay without a second in-flight RPC.
+  connect(listener: (view: UsageView) => void): void {
+    this.listener = listener;
+    this.publish(this.view);
+  }
+
+  private publish(view: UsageView): void {
+    this.view = view;
+    this.listener?.(view);
+  }
+
+  private clearCache(): void {
+    this.cache.clear();
+    this.cacheBytes = 0;
+    this.revision = undefined;
+  }
+
+  private remember(key: string, stats: UsageStats): void {
+    if (this.revision !== stats.pricing_revision) this.clearCache();
+    this.revision = stats.pricing_revision;
+    const previous = this.cache.get(key);
+    if (previous) {
+      this.cache.delete(key);
+      this.cacheBytes -= previous.bytes;
+    }
+    // Estimate UTF-16 storage conservatively, once per insertion, never during rendering.
+    const bytes = (JSON.stringify(stats).length + key.length) * 2 + 1024;
+    if (bytes > MAX_CACHE_BYTES) return;
+    while (this.cache.size >= MAX_CACHE_ENTRIES || this.cacheBytes + bytes > MAX_CACHE_BYTES) {
+      const oldest = this.cache.keys().next().value!;
+      this.cacheBytes -= this.cache.get(oldest)!.bytes;
+      this.cache.delete(oldest);
+    }
+    this.cache.set(key, { stats, bytes });
+    this.cacheBytes += bytes;
+  }
+
+  // Read-only render lookup avoids a skeleton/unmount before the selection effect runs.
+  peek(key: string): UsageStats | null {
+    return this.cache.get(key)?.stats ?? null;
+  }
+
+  request(query: UsageQuery, force = false): Promise<void> {
+    if (!this.listener || !this.visible) return Promise.resolve();
+    const key = usageQueryKey(query);
+    if (!force) {
+      if (this.pending?.key === key) return this.pending.done;
+      if (!this.pending && this.running?.key === key && this.running.generation === this.generation) {
+        return this.running.done;
+      }
+    }
+
+    // Superseded callers settle immediately; there is no growing list of promise waiters.
+    force ||= this.pending?.force ?? false;
+    this.pending?.settle();
+    this.pending = null;
+    if (force) this.clearCache();
+    const cached = this.cache.get(key);
+    if (cached) {
+      this.cache.delete(key);
+      this.cache.set(key, cached);
+    }
+    const sameQuery = this.view.key === key;
+    this.publish({
+      key,
+      stats: sameQuery ? this.view.stats : cached?.stats ?? null,
+      error: sameQuery ? this.view.error : null,
+      loading: true,
+    });
+    let settle!: () => void;
+    const done = new Promise<void>((resolve) => { settle = resolve; });
+    const request: Request = { query, key, force, generation: ++this.generation, done, settle };
+    if (this.running) this.pending = request;
+    else void this.run(request);
+    return done;
+  }
+
+  private isCurrent(request: Request): boolean {
+    return !!this.listener && this.visible && request.generation === this.generation;
+  }
+
+  private async run(request: Request): Promise<void> {
+    this.running = request;
+    try {
+      const stats = await this.load(request.query, request.force);
+      if (!this.isCurrent(request)) return;
+      if (stats) {
+        this.remember(request.key, stats);
+        this.publish({ key: request.key, stats, error: null, loading: false });
+      } else {
+        this.publish({ ...this.view, error: '', loading: false });
+      }
+    } catch (error) {
+      if (this.isCurrent(request)) {
+        this.publish({
+          ...this.view,
+          error: error instanceof Error ? error.message : typeof error === 'string' ? error : '',
+          loading: false,
+        });
+      }
+    } finally {
+      request.settle();
+      this.running = null;
+      const next = this.pending;
+      this.pending = null;
+      if (next && this.listener && this.visible) void this.run(next);
+      else next?.settle();
+    }
+  }
+
+  private invalidate(): void {
+    this.generation++;
+    this.pending?.settle();
+    this.pending = null;
+    this.running?.settle();
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    if (visible || !this.listener) return;
+    this.invalidate();
+    this.publish({ ...this.view, loading: false });
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = undefined;
+      this.clearCache();
+      this.publish(emptyUsageView());
+    }, HIDDEN_RELEASE_MS);
+  }
+
+  dispose(): void {
+    this.listener = null;
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    this.invalidate();
+    this.clearCache();
+    this.view = emptyUsageView();
+    // Keep the in-flight slot until IPC settles, but never publish its obsolete response.
+  }
+}

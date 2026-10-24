@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -34,7 +35,37 @@ func usageScanKey(source, id string) string {
 }
 
 // ScanHostConversations 扫描本地宿主会话，原子保存快照后才发布内存与 mtime 检查点。
+// 部分读取失败仍提交成功目标、保留失败目标旧值，但返回错误且不标记整轮刷新成功。
 func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return 0, 0, errUsageRepositoryClosed
+	}
+	defer r.scheduleUsageCleanupLocked()
+	count, tokens, err := r.scanHostConversationsLocked()
+	if err == nil {
+		err = r.checkUsageCacheFileLocked()
+	}
+	return count, tokens, err
+}
+
+func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64, err error) {
+	r.query.lastScan = time.Time{}
+	var scanErrors []error
+	defer func() {
+		// Report partial failures only after successful targets have been
+		// persisted AND published, including their checkpoints.
+		if partial := errors.Join(scanErrors...); partial != nil {
+			err = errors.Join(err, fmt.Errorf("incomplete host usage scan: %w", partial))
+		}
+		r.touchUsageRawLocked()
+		if err == nil {
+			r.query.lastScan = time.Now()
+		} else {
+			r.clearUsageQueriesLocked()
+		}
+	}()
 	roots := r.conversationRoots
 	if roots == nil {
 		// AppData 沙箱不会重定向宿主目录；测试必须显式注入根目录才允许扫描。
@@ -73,6 +104,7 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 		if err != nil {
 			completeSources[source] = false
 			if !os.IsNotExist(err) {
+				scanErrors = append(scanErrors, fmt.Errorf("discover conversations %q: %w", root.dir, err))
 				log.Printf("[UsageScanner] 根目录发现不完整，保留旧会话: %s: %v", root.dir, err)
 			}
 			continue
@@ -87,23 +119,36 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 			currentKeys[usageScanKey(source, id)] = true
 			currentPaths[path] = true
 			if _, err := entry.Info(); err != nil {
+				scanErrors = append(scanErrors, fmt.Errorf("stat conversation %q: %w", path, err))
 				completeSources[source] = false
 				completeDirs[root.dir] = false
 				continue
 			}
-			// 零字节目标也是读取失败，不是已经删除的会话。
+			// 零字节目标保留到读取阶段，再结合旧用量和 WAL 判断是否为新占位。
 			targets = append(targets, targetItem{path, id, root.appSource, conversationChangeSignature(path)})
 		}
 	}
 
+	_, cacheStatErr := os.Stat(r.paths.DeepStatsCacheFile())
+	cacheMissing := os.IsNotExist(cacheStatErr)
 	previousEntries, _, _ := r.loadDiskCacheEntries()
 	r.mu.RLock()
+	if r.cacheLoadErr != nil {
+		err := r.cacheLoadErr
+		r.mu.RUnlock()
+		return 0, 0, err
+	}
 	if previousEntries == nil {
 		previousEntries = r.cachedEntries
 	}
 	cachedCount := r.cachedConvoCount
+	rebuildCache := cacheMissing && (previousEntries != nil || r.diskCacheFileInfo != nil)
 	r.mu.RUnlock()
-	allUnchanged := previousEntries != nil && r.scannedMtimes != nil && len(r.scannedMtimes) == len(targets)
+	if previousEntries == nil {
+		// A removed cache cannot back the old checkpoints after idle eviction.
+		r.scannedMtimes = nil
+	}
+	allUnchanged := !rebuildCache && previousEntries != nil && r.scannedMtimes != nil && len(r.scannedMtimes) == len(targets)
 	for _, target := range targets {
 		mtime, exists := r.scannedMtimes[target.path]
 		if !exists || mtime != target.modTime {
@@ -140,7 +185,7 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 			nextMtimes[path] = mtime
 		}
 	}
-	changed := len(next) != len(previous) || len(nextMtimes) != len(r.scannedMtimes)
+	changed := rebuildCache || len(next) != len(previous) || len(nextMtimes) != len(r.scannedMtimes)
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -155,9 +200,24 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 		go func(target targetItem, key string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			entries, title, err := ReadConversationEntries(target.path, target.convoID, target.appSource)
+			var entries []ParsedEntry
+			var title string
+			var err error
+			if len(previous[key]) == 0 {
+				var uninitialized bool
+				uninitialized, err = isUninitializedUsageConversation(target.path)
+				if uninitialized {
+					return // No checkpoint: a subsequent scan must retry initialization.
+				}
+			}
+			if err == nil {
+				entries, title, err = ReadConversationEntries(target.path, target.convoID, target.appSource)
+			}
 			if err != nil {
 				// 真正的读取失败不记检查点，下次扫描重试。
+				mu.Lock()
+				scanErrors = append(scanErrors, fmt.Errorf("read conversation %q: %w", target.path, err))
+				mu.Unlock()
 				log.Printf("[UsageScanner] 会话读取失败，保留旧值并重试: %s: %v", target.path, err)
 				return
 			}
@@ -172,7 +232,6 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 				return
 			}
 			for i := range entries {
-				entries[i].ModelID, entries[i].DisplayName = ResolveModelIdentity(entries[i].ModelID, entries[i].DisplayName)
 				entries[i].conversationTitle = title
 			}
 			mu.Lock()
@@ -203,12 +262,31 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 			totalTokens += entry.TotalTokens
 		}
 	}
-	diskCache := UsageDiskCacheFile{Version: 11, UpdatedAt: time.Now().UnixMilli(), Conversations: rawConvos}
+	diskCache := UsageDiskCacheFile{Version: usageDiskCacheVersion, UpdatedAt: time.Now().UnixMilli(), Conversations: rawConvos}
 	data, err := json.Marshal(diskCache)
 	if err != nil {
 		return 0, 0, fmt.Errorf("encode usage cache: %w", err)
 	}
 	cachePath := r.paths.DeepStatsCacheFile()
+	r.mu.RLock()
+	oldVersion := r.diskCacheVersion
+	r.mu.RUnlock()
+	if !cacheMissing && oldVersion > 0 && oldVersion < usageDiskCacheVersion {
+		backupPath := fmt.Sprintf("%s.v%d.bak", cachePath, oldVersion)
+		if info, err := os.Lstat(backupPath); os.IsNotExist(err) {
+			previous, err := os.ReadFile(cachePath)
+			if err != nil {
+				return 0, 0, fmt.Errorf("read usage migration backup: %w", err)
+			}
+			if err := WriteFileAtomically(backupPath, previous, true); err != nil {
+				return 0, 0, fmt.Errorf("backup usage cache: %w", err)
+			}
+		} else if err != nil {
+			return 0, 0, fmt.Errorf("inspect usage backup: %w", err)
+		} else if !info.Mode().IsRegular() {
+			return 0, 0, fmt.Errorf("usage backup is not a regular file")
+		}
+	}
 	if err := WriteFileAtomically(cachePath, data, true); err != nil {
 		return 0, 0, fmt.Errorf("persist usage cache: %w", err)
 	}
@@ -222,11 +300,47 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 	r.cachedEntries = allEntries
 	r.cachedConvoCount = len(rawConvos)
 	r.diskCacheUpdatedAt = diskCache.UpdatedAt
+	r.diskCacheVersion = usageDiskCacheVersion
 	r.diskCacheFileModTime = fi.ModTime()
+	r.diskCacheFileSize = fi.Size()
+	r.diskCacheFileInfo = fi
+	r.cacheLoadErr = nil
 	r.mu.Unlock()
 	r.scannedMtimes = nextMtimes
 	log.Printf("[UsageScanner] 会话快照已保存: 目标=%d, 保留会话=%d, Token=%d, 耗时=%v", len(targets), len(rawConvos), totalTokens, time.Since(start))
 	return len(rawConvos), totalTokens, nil
+}
+
+// Only a readable, regular, empty database with no nonempty WAL is a safe
+// placeholder. A nonempty WAL may hold committed data even when the DB is empty;
+// leave that case to the reader's error path rather than assume it has no usage.
+func isUninitializedUsageConversation(databasePath string) (bool, error) {
+	for i, path := range []string{databasePath, databasePath + "-wal"} {
+		info, err := os.Stat(path)
+		if err != nil {
+			if i == 1 && os.IsNotExist(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		if !info.Mode().IsRegular() || info.Size() != 0 {
+			return false, nil
+		}
+		// Stat alone does not establish readability. Do not hide permission
+		// failures behind the placeholder exception, or checkpoint these files.
+		file, err := os.Open(path)
+		if err != nil {
+			return false, err
+		}
+		info, statErr := file.Stat()
+		if err := errors.Join(statErr, file.Close()); err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() || info.Size() != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func conversationChangeSignature(databasePath string) int64 {
@@ -272,12 +386,15 @@ func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 	conversation := RawConversation{ConversationID: first.ConversationID, Title: first.conversationTitle, AppSource: first.AppSource}
 	for _, entry := range entries {
 		modelID, displayName := entry.ModelID, entry.DisplayName
+		rawModelID := entry.RawModelID
 		conversation.Entries = append(conversation.Entries, RawEntry{
 			ResponseID: entry.ResponseID, Input: entry.Input, Output: entry.Output,
 			CacheRead: entry.CacheRead, CacheWrite: entry.CacheWrite, Reasoning: entry.Reasoning,
 			Unattributed: entry.Unattributed, Timestamp: entry.Timestamp, EpochMillis: entry.EpochMillis,
-			AppSource:        entry.AppSource,
-			ModelObservation: &RawObservation{CanonicalModelID: &modelID, DisplayName: &displayName},
+			AppSource: entry.AppSource, TotalTokens: entry.TotalTokens,
+			RawModelID: entry.RawModelID, RawDisplayName: entry.RawDisplayName, RecordID: entry.RecordID,
+			IdentityUncertain: entry.IdentityUncertain, UsageIncomplete: entry.UsageIncomplete, TimeEstimated: entry.TimeEstimated,
+			ModelObservation: &RawObservation{ResponseModelID: &rawModelID, CanonicalModelID: &modelID, DisplayName: &displayName},
 		})
 	}
 	return conversation

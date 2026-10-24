@@ -44,6 +44,7 @@ const hostReconcileInterval = 30 * time.Second
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
 type StudioService struct {
 	mu                  sync.RWMutex
+	pricingMu           sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
 	lifecycleMu         sync.Mutex
 	lifecycleCtx        context.Context
 	lifecycleCancel     context.CancelFunc
@@ -330,6 +331,12 @@ func NewStudioServiceWithDependencies(
 		})
 	}
 
+	// 组合根可能先启动 proxy，再启动 service 的后台任务。
+	if proxyServer != nil {
+		if _, err := svc.pricingSnapshot(); err != nil {
+			log.Printf("[Pricing] 初始化计价失败: %v", err)
+		}
+	}
 	return svc
 }
 
@@ -355,17 +362,17 @@ func (s *StudioService) start() {
 	s.lifecycleCancel = cancel
 	s.started = true
 
+	s.pricingMu.Lock()
+	if _, err := s.pricingSnapshotLocked(); err != nil {
+		log.Printf("[Pricing] 启动计价失败: %v", err)
+	}
 	if s.usageRepo == nil {
-		pricingCatalog := s.pricingCatalog
-		if pricingCatalog == nil {
-			pricingCatalog = store.NewPricingCatalog(s.paths)
-			s.pricingCatalog = pricingCatalog
-		}
-		s.usageRepo = store.NewUsageRepository(s.paths, pricingCatalog)
+		s.usageRepo = store.NewUsageRepository(s.paths, s.pricingCatalog)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
 			s.usageRepo.SetDB(s.activityStore.DB())
 		}
 	}
+	s.pricingMu.Unlock()
 	s.loadOfficialCatalogCache()
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(5 * time.Second)
@@ -937,6 +944,7 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 	if s.accountStore != nil {
 		accounts = s.accountStore.GetAccounts()
 	}
+	s.pricingMu.Lock()
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
 		if err := mutator(cfg); err != nil {
 			return err
@@ -949,9 +957,11 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 		cfg.AccountPoolRelayConfig = relay
 		return nil
 	}); err != nil {
+		s.pricingMu.Unlock()
 		return model.AppConfig{}, err
 	}
 	committed := s.configStore.Get()
+	s.pricingMu.Unlock()
 	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(committed)
 	}
@@ -978,6 +988,10 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	}); err != nil {
 		return err
 	}
+	var pricingErr error
+	if s.proxyServer != nil {
+		_, pricingErr = s.pricingSnapshot()
+	}
 	if relayChanged {
 		s.applyRelayConfig()
 	}
@@ -985,6 +999,9 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		s.quotaPoller.Wake()
 	}
 	s.pruneActivityLogsNow()
+	if pricingErr != nil {
+		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
+	}
 	return nil
 }
 
@@ -3288,320 +3305,73 @@ func (s *StudioService) RevealInFileManager(targetPath string) error {
 // selectedSources / selectedModel 聚合输入。
 // 1:1 对齐 Kotlin `UsageTimeUtils` 的 TimeBounds 解析语义。
 func (s *StudioService) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	if s.usageRepo != nil {
-		return s.usageRepo.GetUsageStats(timeRange, customRange, filters)
-	}
-	repo := store.NewUsageRepository(s.paths, store.NewPricingCatalog(s.paths))
-	return repo.GetUsageStats(timeRange, customRange, filters)
+	return s.queryUsageStats(timeRange, customRange, filters, false)
 }
 
-// parseFlexibleInstant 解析"日期 + 时间"为本地时区时刻
-// （1:1 对齐 Kotlin `UsageTimeUtils.parseFlexibleInstant`）。
-//
-// 1:1 对齐 CMP Kotlin `UsageTimeUtils.parseFlexibleInstant` 语义：
-// isEnd 为真时，若有时间则+1分钟（开区间右边界），若无时间则当日+1天（次日 00:00:00 开区间右边界）；
-// isEnd 为假时，若有时间则取其整分钟，若无时间则取当日 00:00:00。
-func parseFlexibleInstant(dateText, timeText string, isEnd bool, loc *time.Location) (time.Time, bool) {
-	trimmedDate := strings.TrimSpace(dateText)
-	if trimmedDate == "" {
-		return time.Time{}, false
-	}
-	normalizedDate := strings.ReplaceAll(trimmedDate, "/", "-")
+// RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。
+func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
+	return s.queryUsageStats(timeRange, customRange, filters, true)
+}
 
-	// 1. 直接尝试 ISO / RFC3339 解析
-	if t, err := time.Parse(time.RFC3339Nano, trimmedDate); err == nil {
-		return t.In(loc), true
-	}
-	if t, err := time.Parse(time.RFC3339, trimmedDate); err == nil {
-		return t.In(loc), true
-	}
-
-	// 2. 解析 YYYY-MM-DD
-	d, err := time.ParseInLocation("2006-01-02", normalizedDate, loc)
+func (s *StudioService) queryUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
+	s.pricingMu.Lock()
+	pricing, err := s.pricingSnapshotLocked()
+	repo := s.usageRepo
+	s.pricingMu.Unlock()
 	if err != nil {
-		return time.Time{}, false
+		return nil, err
 	}
+	if repo == nil {
+		repo = store.NewUsageRepository(s.paths, pricing)
+		if s.activityStore != nil && s.activityStore.DB() != nil {
+			repo.SetDB(s.activityStore.DB())
+		}
+		defer repo.Close()
+	}
+	return repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)
+}
 
-	// 3. 解析时间 HH:mm
-	trimmedTime := strings.TrimSpace(timeText)
-	var hasTime bool
-	var tHour, tMin int
-	if trimmedTime != "" {
-		if t, err := time.Parse("15:04", trimmedTime); err == nil {
-			hasTime = true
-			tHour, tMin = t.Hour(), t.Minute()
-		} else if t, err := time.Parse("15:04:05", trimmedTime); err == nil {
-			hasTime = true
-			tHour, tMin = t.Hour(), t.Minute()
+func (s *StudioService) pricingSnapshot() (*store.PricingCatalog, error) {
+	s.pricingMu.Lock()
+	defer s.pricingMu.Unlock()
+	return s.pricingSnapshotLocked()
+}
+
+// 调用方持有 pricingMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
+func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		cfg = s.configStore.Get()
+	}
+	path := ""
+	if cfg.CustomPricingPath != nil {
+		path = *cfg.CustomPricingPath
+	}
+	aliases := make(map[string][]string)
+	for _, canonical := range cfg.CanonicalModels {
+		if len(canonical.PricingAliases) > 0 {
+			aliases[canonical.CanonicalModelID] = canonical.PricingAliases
 		}
 	}
-
-	if hasTime {
-		base := time.Date(d.Year(), d.Month(), d.Day(), tHour, tMin, 0, 0, loc)
-		if isEnd {
-			return base.Add(time.Minute - time.Nanosecond), true
-		}
-		return base, true
+	if s.pricingCatalog == nil {
+		s.pricingCatalog = store.NewPricingCatalog(s.paths)
 	}
-
-	if isEnd {
-		return d.Add(24*time.Hour - time.Nanosecond), true
-	}
-	return d, true
-}
-
-// aggregateUsageBetween 聚合 [startMs, endMs] 区间的用量统计。
-func (s *StudioService) aggregateUsageBetween(startMs, endMs int64) (*model.UsageStats, error) {
-	return aggregateUsage(s, startMs, endMs)
-}
-
-// aggregateUsageFrom 聚合 [cutoffMs, now] 区间的用量统计。
-func (s *StudioService) aggregateUsageFrom(cutoffMs int64) (*model.UsageStats, error) {
-	return aggregateUsage(s, cutoffMs, time.Now().UnixMilli())
-}
-
-// aggregateUsage 按时间区间聚合用量统计与计价。
-func aggregateUsage(s *StudioService, startMs, endMs int64) (*model.UsageStats, error) {
-	stats := &model.UsageStats{DailyBuckets: []model.DailyUsageBucket{}}
-	dbPath := s.paths.ActivityDBPath()
-	if strings.TrimSpace(dbPath) == "" {
-		return stats, nil
-	}
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode=ro", dbPath)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open activity_logs.db: %w", err)
-	}
-	defer db.Close()
-
-	pricingCatalog := store.NewPricingCatalog(s.paths)
-
-	// 1. 查询各模型汇总指标并使用 PricingCatalog 准确计价
-	modelSumQuery := `SELECT coalesce(model_id, ''),
-                         coalesce(sum(total_tokens), 0),
-                         coalesce(sum(input_tokens), 0),
-                         coalesce(sum(output_tokens), 0),
-                         coalesce(sum(cache_read_tokens), 0),
-                         coalesce(sum(cache_write_tokens), 0),
-                         coalesce(sum(reasoning_tokens), 0),
-                         count(*)
-                  FROM activity_logs
-                  WHERE timestamp >= ? AND timestamp <= ?
-                  GROUP BY coalesce(model_id, '')`
-	mRows, err := db.Query(modelSumQuery, startMs, endMs)
-	var total, input, output, cacheRead, cacheWrite, reasoning, calls int64
-	var estCost, estSavings float64
-	var modelOptions []model.UsageModelFilterOption
-	var modelBuckets []model.UsageModelBucket
-	// 未匹配到价格的模型：成本只作为下界展示，避免把"未计价"误读为"免费"
-	hasUnmatchedPricing := false
-	if err == nil {
-		defer mRows.Close()
-		for mRows.Next() {
-			var mID string
-			var mTotal, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning, mCalls int64
-			if mRows.Scan(&mID, &mTotal, &mInput, &mOutput, &mCacheRead, &mCacheWrite, &mReasoning, &mCalls) == nil {
-				total += mTotal
-				input += mInput
-				output += mOutput
-				cacheRead += mCacheRead
-				cacheWrite += mCacheWrite
-				reasoning += mReasoning
-				calls += mCalls
-				_, pricingMatched := pricingCatalog.LookupRate(mID)
-				if !pricingMatched && mCalls > 0 {
-					// 该模型确实产生了调用却未匹配到价格：成本只能作为下界
-					hasUnmatchedPricing = true
-				}
-				cost, savings := pricingCatalog.CalculateCostAndSavings(mID, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning)
-				estCost += cost
-				estSavings += savings
-
-				// 收集区间内真实出现过的模型，供前端筛选下拉使用
-				// （1:1 对齐 Kotlin UsageAggregator 的 modelOptions 收集）
-				displayName := strings.TrimSpace(mID)
-				if displayName == "" {
-					displayName = "未知模型"
-				}
-				modelOptions = append(modelOptions, model.UsageModelFilterOption{
-					ID:          mID,
-					DisplayName: displayName,
-					CallCount:   mCalls,
-					TotalTokens: mTotal,
-				})
-
-				// 同步收集模型聚合明细（1:1 对齐 Kotlin modelBuckets）
-				mCost, mSavings := pricingCatalog.CalculateCostAndSavings(mID, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning)
-				_, mMatched := pricingCatalog.LookupRate(mID)
-				modelBuckets = append(modelBuckets, model.UsageModelBucket{
-					ID:             mID,
-					DisplayName:    displayName,
-					TotalTokens:    mTotal,
-					Input:          mInput,
-					Output:         mOutput,
-					CacheRead:      mCacheRead,
-					CacheWrite:     mCacheWrite,
-					Reasoning:      mReasoning,
-					Calls:          mCalls,
-					CostUsd:        mCost,
-					SavingsUsd:     mSavings,
-					PricingMatched: mMatched,
-					CostLowerBound: !mMatched,
-				})
+	catalog := s.pricingCatalog
+	if err := catalog.Configure(path, aliases); err != nil {
+		if path != "" || !errors.Is(err, os.ErrNotExist) {
+			if s.proxyServer != nil {
+				s.proxyServer.SetPricingCatalog(nil)
 			}
+			return nil, fmt.Errorf("configure usage pricing: %w", err)
 		}
+		// 默认文件缺失不复用上次的价格，也不替换目录，以便下次查询重试原路径。
+		catalog = store.NewPricingCatalogFromJSON(nil)
 	}
-
-	// 按 token 量降序，与 Kotlin sortedByDescending { it.tokens } 一致
-	sort.SliceStable(modelOptions, func(i, j int) bool {
-		return modelOptions[i].TotalTokens > modelOptions[j].TotalTokens
-	})
-	sort.SliceStable(modelBuckets, func(i, j int) bool {
-		return modelBuckets[i].TotalTokens > modelBuckets[j].TotalTokens
-	})
-
-	// 2. 统计真实独立会话数
-	var conversations int64
-	_ = db.QueryRow(`SELECT count(distinct session_id) FROM activity_logs WHERE timestamp >= ? AND timestamp <= ? AND session_id IS NOT NULL AND session_id != ''`, startMs, endMs).Scan(&conversations)
-	if conversations == 0 && calls > 0 {
-		conversations = 1
+	snapshot := catalog.Snapshot()
+	if s.proxyServer != nil {
+		s.proxyServer.SetPricingCatalog(snapshot)
 	}
-
-	// 2.5 来源客户端聚合（1:1 对齐 Kotlin sourceBuckets）
-	var sourceBuckets []model.UsageSourceBucket
-	srcRows, srcErr := db.Query(`SELECT coalesce(client_source, ''),
-	                                   coalesce(sum(total_tokens), 0),
-	                                   count(*)
-	                            FROM activity_logs
-	                            WHERE timestamp >= ? AND timestamp <= ?
-	                            GROUP BY coalesce(client_source, '')`, startMs, endMs)
-	if srcErr == nil {
-		for srcRows.Next() {
-			var srcID string
-			var srcTokens, srcCalls int64
-			if err := srcRows.Scan(&srcID, &srcTokens, &srcCalls); err == nil && srcID != "" {
-				display := srcID
-				if mapped, ok := usageSourceDisplayName(srcID); ok {
-					display = mapped
-				}
-				sourceBuckets = append(sourceBuckets, model.UsageSourceBucket{
-					ID:          srcID,
-					DisplayName: display,
-					TotalTokens: srcTokens,
-					Calls:       srcCalls,
-				})
-			}
-		}
-		srcRows.Close()
-		// 按 token 降序，与 Kotlin 一致
-		sort.SliceStable(sourceBuckets, func(i, j int) bool {
-			return sourceBuckets[i].TotalTokens > sourceBuckets[j].TotalTokens
-		})
-	}
-
-	// 3. 每日用量聚合桶
-	dailyQuery := `SELECT strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch', 'localtime') AS day,
-	                      coalesce(model_id, ''),
-	                      coalesce(sum(total_tokens), 0),
-	                      coalesce(sum(input_tokens), 0),
-	                      coalesce(sum(output_tokens), 0),
-	                      coalesce(sum(cache_read_tokens), 0),
-	                      count(*)
-	               FROM activity_logs
-	               WHERE timestamp >= ? AND timestamp <= ?
-	               GROUP BY day, coalesce(model_id, '')
-	               ORDER BY day DESC`
-	dRows, err := db.Query(dailyQuery, startMs, endMs)
-	var buckets []model.DailyUsageBucket
-	if err == nil {
-		defer dRows.Close()
-		bucketMap := make(map[string]*model.DailyUsageBucket)
-		var days []string
-		for dRows.Next() {
-			var d, mID string
-			var bTotal, bInput, bOutput, bCache, bCalls int64
-			if dRows.Scan(&d, &mID, &bTotal, &bInput, &bOutput, &bCache, &bCalls) == nil {
-				b, exists := bucketMap[d]
-				if !exists {
-					b = &model.DailyUsageBucket{
-						Date: d,
-					}
-					bucketMap[d] = b
-					days = append(days, d)
-				}
-				b.TotalTokens += bTotal
-				b.InputTokens += bInput
-				b.OutputTokens += bOutput
-				b.CacheTokens += bCache
-				b.CallCount += bCalls
-				cost, _ := pricingCatalog.CalculateCostAndSavings(mID, bInput, bOutput, bCache, 0, 0)
-				b.CostUsd += cost
-			}
-		}
-		for _, dayStr := range days {
-			if len(buckets) >= 30 {
-				break
-			}
-			buckets = append(buckets, *bucketMap[dayStr])
-		}
-	}
-
-	return &model.UsageStats{
-		TotalTokens:            total,
-		TotalInput:             input,
-		TotalOutput:            output,
-		TotalCacheRead:         cacheRead,
-		TotalCacheWrite:        cacheWrite,
-		TotalReasoning:         reasoning,
-		TotalCalls:             calls,
-		TotalConversations:     conversations,
-		EstimatedCostUsd:       estCost,
-		EstimatedSavingsUsd:    estSavings,
-		DailyBuckets:           buckets,
-		AvailableModels:        modelOptions,
-		CostLowerBound:         hasUnmatchedPricing,
-		PromptCacheHitRatio:    computePromptCacheHitRatio(input, cacheRead),
-		CacheHitRateIncomplete: cacheRead > 0 && input == 0,
-		CnyRate:                defaultCnyRate,
-		ModelBuckets:           modelBuckets,
-		SourceBuckets:          sourceBuckets,
-	}, nil
-}
-
-// usageSourceDisplayName 把来源客户端标识映射为可读名称
-// （1:1 对齐 Kotlin UsageAggregator 的 source 展示名映射）。
-func usageSourceDisplayName(id string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "standalone":
-		return "Antigravity App", true
-	case "ide":
-		return "Antigravity IDE", true
-	case "cli":
-		return "Antigravity CLI", true
-	case "vscode":
-		return "VS Code", true
-	case "cursor":
-		return "Cursor", true
-	case "windsurf":
-		return "Windsurf", true
-	}
-	return id, false
-}
-
-// defaultCnyRate 美元兑人民币汇率（1:1 对齐 Kotlin UsageAggregator 的 cnyRate 默认值）。
-const defaultCnyRate = 7.25
-
-// computePromptCacheHitRatio 计算提示词缓存命中率。
-//
-// 1:1 对齐 Kotlin：命中率 = cacheRead / (input + cacheRead)，
-// 分母为 0 时返回 nil 表示无缓存数据（前端展示 "—"）。
-func computePromptCacheHitRatio(input, cacheRead int64) *float64 {
-	denominator := input + cacheRead
-	if denominator <= 0 {
-		return nil
-	}
-	ratio := float64(cacheRead) / float64(denominator)
-	return &ratio
+	return snapshot, nil
 }
 
 // GetUsageMetrics 兼容旧版本用量报表查询

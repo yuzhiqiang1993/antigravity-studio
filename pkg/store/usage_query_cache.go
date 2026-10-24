@@ -1,0 +1,337 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const (
+	usageHistoricalTTL   = 5 * time.Minute
+	usageDynamicTTL      = 10 * time.Second
+	usageScanInterval    = 60 * time.Second
+	usageRawIdle         = 30 * time.Second
+	usageSummaryIdle     = 5 * time.Minute
+	usageQueryMaxEntries = 8
+	usageQueryMaxBytes   = 2 << 20
+	// Conservatively includes entry/slice headers and allocator overhead. Payload
+	// capacity and the owned key bytes are counted separately.
+	usageQueryOverhead = 1024
+)
+
+var errUsageRepositoryClosed = errors.New("usage repository is closed")
+
+type usageQueryEntry struct {
+	key     string
+	data    []byte
+	expires time.Time
+	used    uint64
+	bytes   int
+}
+
+// Protected by UsageRepository.queryMu. Only serialized summaries are retained:
+// no caller-owned slices, raw-entry strings or price snapshots survive a query.
+type usageQueryState struct {
+	closed                  bool
+	entries                 []usageQueryEntry
+	bytes                   int
+	sequence                uint64
+	pricingRevision         string
+	fileKnown               bool
+	fileInfo                os.FileInfo
+	lastScan, rawUsed, used time.Time
+	timer                   *time.Timer
+	generation              uint64
+}
+
+// QueryUsageStatsWithPricing reuses bounded, short-lived summaries. Unlike the
+// existing Get methods, ordinary misses may reuse committed host data for 60s.
+// force clears all summaries before attempting a real scan; failures never cache
+// a result. The supplied pricing revision is fixed for the entire query.
+func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *PricingCatalog, force bool) (*model.UsageStats, error) {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return nil, errUsageRepositoryClosed
+	}
+	defer r.scheduleUsageCleanupLocked()
+	if force {
+		r.clearUsageQueriesLocked()
+	}
+	if pricing == nil {
+		r.clearUsageQueriesLocked()
+		return nil, errors.New("usage pricing snapshot is required")
+	}
+	pricing = pricing.Snapshot()
+	now := time.Now()
+	r.expireUsageIdleLocked(now)
+	r.query.used = now
+	if revision := pricing.Revision(); r.query.pricingRevision != revision {
+		r.clearUsageQueriesLocked()
+		r.query.pricingRevision = revision
+	}
+	if err := r.checkUsageCacheFileLocked(); err != nil {
+		return nil, err
+	}
+	start, end, valid := usageTimeRange(kind, custom, now)
+	if !valid {
+		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
+	}
+	key, ttl := usageQueryKey(kind, custom, filters, pricing.Revision(), now, start, end)
+	for i := 0; i < len(r.query.entries); {
+		entry := &r.query.entries[i]
+		if !now.Before(entry.expires) {
+			r.removeUsageQueryLocked(i)
+			continue
+		}
+		if entry.key == key {
+			var stats model.UsageStats
+			if err := json.Unmarshal(entry.data, &stats); err != nil {
+				r.removeUsageQueryLocked(i)
+				break
+			}
+			r.query.sequence++
+			entry.used = r.query.sequence
+			// FX is presentation-only; changing it must not re-read all usage.
+			stats.CnyRate = r.GetExchangeRate()
+			return &stats, nil
+		}
+		i++
+	}
+	if force || r.query.lastScan.IsZero() || now.Sub(r.query.lastScan) >= usageScanInterval {
+		if _, _, err := r.scanHostConversationsLocked(); err != nil {
+			return nil, fmt.Errorf("refresh usage cache: %w", err)
+		}
+	}
+	if err := r.checkUsageCacheFileLocked(); err != nil {
+		return nil, err
+	}
+	before := r.query.fileInfo
+	stats, err := r.aggregateUsageStatsLocked(start, end, now.Location(), kind, filters, pricing)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.checkUsageCacheFileLocked(); err != nil {
+		return nil, err
+	}
+	// An external atomic writer may replace the source during aggregation. Return
+	// the query's result, but do not label it as a summary of the newer file.
+	if !r.query.lastScan.IsZero() && sameUsageCacheFile(before, r.query.fileInfo) {
+		r.storeUsageQueryLocked(key, stats, usageQueryExpiry(now, r.query.lastScan, ttl))
+	}
+	return stats, nil
+}
+
+func usageQueryKey(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, revision string, now time.Time, start, end int64) (string, time.Duration) {
+	matcher := newUsageFilterMatcher(filters)
+	var sources []string
+	if !matcher.allowAllSources {
+		for source := range matcher.sources {
+			sources = append(sources, source)
+		}
+		sort.Strings(sources)
+	}
+	fixed := kind == "custom" && custom != nil && !custom.FollowNow && strings.TrimSpace(custom.EndDate) != ""
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	ttl := usageDynamicTTL
+	if fixed && end < today.UnixMilli() {
+		ttl = usageHistoricalTTL
+	}
+	if !fixed {
+		end = 0
+		if kind != "custom" {
+			start = 0
+		}
+	}
+	switch kind {
+	case "1d", "24h":
+		kind = "24h"
+	case "today", "custom", "14d", "30d":
+	default:
+		kind = "7d"
+	}
+	zone, offset := now.Zone()
+	// Calendar/zone changes invalidate even stable rolling-window keys. Actual
+	// milliseconds are retained only for fixed bounds (and custom fixed starts).
+	encoded, _ := json.Marshal(struct {
+		Kind, Model, Location, Zone, Day, Revision string
+		Sources                                    []string
+		Start, End                                 int64
+		Offset                                     int
+		Fixed                                      bool
+	}{
+		Kind: kind, Model: usageModelFilterKey(matcher.model), Sources: sources,
+		Location: now.Location().String(), Zone: zone, Offset: offset,
+		Day: now.Format("2006-01-02"), Revision: revision,
+		Start: start, End: end, Fixed: fixed,
+	})
+	return string(encoded), ttl
+}
+
+// Match the aggregator's EqualFold semantics, including non-ASCII model IDs.
+func usageModelFilterKey(model string) string {
+	return strings.Map(func(r rune) rune {
+		canonical := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			if next < canonical {
+				canonical = next
+			}
+		}
+		return canonical
+	}, model)
+}
+
+// Reusing a recent scan must not add its age to another full historical TTL.
+// Dynamic summaries likewise stop at the next scan deadline, rather than hiding
+// host updates for an additional 10s after the 60s scan interval.
+func usageQueryExpiry(now, lastScan time.Time, ttl time.Duration) time.Time {
+	expires := now.Add(ttl)
+	sourceTTL := usageScanInterval
+	if ttl == usageHistoricalTTL {
+		sourceTTL = ttl
+	}
+	if deadline := lastScan.Add(sourceTTL); !lastScan.IsZero() && deadline.Before(expires) {
+		expires = deadline
+	}
+	return expires
+}
+
+func sameUsageCacheFile(a, b os.FileInfo) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// The committed cache is atomically replaced, so identity + mtime + size acts
+// as its version without decoding it on a summary hit.
+func (r *UsageRepository) checkUsageCacheFileLocked() error {
+	info, err := os.Stat(r.paths.DeepStatsCacheFile())
+	if err != nil && !os.IsNotExist(err) {
+		r.clearUsageQueriesLocked()
+		return fmt.Errorf("stat usage cache: %w", err)
+	}
+	if r.query.fileKnown && !sameUsageCacheFile(info, r.query.fileInfo) {
+		r.clearUsageQueriesLocked()
+	}
+	if os.IsNotExist(err) {
+		r.mu.RLock()
+		hadCommittedFile := r.diskCacheFileInfo != nil
+		r.mu.RUnlock()
+		if r.query.fileInfo != nil || hadCommittedFile {
+			// Missing raw data cannot be refreshed from an absent snapshot. This
+			// also covers a cache first loaded by a legacy strong query.
+			r.clearUsageQueriesLocked()
+			r.query.lastScan = time.Time{}
+		}
+	}
+	r.query.fileKnown, r.query.fileInfo = true, info
+	return nil
+}
+
+func (r *UsageRepository) clearUsageQueriesLocked() {
+	r.query.entries = nil
+	r.query.bytes = 0
+}
+
+func (r *UsageRepository) removeUsageQueryLocked(i int) {
+	entries := r.query.entries
+	r.query.bytes -= entries[i].bytes
+	last := len(entries) - 1
+	entries[i] = entries[last]
+	entries[last] = usageQueryEntry{}
+	r.query.entries = entries[:last]
+}
+
+func (r *UsageRepository) storeUsageQueryLocked(key string, stats *model.UsageStats, expires time.Time) {
+	data, err := json.Marshal(stats)
+	if err != nil {
+		return
+	}
+	size := len(key) + cap(data) + usageQueryOverhead
+	if size > usageQueryMaxBytes {
+		return
+	}
+	for len(r.query.entries) >= usageQueryMaxEntries || r.query.bytes+size > usageQueryMaxBytes {
+		oldest := 0
+		for i := range r.query.entries {
+			if r.query.entries[i].used < r.query.entries[oldest].used {
+				oldest = i
+			}
+		}
+		r.removeUsageQueryLocked(oldest)
+	}
+	r.query.sequence++
+	r.query.entries = append(r.query.entries, usageQueryEntry{key, data, expires, r.query.sequence, size})
+	r.query.bytes += size
+}
+
+func (r *UsageRepository) touchUsageRawLocked() {
+	r.mu.RLock()
+	loaded := r.cachedEntries != nil
+	r.mu.RUnlock()
+	if loaded {
+		r.query.rawUsed = time.Now()
+	}
+}
+
+func (r *UsageRepository) expireUsageIdleLocked(now time.Time) {
+	if !r.query.rawUsed.IsZero() && !now.Before(r.query.rawUsed.Add(usageRawIdle)) {
+		r.mu.Lock()
+		r.cachedEntries = nil
+		r.mu.Unlock()
+		r.query.rawUsed = time.Time{}
+		// Keep file metadata and scannedMtimes: committed data can be reloaded
+		// without reparsing unchanged conversations.
+	}
+	if !r.query.used.IsZero() && !now.Before(r.query.used.Add(usageSummaryIdle)) {
+		r.clearUsageQueriesLocked()
+	}
+}
+
+func (r *UsageRepository) stopUsageCleanupLocked() {
+	r.query.generation++
+	if r.query.timer != nil {
+		r.query.timer.Stop()
+		r.query.timer = nil
+	}
+}
+
+func (r *UsageRepository) scheduleUsageCleanupLocked() {
+	r.stopUsageCleanupLocked()
+	if r.query.closed {
+		return
+	}
+	var next time.Time
+	if !r.query.rawUsed.IsZero() {
+		next = r.query.rawUsed.Add(usageRawIdle)
+	}
+	if len(r.query.entries) > 0 {
+		summary := r.query.used.Add(usageSummaryIdle)
+		if next.IsZero() || summary.Before(next) {
+			next = summary
+		}
+	}
+	if next.IsZero() {
+		return
+	}
+	generation := r.query.generation
+	r.query.timer = time.AfterFunc(time.Until(next), func() { r.runUsageCleanup(generation) })
+}
+
+func (r *UsageRepository) runUsageCleanup(generation uint64) {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed || r.query.generation != generation {
+		return
+	}
+	r.expireUsageIdleLocked(time.Now())
+	r.scheduleUsageCleanupLocked()
+}

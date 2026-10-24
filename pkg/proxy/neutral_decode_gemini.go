@@ -125,19 +125,19 @@ func geminiUsageFromRoot(root map[string]any) *NeutralUsage {
 		return nil
 	}
 	result := &NeutralUsage{}
-	if v, ok := int64Value(metadata, "promptTokenCount"); ok {
+	if v, ok := int64Value(metadata, "promptTokenCount", "prompt_token_count"); ok {
 		result.InputTokens = &v
 	}
-	if v, ok := int64Value(metadata, "candidatesTokenCount"); ok {
+	if v, ok := int64Value(metadata, "candidatesTokenCount", "candidates_token_count"); ok {
 		result.OutputTokens = &v
 	}
-	if v, ok := int64Value(metadata, "thoughtsTokenCount"); ok {
+	if v, ok := int64Value(metadata, "thoughtsTokenCount", "thoughts_token_count"); ok {
 		result.ReasoningTokens = &v
 	}
-	if v, ok := int64Value(metadata, "cachedContentTokenCount"); ok {
+	if v, ok := int64Value(metadata, "cachedContentTokenCount", "cached_content_token_count"); ok {
 		result.CacheReadTokens = &v
 	}
-	if v, ok := int64Value(metadata, "totalTokenCount"); ok {
+	if v, ok := int64Value(metadata, "totalTokenCount", "total_token_count"); ok {
 		result.TotalTokens = &v
 	}
 	return result

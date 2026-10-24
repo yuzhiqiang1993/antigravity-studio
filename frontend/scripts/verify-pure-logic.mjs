@@ -641,87 +641,18 @@ async function main() {
   check('save formats native object error', configSaveErrorMessage({ message: 'read only' }), 'read only');
   check('save formats unknown error', configSaveErrorMessage(null), '未知错误');
 
+  // 复用真实 UsageStatsController 专项，保留 error/stale/unmount 覆盖；
+  // 独立进程隔离 mock timers 与后续 IPC 加载钩子，测试失败或超时直接使本脚本失败。
+  {
+    const { execFileSync } = await import('node:child_process');
+    execFileSync(process.execPath, [
+      '--experimental-strip-types', '--test',
+      join(FRONTEND, 'src/screens/Usage/lib/usagePresentation.test.mjs'),
+    ], { stdio: 'inherit', timeout: 60_000 });
+  }
+
   // 加载真实 IPC/store，用内存 MyGo runtime 代替宿主；TS 转译仅在内存中进行。
   const { default: ts } = await import('typescript');
-  {
-    const source = ts.createSourceFile('UsageScreen.tsx',
-      readFileSync(join(FRONTEND, 'src/screens/Usage/UsageScreen.tsx'), 'utf8'),
-      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    let initializer;
-    const find = (node) => {
-      if (ts.isVariableDeclaration(node) && node.name.getText(source) === 'fetchStats') {
-        initializer = node.initializer.getText(source);
-      }
-      ts.forEachChild(node, find);
-    };
-    find(source);
-    if (!initializer) throw new Error('UsageScreen.fetchStats not found');
-    const code = ts.transpileModule(`const handler = ${initializer};`, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
-    }).outputText;
-    const makeHandler = new Function('context', `
-      const { useCallback, StudioApi, timeRange, customRange, usageFilter, statsRequest,
-        setStats, setIsLoading, setIsInitialLoading, console } = context;
-      ${code}
-      return handler;
-    `);
-    const requests = [];
-    const statsRequest = { current: 0 };
-    let published = null;
-    let loading = false;
-    let initialLoading = true;
-    const errors = [];
-    const makeFetch = (timeRange) => makeHandler({
-      useCallback: (callback) => callback,
-      StudioApi: { getUsageStats: (...args) => new Promise((resolve, reject) => requests.push({ args, resolve, reject })) },
-      timeRange, customRange: null, usageFilter: null, statsRequest,
-      setStats: (value) => { published = value; },
-      setIsLoading: (value) => { loading = value; },
-      setIsInitialLoading: (value) => { initialLoading = value; },
-      console: { error: (...args) => errors.push(args) },
-    });
-    const old = makeFetch('7d')();
-    const current = makeFetch('today')();
-    requests[0].resolve({ range: '7d' });
-    await old;
-    check('usage stale result cannot publish', published, null);
-    check('usage stale completion cannot end loading', loading, true);
-    check('usage stale completion cannot end initial loading', initialLoading, true);
-    requests[1].resolve({ range: 'today' });
-    await current;
-    check('usage latest result publishes selected range', published, { range: 'today' });
-    check('usage latest result ends loading', loading, false);
-    check('usage latest result ends initial loading', initialLoading, false);
-    const slow = makeFetch('14d')();
-    const fast = makeFetch('30d')();
-    requests[3].resolve({ range: '30d' });
-    await fast;
-    requests[2].resolve({ range: '14d' });
-    await slow;
-    check('usage late old result cannot overwrite newer result', published, { range: '30d' });
-    const pending = makeFetch('today')();
-    statsRequest.current++; // The filter/unmount cleanup invalidates the request.
-    requests[4].resolve({ range: 'unmounted' });
-    await pending;
-    check('usage invalidated request cannot publish after cleanup', published, { range: '30d' });
-    check('usage invalidated completion cannot update loading', loading, true);
-    const visible = makeFetch('today')();
-    const silent = makeFetch('today')(true);
-    requests[5].reject(new Error('obsolete'));
-    await visible;
-    check('usage obsolete error is not reported', errors.length, 0);
-    check('usage obsolete error cannot stop newer refresh loading', loading, true);
-    requests[6].resolve({ range: 'silent' });
-    await silent;
-    check('usage latest silent refresh publishes', published, { range: 'silent' });
-    check('usage latest silent completion clears superseded visible loading', loading, false);
-    const failure = makeFetch('today')();
-    requests[7].reject(new Error('current failure'));
-    await failure;
-    check('usage current error is reported', errors.length, 1);
-    check('usage current error preserves last good data', published, { range: 'silent' });
-    check('usage current error clears loading', loading, false);
-  }
   const sourceRoot = pathToFileURL(join(FRONTEND, 'src') + '/').href;
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {

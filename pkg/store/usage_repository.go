@@ -4,132 +4,22 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	_ "modernc.org/sqlite"
 )
 
-// UsageSummaryCacheFile 对应 .deep_stats_summary.json
-type UsageSummaryCacheFile struct {
-	Version   int               `json:"version"`
-	UpdatedAt int64             `json:"updatedAt"`
-	Stats     UsageSummaryStats `json:"stats"`
-}
+// Version 12 preserves source identities. Older canonical-only records cannot
+// establish identity until their host conversation has been read again.
+const usageDiskCacheVersion = 12
 
-type UsageSummaryStats struct {
-	TotalInput          int64                    `json:"totalInput"`
-	TotalOutput         int64                    `json:"totalOutput"`
-	TotalCacheRead      int64                    `json:"totalCacheRead"`
-	TotalCacheWrite     int64                    `json:"totalCacheWrite"`
-	TotalReasoning      int64                    `json:"totalReasoning"`
-	TotalUnattributed   int64                    `json:"totalUnattributed"`
-	TotalCalls          int64                    `json:"totalCalls"`
-	TotalConversations  int64                    `json:"totalConversations"`
-	DaysActive          int                      `json:"daysActive"`
-	EstimatedCostUsd    float64                  `json:"estimatedCostUsd"`
-	EstimatedSavingsUsd float64                  `json:"estimatedSavingsUsd"`
-	CostLowerBound      bool                     `json:"costLowerBound"`
-	CnyRate             float64                  `json:"cnyRate"`
-	TodayDate           string                   `json:"todayDate"`
-	TodayInput          int64                    `json:"todayInput"`
-	TodayOutput         int64                    `json:"todayOutput"`
-	TodayCacheRead      int64                    `json:"todayCacheRead"`
-	TodayCacheWrite     int64                    `json:"todayCacheWrite"`
-	TodayReasoning      int64                    `json:"todayReasoning"`
-	TodayUnattributed   int64                    `json:"todayUnattributed"`
-	TodayCalls          int64                    `json:"todayCalls"`
-	TodayConversations  int64                    `json:"todayConversations"`
-	TodayActiveModels   int64                    `json:"todayActiveModels"`
-	TodayCostUsd        float64                  `json:"todayCostUsd"`
-	TodaySavingsUsd     float64                  `json:"todaySavingsUsd"`
-	TodayPricingMatched bool                     `json:"todayPricingMatched"`
-	TodayCostLowerBound bool                     `json:"todayCostLowerBound"`
-	DateRangeFrom       string                   `json:"dateRangeFrom"`
-	DateRangeTo         string                   `json:"dateRangeTo"`
-	DailyBuckets        []SummaryDailyBucket     `json:"dailyBuckets"`
-	HourlyBuckets       []SummaryHourlyBucket    `json:"hourlyBuckets"`
-	ModelBuckets        []SummaryModelBucket     `json:"modelBuckets"`
-	SourceBuckets       []SummarySourceBucket    `json:"sourceBuckets"`
-	AvailableModels     []SummaryModelOption     `json:"availableModels"`
-	TimeRange           string                   `json:"timeRange"`
-	GeneratedAt         int64                    `json:"generatedAt"`
-}
-
-type SummaryHourlyBucket struct {
-	Hour           int     `json:"hour"`
-	Input          int64   `json:"input"`
-	Output         int64   `json:"output"`
-	CacheRead      int64   `json:"cacheRead"`
-	CacheWrite     int64   `json:"cacheWrite"`
-	Reasoning      int64   `json:"reasoning"`
-	Unattributed   int64   `json:"unattributed"`
-	Calls          int64   `json:"calls"`
-	CostUsd        float64 `json:"costUsd"`
-	PricingMatched bool    `json:"pricingMatched"`
-	CostLowerBound bool    `json:"costLowerBound"`
-}
-
-type SummaryDailyBucket struct {
-	Date           string  `json:"date"`
-	Input          int64   `json:"input"`
-	Output         int64   `json:"output"`
-	CacheRead      int64   `json:"cacheRead"`
-	CacheWrite     int64   `json:"cacheWrite"`
-	Reasoning      int64   `json:"reasoning"`
-	Unattributed   int64   `json:"unattributed"`
-	Calls          int64   `json:"calls"`
-	CostUsd        float64 `json:"costUsd"`
-	SavingsUsd     float64 `json:"savingsUsd"`
-	PricingMatched bool    `json:"pricingMatched"`
-	CostLowerBound bool    `json:"costLowerBound"`
-}
-
-type SummaryModelBucket struct {
-	GroupingKey    string  `json:"groupingKey"`
-	DisplayName    string  `json:"displayName"`
-	CanonicalModel string  `json:"canonicalModelId"`
-	Input          int64   `json:"input"`
-	Output         int64   `json:"output"`
-	CacheRead      int64   `json:"cacheRead"`
-	CacheWrite     int64   `json:"cacheWrite"`
-	Reasoning      int64   `json:"reasoning"`
-	Unattributed   int64   `json:"unattributed"`
-	Calls          int64   `json:"calls"`
-	CostUsd        float64 `json:"costUsd"`
-	SavingsUsd     float64 `json:"savingsUsd"`
-	PricingMatched bool    `json:"pricingMatched"`
-	CostLowerBound bool    `json:"costLowerBound"`
-}
-
-type SummarySourceBucket struct {
-	AppSource      string  `json:"appSource"`
-	DisplayName    string  `json:"displayName"`
-	Input          int64   `json:"input"`
-	Output         int64   `json:"output"`
-	CacheRead      int64   `json:"cacheRead"`
-	CacheWrite     int64   `json:"cacheWrite"`
-	Reasoning      int64   `json:"reasoning"`
-	Unattributed   int64   `json:"unattributed"`
-	Calls          int64   `json:"calls"`
-	CostUsd        float64 `json:"costUsd"`
-	PricingMatched bool    `json:"pricingMatched"`
-	CostLowerBound bool    `json:"costLowerBound"`
-}
-
-type SummaryModelOption struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	CallCount   int64  `json:"callCount"`
-	TotalTokens int64  `json:"totalTokens"`
-}
-
-// UsageDiskCacheFile 对应 .deep_stats_cache.json
 type UsageDiskCacheFile struct {
 	Version       int               `json:"version"`
 	UpdatedAt     int64             `json:"updatedAt"`
@@ -144,17 +34,24 @@ type RawConversation struct {
 }
 
 type RawEntry struct {
-	ResponseID       string            `json:"responseId"`
-	Input            int64             `json:"input"`
-	Output           int64             `json:"output"`
-	CacheRead        int64             `json:"cacheRead"`
-	CacheWrite       int64             `json:"cacheWrite"`
-	Reasoning        int64             `json:"reasoning"`
-	Unattributed     int64             `json:"unattributed"`
-	Timestamp        string            `json:"timestamp"`
-	EpochMillis      int64             `json:"epochMillis"`
-	AppSource        string            `json:"appSource"`
-	ModelObservation *RawObservation   `json:"modelObservation"`
+	ResponseID        string          `json:"responseId"`
+	RecordID          string          `json:"recordId,omitempty"`
+	RawModelID        string          `json:"rawModelId,omitempty"`
+	RawDisplayName    string          `json:"rawDisplayName,omitempty"`
+	IdentityUncertain bool            `json:"identityUncertain,omitempty"`
+	UsageIncomplete   bool            `json:"usageIncomplete,omitempty"`
+	TimeEstimated     bool            `json:"timeEstimated,omitempty"`
+	Input             int64           `json:"input"`
+	Output            int64           `json:"output"`
+	CacheRead         int64           `json:"cacheRead"`
+	CacheWrite        int64           `json:"cacheWrite"`
+	Reasoning         int64           `json:"reasoning"`
+	Unattributed      int64           `json:"unattributed"`
+	TotalTokens       int64           `json:"totalTokens"`
+	Timestamp         string          `json:"timestamp"`
+	EpochMillis       int64           `json:"epochMillis"`
+	AppSource         string          `json:"appSource"`
+	ModelObservation  *RawObservation `json:"modelObservation"`
 }
 
 type RawObservation struct {
@@ -165,57 +62,46 @@ type RawObservation struct {
 	CanonicalModelID *string `json:"canonical_model_id"`
 }
 
-// ParsedEntry 内部结构化条目（预解析时间与模型）
+// ParsedEntry keeps statistical identity separate from the source and price keys.
+// Token dimensions are mutually exclusive; total includes unattributed tokens.
 type ParsedEntry struct {
-	ResponseID     string
-	ConversationID string
-	AppSource      string
-	ModelID        string
-	DisplayName    string
-	EpochMillis    int64
-	Timestamp      string
-	Input          int64
-	Output         int64
-	CacheRead      int64
-	CacheWrite     int64
-	Reasoning      int64
-	Unattributed   int64
-	TotalTokens    int64
-
-	conversationTitle string
+	ResponseID, RecordID, ConversationID, AppSource                            string
+	ModelID, DisplayName, RawModelID, RawDisplayName                           string
+	PricingKeys                                                                []string
+	IdentityUncertain, UsageIncomplete, TimeEstimated                          bool
+	EpochMillis                                                                int64
+	Timestamp                                                                  string
+	Input, Output, CacheRead, CacheWrite, Reasoning, Unattributed, TotalTokens int64
+	conversationTitle                                                          string
 }
 
-// ExchangeRateCache 对应 exchange_rate_cache.json
 type ExchangeRateCache struct {
 	UsdToCny  float64 `json:"usdToCny"`
 	UpdatedAt int64   `json:"updatedAt"`
 }
 
-// UsageRepository 聚合用量数据仓储引擎
 type UsageRepository struct {
-	mu             sync.RWMutex
-	paths          *AppDataPaths
-	pricingCatalog *PricingCatalog
-	sharedDB       *sql.DB
-	roDB           *sql.DB
-
-	// Summary 缓存
-	summaryFileModTime time.Time
-	cachedSummary      *UsageSummaryCacheFile
-
-	// DiskCache 缓存（避免频繁解析 36MB JSON）
+	// Lock order: queryMu -> scanGlobalMutex -> mu. Queries, scans, idle cleanup
+	// and Close share queryMu so only one full aggregation can run per repository.
+	queryMu              sync.Mutex
+	query                usageQueryState
+	mu                   sync.RWMutex
+	paths                *AppDataPaths
+	pricingCatalog       *PricingCatalog
+	sharedDB, roDB       *sql.DB
 	diskCacheFileModTime time.Time
+	diskCacheFileSize    int64
+	diskCacheFileInfo    os.FileInfo
 	diskCacheUpdatedAt   int64
+	diskCacheVersion     int
 	cachedEntries        []ParsedEntry
 	cachedConvoCount     int
-
-	// 扫描根目录仅在使用前注入；nil 使用真实宿主目录（测试中禁用）。
-	conversationRoots []conversationScanRoot
-	// 由 scanGlobalMutex 保护，检查点必须与本实例的条目缓存对应。
+	cacheLoadErr         error
+	conversationRoots    []conversationScanRoot
+	// Protected by scanGlobalMutex; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
 }
 
-// NewUsageRepository 创建用量数据仓储实例
 func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepository {
 	if paths == nil {
 		paths = NewAppDataPaths()
@@ -223,23 +109,25 @@ func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepo
 	if pricing == nil {
 		pricing = NewPricingCatalog(paths)
 	}
-	return &UsageRepository{
-		paths:          paths,
-		pricingCatalog: pricing,
-	}
+	return &UsageRepository{paths: paths, pricingCatalog: pricing}
 }
 
-// SetDB 注入共享数据库连接句柄（如与 ActivityStore 共享连接池），消除重复连接
 func (r *UsageRepository) SetDB(db *sql.DB) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sharedDB = db
 }
 
-// Close 释放持有的只读持久数据库连接
 func (r *UsageRepository) Close() error {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	r.query.closed = true
+	r.stopUsageCleanupLocked()
+	r.clearUsageQueriesLocked()
+	r.query.fileInfo = nil
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.cachedEntries = nil
 	if r.roDB != nil {
 		err := r.roDB.Close()
 		r.roDB = nil
@@ -248,21 +136,7 @@ func (r *UsageRepository) Close() error {
 	return nil
 }
 
-// getDB 获取可复用的数据库连接池句柄（优先使用 sharedDB，其次单例复用 roDB；库文件不存在时返回 nil, nil）
 func (r *UsageRepository) getDB() (*sql.DB, error) {
-	r.mu.RLock()
-	if r.sharedDB != nil {
-		db := r.sharedDB
-		r.mu.RUnlock()
-		return db, nil
-	}
-	if r.roDB != nil {
-		db := r.roDB
-		r.mu.RUnlock()
-		return db, nil
-	}
-	r.mu.RUnlock()
-
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.sharedDB != nil {
@@ -271,1145 +145,694 @@ func (r *UsageRepository) getDB() (*sql.DB, error) {
 	if r.roDB != nil {
 		return r.roDB, nil
 	}
-
-	dbPath := r.paths.ActivityDBPath()
-	if strings.TrimSpace(dbPath) == "" {
+	path := r.paths.ActivityDBPath()
+	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	fi, err := os.Stat(dbPath)
-	if err != nil || fi.Size() == 0 {
+	fi, err := os.Stat(path)
+	if os.IsNotExist(err) {
 		return nil, nil
 	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open activity_logs.db: %w", err)
+		return nil, err
+	}
+	if fi.Size() == 0 {
+		return nil, nil
+	}
+	db, err := sql.Open("sqlite", usageReadOnlyDSN(path))
+	if err != nil {
+		return nil, err
 	}
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
-	db.SetConnMaxLifetime(time.Hour)
 	r.roDB = db
 	return db, nil
 }
 
-// GetExchangeRate 获取最新汇率
+func usageReadOnlyDSN(path string) string {
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(3000)&_pragma=query_only(true)"}
+	return u.String()
+}
+
 func (r *UsageRepository) GetExchangeRate() float64 {
-	ratePath := r.paths.ExchangeRateCacheFile()
-	if data, err := os.ReadFile(ratePath); err == nil {
+	if data, err := os.ReadFile(r.paths.ExchangeRateCacheFile()); err == nil {
 		var rate ExchangeRateCache
-		if err := json.Unmarshal(data, &rate); err == nil && rate.UsdToCny > 0 {
+		if json.Unmarshal(data, &rate) == nil && rate.UsdToCny > 0 && !math.IsInf(rate.UsdToCny, 0) {
 			return rate.UsdToCny
 		}
 	}
 	return 7.25
 }
 
-// GetUsageStats 根据时间范围获取聚合用量数据
-func (r *UsageRepository) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	// 包括 today 在内，每轮都检查宿主变化；mtime 未变时扫描器不解析、不重写缓存。
-	if _, _, err := r.ScanHostConversations(); err != nil {
+// GetUsageStats deliberately does not reuse the legacy summary: it has neither
+// identity nor pricing revisions. All ranges use the same per-call aggregation.
+func (r *UsageRepository) GetUsageStats(timeRange string, custom *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
+	return r.GetUsageStatsWithPricing(timeRange, custom, filters, r.pricingCatalog.Snapshot())
+}
+
+// GetUsageStatsWithPricing binds the entire query to one immutable price revision.
+func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *PricingCatalog) (*model.UsageStats, error) {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return nil, errUsageRepositoryClosed
+	}
+	defer r.scheduleUsageCleanupLocked()
+	r.clearUsageQueriesLocked()
+	now := time.Now()
+	start, end, valid := usageTimeRange(timeRange, custom, now)
+	if !valid {
+		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
+	}
+	if _, _, err := r.scanHostConversationsLocked(); err != nil {
 		return nil, fmt.Errorf("refresh usage cache: %w", err)
 	}
-	now := time.Now()
-	cnyRate := r.GetExchangeRate()
-	matcher := newUsageFilterMatcher(filters)
-
-	// 1. 仅复用不早于实际缓存检查点的今日 Summary；筛选态仍需全量聚合。
-	if timeRange == "today" && matcher.isZero() {
-		stats, updatedAt := r.aggregateTodayFromSummary(now, cnyRate)
-		if stats != nil && stats.TotalTokens > 0 {
-			// 无宿主目标也可能有持久化或内存缓存；不能用本次调用时间或文件 mtime 代替 UpdatedAt。
-			_, _, cacheUpdatedAt := r.loadDiskCacheEntries()
-			if updatedAt >= cacheUpdatedAt {
-				// 仅增量融合快照生成之后的实时日志，绝不把 00:00 重复累加全天
-				if updatedAt > 0 && updatedAt < now.UnixMilli() {
-					r.mergeActivityLogs(stats, updatedAt, r.todayStartMs(now), now.UnixMilli(), matcher)
-				}
-				return stats, nil
-			}
-		}
-	}
-
-	// 2. 解析时间跨度
-	var startMs, endMs int64
-	endMs = now.UnixMilli()
-
-	if timeRange == "custom" {
-		if customRange == nil || strings.TrimSpace(customRange.StartDate) == "" {
-			return &model.UsageStats{DailyBuckets: []model.DailyUsageBucket{}, CnyRate: cnyRate}, nil
-		}
-		start, okStart := parseFlexibleInstant(customRange.StartDate, customRange.StartTime, false, now.Location())
-		end := now
-		okEnd := true
-		if !customRange.FollowNow && strings.TrimSpace(customRange.EndDate) != "" {
-			end, okEnd = parseFlexibleInstant(customRange.EndDate, customRange.EndTime, true, now.Location())
-		}
-		if !okStart || !okEnd || !start.Before(end) {
-			return &model.UsageStats{DailyBuckets: []model.DailyUsageBucket{}, CnyRate: cnyRate}, nil
-		}
-		startMs = start.UnixMilli()
-		endMs = end.UnixMilli()
-	} else {
-		switch timeRange {
-		case "today":
-			startMs = r.todayStartMs(now)
-		// "1d" 与 "24h" 均为滚动 24 小时窗口（1:1 对齐 Kotlin UsageTimeRange.ROLLING_24H），
-		// 顶部"1 天"与日期选择器"近 24 小时"共用同一语义。
-		case "1d", "24h":
-			startMs = now.Add(-24 * time.Hour).UnixMilli()
-		case "7d":
-			startMs = now.AddDate(0, 0, -7).UnixMilli()
-		case "14d":
-			startMs = now.AddDate(0, 0, -14).UnixMilli()
-		case "30d":
-			startMs = now.AddDate(0, 0, -30).UnixMilli()
-		default:
-			startMs = now.AddDate(0, 0, -7).UnixMilli()
-		}
-	}
-
-	// 3. 从全量磁盘缓存 .deep_stats_cache.json 中聚合
-	stats, cacheUpdatedAt := r.aggregateFromDiskCache(startMs, endMs, now, cnyRate, timeRange, matcher)
-	if stats != nil {
-		// 仅增量融合在磁盘缓存生成之后的实时日志，避免全区间重复累加
-		if cacheUpdatedAt > 0 && cacheUpdatedAt < endMs {
-			r.mergeActivityLogs(stats, cacheUpdatedAt, startMs, endMs, matcher)
-		}
-		return stats, nil
-	}
-
-	// 4. 若无缓存文件，降级至单纯 activity_logs.db 查询
-	return r.aggregateFromSQLiteOnly(startMs, endMs, cnyRate, timeRange, matcher)
+	return r.aggregateUsageStatsLocked(start, end, now.Location(), timeRange, filters, pricing)
 }
 
-func (r *UsageRepository) todayStartMs(now time.Time) int64 {
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
-}
-
-// aggregateTodayFromSummary 从 .deep_stats_summary.json 获取今日快照及生成时间戳
-func (r *UsageRepository) aggregateTodayFromSummary(now time.Time, cnyRate float64) (*model.UsageStats, int64) {
-	summary := r.loadSummaryFile()
-	if summary == nil {
-		return nil, 0
-	}
-	s := &summary.Stats
-	todayStr := now.Format("2006-01-02")
-
-	// 校验 summary 快照是否为今日生成
-	if s.TodayDate != "" && s.TodayDate != todayStr {
-		return nil, 0
-	}
-
-	todayTotal := s.TodayInput + s.TodayOutput + s.TodayCacheRead + s.TodayCacheWrite + s.TodayReasoning + s.TodayUnattributed
-	if todayTotal <= 0 && s.TodayCalls <= 0 {
-		return nil, 0
-	}
-
-	// 组装 HourlyBuckets 供前端折线图作为 DailyBuckets 渲染
-	dailyBuckets := make([]model.DailyUsageBucket, 0, 24)
-	for h := 0; h < 24; h++ {
-		dateLabel := fmt.Sprintf("%02d:00", h)
-		var hb *SummaryHourlyBucket
-		for i := range s.HourlyBuckets {
-			if s.HourlyBuckets[i].Hour == h {
-				hb = &s.HourlyBuckets[i]
-				break
-			}
-		}
-		if hb != nil {
-			dailyBuckets = append(dailyBuckets, model.DailyUsageBucket{
-				Date:            dateLabel,
-				TotalTokens:     hb.Input + hb.Output + hb.CacheRead + hb.CacheWrite + hb.Reasoning + hb.Unattributed,
-				InputTokens:     hb.Input,
-				OutputTokens:    hb.Output,
-				CacheTokens:     hb.CacheRead,
-				ReasoningTokens: hb.Reasoning,
-				CallCount:       hb.Calls,
-				CostUsd:         hb.CostUsd,
-			})
-		} else {
-			dailyBuckets = append(dailyBuckets, model.DailyUsageBucket{
-				Date: dateLabel,
-			})
-		}
-	}
-
-	// 模型明细
-	modelBuckets := make([]model.UsageModelBucket, 0, len(s.ModelBuckets))
-	for _, mb := range s.ModelBuckets {
-		mTokens := mb.Input + mb.Output + mb.CacheRead + mb.CacheWrite + mb.Reasoning + mb.Unattributed
-		disp := mb.DisplayName
-		if disp == "" {
-			disp = mb.CanonicalModel
-		}
-		if disp == "" {
-			disp = mb.GroupingKey
-		}
-		modelBuckets = append(modelBuckets, model.UsageModelBucket{
-			ID:             mb.GroupingKey,
-			DisplayName:    disp,
-			TotalTokens:    mTokens,
-			Input:          mb.Input,
-			Output:         mb.Output,
-			CacheRead:      mb.CacheRead,
-			CacheWrite:     mb.CacheWrite,
-			Reasoning:      mb.Reasoning,
-			Calls:          mb.Calls,
-			CostUsd:        mb.CostUsd,
-			SavingsUsd:     mb.SavingsUsd,
-			PricingMatched: mb.PricingMatched,
-			CostLowerBound: mb.CostLowerBound,
-		})
-	}
-
-	// 来源客户端明细
-	sourceBuckets := make([]model.UsageSourceBucket, 0, len(s.SourceBuckets))
-	for _, sb := range s.SourceBuckets {
-		sTokens := sb.Input + sb.Output + sb.CacheRead + sb.CacheWrite + sb.Reasoning + sb.Unattributed
-		sourceBuckets = append(sourceBuckets, model.UsageSourceBucket{
-			ID:          sb.AppSource,
-			DisplayName: sb.DisplayName,
-			TotalTokens: sTokens,
-			Calls:       sb.Calls,
-			CostUsd:     sb.CostUsd,
-		})
-	}
-
-	// 可选模型
-	availableModels := make([]model.UsageModelFilterOption, 0, len(s.AvailableModels))
-	for _, am := range s.AvailableModels {
-		availableModels = append(availableModels, model.UsageModelFilterOption{
-			ID:          am.ID,
-			DisplayName: am.DisplayName,
-			CallCount:   am.CallCount,
-			TotalTokens: am.TotalTokens,
-		})
-	}
-
-	// 缓存命中率
-	var hitRatio *float64
-	denom := s.TodayCacheRead + s.TodayInput + s.TodayCacheWrite
-	if denom > 0 {
-		rVal := float64(s.TodayCacheRead) / float64(denom)
-		hitRatio = &rVal
-	}
-
-	rate := cnyRate
-	if s.CnyRate > 0 {
-		rate = s.CnyRate
-	}
-
-	updatedAt := summary.UpdatedAt
-	if updatedAt <= 0 {
-		updatedAt = s.GeneratedAt
-	}
-
-	return &model.UsageStats{
-		TotalTokens:            todayTotal,
-		TotalInput:             s.TodayInput,
-		TotalOutput:            s.TodayOutput,
-		TotalCacheRead:         s.TodayCacheRead,
-		TotalCacheWrite:        s.TodayCacheWrite,
-		TotalReasoning:         s.TodayReasoning,
-		TotalCalls:             s.TodayCalls,
-		TotalConversations:     s.TodayConversations,
-		EstimatedCostUsd:       s.TodayCostUsd,
-		EstimatedSavingsUsd:    s.TodaySavingsUsd,
-		DailyBuckets:           dailyBuckets,
-		AvailableModels:        availableModels,
-		CostLowerBound:         s.TodayCostLowerBound,
-		PromptCacheHitRatio:    hitRatio,
-		CacheHitRateIncomplete: s.TodayUnattributed > 0,
-		CnyRate:                rate,
-		ModelBuckets:           modelBuckets,
-		SourceBuckets:          sourceBuckets,
-	}, updatedAt
-}
-
-func (r *UsageRepository) loadSummaryFile() *UsageSummaryCacheFile {
-	summaryPath := r.paths.DeepStatsSummaryFile()
-	fi, err := os.Stat(summaryPath)
-	if err != nil {
-		return nil
-	}
-
+// The caller holds queryMu; date filtering deliberately remains after reconciliation.
+func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *PricingCatalog) (*model.UsageStats, error) {
+	defer r.touchUsageRawLocked()
+	host, _, _ := r.loadDiskCacheEntries()
 	r.mu.RLock()
-	if r.cachedSummary != nil && fi.ModTime().Equal(r.summaryFileModTime) {
-		res := r.cachedSummary
-		r.mu.RUnlock()
-		return res
-	}
+	cacheErr := r.cacheLoadErr
 	r.mu.RUnlock()
-
-	data, err := os.ReadFile(summaryPath)
+	if cacheErr != nil {
+		return nil, cacheErr
+	}
+	activity, err := r.loadActivityEntries(start, end)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-
-	var sum UsageSummaryCacheFile
-	if err := json.Unmarshal(data, &sum); err != nil {
-		return nil
-	}
-
-	r.mu.Lock()
-	r.cachedSummary = &sum
-	r.summaryFileModTime = fi.ModTime()
-	r.mu.Unlock()
-
-	return &sum
+	entries, excluded := reconcileUsageEntries(host, activity)
+	return aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
 }
 
-// aggregateFromDiskCache 从 .deep_stats_cache.json 聚合指定时间跨度
-func (r *UsageRepository) aggregateFromDiskCache(startMs, endMs int64, now time.Time, cnyRate float64, timeRange string, matcher *usageFilterMatcher) (*model.UsageStats, int64) {
-	entries, convoCount, cacheUpdatedAt := r.loadDiskCacheEntries()
-	if entries == nil {
-		return nil, 0
+func usageTimeRange(kind string, custom *model.CustomDateRange, now time.Time) (int64, int64, bool) {
+	end := now
+	var start time.Time
+	if kind == "custom" {
+		if custom == nil {
+			return 0, 0, false
+		}
+		var ok bool
+		start, ok = parseFlexibleInstant(custom.StartDate, custom.StartTime, false, now.Location())
+		if !ok {
+			return 0, 0, false
+		}
+		if !custom.FollowNow && strings.TrimSpace(custom.EndDate) != "" {
+			end, ok = parseFlexibleInstant(custom.EndDate, custom.EndTime, true, now.Location())
+			if !ok {
+				return 0, 0, false
+			}
+		}
+	} else {
+		switch kind {
+		case "today":
+			start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		case "1d", "24h":
+			start = now.Add(-24 * time.Hour)
+		case "14d":
+			start = now.AddDate(0, 0, -14)
+		case "30d":
+			start = now.AddDate(0, 0, -30)
+		default:
+			start = now.AddDate(0, 0, -7)
+		}
 	}
+	return start.UnixMilli(), end.UnixMilli(), start.Before(end)
+}
 
-	loc := now.Location()
-	isHourly := timeRange == "today" || timeRange == "1d" || timeRange == "24h"
+func emptyUsageStats(rate float64, revision string) *model.UsageStats {
+	return &model.UsageStats{CnyRate: rate, PricingRevision: revision,
+		DailyBuckets: []model.DailyUsageBucket{}, ModelBuckets: []model.UsageModelBucket{},
+		SourceBuckets: []model.UsageSourceBucket{}, AvailableModels: []model.UsageModelFilterOption{}}
+}
 
-	var totalTokens, totalInput, totalOutput, totalCacheRead, totalCacheWrite, totalReasoning, totalCalls int64
-	var totalCost, totalSavings float64
-	costLowerBound := false
-
-	// 按天或按小时归类
-	bucketMap := make(map[string]*model.DailyUsageBucket)
-	modelMap := make(map[string]*model.UsageModelBucket)
-	sourceMap := make(map[string]*model.UsageSourceBucket)
-	activeConvoSet := make(map[string]bool)
-	// 模型筛选候选：先于过滤收集，保证筛选态下 AvailableModels 仍是全量
-	// （1:1 对齐 Kotlin UsageAggregator 的 scopedModelCounts）。
-	candidateMap := make(map[string]*model.UsageModelBucket)
-
-	for _, entry := range entries {
-		if entry.EpochMillis < startMs || entry.EpochMillis > endMs {
-			continue
+func firstUsageString(values ...*string) string {
+	for _, value := range values {
+		if value != nil && strings.TrimSpace(*value) != "" {
+			return strings.TrimSpace(*value)
 		}
+	}
+	return ""
+}
 
-		// 来源筛选（对齐 Kotlin UsageAggregator L97-98，空来源回落到会话级）
-		if !matcher.matchSource(entry.AppSource) {
-			continue
+func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
+	path := r.paths.DeepStatsCacheFile()
+	fi, err := os.Stat(path)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cachedEntries != nil && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
+		return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
+	}
+	if err != nil {
+		if os.IsNotExist(err) {
+			r.cacheLoadErr = nil
+			return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
 		}
-
-		// 候选模型桶先于模型过滤收集，供前端下拉切换
-		canonID, disp := ResolveModelIdentity(entry.ModelID, entry.DisplayName)
-		cand, candExists := candidateMap[canonID]
-		if !candExists {
-			cand = &model.UsageModelBucket{
-				ID:          canonID,
-				DisplayName: disp,
+		r.cacheLoadErr = fmt.Errorf("stat usage cache: %w", err)
+		return nil, 0, 0
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		r.cacheLoadErr = err
+		return nil, 0, 0
+	}
+	defer file.Close()
+	var cache UsageDiskCacheFile
+	if err := json.NewDecoder(file).Decode(&cache); err != nil {
+		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
+		return nil, 0, 0
+	}
+	entries := make([]ParsedEntry, 0)
+	for _, conv := range cache.Conversations {
+		for i, raw := range conv.Entries {
+			entry := ParsedEntry{ResponseID: raw.ResponseID, RecordID: raw.RecordID, ConversationID: conv.ConversationID,
+				AppSource: raw.AppSource, RawModelID: raw.RawModelID, RawDisplayName: raw.RawDisplayName,
+				IdentityUncertain: raw.IdentityUncertain, UsageIncomplete: raw.UsageIncomplete, TimeEstimated: raw.TimeEstimated,
+				Input: raw.Input, Output: raw.Output, CacheRead: raw.CacheRead, CacheWrite: raw.CacheWrite,
+				Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
+				EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
+			if entry.AppSource == "" {
+				entry.AppSource = conv.AppSource
 			}
-			candidateMap[canonID] = cand
+			entry.AppSource = normalizeSource(entry.AppSource)
+			if entry.RecordID == "" {
+				entry.RecordID = fmt.Sprintf("%s:%s:cache:%d", entry.AppSource, conv.ConversationID, i)
+			}
+			if entry.EpochMillis <= 0 {
+				if t, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
+					entry.EpochMillis = t.UnixMilli()
+				}
+			}
+			if entry.EpochMillis <= 0 {
+				entry.TimeEstimated = true
+			}
+			if raw.ModelObservation != nil {
+				obs := raw.ModelObservation
+				if entry.RawModelID == "" {
+					entry.RawModelID = firstUsageString(obs.ResponseModelID, obs.RuntimeModelID, obs.RequestedModelID)
+				}
+				if entry.RawDisplayName == "" {
+					entry.RawDisplayName = firstUsageString(obs.DisplayName)
+				}
+				if entry.RawModelID == "" && obs.CanonicalModelID != nil {
+					entry.ModelID = *obs.CanonicalModelID
+					entry.IdentityUncertain = true
+				}
+			}
+			if entry.RawModelID != "" {
+				entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
+				entry.IdentityUncertain = entry.IdentityUncertain || usageIdentityUncertain(entry.RawModelID)
+			} else {
+				if entry.ModelID == "" || entry.ModelID == "unknown" {
+					entry.ModelID, entry.DisplayName = ResolveModelIdentity("", "")
+				} else {
+					entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")
+					entry.DisplayName = entry.ModelID
+				}
+				entry.IdentityUncertain = true
+			}
+			if cache.Version < usageDiskCacheVersion {
+				entry.UsageIncomplete = true
+			}
+			normalizeUsageCounts(&entry)
+			entries = append(entries, entry)
 		}
-		cand.TotalTokens += entry.TotalTokens
-		cand.Calls++
+	}
+	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
+	r.diskCacheVersion = cache.Version
+	r.diskCacheFileModTime, r.diskCacheFileSize, r.cacheLoadErr = fi.ModTime(), fi.Size(), nil
+	r.diskCacheFileInfo = fi
+	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
+}
 
-		if !matcher.matchModel(canonID, disp) && !matcher.matchModel(entry.ModelID, entry.DisplayName) {
-			continue
+// Counts from legacy logs remain visible, but without the semantics marker they
+// cannot assert completeness. Missing dimensions are not inferred from price.
+func (r *UsageRepository) loadActivityEntries(start, end int64) ([]ParsedEntry, error) {
+	db, err := r.getDB()
+	if err != nil || db == nil {
+		return nil, err
+	}
+	rows, err := db.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
+		coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
+		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
+		unattributed_tokens, total_tokens, is_official_passthrough
+		FROM activity_logs WHERE timestamp >= ? AND timestamp <= ?
+		AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL)
+		ORDER BY timestamp, id`, start, end)
+	if err != nil {
+		return nil, fmt.Errorf("read usage logs: %w", err)
+	}
+	defer rows.Close()
+	var entries []ParsedEntry
+	for rows.Next() {
+		var entry ParsedEntry
+		var identityJSON, metadataJSON string
+		var input, output, cacheRead, cacheWrite, reasoning, unattributed, total sql.NullInt64
+		var official bool
+		if err := rows.Scan(&entry.RecordID, &entry.EpochMillis, &entry.ConversationID, &entry.AppSource,
+			&entry.RawModelID, &identityJSON, &metadataJSON, &input, &output, &cacheRead, &cacheWrite,
+			&reasoning, &unattributed, &total, &official); err != nil {
+			return nil, err
 		}
+		entry.RecordID = "activity:" + entry.RecordID
 
-		totalTokens += entry.TotalTokens
-		totalInput += entry.Input
-		totalOutput += entry.Output
-		totalCacheRead += entry.CacheRead
-		totalCacheWrite += entry.CacheWrite
-		totalReasoning += entry.Reasoning
-		totalCalls++
-
-		if entry.ConversationID != "" {
-			activeConvoSet[entry.ConversationID] = true
+		entry.AppSource = normalizeSource(entry.AppSource)
+		entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite = input.Int64, output.Int64, cacheRead.Int64, cacheWrite.Int64
+		entry.Reasoning, entry.Unattributed, entry.TotalTokens = reasoning.Int64, unattributed.Int64, total.Int64
+		var metadata struct {
+			ResponseID            string `json:"response_id"`
+			UsageComplete         bool   `json:"usage_complete"`
+			UsageSemanticsVersion int    `json:"usage_semantics_version"`
+			PricingKey            string `json:"pricing_key"`
 		}
-
-		// 计费与节省折算（5 维计价，对齐 Kotlin PricingCatalogService）
-		cost, savings := r.pricingCatalog.CalculateCostAndSavings(canonID, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-		_, matched := r.pricingCatalog.LookupRate(canonID)
-		if !matched {
-			cost, savings = r.pricingCatalog.CalculateCostAndSavings(entry.ModelID, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-			_, matched = r.pricingCatalog.LookupRate(entry.ModelID)
+		_ = json.Unmarshal([]byte(metadataJSON), &metadata)
+		entry.ResponseID = metadata.ResponseID
+		entry.UsageIncomplete = metadata.UsageSemanticsVersion != 1 || !metadata.UsageComplete || !input.Valid || !output.Valid
+		var identity model.ActivityModelIdentity
+		if identityJSON != "" && json.Unmarshal([]byte(identityJSON), &identity) != nil {
+			entry.IdentityUncertain = true
 		}
-		if !matched && entry.TotalTokens > 0 {
-			costLowerBound = true
+		entry.RawDisplayName = firstUsageString(identity.DisplayName)
+		actual := firstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
+		entry.ModelID, entry.DisplayName = ResolveModelIdentity(actual, entry.RawDisplayName)
+		if canonical := firstUsageString(identity.CanonicalModelID); canonical != "" {
+			entry.ModelID, entry.DisplayName = ResolveModelIdentity(canonical, "")
+			// A response contradicting a known snapshot must not silently change billing identity.
+			if response := firstUsageString(identity.ResponseModelID); response != "" {
+				resolved, _ := ResolveModelIdentity(response, "")
+				if _, known := usageOfficialModels[resolved]; known && resolved != entry.ModelID {
+					entry.IdentityUncertain = true
+				}
+			}
 		}
-		totalCost += cost
-		totalSavings += savings
-
-		// 日期聚合桶 key
-		t := time.UnixMilli(entry.EpochMillis).In(loc)
-		var bucketKey string
-		if isHourly {
-			bucketKey = fmt.Sprintf("%02d:00", t.Hour())
+		entry.IdentityUncertain = entry.IdentityUncertain || usageIdentityUncertain(entry.ModelID)
+		if metadata.PricingKey != "" {
+			entry.PricingKeys = append(entry.PricingKeys, metadata.PricingKey)
+		}
+		provider := firstUsageString(identity.ProviderConfigID)
+		providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
+		if !official && provider != "" {
+			// A BYOK binding does not acquire another provider's price just because its model name matches.
+			entry.PricingKeys = append(entry.PricingKeys, provider+"/"+providerModel)
+			if strings.Contains(providerModel, "/") {
+				entry.PricingKeys = append(entry.PricingKeys, providerModel)
+			}
 		} else {
-			bucketKey = t.Format("2006-01-02")
+			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
+			entry.PricingKeys = append(entry.PricingKeys, OfficialUsagePriceKeys(entry.ModelID)...)
 		}
+		normalizeUsageCounts(&entry)
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
 
-		b, exists := bucketMap[bucketKey]
-		if !exists {
-			b = &model.DailyUsageBucket{Date: bucketKey}
-			bucketMap[bucketKey] = b
+func normalizeUsageCounts(entry *ParsedEntry) {
+	var sum int64
+	for _, value := range []*int64{&entry.Input, &entry.Output, &entry.CacheRead, &entry.CacheWrite, &entry.Reasoning, &entry.Unattributed} {
+		if *value < 0 || *value > math.MaxInt64-sum {
+			*value = 0
+			entry.UsageIncomplete = true
 		}
-		b.TotalTokens += entry.TotalTokens
-		b.InputTokens += entry.Input
-		b.OutputTokens += entry.Output
-		b.CacheTokens += entry.CacheRead
-		b.ReasoningTokens += entry.Reasoning
-		b.CallCount++
-		b.CostUsd += cost
+		sum += *value
+	}
+	if entry.TotalTokens > sum {
+		entry.Unattributed += entry.TotalTokens - sum
+		sum = entry.TotalTokens
+	} else if entry.TotalTokens < 0 || entry.TotalTokens > 0 && entry.TotalTokens < sum {
+		entry.UsageIncomplete = true
+	}
+	entry.TotalTokens = sum
+	entry.UsageIncomplete = entry.UsageIncomplete || entry.Unattributed > 0
+}
 
-		// 模型聚合（按标准 Canonical ID 归一化聚合）
-		mb, mExists := modelMap[canonID]
-		if !mExists {
-			mb = &model.UsageModelBucket{
-				ID:             canonID,
-				DisplayName:    disp,
-				PricingMatched: matched,
-				CostLowerBound: !matched,
+// OfficialUsagePriceKeys resolves only confirmed official aliases. BYOK requests
+// must use their executed provider key, not this reference-price fallback.
+func OfficialUsagePriceKeys(rawID string) []string {
+	id, _ := ResolveModelIdentity(rawID, "")
+	keys := []string{rawID}
+	if id != rawID {
+		keys = append(keys, id)
+	}
+	if _, known := usageOfficialModels[id]; known {
+		switch {
+		case strings.HasPrefix(id, "gemini-"):
+			keys = append(keys, "google/"+id)
+		case strings.HasPrefix(id, "claude-"):
+			keys = append(keys, "anthropic/"+id)
+		case strings.HasPrefix(id, "gpt-"):
+			keys = append(keys, "openai/"+id)
+		}
+	}
+	return keys
+}
+
+func usageConversationKey(entry ParsedEntry) string {
+	if entry.ConversationID == "" {
+		return ""
+	}
+	return usageScanKey(entry.AppSource, entry.ConversationID)
+}
+
+func usageResponseKey(entry ParsedEntry) string {
+	id := strongUsageResponseID(entry.ResponseID)
+	conv := usageConversationKey(entry)
+	if id == "" || conv == "" {
+		return ""
+	}
+	return conv + "\x00" + id
+}
+
+// Strong identities merge observations. Without a shared ID, the full host
+// conversation is authoritative: log timestamps are request-start times, while
+// host times may be response/completion times. Their min/max cannot prove that
+// an unlinked log is a new call. Such logs are disclosed separately.
+func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []ParsedEntry) {
+	entries := make([]ParsedEntry, 0, len(host)+len(activity))
+	var excluded []ParsedEntry
+	covered := map[string]bool{} // value indicates host observations without a strong ID
+	responses, records := map[string]int{}, map[string]int{}
+	add := func(entry ParsedEntry) {
+		key := usageResponseKey(entry)
+		index, exists := responses[key]
+		if key == "" {
+			exists = false
+		}
+		if !exists && entry.RecordID != "" {
+			index, exists = records[entry.RecordID]
+		}
+		if exists {
+			old := entries[index]
+			conflict := old.TotalTokens != entry.TotalTokens || old.Input != entry.Input || old.Output != entry.Output || old.CacheRead != entry.CacheRead || old.CacheWrite != entry.CacheWrite || old.Reasoning != entry.Reasoning
+			if usageEntryQuality(entry) > usageEntryQuality(old) {
+				entries[index] = entry
 			}
-			modelMap[canonID] = mb
+			entries[index].UsageIncomplete = entries[index].UsageIncomplete || conflict
+			if !old.IdentityUncertain && !entry.IdentityUncertain && old.ModelID != entry.ModelID {
+				entries[index].IdentityUncertain = true
+			}
+			if entry.RecordID != "" {
+				records[entry.RecordID] = index
+			}
+			if key != "" {
+				responses[key] = index
+			}
+			return
 		}
+		if key != "" {
+			responses[key] = len(entries)
+		}
+		if entry.RecordID != "" {
+			records[entry.RecordID] = len(entries)
+		}
+		entries = append(entries, entry)
+	}
+	for _, entry := range host {
+		key := usageConversationKey(entry)
+		if key != "" {
+			covered[key] = covered[key] || usageResponseKey(entry) == ""
+		}
+		add(entry)
+	}
+	for _, entry := range activity {
+		if key := usageResponseKey(entry); key != "" {
+			if _, exists := responses[key]; exists {
+				add(entry)
+				continue
+			}
+			// Distinct strong IDs establish separate calls only if the host records
+			// also have strong IDs; otherwise the same call may still be unlinked.
+			weak, overlap := covered[usageConversationKey(entry)]
+			if !overlap || !weak {
+				add(entry)
+				continue
+			}
+		}
+		if _, exists := covered[usageConversationKey(entry)]; exists {
+			excluded = append(excluded, entry)
+			continue
+		}
+		entry.UsageIncomplete = entry.UsageIncomplete || usageConversationKey(entry) == ""
+		add(entry)
+	}
+	return entries, excluded
+}
+
+func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *PricingCatalog, cnyRate float64) *model.UsageStats {
+	stats := emptyUsageStats(cnyRate, pricing.Revision())
+	models := map[string]*model.UsageModelBucket{}
+	sources := map[string]*model.UsageSourceBucket{}
+	candidates := map[string]*model.UsageModelFilterOption{}
+	days := map[string]*model.DailyUsageBucket{}
+	conversations := map[string]bool{}
+	// Rolling 24h includes a date in the label, so equal hours on two days never merge.
+	hourly := kind == "today" || kind == "1d" || kind == "24h"
+	dayStart := time.UnixMilli(start).In(loc)
+	dayStart = time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day(), 0, 0, 0, 0, loc)
+	shortHours := kind == "today" && dayStart.AddDate(0, 0, 1).Sub(dayStart) == 24*time.Hour
+	bucketKey := func(t time.Time) string {
+		if shortHours {
+			return t.Format("15:00")
+		}
+		if hourly {
+			return t.Format("2006-01-02 15:00 -0700")
+		}
+		return t.Format("2006-01-02")
+	}
+	inRange := func(entry ParsedEntry) bool {
+		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
+	}
+	for _, entry := range excluded {
+		if inRange(entry) && matcher.matchModel(entry.ModelID, entry.DisplayName) {
+			stats.ExcludedCalls++
+			stats.ExcludedTokens += entry.TotalTokens
+		}
+	}
+	for _, entry := range entries {
+		if !inRange(entry) {
+			continue
+		}
+		if entry.ModelID == "" {
+			entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
+		}
+		candidate := candidates[entry.ModelID]
+		if candidate == nil {
+			candidate = &model.UsageModelFilterOption{ID: entry.ModelID, DisplayName: entry.DisplayName}
+			candidates[entry.ModelID] = candidate
+		}
+		candidate.CallCount++
+		candidate.TotalTokens += entry.TotalTokens
+		if !matcher.matchModel(entry.ModelID, entry.DisplayName) {
+			continue
+		}
+		var estimate PricingEstimate
+		if !entry.IdentityUncertain {
+			keys := entry.PricingKeys
+			if len(keys) == 0 {
+				keys = append([]string{entry.RawModelID}, OfficialUsagePriceKeys(entry.ModelID)...)
+			}
+			for _, key := range keys {
+				estimate = pricing.EstimateCost(key, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+				if estimate.Matched {
+					break
+				}
+			}
+		}
+		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
+		unpriced := !estimate.Complete || entry.Unattributed > 0
+		stats.TotalCalls++
+		stats.TotalTokens += entry.TotalTokens
+		stats.TotalInput += entry.Input
+		stats.TotalOutput += entry.Output
+		stats.TotalCacheRead += entry.CacheRead
+		stats.TotalCacheWrite += entry.CacheWrite
+		stats.TotalReasoning += entry.Reasoning
+		stats.TotalUnattributed += entry.Unattributed
+		stats.EstimatedCostUsd += estimate.CostUSD
+		stats.EstimatedSavingsUsd += estimate.SavingsUSD
+		stats.CostLowerBound = stats.CostLowerBound || unpriced || uncertain
+		if uncertain {
+			stats.UncertainCalls++
+		}
+		if unpriced {
+			stats.UnpricedCalls++
+			stats.UnpricedTokens += entry.TotalTokens
+		}
+		if key := usageConversationKey(entry); key != "" {
+			conversations[key] = true
+		}
+		mb := models[entry.ModelID]
+		if mb == nil {
+			mb = &model.UsageModelBucket{ID: entry.ModelID, DisplayName: entry.DisplayName}
+			models[entry.ModelID] = mb
+		}
+		mb.Calls++
 		mb.TotalTokens += entry.TotalTokens
 		mb.Input += entry.Input
 		mb.Output += entry.Output
 		mb.CacheRead += entry.CacheRead
 		mb.CacheWrite += entry.CacheWrite
 		mb.Reasoning += entry.Reasoning
-		mb.Calls++
-		mb.CostUsd += cost
-		mb.SavingsUsd += savings
-
-		// 来源聚合
-		srcKey := normalizeSource(entry.AppSource)
-		sb, sExists := sourceMap[srcKey]
-		if !sExists {
-			disp := srcKey
-			if mapped, ok := usageSourceDisplayName(srcKey); ok {
-				disp = mapped
-			}
-			sb = &model.UsageSourceBucket{
-				ID:          srcKey,
-				DisplayName: disp,
-			}
-			sourceMap[srcKey] = sb
+		mb.Unattributed += entry.Unattributed
+		mb.CostUsd += estimate.CostUSD
+		mb.SavingsUsd += estimate.SavingsUSD
+		mb.PricingMatched = mb.PricingMatched || estimate.Matched
+		mb.CostLowerBound = mb.CostLowerBound || unpriced || uncertain
+		if unpriced {
+			mb.UnpricedCalls++
+			mb.UnpricedTokens += entry.TotalTokens
 		}
-		sb.TotalTokens += entry.TotalTokens
+		if uncertain {
+			mb.UncertainCalls++
+		}
+		source := normalizeSource(entry.AppSource)
+		sb := sources[source]
+		if sb == nil {
+			name, _ := usageSourceDisplayName(source)
+			sb = &model.UsageSourceBucket{ID: source, DisplayName: name}
+			sources[source] = sb
+		}
 		sb.Calls++
-		sb.CostUsd += cost
-	}
-
-	// 生成连续完整的时间序列桶，防止折线图缺失首尾或中间断层
-	var dailyBuckets []model.DailyUsageBucket
-	if isHourly {
-		dailyBuckets = make([]model.DailyUsageBucket, 0, 24)
-		for h := 0; h < 24; h++ {
-			k := fmt.Sprintf("%02d:00", h)
-			if b, ok := bucketMap[k]; ok {
-				dailyBuckets = append(dailyBuckets, *b)
-			} else {
-				dailyBuckets = append(dailyBuckets, model.DailyUsageBucket{Date: k})
-			}
+		sb.TotalTokens += entry.TotalTokens
+		sb.CostUsd += estimate.CostUSD
+		key := bucketKey(time.UnixMilli(entry.EpochMillis).In(loc))
+		db := days[key]
+		if db == nil {
+			db = &model.DailyUsageBucket{Date: key}
+			days[key] = db
 		}
+		db.CallCount++
+		db.TotalTokens += entry.TotalTokens
+		db.InputTokens += entry.Input
+		db.OutputTokens += entry.Output
+		db.CacheTokens += entry.CacheRead
+		db.CacheWriteTokens += entry.CacheWrite
+		db.ReasoningTokens += entry.Reasoning
+		db.UnattributedTokens += entry.Unattributed
+		db.CostUsd += estimate.CostUSD
+	}
+	stats.TotalConversations = int64(len(conversations))
+	stats.CostLowerBound = stats.CostLowerBound || stats.ExcludedCalls > 0
+	stats.CacheHitRateIncomplete = stats.UncertainCalls > 0 || stats.TotalUnattributed > 0 || stats.ExcludedCalls > 0
+	if denominator := stats.TotalInput + stats.TotalCacheRead + stats.TotalCacheWrite; denominator > 0 {
+		ratio := float64(stats.TotalCacheRead) / float64(denominator)
+		stats.PromptCacheHitRatio = &ratio
+	}
+	for _, mb := range models {
+		mb.PricingStatus = "complete"
+		if !mb.PricingMatched {
+			mb.PricingStatus = "unpriced"
+		} else if mb.CostLowerBound {
+			mb.PricingStatus = "partial"
+		}
+		stats.ModelBuckets = append(stats.ModelBuckets, *mb)
+	}
+	for _, sb := range sources {
+		stats.SourceBuckets = append(stats.SourceBuckets, *sb)
+	}
+	for _, option := range candidates {
+		stats.AvailableModels = append(stats.AvailableModels, *option)
+	}
+	sort.Slice(stats.ModelBuckets, func(i, j int) bool {
+		a, b := stats.ModelBuckets[i], stats.ModelBuckets[j]
+		if a.TotalTokens == b.TotalTokens {
+			return a.ID < b.ID
+		}
+		return a.TotalTokens > b.TotalTokens
+	})
+	sort.Slice(stats.SourceBuckets, func(i, j int) bool {
+		a, b := stats.SourceBuckets[i], stats.SourceBuckets[j]
+		if a.TotalTokens == b.TotalTokens {
+			return a.ID < b.ID
+		}
+		return a.TotalTokens > b.TotalTokens
+	})
+	sort.Slice(stats.AvailableModels, func(i, j int) bool {
+		a, b := stats.AvailableModels[i], stats.AvailableModels[j]
+		if a.TotalTokens == b.TotalTokens {
+			return a.ID < b.ID
+		}
+		return a.TotalTokens > b.TotalTokens
+	})
+	first, last := time.UnixMilli(start).In(loc), time.UnixMilli(end).In(loc)
+	if hourly {
+		first = first.Add(-time.Duration(first.Minute())*time.Minute - time.Duration(first.Second())*time.Second - time.Duration(first.Nanosecond()))
 	} else {
-		// 1:1 对齐 CMP Kotlin UsageAggregator.kt:280-318：
-		// 以本地时区日历日连续从 fromDate 循环至 toDate (endExclusive - 1ms)，保证每一天都不丢失
-		fromDate := time.UnixMilli(startMs).In(loc)
-		toDate := time.UnixMilli(endMs - 1).In(loc)
-		if toDate.Before(fromDate) {
-			toDate = fromDate
-		}
-		curDate := time.Date(fromDate.Year(), fromDate.Month(), fromDate.Day(), 0, 0, 0, 0, loc)
-		endDate := time.Date(toDate.Year(), toDate.Month(), toDate.Day(), 0, 0, 0, 0, loc)
-		for !curDate.After(endDate) {
-			k := curDate.Format("2006-01-02")
-			if b, ok := bucketMap[k]; ok {
-				dailyBuckets = append(dailyBuckets, *b)
-			} else {
-				dailyBuckets = append(dailyBuckets, model.DailyUsageBucket{Date: k})
-			}
-			curDate = curDate.AddDate(0, 0, 1)
-		}
+		first = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc)
 	}
-
-	// 整理模型桶（过滤后的精确聚合）
-	modelBuckets := make([]model.UsageModelBucket, 0, len(modelMap))
-	for _, mb := range modelMap {
-		modelBuckets = append(modelBuckets, *mb)
+	if kind == "today" {
+		last = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1).Add(-time.Millisecond)
 	}
-	sort.SliceStable(modelBuckets, func(i, j int) bool {
-		return modelBuckets[i].TotalTokens > modelBuckets[j].TotalTokens
-	})
-
-	// 可用模型清单来自候选桶（不受当前模型筛选裁剪）
-	availableModels := make([]model.UsageModelFilterOption, 0, len(candidateMap))
-	for _, cand := range candidateMap {
-		availableModels = append(availableModels, model.UsageModelFilterOption{
-			ID:          cand.ID,
-			DisplayName: cand.DisplayName,
-			CallCount:   cand.Calls,
-			TotalTokens: cand.TotalTokens,
-		})
-	}
-	sort.SliceStable(availableModels, func(i, j int) bool {
-		return availableModels[i].TotalTokens > availableModels[j].TotalTokens
-	})
-
-	// 整理来源桶
-	sourceBuckets := make([]model.UsageSourceBucket, 0, len(sourceMap))
-	for _, sb := range sourceMap {
-		sourceBuckets = append(sourceBuckets, *sb)
-	}
-	sort.SliceStable(sourceBuckets, func(i, j int) bool {
-		return sourceBuckets[i].TotalTokens > sourceBuckets[j].TotalTokens
-	})
-
-	// 计算缓存命中率
-	var hitRatio *float64
-	denom := totalCacheRead + totalInput + totalCacheWrite
-	if denom > 0 {
-		rVal := float64(totalCacheRead) / float64(denom)
-		hitRatio = &rVal
-	}
-
-	finalConvoCount := int64(len(activeConvoSet))
-	if finalConvoCount == 0 && totalCalls > 0 {
-		finalConvoCount = int64(convoCount)
-		if finalConvoCount == 0 {
-			finalConvoCount = 1
-		}
-	}
-
-	return &model.UsageStats{
-		TotalTokens:         totalTokens,
-		TotalInput:          totalInput,
-		TotalOutput:         totalOutput,
-		TotalCacheRead:      totalCacheRead,
-		TotalCacheWrite:     totalCacheWrite,
-		TotalReasoning:      totalReasoning,
-		TotalCalls:          totalCalls,
-		TotalConversations:  finalConvoCount,
-		EstimatedCostUsd:    totalCost,
-		EstimatedSavingsUsd: totalSavings,
-		DailyBuckets:        dailyBuckets,
-		AvailableModels:     availableModels,
-		CostLowerBound:      costLowerBound,
-		PromptCacheHitRatio: hitRatio,
-		CnyRate:             cnyRate,
-		ModelBuckets:        modelBuckets,
-		SourceBuckets:       sourceBuckets,
-	}, cacheUpdatedAt
-}
-
-// loadDiskCacheEntries 高速加载或复用内存中的已解析条目
-func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
-	cachePath := r.paths.DeepStatsCacheFile()
-	fi, err := os.Stat(cachePath)
-
-	r.mu.RLock()
-	if r.cachedEntries != nil {
-		// 空快照也有有效检查点，不能与尚未加载缓存混淆。
-		if err != nil || fi.ModTime().Equal(r.diskCacheFileModTime) {
-			res := r.cachedEntries
-			count := r.cachedConvoCount
-			updatedAt := r.diskCacheUpdatedAt
-			r.mu.RUnlock()
-			return res, count, updatedAt
-		}
-	}
-	r.mu.RUnlock()
-
-	if err != nil {
-		return nil, 0, 0
-	}
-
-	// 流式读取 36MB JSON
-	file, err := os.Open(cachePath)
-	if err != nil {
-		return nil, 0, 0
-	}
-	defer file.Close()
-
-	var diskCache UsageDiskCacheFile
-	decoder := json.NewDecoder(file)
-	if err := decoder.Decode(&diskCache); err != nil {
-		return nil, 0, 0
-	}
-
-	// 预解析所有 entries
-	parsed := make([]ParsedEntry, 0)
-	for _, conv := range diskCache.Conversations {
-		appSource := normalizeSource(conv.AppSource)
-		for _, entry := range conv.Entries {
-			tokens := entry.Input + entry.Output + entry.CacheRead + entry.CacheWrite + entry.Reasoning + entry.Unattributed
-			if tokens <= 0 {
-				continue
-			}
-
-			epoch := entry.EpochMillis
-			if epoch <= 0 && entry.Timestamp != "" {
-				if t, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
-					epoch = t.UnixMilli()
-				} else if t, err := time.Parse(time.RFC3339, entry.Timestamp); err == nil {
-					epoch = t.UnixMilli()
-				}
-			}
-			if epoch <= 0 {
-				continue
-			}
-
-			modelID := "unknown"
-			dispName := "未知模型"
-			if entry.ModelObservation != nil {
-				if entry.ModelObservation.CanonicalModelID != nil && *entry.ModelObservation.CanonicalModelID != "" {
-					modelID = *entry.ModelObservation.CanonicalModelID
-				} else if entry.ModelObservation.ResponseModelID != nil && *entry.ModelObservation.ResponseModelID != "" {
-					modelID = *entry.ModelObservation.ResponseModelID
-				} else if entry.ModelObservation.RequestedModelID != nil && *entry.ModelObservation.RequestedModelID != "" {
-					modelID = *entry.ModelObservation.RequestedModelID
-				}
-				if entry.ModelObservation.DisplayName != nil && *entry.ModelObservation.DisplayName != "" {
-					dispName = *entry.ModelObservation.DisplayName
-				} else {
-					dispName = modelID
-				}
-			}
-
-			// 标准化模型识别与展示名，消除 raw ID 与 MODEL_PLACEHOLDER 代号
-			modelID, dispName = ResolveModelIdentity(modelID, dispName)
-
-			src := entry.AppSource
-			if src == "" {
-				src = appSource
-			}
-
-			parsed = append(parsed, ParsedEntry{
-				ResponseID:     entry.ResponseID,
-				ConversationID: conv.ConversationID,
-				Timestamp:      entry.Timestamp,
-				AppSource:      normalizeSource(src),
-				ModelID:        modelID,
-				DisplayName:    dispName,
-				EpochMillis:    epoch,
-				Input:          entry.Input,
-				Output:         entry.Output,
-				CacheRead:      entry.CacheRead,
-				CacheWrite:     entry.CacheWrite,
-				Reasoning:      entry.Reasoning,
-				Unattributed:   entry.Unattributed,
-				TotalTokens:    tokens,
-
-				conversationTitle: conv.Title,
-			})
-		}
-	}
-
-	r.mu.Lock()
-	r.cachedEntries = parsed
-	r.cachedConvoCount = len(diskCache.Conversations)
-	r.diskCacheFileModTime = fi.ModTime()
-	r.diskCacheUpdatedAt = diskCache.UpdatedAt
-	r.mu.Unlock()
-
-	return parsed, len(diskCache.Conversations), diskCache.UpdatedAt
-}
-
-// mergeActivityLogs 同时约束缓存检查点和查询区间，避免重复统计或混入区间外日志。
-func (r *UsageRepository) mergeActivityLogs(stats *model.UsageStats, checkpointMs, rangeStartMs, endMs int64, matcher *usageFilterMatcher) {
-	if checkpointMs <= 0 || checkpointMs >= endMs {
-		return
-	}
-	db, err := r.getDB()
-	if err != nil || db == nil {
-		return
-	}
-
-	// 检查点为开区间，所选范围的起点为闭区间，两者不能合并为同一个严格下界。
-	query := `SELECT timestamp, coalesce(model_id, ''), coalesce(total_tokens, 0), coalesce(input_tokens, 0),
-	                 coalesce(output_tokens, 0), coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0),
-	                 coalesce(reasoning_tokens, 0), coalesce(client_source, '')
-	          FROM activity_logs
-	          WHERE timestamp > ? AND timestamp >= ? AND timestamp <= ?`
-	rows, err := db.Query(query, checkpointMs, rangeStartMs, endMs)
-	if err != nil {
-		return
-	}
-	defer rows.Close()
-
-	loc := time.Now().Location()
-	for rows.Next() {
-		var ts int64
-		var mID, clientSource string
-		var mTotal, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning int64
-		if err := rows.Scan(&ts, &mID, &mTotal, &mInput, &mOutput, &mCacheRead, &mCacheWrite, &mReasoning, &clientSource); err != nil {
-			continue
-		}
-
-		// 增量融合同样遵循筛选条件，避免筛选态把未命中来源/模型的实时日志计入
-		if !matcher.matchSource(clientSource) {
-			continue
-		}
-		if !matcher.matchModel(mID, mID) {
-			continue
-		}
-
-		stats.TotalTokens += mTotal
-		stats.TotalInput += mInput
-		stats.TotalOutput += mOutput
-		stats.TotalCacheRead += mCacheRead
-		stats.TotalCacheWrite += mCacheWrite
-		stats.TotalReasoning += mReasoning
-		stats.TotalCalls++
-
-		cost, savings := r.pricingCatalog.CalculateCostAndSavings(mID, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning)
-		stats.EstimatedCostUsd += cost
-		stats.EstimatedSavingsUsd += savings
-
-		// 累加到 SourceBuckets（对齐 Kotlin UsageAggregator 的 sourceMap 覆盖全量条目）
-		srcKey := normalizeSource(clientSource)
-		matchedSource := false
-		for i := range stats.SourceBuckets {
-			if stats.SourceBuckets[i].ID == srcKey {
-				stats.SourceBuckets[i].TotalTokens += mTotal
-				stats.SourceBuckets[i].Calls++
-				stats.SourceBuckets[i].CostUsd += cost
-				matchedSource = true
-				break
-			}
-		}
-		if !matchedSource {
-			disp := srcKey
-			if mapped, ok := usageSourceDisplayName(srcKey); ok {
-				disp = mapped
-			}
-			stats.SourceBuckets = append(stats.SourceBuckets, model.UsageSourceBucket{
-				ID:          srcKey,
-				DisplayName: disp,
-				TotalTokens: mTotal,
-				Calls:       1,
-				CostUsd:     cost,
-			})
-		}
-
-		// 累加到 DailyBuckets
-		t := time.UnixMilli(ts).In(loc)
-		var bucketKey string
-		if len(stats.DailyBuckets) > 0 && strings.Contains(stats.DailyBuckets[0].Date, ":") {
-			bucketKey = fmt.Sprintf("%02d:00", t.Hour())
+	for t := first; !t.After(last); {
+		key := bucketKey(t)
+		if bucket := days[key]; bucket != nil {
+			stats.DailyBuckets = append(stats.DailyBuckets, *bucket)
 		} else {
-			bucketKey = t.Format("2006-01-02")
+			stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{Date: key})
 		}
-
-		matchedBucket := false
-		for i := range stats.DailyBuckets {
-			if stats.DailyBuckets[i].Date == bucketKey {
-				stats.DailyBuckets[i].TotalTokens += mTotal
-				stats.DailyBuckets[i].InputTokens += mInput
-				stats.DailyBuckets[i].OutputTokens += mOutput
-				stats.DailyBuckets[i].CacheTokens += mCacheRead
-				stats.DailyBuckets[i].ReasoningTokens += mReasoning
-				stats.DailyBuckets[i].CallCount++
-				stats.DailyBuckets[i].CostUsd += cost
-				matchedBucket = true
-				break
-			}
-		}
-		if !matchedBucket {
-			stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{
-				Date:            bucketKey,
-				TotalTokens:     mTotal,
-				InputTokens:     mInput,
-				OutputTokens:    mOutput,
-				CacheTokens:     mCacheRead,
-				ReasoningTokens: mReasoning,
-				CallCount:       1,
-				CostUsd:         cost,
-			})
-		}
-
-		// 累加到 ModelBuckets
-		matchedModel := false
-		for i := range stats.ModelBuckets {
-			mbID := stats.ModelBuckets[i].ID
-			mbName := stats.ModelBuckets[i].DisplayName
-			if mbID == mID || strings.EqualFold(mbName, mID) ||
-				(mbID != "" && strings.Contains(strings.ToLower(mID), strings.ToLower(mbID))) ||
-				(mbName != "" && strings.Contains(strings.ToLower(mID), strings.ToLower(mbName))) {
-				stats.ModelBuckets[i].TotalTokens += mTotal
-				stats.ModelBuckets[i].Input += mInput
-				stats.ModelBuckets[i].Output += mOutput
-				stats.ModelBuckets[i].CacheRead += mCacheRead
-				stats.ModelBuckets[i].CacheWrite += mCacheWrite
-				stats.ModelBuckets[i].Reasoning += mReasoning
-				stats.ModelBuckets[i].Calls++
-				stats.ModelBuckets[i].CostUsd += cost
-				stats.ModelBuckets[i].SavingsUsd += savings
-				matchedModel = true
-				break
-			}
-		}
-		if !matchedModel {
-			disp := mID
-			if disp == "" {
-				disp = "未知模型"
-			}
-			_, pMatched := r.pricingCatalog.LookupRate(mID)
-			stats.ModelBuckets = append(stats.ModelBuckets, model.UsageModelBucket{
-				ID:             mID,
-				DisplayName:    disp,
-				TotalTokens:    mTotal,
-				Input:          mInput,
-				Output:         mOutput,
-				CacheRead:      mCacheRead,
-				CacheWrite:     mCacheWrite,
-				Reasoning:      mReasoning,
-				Calls:          1,
-				CostUsd:        cost,
-				SavingsUsd:     savings,
-				PricingMatched: pMatched,
-				CostLowerBound: !pMatched,
-			})
+		if hourly {
+			t = t.Add(time.Hour)
+		} else {
+			t = t.AddDate(0, 0, 1)
 		}
 	}
-
-	// 重新计算 PromptCacheHitRatio
-	denom := stats.TotalCacheRead + stats.TotalInput + stats.TotalCacheWrite
-	if denom > 0 {
-		rVal := float64(stats.TotalCacheRead) / float64(denom)
-		stats.PromptCacheHitRatio = &rVal
-	}
-
-	// 增量可能引入新的来源桶，按 token 降序保持稳定排序
-	sort.SliceStable(stats.SourceBuckets, func(i, j int) bool {
-		return stats.SourceBuckets[i].TotalTokens > stats.SourceBuckets[j].TotalTokens
-	})
+	return stats
 }
 
-// aggregateFromSQLiteOnly 当无缓存文件时的纯 SQLite 聚合降级实现
-func (r *UsageRepository) aggregateFromSQLiteOnly(startMs, endMs int64, cnyRate float64, timeRange string, matcher *usageFilterMatcher) (*model.UsageStats, error) {
-	stats := &model.UsageStats{
-		DailyBuckets: []model.DailyUsageBucket{},
-		CnyRate:      cnyRate,
-	}
-	db, err := r.getDB()
-	if err != nil {
-		return nil, fmt.Errorf("failed to open activity_logs.db: %w", err)
-	}
-	if db == nil {
-		return stats, nil
-	}
-
-	// 筛选条件下推 SQL（对齐 Kotlin 聚合前的过滤语义）
-	conds := []string{"timestamp >= ?", "timestamp <= ?"}
-	args := []any{startMs, endMs}
-	if matcher != nil && !matcher.allowAllSources {
-		placeholders := make([]string, 0, len(matcher.sources))
-		for src := range matcher.sources {
-			placeholders = append(placeholders, "?")
-			args = append(args, src)
-		}
-		conds = append(conds, fmt.Sprintf("coalesce(nullif(client_source, ''), 'ide') IN (%s)", strings.Join(placeholders, ",")))
-	}
-	// 候选模型只受日期和来源约束，不能被当前选中的模型裁剪。
-	candidateWhere := strings.Join(conds, " AND ")
-	candidateArgs := append([]any{}, args...)
-	if matcher != nil && matcher.model != "" {
-		conds = append(conds, "model_id = ?")
-		args = append(args, matcher.model)
-	}
-	where := strings.Join(conds, " AND ")
-
-	// 1. 查询各模型汇总（同时提取 model_identity_json 解析可读展示名与权威计费标识）
-	modelSumQuery := fmt.Sprintf(`SELECT coalesce(model_id, ''),
-	                         coalesce(sum(total_tokens), 0),
-	                         coalesce(sum(input_tokens), 0),
-	                         coalesce(sum(output_tokens), 0),
-	                         coalesce(sum(cache_read_tokens), 0),
-	                         coalesce(sum(cache_write_tokens), 0),
-	                         coalesce(sum(reasoning_tokens), 0),
-	                         count(*),
-	                         coalesce(max(model_identity_json), '')
-	                  FROM activity_logs
-	                  WHERE %s
-	                  GROUP BY coalesce(model_id, '')`, candidateWhere)
-	mRows, err := db.Query(modelSumQuery, candidateArgs...)
-	if err == nil {
-		defer mRows.Close()
-		for mRows.Next() {
-			var mID, rawIdentity string
-			var mTotal, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning, mCalls int64
-			if mRows.Scan(&mID, &mTotal, &mInput, &mOutput, &mCacheRead, &mCacheWrite, &mReasoning, &mCalls, &rawIdentity) == nil {
-				disp := strings.TrimSpace(mID)
-				pricingLookupKey := mID
-				if rawIdentity != "" {
-					var mid model.ActivityModelIdentity
-					if json.Unmarshal([]byte(rawIdentity), &mid) == nil {
-						if mid.DisplayName != nil && *mid.DisplayName != "" {
-							disp = *mid.DisplayName
-						}
-						if mid.CatalogModelID != nil && *mid.CatalogModelID != "" {
-							pricingLookupKey = *mid.CatalogModelID
-						} else if mid.ProviderModelID != nil && *mid.ProviderModelID != "" {
-							pricingLookupKey = *mid.ProviderModelID
-						}
-					}
-				}
-				if disp == "" {
-					disp = "未知模型"
-				}
-
-				stats.AvailableModels = append(stats.AvailableModels, model.UsageModelFilterOption{
-					ID:          mID,
-					DisplayName: disp,
-					CallCount:   mCalls,
-					TotalTokens: mTotal,
-				})
-				if !matcher.matchModel(mID, mID) {
-					continue
-				}
-				stats.TotalTokens += mTotal
-				stats.TotalInput += mInput
-				stats.TotalOutput += mOutput
-				stats.TotalCacheRead += mCacheRead
-				stats.TotalCacheWrite += mCacheWrite
-				stats.TotalReasoning += mReasoning
-				stats.TotalCalls += mCalls
-
-				cost, savings := r.pricingCatalog.CalculateCostAndSavings(pricingLookupKey, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning)
-				_, pMatched := r.pricingCatalog.LookupRate(pricingLookupKey)
-				if !pMatched {
-					// 备选尝试使用原始 model_id 查找价格
-					cost, savings = r.pricingCatalog.CalculateCostAndSavings(mID, mInput, mOutput, mCacheRead, mCacheWrite, mReasoning)
-					_, pMatched = r.pricingCatalog.LookupRate(mID)
-				}
-				if !pMatched && mCalls > 0 && mTotal > 0 {
-					stats.CostLowerBound = true
-				}
-				stats.EstimatedCostUsd += cost
-				stats.EstimatedSavingsUsd += savings
-
-				stats.ModelBuckets = append(stats.ModelBuckets, model.UsageModelBucket{
-					ID:             mID,
-					DisplayName:    disp,
-					TotalTokens:    mTotal,
-					Input:          mInput,
-					Output:         mOutput,
-					CacheRead:      mCacheRead,
-					CacheWrite:     mCacheWrite,
-					Reasoning:      mReasoning,
-					Calls:          mCalls,
-					CostUsd:        cost,
-					SavingsUsd:     savings,
-					PricingMatched: pMatched,
-					CostLowerBound: !pMatched && mTotal > 0,
-				})
-			}
-		}
-	}
-
-	sort.SliceStable(stats.AvailableModels, func(i, j int) bool {
-		return stats.AvailableModels[i].TotalTokens > stats.AvailableModels[j].TotalTokens
-	})
-	sort.SliceStable(stats.ModelBuckets, func(i, j int) bool {
-		return stats.ModelBuckets[i].TotalTokens > stats.ModelBuckets[j].TotalTokens
-	})
-
-	// 2. 来源统计与降序排
-	sourceQuery := fmt.Sprintf(`SELECT coalesce(nullif(client_source, ''), 'ide'), coalesce(sum(total_tokens), 0), count(*)
-	                             FROM activity_logs
-	                             WHERE %s
-	                             GROUP BY coalesce(nullif(client_source, ''), 'ide')`, where)
-	srcRows, srcErr := db.Query(sourceQuery, args...)
-	if srcErr == nil {
-		defer srcRows.Close()
-		for srcRows.Next() {
-			var srcID string
-			var srcTokens, srcCalls int64
-			if err := srcRows.Scan(&srcID, &srcTokens, &srcCalls); err == nil && srcID != "" {
-				display := srcID
-				if mapped, ok := usageSourceDisplayName(srcID); ok {
-					display = mapped
-				}
-				stats.SourceBuckets = append(stats.SourceBuckets, model.UsageSourceBucket{
-					ID:          srcID,
-					DisplayName: display,
-					TotalTokens: srcTokens,
-					Calls:       srcCalls,
-				})
-			}
-		}
-	}
-	sort.SliceStable(stats.SourceBuckets, func(i, j int) bool {
-		return stats.SourceBuckets[i].TotalTokens > stats.SourceBuckets[j].TotalTokens
-	})
-
-	// 3. 统计独立会话数
-	convQuery := fmt.Sprintf(`SELECT count(distinct session_id) FROM activity_logs WHERE %s AND session_id IS NOT NULL AND session_id != ''`, where)
-	var conversations int64
-	_ = db.QueryRow(convQuery, args...).Scan(&conversations)
-	if conversations == 0 && stats.TotalCalls > 0 {
-		conversations = 1
-	}
-	stats.TotalConversations = conversations
-
-	// 4. 每日 / 每小时聚合走势桶（1:1 对齐 CMP 连续时间序列补齐与升序排列）
-	isHourly := timeRange == "today" || timeRange == "1d" || timeRange == "24h"
-	loc := time.Now().Location()
-
-	var bucketFmt string
-	if isHourly {
-		bucketFmt = "%H:00"
-	} else {
-		bucketFmt = "%Y-%m-%d"
-	}
-
-	dailyQuery := fmt.Sprintf(`SELECT strftime('%s', timestamp / 1000, 'unixepoch', 'localtime') as bkey,
-	                                    coalesce(sum(total_tokens), 0),
-	                                    coalesce(sum(input_tokens), 0),
-	                                    coalesce(sum(output_tokens), 0),
-	                                    coalesce(sum(cache_read_tokens), 0),
-	                                    coalesce(sum(reasoning_tokens), 0),
-	                                    count(*)
-	                             FROM activity_logs
-	                             WHERE %s
-	                             GROUP BY bkey ORDER BY bkey ASC`, bucketFmt, where)
-
-	bucketMap := make(map[string]*model.DailyUsageBucket)
-	dRows, dErr := db.Query(dailyQuery, args...)
-
-	if dErr == nil {
-		defer dRows.Close()
-		for dRows.Next() {
-			var bkey string
-			var bTotal, bInput, bOutput, bCache, bReasoning, bCalls int64
-			if err := dRows.Scan(&bkey, &bTotal, &bInput, &bOutput, &bCache, &bReasoning, &bCalls); err == nil {
-				bucketMap[bkey] = &model.DailyUsageBucket{
-					Date:            bkey,
-					TotalTokens:     bTotal,
-					InputTokens:     bInput,
-					OutputTokens:    bOutput,
-					CacheTokens:     bCache,
-					ReasoningTokens: bReasoning,
-					CallCount:       bCalls,
-				}
-			}
-		}
-	}
-
-	// 补齐连续无断层的走势桶序列（对齐 Kotlin UsageAggregator.kt:280-318）
-	if isHourly {
-		stats.DailyBuckets = make([]model.DailyUsageBucket, 0, 24)
-		for h := 0; h < 24; h++ {
-			k := fmt.Sprintf("%02d:00", h)
-			if b, ok := bucketMap[k]; ok {
-				stats.DailyBuckets = append(stats.DailyBuckets, *b)
-			} else {
-				stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{Date: k})
-			}
-		}
-	} else {
-		// 生成从 startMs 到 endMs 的连续完整每日序列，缺失日期自动填充 TotalTokens=0
-		stats.DailyBuckets = make([]model.DailyUsageBucket, 0)
-		cur := time.UnixMilli(startMs).In(loc)
-		endT := time.UnixMilli(endMs).In(loc)
-		curDate := time.Date(cur.Year(), cur.Month(), cur.Day(), 0, 0, 0, 0, loc)
-		endDate := time.Date(endT.Year(), endT.Month(), endT.Day(), 0, 0, 0, 0, loc)
-		for !curDate.After(endDate) {
-			k := curDate.Format("2006-01-02")
-			if b, ok := bucketMap[k]; ok {
-				stats.DailyBuckets = append(stats.DailyBuckets, *b)
-			} else {
-				stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{Date: k})
-			}
-			curDate = curDate.AddDate(0, 0, 1)
-		}
-	}
-
-	denom := stats.TotalCacheRead + stats.TotalInput + stats.TotalCacheWrite
-	if denom > 0 {
-		rVal := float64(stats.TotalCacheRead) / float64(denom)
-		stats.PromptCacheHitRatio = &rVal
-	}
-
-	return stats, nil
-}
-
-// usageFilterMatcher 用量聚合的筛选匹配器（1:1 对齐 Kotlin UsageAggregator.aggregate 的
-// selectedSources / selectedModel 过滤语义）。
-//
-// 来源匹配：normalizeSource(entry.appSource.ifBlank { convo.appSource }) 命中所选集合；
-// "all" 或空集合表示不过滤。
-// 模型匹配：groupingKey / canonicalModelId / displayName 三等一（忽略大小写）。
 type usageFilterMatcher struct {
 	allowAllSources bool
 	sources         map[string]bool
-	model           string // 归一化后的模型筛选值（"" 表示不过滤）
+	model           string
 }
 
 func newUsageFilterMatcher(filters *model.UsageFilter) *usageFilterMatcher {
-	m := &usageFilterMatcher{allowAllSources: true}
+	m := &usageFilterMatcher{allowAllSources: true, sources: map[string]bool{}}
 	if filters == nil {
 		return m
 	}
-	sources := make(map[string]bool, len(filters.Sources))
+	all := false
 	for _, raw := range filters.Sources {
-		normalized := normalizeSource(raw)
-		if normalized == "all" {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
 			continue
 		}
-		if normalized == "" {
+		if strings.EqualFold(raw, "all") {
+			all = true
 			continue
 		}
-		sources[normalized] = true
+		m.sources[normalizeSource(raw)] = true
 	}
-	if len(sources) > 0 {
-		m.allowAllSources = false
-		m.sources = sources
-	}
-	if mdl := strings.TrimSpace(filters.Model); mdl != "" && mdl != "all" {
-		m.model = strings.ToLower(mdl)
+	m.allowAllSources = all || len(m.sources) == 0
+	if id := strings.TrimSpace(filters.Model); !strings.EqualFold(id, "all") {
+		m.model = id
 	}
 	return m
 }
-
-func (m *usageFilterMatcher) isZero() bool {
-	return m == nil || (m.allowAllSources && m.model == "")
-}
-
-// matchSource 判断来源是否命中筛选集合（allowAll 时恒真）。
 func (m *usageFilterMatcher) matchSource(source string) bool {
-	if m == nil || m.allowAllSources {
-		return true
-	}
-	return m.sources[normalizeSource(source)]
+	return m == nil || m.allowAllSources || m.sources[normalizeSource(source)]
 }
-
-// matchModel 判断模型是否命中筛选（无筛选时恒真）。
-// displayName 允许由调用方提供（磁盘缓存条目带展示名，与 CMP identity.displayName 对齐）。
-func (m *usageFilterMatcher) matchModel(modelID, displayName string) bool {
-	if m == nil || m.model == "" {
-		return true
-	}
-	if strings.EqualFold(strings.TrimSpace(modelID), m.model) {
-		return true
-	}
-	return displayName != "" && strings.EqualFold(strings.TrimSpace(displayName), m.model)
+func (m *usageFilterMatcher) matchModel(id, display string) bool {
+	return m == nil || m.model == "" || strings.EqualFold(id, m.model)
 }
 
 func normalizeSource(source string) string {
-	s := strings.TrimSpace(strings.ToLower(source))
-	switch s {
-	case "app":
+	source = strings.ToLower(strings.TrimSpace(source))
+	switch source {
+	case "app", "antigravity 2.0":
 		return "standalone"
-	case "ide", "standalone", "cli", "vscode":
-		return s
+	case "", "antigravity ide":
+		return "ide"
+	case "antigravity cli":
+		return "cli"
+	case "vs code":
+		return "vscode"
 	default:
-		if s == "" {
-			// 1:1 对齐 Kotlin UsageAggregator.normalizeSource：空白来源回退为 ide
-			return "ide"
-		}
-		return s
+		return source
 	}
 }
-
 func usageSourceDisplayName(source string) (string, bool) {
 	switch normalizeSource(source) {
 	case "standalone":
@@ -1425,52 +848,36 @@ func usageSourceDisplayName(source string) (string, bool) {
 	}
 }
 
-// 借用 helper
 func parseFlexibleInstant(dateText, timeText string, isEnd bool, loc *time.Location) (time.Time, bool) {
-	trimmedDate := strings.TrimSpace(dateText)
-	if trimmedDate == "" {
+	dateText = strings.TrimSpace(dateText)
+	if dateText == "" {
 		return time.Time{}, false
 	}
-	normalizedDate := strings.ReplaceAll(trimmedDate, "/", "-")
-
-	// 1. 直接尝试 ISO / RFC3339 解析
-	if t, err := time.Parse(time.RFC3339Nano, trimmedDate); err == nil {
+	normalized := strings.ReplaceAll(dateText, "/", "-")
+	if t, err := time.Parse(time.RFC3339Nano, normalized); err == nil {
 		return t.In(loc), true
 	}
-	if t, err := time.Parse(time.RFC3339, trimmedDate); err == nil {
-		return t.In(loc), true
-	}
-
-	// 2. 解析 YYYY-MM-DD
-	d, err := time.ParseInLocation("2006-01-02", normalizedDate, loc)
+	date, err := time.ParseInLocation("2006-01-02", normalized, loc)
 	if err != nil {
 		return time.Time{}, false
 	}
-
-	// 3. 解析时间 HH:mm
-	trimmedTime := strings.TrimSpace(timeText)
-	var hasTime bool
-	var tHour, tMin int
-	if trimmedTime != "" {
-		if t, err := time.Parse("15:04", trimmedTime); err == nil {
-			hasTime = true
-			tHour, tMin = t.Hour(), t.Minute()
-		} else if t, err := time.Parse("15:04:05", trimmedTime); err == nil {
-			hasTime = true
-			tHour, tMin = t.Hour(), t.Minute()
+	timeText = strings.TrimSpace(timeText)
+	if timeText != "" {
+		clock, err := time.Parse("15:04", timeText)
+		if err != nil {
+			clock, err = time.Parse("15:04:05", timeText)
 		}
-	}
-
-	if hasTime {
-		base := time.Date(d.Year(), d.Month(), d.Day(), tHour, tMin, 0, 0, loc)
+		if err != nil {
+			return time.Time{}, false
+		}
+		result := time.Date(date.Year(), date.Month(), date.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, loc)
 		if isEnd {
-			return base.Add(time.Minute - time.Nanosecond), true
+			return result.Add(time.Minute - time.Nanosecond), true
 		}
-		return base, true
+		return result, true
 	}
-
 	if isEnd {
-		return d.Add(24*time.Hour - time.Nanosecond), true
+		return date.AddDate(0, 0, 1).Add(-time.Nanosecond), true
 	}
-	return d, true
+	return date, true
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,21 +80,17 @@ func readStringMetadata(chatFields []ProtoField, key string) string {
 	return ""
 }
 
-// stepTimestampIndex 缓存 steps 表中的 step UUID 和 step idx 到时间戳的映射。
+// stepTimestampIndex 缓存 steps 表中的 step UUID 到时间戳的映射。
 type stepTimestampIndex struct {
-	byUuid           map[string]int64
-	byStepIdx        map[int]int64
-	usageResponseIds map[string]bool
-	entries          []ParsedEntry
+	byUuid  map[string]int64
+	entries []ParsedEntry
 }
 
 // readStepInfo 从 steps 表中提取步骤级别的时间戳索引及步骤级用量。
 // 1:1 对齐 CMP SqliteConversationReader.readStepInfo。
 func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64) stepTimestampIndex {
 	idx := stepTimestampIndex{
-		byUuid:           make(map[string]int64),
-		byStepIdx:        make(map[int]int64),
-		usageResponseIds: make(map[string]bool),
+		byUuid: make(map[string]int64),
 	}
 
 	rows, err := db.Query("SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx ASC")
@@ -125,81 +122,35 @@ func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64
 			stepID = strings.TrimSpace(sidField.AsString())
 		}
 
-		if stepEpoch > 0 {
-			idx.byStepIdx[stepIdx] = stepEpoch
-			if stepID != "" {
-				idx.byUuid[stepID] = stepEpoch
-			}
+		if stepEpoch > 0 && stepID != "" {
+			idx.byUuid[stepID] = stepEpoch
 		}
 
-		// 解析 steps 表中自带的 usage (field 9)
-		if uField := FindProtoField(fields, 9, wireLengthDelim); uField != nil && len(uField.Bytes) > 0 {
-			if uFields, err := ReadProtoFields(uField.Bytes); err == nil {
-				var input, output, cacheRead, cacheWrite, reasoning int64
-				var modelEnum int64
-				var usageRespID string
-				for _, f := range uFields {
-					switch f.Number {
-					case 2:
-						input = int64(f.Varint)
-					case 9:
-						reasoning = int64(f.Varint)
-					case 10:
-						output = int64(f.Varint)
-					case 3:
-						if output == 0 {
-							output = int64(f.Varint)
-						}
-					case 5:
-						cacheRead = int64(f.Varint)
-					case 4:
-						cacheWrite = int64(f.Varint)
-					case 1:
-						modelEnum = int64(f.Varint)
-					case 11, 7:
-						if usageRespID == "" && len(f.Bytes) > 0 {
-							usageRespID = strings.TrimSpace(f.AsString())
-						}
-					}
-				}
-				if output > 0 && reasoning > 0 && output >= reasoning {
-					if FindProtoField(uFields, 10, wireVarint) == nil {
-						output -= reasoning
-					}
-				}
-				total := input + output + cacheRead + cacheWrite + reasoning
-				if total > 0 {
-					if usageRespID != "" {
-						idx.usageResponseIds[usageRespID] = true
-					} else {
-						usageRespID = fmt.Sprintf("steps-%d", stepIdx)
-					}
-					mid := "gemini-3.8-flash-tiered"
-					if modelEnum >= 1000 {
-						mid = fmt.Sprintf("MODEL_PLACEHOLDER_M%d", modelEnum-1000)
-					}
-					mid, stepDisp := ResolveModelIdentity(mid, mid)
-					entryEpoch := stepEpoch
-					if entryEpoch <= 0 {
-						entryEpoch = fallbackTs
-					}
-					idx.entries = append(idx.entries, ParsedEntry{
-						ResponseID:     usageRespID,
-						ConversationID: conversationID,
-						AppSource:      appSource,
-						ModelID:        mid,
-						DisplayName:    stepDisp,
-						EpochMillis:    entryEpoch,
-						Timestamp:      stepIso,
-						Input:          input,
-						Output:         output,
-						CacheRead:      cacheRead,
-						CacheWrite:     cacheWrite,
-						Reasoning:      reasoning,
-						TotalTokens:    total,
-					})
-				}
+		// 无 usage 的普通步骤不是生成调用；显式存在但损坏/缺字段的 usage 则保留不完整标记。
+		if uField := FindProtoField(fields, 9, wireLengthDelim); uField != nil {
+			uFields, usageErr := ReadProtoFields(uField.Bytes)
+			entry := readConversationUsage(uFields)
+			entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
+			entry.RecordID = fmt.Sprintf("%s:%s:steps:%d", appSource, conversationID, stepIdx)
+			entry.ConversationID, entry.AppSource = conversationID, appSource
+			if entry.ResponseID == "" {
+				entry.ResponseID = fmt.Sprintf("steps-%d", stepIdx)
 			}
+			if strongUsageResponseID(entry.ResponseID) == "" {
+				entry.UsageIncomplete = true
+			}
+			if modelEnum := FindProtoField(uFields, 1, wireVarint); modelEnum != nil && modelEnum.Varint >= 1000 && modelEnum.Varint <= math.MaxInt32 {
+				entry.RawModelID = fmt.Sprintf("MODEL_PLACEHOLDER_M%d", modelEnum.Varint-1000)
+			}
+			entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
+			entry.IdentityUncertain = usageIdentityUncertain(entry.RawModelID)
+			entry.TimeEstimated = stepEpoch <= 0
+			if entry.TimeEstimated {
+				stepEpoch = fallbackTs
+				stepIso = time.UnixMilli(stepEpoch).UTC().Format(time.RFC3339Nano)
+			}
+			entry.EpochMillis, entry.Timestamp = stepEpoch, stepIso
+			idx.entries = append(idx.entries, entry)
 		}
 	}
 
@@ -265,30 +216,151 @@ func resolveBrainTitleAndSource(dbPath, conversationID, defaultAppSource string)
 	return title, appSource
 }
 
-func entryFingerprint(e ParsedEntry) string {
-	if e.ResponseID != "" && !strings.HasPrefix(e.ResponseID, "steps-") && !strings.HasPrefix(e.ResponseID, "cli-gen-") {
-		return "rid:" + e.ResponseID
+// readConversationUsage 按 presence 而非数值/字段顺序选取 output。
+func readConversationUsage(fields []ProtoField) ParsedEntry {
+	var entry ParsedEntry
+	readCount := func(number int, required bool) int64 {
+		field := FindProtoField(fields, number, wireVarint)
+		if field == nil {
+			entry.UsageIncomplete = entry.UsageIncomplete || required
+			for _, f := range fields {
+				if f.Number == number { // 字段存在但 wire type 不正确，不能当作省略的零值。
+					entry.UsageIncomplete = true
+				}
+			}
+			return 0
+		}
+		if field.Varint > math.MaxInt64 {
+			entry.UsageIncomplete = true
+			return 0
+		}
+		return int64(field.Varint)
 	}
-	// 提取秒级时间戳，抹平 steps 与 gen_metadata 的亚秒/微毫秒微差，保证同一 API 调用的步骤记录不被重复累加
-	tsSec := e.EpochMillis / 1000
-	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%d:%s",
-		e.Input, e.Output, e.CacheRead, e.CacheWrite, e.Reasoning, e.Unattributed,
-		tsSec, e.AppSource)
+	entry.Input = readCount(2, true)
+	entry.CacheRead = readCount(5, false)
+	entry.CacheWrite = readCount(4, false)
+	entry.Reasoning = readCount(9, false)
+	if FindProtoField(fields, 10, wireVarint) != nil {
+		entry.Output = readCount(10, true)
+		if FindProtoField(fields, 3, wireVarint) != nil {
+			totalOutput := readCount(3, false)
+			if entry.Output > totalOutput || entry.Reasoning != totalOutput-entry.Output {
+				entry.UsageIncomplete = true
+			}
+		}
+	} else {
+		readCount(10, false)
+		entry.Output = readCount(3, true)
+		if entry.Output < entry.Reasoning {
+			entry.Output = 0
+			entry.UsageIncomplete = true
+		} else {
+			entry.Output -= entry.Reasoning
+		}
+	}
+	for _, count := range []*int64{&entry.Input, &entry.Output, &entry.CacheRead, &entry.CacheWrite, &entry.Reasoning} {
+		if *count > math.MaxInt64-entry.TotalTokens {
+			// 保留可验证的非负部分，避免溢出污染整份用量。
+			*count = 0
+			entry.UsageIncomplete = true
+		}
+		entry.TotalTokens += *count
+	}
+	for _, number := range []int{11, 7} {
+		if field := FindProtoField(fields, number, wireLengthDelim); field != nil {
+			if id := strings.TrimSpace(field.AsString()); id != "" {
+				entry.ResponseID = id
+				break
+			}
+		}
+	}
+	return entry
+}
+
+func strongUsageResponseID(id string) string {
+	id = strings.TrimSpace(id)
+	if strings.HasPrefix(id, "steps-") || strings.HasPrefix(id, "cli-gen-") {
+		return ""
+	}
+	return id
+}
+
+// 重复响应整条选优，不能从不同快照拼接 token 分量制造一条不存在的调用。
+func usageEntryQuality(entry ParsedEntry) int {
+	quality := 0
+	if !entry.UsageIncomplete {
+		quality += 8
+	}
+	if !entry.IdentityUncertain && entry.ModelID != "" && entry.ModelID != "unknown" {
+		quality += 4
+	}
+	if !entry.TimeEstimated {
+		quality += 2
+	}
+	if entry.RawDisplayName != "" {
+		quality++
+	}
+	return quality
+}
+
+func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry {
+	combined := make([]ParsedEntry, 0, len(genEntries)+len(stepEntries))
+	seen := make(map[string]int)
+	appendEntry := func(entry ParsedEntry) {
+		if id := strongUsageResponseID(entry.ResponseID); id != "" {
+			if idx, exists := seen[id]; exists {
+				if usageEntryQuality(entry) > usageEntryQuality(combined[idx]) {
+					combined[idx] = entry
+				}
+				return
+			}
+			seen[id] = len(combined)
+		}
+		combined = append(combined, entry)
+	}
+	genHasWeakID := false
+	for _, entry := range genEntries {
+		genHasWeakID = genHasWeakID || strongUsageResponseID(entry.ResponseID) == ""
+		appendEntry(entry)
+	}
+	ambiguousSteps := false
+	for _, entry := range stepEntries {
+		id := strongUsageResponseID(entry.ResponseID)
+		_, matched := seen[id]
+		if len(genEntries) > 0 && !matched && (id == "" || genHasWeakID) {
+			// 无跨表关联时采用 gen_metadata 主源，不用 token/时间相似性猜测。
+			// 这可能漏计独立 step，故保留主源也必须暴露不完整状态。
+			ambiguousSteps = true
+			continue
+		}
+		if id == "" {
+			entry.UsageIncomplete = true
+		}
+		appendEntry(entry)
+	}
+	if ambiguousSteps {
+		for i := range combined {
+			combined[i].UsageIncomplete = true
+		}
+	}
+	return combined
 }
 
 // ReadConversationEntries 从指定会话 SQLite 数据库（conversations/<id>.db）
 // 中提取全部有效的用量条目（1:1 对齐 CMP SqliteConversationReader.readConversationDb）。
 func ReadConversationEntries(dbPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
 	fi, err := os.Stat(dbPath)
-	if err != nil || fi.Size() == 0 {
+	if err != nil {
 		return nil, "", err
+	}
+	if fi.Size() == 0 {
+		return nil, "", fmt.Errorf("empty conversation database: %s", dbPath)
 	}
 
 	fallbackTs := fi.ModTime().UnixMilli()
 	title, resolvedSource := resolveBrainTitleAndSource(dbPath, conversationID, appSource)
 
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode=ro&_pragma=query_only=true", dbPath)
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", usageReadOnlyDSN(dbPath))
 	if err != nil {
 		return nil, title, err
 	}
@@ -302,7 +374,7 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 	if err != nil {
 		// 若 gen_metadata 失败但 steps 中有记录，仍返回 steps 结果
 		if len(stepIndex.entries) > 0 {
-			return stepIndex.entries, title, nil
+			return mergeConversationUsage(nil, stepIndex.entries), title, nil
 		}
 		return nil, title, err
 	}
@@ -338,145 +410,61 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 			continue
 		}
 
-		// chat_model field 4 = usage
-		usageField := FindProtoField(chatFields, 4, wireLengthDelim)
-		if usageField == nil || len(usageField.Bytes) == 0 {
-			continue
+		// chat_model field 4 = usage；缺失时保留调用，不能把缺失当作完整的零值。
+		var usageFields []ProtoField
+		var usageErr error
+		if usageField := FindProtoField(chatFields, 4, wireLengthDelim); usageField != nil {
+			usageFields, usageErr = ReadProtoFields(usageField.Bytes)
+		}
+		entry := readConversationUsage(usageFields)
+		entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
+		entry.RecordID = fmt.Sprintf("%s:%s:gen_metadata:%d", resolvedSource, conversationID, idx)
+		entry.ConversationID, entry.AppSource = conversationID, resolvedSource
+		if entry.ResponseID == "" {
+			entry.ResponseID = fmt.Sprintf("cli-gen-%d", idx)
 		}
 
-		usageFields, err := ReadProtoFields(usageField.Bytes)
-		if err != nil {
-			continue
-		}
-
-		// 提取五维 Token 构成（对齐 CMP ModelUsageStats 字段号规范）
-		var input, output, cacheRead, cacheWrite, reasoning int64
-		var usageRespID string
-		for _, uf := range usageFields {
-			switch uf.Number {
-			case 2: // input
-				input = int64(uf.Varint)
-			case 10: // response output
-				output = int64(uf.Varint)
-			case 3: // total output 兜底
-				if output == 0 {
-					output = int64(uf.Varint)
-				}
-			case 5: // cache read
-				cacheRead = int64(uf.Varint)
-			case 4: // cache write
-				cacheWrite = int64(uf.Varint)
-			case 9: // reasoning
-				reasoning = int64(uf.Varint)
-			case 11, 7:
-				if usageRespID == "" && len(uf.Bytes) > 0 {
-					usageRespID = strings.TrimSpace(uf.AsString())
-				}
-			}
-		}
-
-		// 如果 output 用了 total output 兜底，需扣除思考 token
-		if output > 0 && reasoning > 0 && output >= reasoning {
-			hasField10 := FindProtoField(usageFields, 10, wireVarint) != nil
-			if !hasField10 {
-				output -= reasoning
-			}
-		}
-
-		total := input + output + cacheRead + cacheWrite + reasoning
-		if total <= 0 {
-			continue
-		}
-
-		if usageRespID == "" {
-			usageRespID = fmt.Sprintf("cli-gen-%d", idx)
-		}
-
-		// 提取模型信息（field 19 = responseModel, field 21 = displayName）
-		modelID := "gemini-3.8-flash-tiered"
-		dispName := ""
+		// 原始字段单独保存；缺失身份由 resolver 返回 unknown，不能默认 Flash。
+		var modelID, dispName string
 		if rf := FindProtoField(chatFields, 19, wireLengthDelim); rf != nil && len(rf.Bytes) > 0 {
-			modelID = strings.TrimSpace(rf.AsString())
+			modelID = rf.AsString()
 		}
 		if df := FindProtoField(chatFields, 21, wireLengthDelim); df != nil && len(df.Bytes) > 0 {
-			dispName = strings.TrimSpace(df.AsString())
+			dispName = df.AsString()
 		}
-		if modelID == "" || modelID == "gemini-3.8-flash-tiered" {
+		if strings.TrimSpace(modelID) == "" {
 			if runtimeModel := readStringMetadata(chatFields, "model_enum"); runtimeModel != "" {
 				modelID = runtimeModel
 			}
 		}
-		if dispName == "" {
-			dispName = modelID
-		}
-		modelID, dispName = ResolveModelIdentity(modelID, dispName)
+		entry.RawModelID, entry.RawDisplayName = modelID, dispName
+		entry.ModelID, entry.DisplayName = ResolveModelIdentity(modelID, dispName)
+		entry.IdentityUncertain = usageIdentityUncertain(modelID)
 
 		// 时间戳提取（严格对齐 CMP SqliteConversationReader.readCreatedAtTimestamp）:
 		// 1) 优先从 chatFields[9][4] 提取消息创建绝对时间戳
 		// 2) 其次根据 topStepId 从 stepIndex.byUuid 提取
-		// 3) 再次根据 idx 从 stepIndex.byStepIdx 提取
-		// 4) 兜底采用文件修改时间戳
+		// 3) 兜底采用文件修改时间戳；两表 idx 是局部序号，不是可靠关联。
 		epochMillis, iso := readCreatedAtTimestamp(chatFields)
 		if epochMillis <= 0 && topStepID != "" {
 			if ep, ok := stepIndex.byUuid[topStepID]; ok && ep > 0 {
 				epochMillis = ep
 			}
 		}
-		if epochMillis <= 0 {
-			if ep, ok := stepIndex.byStepIdx[idx]; ok && ep > 0 {
-				epochMillis = ep
-			}
-		}
-		if epochMillis <= 0 {
+		entry.TimeEstimated = epochMillis <= 0
+		if entry.TimeEstimated {
 			epochMillis = fallbackTs
 		}
 		if iso == "" {
 			iso = time.UnixMilli(epochMillis).UTC().Format(time.RFC3339Nano)
 		}
 
-		genEntries = append(genEntries, ParsedEntry{
-			ResponseID:     usageRespID,
-			ConversationID: conversationID,
-			AppSource:      resolvedSource,
-			ModelID:        modelID,
-			DisplayName:    dispName,
-			EpochMillis:    epochMillis,
-			Timestamp:      iso,
-			Input:          input,
-			Output:         output,
-			CacheRead:      cacheRead,
-			CacheWrite:     cacheWrite,
-			Reasoning:      reasoning,
-			TotalTokens:    total,
-		})
+		entry.EpochMillis, entry.Timestamp = epochMillis, iso
+		genEntries = append(genEntries, entry)
 	}
 
-	// 3. 合并 gen_metadata 与 steps 记录并进行特征指纹去重（对齐 CMP UsageExtractor.dedupEntries）
-	var combined []ParsedEntry
-	seenResponseIDs := make(map[string]int)
-	seenFingerprints := make(map[string]int)
-
-	for _, entry := range genEntries {
-		if entry.ResponseID != "" {
-			seenResponseIDs[entry.ResponseID] = len(combined)
-		}
-		fp := entryFingerprint(entry)
-		seenFingerprints[fp] = len(combined)
-		combined = append(combined, entry)
+	if err := rows.Err(); err != nil {
+		return nil, title, err
 	}
-
-	for _, stepEntry := range stepIndex.entries {
-		if stepEntry.ResponseID != "" {
-			if _, exists := seenResponseIDs[stepEntry.ResponseID]; exists {
-				continue // gen_metadata 包含更丰富的模型元数据，优先保留
-			}
-		}
-		fp := entryFingerprint(stepEntry)
-		if _, exists := seenFingerprints[fp]; exists {
-			continue
-		}
-		combined = append(combined, stepEntry)
-	}
-
-	return combined, title, nil
+	return mergeConversationUsage(genEntries, stepIndex.entries), title, nil
 }
