@@ -162,7 +162,7 @@ const FacetGroup: React.FC<FacetGroupProps> = ({
 
       <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
         {filtered.length === 0 && (
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 py-2 text-center">{noMatchLabel}</div>
+          <div className="text-[11px] text-[var(--studio-text-muted)] py-2 text-center">{noMatchLabel}</div>
         )}
         {filtered.map((it) => {
           const checked = selected.includes(it.key);
@@ -180,7 +180,7 @@ const FacetGroup: React.FC<FacetGroupProps> = ({
               <span className="text-xs text-slate-700 dark:text-slate-200 truncate flex-1" title={it.key}>
                 {it.label}
               </span>
-              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">{it.count}</span>
+              <span className="text-[10px] text-[var(--studio-text-muted)] font-mono shrink-0">{it.count}</span>
             </label>
           );
         })}

@@ -119,7 +119,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                           installed
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
-                            : 'bg-slate-200/60 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            : 'bg-slate-200/60 dark:bg-slate-800 text-[var(--studio-text-muted)]'
                         }`}
                       >
                         {installed ? <CheckCircle2 size={10} /> : <Circle size={10} />}

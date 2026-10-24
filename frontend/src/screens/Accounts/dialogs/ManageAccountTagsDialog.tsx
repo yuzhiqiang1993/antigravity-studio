@@ -170,7 +170,7 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
         {/* 标签列表 */}
         <div className="max-h-[320px] overflow-y-auto space-y-1.5 pr-1">
           {tags.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">
+            <div className="py-8 text-center text-xs text-[var(--studio-text-muted)]">
               {t('accountsTagUntagged' as never) || '暂无任何自定义标签，点击下方按钮添加'}
             </div>
           ) : (
