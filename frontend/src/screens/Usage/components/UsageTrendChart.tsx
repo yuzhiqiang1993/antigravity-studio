@@ -678,8 +678,8 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
               {/* 指标明细列表 */}
               <div className="space-y-1 text-[11px]">
-                {/* 日桶没有计价状态；不完整区间的零金额不能据此判断为免费。 */}
-                {selectedBucket.cost_usd != null && (selectedBucket.cost_usd > 0 || !costsIncomplete) && (
+                {/* 预估费用明细 */}
+                {selectedBucket.cost_usd != null && selectedBucket.cost_usd > 0 && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-white/80">{s.usageKnownCostTitle}:</span>
                     <span className="font-mono text-purple-300 font-semibold">${formatUsdAmount(selectedBucket.cost_usd)}</span>

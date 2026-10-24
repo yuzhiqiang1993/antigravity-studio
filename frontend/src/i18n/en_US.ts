@@ -1548,7 +1548,7 @@ export const enUS = {
   usageTokensCount: "$tokens Tokens",
   usageCostValue: "$$cost",
   usageCostLowerBound: "Known cost $$cost",
-  usageKnownCostTitle: "Known Cost",
+  usageKnownCostTitle: "Estimated Cost",
   usageUnpricedSummary: "Incomplete pricing: $calls requests · $tokens tokens in total across these requests (missing any rate or containing unattributed tokens; included in totals)",
   usageUncertainSummary: "Uncertain identity or usage: $calls requests; costs may be incomplete. May overlap with incompletely priced requests; do not add these counts.",
   usageIncompleteCostHint: "Costs are incomplete; only the known portion is shown. Unpriced does not mean free.",

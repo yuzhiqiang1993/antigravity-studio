@@ -1548,7 +1548,7 @@ export const zhCN = {
   usageTokensCount: "$tokens Tokens",
   usageCostValue: "$$cost",
   usageCostLowerBound: "已知费用 $$cost",
-  usageKnownCostTitle: "已知费用",
+  usageKnownCostTitle: "预估费用",
   usageUnpricedSummary: "未完整计价：$calls 次请求 · 整笔请求共 $tokens Tokens（缺任意费率或含未归因 Token；已含在总量中）",
   usageUncertainSummary: "身份或用量不确定：$calls 次请求；费用可能不完整。可能与未完整计价请求重叠，请勿相加。",
   usageIncompleteCostHint: "费用不完整，仅展示已知部分；未定价不代表免费。",
