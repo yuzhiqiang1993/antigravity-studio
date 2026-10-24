@@ -57,7 +57,20 @@ type RelayServingAssignment struct {
 	ServingAccountID string `json:"serving_account_id"`
 	Family           string `json:"family"`
 	SchedulingGroup  string `json:"scheduling_group,omitempty"`
+	// SuspendedReason 说明宿主让位的原因（对齐 CMP 卡片挂起标签的分层口径）：
+	// RATE_LIMITED > QUOTA_LOW > PREEMPTIVE；空值表示调度器未记录明确原因。
+	SuspendedReason string `json:"suspended_reason,omitempty"`
 }
+
+// 挂起原因类别（1:1 对齐 CMP suspendedBadgeLabel 的三态标签）
+const (
+	// SuspendedReasonRateLimited 故障转移下主号处于 429 冷却。
+	SuspendedReasonRateLimited = "RATE_LIMITED"
+	// SuspendedReasonQuotaLow 故障转移下主号配额跌破安全线。
+	SuspendedReasonQuotaLow = "QUOTA_LOW"
+	// SuspendedReasonPreemptive 重置优先下主号让位给临期账号。
+	SuspendedReasonPreemptive = "PREEMPTIVE"
+)
 
 // 预检无可用账号原因类别（1:1 对齐 CMP PreflightNoAccountReason）
 const (

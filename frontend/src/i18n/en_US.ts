@@ -47,8 +47,6 @@ export const enUS = {
   accountsAuthFailed: "Authorization failed",
   accountsCopiedEmail: "Account email copied to clipboard",
   accountsBadgeSuspended: "Standby",
-  accountsBadgeBackupRelay: "Backup relay",
-  accountsBadgeBackupRelayTooltip: "Account $servingEmail is assigned to handle requests. The scheduler decides whether to switch back once the original account is usable. This badge does not indicate rate limiting.",
   accountsQuotaDebugScores: "Debug · Quota urgency",
   accountsQuotaScoreGroup: "Group",
   accountsWeeklyUrgencyScore: "Weekly",

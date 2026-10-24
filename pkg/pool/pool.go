@@ -1040,6 +1040,38 @@ func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment
 	return nil
 }
 
+// AnnotateSuspendedReasons 为代跑绑定补齐宿主让位原因（1:1 对齐 CMP 卡片挂起标签的分层口径）。
+// 只在接力策略生效时标注；故障转移按“429 冷却优先于低额度”判定，重置优先一律为临期让位。
+func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingAssignment) []model.RelayServingAssignment {
+	cfg := p.getRelayConfig()
+	if !cfg.Enabled || len(assignments) == 0 {
+		return assignments
+	}
+	isFailover := cfg.Strategy == model.StrategyFailoverRelay
+	isResetFirst := cfg.Strategy == model.StrategyResetFirst
+	if !isFailover && !isResetFirst {
+		return assignments
+	}
+	quotas := p.getQuotas()
+	threshold := cfg.CandidateMinPercent
+	annotated := make([]model.RelayServingAssignment, 0, len(assignments))
+	for _, a := range assignments {
+		switch {
+		case isResetFirst:
+			a.SuspendedReason = model.SuspendedReasonPreemptive
+		case p.cooldownTracker != nil && p.cooldownTracker.IsCoolingDown(a.HostAccountID, a.SchedulingGroup):
+			a.SuspendedReason = model.SuspendedReasonRateLimited
+		default:
+			snap, ok := quotas[a.HostAccountID]
+			if ok && IsAccountBelowThreshold(&snap, a.SchedulingGroup, threshold) {
+				a.SuspendedReason = model.SuspendedReasonQuotaLow
+			}
+		}
+		annotated = append(annotated, a)
+	}
+	return annotated
+}
+
 // GetSessionServingAccounts 返回会话隔离模式下各会话绑定的服务账号（对齐 CMP sessionServingAccounts）
 func (p *AccountPool) GetSessionServingAccounts() map[string]string {
 	if state, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {

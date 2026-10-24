@@ -47,8 +47,6 @@ export const zhCN = {
   accountsAuthFailed: "账号授权失败",
   accountsCopiedEmail: "已复制账号邮箱",
   accountsBadgeSuspended: "待命中",
-  accountsBadgeBackupRelay: "备用代跑",
-  accountsBadgeBackupRelayTooltip: "当前由账号 $servingEmail 承接请求，原账号恢复可用后由调度器决定是否切回。此标记不代表正在限流。",
   accountsQuotaDebugScores: "调试 · 额度紧迫度",
   accountsQuotaScoreGroup: "分组",
   accountsWeeklyUrgencyScore: "周分",
