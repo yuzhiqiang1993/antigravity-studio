@@ -128,10 +128,10 @@ export function matchLimitOptionLabel(limit?: number | null): string | null {
   );
 }
 
-/** 官方模型最小上下文（对齐 CMP `min(contextWindow, maxTokens, inputTokenLimit)`）。 */
+/** 官方目录的上下文窗口；只有缺失时才使用输入上限或旧版 maxTokens。 */
 export function resolveOfficialContextLimit(model: OfficialCatalogModel): number | null {
-  const candidates = [model.contextWindow, model.maxTokens, model.inputTokenLimit]
-    .filter((value): value is number => typeof value === 'number' && value > 0);
-  if (candidates.length === 0) return null;
-  return Math.min(...candidates);
+  for (const value of [model.contextWindow, model.inputTokenLimit, model.maxTokens]) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  }
+  return null;
 }

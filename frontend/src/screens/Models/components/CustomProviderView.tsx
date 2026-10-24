@@ -6,6 +6,7 @@ import { StatusBadge } from '../../../components/StatusBadge';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
 import { fillTemplate, protocolShortLabel } from '../providerUtils';
+import { defaultForCustomModel, isSamePolicy } from '../policyUtils';
 import type {
   CompressionPolicyAssignment,
   ModelMetaInfo,
@@ -80,6 +81,9 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
         const assignment = compressionPolicyAssignments.find(
           (item) => item.target_type === 'provider_model_binding' && item.target_id === model.binding_id,
         );
+        const contextWindow = model.token_limits?.context_window ?? model.token_limits?.input_token_limit ?? null;
+        const effectivePolicy = assignment?.policy ?? model.compression_policy ?? null;
+        const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
         return {
           key: model.binding_id,
           testStatus: modelTestStatuses[model.binding_id] ?? null,
@@ -87,8 +91,8 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
             {
               model,
               testStatus: modelTestStatuses[model.binding_id] ?? null,
-              hasPolicy: Boolean(assignment),
-              policy: assignment?.policy ?? null,
+              hasPolicy: effectivePolicy !== null && !isSamePolicy(effectivePolicy, defaultPolicy),
+              policy: effectivePolicy,
               onEditModel: () => onEditSingleModel(model),
               onDeleteModel: () => onDeleteSingleModel(model),
               onTestModel: () => onTestSingleModel(model),

@@ -2132,7 +2132,7 @@ func retainValidCompressionPolicyAssignments(
 	return out
 }
 
-// defaultCompressionPolicyFor 为新绑定生成默认压缩策略
+// defaultCompressionPolicyFor 根据绑定当前 Token 上限生成默认压缩策略
 // （1:1 对齐 Kotlin ModelCompressionPolicy.defaultForCustomModel）。
 func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
 	// Kotlin 语义：
@@ -2231,8 +2231,42 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 			return err
 		}
 
-		// 3. 压缩策略指派：保留仍有效的，删除的绑定不再残留指派。
+		// 3. 压缩策略指派：只重算能用旧绑定识别的自动默认，自定义策略原样保留。
+		oldBindings := make(map[string]model.ProviderModelBinding, len(cfg.ProviderModelBindings))
+		for _, binding := range cfg.ProviderModelBindings {
+			oldBindings[binding.BindingID] = binding
+		}
+		newBindings := make(map[string]model.ProviderModelBinding, len(syncResult.ProviderModelBindings))
+		for _, binding := range syncResult.ProviderModelBindings {
+			newBindings[binding.BindingID] = binding
+		}
+		checkCustomWindow := func(old, next model.ProviderModelBinding, policy model.ModelCompressionPolicy) error {
+			oldWindow, newWindow := old.TokenLimits.ContextWindow, next.TokenLimits.ContextWindow
+			if oldWindow != nil && newWindow != nil && *newWindow > 0 && *newWindow < *oldWindow &&
+				policy.Enabled && policy.MaxOutputTokens > 0 && policy.MaxTokenLimit > *newWindow-policy.MaxOutputTokens {
+				return fmt.Errorf("模型 %q 的自定义压缩策略超出新上下文窗口（%d）；请先调整压缩策略再保存", next.EffectiveDisplayName(), *newWindow)
+			}
+			return nil
+		}
 		retained := retainValidCompressionPolicyAssignments(cfg.CompressionPolicyAssignments, syncResult.ProviderModelBindings, syncResult.ModelRouteVariants)
+		for i := range retained {
+			assignment := &retained[i]
+			if assignment.TargetType != model.CompressionTargetProviderBinding {
+				continue
+			}
+			old, ok := oldBindings[assignment.TargetID]
+			if !ok {
+				continue
+			}
+			next := newBindings[assignment.TargetID]
+			if old.CompressionPolicy == nil && next.CompressionPolicy == nil && assignment.Policy == *defaultCompressionPolicyFor(old) {
+				assignment.Policy = *defaultCompressionPolicyFor(next)
+				continue
+			}
+			if err := checkCustomWindow(old, next, assignment.Policy); err != nil {
+				return err
+			}
+		}
 		existingBindingTargets := make(map[string]bool, len(retained))
 		for _, assignment := range retained {
 			if assignment.TargetType == model.CompressionTargetProviderBinding {
@@ -2247,6 +2281,10 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 			policy := binding.CompressionPolicy
 			if policy == nil {
 				policy = defaultCompressionPolicyFor(binding)
+			} else if old, ok := oldBindings[binding.BindingID]; ok && old.CompressionPolicy != nil {
+				if err := checkCustomWindow(old, binding, *policy); err != nil {
+					return err
+				}
 			}
 			newAssignments = append(newAssignments, model.ModelCompressionPolicyAssignment{
 				TargetType: model.CompressionTargetProviderBinding,
@@ -2384,7 +2422,7 @@ func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) er
 	return nil
 }
 
-// SaveCompressionPolicy 保存或移除模型的上下文压缩/截断策略
+// SaveCompressionPolicy 保存策略；绑定级 nil 表示恢复默认，其它目标的 nil 表示移除指派。
 func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error {
 	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
 		var retained []model.ModelCompressionPolicyAssignment
@@ -2393,6 +2431,16 @@ func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string
 				continue
 			}
 			retained = append(retained, assignment)
+		}
+		if policy == nil && targetType == model.CompressionTargetProviderBinding {
+			for i := range cfg.ProviderModelBindings {
+				if cfg.ProviderModelBindings[i].BindingID == targetID {
+					// 旧配置可能在绑定上直接存有策略；恢复默认时一并清除，避免后续回落到旧值。
+					cfg.ProviderModelBindings[i].CompressionPolicy = nil
+					policy = defaultCompressionPolicyFor(cfg.ProviderModelBindings[i])
+					break
+				}
+			}
 		}
 		if policy != nil {
 			retained = append(retained, model.ModelCompressionPolicyAssignment{

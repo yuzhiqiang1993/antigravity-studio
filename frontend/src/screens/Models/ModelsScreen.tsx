@@ -15,7 +15,7 @@ import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
 import { groupOfficialModels } from './grouping';
-import { defaultForCustomModel } from './policyUtils';
+import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils';
 import { resolveProviderBindingsForSave } from './configMapper';
 import { fillTemplate } from './providerUtils';
 
@@ -601,8 +601,8 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         (a) => a.target_type === targetType && a.target_id === targetId
       )?.policy;
 
-      const contextWindow = model?.contextWindow || 128000;
-      const outputLimit = model?.outputTokenLimit || 8192;
+      const contextWindow = model ? resolveOfficialContextLimit(model) : null;
+      const outputLimit = model?.outputTokenLimit ?? null;
 
       return {
         displayName: model?.displayName || match?.baseName || targetId,
@@ -610,7 +610,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         outputLimit,
         isCustomModel: false,
         initialPolicy: currentPolicy || model?.compressionPolicy || null,
-        defaultPolicy: defaultForCustomModel(contextWindow, outputLimit),
+        defaultPolicy: model?.compressionPolicy ?? defaultForCustomModel(contextWindow, outputLimit),
       };
     } else {
       const customModel = providerModelBindings.find((b) => b.binding_id === targetId);
@@ -618,8 +618,8 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         (a) => a.target_type === targetType && a.target_id === targetId
       )?.policy;
 
-      const contextWindow = customModel?.token_limits?.context_window || 128000;
-      const outputLimit = customModel?.token_limits?.output_token_limit || 8192;
+      const contextWindow = customModel?.token_limits?.context_window ?? customModel?.token_limits?.input_token_limit ?? null;
+      const outputLimit = customModel?.token_limits?.output_token_limit ?? null;
 
       return {
         displayName: customModel?.display_name || targetId,

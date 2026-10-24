@@ -1,15 +1,18 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -87,6 +90,166 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 		t.Fatal("legacy constructor compatibility or inert construction regressed")
 	}
 	legacy.Close()
+}
+
+func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{configStore: configStore}
+	provider := model.Provider{ID: "provider", Name: "Provider", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
+	window := int64(128000)
+	binding := model.ProviderModelBinding{
+		BindingID: "binding", ProviderConfigID: provider.ID, ProviderModelID: "test-model", DisplayName: "Demo model",
+		Enabled: true, TokenLimits: model.ModelTokenLimits{ContextWindow: &window},
+	}
+	save := func() model.AppConfig {
+		t.Helper()
+		if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{binding}); err != nil {
+			t.Fatal(err)
+		}
+		return configStore.Get()
+	}
+	assignment := func(cfg model.AppConfig) model.ModelCompressionPolicy {
+		t.Helper()
+		for _, a := range cfg.CompressionPolicyAssignments {
+			if a.TargetType == model.CompressionTargetProviderBinding && a.TargetID == binding.BindingID {
+				return a.Policy
+			}
+		}
+		t.Fatal("binding compression assignment missing")
+		return model.ModelCompressionPolicy{}
+	}
+	assertCatalog := func(cfg model.AppConfig, want model.ModelCompressionPolicy) {
+		t.Helper()
+		raw, err := catalog.BuildLocalCatalogResponse(&cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded struct {
+			Models []struct {
+				ModelExperiments struct {
+					Experiments map[string]struct {
+						StringValue string `json:"stringValue"`
+					} `json:"experiments"`
+				} `json:"modelExperiments"`
+			} `json:"models"`
+		}
+		if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if len(decoded.Models) == 0 {
+			t.Fatalf("BYOK catalog entry missing: %s", raw)
+		}
+		payload := decoded.Models[0].ModelExperiments.Experiments["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].StringValue
+		var values struct {
+			MaxTokenLimit  string `json:"max_token_limit"`
+			TokenThreshold string `json:"token_threshold"`
+		}
+		if err := json.Unmarshal([]byte(payload), &values); err != nil {
+			t.Fatalf("catalog checkpoint missing: %s: %v", raw, err)
+		}
+		if values.MaxTokenLimit != fmt.Sprint(want.MaxTokenLimit) || values.TokenThreshold != fmt.Sprint(want.TokenThreshold) {
+			t.Fatalf("catalog policy = %+v, want %+v", values, want)
+		}
+	}
+
+	cfg := save()
+	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+		t.Fatalf("initial default = %+v, want %+v", got, want)
+	}
+	window = 256000
+	cfg = save()
+	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+		t.Fatalf("resaved default = %+v, want %+v", got, want)
+	}
+	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+
+	custom := *defaultCompressionPolicyFor(binding)
+	custom.TokenThreshold = 9000
+	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &custom); err != nil {
+		t.Fatal(err)
+	}
+	window = 512000
+	cfg = save()
+	if got := assignment(cfg); got != custom {
+		t.Fatalf("custom policy changed on resave: %+v", got)
+	}
+
+	before := configStore.Get()
+	window = 110000 // 自定义上限 128000 + 预留 16384，已超出新窗口。
+	provider.Name = "unsaved provider"
+	err = svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{binding})
+	if err == nil || !strings.Contains(err.Error(), "Demo model") || !strings.Contains(err.Error(), "先调整压缩策略") {
+		t.Fatalf("expected actionable model-specific error, got %v", err)
+	}
+	if got := configStore.Get(); !reflect.DeepEqual(got, before) {
+		t.Fatal("rejected save changed in-memory config")
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get(); !reflect.DeepEqual(got, before) {
+		t.Fatal("rejected save changed persisted config")
+	}
+	provider.Name = "Provider"
+	window = 160000 // 同一自定义策略仍可容纳。
+	cfg = save()
+	if got := assignment(cfg); got != custom {
+		t.Fatalf("valid custom policy changed on window shrink: %+v", got)
+	}
+	custom.MaxTokenLimit = 200000 // 已存在的越界配置，未变动窗口时不能阻止保存。
+	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &custom); err != nil {
+		t.Fatal(err)
+	}
+	cfg = save()
+	if got := assignment(cfg); got != custom {
+		t.Fatalf("unchanged-window policy changed: %+v", got)
+	}
+
+	// 旧配置只在绑定内保存策略时，恢复默认必须清理该回落路径。
+	if err := configStore.Update(func(c *model.AppConfig) error {
+		c.ProviderModelBindings[0].CompressionPolicy = &custom
+		c.CompressionPolicyAssignments = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg = configStore.Get()
+	if cfg.ProviderModelBindings[0].CompressionPolicy != nil {
+		t.Fatal("legacy binding policy still shadows default")
+	}
+	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+		t.Fatalf("restored default = %+v, want %+v", got, want)
+	}
+	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+	window = 80000 // 默认值可重算，不应被旧的较大窗口所阻止。
+	cfg = save()
+	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+		t.Fatalf("restored default did not follow smaller window: %+v, want %+v", got, want)
+	}
+	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+
+	// 旧配置仅在绑定字段存自定义策略、尚无指派时也必须拦截越界的缩窗。
+	custom.MaxTokenLimit = 60000
+	binding.CompressionPolicy = &custom
+	if err := configStore.Update(func(c *model.AppConfig) error {
+		c.ProviderModelBindings[0].CompressionPolicy = &custom
+		c.CompressionPolicyAssignments = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	window = 60000
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{binding}); err == nil || !strings.Contains(err.Error(), "先调整压缩策略") {
+		t.Fatalf("expected legacy custom policy window error, got %v", err)
+	}
 }
 
 func TestStudioServiceStartCloseIdempotent(t *testing.T) {

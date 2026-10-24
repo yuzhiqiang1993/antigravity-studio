@@ -22,6 +22,7 @@ import {
   createManualCatalogConfigs,
   buildFinalProviderModelBindings,
   createManualCatalogModel,
+  mergeDiscoveredTokenLimit,
 } from '../configMapper';
 import type {
   Provider,
@@ -296,13 +297,24 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       }
 
       const vendor = vendorLabelOf(protocol);
-      // 编辑已有供应商时：同 ID 模型保留用户已配置的限额/能力/推理，未被上游返回的本地模型也保留
-      const existingById = new Map(createManualCatalogConfigs(initialModels).map((config) => [config.id, config]));
+      // 用户明确配置的限额不覆盖；目录来源的限额随新目录更新，未返回的本地模型保留。
+      const existingById = new Map(fetchedModelConfigs.map((config) => [config.id, config]));
       const discoveredModels = discovered.map((item) => {
         const discoveredReasoning = buildDiscoveredReasoningDraft(item, false);
         const prior = existingById.get(item.id);
+        const discoveredInput = item.input_token_limit ?? item.context_window ?? null;
+        const discoveredOutput = item.output_token_limit ?? item.max_tokens ?? null;
         if (prior) {
           existingById.delete(item.id);
+          const input = mergeDiscoveredTokenLimit(prior.inputTokenLimit, prior.inputTokenLimitSource, discoveredInput);
+          const output = mergeDiscoveredTokenLimit(prior.outputTokenLimit, prior.outputTokenLimitSource, discoveredOutput);
+          const updatedPrior = {
+            ...prior,
+            inputTokenLimit: input.value,
+            inputTokenLimitSource: input.source,
+            outputTokenLimit: output.value,
+            outputTokenLimitSource: output.source,
+          };
           // 若存量绑定未显式配置过推理（或仅开启推理但缺失具体档位），则用上游探测到的推理配置补齐
           if (
             (!prior.reasoningDraft.enabled &&
@@ -313,7 +325,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               discoveredReasoning.reasoningDraft.levels.length > 0)
           ) {
             return {
-              ...prior,
+              ...updatedPrior,
               isReasoning: true,
               reasoningMappings: {
                 ...discoveredReasoning.reasoningMappings,
@@ -337,9 +349,11 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               },
             };
           }
-          return prior;
+          return updatedPrior;
         }
         const base = createManualCatalogModel(item.id, item.display_name || item.id, item.vendor || vendor);
+        const input = mergeDiscoveredTokenLimit(null, null, discoveredInput);
+        const output = mergeDiscoveredTokenLimit(null, null, discoveredOutput);
         const isVision = item.supports_vision ?? base.isVision;
         const rawInputModalities =
           item.input_modalities && item.input_modalities.length > 0
@@ -354,8 +368,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
         );
         return {
           ...base,
-          inputTokenLimit: item.input_token_limit ?? item.context_window ?? base.inputTokenLimit,
-          outputTokenLimit: item.output_token_limit ?? item.max_tokens ?? base.outputTokenLimit,
+          inputTokenLimit: input.value,
+          inputTokenLimitSource: input.source,
+          outputTokenLimit: output.value,
+          outputTokenLimitSource: output.source,
           isVision,
           isTools: item.supports_tools ?? base.isTools,
           isReasoning: discoveredReasoning.reasoningDraft.enabled,
@@ -386,7 +402,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     } finally {
       setIsFetching(false);
     }
-  }, [baseUrl, buildDraftProvider, initialModels, protocol, selectedModelIds, markDirty]);
+  }, [baseUrl, buildDraftProvider, fetchedModelConfigs, protocol, selectedModelIds, markDirty]);
 
   // Debug：拉取上游模型列表原始报文并交由父级查看（对齐 CMP requestModelCatalogDebug）
   const [isDebugFetching, setIsDebugFetching] = useState(false);
