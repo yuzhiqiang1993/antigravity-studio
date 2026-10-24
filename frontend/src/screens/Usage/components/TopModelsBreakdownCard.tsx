@@ -63,11 +63,9 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
       ) : (
         <div className="space-y-2.5">
           {rows.map((b, idx) => {
-            const incomplete = b.cost_lower_bound || b.pricing_status === 'partial'
-              || (b.unpriced_calls ?? 0) > 0 || (b.unpriced_tokens ?? 0) > 0 || (b.uncertain_calls ?? 0) > 0;
             const costText = b.pricing_status === 'unpriced'
               ? s.usageCostUnavailable
-              : usageCostLabel(b.cost_usd ?? 0, b.pricing_matched === true, incomplete, s);
+              : usageCostLabel(b.cost_usd ?? 0, b.pricing_matched === true, false, s);
 
             const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
             const cacheReadTokens = b.cache_read ?? 0;
@@ -248,14 +246,6 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                     </span>
                   )}
                 </div>
-                {incomplete && <div className="space-y-1 text-[11px] text-[var(--studio-text-secondary)]">
-                  {((b.unpriced_calls ?? 0) > 0 || (b.unpriced_tokens ?? 0) > 0) && (
-                    <p>{s.usageUnpricedSummary.replace('$calls', formatCount(b.unpriced_calls ?? 0)).replace('$tokens', formatCount(b.unpriced_tokens ?? 0))}</p>
-                  )}
-                  {(b.uncertain_calls ?? 0) > 0 && (
-                    <p>{s.usageUncertainSummary.replace('$calls', formatCount(b.uncertain_calls))}</p>
-                  )}
-                </div>}
               </div>
             );
           })}

@@ -284,7 +284,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
               <span>{(s as any).usageCacheHitLabel || '缓存读取'}: {formatTokens(cacheReadTokens, isEnglish)}</span>
             </div>
-            {(stats.estimated_savings_usd ?? 0) > 0 && !incomplete && (
+            {(stats.estimated_savings_usd ?? 0) > 0 && (
               <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                 <span>{s.usageSavedAmountLabel} ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
               </div>
