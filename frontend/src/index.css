@@ -529,6 +529,20 @@ html.dark {
   animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+/* 宿主网格三态切换 (1:1 对齐 CMP AnimatedContent fadeIn navigationEnter = 180ms) */
+@keyframes studio-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.studio-fade-in {
+  animation: studio-fade-in 180ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
 /* 选中态左侧主色条：从中心纵向展开，避免直接闪现 (220ms) */
 @keyframes studio-accent-grow {
   from {
@@ -676,6 +690,7 @@ html.dark {
   .studio-badge-pulse,
   .studio-navigation-enter,
   .studio-card-enter,
+  .studio-fade-in,
   .studio-dialog-enter,
   .studio-drawer-enter {
     animation: none !important;

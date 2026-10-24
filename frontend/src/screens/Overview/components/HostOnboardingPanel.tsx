@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Rocket, Download, Compass, FolderSearch, Copy, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { StudioButton } from '../../../components/StudioButton';
+import { HOST_DOWNLOAD_URL } from '../types';
 
 interface HostOnboardingPanelProps {
   onExploreAll: () => void;
@@ -9,6 +11,11 @@ interface HostOnboardingPanelProps {
   className?: string;
 }
 
+/**
+ * 宿主接入引导面板 (HostOnboardingPanel):
+ * 仅在首次探测结束且确实没有任何宿主安装时出现，提供官方下载与手动接入入口。
+ * 配色全部走 MD3 主题令牌，随主题色板与明暗模式自动适配。
+ */
 export const HostOnboardingPanel: React.FC<HostOnboardingPanelProps> = ({
   onExploreAll,
   onConfigurePath,
@@ -16,71 +23,116 @@ export const HostOnboardingPanel: React.FC<HostOnboardingPanelProps> = ({
 }) => {
   const { s } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
 
   const handleCopyCli = () => {
     navigator.clipboard.writeText('agy-studio --dangerously-skip-permissions');
     setCopied(true);
-    notify.success('CLI 启动接管命令已复制至剪贴板');
+    notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端运行 agy-studio 即可');
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
     <div
-      className={`rounded-2xl border p-7 transition-all duration-300 shadow-xs hover:shadow-md bg-white dark:bg-slate-900/80 border-slate-200/90 dark:border-slate-800 ${
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      className={`relative overflow-hidden rounded-2xl border p-6 shadow-2xs hover:shadow-md ${
         className ?? ''
       }`}
+      style={{
+        backgroundColor:
+          'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 90%, transparent)',
+        borderColor: isHovered
+          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 65%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 75%, transparent)',
+        backdropFilter: 'blur(12px)',
+        transform: isHovered ? 'translateY(-2px)' : 'translateY(0)',
+        transition:
+          'transform 150ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1)',
+      }}
     >
-      <div className="flex items-start gap-4">
-        <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 text-sky-600 dark:text-sky-400">
+      {/* 主题色柔光晕，避免大面积纯色留白 */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent) 0%, transparent 58%)',
+        }}
+      />
+
+      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start">
+        <div
+          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border"
+          style={{
+            backgroundColor:
+              'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 75%, transparent)',
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 28%, transparent)',
+            color: 'var(--md-sys-color-primary, #0284C7)',
+          }}
+        >
           <Rocket size={26} />
         </div>
 
         <div className="min-w-0 flex-1">
-          <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+          <h3
+            className="text-lg font-bold"
+            style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+          >
             {s.hostOnboardingTitle || '未检测到任何 Antigravity 宿主客户端'}
           </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p
+            className="mt-1.5 max-w-[680px] text-sm leading-relaxed"
+            style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          >
             {s.hostOnboardingDesc ||
-              '安装官方桌面客户端、VS Code 原生扩展、CLI 或全功能 IDE 即可享受本地透明网关调度加速'}
+              'Antigravity Studio 需配合 Antigravity App 使用。未检测到本地安装，建议前往官网下载：'}
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 mt-5">
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
             <a
-              href="https://antigravity.google/download"
+              href={HOST_DOWNLOAD_URL.app}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold shadow-2xs transition-all duration-150 hover:brightness-105 active:brightness-95"
+              style={{
+                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+              }}
             >
               <Download size={14} />
               <span>{s.hostDownloadOfficial || '前往官方下载'}</span>
             </a>
 
-            <button
-              type="button"
+            <StudioButton
+              variant="tonal"
+              size="sm"
+              icon={<Compass size={14} />}
               onClick={onExploreAll}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer"
             >
-              <Compass size={14} />
-              <span>{s.hostDiscoverMoreAction || '查看接入生态'}</span>
-            </button>
+              {s.hostDiscoverMoreAction || '查看接入生态'}
+            </StudioButton>
 
-            <button
-              type="button"
+            <StudioButton
+              variant="outlined"
+              size="sm"
+              icon={<FolderSearch size={14} />}
               onClick={onConfigurePath}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer"
             >
-              <FolderSearch size={14} />
-              <span>{s.hostConfigurePath || '配置自定义路径'}</span>
-            </button>
+              {s.hostConfigurePath || '配置自定义路径'}
+            </StudioButton>
 
-            <button
-              type="button"
+            <StudioButton
+              variant="outlined"
+              size="sm"
+              icon={copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
               onClick={handleCopyCli}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer"
             >
-              {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-              <span>{copied ? '已复制命令' : '复制 CLI 启动命令'}</span>
-            </button>
+              {copied
+                ? s.hostCopiedCliCommand || '已复制命令'
+                : s.hostCopyCliLaunchCommand || '复制启动命令'}
+            </StudioButton>
           </div>
         </div>
       </div>
