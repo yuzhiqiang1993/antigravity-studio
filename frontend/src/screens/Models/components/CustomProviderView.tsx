@@ -40,7 +40,7 @@ export interface CustomProviderViewProps {
  *
  * - 顶部服务商卡：品牌标记 + 名称 + 协议徽标 + 可复制 Base URL；
  * - 右侧工具区：批量测试结果徽标 / 批量测试按钮 / 编辑配置 / 删除服务商；
- * - 内容区：模型卡片网格（1~4 列自适应），空态引导「编辑配置」。
+ * - 内容区：模型卡片网格（以 360px 最小卡宽自适应列数），空态引导「编辑配置」。
  */
 export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
   provider,
@@ -265,7 +265,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,360px),1fr))] gap-4">
           {cards.map((card) => (
             <UniversalModelCard key={card.key} state={card.state} testStatus={card.testStatus} />
           ))}
