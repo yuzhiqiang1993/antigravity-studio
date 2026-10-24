@@ -259,7 +259,13 @@ export interface ActivityFilterFacets {
   compression_states: ActivityFilterFacet[];
 }
 
-/** ActivityLog 映射 activity_logs SQLite 表 (v8 完整 45 列) */
+/**
+ * ActivityLog 映射 activity_logs SQLite 表。
+ *
+ * CMP v8 的 45 列是基线；Go 额外持有 first_text_ms（首个正文文本交付耗时，
+ * 不含思考与工具参数），与 first_token_ms 同族，故作为独立列而非塞进
+ * extra_metadata_json，避免列表每行重复解析 JSON。
+ */
 export interface ActivityLog {
   id: string;
   timestamp: number;
@@ -315,7 +321,7 @@ export interface ActivityLog {
  *
  * 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter`：
  * clients / endpoints / routes / statuses / compressionStates / onlyAiChat 六个维度，
- * 其中 statuses 使用 "success" / "failed" / "pending" / "retried"。
+ * 其中 statuses 使用 "2xx" / "4xx" / "5xx" 分档键。
  */
 export interface ActivityLogFilter {
   search?: string;
@@ -327,7 +333,7 @@ export interface ActivityLogFilter {
   clients?: string[];
   /** 端点路径集合（原始 path 精确匹配），空表示不限制 */
   endpoints?: string[];
-  /** 路由键集合（模型或上游归属），空表示不限制 */
+  /** 路由键集合（官方直连 / 未知服务商 / 服务商名），空表示不限制 */
   routes?: string[];
   /** 状态集合："success" / "failed" / "pending" / "retried"，空表示不限制 */
   statuses?: string[];
@@ -356,7 +362,14 @@ export interface ActivityPayload {
   response_body: string | null;
 }
 
-/** ActivityStatistics 日志聚合指标 (对齐 ActivityScreen 6 个 KPI 卡片) */
+/**
+ * ActivityStatistics 日志聚合指标 (对齐 ActivityScreen 6 个 KPI 卡片)。
+ *
+ * 聚合范围是当前筛选下的全部日志（不是单页）；各 *Samples 表示该指标的有效样本数，
+ * 为 0 时前端必须显示“--”，不能用 0 冒充真实测量值。
+ * 首字/耗时/速率只统计成功请求（2xx–3xx），与 CMP `calculateActivityStatistics` 一致；
+ * 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
+ */
 export interface ActivityStatistics {
   total_count: number;
   failed_count: number;
@@ -431,11 +444,9 @@ export interface AppInfo {
   app_id: string;
   proxy_port: number;
   is_proxy_running: boolean;
-  /** 开源仓库首页（关于页快捷入口） */
+  /** RepoURL / ReleasesURL / IssuesURL 关于页快捷入口，避免前端另存一份仓库地址。 */
   repo_url: string;
-  /** Releases 发布页 */
   releases_url: string;
-  /** 问题反馈入口 */
   issues_url: string;
 }
 
@@ -530,7 +541,7 @@ export interface DiscoveredModelInfo {
   supported_reasoning_levels?: string[];
   thinking_budget?: number;
   min_thinking_budget?: number;
-  reasoning_mappings?: Record<string, unknown>;
+  reasoning_mappings?: Record<string, ReasoningMapping>;
   input_modalities?: string[];
   output_modalities?: string[];
 }
@@ -860,11 +871,12 @@ export interface OutboundProxyTestResult {
   latency_ms: number;
   status_code?: number;
   direct: boolean;
+  /** FellBackToDirect 代理不可用时直连探测可连通。仅用于诊断：运行时不会自动绕过已配置的代理。 */
   fell_back_to_direct: boolean;
   endpoint_label?: string;
-  /** 携带账号凭据并拿到 Google 2xx 会话响应。 */
+  /** SessionVerified 本次探测携带账号凭据并拿到了 Google 的 2xx 会话响应。 */
   session_verified: boolean;
-  /** 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。 */
+  /** Warning 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。 */
   warning?: string;
   error?: string;
 }
@@ -1010,6 +1022,12 @@ export interface ReasoningCapability {
   type?: string;
 }
 
+/** ReasoningMapping 单条推理映射（1:1 对齐 Kotlin ReasoningMapping）。 */
+export interface ReasoningMapping {
+  kind: string;
+  value?: unknown;
+}
+
 export interface ReasoningProfile {
   level?: string;
   mapping?: unknown;
@@ -1024,7 +1042,10 @@ export interface RelayServingAssignment {
   serving_account_id: string;
   family: string;
   scheduling_group?: string;
-  /** 宿主让位原因：RATE_LIMITED | QUOTA_LOW | PREEMPTIVE，未记录时为空 */
+  /**
+   * SuspendedReason 说明宿主让位的原因（对齐 CMP 卡片挂起标签的分层口径）：
+   * RATE_LIMITED > QUOTA_LOW > PREEMPTIVE；空值表示调度器未记录明确原因。
+   */
   suspended_reason?: string;
 }
 
@@ -1296,14 +1317,6 @@ export const StudioService = {
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");
   },
-  /** GetActivityDbSizeBytes 返回活动日志库的物理占用（db + wal + shm），单位为字节 */
-  getActivityDbSizeBytes(): Promise<number> {
-    return call("StudioService.GetActivityDbSizeBytes");
-  },
-  /** HostPathExists 判定自定义宿主路径是否真实存在 */
-  hostPathExists(targetPath: string): Promise<boolean> {
-    return call("StudioService.HostPathExists", targetPath);
-  },
   /** Close 幂等停止后台任务并等待服务自有协程退出。 */
   close(): Promise<void> {
     return call("StudioService.Close");
@@ -1381,13 +1394,20 @@ export const StudioService = {
   getAccounts(): Promise<AccountInfo[]> {
     return call("StudioService.GetAccounts");
   },
-  /** GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments） */
+  /**
+   * GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
+   * 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
+   */
   getActiveRelayAssignments(): Promise<RelayServingAssignment[]> {
     return call("StudioService.GetActiveRelayAssignments");
   },
   /** GetActivityDbDirectory 返回调用日志数据库所在目录，供前端"打开目录"使用。 */
   getActivityDbDirectory(): Promise<string> {
     return call("StudioService.GetActivityDbDirectory");
+  },
+  /** GetActivityDbSizeBytes 返回活动日志库的物理占用（db + wal + shm），供设置页展示。 */
+  getActivityDbSizeBytes(): Promise<number> {
+    return call("StudioService.GetActivityDbSizeBytes");
   },
   /** GetActivityFilterFacets 返回调用日志筛选面板的候选维度与真实计数。 */
   getActivityFilterFacets(limit: number): Promise<ActivityFilterFacets | null> {
@@ -1553,6 +1573,14 @@ export const StudioService = {
   hideWindow(): Promise<void> {
     return call("StudioService.HideWindow");
   },
+  /**
+   * HostPathExists 判定自定义宿主路径是否真实存在（文件或目录）。
+   *
+   * 供设置页在用户手输路径时给三态提示，避免保存后才在探测阶段静默失效。
+   */
+  hostPathExists(targetPath: string): Promise<boolean> {
+    return call("StudioService.HostPathExists", targetPath);
+  },
   /** IgnoreUpdateVersion 持久化用户忽略的版本。 */
   ignoreUpdateVersion(version: string): Promise<void> {
     return call("StudioService.IgnoreUpdateVersion", version);
@@ -1669,7 +1697,7 @@ export const StudioService = {
   saveAccount(acc: AccountInfo): Promise<void> {
     return call("StudioService.SaveAccount", acc);
   },
-  /** SaveCompressionPolicy 保存或移除模型的上下文压缩/截断策略 */
+  /** SaveCompressionPolicy 保存策略；绑定级 nil 表示恢复默认，其它目标的 nil 表示移除指派。 */
   saveCompressionPolicy(targetType: string, targetID: string, policy: ModelCompressionPolicy | null): Promise<void> {
     return call("StudioService.SaveCompressionPolicy", targetType, targetID, policy);
   },
@@ -1717,10 +1745,6 @@ export const StudioService = {
   setMainWindow(win: Window | null): Promise<void> {
     return call("StudioService.SetMainWindow", win);
   },
-  /** SetWindowBackgroundColor 同步窗口及 WebView 底色 */
-  setWindowBackgroundColor(color: string): Promise<void> {
-    return call("StudioService.SetWindowBackgroundColor", color);
-  },
   /** SetPrimaryAccount 设为主账号 */
   setPrimaryAccount(id: string): Promise<void> {
     return call("StudioService.SetPrimaryAccount", id);
@@ -1728,6 +1752,10 @@ export const StudioService = {
   /** SetRelayConfig 更新调度池中继策略配置 */
   setRelayConfig(config: AccountPoolRelayConfig): Promise<void> {
     return call("StudioService.SetRelayConfig", config);
+  },
+  /** SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。 */
+  setWindowBackgroundColor(color: string): Promise<void> {
+    return call("StudioService.SetWindowBackgroundColor", color);
   },
   /** ShowUpdateInFolder 在文件管理器中定位已下载的安装包。 */
   showUpdateInFolder(): Promise<void> {
@@ -1811,7 +1839,12 @@ export const StudioService = {
   testModelConnection(req: ModelTestRequest): Promise<ModelTestResult | null> {
     return call("StudioService.TestModelConnection", req);
   },
-  /** TestOutboundProxy 真实测试出站网络代理配置的连通性与延迟 */
+  /**
+   * TestOutboundProxy 用一次真实的 Cloud Code 会话验证出站网络代理配置。
+   *
+   * 探测沿用网关相同的上游地址、UA 与主账号凭据：只有拿到 Google 的 2xx 会话响应才算通过，
+   * 单纯 TCP/TLS 握手不再视为成功。
+   */
   testOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> {
     return call("StudioService.TestOutboundProxy", cfg);
   },
