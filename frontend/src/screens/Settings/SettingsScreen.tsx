@@ -29,7 +29,10 @@ import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSectio
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { CustomHostPathDialog } from "./dialogs/CustomHostPathDialog";
 import { SettingsCard } from "./components/SettingRow";
+import { StudioSegmented } from "../../components/StudioSegmented";
+import { useTabContentTransition } from "../../components/motion/gsapMotion";
 import {
+  SETTINGS_SECTION_ORDER,
   isSectionVisible,
   settingsSectionIcon,
   settingsSectionTitle,
@@ -103,6 +106,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const developerMode = Boolean(localConfig?.developer_mode);
   const sections = visibleSections(developerMode);
+  const tabContentRef = useTabContentTransition<HTMLDivElement>(activeTab, SETTINGS_SECTION_ORDER);
 
   useEffect(() => {
     if (!isSectionVisible(activeTab, developerMode)) {
@@ -208,26 +212,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </div>
 
         {/* 分区 Tab 切换栏（固定在顶部，切换时不随下方内容滚动） */}
-        <div className="flex items-center bg-[var(--md-sys-color-surface-container)] p-1.5 rounded-2xl border border-[var(--md-sys-color-outline-variant)] w-fit flex-wrap gap-1">
-          {sections.map((section) => (
-            <button
-              key={section}
-              onClick={() => setActiveTab(section)}
-              className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === section
-                  ? "bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-primary)] shadow-xs"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {settingsSectionIcon(section, 14)}
-              <span>{settingsSectionTitle(section, s)}</span>
-            </button>
-          ))}
-        </div>
+        <StudioSegmented<SettingsSectionId>
+          size="md"
+          value={activeTab}
+          onChange={setActiveTab}
+          className="w-fit flex-wrap"
+          options={sections.map((section) => ({
+            value: section,
+            label: settingsSectionTitle(section, s),
+            icon: settingsSectionIcon(section, 14),
+          }))}
+        />
       </div>
 
       {/* 下方设置内容独立滚动容器 */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
+      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
 
       {/* ── Tab 1: 常规偏好 (GeneralSettingsSection) ── */}
       {activeTab === "general" && (

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import gsap from 'gsap';
 
 /**
@@ -37,4 +38,55 @@ export function popElement(element: Element | null | undefined, scale = 1.16): v
       clearProps: 'transform',
     }
   );
+}
+
+/**
+ * Tab 内容面板方向感知切换过渡（对齐 CMP 方向感知 Tab 过渡）。
+ *
+ * 根据新旧 Tab 在有序列表中的下标决定水平位移方向，使用 GSAP transform 别名 `x` 与 `autoAlpha`
+ * 执行平滑过渡，并在结束时通过 `clearProps` 清除内联样式以免影响内部层叠上下文。
+ */
+export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
+  activeKey: string,
+  orderedKeys?: readonly string[]
+): RefObject<T | null> {
+  const panelRef = useRef<T | null>(null);
+  const prevKeyRef = useRef<string>(activeKey);
+
+  useLayoutEffect(() => {
+    const prevKey = prevKeyRef.current;
+    prevKeyRef.current = activeKey;
+    if (prevKey === activeKey) return;
+
+    const el = panelRef.current;
+    if (!el || prefersReducedMotion()) return;
+
+    let direction = 1;
+    if (orderedKeys && orderedKeys.length > 1) {
+      const prevIdx = orderedKeys.indexOf(prevKey);
+      const nextIdx = orderedKeys.indexOf(activeKey);
+      if (prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx) {
+        direction = -1;
+      }
+    }
+
+    const tween = gsap.fromTo(
+      el,
+      { x: direction * 14, autoAlpha: 0 },
+      {
+        x: 0,
+        autoAlpha: 1,
+        duration: MOTION.entrance.duration,
+        ease: MOTION.entrance.ease,
+        overwrite: 'auto',
+        clearProps: 'transform,opacity,visibility',
+      }
+    );
+
+    return () => {
+      tween.kill();
+    };
+  }, [activeKey, orderedKeys]);
+
+  return panelRef;
 }

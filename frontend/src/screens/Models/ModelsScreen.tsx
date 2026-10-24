@@ -10,6 +10,7 @@ import { useTranslation } from '../../i18n';
 import { toFrontendOfficialModel } from './catalogModelMapper';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
+import { useTabContentTransition } from '../../components/motion/gsapMotion';
 import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
@@ -222,6 +223,9 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   const totalModelsCount = useMemo(() => {
     return tabItems.reduce((acc, cur) => acc + cur.count, 0);
   }, [tabItems]);
+
+  const tabOrderKeys = useMemo(() => tabItems.map((item) => item.id), [tabItems]);
+  const tabContentRef = useTabContentTransition<HTMLDivElement>(selectedTabId, tabOrderKeys);
 
   // ── 官方模型操作处理 ──
 
@@ -694,7 +698,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       </StudioGlassSurface>
 
       {/* 3. 独立可滚动模型列表区域 */}
-      <div className="flex-1 overflow-y-auto pr-1">
+      <div ref={tabContentRef} className="flex-1 overflow-y-auto pr-1">
         {selectedTabId === 'official' ? (
           <OfficialModelsView
             groupedModels={groupedOfficial}
