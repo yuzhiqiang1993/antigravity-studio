@@ -192,8 +192,9 @@ export const HostCardItem: React.FC<HostCardItemProps> = ({
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
         backdropFilter: 'blur(12px)',
         opacity: isCardVisible ? 1 : 0,
-        transform: isCardVisible ? 'translateY(0)' : 'translateY(12px)',
-        transition: 'opacity 320ms ease-out, transform 320ms ease-out, box-shadow 200ms ease',
+        transform: isCardVisible ? 'translateY(0) scale(1)' : 'translateY(18px) scale(0.96)',
+        transition:
+          'opacity 240ms cubic-bezier(0.4, 0, 0.2, 1), transform 240ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms ease',
       }}
     >
       {/* 1. 卡片顶部: 图标 + 标题 + 版本药丸 + 状态徽标 */}

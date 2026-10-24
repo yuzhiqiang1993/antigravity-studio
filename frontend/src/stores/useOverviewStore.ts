@@ -45,6 +45,8 @@ function mapSessionToTrack(s: any): ActiveSessionTrack {
 export interface OverviewState {
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
+  /** 首次宿主探测是否已有结果：区分「探测中」与「确实没有安装」 */
+  hostsLoaded: boolean;
   recentLogs: ActivityLog[];
   latestEvent: TopologyEvent | null;
   activeSessions: ActiveSessionTrack[];
@@ -65,6 +67,7 @@ export interface OverviewState {
 export const useOverviewStore = create<OverviewState>()((set, get) => ({
   summary: null,
   hosts: [],
+  hostsLoaded: false,
   recentLogs: [],
   latestEvent: null,
   activeSessions: [],
@@ -85,7 +88,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       const data = await StudioApi.getOverviewData();
       if (data) {
         if (data.hosts) {
-          set({ hosts: data.hosts as any });
+          set({ hosts: data.hosts as any, hostsLoaded: true });
         }
         const sessions = data.topology_sessions ?? data.active_sessions;
         if (Array.isArray(sessions)) {
@@ -100,9 +103,11 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   fetchHosts: async () => {
     try {
       const hosts = await StudioApi.getHosts();
-      set({ hosts });
+      set({ hosts, hostsLoaded: true });
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
+      // 探测失败也要结束骨架屏，否则会永久停在加载态
+      set({ hostsLoaded: true });
     }
   },
 

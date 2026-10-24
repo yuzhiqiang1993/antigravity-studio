@@ -55,6 +55,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
   const storeLatestEvent = useOverviewStore((st) => st.latestEvent);
   const storeActiveSessions = useOverviewStore((st) => st.activeSessions);
+  const hostsLoaded = useOverviewStore((st) => st.hostsLoaded);
   const storeConfig = useModelStore((st) => st.config);
 
   const config = propConfig ?? storeConfig;
@@ -264,7 +265,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  const isInitialDetecting = hosts.length === 0 && !summary;
+  // 首次进入一律先展示骨架屏：只有探测结果返回后，才能判定「确实未安装」
+  const isInitialDetecting = !hostsLoaded;
+  // 1:1 对齐 CMP HostGridState：探测中 / 零宿主引导 / 宿主卡片三态
+  const hostGridState: "detecting" | "onboarding" | "hosts" = isInitialDetecting
+    ? "detecting"
+    : installedHostKeys.length === 0
+      ? "onboarding"
+      : "hosts";
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
@@ -306,63 +314,66 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         ))}
 
         {/* 下方宿主生态管理大卡片 (1/2/3 列响应式网格，1:1 对齐 CMP) */}
-        {isInitialDetecting ? (
-          <div
-            className="grid gap-5 auto-rows-fr"
-            style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
-          >
-            <HostCardSkeleton isDark={isDark} />
-            <HostCardSkeleton isDark={isDark} />
-            <HostCardSkeleton isDark={isDark} />
-            <HostCardSkeleton isDark={isDark} />
-          </div>
-        ) : installedHostKeys.length === 0 ? (
-          <HostOnboardingPanel
-            onExploreAll={() => setShowDiscoveryDialog(true)}
-            onConfigurePath={() => {
-              setCustomPathDialogState({
-                key: "app",
-                title: getHostMetaTitle("app"),
-                path: (config?.custom_host_paths as any)?.["app"] || "",
-              });
-            }}
-          />
-        ) : (
-          <div
-            className="grid gap-5 auto-rows-fr"
-            style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
-          >
-            {installedHostKeys.map((key) => (
-              <HostCardItem
-                key={key}
-                hostKey={key}
-                host={hostMap[key]}
-                actualPort={port}
-                isDark={isDark}
-                isVisible={revealedCardKeys.has(key)}
-                isLoading={operatingHost === key}
-                isRefreshing={refreshingHost === key}
-                onToggleProxy={handleToggleProxy}
-                onControlHost={handleControlHost}
-                onRefreshHost={handleRefreshHost}
-                onConfigurePath={(k) => {
-                  const currentCustomPath =
-                    (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
-                  setCustomPathDialogState({
-                    key: k,
-                    title: getHostMetaTitle(k),
-                    path: currentCustomPath,
-                  });
-                }}
-              />
-            ))}
+        {/* 三态切换用 key 触发 180ms 淡入，对齐 CMP AnimatedContent */}
+        <div key={hostGridState} className="studio-fade-in">
+          {hostGridState === "detecting" ? (
+            <div
+              className="grid gap-5 auto-rows-fr"
+              style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
+            >
+              <HostCardSkeleton isDark={isDark} />
+              <HostCardSkeleton isDark={isDark} />
+              <HostCardSkeleton isDark={isDark} />
+              <HostCardSkeleton isDark={isDark} />
+            </div>
+          ) : hostGridState === "onboarding" ? (
+            <HostOnboardingPanel
+              onExploreAll={() => setShowDiscoveryDialog(true)}
+              onConfigurePath={() => {
+                setCustomPathDialogState({
+                  key: "app",
+                  title: getHostMetaTitle("app"),
+                  path: (config?.custom_host_paths as any)?.["app"] || "",
+                });
+              }}
+            />
+          ) : (
+            <div
+              className="grid gap-5 auto-rows-fr"
+              style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
+            >
+              {installedHostKeys.map((key) => (
+                <HostCardItem
+                  key={key}
+                  hostKey={key}
+                  host={hostMap[key]}
+                  actualPort={port}
+                  isDark={isDark}
+                  isVisible={revealedCardKeys.has(key)}
+                  isLoading={operatingHost === key}
+                  isRefreshing={refreshingHost === key}
+                  onToggleProxy={handleToggleProxy}
+                  onControlHost={handleControlHost}
+                  onRefreshHost={handleRefreshHost}
+                  onConfigurePath={(k) => {
+                    const currentCustomPath =
+                      (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
+                    setCustomPathDialogState({
+                      key: k,
+                      title: getHostMetaTitle(k),
+                      path: currentCustomPath,
+                    });
+                  }}
+                />
+              ))}
 
-            {/* 若未装满 4 个已安装客户端，展示探索发现卡片 (1:1 对齐 CMP AddHostDiscoveryCard) */}
-            {installedHostKeys.length < 4 && (
-              <AddHostDiscoveryCard onClick={() => setShowDiscoveryDialog(true)} />
-            )}
-          </div>
-        )}
+              {/* 若未装满 4 个已安装客户端，展示探索发现卡片 (1:1 对齐 CMP AddHostDiscoveryCard) */}
+              {installedHostKeys.length < 4 && (
+                <AddHostDiscoveryCard onClick={() => setShowDiscoveryDialog(true)} />
+              )}
+            </div>
+          )}
+        </div>
 
         {/* 底部生态联动 Cockpit 横幅：安装了 IDE 且未安装 Cockpit 插件时温和浮现 (1:1 对齐 CMP EcosystemCockpitBanner) */}
         {isIdeInstalled && isCockpitInstalled === false && (
