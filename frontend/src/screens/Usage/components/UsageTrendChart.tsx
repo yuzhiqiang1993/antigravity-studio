@@ -91,17 +91,32 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
   const plotWidth = plotRight - PLOT_LEFT;
 
   // 100% 绝对坐标映射（x, y 直接映射在 [0..containerWidth, 0..VIEW_H] 画布上）
+  const stablePointsRef = useRef<PlotPoint[]>([]);
   const points = useMemo(() => {
-    if (sourceBuckets.length === 0) return [];
+    if (sourceBuckets.length === 0) {
+      stablePointsRef.current = [];
+      return [];
+    }
     const count = sourceBuckets.length;
     const stepX = count > 1 ? plotWidth / (count - 1) : 0;
-    return values.map((v, idx) => {
+    const nextPoints = values.map((v, idx) => {
       const safe = Math.max(0, v);
       const x = count <= 1 ? (PLOT_LEFT + plotRight) / 2 : PLOT_LEFT + idx * stepX;
       const ratio = safe / maxValue;
       const y = PLOT_BOTTOM - ratio * CHART_HEIGHT;
       return { x, y, index: idx };
     });
+    const prevStable = stablePointsRef.current;
+    if (
+      prevStable.length === nextPoints.length &&
+      nextPoints.every(
+        (p, i) => Math.abs(p.x - prevStable[i].x) < 0.01 && Math.abs(p.y - prevStable[i].y) < 0.01,
+      )
+    ) {
+      return prevStable;
+    }
+    stablePointsRef.current = nextPoints;
+    return nextPoints;
   }, [sourceBuckets.length, values, maxValue, plotWidth, plotRight]);
 
   // 曲线补间流动动效状态（1:1 对齐 CMP rememberAnimatedNumberLong + resampleRatios 动态插值）
@@ -137,12 +152,13 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
           ...p,
           y: startY - (startY - p.y) * ease,
         }));
+        prevPointsRef.current = current;
         setDisplayPoints(current);
         if (progress < 1) {
           animRef.current = requestAnimationFrame(step);
         } else {
-          setDisplayPoints(points);
           prevPointsRef.current = points;
+          setDisplayPoints(points);
         }
       };
       animRef.current = requestAnimationFrame(step);
@@ -173,12 +189,13 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
         ...p,
         y: resampledPrevY[i] + (p.y - resampledPrevY[i]) * ease,
       }));
+      prevPointsRef.current = current;
       setDisplayPoints(current);
       if (progress < 1) {
         animRef.current = requestAnimationFrame(step);
       } else {
-        setDisplayPoints(points);
         prevPointsRef.current = points;
+        setDisplayPoints(points);
       }
     };
     animRef.current = requestAnimationFrame(step);

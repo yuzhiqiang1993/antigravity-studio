@@ -127,6 +127,9 @@ export function StudioSegmented<T extends string | number | boolean = string>({
     [value]
   );
 
+  const syncPillRef = useRef(syncPill);
+  syncPillRef.current = syncPill;
+
   useLayoutEffect(() => {
     syncPill(true);
   }, [syncPill, options]);
@@ -135,14 +138,35 @@ export function StudioSegmented<T extends string | number | boolean = string>({
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
 
-    const observer = new ResizeObserver(() => syncPill(false));
+    const sizes = new Map<HTMLElement, { w: number; h: number }>();
+    const recordSize = (el: HTMLElement) => {
+      sizes.set(el, { w: el.offsetWidth, h: el.offsetHeight });
+    };
+
+    const observer = new ResizeObserver(() => {
+      let changed = false;
+      for (const [el, prev] of sizes.entries()) {
+        if (el.offsetWidth !== prev.w || el.offsetHeight !== prev.h) {
+          sizes.set(el, { w: el.offsetWidth, h: el.offsetHeight });
+          changed = true;
+        }
+      }
+      if (changed) {
+        syncPillRef.current(false);
+      }
+    });
+
+    recordSize(container);
     observer.observe(container);
     for (const btn of buttonsRef.current.values()) {
-      if (btn) observer.observe(btn);
+      if (btn) {
+        recordSize(btn);
+        observer.observe(btn);
+      }
     }
 
     return () => observer.disconnect();
-  }, [syncPill, options]);
+  }, [options]);
 
   useLayoutEffect(() => {
     if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
