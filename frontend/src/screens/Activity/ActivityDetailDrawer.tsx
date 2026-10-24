@@ -4,8 +4,19 @@ import { X, Clock, Zap, FileCode, Braces, Copy, Check, Terminal, AlertTriangle, 
 import type { ActivityLog, ActivityPayload } from '../../types';
 import { getModelBrandColor } from '../../utils/colors';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
-import { formatDuration, formatTokens, formatDateTime } from '../../utils/format';
-import { displayActivityEmail } from './displayPrivacy';
+import { formatDuration, formatDateTime } from '../../utils/format';
+import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { readableModelName } from '../../utils/modelDisplayName';
+import { useModelStore } from '../../stores/useModelStore';
+import { resolveLogModelLabel } from '../Overview/types';
+import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
+import { activityCost, activityTotalTokens } from './activityRow';
+import { useTranslation } from '../../i18n';
+import {
+  extractToolCalls,
+  classifyAgentAction,
+  type ActivityToolCall,
+} from './endpointClassifier';
 
 interface ActivityDetailDrawerProps {
   log: ActivityLog | null;
@@ -36,10 +47,16 @@ const ERROR_SOURCE_LABELS: Record<string, string> = {
   TIMEOUT: '请求超时',
 };
 
-function localizeErrorSource(source?: string | null): string {
-  if (!source) return '';
-  return ERROR_SOURCE_LABELS[source.trim().toUpperCase()] ?? source;
-}
+/** error_source 到 i18n key 的映射（值缺失时回退到中文兜底）。 */
+const ERROR_SOURCE_KEYS: Record<string, string> = {
+  UPSTREAM_RESPONSE: 'activityErrorSourceUpstreamResponse',
+  UPSTREAM_TRANSPORT: 'activityErrorSourceUpstreamTransport',
+  UPSTREAM_PROTOCOL: 'activityErrorSourceUpstreamProtocol',
+  STUDIO_ADAPTER: 'activityErrorSourceStudioAdapter',
+  STUDIO_PROXY: 'activityErrorSourceStudioProxy',
+  REQUEST_CANCELLED: 'activityRequestCancelled',
+  DOWNSTREAM_TRANSPORT: 'activityErrorSourceDownstreamTransport',
+};
 
 /** 尝试把字符串按 JSON 美化，失败时原样返回。 */
 function tryPrettyJson(raw: string): string {
@@ -172,6 +189,135 @@ const PayloadBodyBlock: React.FC<{
   );
 };
 
+/** 结构化工具调用进度卡片（1:1 对齐 CMP ActivityToolProgress）。 */
+const ToolProgressBlock: React.FC<{
+  toolCalls: ActivityToolCall[];
+  toolCallName?: string | null;
+  isPrivacyMode: boolean;
+  onCopy: (text: string, field: string) => void;
+  copiedField: string | null;
+}> = ({ toolCalls, toolCallName, isPrivacyMode, onCopy, copiedField }) => {
+  const { s, language } = useTranslation();
+  const en = language === 'en-US';
+  const label = (key: string, fallback: string) => (s as any)[key] || fallback;
+  const displayToolText = (text: string) => maskActivityTextEmails(text, isPrivacyMode);
+  const items: ActivityToolCall[] =
+    toolCalls.length > 0
+      ? toolCalls
+      : toolCallName
+      ? [{ name: toolCallName }]
+      : [];
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
+      <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <Terminal className="w-3.5 h-3.5 text-amber-400" />
+          <span>{label('activityToolProgressTitle', '工具调用交付')}</span>
+        </div>
+        <span className="text-[11px] font-normal text-slate-400">
+          {label('activityToolCount', '共 $count 个动作').replace('$count', String(items.length))}
+        </span>
+      </h4>
+
+      <div className="space-y-2.5">
+        {items.map((tool, idx) => {
+          const action = classifyAgentAction(tool.name);
+          const friendlyAction =
+            action === 'command_exec'
+              ? label('activityEndpointCommandExec', '执行命令')
+              : action === 'code_edit'
+              ? label('activityEndpointCodeEdit', '修改代码')
+              : action === 'file_read'
+              ? label('activityEndpointFileRead', '查看文件')
+              : action === 'code_search'
+              ? label('activityEndpointCodeSearch', '搜索代码')
+              : action === 'web_search'
+              ? label('activityEndpointWebSearchTool', '网页搜索')
+              : action === 'subagent'
+              ? label('activityEndpointSubagent', '子代理')
+              : displayToolText(tool.name);
+
+          const copyKey = `tool-target-${idx}`;
+          const displayId = tool.id ? displayToolText(tool.id) : '';
+
+          return (
+            <div
+              key={tool.id || `${tool.name}-${idx}`}
+              className="p-3 rounded-lg bg-slate-900 border border-slate-800/90 space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                    {friendlyAction}
+                  </span>
+                  <span className="font-mono text-xs text-slate-300 font-medium">
+                    {displayToolText(tool.name)}
+                  </span>
+                </div>
+                {tool.id && (
+                  <span className="font-mono text-[10px] text-slate-500">
+                    ID: {displayId.length > 18 ? `${displayId.slice(0, 18)}…` : displayId}
+                  </span>
+                )}
+              </div>
+
+              {tool.target && (
+                <div>
+                  {action === 'command_exec' ? (
+                    <div className="relative group">
+                      <pre className="p-2.5 pr-14 rounded-md bg-black/60 border border-slate-800 font-mono text-[11px] text-amber-300/90 whitespace-pre-wrap break-all select-text">
+                        $ {displayToolText(tool.target)}
+                      </pre>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(displayToolText(tool.target!), copyKey)}
+                        className="absolute right-2 top-2 px-1.5 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-200 text-[10px] font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                        title={en ? 'Copy command' : '复制命令'}
+                      >
+                        {copiedField === copyKey ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedField === copyKey ? label('commonCopied', '已复制') : (en ? 'Copy' : '复制')}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between p-2 rounded-md bg-black/40 border border-slate-800/80 font-mono text-xs text-sky-300 select-text">
+                      <span className="truncate">{displayToolText(tool.target)}</span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(displayToolText(tool.target!), copyKey)}
+                        className="ml-2 text-slate-500 hover:text-slate-300 cursor-pointer shrink-0"
+                        title={en ? 'Copy target' : '复制目标'}
+                      >
+                        {copiedField === copyKey ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tool.summary && (
+                <div className="text-xs text-slate-400 leading-relaxed font-sans">
+                  {displayToolText(tool.summary)}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
   log,
   payload,
@@ -181,6 +327,12 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
   onOpenNetworkSettings,
 }) => {
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
+  const modelConfig = useModelStore((state) => state.config);
+  const { s, language } = useTranslation();
+  const en = language === 'en-US';
+  const label = (key: string, fallback: string) => (s as any)[key] || fallback;
+  const tokenValue = (value?: number | null) =>
+    value == null || value < 0 ? '—' : value.toLocaleString('en-US');
 
   const handleCopy = (text: string, field: string) => {
     navigator.clipboard.writeText(text);
@@ -297,14 +449,28 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
   const brand = getModelBrandColor(log.model_id);
 
   // ===== 错误区块数据（1:1 对齐 CMP ActivityDetailDialog 错误卡）=====
+  const isCancelled = log.error_source === 'REQUEST_CANCELLED';
   const hasError =
     !!log.error_message || !!log.error_source || (log.status_code >= 400 && log.status_code > 0);
-  const errorMessage = log.error_message || (log.status_code >= 400 ? `上游返回状态码 ${log.status_code}` : '');
+  const errorMessage =
+    log.error_message ||
+    (log.status_code >= 400
+      ? `${label('activityDetailStatusPrefix', '上游返回状态码')} ${log.status_code}`
+      : '');
   const displayEmail = (email?: string | null) =>
-    displayActivityEmail(email, isPrivacyMode, '官方直连');
+    displayActivityEmail(email, isPrivacyMode, label('activityDetailOfficialAccount', '官方直连'));
 
-  // ===== 成本估算（extra_metadata_json 的 cost_usd / savings_usd）=====
-  let costUsd: number | null = null;
+  // ===== 成本估算：与列表同一口径（pricing_matched + 正数 + 下界）=====
+  const cost = activityCost(log, en);
+  const displayTotalTokens = activityTotalTokens(log);
+  const hasTokenInfo =
+    displayTotalTokens != null ||
+    log.input_tokens != null ||
+    log.output_tokens != null ||
+    log.cache_read_tokens != null ||
+    log.cache_write_tokens != null ||
+    log.reasoning_tokens != null ||
+    log.unattributed_tokens != null;
   let savingsUsd: number | null = null;
   if (log.extra_metadata_json) {
     try {
@@ -312,38 +478,51 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
         typeof log.extra_metadata_json === 'string'
           ? JSON.parse(log.extra_metadata_json)
           : log.extra_metadata_json;
-      if (typeof extra?.cost_usd === 'number') costUsd = extra.cost_usd;
       if (typeof extra?.savings_usd === 'number') savingsUsd = extra.savings_usd;
     } catch {
       /* 元数据非 JSON 时忽略 */
     }
   }
 
-  // 缓存命中率（1:1 对齐 CMP calculateCacheHitRate：cacheRead / (input + cacheRead)）
-  const inputTokens = log.input_tokens ?? 0;
-  const cacheRead = log.cache_read_tokens ?? 0;
-  const cacheHitDenom = inputTokens + cacheRead;
-  const cacheHitRate = cacheHitDenom > 0 ? (cacheRead / cacheHitDenom) * 100 : null;
+  // 缓存命中率：分母含缓存写入（1:1 对齐 CMP calculateCacheHitRate）
+  const inputTokens = log.input_tokens;
+  const cacheRead = log.cache_read_tokens;
+  const cacheWrite = log.cache_write_tokens;
+  const cacheDenom =
+    inputTokens != null && inputTokens >= 0 && cacheRead != null && cacheRead >= 0 && (cacheWrite ?? 0) >= 0
+      ? inputTokens + cacheRead + (cacheWrite ?? 0)
+      : 0;
+  const cacheHitRate = cacheDenom > 0 ? ((cacheRead ?? 0) / cacheDenom) * 100 : null;
 
-  // ===== Timing Breakdown 堆叠条（1:1 对齐 CMP ActivityTimingBreakdown 三段拆分）=====
+  // ===== 时延分解：不单独断言 Prefill，CMP 明确无法区分排队/预填充/思考 =====
   const durationMs = log.duration_ms ?? 0;
   const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
   const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
 
   const segments: { label: string; ms: number; color: string }[] = [];
   if (durationMs > 0) {
-    if (firstTokenMs != null && generationMs != null && firstTokenMs + generationMs <= durationMs) {
+    if (
+      firstTokenMs != null &&
+      firstTokenMs > 0 &&
+      generationMs != null &&
+      generationMs > 0 &&
+      firstTokenMs + generationMs <= durationMs
+    ) {
       const rest = durationMs - firstTokenMs - generationMs;
-      segments.push({ label: '首字前 (Prefill)', ms: firstTokenMs, color: 'bg-sky-500' });
-      segments.push({ label: '生成中 (Generation)', ms: generationMs, color: 'bg-indigo-500' });
+      segments.push({ label: label('activityTimingWait', '首批内容前'), ms: firstTokenMs, color: 'bg-sky-500' });
+      segments.push({ label: label('activityTimingDelivery', '内容交付'), ms: generationMs, color: 'bg-indigo-500' });
       if (rest > 0) {
-        segments.push({ label: '收尾 (Finalize)', ms: rest, color: 'bg-slate-600' });
+        segments.push({ label: label('activityTimingFinish', '收尾'), ms: rest, color: 'bg-slate-600' });
       }
-    } else if (firstTokenMs != null && firstTokenMs < durationMs) {
-      segments.push({ label: '首字前 (Prefill)', ms: firstTokenMs, color: 'bg-sky-500' });
-      segments.push({ label: '生成中 (Generation)', ms: durationMs - firstTokenMs, color: 'bg-indigo-500' });
+    } else if (firstTokenMs != null && firstTokenMs > 0 && firstTokenMs < durationMs) {
+      segments.push({ label: label('activityTimingWait', '首批内容前'), ms: firstTokenMs, color: 'bg-sky-500' });
+      segments.push({
+        label: label('activityTimingDelivery', '内容交付'),
+        ms: durationMs - firstTokenMs,
+        color: 'bg-indigo-500',
+      });
     } else {
-      segments.push({ label: '端到端', ms: durationMs, color: 'bg-sky-500' });
+      segments.push({ label: en ? 'End to end' : '端到端', ms: durationMs, color: 'bg-sky-500' });
     }
   }
 
@@ -382,7 +561,8 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
               color: brand.badgeText,
             }}
           >
-            {log.model_id || '未标识模型'}
+            {readableModelName(log.model_id || '', resolveLogModelLabel(log), modelConfig) ||
+              label('activityDetailUnidentifiedModel', '未标识模型')}
           </span>
           <span
             className={`text-xs font-bold px-2 py-0.5 rounded ${
@@ -402,24 +582,24 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
           {/* cURL 一键复现 */}
           <button
             onClick={handleCopyCurl}
-            title="生成并复制 cURL 重放命令"
+            title={label('activityDetailCopyCurl', '复制 cURL')}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {copiedField === 'curl' ? <Check className="w-3.5 h-3.5" /> : <Terminal className="w-3.5 h-3.5" />}
-            <span>{copiedField === 'curl' ? '已复制' : 'cURL'}</span>
+            <span>{copiedField === 'curl' ? label('commonCopied', '已复制') : 'cURL'}</span>
           </button>
           {/* 复制完整 JSON */}
           <button
             onClick={handleCopyJson}
-            title="复制结构化 JSON"
+            title={label('activityDetailCopyJson', '复制完整 JSON')}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {copiedField === 'json-doc' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedField === 'json-doc' ? '已复制' : '复制'}</span>
+            <span>{copiedField === 'json-doc' ? label('commonCopied', '已复制') : (en ? 'Copy' : '复制')}</span>
           </button>
           <button
             onClick={handleExportJson}
-            title="导出为 JSON 文件"
+            title={en ? 'Export as JSON file' : '导出为 JSON 文件'}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <Braces className="w-3.5 h-3.5" />
@@ -438,24 +618,42 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
       <div className="flex-1 overflow-y-auto p-5 space-y-5">
         {/* 错误区块（1:1 对齐 CMP 错误卡：来源映射 + 全文 + 复制） */}
         {hasError && (
-          <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-900/60 space-y-2">
+          <div
+            className={`p-4 rounded-xl border space-y-2 ${
+              isCancelled ? 'bg-slate-900/70 border-slate-700/70' : 'bg-rose-950/40 border-rose-900/60'
+            }`}
+          >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-300 uppercase tracking-wider">
+              <div
+                className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${
+                  isCancelled ? 'text-slate-300' : 'text-rose-300'
+                }`}
+              >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>错误诊断 (Error Trace)</span>
+                <span>
+                  {isCancelled
+                    ? label('activityRequestCancelled', '请求已取消')
+                    : label('activityDetailErrorSection', '错误诊断 (Error Trace)')}
+                </span>
               </div>
               <button
                 onClick={() => handleCopy(errorMessage, 'error-msg')}
-                className="flex items-center gap-1 text-[10px] text-rose-300/80 hover:text-rose-100 cursor-pointer"
+                className={`flex items-center gap-1 text-[10px] cursor-pointer ${
+                  isCancelled ? 'text-slate-400 hover:text-slate-200' : 'text-rose-300/80 hover:text-rose-100'
+                }`}
               >
                 {copiedField === 'error-msg' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedField === 'error-msg' ? '已复制' : '复制'}</span>
+                <span>{copiedField === 'error-msg' ? label('commonCopied', '已复制') : (en ? 'Copy' : '复制')}</span>
               </button>
             </div>
             {log.error_source && (
-              <div className="text-[11px] text-rose-300/90 font-medium">
-                来源：{localizeErrorSource(log.error_source)}
-                <span className="ml-1.5 font-mono text-rose-400/60 text-[10px]">{log.error_source}</span>
+              <div className={`text-[11px] font-medium ${isCancelled ? 'text-slate-300/90' : 'text-rose-300/90'}`}>
+                {label('activityDetailErrorSource', '错误来源')}：
+                {label(
+                  ERROR_SOURCE_KEYS[log.error_source] ?? '',
+                  ERROR_SOURCE_LABELS[log.error_source] ?? log.error_source
+                )}
+                <span className="ml-1.5 font-mono text-[10px] opacity-60">{log.error_source}</span>
               </div>
             )}
             {log.error_source === 'UPSTREAM_TRANSPORT' && onOpenNetworkSettings && (
@@ -465,12 +663,22 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
                   onClose();
                   onOpenNetworkSettings();
                 }}
-                className="rounded-lg border border-rose-700/60 px-2.5 py-1.5 text-[11px] text-rose-200 hover:bg-rose-900/40"
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  isCancelled
+                    ? 'border-slate-600/60 text-slate-200 hover:bg-slate-800/60'
+                    : 'border-rose-700/60 text-rose-200 hover:bg-rose-900/40'
+                }`}
               >
-                打开网络设置
+                {label('activityDetailOpenNetworkSettings', '打开网络设置')}
               </button>
             )}
-            <pre className="p-3 rounded-lg bg-slate-950 border border-rose-900/40 text-[11px] font-mono text-rose-200/90 whitespace-pre-wrap break-all max-h-40 overflow-y-auto select-text">
+            <pre
+              className={`p-3 rounded-lg border text-[11px] font-mono whitespace-pre-wrap break-all max-h-40 overflow-y-auto select-text ${
+                isCancelled
+                  ? 'bg-slate-950 border-slate-700/60 text-slate-300'
+                  : 'bg-slate-950 border-rose-900/40 text-rose-200/90'
+              }`}
+            >
               {tryPrettyJson(errorMessage)}
             </pre>
           </div>
@@ -479,34 +687,36 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
         {/* 基本路由元数据 */}
         <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">请求 ID</span>
+            <span className="text-slate-400">{label('activityDetailRequestId', '请求 ID')}</span>
             <span className="font-mono text-slate-200 select-text">{log.id}</span>
           </div>
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">调用客户端</span>
-            <span className="text-slate-200 capitalize font-medium">{log.client_source || '未知宿主'}</span>
+            <span className="text-slate-400">{label('activityDetailClientSource', '调用客户端')}</span>
+            <span className="text-slate-200 capitalize font-medium">
+              {log.client_source || label('activityDetailUnknownHost', '未知宿主')}
+            </span>
           </div>
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">请求接口路径</span>
+            <span className="text-slate-400">{label('activityDetailPath', '请求接口路径')}</span>
             <span className="font-mono text-sky-400">{log.method} {log.path}</span>
           </div>
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">调度承载账号</span>
+            <span className="text-slate-400">{label('activityDetailRoutedAccount', '调度承载账号')}</span>
             <span className="text-slate-200 font-medium">{displayEmail(log.routed_account_email || log.host_account_email)}</span>
           </div>
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">调度策略</span>
+            <span className="text-slate-400">{label('activityDetailStrategy', '调度策略')}</span>
             <span className="text-emerald-400 font-medium">
               {log.routing_strategy
-                ? log.routing_strategy
+                ? accountPoolStrategyLabel(log.routing_strategy)
                 : log.is_relayed
-                ? '429 自动接力轮换'
-                : '粘性会话直通 (Sticky)'}
+                ? accountPoolStrategyLabel('FAILOVER_RELAY')
+                : label('activityDetailUnrecorded', '未记录')}
             </span>
           </div>
           {log.session_id && (
             <div className="flex justify-between text-xs">
-              <span className="text-slate-400">粘性会话</span>
+              <span className="text-slate-400">{label('activityDetailStickySession', '粘性会话')}</span>
               <span className="font-mono text-slate-300 select-text" title={log.session_id}>
                 {log.session_id.length > 18 ? `${log.session_id.slice(0, 18)}…` : log.session_id}
               </span>
@@ -514,48 +724,58 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
           )}
           {(log.stall_count ?? 0) > 0 && (
             <div className="flex justify-between text-xs">
-              <span className="text-slate-400">流式卡顿</span>
+              <span className="text-slate-400">{label('activityDetailStall', '流式卡顿')}</span>
               <span className="text-amber-400 font-medium">
-                {log.stall_count} 次
-                {log.max_chunk_gap_ms != null && ` · 最大间隔 ${log.max_chunk_gap_ms}ms`}
+                {label('activityDetailStallCount', '$count 次').replace('$count', String(log.stall_count))}
+                {log.max_chunk_gap_ms != null &&
+                  ` · ${label('activityDetailStallMaxGap', '最大间隔')} ${log.max_chunk_gap_ms}ms`}
               </span>
             </div>
           )}
         </div>
 
+        {/* 工具调用交付进度（1:1 对齐 CMP ActivityToolProgress） */}
+        <ToolProgressBlock
+          toolCalls={extractToolCalls(log.extra_metadata_json)}
+          toolCallName={log.tool_call_name}
+          isPrivacyMode={isPrivacyMode}
+          onCopy={handleCopy}
+          copiedField={copiedField}
+        />
+
         {/* 性能与延迟分解 */}
         <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
           <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-sky-400" />
-            <span>时延与吞吐细分 (Timing Breakdown)</span>
+            <span>{label('activityDetailTimingTitle', '时延与吞吐细分')}</span>
           </h4>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3 rounded-lg bg-slate-900 border border-slate-800/80">
-              <div className="text-[11px] text-slate-400">端到端总延迟</div>
+              <div className="text-[11px] text-slate-400">{label('activityDetailDuration', '端到端总延迟')}</div>
               <div className="text-base font-bold font-mono text-sky-400 mt-0.5">
                 {formatDuration(log.duration_ms)}
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-900 border border-slate-800/80">
-              <div className="text-[11px] text-slate-400">首字生成延迟 (TTFT)</div>
+              <div className="text-[11px] text-slate-400">{label('activityDetailFirstToken', '首字生成延迟 (TTFT)')}</div>
               <div className="text-base font-bold font-mono text-indigo-400 mt-0.5">
-                {formatDuration(log.first_token_ms)}
+                {firstTokenMs != null ? formatDuration(firstTokenMs) : '—'}
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-900 border border-slate-800/80">
-              <div className="text-[11px] text-slate-400">生成吐字耗时</div>
+              <div className="text-[11px] text-slate-400">{label('activityDetailGenerationDuration', '生成吐字耗时')}</div>
               <div className="text-base font-bold font-mono text-purple-400 mt-0.5">
-                {formatDuration(log.generation_duration_ms)}
+                {generationMs != null ? formatDuration(generationMs) : '—'}
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-900 border border-slate-800/80">
-              <div className="text-[11px] text-slate-400">生成速率 (TPS)</div>
+              <div className="text-[11px] text-slate-400">{label('activityDetailTps', '生成速率 (TPS)')}</div>
               <div className="text-base font-bold font-mono text-emerald-400 mt-0.5">
-                {log.tokens_per_second ? `${log.tokens_per_second.toFixed(1)} tok/s` : '-'}
+                {log.tokens_per_second ? `${log.tokens_per_second.toFixed(1)} tok/s` : '—'}
               </div>
             </div>
           </div>
@@ -581,94 +801,159 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
                   </span>
                 ))}
               </div>
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                {label(
+                  'activityTimingExplanation',
+                  '按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。'
+                )}
+              </p>
+            </div>
+          )}
+
+          {/* 流式卡顿抖动诊断 */}
+          {(log.stall_count ?? 0) > 0 && (
+            <div className="mt-3 p-2.5 rounded-lg bg-amber-950/30 border border-amber-800/50 flex items-start gap-2 text-xs text-amber-200/90">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-amber-300">
+                  {label('activityDetailStallDetected', '观测到流式传输卡顿 $count 次').replace(
+                    '$count',
+                    String(log.stall_count)
+                  )}
+                </div>
+                <div className="text-[11px] text-amber-400/80">
+                  {label('activityDetailStallDetail', '卡顿累计时长 $duration · 最大单分片等待间隔 $gap')
+                    .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
+                    .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
+                </div>
+              </div>
             </div>
           )}
         </div>
 
         {/* Token 消耗明细 */}
-        <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
-          <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-purple-400" />
-            <span>Token 用量审计</span>
-          </h4>
+        {hasTokenInfo && (
+          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-purple-400" />
+              <span>{label('activityDetailTokenSection', 'Token 消耗明细')}</span>
+            </h4>
 
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">输入提示词</div>
-              <div className="text-sm font-bold font-mono text-slate-200 mt-0.5">
-                {formatTokens(log.input_tokens)}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">输出回复</div>
-              <div className="text-sm font-bold font-mono text-slate-200 mt-0.5">
-                {formatTokens(log.output_tokens)}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">总用量</div>
-              <div className="text-sm font-bold font-mono text-purple-400 mt-0.5">
-                {formatTokens(log.total_tokens)}
-              </div>
-            </div>
-          </div>
-
-          {(cacheRead > 0 || log.reasoning_tokens != null) && (
-            <div className="mt-3 grid grid-cols-2 gap-3 text-center">
+            <div className="grid grid-cols-3 gap-3 text-center">
               <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                <div className="text-[10px] text-slate-400">缓存读取</div>
-                <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
-                  {formatTokens(log.cache_read_tokens)}
+                <div className="text-[10px] text-slate-400">{label('activityDetailPromptTokens', '输入 (Prompt)')}</div>
+                <div className="text-sm font-bold font-mono text-slate-200 mt-0.5">
+                  {tokenValue(log.input_tokens)}
                 </div>
               </div>
               <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                <div className="text-[10px] text-slate-400">推理 (Reasoning)</div>
-                <div className="text-sm font-bold font-mono text-fuchsia-400 mt-0.5">
-                  {formatTokens(log.reasoning_tokens)}
+                <div className="text-[10px] text-slate-400">{label('activityDetailCompletionTokens', '输出 (Completion)')}</div>
+                <div className="text-sm font-bold font-mono text-slate-200 mt-0.5">
+                  {tokenValue(log.output_tokens)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[10px] text-slate-400">{label('activityDetailTotalTokens', '总计 (Total)')}</div>
+                <div className="text-sm font-bold font-mono text-purple-400 mt-0.5">
+                  {tokenValue(displayTotalTokens)}
                 </div>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* 成本估算（1:1 对齐 CMP 成本小节） */}
-        <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
-          <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>成本估算 (Cost Estimate)</span>
-          </h4>
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">预估花费</div>
-              <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
-                {costUsd != null ? `≈$${costUsd.toFixed(4)}` : '—'}
+            {(log.reasoning_tokens != null ||
+              log.cache_read_tokens != null ||
+              log.cache_write_tokens != null ||
+              log.unattributed_tokens != null ||
+              cacheHitRate != null) && (
+              <div className="mt-3 grid grid-cols-3 gap-3 text-center">
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{label('activityDetailReasoningTokens', '推理 (Thinking)')}</div>
+                  <div className="text-sm font-bold font-mono text-fuchsia-400 mt-0.5">
+                    {tokenValue(log.reasoning_tokens)}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{label('activityDetailCacheReadTokens', '缓存读取 (Read)')}</div>
+                  <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+                    {tokenValue(log.cache_read_tokens)}
+                  </div>
+                </div>
+                {log.cache_write_tokens != null && (
+                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">{label('activityCacheWriteLabel', '缓存写入')}</div>
+                    <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+                      {tokenValue(log.cache_write_tokens)}
+                    </div>
+                  </div>
+                )}
+                {log.unattributed_tokens != null && (
+                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">
+                      {label('activityDetailUnattributedTokens', '未归因')}
+                    </div>
+                    <div className="text-sm font-bold font-mono text-slate-300 mt-0.5">
+                      {tokenValue(log.unattributed_tokens)}
+                    </div>
+                  </div>
+                )}
+                {cacheHitRate != null && (
+                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">
+                      {label('activityDetailCacheHitRate', '缓存命中率')}
+                    </div>
+                    <div className="text-sm font-bold font-mono text-sky-400 mt-0.5">
+                      {cacheHitRate.toFixed(1)}%
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">缓存节省</div>
-              <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
-                {savingsUsd != null ? `≈$${savingsUsd.toFixed(4)}` : '—'}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">缓存命中</div>
-              <div className="text-sm font-bold font-mono text-sky-400 mt-0.5">
-                {cacheHitRate != null ? `${cacheHitRate.toFixed(1)}%` : '—'}
-              </div>
-            </div>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* 成本估算：与列表同口径，仅展示真实匹配且为正的估算 */}
+        {cost && (
+          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>{label('activityCostLabel', '估算费用')}</span>
+            </h4>
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[10px] text-slate-400">{label('activityCostLabel', '估算费用')}</div>
+                <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">{cost.label}</div>
+              </div>
+              {savingsUsd != null && savingsUsd > 0 && (
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{label('activityDetailSavings', '缓存节省')}</div>
+                  <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+                    {savingsUsd < 0.001 ? '<$0.001' : `≈$${savingsUsd.toFixed(3)}`}
+                  </div>
+                </div>
+              )}
+              {cacheHitRate != null && (
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{label('activityDetailCacheHitRate', '缓存命中率')}</div>
+                  <div className="text-sm font-bold font-mono text-sky-400 mt-0.5">
+                    {cacheHitRate.toFixed(1)}%
+                  </div>
+                </div>
+              )}
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500">{cost.tooltip}</p>
+          </div>
+        )}
 
         {/* 结构化请求/响应 Headers（后端已持久化，前端此前未渲染） */}
         {(payload?.request_headers_json || payload?.response_headers_json) && (
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
               <Braces className="w-3.5 h-3.5 text-indigo-400" />
-              <span>请求 / 响应 Headers</span>
+              <span>{label('activityDetailHeadersTitle', '请求 / 响应 Headers')}</span>
             </h4>
             <div className="space-y-3">
-              {renderHeaderBlock('请求 Headers', payload?.request_headers_json)}
-              {renderHeaderBlock('响应 Headers', payload?.response_headers_json)}
+              {renderHeaderBlock(label('activityDetailRequestHeaders', '请求 Headers'), payload?.request_headers_json)}
+              {renderHeaderBlock(label('activityDetailResponseHeaders', '响应 Headers'), payload?.response_headers_json)}
             </div>
           </div>
         )}
@@ -677,16 +962,18 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
         <div className="space-y-3">
           <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
             <FileCode className="w-3.5 h-3.5 text-sky-400" />
-            <span>请求报文与模型响应</span>
+            <span>{label('activityDetailPayloadTitle', '请求报文与模型响应')}</span>
           </h4>
 
           {loadingPayload ? (
-            <div className="p-6 text-center text-xs text-slate-500">正在检索存储报文...</div>
+            <div className="p-6 text-center text-xs text-slate-500">
+              {label('activityDetailPayloadLoading', '正在检索存储报文...')}
+            </div>
           ) : payload ? (
             <div className="space-y-3">
               {payload.request_body && (
                 <PayloadBodyBlock
-                  label="请求内容 (Request Body)"
+                  label={label('activityDetailRequestBody', '请求内容 (Request Body)')}
                   raw={payload.request_body}
                   textClass="text-slate-300"
                   onCopy={handleCopy}
@@ -695,7 +982,7 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
               )}
               {payload.response_body && (
                 <PayloadBodyBlock
-                  label="响应内容 (Response Body)"
+                  label={label('activityDetailResponseBody', '响应内容 (Response Body)')}
                   raw={payload.response_body}
                   textClass="text-emerald-300/90"
                   onCopy={handleCopy}
@@ -705,7 +992,10 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-slate-950/40 border border-dashed border-slate-800 text-center text-xs text-slate-500">
-              未开启开发者模式 Payload 采集或该请求无持久化报文
+              {label(
+                'activityDetailPayloadDisabled',
+                '未开启开发者模式 Payload 采集或该请求无持久化报文'
+              )}
             </div>
           )}
         </div>
