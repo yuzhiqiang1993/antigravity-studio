@@ -16,6 +16,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
 import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBadge';
+import { useModelStore } from '../../stores/useModelStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens } from './activityRow';
@@ -425,6 +426,8 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
 }) => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const { s, language } = useTranslation();
+  // 调试明细（Headers / 报文）只在开发者模式下展示；关闭时连空态一起隐藏。
+  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
   const en = language === 'en-US';
   const label = (key: string, fallback: string) => (s as any)[key] || fallback;
 
@@ -746,27 +749,33 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       actions={
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <StudioButton
-              size="sm"
-              variant="outlined"
-              icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
-              onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
-            >
-              {copiedField === 'curl' ? label('commonCopied', '已复制') : label('activityDetailCopyCurl', '复制 cURL')}
-            </StudioButton>
-            <StudioButton
-              size="sm"
-              variant="outlined"
-              icon={copiedField === 'json-doc' ? <Check size={14} /> : <Copy size={14} />}
-              onClick={() => handleCopy(buildExportDoc(), 'json-doc')}
-            >
-              {copiedField === 'json-doc'
-                ? label('commonCopied', '已复制')
-                : label('activityDetailCopyJson', '复制完整 JSON')}
-            </StudioButton>
-            <StudioButton size="sm" variant="outlined" icon={<Braces size={14} />} onClick={handleExportJson}>
-              JSON
-            </StudioButton>
+            {isDebugMode && (
+              <>
+                <StudioButton
+                  size="sm"
+                  variant="outlined"
+                  icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
+                  onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
+                >
+                  {copiedField === 'curl'
+                    ? label('commonCopied', '已复制')
+                    : label('activityDetailCopyCurl', '复制 cURL')}
+                </StudioButton>
+                <StudioButton
+                  size="sm"
+                  variant="outlined"
+                  icon={copiedField === 'json-doc' ? <Check size={14} /> : <Copy size={14} />}
+                  onClick={() => handleCopy(buildExportDoc(), 'json-doc')}
+                >
+                  {copiedField === 'json-doc'
+                    ? label('commonCopied', '已复制')
+                    : label('activityDetailCopyJson', '复制完整 JSON')}
+                </StudioButton>
+                <StudioButton size="sm" variant="outlined" icon={<Braces size={14} />} onClick={handleExportJson}>
+                  JSON
+                </StudioButton>
+              </>
+            )}
             {log.error_message && (
               <StudioButton
                 size="sm"
@@ -1121,58 +1130,60 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         </SectionCard>
       )}
 
-      {/* 7. 调试明细（Headers + 报文，1:1 对齐 CMP Debug 区块） */}
-      <SectionCard
-        title={
-          <span className="flex items-center gap-1.5">
-            <FileCode className="h-3.5 w-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-            {label('activityDetailDebugSection', '调试明细 (Debug)')}
-          </span>
-        }
-      >
-        {loadingPayload ? (
-          <div className="py-6 text-center text-xs" style={{ color: TEXT_TERTIARY }}>
-            {label('activityDetailPayloadLoading', '正在检索存储报文...')}
-          </div>
-        ) : (
-          <>
-            {payload?.request_headers_json &&
-              renderHeaderBlock(label('activityDetailRequestHeaders', '请求 Headers'), payload.request_headers_json)}
-            {payload?.response_headers_json &&
-              renderHeaderBlock(label('activityDetailResponseHeaders', '响应 Headers'), payload.response_headers_json)}
-            {payload?.request_body && (
-              <PayloadBodyBlock
-                label={label('activityDetailRequestBody', '请求内容 (Request Body)')}
-                raw={payload.request_body}
-                onCopy={handleCopy}
-                copiedField={copiedField}
-              />
-            )}
-            {payload?.response_body && (
-              <PayloadBodyBlock
-                label={label('activityDetailResponseBody', '响应内容 (Response Body)')}
-                raw={payload.response_body}
-                onCopy={handleCopy}
-                copiedField={copiedField}
-              />
-            )}
-            {!payload?.request_headers_json &&
-              !payload?.response_headers_json &&
-              !payload?.request_body &&
-              !payload?.response_body && (
-                <div
-                  className="rounded-lg border border-dashed p-4 text-center text-xs"
-                  style={{ borderColor: OUTLINE, color: TEXT_TERTIARY }}
-                >
-                  {label(
-                    'activityDetailPayloadDisabled',
-                    '未开启开发者模式 Payload 采集或该请求无持久化报文',
-                  )}
-                </div>
+      {/* 7. 调试明细（Headers + 报文，仅开发者模式可见，1:1 对齐 CMP Debug 区块） */}
+      {isDebugMode && (
+        <SectionCard
+          title={
+            <span className="flex items-center gap-1.5">
+              <FileCode className="h-3.5 w-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
+              {label('activityDetailDebugSection', '调试明细 (Debug)')}
+            </span>
+          }
+        >
+          {loadingPayload ? (
+            <div className="py-6 text-center text-xs" style={{ color: TEXT_TERTIARY }}>
+              {label('activityDetailPayloadLoading', '正在检索存储报文...')}
+            </div>
+          ) : (
+            <>
+              {payload?.request_headers_json &&
+                renderHeaderBlock(label('activityDetailRequestHeaders', '请求 Headers'), payload.request_headers_json)}
+              {payload?.response_headers_json &&
+                renderHeaderBlock(label('activityDetailResponseHeaders', '响应 Headers'), payload.response_headers_json)}
+              {payload?.request_body && (
+                <PayloadBodyBlock
+                  label={label('activityDetailRequestBody', '请求内容 (Request Body)')}
+                  raw={payload.request_body}
+                  onCopy={handleCopy}
+                  copiedField={copiedField}
+                />
               )}
-          </>
-        )}
-      </SectionCard>
+              {payload?.response_body && (
+                <PayloadBodyBlock
+                  label={label('activityDetailResponseBody', '响应内容 (Response Body)')}
+                  raw={payload.response_body}
+                  onCopy={handleCopy}
+                  copiedField={copiedField}
+                />
+              )}
+              {!payload?.request_headers_json &&
+                !payload?.response_headers_json &&
+                !payload?.request_body &&
+                !payload?.response_body && (
+                  <div
+                    className="rounded-lg border border-dashed p-4 text-center text-xs"
+                    style={{ borderColor: OUTLINE, color: TEXT_TERTIARY }}
+                  >
+                    {label(
+                      'activityDetailPayloadDisabled',
+                      '该请求没有可用的持久化报文（可能已被保留期清理）',
+                    )}
+                  </div>
+                )}
+            </>
+          )}
+        </SectionCard>
+      )}
     </StudioDialogScaffold>
   );
 };
