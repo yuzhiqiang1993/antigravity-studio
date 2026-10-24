@@ -94,13 +94,18 @@ type OutboundProxyConfig struct {
 }
 
 type OutboundProxyTestResult struct {
-	Success          bool   `json:"success"`
-	LatencyMs        int64  `json:"latency_ms"`
-	StatusCode       int    `json:"status_code,omitempty"`
-	Direct           bool   `json:"direct"`
+	Success    bool  `json:"success"`
+	LatencyMs  int64 `json:"latency_ms"`
+	StatusCode int   `json:"status_code,omitempty"`
+	Direct     bool  `json:"direct"`
+	// FellBackToDirect 代理不可用时直连探测可连通。仅用于诊断：运行时不会自动绕过已配置的代理。
 	FellBackToDirect bool   `json:"fell_back_to_direct"`
 	EndpointLabel    string `json:"endpoint_label,omitempty"`
-	Error            string `json:"error,omitempty"`
+	// SessionVerified 本次探测携带账号凭据并拿到了 Google 的 2xx 会话响应。
+	SessionVerified bool `json:"session_verified"`
+	// Warning 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。
+	Warning string `json:"warning,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // NetworkProxyEndpoint 系统/环境代理端点（对齐 CMP NetworkProxyEndpoint）。

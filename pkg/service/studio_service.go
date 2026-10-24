@@ -2642,11 +2642,32 @@ func resolveOfficialTestAccount(accounts []model.AccountInfo, requestedID string
 	return nil, false
 }
 
-// TestOutboundProxy 真实测试出站网络代理配置的连通性与延迟
+// TestOutboundProxy 用一次真实的 Cloud Code 会话验证出站网络代理配置。
+//
+// 探测沿用网关相同的上游地址、UA 与主账号凭据：只有拿到 Google 的 2xx 会话响应才算通过，
+// 单纯 TCP/TLS 握手不再视为成功。
 func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return network.TestOutboundProxy(ctx, cfg), nil
+	return network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort()), nil
+}
+
+// outboundProbe 构造真实会话探测上下文。
+func (s *StudioService) outboundProbe() network.OutboundProbe {
+	probe := network.OutboundProbe{
+		BaseURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/"),
+		UserAgent: cloudCodeUserAgentProvider(s.hostManager, s.configStore)(),
+	}
+	if s.accountStore == nil {
+		return probe
+	}
+	for _, account := range s.accountStore.GetAccounts() {
+		if account.Status == model.AccountStatusActive || account.IsActive {
+			probe.AccessToken = account.Tokens.AccessToken
+			break
+		}
+	}
+	return probe
 }
 
 // InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。

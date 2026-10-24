@@ -1,0 +1,214 @@
+package network
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// TestOutboundProxy 必须按真实 Cloud Code 会话的语义判定，而不是"能握手就算通"。
+func TestOutboundProxyValidatesRealSession(t *testing.T) {
+	tests := []struct {
+		name        string
+		status      int
+		body        string
+		token       string
+		wantSuccess bool
+		wantSession bool
+		wantWarning string
+		wantError   string
+	}{
+		{
+			name: "authenticated session", status: http.StatusOK,
+			body: `{"currentTier":{"id":"standard"}}`, token: "token-1",
+			wantSuccess: true, wantSession: true,
+		},
+		{
+			name: "no account only proves reachability", status: http.StatusUnauthorized,
+			body:        `{"error":{"code":401,"status":"UNAUTHENTICATED"}}`,
+			wantSuccess: true, wantWarning: "未使用账号会话",
+		},
+		{
+			name: "credential rejected is a warning", status: http.StatusUnauthorized,
+			body: `{"error":{"code":401}}`, token: "expired",
+			wantSuccess: true, wantWarning: "HTTP 401",
+		},
+		{
+			name: "region blocked is a warning", status: http.StatusForbidden,
+			body: `{"error":{"code":403}}`, token: "token-1",
+			wantSuccess: true, wantWarning: "HTTP 403",
+		},
+		{
+			name: "rate limited is a warning", status: http.StatusTooManyRequests,
+			body: `{"error":{"code":429}}`, token: "token-1",
+			wantSuccess: true, wantWarning: "HTTP 429",
+		},
+		{
+			name: "captive portal is not success", status: http.StatusOK,
+			body: `<html>login</html>`, token: "token-1",
+			wantError: "非 JSON",
+		},
+		{
+			name: "server error is failure", status: http.StatusInternalServerError,
+			body: `{"error":{"code":500}}`, token: "token-1",
+			wantError: "HTTP 500",
+		},
+		{
+			name: "proxy auth required is failure", status: http.StatusProxyAuthRequired,
+			body: "", token: "token-1",
+			wantError: "407",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var method, path, authorization string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				method, path = r.Method, r.URL.Path
+				authorization = r.Header.Get("Authorization")
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+
+			res := TestOutboundProxy(context.Background(),
+				model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+				OutboundProbe{BaseURL: server.URL, AccessToken: test.token}, 0)
+
+			if method != http.MethodPost || path != outboundProbePath {
+				t.Fatalf("probe = %s %s, want POST %s", method, path, outboundProbePath)
+			}
+			wantAuthorization := ""
+			if test.token != "" {
+				wantAuthorization = "Bearer " + test.token
+			}
+			if authorization != wantAuthorization {
+				t.Fatalf("authorization = %q, want %q", authorization, wantAuthorization)
+			}
+			if res.Success != test.wantSuccess {
+				t.Fatalf("success = %v (error %q), want %v", res.Success, res.Error, test.wantSuccess)
+			}
+			if res.SessionVerified != test.wantSession {
+				t.Fatalf("session verified = %v, want %v", res.SessionVerified, test.wantSession)
+			}
+			if !strings.Contains(res.Warning, test.wantWarning) {
+				t.Fatalf("warning = %q, want contains %q", res.Warning, test.wantWarning)
+			}
+			if !strings.Contains(res.Error, test.wantError) {
+				t.Fatalf("error = %q, want contains %q", res.Error, test.wantError)
+			}
+			if !res.Direct || res.EndpointLabel != "直连" {
+				t.Fatalf("route = direct:%v label:%q, want direct route", res.Direct, res.EndpointLabel)
+			}
+		})
+	}
+}
+
+// 代理不可用时要如实报失败，并把"直连可连通"作为诊断信息，而不是判定测试通过。
+func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"currentTier":{"id":"standard"}}`))
+	}))
+	defer server.Close()
+
+	port := closedPort(t)
+	res := TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
+		Mode:             model.OutboundProxyModeManual,
+		Protocol:         model.OutboundProxyProtocolHTTP,
+		Host:             "127.0.0.1",
+		Port:             port,
+		FallbackToDirect: true,
+	}, OutboundProbe{BaseURL: server.URL, AccessToken: "token-1"}, 0)
+
+	if res.Success {
+		t.Fatal("dead proxy must not be reported as success")
+	}
+	if !res.FellBackToDirect {
+		t.Fatalf("direct diagnostic should be recorded, error = %q", res.Error)
+	}
+	if res.Direct {
+		t.Fatal("primary route was the proxy, direct must stay false")
+	}
+	if !strings.Contains(res.Error, "直连可连通") || !strings.Contains(res.Error, "运行时会继续走已配置的代理") {
+		t.Fatalf("error should explain the fallback gap, got %q", res.Error)
+	}
+	if want := fmt.Sprintf("http://127.0.0.1:%d", port); res.EndpointLabel != want {
+		t.Fatalf("endpoint label = %q, want %q", res.EndpointLabel, want)
+	}
+}
+
+// 关闭直连回退时，探测不得为诊断而直连，避免账号凭据绕过用户明确配置的代理。
+func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	res := TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
+		Mode:             model.OutboundProxyModeManual,
+		Protocol:         model.OutboundProxyProtocolHTTP,
+		Host:             "127.0.0.1",
+		Port:             closedPort(t),
+		FallbackToDirect: false,
+	}, OutboundProbe{BaseURL: server.URL, AccessToken: "token-1"}, 0)
+
+	if res.Success || res.FellBackToDirect {
+		t.Fatalf("strict proxy failure should not fall back: %+v", res)
+	}
+	if hits != 0 {
+		t.Fatalf("strict mode leaked %d direct request(s)", hits)
+	}
+}
+
+// 无可用代理且关闭直连回退时，必须在发起任何请求前给出明确原因。
+func TestOutboundProxyBlocksStrictWithoutRoute(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  model.OutboundProxyConfig
+		port int
+		want string
+	}{
+		{
+			name: "manual without host",
+			cfg:  model.OutboundProxyConfig{Mode: model.OutboundProxyModeManual, FallbackToDirect: false},
+			want: "未配置有效的主机与端口",
+		},
+		{
+			name: "manual pointing at studio itself",
+			cfg:  model.OutboundProxyConfig{Mode: model.OutboundProxyModeManual, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 8321, FallbackToDirect: false},
+			port: 8321,
+			want: "本地监听端口",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			res := TestOutboundProxy(context.Background(), test.cfg, OutboundProbe{}, test.port)
+			if res.Success || !strings.Contains(res.Error, test.want) {
+				t.Fatalf("result = %+v, want error containing %q", res, test.want)
+			}
+		})
+	}
+}
+
+// closedPort 返回一个刚释放、必定拒绝连接的本地端口。
+func closedPort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port: %v", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatalf("release port: %v", err)
+	}
+	return port
+}
