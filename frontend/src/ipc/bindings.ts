@@ -575,6 +575,15 @@ export const StudioApi = {
     }
   },
 
+  refreshHosts: async (): Promise<HostDetailedStatus[]> => {
+    try {
+      return ((await StudioService.refreshHosts()) as unknown as HostDetailedStatus[]) || [];
+    } catch (err) {
+      console.warn('[IPC] refreshHosts fallback:', err);
+      return [];
+    }
+  },
+
   checkHostVersions: async (force: boolean = false): Promise<HostDetailedStatus[]> => {
     try {
       return ((await StudioService.checkHostVersions(force)) as unknown as HostDetailedStatus[]) || [];

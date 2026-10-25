@@ -156,11 +156,25 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         {connectedKeys.length === 0 ? (
           /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
           <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs">
-            <div className="flex items-center gap-1.5 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
-              <Link size={13} className="text-[var(--studio-text-accent)]" />
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                接入本地开发工具
-              </span>
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1.5">
+                <Link size={13} className="text-[var(--studio-text-accent)]" />
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  接入本地开发工具
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRefreshHost('cli')}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="重新检测本地开发工具安装状态"
+              >
+                <RotateCw
+                  size={10}
+                  className={refreshingHost ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
+                />
+                <span>检测</span>
+              </button>
             </div>
 
             <div className="flex flex-col gap-1.5">

@@ -594,6 +594,9 @@ export interface HostDetailedStatus {
 export interface HostStatusEvent {
   host_type: string;
   name: string;
+  is_installed?: boolean;
+  install_path?: string;
+  version?: string;
   is_running: boolean;
   integration_state: string;
   port: number;
@@ -1465,6 +1468,10 @@ export const StudioService = {
   /** GetHosts 扫描并返回宿主环境探测状态 */
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
+  },
+  /** RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性） */
+  refreshHosts(): Promise<HostDetailedStatus[]> {
+    return call("StudioService.RefreshHosts");
   },
   /** GetLogPayload 获取请求与响应详细数据 */
   getLogPayload(logID: string): Promise<ActivityPayload | null> {

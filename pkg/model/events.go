@@ -11,6 +11,9 @@ type ProxyStatusEvent struct {
 type HostStatusEvent struct {
 	HostType         HostType `json:"host_type"`
 	Name             string   `json:"name"`
+	IsInstalled      bool     `json:"is_installed"`
+	InstallPath      string   `json:"install_path,omitempty"`
+	Version          string   `json:"version,omitempty"`
 	IsRunning        bool     `json:"is_running"`
 	IntegrationState string   `json:"integration_state"`
 	Port             int      `json:"port"`

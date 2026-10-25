@@ -110,12 +110,23 @@ export default function App() {
       useUpdateStore.getState().setDownloadState(state);
     });
 
-    // 监听窗口重新获得焦点（1:1 对齐 CMP onWindowFocusGained）：即时增量感知宿主切号与活跃状态
-    const handleWindowFocus = () => {
+    // 监听窗口重新获得焦点与可见性恢复（对齐 CMP onWindowFocusGained）：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
+    let lastFocusTrigger = 0;
+    const handleWindowActive = () => {
+      const now = Date.now();
+      if (now - lastFocusTrigger < 800) return;
+      lastFocusTrigger = now;
       StudioApi.syncHostAccounts().catch(() => {});
       StudioApi.getOverviewData().catch(() => {});
+      useOverviewStore.getState().fetchHosts(true).catch(() => {});
     };
-    window.addEventListener('focus', handleWindowFocus);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleWindowActive();
+      }
+    };
+    window.addEventListener('focus', handleWindowActive);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     loadData();
     const usagePreloadTimer = window.setTimeout(preloadDefaultUsageStats, 400);
 
@@ -131,7 +142,8 @@ export default function App() {
       cancelHostStatus();
       cancelUpdate();
       cancelUpdateDownload();
-      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('focus', handleWindowActive);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [initTheme, loadData]);
 

@@ -189,6 +189,9 @@ func NewStudioServiceWithDependencies(
 		eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         status.Type,
 			Name:             status.Name,
+			IsInstalled:      status.IsInstalled,
+			InstallPath:      status.InstallPath,
+			Version:          status.Version,
 			IsRunning:        status.IsRunning,
 			IntegrationState: status.IntegrationState,
 			Port:             port,
@@ -3626,6 +3629,11 @@ func (s *StudioService) GetHosts() []model.HostDetailedStatus {
 	return s.getHosts(false)
 }
 
+// RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性）
+func (s *StudioService) RefreshHosts() []model.HostDetailedStatus {
+	return s.getHosts(true)
+}
+
 // getHosts 探测宿主状态；fresh 为 true 时绕过探测缓存（强一致场景）。
 func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
 	return s.getHostsContext(s.operationContext(), fresh)
@@ -3740,6 +3748,9 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 					HostType:         item.Type,
 					Name:             item.Name,
+					IsInstalled:      item.IsInstalled,
+					InstallPath:      item.InstallPath,
+					Version:          item.Version,
 					IsRunning:        item.IsRunning,
 					IntegrationState: string(item.IntegrationState),
 					Port:             port,

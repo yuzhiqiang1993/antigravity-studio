@@ -181,7 +181,16 @@ func hostInstallationCandidates(goos, home string, hostType model.HostType, gete
 		}
 	}
 	if hostType == model.HostTypeCLI && goos != "windows" {
-		for _, base := range []string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local/bin"), filepath.Join(home, ".cargo/bin"), filepath.Join(home, "bin"), filepath.Join(home, "go/bin")} {
+		for _, base := range []string{
+			"/opt/homebrew/bin",
+			"/usr/local/bin",
+			filepath.Join(home, ".local/bin"),
+			filepath.Join(home, ".gemini/antigravity/bin"),
+			filepath.Join(home, ".antigravity/bin"),
+			filepath.Join(home, ".cargo/bin"),
+			filepath.Join(home, "bin"),
+			filepath.Join(home, "go/bin"),
+		} {
 			paths = append(paths, filepath.Join(base, "agy"))
 		}
 	}
