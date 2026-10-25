@@ -76,7 +76,7 @@ func NewDownloaderWithSignaturePolicy(downloadsDir string, policy SignaturePolic
 				if len(via) > maxRedirects {
 					return errors.New("too many update redirects")
 				}
-				return nil
+				return validateAssetURL(req.URL.String())
 			},
 		},
 		downloadDir:     downloadsDir,
@@ -417,6 +417,7 @@ func siblingURL(raw, sibling string) string {
 		return ""
 	}
 	parsed.Path = strings.TrimSuffix(parsed.Path, filepath.Base(parsed.Path)) + sibling
+	parsed.RawPath = ""
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return parsed.String()

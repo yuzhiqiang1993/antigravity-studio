@@ -1,7 +1,7 @@
 // Package update 实现应用更新检查。
 //
-// 1:1 对齐 CMP `data/update/UpdateChecker.kt`：
-// 拉取静态 latest.json，按 SemVer 比较版本，并解析当前平台对应的安装包。
+// 拉取静态 latest.json，按 SemVer 比较版本，并解析当前 MyGo 平台产物。
+// 更新来源与签名协议保留历史契约；CMP 资产名不能证明属于 Go 产品。
 package update
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -68,55 +69,87 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	return &release, nil
 }
 
-// ResolvePlatformAsset 选择当前平台与架构的安装包（对齐 CMP resolvePlatformAsset）。
+// ResolvePlatformAsset selects only exact MyGo 0.5.5 output names. A signed
+// legacy CMP name still does not establish Go product identity on the shared channel.
 func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
-	if release == nil {
+	asset := resolvePlatformCandidate(release, goos, goarch)
+	if asset == nil || !hasSignatureMetadata(release, asset) {
 		return nil
 	}
-	platform := ""
-	switch {
-	case strings.Contains(goos, "darwin"):
-		platform = "macos"
-	case strings.Contains(goos, "windows"):
-		platform = "windows"
-	case strings.Contains(goos, "linux"):
-		platform = "linux"
-	default:
-		return nil
-	}
+	return asset
+}
 
-	arch := ""
-	switch goarch {
-	case "arm64", "aarch64":
-		arch = "arm64"
-	case "amd64", "x86_64", "x64":
-		arch = "x64"
-	default:
+func resolvePlatformCandidate(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
+	if release == nil || release.Draft {
 		return nil
 	}
-
-	match := func(wantArch string) *model.ReleaseAsset {
-		for i := range release.Assets {
-			asset := &release.Assets[i]
-			name := strings.ToLower(asset.Name)
-			if asset.DownloadURL == "" || !strings.Contains(name, "-"+platform+"-"+wantArch) {
-				continue
-			}
-			if canLaunchInstaller(goos, name) {
-				return asset
-			}
+	var unsigned *model.ReleaseAsset
+	for _, name := range platformAssetNames(release.CleanVersion(), goos, goarch) {
+		asset := uniqueAsset(release, name)
+		if asset == nil || asset.SizeBytes <= 0 || validateAssetURL(asset.DownloadURL) != nil {
+			continue
 		}
+		if hasSignatureMetadata(release, asset) {
+			return asset
+		}
+		if unsigned == nil {
+			unsigned = asset
+		}
+	}
+	return unsigned
+}
+
+// Names follow mygo.config.ts and MyGo's dmgFileName, setupFileName,
+// writeDeb and writeArchive. Do not add old aliases without Go release evidence.
+func platformAssetNames(version, goos, goarch string) []string {
+	if !releaseVersionPattern.MatchString(version) || (goarch != "amd64" && goarch != "arm64") {
 		return nil
 	}
+	switch goos {
+	case "darwin":
+		return []string{"Antigravity Studio " + version + " " + goarch + ".dmg", "Antigravity Studio " + version + ".dmg"}
+	case "windows":
+		return []string{"Antigravity Studio Setup " + version + " " + goarch + ".exe"}
+	case "linux":
+		debVersion := version
+		if i := strings.IndexByte(debVersion, '-'); i >= 0 {
+			debVersion = debVersion[:i] + "~" + strings.ReplaceAll(debVersion[i+1:], "-", ".")
+		}
+		debVersion = strings.ReplaceAll(debVersion, "+", "~")
+		// Prefer the distro-neutral archive; a deb is a manual-install fallback.
+		return []string{"antigravity-studio-" + version + "-linux-" + goarch + ".tar.gz", "antigravity-studio_" + debVersion + "_" + goarch + ".deb"}
+	default:
+		return nil
+	}
+}
 
-	if asset := match(arch); asset != nil {
-		return asset
+const releaseVersionExpression = `[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`
+
+var releaseVersionPattern = regexp.MustCompile(`^` + releaseVersionExpression + `$`)
+
+func uniqueAsset(release *model.ReleaseInfo, name string) *model.ReleaseAsset {
+	var found *model.ReleaseAsset
+	for i := range release.Assets {
+		if release.Assets[i].Name == name {
+			if found != nil {
+				return nil
+			}
+			found = &release.Assets[i]
+		}
 	}
-	// Windows ARM64 可运行 x64 包，缺失原生包时回退
-	if platform == "windows" && arch == "arm64" {
-		return match("x64")
+	return found
+}
+
+// Presence is only a preflight gate, not proof of trust. Downloader verifies the
+// signed bytes, version, final asset name, size and digest before publishing a file.
+func hasSignatureMetadata(release *model.ReleaseInfo, asset *model.ReleaseAsset) bool {
+	for _, suffix := range []string{manifestSuffix, signatureSuffix} {
+		sidecar := uniqueAsset(release, asset.Name+suffix)
+		if sidecar == nil || sidecar.SizeBytes <= 0 || sidecar.DownloadURL != siblingURL(asset.DownloadURL, asset.Name+suffix) {
+			return false
+		}
 	}
-	return nil
+	return true
 }
 
 // BuildResult 组装 RPC 返回体。
@@ -144,8 +177,10 @@ func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarc
 	if release.PublishedAt != nil {
 		result.PublishedAt = *release.PublishedAt
 	}
-	if asset := ResolvePlatformAsset(release, goos, goarch); asset != nil {
-		result.DownloadURL = asset.DownloadURL
+	if asset := resolvePlatformCandidate(release, goos, goarch); asset != nil {
+		if hasSignatureMetadata(release, asset) {
+			result.DownloadURL = asset.DownloadURL
+		}
 		result.AssetName = asset.Name
 		result.AssetSize = asset.SizeBytes
 	}

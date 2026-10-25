@@ -69,10 +69,13 @@ type UpdateCheckResult struct {
 	LatestVersion  string `json:"latest_version"`
 	ReleaseURL     string `json:"release_url"`
 	ReleaseNotes   string `json:"release_notes"`
-	DownloadURL    string `json:"download_url"`
-	PublishedAt    string `json:"published_at"`
-	AssetName      string `json:"asset_name,omitempty"`
-	AssetSize      int64  `json:"asset_size,omitempty"`
+	// DownloadURL is empty without a matching asset and both signature sidecars.
+	// A non-empty value still requires signature/digest verification on download.
+	DownloadURL string `json:"download_url"`
+	PublishedAt string `json:"published_at"`
+	// AssetName identifies a matching MyGo asset, even if signing metadata is absent.
+	AssetName string `json:"asset_name,omitempty"`
+	AssetSize int64  `json:"asset_size,omitempty"`
 }
 
 // UpdateManifest 发布方签名清单（对齐 CMP `UpdateManifest`）。

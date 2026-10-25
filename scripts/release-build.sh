@@ -1,13 +1,33 @@
 #!/bin/sh
 # 发布构建：前端自研 chunk + Go 代码混淆，MyGo 照常负责资源嵌入与打包。
 # 普通 `task build` / `task dev` 不受影响。
+# 仅支持 macOS/Linux POSIX 构建宿主，不是 PowerShell/CMD 原生入口。
 set -eu
+
+case "$(uname -s)" in
+Darwin|Linux) ;;
+*)
+	echo "release-build.sh requires a macOS/Linux POSIX host; native Windows: use task build for an ordinary build, or a macOS/Linux runner for obfuscated releases." >&2
+	exit 1
+	;;
+esac
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 platform=${1:-darwin/arm64}
 garble_bin="$root/.mygo/tools/bin/garble"
 shim_dir="$root/.mygo/tools/shim"
 module=github.com/yuzhiqiang1993/antigravity-studio-core-go
+
+case "$platform" in
+darwin/amd64|darwin/arm64|darwin/universal|linux/amd64|linux/arm64) ;;
+windows/amd64|windows/arm64)
+	if ! command -v makensis >/dev/null 2>&1; then
+		echo "Windows release packaging requires NSIS (makensis) on this POSIX host. Install NSIS and retry; a bare EXE is not a Setup installer." >&2
+		exit 1
+	fi
+	;;
+*) echo "unsupported release target: $platform" >&2; exit 1 ;;
+esac
 
 if [ ! -x "$garble_bin" ]; then
 	echo "garble not found at $garble_bin; run: task tools:garble" >&2
@@ -41,6 +61,8 @@ cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
 
 cd "$root"
+# Preserve MyGo's final names: renaming after signing invalidates assetName/sidecars.
+version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 env \
 	PATH="$shim_dir:$PATH" \
 	STUDIO_OBFUSCATE=1 \
@@ -53,17 +75,38 @@ env \
 	CGO_ENABLED=0 \
 	bunx mygo build -platform "$platform"
 
-case "$platform" in
-darwin*)
-	out="$root/build/${platform%/*}-${platform#*/}"
-	app=$(find "$out" -maxdepth 1 -name '*.app' -print | head -n 1)
-	if [ -z "$app" ]; then
-		echo "no .app in $out" >&2
+# MyGo 0.5.5 replaces this target directory from staging on successful builds.
+# Check exact output names, not any EXE or only the CLI exit status.
+out="$root/build/${platform%/*}-${platform#*/}"
+arch=${platform#*/}
+require_file() {
+	if [ ! -s "$1" ]; then
+		echo "[release-check] FAILED: missing or empty artifact: $1" >&2
 		exit 1
 	fi
-	"$root/scripts/check-release-binary.sh" "$app/Contents/MacOS/$(basename "$app" .app)"
+}
+case "$platform" in
+darwin/*)
+	bin="$out/Antigravity Studio.app/Contents/MacOS/Antigravity Studio"
+	if [ "$arch" = universal ]; then
+		require_file "$out/Antigravity Studio $version.dmg"
+	else
+		require_file "$out/Antigravity Studio $version $arch.dmg"
+	fi
+	;;
+windows/*)
+	bin="$out/Antigravity Studio.exe"
+	require_file "$out/Antigravity Studio Setup $version $arch.exe"
+	;;
+linux/*)
+	bin="$out/antigravity-studio"
+	deb_version=$(printf '%s' "$version" | sed 's/-/~/; s/-/./g; s/+/~/g')
+	require_file "$out/antigravity-studio_${deb_version}_$arch.deb"
+	require_file "$out/antigravity-studio-$version-linux-$arch.tar.gz"
 	;;
 esac
+require_file "$bin"
+"$root/scripts/check-release-binary.sh" "$bin"
 
 # 混淆后仍要通过反射按原名找到 RPC 服务，否则前端调用会全部失败。
 probe="$root/.mygo/tools/rpcprobe"
@@ -76,3 +119,6 @@ if [ "$("$probe")" != "$want" ]; then
 	exit 1
 fi
 echo "[release-check] OK: RPC names survive obfuscation"
+echo "[release-check] Packaging checks passed; NOT yet a trusted update publication."
+echo "[release-check] Publication remains blocked until the approved channel provides matching final asset names, assetName manifests, .manifest.json.sig sidecars and latest.json."
+echo "[release-check] This script does not generate update signatures or latest.json; MyGo update-*.json is not the pkg/update signing protocol."
