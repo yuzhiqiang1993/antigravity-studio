@@ -74,36 +74,41 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
   const effectiveTestStatus = testStatus ?? state.testStatus ?? null;
   const isTesting = effectiveTestStatus?.status === 'PENDING';
   const brand = MODEL_BRANDS[state.brand] ?? MODEL_BRANDS.CUSTOM;
-  const hasMoreActions = Boolean(state.onOpenInfoDetail || state.onEdit || state.onDelete);
+  const hasMoreActions = Boolean(state.onOpenInfoDetail || state.onEdit || state.onDelete || state.onTest);
 
   const testMeta = (() => {
     switch (effectiveTestStatus?.status) {
       case 'SUCCESS': {
         const latency = `${effectiveTestStatus.latencyMs ?? 0}ms`;
         return {
-          icon: <CheckCircle2 size={16} />,
+          icon: <CheckCircle2 size={13} />,
+          label: latency,
           color: 'var(--studio-status-success, #047857)',
+          bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 10%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
           tooltip: fillTemplate(s.modelsTestSuccess, { latency }),
         };
       }
       case 'PENDING':
         return {
-          icon: <RefreshCw size={16} />,
+          icon: <RefreshCw size={13} className="animate-spin" />,
+          label: s.modelsTesting,
           color: 'var(--studio-status-warning, #92400E)',
+          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 10%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
           tooltip: s.modelsTesting,
         };
       case 'ERROR':
         return {
-          icon: <AlertCircle size={16} />,
+          icon: <AlertCircle size={13} />,
+          label: s.modelsTestFailed,
           color: 'var(--md-sys-color-error, #B91C1C)',
+          bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 10%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 30%, transparent)',
           tooltip: effectiveTestStatus.error ?? s.modelsTestFailed,
         };
       default:
-        return {
-          icon: <Gauge size={16} />,
-          color: 'var(--md-sys-color-primary, #0284C7)',
-          tooltip: s.modelsTestConnection,
-        };
+        return null;
     }
   })();
 
@@ -126,7 +131,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
     <div
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`relative flex min-w-0 w-full flex-col gap-4 rounded-2xl border p-5 transition-all duration-200 ${
+      className={`relative flex min-w-0 w-full flex-col gap-3.5 rounded-2xl border p-4 transition-all duration-200 ${
         state.isEnabled
           ? isHovered
             ? '-translate-y-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.06)]'
@@ -145,7 +150,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
           <ModelBrandChip brand={state.brand} size={36} />
 
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="min-w-0 break-words text-[16px] font-semibold leading-snug" title={state.title}>
+            <span className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={state.title}>
               {state.title}
             </span>
             {state.subtitle && state.subtitle !== state.title && (
@@ -161,18 +166,6 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {state.onTest && (
-            <ActionSquareIcon
-              icon={testMeta.icon}
-              contentDescription={testMeta.tooltip}
-              tint={testMeta.color}
-              containerColor={`color-mix(in srgb, ${testMeta.color} 8%, transparent)`}
-              borderColor={`color-mix(in srgb, ${testMeta.color} 28%, transparent)`}
-              iconClassName={isTesting ? 'animate-spin' : undefined}
-              onClick={isTesting ? null : state.onTest}
-            />
-          )}
-
           <ActionSquareIcon
             icon={state.isEnabled ? <Eye size={16} /> : <EyeOff size={16} />}
             contentDescription={state.isEnabled ? s.modelsEnabledDesc : s.modelsDisabledDesc}
@@ -209,6 +202,23 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
                 align="right"
                 minWidth={176}
               >
+                {state.onTest && (
+                  <StudioDropdownMenuItem
+                    leadingIcon={
+                      isTesting ? (
+                        <RefreshCw size={14} className="animate-spin text-[var(--studio-status-warning,#92400E)]" />
+                      ) : (
+                        <Gauge size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+                      )
+                    }
+                    text={isTesting ? s.modelsTesting : s.modelsTestConnection}
+                    disabled={isTesting}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      state.onTest!();
+                    }}
+                  />
+                )}
                 {state.onOpenInfoDetail && (
                   <StudioDropdownMenuItem
                     leadingIcon={<Info size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />}
@@ -251,6 +261,26 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
 
       {/* 2. 能力胶囊行 */}
       <div className="flex flex-wrap items-center gap-2">
+        {testMeta && (
+          <StudioTooltip text={testMeta.tooltip} position="above">
+            <button
+              type="button"
+              disabled={isTesting || !state.onTest}
+              onClick={state.onTest ?? undefined}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition-all duration-150 ${
+                state.onTest && !isTesting ? 'cursor-pointer hover:brightness-[1.04] active:scale-[0.98]' : 'cursor-default'
+              }`}
+              style={{
+                backgroundColor: testMeta.bg,
+                borderColor: testMeta.border,
+                color: testMeta.color,
+              }}
+            >
+              <span className="flex shrink-0 items-center justify-center">{testMeta.icon}</span>
+              <span className="whitespace-nowrap font-mono">{testMeta.label}</span>
+            </button>
+          </StudioTooltip>
+        )}
         {state.supportsVision && (
           <CapabilityPill
             icon={<Sparkles size={14} />}
