@@ -74,7 +74,6 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   onToggleSelectGroup,
   onToggleSelectSession,
   onSelectAllVisible,
-  onClearSelection,
   onRename,
   onMove,
   onBatchMove,

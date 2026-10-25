@@ -52,7 +52,6 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
   buckets,
   isDark = false,
   timeRange = '7d',
-  costsIncomplete = true,
 }) => {
   const { s, language } = useTranslation();
   const isEnglish = language === 'en-US';

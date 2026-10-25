@@ -4,7 +4,7 @@ import type { AppConfig } from '../../../types';
 import type { OutboundProxyInspection } from '../../../mygo';
 import { useTranslation } from '../../../i18n';
 import { StudioPillGroup } from '../components/StudioPillGroup';
-import { Check, Loader2, ArrowRight } from 'lucide-react';
+import { Loader2, ArrowRight } from 'lucide-react';
 
 /** 出站代理连接方式（1:1 对齐 CMP `OutboundProxyMode`）。 */
 export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
@@ -106,20 +106,6 @@ export const OutboundProxyModePillGroup: React.FC<{
     />
   );
 };
-
-/** 模式说明（1:1 对齐 CMP `OutboundProxySettingsCard` 的 `modeDescription` 分支）。 */
-export function modeDescription(mode: OutboundProxyMode, s: ReturnType<typeof useTranslation>['s']): string {
-  switch (mode) {
-    case 'auto':
-      return s.settingsOutboundAutoDescription;
-    case 'direct':
-      return s.settingsOutboundDirectDescription;
-    case 'system':
-      return s.settingsOutboundSystemDescription;
-    case 'manual':
-      return s.settingsOutboundManualDescription;
-  }
-}
 
 /**
  * 手动代理紧凑表单（1:1 对齐 CMP `CompactManualProxyForm`）。
@@ -577,6 +563,3 @@ export const OutboundProxySettingsCard: React.FC<{
     </section>
   );
 };
-
-/** 已保存提示（对齐 CMP `s.settingsOutboundProxySaved` 的 Snackbar 语义）。 */
-export const OutboundProxySavedIcon: React.FC = () => <Check size={14} />;

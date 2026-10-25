@@ -1032,13 +1032,6 @@ func (c *responseIdentityCapture) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// copyResponseWithModelObservation 不预读、不改变响应字节，只旁路保留至多 64 KiB。
-// 超限或非 JSON 的响应不推断身份；复制失败仍保留已取得的有效 JSON 观测。
-func copyResponseWithModelObservation(w io.Writer, body io.Reader, onModel func(string)) (bool, error) {
-	metrics, err := copyResponseWithUsageObservation(w, body, onModel)
-	return metrics.ResponseError, err
-}
-
 func copyResponseWithUsageObservation(w io.Writer, body io.Reader, onModel func(string)) (*SSEMetrics, error) {
 	capture := &responseIdentityCapture{}
 	_, err := io.Copy(w, io.TeeReader(body, capture))

@@ -13,7 +13,6 @@ export interface EcosystemCockpitBannerProps {
  * 仅在用户已安装 IDE 且未安装 Cockpit 插件时温和呈现引导提示。
  */
 export const EcosystemCockpitBanner: React.FC<EcosystemCockpitBannerProps> = ({
-  isDark = false,
   className,
 }) => {
   const { s } = useTranslation();

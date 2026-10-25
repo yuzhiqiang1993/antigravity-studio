@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AlertCircle, Gauge, Scissors, Circle } from 'lucide-react';
+import { AlertCircle, Gauge, Circle } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../providerUtils';
@@ -764,6 +764,3 @@ const LegendDot: React.FC<{ color: string; label: string }> = ({ color, label })
 
 /** 策略保存动作类型（供外部复用）。 */
 export type PolicySaveAction = (policy: ModelCompressionPolicy | null) => Promise<boolean> | boolean;
-
-/** 内部导出：压缩策略剪刀图标（用于外部装饰场景）。 */
-export const PolicyScissorsIcon = Scissors;

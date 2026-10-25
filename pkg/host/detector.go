@@ -1227,34 +1227,3 @@ func removeProxyFromSettings(file string) error {
 	}
 	return os.WriteFile(file, newData, 0644)
 }
-
-func setProxyInCliSettings(file string, proxyURL string) error {
-	_ = os.MkdirAll(filepath.Dir(file), 0755)
-	cfg := make(map[string]any)
-	if data, err := os.ReadFile(file); err == nil {
-		_ = json.Unmarshal(data, &cfg)
-	}
-	cfg["proxy"] = proxyURL
-	newData, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(file, newData, 0644)
-}
-
-func removeProxyFromCliSettings(file string) error {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil
-	}
-	cfg := make(map[string]any)
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil
-	}
-	delete(cfg, "proxy")
-	newData, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(file, newData, 0644)
-}

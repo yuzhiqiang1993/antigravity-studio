@@ -110,14 +110,6 @@ func (r *Registry) InvalidateGlobalPool() {
 	}
 }
 
-// buildGlobalClient 构造全局单例客户端。
-func (r *Registry) buildGlobalClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: r.buildGlobalTransport(),
-	}
-}
-
 // buildGlobalTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
 //
 // Proxy 走动态选路：未配置出站代理时等价于 `http.ProxyFromEnvironment`，

@@ -56,7 +56,7 @@ function TickerContentTransition({ itemKey, children }: { itemKey: string; child
 
 /** Live FIFO only: logs complete known requests, never initiate history playback. */
 export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
-  activeSessions = [], recentLogs = [], proxyPort, isGatewayRunning, isDark = false,
+  activeSessions = [], recentLogs = [], isGatewayRunning, isDark = false,
   isPrivacy = false, isCollapsed = false, onCollapseClick, onViewAllLogs,
 }) => {
   const { s, language } = useTranslation();

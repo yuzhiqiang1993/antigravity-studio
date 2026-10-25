@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -625,17 +624,6 @@ func readCredentialFileEmail(path string) (string, error) {
 func dirExists(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && info.IsDir()
-}
-
-func injectMacKeychain(account, secretData string) error {
-	// security add-generic-password -s "gemini" -a "antigravity" -w "..." -U
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "security", "add-generic-password", "-s", "gemini", "-a", "antigravity", "-w", secretData, "-U")
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("security 命令执行失败: %w", err)
-	}
-	return nil
 }
 
 func (c *AccountSwitchCoordinator) injectIdeCredentials(acc model.AccountInfo) model.AccountSwitchTargetResult {

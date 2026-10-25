@@ -3118,13 +3118,6 @@ func sniffModelFromHeaders(header http.Header) string {
 	return ""
 }
 
-func sniffModelID(bodyBytes []byte, path string) string {
-	if id := extractExplicitModelID(bodyBytes, path); id != "" {
-		return id
-	}
-	return "gemini-2.5-pro"
-}
-
 func extractExplicitModelID(bodyBytes []byte, path string) string {
 	var m struct {
 		Model               string `json:"model"`

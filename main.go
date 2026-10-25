@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	AppUniqueID           = "com.yuzhiqiang.antigravity.studio"
 	QuitWatchdogTimeoutMs = 2000
 	MinWindowWidth        = 1360
 	MinWindowHeight       = 760

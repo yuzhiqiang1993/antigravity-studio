@@ -168,7 +168,6 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   lastSwitchApplyToIde,
   lastSwitchApplyToAppCli,
   hosts,
-  isIdeActive,
   isPrivacyMode,
   isSwitching,
   onConfirm,

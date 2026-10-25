@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 
 /**
  * 环形配额仪表盘（1:1 对齐 CMP `animation/StudioCircularGauge.kt`）
@@ -96,41 +95,6 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
     </svg>
   );
 };
-
-/** 账号首字母圆形头像（1:1 对齐 CMP `AccountPoolRelayDialogComponents.kt::AccountAvatar`） */
-export const AccountAvatar: React.FC<{
-  letter: string;
-  size?: number;
-  className?: string;
-}> = ({ letter, size = 26, className }) => (
-  <div
-    className={`flex shrink-0 items-center justify-center rounded-full ${className ?? ''}`}
-    style={{
-      width: size,
-      height: size,
-      backgroundColor:
-        'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 16%, transparent)',
-      color: 'var(--md-sys-color-primary, #0284C7)',
-      fontSize: Math.max(10, Math.round(size * 0.46)),
-      fontWeight: 700,
-    }}
-  >
-    {(letter || '?').slice(0, 1).toUpperCase()}
-  </div>
-);
-
-/** 旋转加载指示器（1:1 对齐 CMP `studioRotating` 规范动效） */
-export const StudioSpinner: React.FC<{ size?: number; className?: string; color?: string }> = ({
-  size = 14,
-  className,
-  color,
-}) => (
-  <Loader2
-    size={size}
-    className={`animate-spin ${className ?? ''}`}
-    style={color ? { color } : undefined}
-  />
-);
 
 /**
  * 平滑记忆数字动画（1:1 对齐 CMP `rememberAnimatedQuotaPercentage`）

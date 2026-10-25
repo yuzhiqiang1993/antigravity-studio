@@ -414,6 +414,3 @@ const MetricColumnCard: React.FC<{
     </span>
   </div>
 );
-
-/** 供外部复用：空态图标。 */
-export const LatencyEmptyIcon = Timer;
