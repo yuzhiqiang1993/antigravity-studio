@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useThemeStore } from '../../../stores/useThemeStore';
 
 export interface TopologyPinProps {
   /** 贴在卡片左边缘还是右边缘 */
@@ -38,6 +39,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
   dotSize = 4,
   isActive,
 }) => {
+  const reduceMotion = useThemeStore((s) => s.reduceMotion);
   const isLeft = side === 'left';
   const interactive = Boolean(requestId && onHover);
   const active = isActive ?? Boolean(requestId);
@@ -54,7 +56,8 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
 
   return (
     <div
-      className="absolute z-20 pointer-events-none select-none"
+      className="studio-topology-pin absolute z-20 pointer-events-none select-none"
+      data-motion-enabled={!reduceMotion}
       style={{
         [side]: 0,
         top,
@@ -72,7 +75,6 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
         style={{
           transform: hovered ? 'scale(1.2)' : 'scale(1)',
           transformOrigin: origin,
-          transition: 'transform 120ms ease',
         }}
       >
         {/* 1. 活跃会话工作状态：半圆波纹向卡片内侧舒展扩散 (平缓微澜) */}
@@ -84,10 +86,8 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
               r={rRing}
               fill="none"
               stroke={dotColor}
-              style={{
-                transformOrigin: origin,
-                animation: 'studio-semi-ripple 2200ms cubic-bezier(0.16, 0.4, 0.2, 1) infinite',
-              }}
+              className="studio-topology-pin-ripple"
+              style={{ transformOrigin: origin }}
             />
             <circle
               cx={cx}
@@ -95,10 +95,8 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
               r={rRing}
               fill="none"
               stroke={dotColor}
-              style={{
-                transformOrigin: origin,
-                animation: 'studio-semi-ripple 2200ms cubic-bezier(0.16, 0.4, 0.2, 1) 1100ms infinite',
-              }}
+              className="studio-topology-pin-ripple"
+              style={{ transformOrigin: origin, animationDelay: '1100ms' }}
             />
           </>
         )}
@@ -111,10 +109,8 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
           fill="none"
           stroke={ringColor}
           strokeWidth="1.2"
-          style={{
-            transformOrigin: origin,
-            animation: 'studio-breathing 1800ms cubic-bezier(0.4, 0, 0.2, 1) infinite',
-          }}
+          className="studio-topology-pin-ring"
+          style={{ transformOrigin: origin }}
         />
 
         {/* 3. 中心实心半圆点 (活跃时伴随微弱能量脉冲发光) */}
@@ -123,9 +119,9 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
           cy={cy}
           r={rDot}
           fill={dotColor}
+          className={active ? 'studio-topology-pin-core' : undefined}
           style={{
             transformOrigin: origin,
-            animation: active ? 'studio-semi-core-pulse 2200ms cubic-bezier(0.4, 0, 0.2, 1) infinite' : undefined,
             filter: active ? `drop-shadow(0 0 1.2px ${dotColor})` : undefined,
           }}
         />

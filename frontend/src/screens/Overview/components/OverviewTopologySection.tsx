@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { ChevronUp } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
-import type { HostDetailedStatus } from '../../../types';
+import type { ActivityLog, HostDetailedStatus } from '../../../types';
 import type {
   HostKey,
   Point,
@@ -39,12 +37,10 @@ export interface OverviewTopologySectionProps {
   hosts: HostDetailedStatus[];
   activeSessions: any[];
   summary: any;
-  recentLogs?: any[];
+  recentLogs?: ActivityLog[];
   latestEvent?: any;
   isDark?: boolean;
   isPrivacy?: boolean;
-  isTickerCollapsed?: boolean;
-  onTickerCollapseChange?: (collapsed: boolean) => void;
   onCopyAddress?: () => void;
   actualPort?: number;
   operatingHost?: string | null;
@@ -67,8 +63,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   latestEvent,
   isDark = false,
   isPrivacy = false,
-  isTickerCollapsed = false,
-  onTickerCollapseChange,
   onCopyAddress,
   actualPort = 8321,
   operatingHost,
@@ -82,8 +76,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   onViewAllLogs,
   className,
 }) => {
-  const { s } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const hostColumnRef = useRef<HTMLDivElement | null>(null);
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
 
   // 1. 规范化会话与目标聚合
@@ -226,28 +220,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return () => cancelAnimationFrame(id);
   }, [activeHostKeys, targetCards, normalizedSessions.length, syncAllBounds]);
 
-  // 核心：调度底栏折叠/展开动画平滑同步（360ms 逐帧高频追踪，1:1 对齐 CMP 动画联动态）
-  // 当底栏通过 CSS max-height transition 展开或收起时，外层高度在 300ms 内平滑改变，
-  // 中间的宿主、中枢与目标卡片在 Flexbox 布局下随高度垂直滑动重新居中。
-  // 通过逐帧 rAF 追踪，使顶部的光缆、端点圆环和物理连接点与卡片 100% 紧贴同步滑动，杜绝任何滞后与跳变！
-  useEffect(() => {
-    let animId: number;
-    const startMs = performance.now();
-    const durationMs = 360;
-
-    const tick = (nowMs: number) => {
-      syncAllBounds();
-      if (nowMs - startMs < durationMs) {
-        animId = requestAnimationFrame(tick);
-      } else {
-        syncAllBounds();
-      }
-    };
-
-    animId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animId);
-  }, [isTickerCollapsed, syncAllBounds]);
-
   // 卡片增删/让位动效期间的逐帧坐标追踪。
   // 卡片入场、退场与 FLIP 让位都用 transform 位移，transform 不会触发 ResizeObserver，
   // 若只依赖静态测量，光缆端点会留在旧位置、与卡片脱节。此处按需拉起一段 rAF 轮询，
@@ -277,12 +249,13 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     motionRafRef.current = null;
   }, []);
 
-  // 监听大盘容器尺寸与全局窗口缩放
+  // 宿主抽屉改变左列高度时，大盘与卡片尺寸可能不变，仍需重测居中后的锚点。
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
     const ro = new ResizeObserver(() => syncAllBounds());
     ro.observe(container);
+    if (hostColumnRef.current) ro.observe(hostColumnRef.current);
     window.addEventListener('resize', syncAllBounds);
     return () => {
       ro.disconnect();
@@ -751,7 +724,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       {/* 2. 上层三列黄金节点布局：等比三栏对称网格，确保中央中枢绝对水平居中，超宽屏自适应凝聚 */}
       <div className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-4 min-h-[300px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
         {/* 左列：开发工具接入通道机架 (靠左对齐，宽 288px 紧凑机架) */}
-        <div className="justify-self-start">
+        <div ref={hostColumnRef} className="justify-self-start">
           <HostChannelColumn
             hosts={hosts}
             activeSessionCounts={activeSessionCounts}
@@ -808,17 +781,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         </div>
       </div>
 
-      {/* 3. 调度情报底栏 (TopologyTickerBar) 与折叠过渡 */}
+      {/* 3. 调度情报底栏 (TopologyTickerBar) */}
       <div
-        onTransitionEnd={(event) => {
-          if (event.target === event.currentTarget) syncAllBounds();
-        }}
-        className="relative z-20 shrink-0 transition-[height,opacity] duration-300"
-        style={{
-          height: isTickerCollapsed ? 0 : 'auto',
-          minHeight: isTickerCollapsed ? 0 : TOPOLOGY_TICKER_HEIGHT,
-          opacity: isTickerCollapsed ? 0 : 1,
-        }}
+        className="relative z-20 shrink-0"
+        style={{ minHeight: TOPOLOGY_TICKER_HEIGHT }}
       >
         <TopologyTickerBar
           activeSessions={normalizedSessions}
@@ -828,28 +794,9 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           isGatewayRunning={summary?.is_running}
           isDark={isDark}
           isPrivacy={isPrivacy}
-          onCollapseClick={() => onTickerCollapseChange?.(!isTickerCollapsed)}
           onViewAllLogs={onViewAllLogs}
-          isCollapsed={isTickerCollapsed}
         />
       </div>
-
-      {/* 4. 折叠态贴边展开把手 (1:1 对齐 CMP TickerCollapsedExpandHandle) */}
-      {isTickerCollapsed && (
-        <button
-          type="button"
-          onClick={() => onTickerCollapseChange?.(false)}
-          className={`absolute bottom-0 right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer ${
-            isDark
-              ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-          title="展开调度情报栏"
-        >
-          <span>{s.topologyTickerExpand || '展开调度信息'}</span>
-          <ChevronUp size={12} />
-        </button>
-      )}
     </div>
   );
 };

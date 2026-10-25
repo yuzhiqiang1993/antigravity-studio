@@ -1523,7 +1523,7 @@ export const StudioService = {
   getQuotas(): Promise<Record<string, AccountQuotaSnapshot>> {
     return call("StudioService.GetQuotas");
   },
-  /** GetRecentLogs 获取最近调用日志 */
+  /** GetRecentLogs 获取概览最近已结束的调用日志；在途请求由会话事件提供。 */
   getRecentLogs(limit: number): Promise<ActivityLog[]> {
     return call("StudioService.GetRecentLogs", limit);
   },

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import type {
   AccountInfo,
+  ActivityLog,
   HostDetailedStatus,
   SystemSummary,
   TopologyEvent,
@@ -26,7 +27,7 @@ import type { HostKey } from "./types";
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
   accounts?: AccountInfo[];
-  recentLogs?: any[];
+  recentLogs?: ActivityLog[];
   hosts?: HostDetailedStatus[];
   latestEvent?: TopologyEvent | null;
   activeSessions?: ActiveSessionTrack[];
@@ -65,8 +66,8 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       typeof window !== "undefined" &&
       Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
 
-  const [tickerCollapsed, setTickerCollapsed] = useState(false);
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
+  const hostOperationInFlight = useRef(false);
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
   const [isCockpitInstalled, setIsCockpitInstalled] = useState<boolean | null>(null);
@@ -117,6 +118,8 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   }, [hosts]);
 
   const handleToggleProxy = async (hostKey: HostKey, currentActive: boolean) => {
+    if (hostOperationInFlight.current) return;
+    hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     const targetEnabled = !currentActive;
     try {
@@ -129,27 +132,32 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     } catch (err: any) {
       notify.error(`切换代理失败: ${err?.message || "未知错误"}`);
     } finally {
-      setTimeout(() => setOperatingHost(null), 300);
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
     }
   };
 
   const executeControlHost = async (hostKey: HostKey, action: string) => {
+    if (hostOperationInFlight.current) return;
+    hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     try {
       const res = await StudioApi.controlHostProcess(hostKey, action);
       if (res && res.message) {
         notify.info(res.message);
       }
-      setTimeout(onRefresh, 700);
+      await useOverviewStore.getState().fetchHosts();
     } catch (err: any) {
       notify.error(`操作失败: ${err?.message || "未知错误"}`);
     } finally {
-      setTimeout(() => setOperatingHost(null), 800);
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
     }
   };
 
   // 高危操作二次确认防护（1:1 对齐 CMP requestKill / requestRestart ConfirmDialog 机制）
   const handleControlHost = (hostKey: HostKey, action: string) => {
+    if (hostOperationInFlight.current) return;
     const hostTitle = getHostMetaTitle(hostKey);
 
     if (action === "terminate" || action === "stop") {
@@ -249,8 +257,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           latestEvent={latestEvent}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
-          isTickerCollapsed={tickerCollapsed}
-          onTickerCollapseChange={setTickerCollapsed}
+
           onCopyAddress={handleCopyAddress}
           actualPort={port}
           operatingHost={operatingHost}

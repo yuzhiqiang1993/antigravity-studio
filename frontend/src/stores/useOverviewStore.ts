@@ -9,6 +9,17 @@ import type {
 import { StudioApi } from '../ipc/bindings';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 
+const RECENT_LOG_LIMIT = 10;
+let recentLogsRequest = 0;
+const hostProxyOperations = new Set<string>();
+
+function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
+  return [...new Map(logs.filter((log) => log.id && log.status_code !== 0)
+    .map((log) => [log.id, log])).values()]
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, RECENT_LOG_LIMIT);
+}
+
 function mapSessionToTrack(s: any): ActiveSessionTrack {
   let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
   const fp = String(s.flow_phase || s.phase || '').toUpperCase();
@@ -50,17 +61,18 @@ export interface OverviewState {
   recentLogs: ActivityLog[];
   latestEvent: TopologyEvent | null;
   activeSessions: ActiveSessionTrack[];
-  tickerCollapsed: boolean;
+
 
   fetchSummary: () => Promise<void>;
   fetchOverviewData: () => Promise<void>;
   fetchHosts: () => Promise<void>;
-  fetchRecentLogs: (limit?: number) => Promise<void>;
+  fetchRecentLogs: () => Promise<void>;
+  applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
   handleHostStatusChanged: (event: any) => void;
   restartProxy: (desiredPort: number) => Promise<number>;
   setLatestEvent: (event: any) => void;
-  setTickerCollapsed: (collapsed: boolean) => void;
+
   setActiveSessions: (sessions: ActiveSessionTrack[]) => void;
 }
 
@@ -71,7 +83,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   recentLogs: [],
   latestEvent: null,
   activeSessions: [],
-  tickerCollapsed: false,
+
 
   fetchSummary: async () => {
     try {
@@ -111,13 +123,27 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     }
   },
 
-  fetchRecentLogs: async (limit = 10) => {
+  fetchRecentLogs: async () => {
+    const request = ++recentLogsRequest;
+    const before = new Map(get().recentLogs.map((log) => [log.id, log]));
     try {
-      const recentLogs = await StudioApi.getRecentLogs(limit);
-      set({ recentLogs });
+      const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
+      if (request !== recentLogsRequest) return;
+      set((state) => ({
+        // 查询期间到达的终态事件优先，旧快照不能覆盖刚完成的请求。
+        recentLogs: mergeRecentLogs([
+          ...snapshot,
+          ...state.recentLogs.filter((log) => log !== before.get(log.id)),
+        ]),
+      }));
     } catch (e) {
       console.error('[useOverviewStore] fetchRecentLogs error:', e);
     }
+  },
+
+  applyActivityLog: (log) => {
+    if (!log?.id || log.status_code === 0) return;
+    set((state) => ({ recentLogs: mergeRecentLogs([...state.recentLogs, log]) }));
   },
 
   handleHostStatusChanged: (event: any) => {
@@ -146,37 +172,42 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   toggleHostProxy: async (hostType: string, enabled: boolean) => {
+    const key = hostType === 'standalone_app' ? 'app' : hostType === 'vscode' ? 'extension' : hostType;
+    if (hostProxyOperations.has(key)) throw new Error('Host proxy operation already in progress');
+    hostProxyOperations.add(key);
+    const matchesHost = (host: HostDetailedStatus) =>
+      host.type === key || (key === 'app' && host.type === 'standalone_app')
+      || (key === 'extension' && host.type === 'vscode');
     const nextState = enabled ? 'MANAGED' : 'DIRECT';
     const previousHosts = get().hosts;
 
     // 1. 立即乐观更新 UI 状态，确保开关切换具有零延迟即时视觉反馈
     set((state) => ({
-      hosts: state.hosts.map((h) => {
-        const matches =
-          (hostType === 'app' && (h.type === 'app' || h.type === 'standalone_app')) ||
-          (hostType === 'extension' && (h.type === 'extension' || h.type === 'vscode')) ||
-          (hostType === 'cli' && h.type === 'cli') ||
-          (hostType === 'ide' && h.type === 'ide');
-        if (matches) {
-          return { ...h, integration_state: nextState };
-        }
-        return h;
-      }),
+      hosts: state.hosts.map((host) => matchesHost(host) ? { ...host, integration_state: nextState } : host),
     }));
 
     try {
       if (enabled) {
-        await StudioApi.injectHostProxy(hostType);
+        await StudioApi.injectHostProxy(key);
       } else {
-        await StudioApi.restoreHostProxy(hostType);
+        await StudioApi.restoreHostProxy(key);
       }
     } catch (err) {
-      // 失败时回滚乐观更新
-      set({ hosts: previousHosts });
+      // 仅回滚本次操作的接入状态，不覆盖其它宿主或并发探测的新数据。
+      set((state) => ({
+        hosts: state.hosts.map((host) => {
+          const previous = previousHosts.find((item) => item.type === host.type);
+          return matchesHost(host) && previous ? { ...host, integration_state: previous.integration_state } : host;
+        }),
+      }));
       throw err;
     } finally {
       // 异步与后端真实探测状态保持最终一致性
-      await get().fetchHosts();
+      try {
+        await get().fetchHosts();
+      } finally {
+        hostProxyOperations.delete(key);
+      }
     }
   },
 
@@ -199,7 +230,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       set({ latestEvent: event });
     }
   },
-  setTickerCollapsed: (tickerCollapsed) => set({ tickerCollapsed }),
+
   setActiveSessions: (activeSessions) =>
     set({ activeSessions: (activeSessions ?? []).map(mapSessionToTrack) }),
 }));
