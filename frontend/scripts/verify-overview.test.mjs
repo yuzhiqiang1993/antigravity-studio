@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
-import { HostChannelColumn, getCliInstallCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
+import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 
@@ -158,6 +158,14 @@ test('compact hosts retain path and process controls, and busy controls cannot r
   const cli = render([{ ...direct, type: 'cli', integration_state: 'MANAGED' }]);
   assert.match(cli, /aria-label="关闭"/);
   assert.match(cli, /启动命令/);
+});
+
+test('CLI launch command uses pure agy-studio on default gateway port and prefixes CLOUD_CODE_URL only on custom ports', () => {
+  assert.equal(getCliLaunchCommand(8321), 'agy-studio --dangerously-skip-permissions');
+  assert.equal(getCliLaunchCommand(0), 'agy-studio --dangerously-skip-permissions');
+  assert.equal(getCliLaunchCommand(-1), 'agy-studio --dangerously-skip-permissions');
+  assert.equal(getCliLaunchCommand(8322), 'CLOUD_CODE_URL=http://127.0.0.1:8322 agy-studio --dangerously-skip-permissions');
+  assert.equal(getCliLaunchCommand(8045), 'CLOUD_CODE_URL=http://127.0.0.1:8045 agy-studio --dangerously-skip-permissions');
 });
 
 test('CLI install command is POSIX-only and unknown platform renders official manual installation', () => {

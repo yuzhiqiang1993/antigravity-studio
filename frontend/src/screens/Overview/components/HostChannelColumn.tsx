@@ -24,6 +24,7 @@ import {
   HOST_OFFICIAL_URL,
   CLI_LAUNCH_COMMAND,
 } from '../types';
+import { DEFAULT_GATEWAY_PORT } from '../../../utils/gatewayPort';
 import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
 
@@ -33,6 +34,12 @@ export function getCliInstallCommand(platform?: string): string | null {
   return platform === 'darwin' || platform === 'linux'
     ? 'curl -fsSL https://antigravity.google/install.sh | bash'
     : null;
+}
+
+export function getCliLaunchCommand(actualPort: number): string {
+  return actualPort > 0 && actualPort !== DEFAULT_GATEWAY_PORT
+    ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
+    : CLI_LAUNCH_COMMAND;
 }
 
 export function getHostMeta(hostKey: HostKey, s: any) {
@@ -600,10 +607,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
   const handleCopyCliLaunch = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const cmd =
-      actualPort > 0 && actualPort !== 8045
-        ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
-        : CLI_LAUNCH_COMMAND;
+    const cmd = getCliLaunchCommand(actualPort);
     navigator.clipboard.writeText(cmd);
     setCopied(true);
     notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端直接粘贴运行即可');
