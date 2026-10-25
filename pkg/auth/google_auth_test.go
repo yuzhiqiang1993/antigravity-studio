@@ -2,11 +2,51 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+type refreshContextTransport func(*http.Request) (*http.Response, error)
+
+func (f refreshContextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	previous := http.DefaultTransport
+	http.DefaultTransport = refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+		close(started)
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	})
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := (&OAuthFlowManager{}).RefreshAccessTokenContext(ctx, "fixture-refresh")
+		result <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not reach the fake transport")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("refresh lost cancellation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("refresh request outlived cancellation")
+	}
+}
 
 // 浏览器地址栏里的回调地址被原样粘贴时，必须提取出 code，
 // 否则整串 URL 会被当作授权码发给 Google，返回 Malformed auth code。

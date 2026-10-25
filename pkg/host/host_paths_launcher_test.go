@@ -1,0 +1,393 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func pathFixture(t *testing.T, path string, data []byte, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHostPathsInstallationResolution(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty")
+	if err := os.MkdirAll(empty, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "真实 ! % ' & app")
+	exe := filepath.Join(root, "_", "Antigravity.exe")
+	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
+	pathFixture(t, filepath.Join(root, "resources", "app", "package.json"), []byte(`{"version":"2.3.4"}`), 0600)
+	calls := 0
+	discover := func(context.Context, []string) ([]string, error) { calls++; return []string{exe}, nil }
+	found, err := resolveHostCandidates(context.Background(), "windows", model.HostTypeApp, []string{empty}, discover)
+	if err != nil || calls != 1 {
+		t.Fatalf("empty installation blocked App Paths: %+v %v calls=%d", found, err, calls)
+	}
+	canonicalRoot, _ := filepath.EvalSymlinks(root)
+	if found.Root != canonicalRoot || readInstalledAppVersion(found.Executable) != "2.3.4" {
+		t.Fatalf("exe root/version mismatch: %+v", found)
+	}
+	fromDir, err := normalizeHostInstallation(root, "windows", model.HostTypeApp)
+	if err != nil || fromDir != found {
+		t.Fatalf("directory/exe differ: %+v %v", fromDir, err)
+	}
+	calls = 0
+	if _, err := resolveHostCandidates(context.Background(), "windows", model.HostTypeApp, []string{root}, discover); err != nil || calls != 0 {
+		t.Fatalf("valid standard installation used registry: %v %d", err, calls)
+	}
+	if _, err := resolveHostInstallation(context.Background(), model.HostTypeApp, filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("invalid custom path fell back")
+	}
+
+	getenv := func(key string) string { return filepath.Join(dir, key) }
+	paths := hostInstallationCandidates("windows", dir, model.HostTypeApp, getenv, func(string) (string, error) { t.Fatal("unexpected PATH lookup"); return "", nil })
+	for _, base := range []string{"LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"} {
+		if !strings.Contains(strings.Join(paths, "\n"), base) {
+			t.Fatalf("missing installation scope %s: %v", base, paths)
+		}
+	}
+	var lookedUp []string
+	linux := hostInstallationCandidates("linux", dir, model.HostTypeApp, getenv, func(name string) (string, error) {
+		lookedUp = append(lookedUp, name)
+		return filepath.Join(dir, name), nil
+	})
+	if !reflect.DeepEqual(lookedUp, []string{"antigravity"}) || len(linux) != 1 {
+		t.Fatalf("Linux guessed a layout: %v %v", lookedUp, linux)
+	}
+}
+
+func TestHostPathsSettingsShareSnapshotBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode} {
+		settings, err := hostSettingsPath(hostType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dbType := hostType
+		if dbType == model.HostTypeExtension {
+			dbType = model.HostTypeVSCode
+		}
+		db, err := ResolveStateDbPath(dbType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Dir(settings) != filepath.Dir(filepath.Dir(db)) {
+			t.Fatalf("settings/snapshot divergence: %s %s", settings, db)
+		}
+		if runtime.GOOS == "linux" && !strings.HasPrefix(settings, filepath.Join(home, "xdg")) {
+			t.Fatalf("ignored XDG: %s", settings)
+		}
+	}
+}
+
+func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
+	manager := NewHostManager()
+	scanErr := errors.New("fixture scan denied")
+	calls := 0
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { calls++; return nil, scanErr }
+	for i := 0; i < 2; i++ {
+		statuses, err := manager.DetectAllContext(context.Background(), 8321)
+		if !errors.Is(err, scanErr) || len(statuses) != 4 {
+			t.Fatalf("scan error lost: %v %+v", err, statuses)
+		}
+		for _, status := range statuses {
+			if status.ConfigurationState != model.ConfigStateUnavailable {
+				t.Fatalf("scan failure became not-running: %+v", status)
+			}
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("failed scan was cached: %d", calls)
+	}
+	if _, err := manager.hasDeliveryTargetContext(context.Background(), model.HostTypeApp); !errors.Is(err, scanErr) {
+		t.Fatalf("delivery discovery swallowed scan error: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	manager.detectMu.Lock()
+	if _, err := manager.DetectAllContext(ctx, 8321); !errors.Is(err, context.Canceled) {
+		t.Fatalf("blocked detector did not cancel: %v", err)
+	}
+	manager.detectMu.Unlock()
+	manager.scanProcessesHook = func(ctx context.Context) ([]ProcessSnapshot, error) { return nil, ctx.Err() }
+	if _, err := manager.DetectHostContext(ctx, model.HostTypeCLI, 8321); !errors.Is(err, context.Canceled) {
+		t.Fatalf("single detector lost cancellation: %v", err)
+	}
+}
+
+func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(ownership)
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	failure := errors.New("fixture environment read denied")
+	SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, failure }, nil, nil)
+	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	exe := filepath.Join(home, "Antigravity.exe")
+	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
+	manager := NewHostManager()
+	manager.SetCustomPaths(map[string]string{"app": exe})
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
+	status, err := manager.DetectHostContext(context.Background(), model.HostTypeApp, 8321)
+	if !errors.Is(err, failure) || status.ConfigurationState != model.ConfigStateUnavailable {
+		t.Fatalf("environment error became direct: %+v %v", status, err)
+	}
+}
+
+func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX execution; Windows native case is separate")
+	}
+	dir := filepath.Join(t.TempDir(), "中文 ! %PATH% ' &")
+	exe := filepath.Join(dir, "real agy")
+	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$CLOUD_CODE_URL\" \"${ANTIGRAVITY_LS_ADDRESS-unset}\" \"${ANTIGRAVITY_CSRF_TOKEN-unset}\" \"${ANTIGRAVITY_AGENT-unset}\" \"${ANTIGRAVITY_AGENTAPI_EXE-unset}\" \"$@\"\nexit 23\n"), 0700)
+	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
+		t.Fatal(err)
+	}
+	script, err := buildCliLauncher("linux", exe, ownership.launchFile, 8321)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(dir, "agy-studio")
+	pathFixture(t, launcher, []byte(script), 0700)
+	args := []string{"a b", "!", "%PATH%", "x'&y", "中文"}
+	run := func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/bin/sh", append([]string{launcher}, args...)...)
+		cmd.Env = append(os.Environ(), "ANTIGRAVITY_LS_ADDRESS=stale", "ANTIGRAVITY_CSRF_TOKEN=stale", "ANTIGRAVITY_AGENT=stale", "ANTIGRAVITY_AGENTAPI_EXE=stale", "CLOUD_CODE_URL=external")
+		return cmd.CombinedOutput()
+	}
+	out, err := run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 23 {
+		t.Fatalf("exit code: %v %s", err, out)
+	}
+	expected := "http://127.0.0.1:8321\nunset\nunset\nunset\nunset\n" + strings.Join(args, "\n") + "\n"
+	if string(out) != expected {
+		t.Fatalf("path/arguments/environment corrupted: %q", out)
+	}
+	// Changes to a different host must not disable CLI; compact JSON is also valid.
+	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 9000); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := ownership.ReadLaunchReceipt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, _ := json.Marshal(receipt)
+	pathFixture(t, ownership.launchFile, compact, 0600)
+	if _, err := run(); !errors.As(err, &exitErr) || exitErr.ExitCode() != 23 {
+		t.Fatalf("unrelated receipt update disabled CLI: %v", err)
+	}
+	for _, bad := range []string{"{\n\"schema_version\":1,\n\"cliEndpoint\":\"http://127.0.0.1:8321\"\n", `{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321","cliEndpoint":""}`, `{"schema_version":1,"cliEndpoint":""}`} {
+		pathFixture(t, ownership.launchFile, []byte(bad), 0600)
+		if out, err := run(); err == nil || strings.Contains(string(out), "unset") {
+			t.Fatalf("disabled/corrupt receipt launched CLI: %v %s", err, out)
+		}
+	}
+	if err := os.Remove(ownership.launchFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(); err == nil {
+		t.Fatal("retained launcher ran without receipt")
+	}
+}
+
+func TestHostLauncherPreservesUserFiles(t *testing.T) {
+	dir := t.TempDir()
+	previous := GetDefaultOwnershipStore()
+	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	SetDefaultOwnershipStoreForTest(ownership)
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
+	t.Cleanup(func() { SetCliLauncherDirOverride("") })
+	SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+		t.Fatal("CLI must not read unowned global environment")
+		return "", false, nil
+	}, func(string) error { t.Fatal("CLI changed global environment"); return nil }, func() error { t.Fatal("CLI unset global environment"); return nil })
+	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	auxiliary := filepath.Join(dir, ".config", "antigravity", "cli-settings.json")
+	original := []byte(`{"proxy":"external","user":"keep"}`)
+	pathFixture(t, auxiliary, original, 0600)
+	exe := filepath.Join(dir, "agy")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
+	manager := NewHostManager()
+	manager.SetCustomPaths(map[string]string{"cli": exe})
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
+		t.Fatal(err)
+	}
+	if !IsCliLauncherInstalled() {
+		t.Fatal("launcher missing")
+	}
+	if err := manager.RestoreProxy(model.HostTypeCLI); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(auxiliary); err != nil || string(data) != string(original) {
+		t.Fatalf("auxiliary user file touched: %s %v", data, err)
+	}
+	pathFixture(t, GetDefaultCliLauncherPath(), []byte("user script"), 0700)
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err == nil {
+		t.Fatal("overwrote unknown launcher")
+	}
+	if err := UninstallCliLauncher(); err == nil {
+		t.Fatal("deleted unknown launcher")
+	}
+	data, _ := os.ReadFile(GetDefaultCliLauncherPath())
+	if string(data) != "user script" {
+		t.Fatal("unknown launcher modified")
+	}
+}
+
+func TestHostLauncherReceiptFailureRollback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink fixture needs Windows developer mode")
+	}
+	dir := t.TempDir()
+	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
+	t.Cleanup(func() { SetCliLauncherDirOverride("") })
+	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	originalReceipt := []byte(`{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321"}`)
+	target := filepath.Join(dir, "receipt-target.json")
+	pathFixture(t, target, originalReceipt, 0600)
+	if err := os.MkdirAll(filepath.Dir(ownership.launchFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, ownership.launchFile); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "agy")
+	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
+	originalScript, err := buildCliLauncher(runtime.GOOS, exe, ownership.launchFile, 8321)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pathFixture(t, GetDefaultCliLauncherPath(), []byte(originalScript), 0700)
+	if err := enableCliLauncher(ownership, 9000, exe); err == nil {
+		t.Fatal("symlink receipt replacement unexpectedly succeeded")
+	}
+	data, err := os.ReadFile(GetDefaultCliLauncherPath())
+	if err != nil || string(data) != originalScript {
+		t.Fatalf("launcher rollback failed: %v", err)
+	}
+	data, err = os.ReadFile(target)
+	if err != nil || string(data) != string(originalReceipt) {
+		t.Fatalf("receipt target changed: %s %v", data, err)
+	}
+}
+
+type launcherFailController struct{ calls int }
+
+func (c *launcherFailController) GracefulTerminate(context.Context, int) error {
+	c.calls++
+	return errors.New("fixture graceful denied")
+}
+func (c *launcherFailController) ForceKillTree(context.Context, int) error {
+	c.calls++
+	return errors.New("fixture kill denied")
+}
+
+func TestHostLauncherPOSIXStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture executable")
+	}
+	dir := t.TempDir()
+	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(ownership)
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	t.Setenv("CLOUD_CODE_URL", "inherited-stale")
+	exe := filepath.Join(dir, "real app ! % ' &")
+	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s' \"${CLOUD_CODE_URL-unset}\" > started\n"), 0700)
+	manager := &ProcessManager{}
+	manager.SetCustomPaths(map[string]string{"app": exe})
+	result, err := manager.ControlHostProcess(model.HostTypeApp, "start")
+	if err != nil || !result.Success {
+		t.Fatalf("start: %+v %v", result, err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		data, err := os.ReadFile(filepath.Join(dir, "started"))
+		if err == nil && len(data) > 0 {
+			if string(data) != "unset" {
+				t.Fatalf("direct launch inherited stale endpoint: %q", data)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("start returned success without executing fixture")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	manager.SetCustomPaths(map[string]string{"app": filepath.Join(dir, "missing")})
+	if result, err := manager.ControlHostProcess(model.HostTypeApp, "start"); err == nil || result.Success {
+		t.Fatalf("invalid custom entry silently fell back: %+v %v", result, err)
+	}
+}
+
+func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
+	scanErr := errors.New("fixture process query failed")
+	manager := &ProcessManager{scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return nil, scanErr }}
+	result, err := manager.ControlHostProcess(model.HostTypeApp, "restart")
+	if !errors.Is(err, scanErr) || result.Success {
+		t.Fatalf("restart swallowed query failure: %+v %v", result, err)
+	}
+	controller := &launcherFailController{}
+	manager.controller = controller
+	manager.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
+		return []ProcessSnapshot{{PID: 12345, Executable: "/fixture/antigravity", CommandLine: "/fixture/antigravity"}}, nil
+	}
+	result, err = manager.ControlHostProcess(model.HostTypeApp, "restart")
+	if err == nil || result.Success || controller.calls != 2 || !strings.Contains(err.Error(), "kill denied") {
+		t.Fatalf("restart swallowed termination failure: %+v %v", result, err)
+	}
+	inherited := []string{"A=1", "cloud_code_url=external", "CLOUD_CODE_URL=stale"}
+	for _, endpoint := range []string{"", "http://127.0.0.1:8321"} {
+		cmd := hostLaunchCommand(filepath.Join(t.TempDir(), "真实 ! % ' &.exe"), endpoint, inherited)
+		expected := []string{"A=1"}
+		if endpoint != "" {
+			expected = append(expected, "CLOUD_CODE_URL="+endpoint)
+		}
+		if !reflect.DeepEqual(cmd.Env, expected) || cmd.Dir != filepath.Dir(cmd.Path) || len(cmd.Args) != 1 {
+			t.Fatalf("child launch command not isolated: %+v", cmd)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := waitHostProcessesExited(ctx, []int{os.Getpid()}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("live process falsely confirmed exited: %v", err)
+	}
+}

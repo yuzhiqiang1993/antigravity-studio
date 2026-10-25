@@ -2,12 +2,15 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -16,7 +19,8 @@ import (
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
 	probe         *ProcessProbe
-	controller    *ProcessController
+	controller    HostProcessController
+	customPathsMu sync.RWMutex
 	customPaths   map[string]string
 	scanProcesses func(context.Context) ([]ProcessSnapshot, error)
 }
@@ -29,14 +33,25 @@ var DefaultProcessManager = &ProcessManager{
 
 // SetCustomPaths 注入自定义宿主路径映射
 func (p *ProcessManager) SetCustomPaths(paths map[string]string) {
-	if paths == nil {
-		p.customPaths = make(map[string]string)
-		return
+	p.customPathsMu.Lock()
+	defer p.customPathsMu.Unlock()
+	p.customPaths = make(map[string]string, len(paths))
+	for key, value := range paths {
+		p.customPaths[key] = value
 	}
-	p.customPaths = paths
 }
 
 func (p *ProcessManager) ControlHostProcess(hostType model.HostType, action string) (*model.HostControlResult, error) {
+	return p.ControlHostProcessContext(context.Background(), hostType, action)
+}
+
+func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType model.HostType, action string) (*model.HostControlResult, error) {
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	if len(hostEntryNames(runtime.GOOS, hostType)) == 0 {
+		return nil, fmt.Errorf("unsupported host %q", hostType)
+	}
 	result := &model.HostControlResult{
 		HostType: hostType,
 		Action:   action,
@@ -45,16 +60,16 @@ func (p *ProcessManager) ControlHostProcess(hostType model.HostType, action stri
 
 	switch action {
 	case "start", "launch":
-		err := p.launchHost(hostType)
+		err := p.launchHostContext(ctx, hostType)
 		if err != nil {
 			result.Message = err.Error()
 			return result, err
 		}
 		result.Success = true
-		result.Message = fmt.Sprintf("已成功拉起宿主: %s", hostType)
+		result.Message = fmt.Sprintf("已发出宿主启动命令（尚未确认运行）: %s", hostType)
 
 	case "stop", "terminate":
-		err := p.terminateHost(hostType)
+		err := p.terminateHostContext(ctx, hostType)
 		if err != nil {
 			result.Message = err.Error()
 			return result, err
@@ -63,16 +78,18 @@ func (p *ProcessManager) ControlHostProcess(hostType model.HostType, action stri
 		result.Message = fmt.Sprintf("已成功终止宿主: %s", hostType)
 
 	case "restart":
-		_ = p.terminateHost(hostType)
-		time.Sleep(400 * time.Millisecond)
-		err := p.launchHost(hostType)
+		if err := p.terminateHostContext(ctx, hostType); err != nil {
+			result.Message = err.Error()
+			return result, err
+		}
+		err := p.launchHostContext(ctx, hostType)
 		if err != nil {
 			result.Message = err.Error()
 			return result, err
 		}
-		p.broadcastManagedEndpointAfterLaunch(hostType)
+
 		result.Success = true
-		result.Message = fmt.Sprintf("已成功重启宿主: %s", hostType)
+		result.Message = fmt.Sprintf("宿主已退出，已发出重新启动命令（尚未确认运行）: %s", hostType)
 
 	default:
 		return nil, fmt.Errorf("不支持的操作动作: %s", action)
@@ -82,14 +99,25 @@ func (p *ProcessManager) ControlHostProcess(hostType model.HostType, action stri
 }
 
 func (p *ProcessManager) launchHost(hostType model.HostType) error {
-	var customPath string
-	if p.customPaths != nil {
-		customPath = p.customPaths[string(hostType)]
-	}
+	return p.launchHostContext(context.Background(), hostType)
+}
 
-	var envArgs []string
+func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.HostType) error {
+	if hostType == model.HostTypeCLI {
+		return fmt.Errorf("CLI must be launched from a terminal using agy-studio or agy")
+	}
+	p.customPathsMu.RLock()
+	customPath := strings.TrimSpace(p.customPaths[string(hostType)])
+	p.customPathsMu.RUnlock()
+	installation, err := resolveHostInstallation(ctx, hostType, customPath)
+	if err != nil {
+		return fmt.Errorf("resolve %s installation: %w", hostType, err)
+	}
 	store := GetDefaultOwnershipStore()
-	receipt, _ := store.ReadLaunchReceipt()
+	receipt, err := store.ReadLaunchReceipt()
+	if err != nil {
+		return err
+	}
 	endpoint := ""
 	if receipt != nil {
 		switch hostType {
@@ -102,138 +130,73 @@ func (p *ProcessManager) launchHost(hostType model.HostType) error {
 		}
 	}
 	if hostType == model.HostTypeExtension {
-		if ext, _ := store.ReadExtensionReceipt(); ext != nil && ext.ManagedEndpoint != "" {
+		ext, err := store.ReadExtensionReceipt()
+		if err != nil {
+			return err
+		}
+		if ext != nil {
 			endpoint = ext.ManagedEndpoint
 		}
 	}
-	if endpoint != "" {
-		envArgs = []string{"--env", fmt.Sprintf("CLOUD_CODE_URL=%s", endpoint)}
-	} else if runtime.GOOS == "darwin" && (hostType == model.HostTypeExtension || hostType == model.HostTypeIDE) {
-		// 官方直连模式：显式将 CLOUD_CODE_URL 设为空值覆盖历史残留（1:1 对齐 CMP launchVsCode）
-		envArgs = []string{"--env", "CLOUD_CODE_URL="}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-
-	if runtime.GOOS == "darwin" {
-		if customPath != "" {
-			args := append([]string{"-n"}, envArgs...)
-			args = append(args, customPath)
-			if err := exec.Command("open", args...).Run(); err == nil {
-				return nil
-			}
-			time.Sleep(300 * time.Millisecond)
-			return exec.Command("open", args...).Run()
-		}
-		var appName string
-		switch hostType {
-		case model.HostTypeApp:
-			appName = "Antigravity"
-		case model.HostTypeExtension:
-			appName = "Visual Studio Code"
-		case model.HostTypeIDE:
-			appName = "Antigravity IDE"
-		case model.HostTypeCLI:
-			return nil // CLI 为命令行工具无需单独 GUI 拉起
-		}
-		if appName != "" {
-			args := append([]string{"-n"}, envArgs...)
-			args = append(args, "-a", appName)
-			if err := exec.Command("open", args...).Run(); err == nil {
-				return nil
-			}
-			time.Sleep(300 * time.Millisecond)
-			return exec.Command("open", args...).Run()
-		}
-	} else if runtime.GOOS == "windows" {
-		if customPath != "" {
-			return exec.Command("cmd", "/c", "start", "", customPath).Run()
-		}
-		// Windows 平台适配
-		var exeName string
-		switch hostType {
-		case model.HostTypeApp:
-			exeName = "Antigravity.exe"
-		case model.HostTypeExtension:
-			exeName = "Code.exe"
-		case model.HostTypeIDE:
-			exeName = "Antigravity IDE.exe"
-		}
-		if exeName != "" {
-			return exec.Command("cmd", "/c", "start", "", exeName).Run()
-		}
+	if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(installation.Root), ".app") {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, "open", "-n", "--env", "CLOUD_CODE_URL="+endpoint, installation.Root).Run()
 	}
+	cmd := hostLaunchCommand(installation.Executable, endpoint, os.Environ())
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", hostType, err)
+	}
+	// The GUI outlives this RPC; reap it without tying its lifetime to the RPC context.
+	go func() { _ = cmd.Wait() }()
 	return nil
 }
 
-// broadcastManagedEndpointAfterLaunch 在宿主拉起后异步轮询其 language_server 并补发 SetCloudCodeURL（对齐 CMP AppHostManager.restart）。
-func (p *ProcessManager) broadcastManagedEndpointAfterLaunch(hostType model.HostType) {
-	store := GetDefaultOwnershipStore()
-	receipt, _ := store.ReadLaunchReceipt()
-	if receipt == nil {
-		return
-	}
-	var endpoint string
-	switch hostType {
-	case model.HostTypeApp:
-		endpoint = receipt.AppEndpoint
-	case model.HostTypeIDE:
-		endpoint = receipt.IdeEndpoint
-	case model.HostTypeExtension:
-		if ext, _ := store.ReadExtensionReceipt(); ext != nil {
-			endpoint = ext.ManagedEndpoint
-		}
-	}
-	if endpoint == "" {
-		return
-	}
-	idx := strings.LastIndex(endpoint, ":")
-	if idx < 0 {
-		return
-	}
-	port, err := strconv.Atoi(strings.TrimRight(endpoint[idx+1:], "/"))
-	if err != nil || port <= 0 {
-		return
-	}
-	go func() {
-		rpc := NewConnectRPCHandler()
-		for i := 0; i < 15; i++ {
-			time.Sleep(300 * time.Millisecond)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			count, _ := rpc.BroadcastProxyURLForHost(ctx, port, hostType)
-			cancel()
-			if count > 0 {
-				return
-			}
-		}
-	}()
+func (p *ProcessManager) terminateHost(hostType model.HostType) error {
+	return p.terminateHostContext(context.Background(), hostType)
 }
 
-func (p *ProcessManager) terminateHost(hostType model.HostType) error {
-	pids := p.findHostPids(hostType)
+func (p *ProcessManager) terminateHostContext(parent context.Context, hostType model.HostType) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	pids, err := p.findHostPidsContext(ctx, hostType)
+	if err != nil {
+		return err
+	}
 	if len(pids) == 0 {
 		return nil
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 
 	controller := p.controller
 	if controller == nil {
 		controller = NewProcessController()
 	}
 
-	var lastErr error
+	var failures []error
 	for _, pid := range pids {
 		if err := controller.GracefulTerminate(ctx, pid); err != nil {
 			if killErr := controller.ForceKillTree(ctx, pid); killErr != nil {
-				lastErr = killErr
+				failures = append(failures, errors.Join(err, killErr))
 			}
 		}
 	}
-	return lastErr
+	if err := errors.Join(failures...); err != nil {
+		return err
+	}
+	return waitHostProcessesExited(ctx, pids)
 }
 
 func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	pids, err := p.findHostPidsContext(context.Background(), hostType)
+	logProbeError("find host processes", err)
+	return pids
+}
+
+func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
 	probe := p.probe
@@ -246,7 +209,10 @@ func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
 	}
 	snapshots, err := scan(ctx)
 	if err != nil {
-		return nil
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	selfPid := os.Getpid()
@@ -273,18 +239,49 @@ func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
 		classified, ok := ClassifyHost(s)
 		if ok && classified == hostType {
 			pids = append(pids, s.PID)
-			continue
-		}
-		// 同步匹配归属于对应宿主的 language_server 子进程，确保重启时旧 LS 也被彻底回收
-		if strings.Contains(cmdLower, "language_server") && matchesCandidateHost(hostType, s.CommandLine) {
-			if hostType == model.HostTypeApp && (strings.Contains(cmdLower, "antigravity.app") || strings.Contains(cmdLower, "--app_data_dir antigravity")) {
-				pids = append(pids, s.PID)
-			} else if hostType == model.HostTypeIDE && (strings.Contains(cmdLower, "antigravity ide") || strings.Contains(cmdLower, "antigravity-ide") || strings.Contains(cmdLower, "antigravity_ide")) {
-				pids = append(pids, s.PID)
-			}
 		}
 	}
-	return pids
+	return pids, nil
+}
+
+func hostLaunchCommand(executable, endpoint string, inherited []string) *exec.Cmd {
+	cmd := exec.Command(executable)
+	cmd.Dir = filepath.Dir(executable)
+	cmd.Env = make([]string, 0, len(inherited)+1)
+	for _, value := range inherited {
+		key, _, _ := strings.Cut(value, "=")
+		if !strings.EqualFold(key, "CLOUD_CODE_URL") {
+			cmd.Env = append(cmd.Env, value)
+		}
+	}
+	if endpoint != "" {
+		cmd.Env = append(cmd.Env, "CLOUD_CODE_URL="+endpoint)
+	}
+	return cmd
+}
+
+func waitHostProcessesExited(ctx context.Context, pids []int) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for {
+		allExited := true
+		for _, pid := range pids {
+			switch accountSwitchProcessStatus(int64(pid)) {
+			case accountSwitchProcessUnknown:
+				return fmt.Errorf("cannot confirm exit of PID %d", pid)
+			case accountSwitchProcessAlive:
+				allExited = false
+			}
+		}
+		if allExited {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for host exit: %w", ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // isVsCodeMainProcess 判断进程是否为 VS Code 主进程。
@@ -297,27 +294,19 @@ func isVsCodeMainProcess(s ProcessSnapshot) bool {
 		return false
 	}
 
-	// macOS：主进程可执行文件固定在 Contents/MacOS/Code（或 Insiders / OSS / VSCodium）。
-	macMarkers := []string{
-		"/contents/macos/code",
-		"/contents/macos/code - insiders",
-		"/contents/macos/code - oss",
-		"/contents/macos/vscodium",
-	}
-	for _, marker := range macMarkers {
-		if strings.HasSuffix(cmdLower, marker) || strings.Contains(cmdLower, marker+" -") {
-			return true
-		}
-	}
-
-	// Windows：主进程为 Code.exe；Helper 是 Code Helper.exe，不会命中。
-	if strings.HasSuffix(cmdLower, `\code.exe`) || strings.Contains(cmdLower, `\code.exe `) || strings.Contains(cmdLower, `\code.exe"`) {
+	// Inspect the executable, never a workspace/argument containing an editor path.
+	executable := processExecutable(s)
+	name := strings.TrimSuffix(path.Base(executable), ".exe")
+	switch name {
+	case "code", "code-insiders", "code - insiders":
 		return true
 	}
-
-	// Linux：主进程通常是 /usr/share/code/code 或 /usr/bin/code。
-	for _, marker := range []string{"/code", "/code-insiders", "/codium"} {
-		if strings.HasSuffix(cmdLower, marker) || strings.Contains(cmdLower, marker+" ") {
+	// macOS 的编辑器主程序可命名为 Electron，此时必须同时验证应用包归属。
+	for _, suffix := range []string{
+		"/visual studio code.app/contents/macos/electron",
+		"/visual studio code - insiders.app/contents/macos/electron",
+	} {
+		if strings.HasSuffix(executable, suffix) {
 			return true
 		}
 	}

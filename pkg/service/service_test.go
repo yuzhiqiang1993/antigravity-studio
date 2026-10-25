@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,11 +14,53 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
+	syncer := host.NewHostAccountSyncService(nil, nil, nil)
+	if err := syncer.BeginSwitch(context.Background(), true, true); err != nil {
+		t.Fatal(err)
+	}
+	defer syncer.EndSwitch()
+	svc := &StudioService{hostAccountSync: syncer}
+	result := make(chan error, 1)
+	go func() {
+		_, err := svc.SwitchAccount(model.AccountSwitchRequest{ApplyToIDE: true})
+		result <- err
+	}()
+	deadline := time.After(time.Second)
+	for {
+		svc.lifecycleMu.Lock()
+		entered := svc.lifecycleCtx != nil
+		svc.lifecycleMu.Unlock()
+		if entered {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("switch did not register its lifecycle")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	closed := make(chan struct{})
+	go func() { svc.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not cancel and join the waiting switch")
+	}
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("switch lost cancellation: %v", err)
+	}
+	if _, err := svc.SwitchAccount(model.AccountSwitchRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("closed service accepted a new switch: %v", err)
+	}
+}
 
 func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())

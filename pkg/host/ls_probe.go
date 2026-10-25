@@ -5,24 +5,19 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"os/exec"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-)
 
-// language_server 运行态账号探针。
-//
-// App / CLI 不像 IDE 那样把账号写入 state.vscdb，而是由常驻的 language_server
-// 持有会话。这里通过进程命令行拿到 csrf_token 与监听端口，再调用其
-// GetUserStatus 接口读取当前登录邮箱。该路径与 Kotlin RuntimeAccountProbe 一致。
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
 
 const (
 	lsUserStatusPath = "/exa.language_server_pb.LanguageServerService/GetUserStatus"
@@ -33,10 +28,21 @@ const (
 
 var emailPattern = regexp.MustCompile(`^[a-zA-Z0-9.!#$%&'*+/=?^_` + "`" + `{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
 
-// lsPortCache 缓存 PID -> 成功握手的端口，避免每次心跳重复解析监听端口。
+// 成功端口与宿主及进程命令行绑定，PID 复用不能跨宿主借用旧端口。
+type lsPortIdentity struct {
+	PID            int
+	HostType       model.HostType
+	CommandLine    string
+	executablePath string
+}
+
+type lsCachedPort struct {
+	Port      int
+	Timestamp time.Time
+}
+
 var lsPortCache sync.Map
 
-// clearLanguageServerPortCache 在切号前丢弃旧进程/端口握手缓存。
 func clearLanguageServerPortCache() {
 	lsPortCache.Range(func(key, _ any) bool {
 		lsPortCache.Delete(key)
@@ -48,255 +54,224 @@ type lsCandidate struct {
 	PID       int
 	CSRFToken string
 	Ports     []int
+	identity  lsPortIdentity
 }
 
-// probeLanguageServerEmail 按 App / CLI 的进程特征发现 language_server，
-// 并读取其当前登录账号邮箱。找不到进程或响应无效时返回 nil。
+// 兼容旧调用方；需要生命周期取消/错误传播的调用方应使用 Context 入口。
 func probeLanguageServerEmail(hostType string) *string {
 	return probeLanguageServerEmailFromSnapshot(hostType, nil)
 }
 
-// probeLanguageServerEmailFromSnapshot 复用调用方已有的进程表快照，
-// 避免在同一次宿主探测里重复执行 ps（单次实测约 33ms）。
 func probeLanguageServerEmailFromSnapshot(hostType string, snapshots []ProcessSnapshot) *string {
-	candidates := discoverLanguageServerCandidates(hostType, snapshots)
+	email, err := probeLanguageServerEmailFromSnapshotContext(context.Background(), hostType, snapshots)
+	logProbeError("host account probe failed", err)
+	return email
+}
+
+func probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*string, error) {
+	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
+	defer cancel()
+	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
+	return probeLanguageServerCandidateEmails(ctx, candidates, discoveryErr, requestLanguageServerUserStatusContext)
+}
+
+func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCandidate, discoveryErr error, request func(context.Context, lsCandidate, int) (string, error)) (*string, error) {
+	failures := []error{discoveryErr}
 	for _, c := range candidates {
+		var candidateErrors []error
+		confirmed := false
 		for _, port := range c.Ports {
-			if email := requestLanguageServerUserStatus(c, port); email != "" {
-				lsPortCache.Store(c.PID, port)
-				return &email
+			if err := ctx.Err(); err != nil {
+				return nil, errors.Join(discoveryErr, err)
 			}
-		}
-	}
-	return nil
-}
-
-// discoverLanguageServerCandidates 扫描进程表，按宿主特征筛选 language_server。
-// snapshots 非空时直接复用，不再单独执行 ps。
-func discoverLanguageServerCandidates(hostType string, snapshots []ProcessSnapshot) []lsCandidate {
-	if snapshots == nil {
-		snapshots = scanProcessesForLanguageServer()
-	}
-
-	var result []lsCandidate
-	for _, snapshot := range snapshots {
-		pid := snapshot.PID
-		command := snapshot.CommandLine
-		if pid <= 0 || command == "" {
-			continue
-		}
-		// 二进制名可能是 language_server / language_server_macos_arm / language_server_windows_x64 等
-		if !strings.Contains(command, "language_server") {
-			continue
-		}
-		if !matchesHostProcess(hostType, command) {
-			continue
-		}
-
-		token := extractCommandFlag(command, "--csrf_token")
-		if token == "" {
-			continue
-		}
-
-		var ports []int
-		if p := extractCommandFlag(command, "--https_server_port"); p != "" {
-			if port, err := strconv.Atoi(p); err == nil && port > 0 && port <= 65535 {
-				ports = append(ports, port)
-			}
-		}
-		if len(ports) == 0 {
-			if cached, ok := lsPortCache.Load(pid); ok {
-				ports = append(ports, cached.(int))
-			}
-		}
-		// 追加 lsof 实测的监听端口（命令行的 --https_server_port 可能是 0）
-		for _, p := range listeningPortsForPID(pid) {
-			dup := false
-			for _, existing := range ports {
-				if existing == p {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				ports = append(ports, p)
-			}
-		}
-		if len(ports) == 0 {
-			continue
-		}
-
-		result = append(result, lsCandidate{PID: pid, CSRFToken: token, Ports: ports})
-	}
-	return result
-}
-
-// scanProcessesForLanguageServer 在无可用快照时独立扫描一次进程表。
-func scanProcessesForLanguageServer() []ProcessSnapshot {
-	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
-	if err != nil {
-		return nil
-	}
-
-	var snapshots []ProcessSnapshot
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		pid, err := strconv.Atoi(fields[0])
-		if err != nil || pid <= 0 {
-			continue
-		}
-		snapshots = append(snapshots, ProcessSnapshot{PID: pid, CommandLine: strings.Join(fields[1:], " ")})
-	}
-	return snapshots
-}
-
-// matchesHostProcess 依据进程命令行判定 language_server 属于哪类宿主。
-func matchesHostProcess(hostType, command string) bool {
-	lower := strings.ToLower(command)
-	if strings.Contains(lower, "antigravity-studio") {
-		return false
-	}
-
-	appDataDir := extractCommandFlag(command, "--app_data_dir")
-	isIDE := strings.Contains(lower, "antigravity ide") ||
-		strings.Contains(lower, "antigravity-ide") ||
-		strings.Contains(lower, "antigravity_ide") ||
-		appDataDir == "antigravity-ide" ||
-		extractCommandFlag(command, "--subclient_type") == "ide"
-
-	switch hostType {
-	case "app", "cli":
-		// App 与 CLI 共用同一个 language_server（--app_data_dir antigravity），
-		// 明确排除 IDE 与 Studio 自身，避免串号。
-		return !isIDE
-	case "ide":
-		return isIDE
-	}
-	return false
-}
-
-// extractCommandFlag 从命令行中提取 --flag value 或 --flag=value 形式的值。
-func extractCommandFlag(command, flag string) string {
-	idx := strings.Index(command, flag)
-	if idx < 0 {
-		return ""
-	}
-	rest := command[idx+len(flag):]
-	rest = strings.TrimLeft(rest, "=")
-	if rest == "" {
-		return ""
-	}
-	if rest[0] == ' ' || rest[0] == '\t' {
-		rest = strings.TrimLeft(rest, " \t")
-	}
-	end := strings.IndexAny(rest, " \t\n")
-	if end < 0 {
-		return rest
-	}
-	return rest[:end]
-}
-
-// listeningPortsForPID 列出进程正在监听的 TCP 端口。
-func listeningPortsForPID(pid int) []int {
-	switch runtime.GOOS {
-	case "darwin", "linux":
-		out, err := exec.Command("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", strconv.Itoa(pid)).Output()
-		if err != nil {
-			return nil
-		}
-		var ports []int
-		for _, line := range strings.Split(string(out), "\n") {
-			// lsof 行形如：language_ 2907 ... TCP 127.0.0.1:50749 (LISTEN)
-			// 端口在 "127.0.0.1:" 之后、空格之前。
-			colon := strings.LastIndex(line, ":")
-			if colon < 0 {
+			email, err := request(ctx, c, port)
+			if err != nil {
+				candidateErrors = append(candidateErrors, err)
 				continue
 			}
-			rest := line[colon+1:]
-			end := strings.IndexAny(rest, " \t")
-			if end >= 0 {
-				rest = rest[:end]
-			}
-			portStr := strings.TrimSpace(rest)
-			if p, err := strconv.Atoi(portStr); err == nil && p > 0 && p <= 65535 {
-				ports = append(ports, p)
+			confirmed = true
+			lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
+			if email != "" {
+				return &email, nil
 			}
 		}
-		return ports
-	default:
-		return nil
+		if !confirmed {
+			failures = append(failures, candidateErrors...)
+		}
 	}
+	return nil, errors.Join(append(failures, ctx.Err())...)
 }
 
-// requestLanguageServerUserStatus 调用 language_server 的 GetUserStatus 读取登录邮箱。
-// 先试 https（本地自签证书），失败再回退 http。
-func requestLanguageServerUserStatus(c lsCandidate, port int) string {
+func discoverLanguageServerCandidates(hostType string, snapshots []ProcessSnapshot) []lsCandidate {
 	ctx, cancel := context.WithTimeout(context.Background(), lsProbeTimeout)
 	defer cancel()
+	candidates, err := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
+	logProbeError("host account endpoint discovery failed", err)
+	return candidates
+}
 
+func discoverLanguageServerCandidatesContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) ([]lsCandidate, error) {
+	if snapshots == nil {
+		var err error
+		snapshots, err = NewProcessProbe().ScanProcesses(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return languageServerCandidates(ctx, hostType, snapshots, (&ConnectRPCHandler{}).FindListeningPortsContext)
+}
+
+func languageServerCandidates(ctx context.Context, hostType string, snapshots []ProcessSnapshot, findPorts func(context.Context, int) ([]int, error)) ([]lsCandidate, error) {
+	now := time.Now()
+	lsPortCache.Range(func(key, value any) bool {
+		if now.Sub(value.(lsCachedPort).Timestamp) >= EndpointCacheTTL {
+			lsPortCache.Delete(key)
+		}
+		return true
+	})
+	var result []lsCandidate
+	var failures []error
+	for _, snapshot := range snapshots {
+		if err := ctx.Err(); err != nil {
+			return result, errors.Join(append(failures, err)...)
+		}
+		if snapshot.PID <= 0 || !matchesLanguageServerHost(model.HostType(hostType), snapshot) {
+			continue
+		}
+		token := extractCommandFlag(snapshot.CommandLine, "--csrf_token")
+		if token == "" {
+			failures = append(failures, fmt.Errorf("LS user status token unavailable for PID %d", snapshot.PID))
+			continue
+		}
+		owner, _ := languageServerHost(snapshot)
+		identity := lsPortIdentity{PID: snapshot.PID, HostType: owner, CommandLine: snapshot.CommandLine, executablePath: snapshot.executablePath}
+		var ports []int
+		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && port > 0 && port <= 65535 {
+			ports = append(ports, port)
+		}
+		if cached, ok := lsPortCache.Load(identity); ok {
+			ports = appendUniquePort(ports, cached.(lsCachedPort).Port)
+		}
+		// 命令行端口可能是 0；Windows 与 RPC 共用 netstat/PID 校验。
+		discovered, err := findPorts(ctx, snapshot.PID)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		for _, port := range discovered {
+			ports = appendUniquePort(ports, port)
+		}
+		if len(ports) > 0 {
+			result = append(result, lsCandidate{PID: snapshot.PID, CSRFToken: token, Ports: ports, identity: identity})
+		} else if err == nil {
+			failures = append(failures, fmt.Errorf("LS user status port unavailable for PID %d", snapshot.PID))
+		}
+	}
+	return result, errors.Join(failures...)
+}
+
+func appendUniquePort(ports []int, port int) []int {
+	for _, existing := range ports {
+		if existing == port {
+			return ports
+		}
+	}
+	return append(ports, port)
+}
+
+func matchesHostProcess(hostType, command string) bool {
+	return matchesCandidateHost(model.HostType(hostType), command)
+}
+
+func requestLanguageServerUserStatus(c lsCandidate, port int) string {
+	email, err := requestLanguageServerUserStatusContext(context.Background(), c, port)
+	logProbeError("host account request failed", err)
+	return email
+}
+
+// 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限。
+func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
+	defer cancel()
 	client := &http.Client{
 		Timeout: lsProbeTimeout,
 		Transport: &http.Transport{
-			Proxy: nil,
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, // 本地回环自签证书
-			},
-			DialContext: (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
+			Proxy:           nil,
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 仅本地环回
+			DialContext:     (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
 		},
 	}
 	defer client.CloseIdleConnections()
+	return requestLanguageServerUserStatusWithClient(ctx, c, port, client)
+}
 
+func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (string, error) {
+	var failures []error
 	for _, scheme := range []string{"https", "http"} {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		url := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, lsUserStatusPath)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte(lsRequestBody)))
 		if err != nil {
-			continue
+			return "", err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Connect-Protocol-Version", "1")
 		req.Header.Set("X-Codeium-Csrf-Token", c.CSRFToken)
-
 		resp, err := client.Do(req)
 		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, lsMaxResponse+1))
 		resp.Body.Close()
-		if readErr != nil || len(body) > lsMaxResponse || resp.StatusCode < 200 || resp.StatusCode > 299 {
-			continue
-		}
-		if email := parseLanguageServerUserStatus(body); email != "" {
-			return email
+		switch {
+		case readErr != nil:
+			failures = append(failures, fmt.Errorf("read LS user status: %w", readErr))
+		case len(body) > lsMaxResponse:
+			failures = append(failures, fmt.Errorf("LS user status exceeds response limit"))
+		case resp.StatusCode < 200 || resp.StatusCode > 299:
+			failures = append(failures, fmt.Errorf("LS user status HTTP %d", resp.StatusCode))
+		default:
+			email, err := parseLanguageServerUserStatusChecked(body)
+			if err == nil {
+				return email, nil
+			}
+			failures = append(failures, err)
 		}
 	}
-	return ""
+	return "", errors.Join(append(failures, ctx.Err())...)
 }
 
-// parseLanguageServerUserStatus 解析 GetUserStatus 响应中的用户邮箱。
 func parseLanguageServerUserStatus(body []byte) string {
+	email, _ := parseLanguageServerUserStatusChecked(body)
+	return email
+}
+
+func parseLanguageServerUserStatusChecked(body []byte) (string, error) {
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
-		return ""
+		return "", fmt.Errorf("invalid LS user status JSON: %w", err)
 	}
 	status, _ := root["userStatus"].(map[string]any)
 	if status == nil {
 		status, _ = root["user_status"].(map[string]any)
 	}
 	if status == nil {
-		return ""
+		return "", fmt.Errorf("LS response has no user status object")
 	}
-	email, _ := status["email"].(string)
+	value, exists := status["email"]
+	if !exists {
+		return "", nil
+	}
+	email, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("invalid LS user status email type")
+	}
 	email = strings.TrimSpace(email)
-	if email == "" || !emailPattern.MatchString(email) {
-		return ""
+	if email != "" && !emailPattern.MatchString(email) {
+		return "", fmt.Errorf("invalid LS user status email")
 	}
-	return email
+	return email, nil
 }

@@ -1,0 +1,114 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const (
+	credTypeGeneric         = 1
+	credPersistLocalMachine = 2
+)
+
+var errWindowsCredentialNotFound = errors.New("Windows credential not found")
+
+type windowsCredentialAttribute struct {
+	Keyword string
+	Flags   uint32
+	Value   []byte
+}
+
+type windowsCredentialMetadata struct {
+	TargetName  string
+	UserName    string
+	Persist     uint32
+	Flags       uint32
+	Comment     string
+	TargetAlias string
+	Attributes  []windowsCredentialAttribute
+}
+
+// WindowsCredentialStore 的三个 API 边界允许在非 Windows 环境验证事务，
+// 原生实现只负责 Win32 数据转换，不让测试访问真实 Credential Manager。
+type WindowsCredentialStore struct {
+	read   func(string) (*SystemCredentialSnapshot, error)
+	write  func(*SystemCredentialSnapshot) error
+	delete func(string) error
+}
+
+func (s *WindowsCredentialStore) captureTarget(ctx context.Context, target string) (*SystemCredentialSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.read == nil {
+		return nil, errors.New("Windows credential API not initialized")
+	}
+	snapshot, err := s.read(target)
+	if errors.Is(err, errWindowsCredentialNotFound) {
+		return &SystemCredentialSnapshot{Backend: "windows", Windows: &windowsCredentialMetadata{TargetName: target}}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取 Windows 凭据 %s: %w", target, err)
+	}
+	if snapshot == nil || !snapshot.Existed || snapshot.Windows == nil || snapshot.Windows.TargetName != target {
+		return nil, errors.New("Windows credential API returned an invalid snapshot")
+	}
+	return snapshot, nil
+}
+
+func (s *WindowsCredentialStore) Capture(ctx context.Context) (*SystemCredentialSnapshot, error) {
+	// Inject 只写规范 target；旧 gemini 即使存在，也不是回滚目标。
+	return s.captureTarget(ctx, CredentialTarget)
+}
+
+// Read 保留旧 gemini 的读取兼容；读取结果不能代替写入目标的事务快照。
+func (s *WindowsCredentialStore) Read(ctx context.Context) (*SystemCredentialSnapshot, error) {
+	snapshot, err := s.captureTarget(ctx, CredentialTarget)
+	if err != nil || snapshot.Existed {
+		return snapshot, err
+	}
+	return s.captureTarget(ctx, CredentialService)
+}
+
+func (s *WindowsCredentialStore) Inject(ctx context.Context, account model.AccountInfo) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.write == nil {
+		return errors.New("Windows credential API not initialized")
+	}
+	snapshot := &SystemCredentialSnapshot{
+		Backend: "windows", Existed: true,
+		OriginalBytes: []byte(BuildCredentialPayload(account, false)),
+		Windows:       &windowsCredentialMetadata{TargetName: CredentialTarget, UserName: CredentialAccount, Persist: credPersistLocalMachine},
+	}
+	defer snapshot.Clear()
+	return s.write(snapshot)
+}
+
+func (s *WindowsCredentialStore) Restore(ctx context.Context, snapshot *SystemCredentialSnapshot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if snapshot == nil || snapshot.Backend != "windows" || snapshot.Windows == nil || snapshot.Windows.TargetName != CredentialTarget {
+		return errors.New("拒绝恢复不匹配的 Windows 凭据快照")
+	}
+	if snapshot.Existed {
+		if s.write == nil {
+			return errors.New("Windows credential API not initialized")
+		}
+		// 零长度 blob 也是存在的凭据，不能变成删除操作。
+		return s.write(snapshot)
+	}
+	if s.delete == nil {
+		return errors.New("Windows credential API not initialized")
+	}
+	err := s.delete(snapshot.Windows.TargetName)
+	if errors.Is(err, errWindowsCredentialNotFound) {
+		return nil
+	}
+	return err
+}

@@ -3,21 +3,22 @@ package host
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 跨进程账号切换排他锁，兼容 Cockpit 插件规范。
 //
-// 1:1 对齐 Kotlin `host/.../lifecycle/CrossProcessAccountSwitchLock.kt`：
+// 保留 Kotlin `host/.../lifecycle/CrossProcessAccountSwitchLock.kt` 的 JSON 协议：
 //   - 锁文件路径：~/.gemini/antigravity/.antigravity-ide-cockpit-account-switch.lock
 //   - CREATE_NEW 语义的排他创建 + 0600 权限；
-//   - 心跳续约与超时自愈：持锁进程心跳超时或进程已退出即判定 stale 可接管；
+//   - 确认持锁进程已退出才接管；restartPending 还须等待心跳超时；
 //   - 仅释放自己持有的锁（按 sessionId 比对）。
 //
 // 该锁解决"外部 VSCode 插件切号会与 Studio 冲突"的并发竞态。
@@ -71,7 +72,29 @@ type CrossProcessAccountSwitchLock struct {
 	lockTimeout       time.Duration
 	heartbeatInterval time.Duration
 
-	inProcess sync.Mutex
+	inProcess      sync.Mutex
+	lastReleaseErr error
+}
+
+// 只登记 block 已结束且心跳已退出的 session；跨实例共享，绝不按 PID 回收活锁。
+// 成功释放或确认原 session 已不存在后删除，不启动后台重试任务。
+var completedAccountSwitchSessions sync.Map // absolute lock path -> sessionID
+
+func (l *CrossProcessAccountSwitchLock) completedSessionKey() string {
+	path, err := filepath.Abs(l.LockFile())
+	if err != nil {
+		return l.LockFile()
+	}
+	return path
+}
+
+// LastReleaseError 返回本实例最近一次已执行 block 的释放错误，与 block 的结果独立。
+// 获取锁失败不会覆盖此值；首次执行前为 nil，后续其他实例的补偿不改写此历史结果。
+// 在 WithLock 返回后查询，不要在 block 内调用。
+func (l *CrossProcessAccountSwitchLock) LastReleaseError() error {
+	l.inProcess.Lock()
+	defer l.inProcess.Unlock()
+	return l.lastReleaseErr
 }
 
 // NewCrossProcessAccountSwitchLock 创建跨进程锁。
@@ -100,7 +123,9 @@ func (l *CrossProcessAccountSwitchLock) LockFile() string {
 
 // WithLock 在跨进程排他锁保护下执行 block。
 //
-// 1:1 对齐 Kotlin `withCrossProcessLock`：进程内互斥 + 跨进程文件锁 + 心跳续约。
+// 进程内互斥 + 跨进程文件锁 + 心跳续约。
+// 返回获取锁错误或原 block 错误；释放失败仅告警并由 LastReleaseError 暴露，
+// 避免把已提交的切号误报为未执行而触发回滚。下次同路径获取时按原 session 补偿。
 func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() error) error {
 	l.inProcess.Lock()
 	defer l.inProcess.Unlock()
@@ -131,7 +156,15 @@ func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() erro
 	defer func() {
 		close(stop)
 		<-done
-		l.release(sessionID)
+		key := l.completedSessionKey()
+		completedAccountSwitchSessions.Store(key, sessionID)
+		l.lastReleaseErr = l.release(sessionID)
+		if l.lastReleaseErr != nil {
+			l.lastReleaseErr = fmt.Errorf("切号事务已结束但锁释放失败 (path=%s session=%s): %w", l.LockFile(), sessionID, l.lastReleaseErr)
+			slog.Warn("切号锁待补偿释放，原事务结果保持不变；下次同路径获取时重试", "error", l.lastReleaseErr)
+		} else {
+			completedAccountSwitchSessions.CompareAndDelete(key, sessionID)
+		}
 	}()
 
 	return block()
@@ -143,7 +176,20 @@ func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int
 		return fmt.Errorf("创建锁目录失败: %w", err)
 	}
 
+	guard, err := l.acquireGuard()
+	if err != nil {
+		return &AccountSwitchLockException{Path: l.LockFile(), Err: err}
+	}
+	defer guard.Close()
+
 	file := l.LockFile()
+	key := l.completedSessionKey()
+	if completed, ok := completedAccountSwitchSessions.Load(key); ok {
+		if err := l.releaseUnderGuard(completed.(string)); err != nil {
+			return &AccountSwitchLockException{Path: file, Err: err}
+		}
+		completedAccountSwitchSessions.CompareAndDelete(key, completed)
+	}
 	now := time.Now().UnixMilli()
 	payload := lockPayload{
 		PID:           pid,
@@ -166,8 +212,10 @@ func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int
 				_ = os.Remove(file)
 				return fmt.Errorf("写入锁内容失败: %w", werr)
 			}
-			_ = f.Close()
-			_ = os.Chmod(file, 0o600)
+			if err := f.Close(); err != nil {
+				_ = os.Remove(file)
+				return fmt.Errorf("关闭锁文件失败: %w", err)
+			}
 			return nil
 		}
 
@@ -176,7 +224,9 @@ func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int
 			return &AccountSwitchLockException{Path: file, Err: err}
 		}
 		if l.isStale() {
-			_ = os.Remove(file)
+			if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+				return &AccountSwitchLockException{Path: file, Err: err}
+			}
 			continue
 		}
 		return &AccountSwitchLockException{Path: file}
@@ -184,17 +234,21 @@ func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int
 	return &AccountSwitchLockException{Path: file}
 }
 
-// isStale 判定锁是否已失效（心跳超时或持锁进程已退出）。
+// isStale 在 guard 内判定锁是否已失效；超时不能撤销存活/未知进程的写入权。
 func (l *CrossProcessAccountSwitchLock) isStale() bool {
 	info, err := os.Stat(l.LockFile())
 	if err != nil {
-		return true
+		return os.IsNotExist(err)
 	}
 	now := time.Now().UnixMilli()
 
 	data, err := os.ReadFile(l.LockFile())
-	if err != nil || len(data) == 0 {
-		// 内容不可读：退化为按文件修改时间判定
+	if err != nil {
+		// 读取失败不能证明持锁者已退出。
+		return false
+	}
+	if len(data) == 0 {
+		// 未完成的空锁文件仍按修改时间清理。
 		return now-info.ModTime().UnixMilli() > l.lockTimeout.Milliseconds()
 	}
 
@@ -203,78 +257,102 @@ func (l *CrossProcessAccountSwitchLock) isStale() bool {
 		return now-info.ModTime().UnixMilli() > l.lockTimeout.Milliseconds()
 	}
 
-	if now-payload.effectiveHeartbeat() > l.lockTimeout.Milliseconds() {
-		return true
+	if accountSwitchProcessStatus(payload.PID) != accountSwitchProcessExited {
+		return false
 	}
-
-	// 非待重启状态且持锁进程已退出：立即可自愈接管
-	if !payload.RestartPending && payload.PID > 0 && !isProcessAlive(payload.PID) {
-		return true
-	}
-	return false
+	// 待重启的持锁者退出后仍保留交接窗口；普通退出可立即回收。
+	return !payload.RestartPending || now-payload.effectiveHeartbeat() > l.lockTimeout.Milliseconds()
 }
 
-// updateHeartbeat 原子续约心跳（写临时文件后 rename，避免读到半行内容）。
+// updateHeartbeat 在同一 guard 内校验所有权并原子续约，不能复活已被接管的锁。
 func (l *CrossProcessAccountSwitchLock) updateHeartbeat(owner, sessionID string, pid int64) {
-	file := l.LockFile()
-	if _, err := os.Stat(file); err != nil {
-		return
-	}
-
-	now := time.Now().UnixMilli()
-	payload := lockPayload{
-		PID:           pid,
-		Owner:         owner,
-		SessionID:     sessionID,
-		InstanceID:    sessionID,
-		AcquiredAt:    now,
-		LastHeartbeat: now,
-	}
-	data, err := json.Marshal(payload)
+	guard, err := l.acquireGuard()
 	if err != nil {
 		return
 	}
+	defer guard.Close()
 
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, file); err != nil {
-		_ = os.Remove(tmp)
-	}
-}
-
-// release 仅释放自己持有的锁。
-func (l *CrossProcessAccountSwitchLock) release(sessionID string) {
-	file := l.LockFile()
-	if _, err := os.Stat(file); err != nil {
-		return
-	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(l.LockFile())
 	if err != nil {
 		return
 	}
 	var payload lockPayload
-	if err := json.Unmarshal(data, &payload); err != nil {
+	if json.Unmarshal(data, &payload) != nil || payload.effectiveSessionID() != sessionID ||
+		payload.Owner != owner || payload.PID != pid {
 		return
+	}
+	payload.LastHeartbeat = time.Now().UnixMilli()
+	data, err = json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	_ = store.WriteFileAtomically(l.LockFile(), data, true)
+}
+
+// release 有界等待 guard，仅释放原 session，返回失败供调用方登记补偿。
+func (l *CrossProcessAccountSwitchLock) release(sessionID string) error {
+	guard, err := l.acquireGuard()
+	if err != nil {
+		return err
+	}
+	defer guard.Close()
+	return l.releaseUnderGuard(sessionID)
+}
+
+// releaseUnderGuard 必须持有 guard；文件不存在或已换 session 表示原 session 已释放。
+func (l *CrossProcessAccountSwitchLock) releaseUnderGuard(sessionID string) error {
+	file := l.LockFile()
+	data, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var payload lockPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
 	}
 	if payload.effectiveSessionID() == sessionID {
-		_ = os.Remove(file)
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
+	return nil
 }
 
-// isProcessAlive 判定进程是否存活（对齐 Kotlin ProcessHandle.of(pid).isAlive）。
-func isProcessAlive(pid int64) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(int(pid))
+type accountSwitchProcessState uint8
+
+const (
+	accountSwitchProcessUnknown accountSwitchProcessState = iota
+	accountSwitchProcessAlive
+	accountSwitchProcessExited
+)
+
+// acquireGuard 串行化检查与变更，而非仅在删除前再次检查（仍有 TOCTOU）。
+// guard 必须保持同一文件身份，关闭释放 OS 锁，但绝不删除/替换该文件。
+// 旧 CMP/插件不使用 guard；共享 JSON 兼容不等于跨版本的原子互斥保证。
+func (l *CrossProcessAccountSwitchLock) acquireGuard() (*os.File, error) {
+	f, err := os.OpenFile(l.LockFile()+".guard", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	if err := proc.Signal(syscall.Signal(0)); err == nil {
-		return true
+	// 临界区仅含本地文件操作；异常挂起的进程不能无限阻塞心跳退出/切号。
+	// 超时保守失败，不删除 guard，也不绕过它修改 JSON 锁。
+	deadline := time.Now().Add(time.Second)
+	for {
+		locked, err := tryLockAccountSwitchGuard(f)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		if locked {
+			return f, nil
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, fmt.Errorf("等待切号锁文件操作超时: %s", f.Name())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	// ESRCH 表示进程不存在；EPERM 表示存在但无权发信号
-	return err == syscall.EPERM
 }

@@ -1,0 +1,192 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"
+
+func shellLiteral(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
+
+func buildCliLauncher(goos, executable, receipt string, port int) (string, error) {
+	if port < 1 || port > 65535 {
+		return "", fmt.Errorf("invalid CLI proxy port")
+	}
+	if !filepath.IsAbs(executable) || !filepath.IsAbs(receipt) || strings.ContainsAny(executable+receipt, "\r\n\x00") {
+		return "", fmt.Errorf("CLI launcher requires absolute, single-line paths")
+	}
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
+	if goos == "windows" {
+		if strings.ContainsAny(executable, `"`) {
+			return "", fmt.Errorf("invalid Windows CLI path")
+		}
+		return buildWindowsCliLauncherEntry(), nil
+	}
+	return fmt.Sprintf("#!/bin/sh\n# %s\nif ! awk -v expected=%s %s %s; then\n  echo '[Studio] CLI integration disabled or receipt unreadable.' >&2\n  exit 1\nfi\nunset ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN ANTIGRAVITY_AGENT ANTIGRAVITY_AGENTAPI_EXE\nexport CLOUD_CODE_URL=%s\nexec %s \"$@\"\n", cliLauncherMarker, shellLiteral(endpoint), shellLiteral(cliReceiptAwk), shellLiteral(receipt), shellLiteral(endpoint), shellLiteral(executable)), nil
+}
+
+// Validate the complete flat launch-receipt schema, not a matching substring.
+// The schema contains only an integer and unescaped loopback URL strings; unknown
+// fields/escapes/duplicates fail closed instead of requiring Python/jq on Linux.
+const cliReceiptAwk = `{
+ for (i=1; i<=length($0); i++) {
+  c=substr($0,i,1)
+  if (c=="\\" || length(text)>65536) { bad=1; exit }
+  if (c=="\"") quoted=!quoted
+  if (quoted || c !~ /[[:space:]]/) text=text c
+ }
+}
+END {
+ if (bad || quoted || text !~ /^\{.*\}$/) exit 1
+ text=substr(text,2,length(text)-2)
+ n=split(text,fields,",")
+ for (i=1; i<=n; i++) {
+  field=fields[i]
+  if (field !~ /^"schema_version":1$/ && field !~ /^"(appEndpoint|cliEndpoint|ideEndpoint)":"(http:\/\/127[.]0[.]0[.]1:[0-9]+)?"$/) exit 1
+  split(field,parts,"\"")
+  key=parts[2]
+  if (seen[key]++) exit 1
+  if (key=="cliEndpoint" && parts[4]==expected) enabled=1
+ }
+ if (!seen["schema_version"] || !enabled) exit 1
+}`
+
+var legacyCliPort = regexp.MustCompile(`http://127\.0\.0\.1:[0-9]{1,5}`)
+
+func ownedCliLauncher(data []byte) bool {
+	text := string(data)
+	if strings.HasPrefix(text, "#!/bin/sh\n# "+cliLauncherMarker+"\n") || strings.HasPrefix(text, "@echo off\r\nrem "+cliLauncherMarker+"\r\n") || strings.HasPrefix(text, "\ufeff# "+cliLauncherMarker+"\n") {
+		return true
+	}
+	// Earlier Go launchers had no marker. Recognize the complete template, never
+	// a substring in an unrelated user script.
+	normalized := legacyCliPort.ReplaceAllString(text, "ENDPOINT")
+	return normalized == "#!/usr/bin/env sh\nunset ANTIGRAVITY_LS_ADDRESS\nexport CLOUD_CODE_URL=\"ENDPOINT\"\nexec agy \"$@\"\n" || normalized == "@echo off\r\nset \"ANTIGRAVITY_LS_ADDRESS=\"\r\nset \"CLOUD_CODE_URL=ENDPOINT\"\r\nagy %*\r\n"
+}
+
+func readOwnedCliLauncher(path string) ([]byte, bool, error) {
+	fi, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > 128*1024 {
+		return nil, true, fmt.Errorf("refusing to replace non-regular CLI launcher %q", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, true, err
+	}
+	if !ownedCliLauncher(data) {
+		return nil, true, fmt.Errorf("CLI launcher %q is not Studio-owned; preserve it and choose another location", path)
+	}
+	return data, true, nil
+}
+
+func writeCliLauncher(path string, data []byte) error {
+	if err := store.WriteFileAtomically(path, data, true); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0700)
+}
+
+func cliTargetsLauncher(executable, launcher string) bool {
+	if executable == launcher {
+		return true
+	}
+	target, targetErr := os.Stat(executable)
+	entry, entryErr := os.Stat(launcher)
+	return targetErr == nil && entryErr == nil && os.SameFile(target, entry)
+}
+
+func enableCliLauncher(ownership *HostOwnershipStore, port int, custom string) error {
+	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
+	if err != nil {
+		return err
+	}
+	path := GetDefaultCliLauncherPath()
+	if cliTargetsLauncher(installation.Executable, path) {
+		return fmt.Errorf("CLI launcher cannot target itself")
+	}
+	content, err := buildCliLauncher(runtime.GOOS, installation.Executable, ownership.launchFile, port)
+	if err != nil {
+		return err
+	}
+	// Read failures must stop before overwriting a launcher or altering intent.
+	if _, err := ownership.ReadLaunchReceipt(); err != nil {
+		return err
+	}
+	rollback, err := replaceCliLauncherFiles(path, content, installation.Executable, ownership.launchFile, port)
+	if err != nil {
+		return err
+	}
+	// Migrate only our historical CLI environment owner; never establish a new one.
+	if err := ownership.DisableEnvironment(model.HostTypeCLI); err != nil {
+		return errors.Join(err, rollback())
+	}
+	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, port); err != nil {
+		return errors.Join(err, rollback())
+	}
+	return nil
+}
+
+func cliLauncherFiles(path string) []string {
+	if runtime.GOOS == "windows" {
+		return []string{path + ".ps1", path}
+	}
+	return []string{path}
+}
+
+func replaceCliLauncherFiles(path, content, executable, receipt string, port int) (func() error, error) {
+	paths := cliLauncherFiles(path)
+	previous := make(map[string][]byte, len(paths))
+	for _, file := range paths {
+		data, existed, err := readOwnedCliLauncher(file)
+		if err != nil {
+			return nil, err
+		}
+		if existed {
+			previous[file] = data
+		}
+	}
+	attempted := 0
+	rollback := func() error {
+		var failures []error
+		for _, file := range paths[:attempted] {
+			var err error
+			if data, existed := previous[file]; existed {
+				err = writeCliLauncher(file, data)
+			} else {
+				err = os.Remove(file)
+				if os.IsNotExist(err) {
+					err = nil
+				}
+			}
+			failures = append(failures, err)
+		}
+		return errors.Join(failures...)
+	}
+	for _, file := range paths {
+		data := content
+		if file != path {
+			data = buildWindowsCliLauncherHelper(executable, receipt, port)
+		}
+		attempted++
+		if err := writeCliLauncher(file, []byte(data)); err != nil {
+			return nil, errors.Join(err, rollback())
+		}
+	}
+	return rollback, nil
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -21,6 +22,46 @@ type SystemCredentialSnapshot struct {
 	Backend       string
 	Existed       bool
 	OriginalBytes []byte
+	Windows       *windowsCredentialMetadata
+}
+
+func (s *SystemCredentialSnapshot) Clear() {
+	if s == nil {
+		return
+	}
+	clear(s.OriginalBytes)
+	s.OriginalBytes = nil
+	if s.Windows != nil {
+		for i := range s.Windows.Attributes {
+			clear(s.Windows.Attributes[i].Value)
+		}
+		s.Windows = nil
+	}
+}
+
+// String 避免错误日志或调试输出意外包含凭据。
+func (s *SystemCredentialSnapshot) String() string {
+	if s == nil {
+		return "SystemCredentialSnapshot(nil)"
+	}
+	return "SystemCredentialSnapshot(backend=" + s.Backend + ", secret=<redacted>)"
+}
+
+var ErrSystemCredentialUnsupported = errors.New("system credential backend unsupported on this platform")
+
+// NoOpCredentialStore 保留名称兼容，但不能把未实现的系统后端报告为成功。
+type NoOpCredentialStore struct{}
+
+func (*NoOpCredentialStore) Capture(context.Context) (*SystemCredentialSnapshot, error) {
+	return nil, ErrSystemCredentialUnsupported
+}
+
+func (*NoOpCredentialStore) Inject(context.Context, model.AccountInfo) error {
+	return ErrSystemCredentialUnsupported
+}
+
+func (*NoOpCredentialStore) Restore(context.Context, *SystemCredentialSnapshot) error {
+	return ErrSystemCredentialUnsupported
 }
 
 // SystemCredentialStore 系统凭据存储契约（1:1 对齐 CMP SystemCredentialInjector）

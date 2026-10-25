@@ -8,11 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +40,7 @@ var GoogleOAuthScopes = []string{
 type OAuthFlowManager struct {
 	mu         sync.Mutex
 	activeFlow *activeOAuthFlow
+	openURL    func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
 }
 
 type activeOAuthFlow struct {
@@ -77,7 +77,6 @@ type OAuthURLResponse struct {
 // StartOAuthFlow 启动本地回调监听并生成 Google 授权 URL
 func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	// 若已有进行中的 flow，先优雅停止
 	if m.activeFlow != nil {
@@ -86,6 +85,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 	listener, port, err := findAvailablePort(41321, 41350)
 	if err != nil {
+		m.mu.Unlock()
 		return nil, fmt.Errorf("无法找到可用的 OAuth 本地回调端口: %w", err)
 	}
 
@@ -194,9 +194,18 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	params.Set("prompt", "consent select_account")
 
 	authURL := fmt.Sprintf("%s?%s", GoogleAuthURL, params.Encode())
+	opener := m.openURL
+	m.mu.Unlock() // 外部 opener 等待期间，取消授权仍能取得锁并取消 flow.ctx。
 
 	if openBrowser {
-		_ = openBrowserURL(authURL)
+		if opener == nil {
+			opener = openBrowserURL
+		}
+		if err := opener(flow.ctx, authURL); err != nil {
+			// 打开失败不是授权失败：仍返回原 URL 并保留回调，允许复制后手动打开。
+			// 不记录 err 的文本：平台命令或注入实现可能在其中包含 OAuth URL。
+			log.Printf("[OAuth] browser open failed (%s, %T); authorization URL retained; copy the link and open it manually", browserOpenFailureReason(err), err)
+		}
 	}
 
 	return &OAuthURLResponse{
@@ -441,6 +450,10 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 // 返回新的 accessToken 与其过期时间（Unix 毫秒）。
 // 供官方模型拉取与代理链路的 401 自动续期复用。
 func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndRegistry ...any) (string, int64, error) {
+	return m.RefreshAccessTokenContext(context.Background(), refreshToken, accountAndRegistry...)
+}
+
+func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, accountAndRegistry ...any) (string, int64, error) {
 	if strings.TrimSpace(refreshToken) == "" {
 		return "", 0, fmt.Errorf("refresh_token 为空，无法续期")
 	}
@@ -464,7 +477,12 @@ func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndReg
 	if reg != nil && acc != nil {
 		client = reg.GetAPIClient(acc)
 	}
-	resp, err := client.PostForm(GoogleTokenURL, form)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, GoogleTokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, fmt.Errorf("请求 Google Token 续期失败: %w", err)
 	}
@@ -729,15 +747,4 @@ func generateRandomString(n int) string {
 func generateCodeChallenge(verifier string) string {
 	h := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(h[:])
-}
-
-func openBrowserURL(targetURL string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", targetURL).Start()
-	case "windows":
-		return exec.Command("cmd", "/c", "start", "", targetURL).Start()
-	default:
-		return exec.Command("xdg-open", targetURL).Start()
-	}
 }

@@ -1,11 +1,14 @@
 package host
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 var (
@@ -45,36 +48,57 @@ func GetDefaultCliLauncherPath() string {
 	return filepath.Join(home, ".local", "bin", "agy-studio")
 }
 
-// GenerateLauncherScriptContent 生成启动器脚本内容
+// GenerateLauncherScriptContent 保留旧 API；无法绑定真实入口时返回拒绝运行的脚本。
 func GenerateLauncherScriptContent(port int) string {
-	if runtime.GOOS == "windows" {
-		return fmt.Sprintf("@echo off\r\nset \"ANTIGRAVITY_LS_ADDRESS=\"\r\nset \"CLOUD_CODE_URL=http://127.0.0.1:%d\"\r\nagy %%*\r\n", port)
+	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, "")
+	if err == nil {
+		content, buildErr := buildCliLauncher(runtime.GOOS, installation.Executable, GetDefaultOwnershipStore().launchFile, port)
+		if buildErr == nil {
+			return content
+		}
 	}
-	return fmt.Sprintf("#!/usr/bin/env sh\nunset ANTIGRAVITY_LS_ADDRESS\nexport CLOUD_CODE_URL=\"http://127.0.0.1:%d\"\nexec agy \"$@\"\n", port)
+	if runtime.GOOS == "windows" {
+		return "@echo off\r\nexit /b 1\r\n"
+	}
+	return "#!/bin/sh\nexit 1\n"
 }
 
 // InstallCliLauncher 安装或更新 agy-studio 启动脚本
 func InstallCliLauncher(port int) (string, error) {
+	return InstallCliLauncherForPath(port, "")
+}
+
+func InstallCliLauncherForPath(port int, custom string) (string, error) {
+	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
+	if err != nil {
+		return "", err
+	}
 	path := GetDefaultCliLauncherPath()
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", fmt.Errorf("创建启动器脚本目录失败: %w", err)
+	if cliTargetsLauncher(installation.Executable, path) {
+		return "", fmt.Errorf("CLI launcher cannot target itself")
 	}
-
-	content := GenerateLauncherScriptContent(port)
-	if err := os.WriteFile(path, []byte(content), 0755); err != nil {
-		return "", fmt.Errorf("写入启动器脚本失败: %w", err)
+	content, err := buildCliLauncher(runtime.GOOS, installation.Executable, GetDefaultOwnershipStore().launchFile, port)
+	if err != nil {
+		return "", err
 	}
-	_ = os.Chmod(path, 0755)
-
+	if _, err := replaceCliLauncherFiles(path, content, installation.Executable, GetDefaultOwnershipStore().launchFile, port); err != nil {
+		return "", err
+	}
 	return path, nil
 }
 
 // UninstallCliLauncher 安全卸载 agy-studio 启动脚本
 func UninstallCliLauncher() error {
 	path := GetDefaultCliLauncherPath()
-	if _, err := os.Stat(path); err == nil {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	paths := cliLauncherFiles(path)
+	for _, file := range paths {
+		if _, _, err := readOwnedCliLauncher(file); err != nil {
+			return err
+		}
+	}
+	// Remove the entry first so a partially uninstalled launcher cannot run.
+	for i := len(paths) - 1; i >= 0; i-- {
+		if err := os.Remove(paths[i]); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("删除启动器脚本失败: %w", err)
 		}
 	}
@@ -84,6 +108,10 @@ func UninstallCliLauncher() error {
 // IsCliLauncherInstalled 检查启动器脚本是否已安装且可执行
 func IsCliLauncherInstalled() bool {
 	path := GetDefaultCliLauncherPath()
+	_, exists, err := readOwnedCliLauncher(path)
+	if err != nil || !exists {
+		return false
+	}
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() {
 		return false
@@ -91,5 +119,6 @@ func IsCliLauncherInstalled() bool {
 	if runtime.GOOS != "windows" {
 		return fi.Mode()&0111 != 0
 	}
-	return true
+	_, exists, err = readOwnedCliLauncher(path + ".ps1")
+	return err == nil && exists
 }

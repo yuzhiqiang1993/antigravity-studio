@@ -1,0 +1,197 @@
+package host
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func openSwitchTestDatabase(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func execSwitchTestSQL(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readSwitchTestRows(t *testing.T, db *sql.DB) map[string]any {
+	t.Helper()
+	rows, err := db.Query("SELECT key, value FROM ItemTable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	values := make(map[string]any)
+	for rows.Next() {
+		var key string
+		var value any
+		if err := rows.Scan(&key, &value); err != nil {
+			t.Fatal(err)
+		}
+		values[key] = value
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
+func TestSwitchStateDbRollbackWAL(t *testing.T) {
+	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeApp} {
+		for _, keepOpen := range []bool{false, true} {
+			name := string(hostType) + "/closed"
+			if keepOpen {
+				name = string(hostType) + "/open"
+			}
+			t.Run(name, func(t *testing.T) {
+				home := credentialSandbox(t, &fakeSwitchCredentials{})
+				c, account := switchSafetyCoordinator(t, home)
+				path, err := ResolveStateDbPath(hostType)
+				if err != nil {
+					t.Fatal(err)
+				}
+				db := openSwitchTestDatabase(t, path)
+				execSwitchTestSQL(t, db, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT); PRAGMA wal_checkpoint(TRUNCATE)")
+				mainBefore, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for key := range stateDbCredentialEntries("", "") {
+					execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", key, "original:"+key)
+				}
+				execSwitchTestSQL(t, db, "DELETE FROM ItemTable WHERE key = ?", "antigravityIde.oauthToken")
+				execSwitchTestSQL(t, db, "UPDATE ItemTable SET value = NULL WHERE key = ?", "antigravity.userStatus")
+				execSwitchTestSQL(t, db, "UPDATE ItemTable SET value = '' WHERE key = ?", "antigravityIde.userStatus")
+				execSwitchTestSQL(t, db, "UPDATE ItemTable SET value = ? WHERE key = ?", []byte{0, 1, 255}, "antigravityOnboarding")
+				execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES ('user.setting', 'before')")
+				want := readSwitchTestRows(t, db)
+				mainAfter, err := os.ReadFile(path)
+				if err != nil || !reflect.DeepEqual(mainBefore, mainAfter) {
+					t.Fatal("fixture must keep original credentials only in WAL")
+				}
+
+				snapshot, err := c.captureOriginalState(hostType == model.HostTypeIDE, hostType == model.HostTypeApp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer snapshot.clear()
+				if len(snapshot.stateDatabases) != 1 {
+					t.Fatal("database credentials not captured separately")
+				}
+				for _, file := range snapshot.Files {
+					if file.Path == path {
+						t.Fatal("database must never enter whole-file rollback")
+					}
+				}
+				if !keepOpen {
+					if err := db.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var result model.AccountSwitchTargetResult
+				if hostType == model.HostTypeIDE {
+					result = c.injectIdeCredentials(context.Background(), account, snapshot)
+				} else {
+					result = c.injectAppCliCredentials(context.Background(), account, snapshot)
+				}
+				if result.Status != model.SwitchTargetConfirmed {
+					t.Fatalf("fixture injection failed: %+v", result)
+				}
+				if !keepOpen {
+					db = openSwitchTestDatabase(t, path)
+				}
+				// 回滚不得覆盖切号期间其他连接更新的非凭据状态。
+				execSwitchTestSQL(t, db, "UPDATE ItemTable SET value = 'later' WHERE key = 'user.setting'")
+				want["user.setting"] = "later"
+				identity, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := snapshot.Rollback(); err != nil {
+					t.Fatal(err)
+				}
+				if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, want) {
+					t.Fatal("rollback lost WAL values, null/blob/absent semantics or unrelated edits")
+				}
+				after, err := os.Stat(path)
+				if err != nil || !os.SameFile(identity, after) {
+					t.Fatal("rollback replaced database file")
+				}
+			})
+		}
+	}
+}
+
+func TestSwitchStateDbRollbackFailureIsAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.vscdb")
+	db := openSwitchTestDatabase(t, path)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES ('antigravityUnifiedStateSync.oauthToken', 'original')")
+	captured, err := captureStateDbCredentials(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := &SwitchOriginalState{stateDatabases: []*stateDbCredentialSnapshot{captured}}
+	defer snapshot.clear()
+	if err := snapshot.beforeStateDbWrite(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, model.OAuthTokens{AccessToken: "fixture"}, "fixture@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	before := readSwitchTestRows(t, db)
+	execSwitchTestSQL(t, db, "CREATE TRIGGER deny_restore BEFORE UPDATE ON ItemTable WHEN NEW.key = 'antigravityUnifiedStateSync.oauthToken' BEGIN SELECT RAISE(ABORT, 'restore denied'); END")
+	if err := snapshot.Rollback(); err == nil || !strings.Contains(err.Error(), "restore denied") {
+		t.Fatalf("restore failure not propagated: %v", err)
+	}
+	if !reflect.DeepEqual(readSwitchTestRows(t, db), before) {
+		t.Fatal("failed restoration committed partial field changes")
+	}
+	execSwitchTestSQL(t, db, "DROP TRIGGER deny_restore")
+	if err := snapshot.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, map[string]any{"antigravityUnifiedStateSync.oauthToken": "original"}) {
+		t.Fatal("retry did not restore original field set")
+	}
+}
+
+func TestStateDbCredentialSnapshotFailsClosed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.vscdb")
+	if snapshot, err := captureStateDbCredentials(context.Background(), path); err != nil || snapshot != nil {
+		t.Fatalf("absent database must not be created: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("snapshot created absent database")
+	}
+	original := []byte("not a database")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot, err := captureStateDbCredentials(context.Background(), path); err == nil || snapshot != nil {
+		t.Fatal("unreadable database accepted")
+	}
+	if got, err := os.ReadFile(path); err != nil || !reflect.DeepEqual(got, original) {
+		t.Fatal("failed capture changed database")
+	}
+}

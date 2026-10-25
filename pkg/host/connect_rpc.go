@@ -1,18 +1,16 @@
 package host
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +19,6 @@ import (
 )
 
 var (
-	csrfTokenRegex      = regexp.MustCompile(`--csrf_token(?:=|\s+)([A-Za-z0-9\-_]+)`)
-	appDataDirRegex     = regexp.MustCompile(`--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)`)
 	listenPortRegex     = regexp.MustCompile(`:(\d+)\s+\(LISTEN\)`)
 	htmlCsrfRegex       = regexp.MustCompile(`["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']`)
 	winNetstatPortRegex = regexp.MustCompile(`(?i)^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$`)
@@ -36,23 +32,26 @@ const (
 
 // ActiveLSEndpoint 活跃的语言服务端点
 type ActiveLSEndpoint struct {
-	PID        int
-	Port       int
-	Protocol   string
-	CSRFToken  string
-	AppDataDir string
-	HostType   model.HostType
-	Timestamp  time.Time
+	executablePath string
+	PID            int
+	Port           int
+	Protocol       string
+	CSRFToken      string
+	AppDataDir     string
+	HostType       model.HostType
+	CommandLine    string
+	Timestamp      time.Time
 }
 
 // LSCandidate 语言服务候选进程
 type LSCandidate struct {
-	PID         int
-	CSRFToken   string
-	AppDataDir  string
-	IsGlobal    bool
-	HostType    model.HostType
-	CommandLine string
+	executablePath string
+	PID            int
+	CSRFToken      string
+	AppDataDir     string
+	IsGlobal       bool
+	HostType       model.HostType
+	CommandLine    string
 }
 
 // ConnectRPCHotReloader 运行时热重载核心接口（对齐 Backend Spec 6.1.4 与 PROJECT.md 契约）
@@ -64,11 +63,14 @@ type ConnectRPCHotReloader interface {
 
 // ConnectRPCHandler ConnectRPC 热重载客户端
 type ConnectRPCHandler struct {
-	mu               sync.RWMutex
-	endpointCache    map[int]ActiveLSEndpoint
-	lastInjected     map[int]time.Time
-	lastInjectedPort map[int]int
-	httpClient       *http.Client
+	mu                    sync.RWMutex
+	endpointCache         map[int]ActiveLSEndpoint
+	lastInjected          map[int]time.Time
+	lastInjectedPort      map[int]int
+	httpClient            *http.Client
+	lastInjectedCandidate map[int]LSCandidate
+	scanProcesses         func(context.Context) ([]ProcessSnapshot, error)
+	findListeningPorts    func(context.Context, int) ([]int, error)
 }
 
 func NewConnectRPCHandler() *ConnectRPCHandler {
@@ -76,9 +78,10 @@ func NewConnectRPCHandler() *ConnectRPCHandler {
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 语言服务自签名证书容错
 	}
 	return &ConnectRPCHandler{
-		endpointCache:    make(map[int]ActiveLSEndpoint),
-		lastInjected:     make(map[int]time.Time),
-		lastInjectedPort: make(map[int]int),
+		endpointCache:         make(map[int]ActiveLSEndpoint),
+		lastInjected:          make(map[int]time.Time),
+		lastInjectedPort:      make(map[int]int),
+		lastInjectedCandidate: make(map[int]LSCandidate),
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   2 * time.Second,
@@ -88,8 +91,11 @@ func NewConnectRPCHandler() *ConnectRPCHandler {
 
 // DiscoverLanguageServers 扫描运行中的语言服务进程
 func (c *ConnectRPCHandler) DiscoverLanguageServers(ctx context.Context) ([]LSCandidate, error) {
-	probe := NewProcessProbe()
-	snapshots, err := probe.ScanProcesses(ctx)
+	scan := c.scanProcesses
+	if scan == nil {
+		scan = NewProcessProbe().ScanProcesses
+	}
+	snapshots, err := scan(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -97,69 +103,58 @@ func (c *ConnectRPCHandler) DiscoverLanguageServers(ctx context.Context) ([]LSCa
 	var candidates []LSCandidate
 	for _, s := range snapshots {
 		cmd := s.CommandLine
-		isLs := (strings.Contains(cmd, "language_server") && strings.Contains(cmd, "--csrf_token")) ||
-			(strings.Contains(cmd, "agy") && (strings.Contains(cmd, "--hub") || strings.Contains(cmd, "--app_data_dir")))
-
-		if isLs && !strings.Contains(cmd, "LanguageServerRpcNotifier") {
-			csrf := ""
-			if m := csrfTokenRegex.FindStringSubmatch(cmd); len(m) > 1 {
-				csrf = m[1]
-			}
-			appData := ""
-			if m := appDataDirRegex.FindStringSubmatch(cmd); len(m) > 1 {
-				appData = m[1]
-			}
-			isGlobal := !strings.Contains(cmd, "--workspace_id")
-			hostType, _ := ClassifyHost(s)
+		hostType, known := languageServerHost(s)
+		if known && s.PID > 0 {
+			csrf := extractCommandFlag(cmd, "--csrf_token")
+			appData := extractCommandFlag(cmd, "--app_data_dir")
+			isGlobal := !hasCommandFlag(cmd, "--workspace_id")
 
 			candidates = append(candidates, LSCandidate{
-				PID:         s.PID,
-				CSRFToken:   csrf,
-				AppDataDir:  appData,
-				IsGlobal:    isGlobal,
-				HostType:    hostType,
-				CommandLine: cmd,
+				PID:            s.PID,
+				CSRFToken:      csrf,
+				AppDataDir:     appData,
+				IsGlobal:       isGlobal,
+				HostType:       hostType,
+				CommandLine:    cmd,
+				executablePath: s.executablePath,
 			})
 		}
 	}
+	// 已退出或变更身份的 PID 不能保留节流记录，否则新宿主可能跳过注入。
+	live := make(map[int]LSCandidate, len(candidates))
+	for _, cand := range candidates {
+		live[cand.PID] = cand
+	}
+	c.mu.Lock()
+	for pid, previous := range c.lastInjectedCandidate {
+		if current, ok := live[pid]; !ok || current != previous {
+			delete(c.lastInjectedCandidate, pid)
+			delete(c.lastInjected, pid)
+			delete(c.lastInjectedPort, pid)
+		}
+	}
+	for pid, endpoint := range c.endpointCache {
+		if cand, ok := live[pid]; !ok || !endpointMatchesCandidate(endpoint, cand, time.Now()) {
+			delete(c.endpointCache, pid)
+		}
+	}
+	c.mu.Unlock()
 	return candidates, nil
 }
 
 // FindListeningPorts 查询指定 PID 监听的本地 TCP 端口
 func (c *ConnectRPCHandler) FindListeningPorts(ctx context.Context, pid int) []int {
-	var ports []int
-	pidStr := strconv.Itoa(pid)
-
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		cmd := exec.CommandContext(ctx, "lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pidStr)
-		out, err := cmd.Output()
-		if err == nil {
-			scanner := bufio.NewScanner(bytes.NewReader(out))
-			for scanner.Scan() {
-				line := scanner.Text()
-				if m := listenPortRegex.FindStringSubmatch(line); len(m) > 1 {
-					if p, err := strconv.Atoi(m[1]); err == nil && p > 0 {
-						ports = append(ports, p)
-					}
-				}
-			}
-		}
-	} else if runtime.GOOS == "windows" {
-		cmd := exec.CommandContext(ctx, "cmd.exe", "/c", fmt.Sprintf("netstat -ano -p tcp | findstr %s", pidStr))
-		out, err := cmd.Output()
-		if err == nil {
-			scanner := bufio.NewScanner(bytes.NewReader(out))
-			for scanner.Scan() {
-				line := strings.TrimSpace(scanner.Text())
-				if m := winNetstatPortRegex.FindStringSubmatch(line); len(m) > 2 && m[2] == pidStr {
-					if p, err := strconv.Atoi(m[1]); err == nil && p > 0 {
-						ports = append(ports, p)
-					}
-				}
-			}
-		}
-	}
+	ports, err := c.FindListeningPortsContext(ctx, pid)
+	logProbeError("host TCP port discovery failed", err)
 	return ports
+}
+
+// FindListeningPortsContext 保留可诊断错误；旧入口仍兼容并记录失败。
+func (c *ConnectRPCHandler) FindListeningPortsContext(ctx context.Context, pid int) ([]int, error) {
+	if c.findListeningPorts != nil {
+		return c.findListeningPorts(ctx, pid)
+	}
+	return discoverListeningPorts(ctx, runtime.GOOS, pid, runProbeCommand)
 }
 
 // ScrapeCsrfTokenFromHTML 当命令行中未携带 token 时，从 Hub 页面提取 csrfToken
@@ -209,11 +204,45 @@ func (c *ConnectRPCHandler) ProbePortEndpoint(ctx context.Context, protocol stri
 	return false
 }
 
+// Only endpoint readiness failures are retried; discovery/permission failures are not.
+type lsEndpointNotReadyError struct{ error }
+
+func (e *lsEndpointNotReadyError) Unwrap() error { return e.error }
+
+func retryableLSError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	switch e := err.(type) {
+	case *lsEndpointNotReadyError:
+		return true
+	case interface{ Unwrap() []error }:
+		children := e.Unwrap()
+		for _, child := range children {
+			if !retryableLSError(child) {
+				return false
+			}
+		}
+		return len(children) > 0
+	case interface{ Unwrap() error }:
+		return retryableLSError(e.Unwrap())
+	default:
+		return false
+	}
+}
+
 // ResolveActiveEndpoint 解析候选语言服务的健康端点
 func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCandidate) (*ActiveLSEndpoint, error) {
-	ports := c.FindListeningPorts(ctx, cand.PID)
+	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath})
+	if !known || owner != cand.HostType {
+		return nil, fmt.Errorf("unconfirmed language server ownership for PID %d", cand.PID)
+	}
+	ports, err := c.FindListeningPortsContext(ctx, cand.PID)
+	if err != nil {
+		return nil, err
+	}
 	if len(ports) == 0 {
-		return nil, fmt.Errorf("no listening ports for pid %d", cand.PID)
+		return nil, &lsEndpointNotReadyError{fmt.Errorf("no listening ports for pid %d", cand.PID)}
 	}
 
 	for _, port := range ports {
@@ -228,29 +257,36 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 		// 优先探测 https，随后 http（避免将仅支持 TLS 的端口误识别为 HTTP 400 失败）
 		if c.ProbePortEndpoint(ctx, "https", port, token) {
 			return &ActiveLSEndpoint{
-				PID:        cand.PID,
-				Port:       port,
-				Protocol:   "https",
-				CSRFToken:  token,
-				AppDataDir: cand.AppDataDir,
-				HostType:   cand.HostType,
-				Timestamp:  time.Now(),
+				PID:            cand.PID,
+				Port:           port,
+				Protocol:       "https",
+				CSRFToken:      token,
+				AppDataDir:     cand.AppDataDir,
+				HostType:       cand.HostType,
+				CommandLine:    cand.CommandLine,
+				executablePath: cand.executablePath,
+				Timestamp:      time.Now(),
 			}, nil
 		}
 		if c.ProbePortEndpoint(ctx, "http", port, token) {
 			return &ActiveLSEndpoint{
-				PID:        cand.PID,
-				Port:       port,
-				Protocol:   "http",
-				CSRFToken:  token,
-				AppDataDir: cand.AppDataDir,
-				HostType:   cand.HostType,
-				Timestamp:  time.Now(),
+				PID:            cand.PID,
+				Port:           port,
+				Protocol:       "http",
+				CSRFToken:      token,
+				AppDataDir:     cand.AppDataDir,
+				HostType:       cand.HostType,
+				CommandLine:    cand.CommandLine,
+				executablePath: cand.executablePath,
+				Timestamp:      time.Now(),
 			}, nil
 		}
 	}
 
-	return nil, fmt.Errorf("failed to probe active RPC port for pid %d", cand.PID)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d", cand.PID)}
 }
 
 // ReloadProxyURL 实现 ConnectRPCHotReloader 契约：向指定 LSP 发送 SetCloudCodeURL
@@ -310,6 +346,11 @@ func (c *ConnectRPCHandler) BroadcastProxyURL(ctx context.Context, proxyPort int
 
 // BroadcastProxyURLForHost 按目标宿主类型定向广播 SetCloudCodeURL（targetHost 为空时广播全部）
 func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (int, error) {
+	switch targetHost {
+	case "", model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode, model.HostTypeCLI:
+	default:
+		return 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
+	}
 	candidates, err := c.DiscoverLanguageServers(ctx)
 	if err != nil {
 		return 0, err
@@ -331,13 +372,22 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 	var wg sync.WaitGroup
 	var successCount int
 	var countMu sync.Mutex
+	var failures []error
+	recordFailure := func(err error) {
+		countMu.Lock()
+		failures = append(failures, err)
+		countMu.Unlock()
+	}
 
 	for _, cand := range candidates {
 		cand := cand
-		if targetHost != "" && !matchesCandidateHost(targetHost, cand.CommandLine) {
+		if targetHost != "" && !matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath}) {
 			continue
 		}
-		if c.shouldSkipInjection(cand.PID, proxyPort, now) {
+		c.mu.RLock()
+		previous, injected := c.lastInjectedCandidate[cand.PID]
+		c.mu.RUnlock()
+		if injected && previous == cand && c.shouldSkipInjection(cand.PID, proxyPort, now) {
 			continue
 		}
 
@@ -349,7 +399,7 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 			cached, ok := c.endpointCache[cand.PID]
 			c.mu.RUnlock()
 
-			if ok && now.Sub(cached.Timestamp) < EndpointCacheTTL {
+			if ok && endpointMatchesCandidate(cached, cand, now) {
 				ep = &cached
 			} else {
 				resolved, err := c.ResolveActiveEndpoint(ctx, cand)
@@ -358,6 +408,8 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 					c.mu.Lock()
 					c.endpointCache[cand.PID] = *resolved
 					c.mu.Unlock()
+				} else {
+					recordFailure(err)
 				}
 			}
 
@@ -370,14 +422,17 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 					c.mu.Lock()
 					c.lastInjected[cand.PID] = now
 					c.lastInjectedPort[cand.PID] = proxyPort
+					c.lastInjectedCandidate[cand.PID] = cand
 					c.mu.Unlock()
+				} else {
+					recordFailure(err)
 				}
 			}
 		}()
 	}
 
 	wg.Wait()
-	return successCount, nil
+	return successCount, errors.Join(append(failures, ctx.Err())...)
 }
 
 // shouldSkipInjection 判定是否可以跳过本次广播。
@@ -399,33 +454,15 @@ func (c *ConnectRPCHandler) shouldSkipInjection(pid int, proxyPort int, now time
 
 // matchesCandidateHost 判断 language_server 命令行是否归属于指定宿主类型。
 func matchesCandidateHost(targetHost model.HostType, command string) bool {
-	lower := strings.ToLower(command)
-	if strings.Contains(lower, "antigravity-studio") {
-		return false
-	}
-	isIDE := strings.Contains(lower, "antigravity ide") ||
-		strings.Contains(lower, "antigravity-ide") ||
-		strings.Contains(lower, "antigravity_ide") ||
-		extractCommandFlag(command, "--app_data_dir") == "antigravity-ide" ||
-		extractCommandFlag(command, "--subclient_type") == "ide"
-	// CLI 的 agy 同样是 Language Server 形态，必须单独排除，
-	// 否则会被当成 VS Code 扩展候选，接管打到错误的宿主上。
-	isCLI := strings.Contains(lower, "agy") &&
-		(strings.Contains(lower, "--hub") || strings.Contains(lower, "--app_data_dir=antigravity"))
-	isVSCode := !isCLI && (strings.Contains(lower, ".vscode") || strings.Contains(lower, "visual studio code"))
+	return matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: command})
+}
 
-	switch targetHost {
-	case model.HostTypeIDE:
-		return isIDE
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		return isVSCode || (!isIDE && !isCLI && !strings.Contains(lower, "antigravity.app"))
-	case model.HostTypeCLI:
-		return isCLI
-	case model.HostTypeApp:
-		return !isIDE && !isVSCode && !isCLI
-	default:
-		return true
+func matchesLanguageServerHost(targetHost model.HostType, snapshot ProcessSnapshot) bool {
+	if targetHost == model.HostTypeVSCode {
+		targetHost = model.HostTypeExtension
 	}
+	owner, known := languageServerHost(snapshot)
+	return known && owner == targetHost
 }
 
 // NotifyProxyPortChanged 代理端口顺延变更后的事件广播
@@ -605,16 +642,26 @@ func (c *ConnectRPCHandler) pruneEndpointCache(now time.Time) {
 	}
 }
 
+func endpointMatchesCandidate(endpoint ActiveLSEndpoint, cand LSCandidate, now time.Time) bool {
+	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath})
+	return known && owner == cand.HostType && endpoint.HostType == cand.HostType &&
+		endpoint.PID == cand.PID && endpoint.AppDataDir == cand.AppDataDir &&
+		endpoint.CommandLine == cand.CommandLine && endpoint.executablePath == cand.executablePath &&
+		(cand.CSRFToken == "" || endpoint.CSRFToken == cand.CSRFToken) &&
+		now.Sub(endpoint.Timestamp) < EndpointCacheTTL
+}
+
 func (c *ConnectRPCHandler) resolveSessionEndpoint(ctx context.Context, cand LSCandidate, now time.Time) *ActiveLSEndpoint {
 	c.mu.RLock()
 	cached, ok := c.endpointCache[cand.PID]
 	c.mu.RUnlock()
-	if ok && now.Sub(cached.Timestamp) < EndpointCacheTTL {
+	if ok && endpointMatchesCandidate(cached, cand, now) {
 		return &cached
 	}
 
 	resolved, err := c.ResolveActiveEndpoint(ctx, cand)
 	if err != nil {
+		logProbeError("host session RPC discovery failed", err)
 		return nil
 	}
 	c.mu.Lock()

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -934,13 +935,27 @@ func (s *AccountStore) CleanInvalidAccounts() (int, error) {
 
 // CommitSwitchedAccount 提交切号结果：更新激活状态、设为主账号并写入 active-account.json
 func (s *AccountStore) CommitSwitchedAccount(acc model.AccountInfo) error {
+	return s.commitSwitchedAccount(acc, s.writeActiveAccountSnapshotLocked)
+}
+
+// writeMirror 必须像 WriteFileAtomically 一样：返回错误时不改变原目标文件。
+// 独立参数只用于验证第二次写入和补偿失败，不改变其他账号保存路径。
+func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror func(model.AccountInfo) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	originalBytes, readErr := os.ReadFile(s.accountPath)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return fmt.Errorf("capture accounts before switch: %w", readErr)
+	}
+	defer clear(originalBytes)
+	originalExisted := readErr == nil
+	originalAccounts, originalActive, originalBackup := s.accounts, s.activeAccountID, s.requiresInvalidBackup
 
 	accounts := make([]model.AccountInfo, len(s.accounts))
 	copy(accounts, s.accounts)
 
-	var target *model.AccountInfo
+	var target model.AccountInfo
 	var targetIdx = -1
 	for i := range accounts {
 		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
@@ -956,31 +971,48 @@ func (s *AccountStore) CommitSwitchedAccount(acc model.AccountInfo) error {
 			if acc.Profile.AvatarURL != "" {
 				accounts[i].Profile.AvatarURL = acc.Profile.AvatarURL
 			}
-			target = &accounts[i]
+			target = accounts[i]
 			targetIdx = i
 		} else {
 			accounts[i].IsActive = false
 		}
 	}
 
-	if target == nil {
+	if targetIdx < 0 {
 		acc.IsActive = true
 		acc.Status = model.AccountStatusActive
-		accounts = append([]model.AccountInfo{acc}, accounts...)
-		target = &accounts[0]
+		target = acc
+		accounts = append([]model.AccountInfo{target}, accounts...)
 	} else if targetIdx > 0 {
-		saved := *target
-		accounts = append(accounts[:targetIdx], accounts[targetIdx+1:]...)
-		accounts = append([]model.AccountInfo{saved}, accounts...)
+		// target 是值副本，不受原切片重排影响。
+		copy(accounts[1:targetIdx+1], accounts[:targetIdx])
+		accounts[0] = target
 	}
 
+	// Getter 同样持有 mu；两次落盘完成前，不向读者发布中间状态。
 	s.activeAccountID = target.ID
 	if err := s.saveAccountsLocked(accounts); err != nil {
+		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
 		return err
 	}
-
-	// 写入 ~/.gemini/antigravity/active-account.json 镜像快照
-	return s.writeActiveAccountSnapshotLocked(*target)
+	if err := writeMirror(target); err != nil {
+		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
+		var restoreErr error
+		if originalExisted {
+			restoreErr = WriteFileAtomically(s.accountPath, originalBytes, true)
+		} else {
+			restoreErr = os.Remove(s.accountPath)
+			if errors.Is(restoreErr, os.ErrNotExist) {
+				restoreErr = nil
+			}
+		}
+		err = fmt.Errorf("write active account mirror: %w", err)
+		if restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("补偿账号文件失败，磁盘状态可能不一致: %w", restoreErr))
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *AccountStore) writeActiveAccountSnapshotLocked(acc model.AccountInfo) error {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -254,14 +255,8 @@ func ResolveStateDbPath(hostType model.HostType) (string, error) {
 		relPath = "Antigravity IDE/User/globalStorage/state.vscdb"
 	case model.HostTypeApp:
 		relPath = "Antigravity/User/globalStorage/state.vscdb"
-	case model.HostTypeVSCode:
+	case model.HostTypeExtension, model.HostTypeVSCode:
 		relPath = "Code/User/globalStorage/state.vscdb"
-	case model.HostTypeCursor:
-		relPath = "Cursor/User/globalStorage/state.vscdb"
-	case HostTypeWindsurf:
-		relPath = "Windsurf/User/globalStorage/state.vscdb"
-	case HostTypeTrae:
-		relPath = "Trae/User/globalStorage/state.vscdb"
 	default:
 		return "", fmt.Errorf("unsupported host type for state.vscdb: %s", hostType)
 	}
@@ -305,19 +300,7 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	userStatusTopic := s.codec.CreateUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
 
 	// 3. 构建待写入的所有键值对（全量对齐新旧版 Antigravity IDE 与 VS Code 状态键）
-	entries := map[string]string{
-		"antigravityUnifiedStateSync.oauthToken":        oauthTopic,
-		"antigravityUnifiedStateSync.oauthTokenInfo":    oauthTopic,
-		"antigravityUnifiedStateSync.userStatus":        userStatusTopic,
-		"antigravityIdeUnifiedStateSync.oauthToken":     oauthTopic,
-		"antigravityIdeUnifiedStateSync.oauthTokenInfo": oauthTopic,
-		"antigravityIdeUnifiedStateSync.userStatus":     userStatusTopic,
-		"antigravity.oauthToken":                        oauthTopic,
-		"antigravity.userStatus":                        userStatusTopic,
-		"antigravityIde.oauthToken":                     oauthTopic,
-		"antigravityIde.userStatus":                     userStatusTopic,
-		"antigravityOnboarding":                         "true",
-	}
+	entries := stateDbCredentialEntries(oauthTopic, userStatusTopic)
 
 	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
 	db, err := sql.Open("sqlite", dsn)
@@ -351,6 +334,119 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 		}
 	}
 
+	return tx.Commit()
+}
+
+// 注入与快照共用键集合，新增兼容键时不能漏掉恢复范围。
+func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]string {
+	return map[string]string{
+		"antigravityUnifiedStateSync.oauthToken":        oauthTopic,
+		"antigravityUnifiedStateSync.oauthTokenInfo":    oauthTopic,
+		"antigravityUnifiedStateSync.userStatus":        userStatusTopic,
+		"antigravityIdeUnifiedStateSync.oauthToken":     oauthTopic,
+		"antigravityIdeUnifiedStateSync.oauthTokenInfo": oauthTopic,
+		"antigravityIdeUnifiedStateSync.userStatus":     userStatusTopic,
+		"antigravity.oauthToken":                        oauthTopic,
+		"antigravity.userStatus":                        userStatusTopic,
+		"antigravityIde.oauthToken":                     oauthTopic,
+		"antigravityIde.userStatus":                     userStatusTopic,
+		"antigravityOnboarding":                         "true",
+	}
+}
+
+type stateDbCredentialSnapshot struct {
+	path           string
+	values         map[string]any // 缺失键不在 map 内；nil 是 SQL NULL，不是缺失。
+	writeAttempted bool
+}
+
+func openExistingStateDb(path, mode string) (*sql.DB, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("凭据数据库拒绝非普通文件: %s", path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(abs), "/")}
+	uri.RawQuery = "mode=" + mode + "&_pragma=busy_timeout(5000)"
+	return sql.Open("sqlite", uri.String())
+}
+
+func captureStateDbCredentials(ctx context.Context, path string) (*stateDbCredentialSnapshot, error) {
+	db, err := openExistingStateDb(path, "ro")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	snapshot := &stateDbCredentialSnapshot{path: path, values: make(map[string]any)}
+	var tables int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ItemTable'").Scan(&tables); err != nil {
+		return nil, err
+	}
+	if tables != 0 {
+		for key := range stateDbCredentialEntries("", "") {
+			var value any
+			err := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", key).Scan(&value)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			snapshot.values[key] = value
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return snapshot, nil
+}
+
+func (s *stateDbCredentialSnapshot) restore(ctx context.Context) error {
+	// 用 SQL 读取 WAL 并定向恢复；禁止替换主文件或删除 WAL/SHM。
+	db, err := openExistingStateDb(s.path, "rw")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if len(s.values) == 0 {
+		var tables int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ItemTable'").Scan(&tables); err != nil {
+			return err
+		}
+		// 注入在建表前失败时，没有字段需要撤销，也不能凭空创建表。
+		if tables == 0 {
+			return tx.Commit()
+		}
+	}
+	for key := range stateDbCredentialEntries("", "") {
+		if value, existed := s.values[key]; existed {
+			_, err = tx.ExecContext(ctx, "INSERT INTO ItemTable (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
+		} else {
+			_, err = tx.ExecContext(ctx, "DELETE FROM ItemTable WHERE key = ?", key)
+		}
+		if err != nil {
+			return fmt.Errorf("restore state.vscdb key %s: %w", key, err)
+		}
+	}
 	return tx.Commit()
 }
 
