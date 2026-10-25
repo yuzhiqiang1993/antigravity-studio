@@ -499,6 +499,17 @@ export const StudioApi = {
     }
   },
 
+  // 全量模型耗时与生成速率统计（覆盖当前筛选条件的整库全量历史）
+  getModelLatencyStats: async (query: any) => {
+    try {
+      const res = await StudioService.getModelLatencyStats(query);
+      return res;
+    } catch (err) {
+      console.warn('[IPC] getModelLatencyStats fallback:', err);
+      return null;
+    }
+  },
+
   getActivityDbDirectory: async () => {
     try {
       return (await StudioService.getActivityDbDirectory()) as string;

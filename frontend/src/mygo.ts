@@ -353,6 +353,45 @@ export interface ActivityLogPage {
   statistics: ActivityStatistics;
 }
 
+/** ModelLatencyStat 单模型耗时与生成速率统计（1:1 对齐前端 ModelLatencyStat 契约）。 */
+export interface ModelLatencyStat {
+  modelId: string;
+  displayName: string | null;
+  sampleCount: number;
+  averageFirstTokenMs: number;
+  minFirstTokenMs: number;
+  maxFirstTokenMs: number;
+  p50FirstTokenMs: number;
+  p95FirstTokenMs: number;
+  averageDurationMs: number;
+  minDurationMs: number;
+  maxDurationMs: number;
+  p50DurationMs: number;
+  p95DurationMs: number;
+  averageTps: number | null;
+  minTps: number | null;
+  maxTps: number | null;
+  p50Tps: number | null;
+  throughputSampleCount: number;
+  p95MaxChunkGapMs: number;
+  totalStallCount: number;
+  completedCount: number;
+  totalRequests: number;
+}
+
+/** ModelLatencyOverview 模型耗时与速度综合统计（覆盖当前筛选条件的整库全量历史）。 */
+export interface ModelLatencyOverview {
+  activeModelCount: number;
+  totalCompletedRequests: number;
+  overallAvgTtft: number | null;
+  overallAvgTps: number | null;
+  overallAvgDuration: number;
+  maxAvgTtft: number;
+  maxAvgTps: number;
+  maxAvgDuration: number;
+  models: ModelLatencyStat[];
+}
+
 /** ActivityPayload 映射 activity_payloads SQLite 表 */
 export interface ActivityPayload {
   log_id: string;
@@ -1420,6 +1459,10 @@ export const StudioService = {
   /** GetActivityLogs 结构化分页查询调用日志（支持六个维度过滤）。 */
   getActivityLogs(query: ActivityLogFilter | null): Promise<ActivityLogPage | null> {
     return call("StudioService.GetActivityLogs", query);
+  },
+  /** GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。 */
+  getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
+    return call("StudioService.GetModelLatencyStats", query);
   },
   /**
    * GetAiTitleModelOptions 返回 AI 标题可选的模型。

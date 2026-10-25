@@ -1086,10 +1086,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onDismiss={() => setShowFilterDialog(false)}
       />
 
-      {/* 报文详情弹窗（1:1 对齐 CMP ActivityDetailDialog） */}
+      {/* 模型耗时与速度统计弹窗（覆盖当前筛选条件的整库全量历史，与 KPI 卡片 100% 对齐） */}
       {showLatencyStats && (
         <ModelLatencyStatsDialog
-          logs={pageData?.items ?? []}
+          filter={filter}
+          search={debouncedSearch}
           onDismiss={() => setShowLatencyStats(false)}
         />
       )}

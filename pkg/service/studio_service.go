@@ -3573,6 +3573,22 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 	return &res, nil
 }
 
+// GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。
+func (s *StudioService) GetModelLatencyStats(query *model.ActivityQuery) (*model.ModelLatencyOverview, error) {
+	if s.activityStore == nil {
+		return nil, fmt.Errorf("活动存储未初始化")
+	}
+	var filter model.ActivityLogFilter
+	if query != nil {
+		filter = *query
+	}
+	overview, err := s.activityStore.GetModelLatencyOverview(filter)
+	if err != nil {
+		return nil, err
+	}
+	return &overview, nil
+}
+
 // GetActivityDbDirectory 返回调用日志数据库所在目录，供前端"打开目录"使用。
 func (s *StudioService) GetActivityDbDirectory() (string, error) {
 	if s.paths == nil {
