@@ -149,6 +149,16 @@ func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
 	if _, err := manager.DetectHostContext(ctx, model.HostTypeCLI, 8321); !errors.Is(err, context.Canceled) {
 		t.Fatalf("single detector lost cancellation: %v", err)
 	}
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
+		return nil, os.ErrPermission
+	}
+	_, permErr := manager.hasDeliveryTargetContext(context.Background(), model.HostTypeApp)
+	if !errors.Is(permErr, os.ErrPermission) {
+		t.Fatalf("permission error unwrapping lost: %v", permErr)
+	}
+	if !strings.Contains(permErr.Error(), "无法读取本机进程列表") {
+		t.Fatalf("friendly error message missing: %v", permErr)
+	}
 }
 
 func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {

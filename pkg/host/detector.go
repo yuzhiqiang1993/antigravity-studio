@@ -740,9 +740,25 @@ func (m *HostManager) findHostPIDs(hostType model.HostType) []int {
 	return pids
 }
 
+func isProcessScanPermissionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "operation not permitted") ||
+		strings.Contains(msg, "permission denied") ||
+		strings.Contains(msg, "access is denied")
+}
+
 func (m *HostManager) FindHostPIDsContext(ctx context.Context, hostType model.HostType) ([]int, error) {
 	scan, err := m.scanHostsContext(ctx)
 	if err != nil {
+		if isProcessScanPermissionError(err) {
+			return nil, fmt.Errorf("无法读取本机进程列表，请检查安全软件或系统权限后重试: %w", err)
+		}
 		return nil, err
 	}
 	if hostType == model.HostTypeExtension {
@@ -927,6 +943,9 @@ func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
 func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType model.HostType) (bool, error) {
 	scan, err := m.scanHostsContext(ctx)
 	if err != nil {
+		if isProcessScanPermissionError(err) {
+			return false, fmt.Errorf("无法读取本机进程列表，请检查安全软件或系统权限后重试: %w", err)
+		}
 		return false, err
 	}
 	for _, process := range scan.processes {

@@ -211,35 +211,6 @@ func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnaps
 	return snapshots, scanner.Err()
 }
 
-func (p *ProcessProbe) scanProcessesWindowsTasklist(ctx context.Context) ([]ProcessSnapshot, error) {
-	out, err := p.run(ctx, "tasklist", "/FO", "CSV", "/NH")
-	if err != nil {
-		return nil, fmt.Errorf("tasklist failed: %w", err)
-	}
-	var snapshots []ProcessSnapshot
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		cols := strings.Split(line, "\",\"")
-		if len(cols) >= 2 {
-			imageName := strings.Trim(cols[0], "\"")
-			pidStr := strings.Trim(cols[1], "\"")
-			pid, err := strconv.Atoi(pidStr)
-			if err == nil && pid > 0 {
-				snapshots = append(snapshots, ProcessSnapshot{
-					PID:         pid,
-					Executable:  imageName,
-					CommandLine: imageName,
-				})
-			}
-		}
-	}
-	return snapshots, scanner.Err()
-}
-
 func (p *ProcessProbe) scanProcessesGeneric(ctx context.Context) ([]ProcessSnapshot, error) {
 	out, err := p.run(ctx, "ps", "-ef")
 	if err != nil {
