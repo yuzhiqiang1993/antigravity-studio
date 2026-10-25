@@ -1,17 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, RotateCcw, Filter } from 'lucide-react';
+import {
+  Search,
+  RotateCcw,
+  Filter,
+  Sparkles,
+  Laptop,
+  Network,
+  Activity,
+  Terminal,
+  Archive,
+  X,
+} from 'lucide-react';
+import { clsx } from 'clsx';
 import { StudioApi } from '../../ipc/bindings';
 import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
+import { StudioButton } from '../../components/StudioButton';
+import { StudioCheckbox } from '../../components/StudioCheckbox';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import { resolveActivityEndpoint } from './endpointClassifier';
 
 /**
  * 调用日志多维筛选面板。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/ActivityFilterDialog.kt`：
- * clients / endpoints / routes / statuses / compressionStates / onlyAiChat 六个维度，
- * 所有候选项与计数均来自后端真实聚合（ActivityFilterFacets）。
+ * 1:1 对齐 Kotlin `ui/.../screens/ActivityFilterDialog.kt` 并升级为 Material Design 3 风格：
+ * - 外壳接入 StudioDialogScaffold，标准浮岛卡片与毛玻璃景深遮罩；
+ * - 顶部增加高频大模型会话推荐开关卡片；
+ * - 来源客户端、端点、路由/服务商、请求状态、压缩状态均模块化为统一的轻卡片容器（FacetGroupCard）；
+ * - 多选控件全量统一为标准 StudioCheckbox；
+ * - 底部主次操作统一为 StudioButton 规范。
  */
 
 export interface ActivityFilterState {
@@ -59,7 +76,7 @@ type EndpointCategoryTab = 'all' | 'core' | 'system';
 const EMPTY_ENDPOINT_FACETS: { key: string; count: number }[] = [];
 
 const COMPRESSION_LABELS: Record<string, string> = {
-  compression_task: '上下文压缩', // 与 i18n activityEndpointCompressionTask 同源
+  compression_task: '上下文压缩',
   title_generation: '标题生成',
   terminal_classifier: '终端分类',
   web_search: '联网搜索',
@@ -67,16 +84,14 @@ const COMPRESSION_LABELS: Record<string, string> = {
   none: '无压缩',
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  success: '成功',
-  failed: '失败',
-  pending: '请求中',
-  retried: '有重试',
+const STATUS_CONFIG: Record<string, { label: string; dotClass: string }> = {
+  success: { label: '成功', dotClass: 'bg-emerald-500' },
+  failed: { label: '失败', dotClass: 'bg-rose-500' },
+  pending: { label: '请求中', dotClass: 'bg-sky-500 animate-pulse' },
+  retried: { label: '有重试', dotClass: 'bg-amber-500' },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  // facets 客户端维度已按 kind 归并（1:1 对齐 CMP ActivityClientKind）：
-  // antigravity / app / standalone 等统一归并为 "app" 键。
   app: 'Antigravity App',
   ide: 'Antigravity IDE',
   cli: 'Antigravity CLI',
@@ -96,37 +111,70 @@ interface ActivityFilterDialogProps {
   onDismiss: () => void;
 }
 
-interface FacetGroupProps {
+interface FacetGroupCardProps {
   title: string;
+  icon?: React.ReactNode;
   items: { key: string; count: number }[];
   selected: string[];
   labels?: Record<string, string>;
+  statusConfig?: Record<string, { label: string; dotClass: string }>;
   onToggle: (key: string) => void;
-  searchLabel?: string;
+  onClear?: () => void;
+  searchPlaceholder?: string;
   noMatchLabel?: string;
+  clearLabel?: string;
+  children?: React.ReactNode;
+  minSearchCount?: number;
+  maxListHeight?: string;
 }
 
-const FacetGroup: React.FC<FacetGroupProps> = ({
+/**
+ * 维度筛选轻卡片容器。
+ *
+ * 规范：
+ * 1. 采用 `bg-[var(--md-sys-color-surface-container-low)]/40` 微透底色与细边框；
+ * 2. 头部展示图标、分组标题与激活徽标（带快速清除）；
+ * 3. 超过指定项数提供嵌入式搜索框；
+ * 4. 选项列表统一使用 StudioCheckbox 与整行点击反馈；
+ * 5. 选中项置顶，右侧数字使用胶囊徽标包裹。
+ */
+const FacetGroupCard: React.FC<FacetGroupCardProps> = ({
   title,
+  icon,
   items,
   selected,
   labels,
+  statusConfig,
   onToggle,
-  searchLabel = '搜索',
+  onClear,
+  searchPlaceholder,
   noMatchLabel = '无匹配项',
+  clearLabel = '清除',
+  children,
+  minSearchCount = 6,
+  maxListHeight = 'max-h-36',
 }) => {
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
-    // 选中项始终置顶，其后按真实计数降序、键名升序（1:1 对齐 Kotlin orderedRoutes 排序）
-    const decorated = items.map((it) => ({
-      ...it,
-      label: labels?.[it.key] ?? it.key,
-    }));
+    const decorated = items.map((it) => {
+      const cfg = statusConfig?.[it.key];
+      return {
+        ...it,
+        label: cfg?.label ?? labels?.[it.key] ?? it.key,
+        dotClass: cfg?.dotClass,
+      };
+    });
+
     const lower = query.trim().toLowerCase();
     const matched = lower
-      ? decorated.filter((d) => d.label.toLowerCase().includes(lower) || d.key.toLowerCase().includes(lower))
+      ? decorated.filter(
+          (d) =>
+            d.label.toLowerCase().includes(lower) ||
+            d.key.toLowerCase().includes(lower)
+        )
       : decorated;
+
     return matched.sort((a, b) => {
       const aSel = selected.includes(a.key);
       const bSel = selected.includes(b.key);
@@ -134,54 +182,134 @@ const FacetGroup: React.FC<FacetGroupProps> = ({
       if (a.count !== b.count) return b.count - a.count;
       return a.key.localeCompare(b.key);
     });
-  }, [items, selected, labels, query]);
+  }, [items, selected, labels, statusConfig, query]);
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-[var(--md-sys-color-surface-container-low)]/40 p-3 transition-colors">
+      {/* 头部：图标 + 标题 + 选中计数 + 清除 */}
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{title}</span>
-        {selected.length > 0 && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border border-sky-200/60 dark:border-sky-800/60 font-bold">
-            {selected.length}
+        <div className="flex items-center gap-1.5 min-w-0">
+          {icon && (
+            <span className="text-[var(--md-sys-color-primary)] shrink-0 flex items-center">
+              {icon}
+            </span>
+          )}
+          <span className="text-xs font-semibold text-[var(--studio-text-primary)] truncate">
+            {title}
           </span>
+        </div>
+
+        {selected.length > 0 && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="flex items-center justify-center min-w-4.5 h-4.5 px-1.5 rounded-full text-[10px] font-bold bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
+              {selected.length}
+            </span>
+            {onClear && (
+              <button
+                type="button"
+                onClick={onClear}
+                title={clearLabel}
+                className="text-[10px] text-[var(--studio-text-muted)] hover:text-[var(--studio-status-destructive,#B91C1C)] transition-colors cursor-pointer px-1 py-0.5 rounded"
+              >
+                {clearLabel}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      {items.length > 8 && (
-        <div className="relative">
-          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+      {/* 外部附加插槽（如端点 Tab 分段器） */}
+      {children}
+
+      {/* 搜索框 */}
+      {items.length >= minSearchCount && (
+        <div className="relative flex items-center">
+          <Search
+            size={12}
+            className="absolute left-2.5 text-[var(--studio-text-muted)] pointer-events-none"
+          />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`${searchLabel}${title}...`}
-            className="w-full pl-7 pr-2 py-1 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:border-sky-400"
+            placeholder={searchPlaceholder || `搜索${title}...`}
+            className="h-7 w-full rounded-lg border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-highest)]/40 pl-7 pr-7 text-xs text-[var(--studio-text-primary)] placeholder-[var(--studio-text-muted)] focus:border-[var(--md-sys-color-primary)] focus:bg-[var(--md-sys-color-surface)] focus:outline-none transition-colors"
           />
+          {query.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-2 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
       )}
 
-      <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
+      {/* 候选项列表 */}
+      <div
+        className={clsx(
+          'overflow-y-auto space-y-0.5 pr-1 studio-scrollbar',
+          maxListHeight
+        )}
+      >
         {filtered.length === 0 && (
-          <div className="text-[11px] text-[var(--studio-text-muted)] py-2 text-center">{noMatchLabel}</div>
+          <div className="py-3 text-center text-[11px] text-[var(--studio-text-muted)]">
+            {noMatchLabel}
+          </div>
         )}
         {filtered.map((it) => {
           const checked = selected.includes(it.key);
           return (
-            <label
+            <div
               key={it.key}
-              className="flex items-center space-x-2 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/60 cursor-pointer"
+              onClick={() => onToggle(it.key)}
+              className={clsx(
+                'group flex items-center justify-between rounded-lg px-2 py-1.5 cursor-pointer select-none transition-colors',
+                checked
+                  ? 'bg-[var(--md-sys-color-primary-container)]/30 text-[var(--studio-text-primary)]'
+                  : 'hover:bg-black/5 dark:hover:bg-white/5 text-[var(--studio-text-secondary)]'
+              )}
             >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() => onToggle(it.key)}
-                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-sky-500 cursor-pointer shrink-0"
-              />
-              <span className="text-xs text-slate-700 dark:text-slate-200 truncate flex-1" title={it.key}>
-                {it.label}
+              <div className="flex items-center gap-2 min-w-0 flex-1 pr-1">
+                <StudioCheckbox
+                  checked={checked}
+                  onChange={() => onToggle(it.key)}
+                  size={14}
+                />
+                {it.dotClass && (
+                  <span
+                    className={clsx(
+                      'w-1.5 h-1.5 rounded-full shrink-0',
+                      it.dotClass
+                    )}
+                  />
+                )}
+                <span
+                  className={clsx(
+                    'text-xs truncate',
+                    checked
+                      ? 'font-medium text-[var(--studio-text-primary)]'
+                      : 'text-[var(--studio-text-secondary)] group-hover:text-[var(--studio-text-primary)]'
+                  )}
+                  title={it.key}
+                >
+                  {it.label}
+                </span>
+              </div>
+
+              <span
+                className={clsx(
+                  'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors',
+                  checked
+                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold'
+                    : 'bg-[var(--md-sys-color-surface-container-highest)]/60 text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-primary)]'
+                )}
+              >
+                {it.count}
               </span>
-              <span className="text-[10px] text-[var(--studio-text-muted)] font-mono shrink-0">{it.count}</span>
-            </label>
+            </div>
           );
         })}
       </div>
@@ -204,20 +332,18 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   const [draft, setDraft] = useState<ActivityFilterState>(filter);
   const [endpointTab, setEndpointTab] = useState<EndpointCategoryTab>('all');
 
-  // 文案统一走 i18n（保留中文兜底，与既有 t('k') || '默认' 风格一致）
   const dialogTitle = (s as any).activityFilterTitle || '日志筛选';
-  const matchHint = (s as any).activityFilterMatchHint || '命中 $matching / $total 条';
-  const resetLabel = (s as any).commonReset || '重置';
+  const matchHint =
+    (s as any).activityFilterMatchHint || '命中 $matching / $total 条';
+  const resetLabel = (s as any).activityFilterResetAll || (s as any).commonReset || '重置全部';
   const cancelLabel = (s as any).commonCancel || '取消';
   const applyLabel = (s as any).commonApply || '应用筛选';
-  const searchLabel = (s as any).commonSearch || '搜索';
   const noMatchLabel = (s as any).commonNoMatch || '无匹配项';
+  const clearLabel = (s as any).commonClear || '清除';
 
-  // 打开时同步当前过滤态并拉取真实维度计数
   useEffect(() => {
     if (!open) return;
     setDraft(filter);
-    // 重新打开时复位端点分类 Tab（1:1 对齐 CMP resetKey 复位 selectedCategoryTab）
     setEndpointTab('all');
     let cancelled = false;
     StudioApi.getActivityFilterFacets(50)
@@ -225,28 +351,25 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
         if (!cancelled && res) setFacets(res as unknown as Facets);
       })
       .catch(() => {
-        /* 维度拉取失败时降级为空面板，不影响其它筛选项 */
+        /* 维度拉取失败时降级为空面板 */
       });
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, filter]);
 
-  // 端点维度：按分类 Tab 过滤（1:1 对齐 CMP visibleEndpoints 的 matchesCategory）。
-  // 已知典型分类：streamGenerateContent/generateContent→ai_chat，completeCode/inlineCompletion→code_assist，
-  // health/fetchAvailableModels/loadCodeAssist/quota 等→system，判定复用 endpointClassifier.resolveActivityEndpoint。
   const endpointFacets = facets ? facets.endpoints : EMPTY_ENDPOINT_FACETS;
 
   const endpointItems = useMemo(() => {
     if (endpointTab === 'all') return endpointFacets;
     return endpointFacets.filter((it) => {
       const cat = resolveActivityEndpoint(it.key).category;
-      return endpointTab === 'core' ? cat === 'ai_chat' || cat === 'code_assist' : cat === 'system';
+      return endpointTab === 'core'
+        ? cat === 'ai_chat' || cat === 'code_assist'
+        : cat === 'system';
     });
   }, [endpointFacets, endpointTab]);
 
-  // Tab 徽标计数：核心会话 = ai_chat + code_assist；系统通信 = system（1:1 对齐 CMP aiChat/systemEndpointCount）。
   const coreEndpointCount = useMemo(
     () =>
       endpointFacets.filter((it) => {
@@ -255,162 +378,257 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
       }).length,
     [endpointFacets]
   );
+
   const systemEndpointCount = useMemo(
-    () => endpointFacets.filter((it) => resolveActivityEndpoint(it.key).category === 'system').length,
+    () =>
+      endpointFacets.filter(
+        (it) => resolveActivityEndpoint(it.key).category === 'system'
+      ).length,
     [endpointFacets]
   );
 
   const toggle = useCallback((dim: keyof ActivityFilterState, key: string) => {
     setDraft((prev) => {
       const current = prev[dim] as string[];
-      const next = current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
+      const next = current.includes(key)
+        ? current.filter((k) => k !== key)
+        : [...current, key];
       return { ...prev, [dim]: next } as ActivityFilterState;
     });
+  }, []);
+
+  const clearDimension = useCallback((dim: keyof ActivityFilterState) => {
+    setDraft((prev) => ({ ...prev, [dim]: [] } as ActivityFilterState));
   }, []);
 
   const toggleOnlyAiChat = useCallback(() => {
     setDraft((prev) => ({ ...prev, onlyAiChat: !prev.onlyAiChat }));
   }, []);
 
+  const hasAnyFilter = isFilterActive(draft);
+
   if (!open) return null;
 
   return (
     <StudioDialogScaffold
       title={dialogTitle}
-      subtitle={matchHint.replace('$matching', String(matchingCount)).replace('$total', String(totalCount))}
-      icon={<Filter size={18} className="text-sky-500" />}
-      maxWidth={640}
+      subtitle={matchHint
+        .replace('$matching', String(matchingCount))
+        .replace('$total', String(totalCount))}
+      icon={<Filter size={18} className="text-[var(--md-sys-color-primary)]" />}
+      maxWidth={680}
       onDismiss={onDismiss}
       actions={
         <div className="flex w-full items-center justify-between">
-          <button
+          <StudioButton
             type="button"
+            variant="text"
+            size="sm"
+            disabled={!hasAnyFilter}
             onClick={onResetAll}
-            title={resetLabel}
-            className="flex items-center space-x-1.5 px-3 py-1.5 text-xs text-[var(--studio-text-secondary,#334155)] hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/10 rounded-lg cursor-pointer transition-colors"
+            icon={<RotateCcw size={13} />}
+            className="text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
           >
-            <RotateCcw size={12} />
-            <span>{resetLabel}</span>
-          </button>
-          <div className="flex items-center space-x-2">
-            <button
+            {resetLabel}
+          </StudioButton>
+          <div className="flex items-center gap-2">
+            <StudioButton
               type="button"
+              variant="neutral"
+              size="sm"
               onClick={onDismiss}
-              className="px-4 py-1.5 text-xs font-medium text-[var(--studio-text-secondary,#334155)] border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 rounded-lg cursor-pointer transition-colors"
             >
               {cancelLabel}
-            </button>
-            <button
+            </StudioButton>
+            <StudioButton
               type="button"
+              variant="primary"
+              size="sm"
               onClick={() => onChange(draft)}
-              className="px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 shadow-xs rounded-lg cursor-pointer transition-all"
             >
               {applyLabel}
-            </button>
+            </StudioButton>
           </div>
         </div>
       }
     >
-      <div className="grid grid-cols-2 gap-x-5 gap-y-4 pt-1">
-        {facets && (
-          <>
-            <FacetGroup
-              title={(s as any).activityFilterClients || "来源客户端"}
-              items={facets.clients}
-              selected={draft.clients}
-              labels={SOURCE_LABELS}
-              onToggle={(k) => toggle('clients', k)}
-              searchLabel={searchLabel}
-              noMatchLabel={noMatchLabel}
-            />
-            <div className="space-y-2">
-              {/* 端点分类 Tab（1:1 对齐 CMP ActivityFilterDialog.selectedCategoryTab） */}
-              {showEndpointsFilter && (
-                <>
-				  <StudioSegmented<EndpointCategoryTab>
-				    size="sm"
-				    value={endpointTab}
-				    onChange={setEndpointTab}
-				    options={[
-				      {
-				        value: 'all',
-				        label: (s as any).activityFilterTabAll || '全部',
-				        count: endpointFacets.length,
-				      },
-				      {
-				        value: 'core',
-				        label: (s as any).activityFilterTabAiChat || '核心会话',
-				        count: coreEndpointCount,
-				      },
-				      {
-				        value: 'system',
-				        label: (s as any).activityFilterTabSystem || '系统通信',
-				        count: systemEndpointCount,
-				      },
-				    ]}
-				  />
-
-                  <FacetGroup
-                    title={(s as any).activityFilterEndpoints || "端点"}
-                    items={endpointItems}
-                    selected={draft.endpoints}
-                    onToggle={(k) => toggle('endpoints', k)}
-                    searchLabel={searchLabel}
-                    noMatchLabel={noMatchLabel}
-                  />
-                </>
-              )}
+      <div className="flex flex-col gap-3 py-1">
+        {/* 顶部高频快速推荐：仅看大模型会话 / 生成 */}
+        {showEndpointsFilter && (
+          <div
+            onClick={toggleOnlyAiChat}
+            className={clsx(
+              'flex items-center justify-between p-3 rounded-xl border transition-all cursor-pointer select-none',
+              draft.onlyAiChat
+                ? 'bg-[var(--md-sys-color-primary-container)]/25 border-[var(--md-sys-color-primary)]/50 shadow-2xs'
+                : 'bg-[var(--md-sys-color-surface-container-low)]/40 hover:bg-[var(--md-sys-color-surface-container-low)]/70 border-[var(--md-sys-color-outline-variant)]/50'
+            )}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={clsx(
+                  'flex h-7 w-7 items-center justify-center rounded-lg shrink-0 transition-colors',
+                  draft.onlyAiChat
+                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                    : 'bg-[var(--md-sys-color-surface-container-highest)]/70 text-[var(--studio-text-secondary)]'
+                )}
+              >
+                <Sparkles size={14} />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-[var(--studio-text-primary)] leading-tight">
+                  {(s as any).activityFilterOnlyAiChat || '仅看核心会话 / 生成'}
+                </span>
+                <span className="text-[11px] text-[var(--studio-text-muted)] truncate leading-normal">
+                  过滤心跳握手与状态探测等辅助端点，仅保留大模型对话与补全记录
+                </span>
+              </div>
             </div>
-            <FacetGroup
-              title={(s as any).activityFilterRoutes || "路由 / 服务商"}
-              items={facets.routes}
-              selected={draft.routes}
-              labels={{
-                __official_passthrough__: (s as any).activityPassthrough || '官方直连',
-                __unknown_provider__: (s as any).activityUnknownProvider || '未知服务商',
-              }}
-              onToggle={(k) => toggle('routes', k)}
-              searchLabel={searchLabel}
-              noMatchLabel={noMatchLabel}
+            <StudioCheckbox
+              checked={draft.onlyAiChat}
+              onChange={toggleOnlyAiChat}
+              size={16}
             />
-            <FacetGroup
-              title={(s as any).activityFilterStatuses || "请求状态"}
-              items={facets.statuses}
-              selected={draft.statuses}
-              labels={{
-                success: (s as any).activityFilterSuccess || STATUS_LABELS.success,
-                failed: (s as any).activityFilterFailedStatus || STATUS_LABELS.failed,
-                pending: (s as any).activityPending || STATUS_LABELS.pending,
-                retried: (s as any).activityFilterRetried || STATUS_LABELS.retried,
-              }}
-              onToggle={(k) => toggle('statuses', k)}
-              searchLabel={searchLabel}
-              noMatchLabel={noMatchLabel}
-            />
-            <FacetGroup
-              title={(s as any).activityFilterCompressionStates || "压缩状态"}
-              items={facets.compression_states}
-              selected={draft.compressionStates}
-              labels={COMPRESSION_LABELS}
-              onToggle={(k) => toggle('compressionStates', k)}
-              searchLabel={searchLabel}
-              noMatchLabel={noMatchLabel}
-            />
-          </>
+          </div>
         )}
 
-        {showEndpointsFilter && (
-          <div className="space-y-2">
-            <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)]">{(s as any).activityFilterRequestType || "请求类型"}</span>
-            <label className="flex items-center space-x-2 px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.onlyAiChat}
-                onChange={toggleOnlyAiChat}
-                className="w-3.5 h-3.5 rounded border-slate-300 text-sky-500 cursor-pointer"
+        {/* 维度网格：左右双栏平衡排版 */}
+        {facets && (
+          <div className="grid grid-cols-2 gap-3 items-start">
+            {/* 左列：客户端 + 路由/服务商 + 压缩状态 */}
+            <div className="flex flex-col gap-3">
+              <FacetGroupCard
+                title={(s as any).activityFilterClients || '来源客户端'}
+                icon={<Laptop size={14} />}
+                items={facets.clients}
+                selected={draft.clients}
+                labels={SOURCE_LABELS}
+                onToggle={(k) => toggle('clients', k)}
+                onClear={() => clearDimension('clients')}
+                searchPlaceholder={(s as any).commonSearch || '搜索客户端...'}
+                noMatchLabel={noMatchLabel}
+                clearLabel={clearLabel}
+                minSearchCount={5}
+                maxListHeight="max-h-36"
               />
-              <span className="text-xs text-[var(--studio-text-secondary,#334155)]">{(s as any).activityFilterOnlyAiChat || "仅看大模型会话 / 生成"}</span>
-            </label>
+
+              <FacetGroupCard
+                title={(s as any).activityFilterRoutes || '路由 / 服务商'}
+                icon={<Network size={14} />}
+                items={facets.routes}
+                selected={draft.routes}
+                labels={{
+                  __official_passthrough__:
+                    (s as any).activityPassthrough || '官方直连',
+                  __unknown_provider__:
+                    (s as any).activityUnknownProvider || '未知服务商',
+                }}
+                onToggle={(k) => toggle('routes', k)}
+                onClear={() => clearDimension('routes')}
+                searchPlaceholder={(s as any).commonSearch || '搜索路由 / 服务商...'}
+                noMatchLabel={noMatchLabel}
+                clearLabel={clearLabel}
+                minSearchCount={6}
+                maxListHeight="max-h-36"
+              />
+
+              <FacetGroupCard
+                title={(s as any).activityFilterCompressionStates || '压缩状态'}
+                icon={<Archive size={14} />}
+                items={facets.compression_states}
+                selected={draft.compressionStates}
+                labels={COMPRESSION_LABELS}
+                onToggle={(k) => toggle('compressionStates', k)}
+                onClear={() => clearDimension('compressionStates')}
+                searchPlaceholder={(s as any).commonSearch || '搜索压缩状态...'}
+                noMatchLabel={noMatchLabel}
+                clearLabel={clearLabel}
+                minSearchCount={8}
+                maxListHeight="max-h-32"
+              />
+            </div>
+
+            {/* 右列：端点接口（含分类 Tab） + 请求状态 */}
+            <div className="flex flex-col gap-3">
+              {showEndpointsFilter && (
+                <FacetGroupCard
+                  title={(s as any).activityFilterEndpoints || '请求接口'}
+                  icon={<Terminal size={14} />}
+                  items={endpointItems}
+                  selected={draft.endpoints}
+                  onToggle={(k) => toggle('endpoints', k)}
+                  onClear={() => clearDimension('endpoints')}
+                  searchPlaceholder={
+                    (s as any).activityFilterEndpointSearch || '搜索接口路径...'
+                  }
+                  noMatchLabel={noMatchLabel}
+                  clearLabel={clearLabel}
+                  minSearchCount={5}
+                  maxListHeight="max-h-52"
+                >
+                  <StudioSegmented<EndpointCategoryTab>
+                    size="sm"
+                    value={endpointTab}
+                    onChange={setEndpointTab}
+                    options={[
+                      {
+                        value: 'all',
+                        label: (s as any).activityFilterTabAll || '全部',
+                        count: endpointFacets.length,
+                      },
+                      {
+                        value: 'core',
+                        label: (s as any).activityFilterTabAiChat || '核心会话',
+                        count: coreEndpointCount,
+                      },
+                      {
+                        value: 'system',
+                        label: (s as any).activityFilterTabSystem || '系统通信',
+                        count: systemEndpointCount,
+                      },
+                    ]}
+                  />
+                </FacetGroupCard>
+              )}
+
+              <FacetGroupCard
+                title={(s as any).activityFilterStatuses || '请求状态'}
+                icon={<Activity size={14} />}
+                items={facets.statuses}
+                selected={draft.statuses}
+                statusConfig={{
+                  success: {
+                    label:
+                      (s as any).activityFilterSuccess || STATUS_CONFIG.success.label,
+                    dotClass: STATUS_CONFIG.success.dotClass,
+                  },
+                  failed: {
+                    label:
+                      (s as any).activityFilterFailedStatus ||
+                      STATUS_CONFIG.failed.label,
+                    dotClass: STATUS_CONFIG.failed.dotClass,
+                  },
+                  pending: {
+                    label:
+                      (s as any).activityPending || STATUS_CONFIG.pending.label,
+                    dotClass: STATUS_CONFIG.pending.dotClass,
+                  },
+                  retried: {
+                    label:
+                      (s as any).activityFilterRetried ||
+                      STATUS_CONFIG.retried.label,
+                    dotClass: STATUS_CONFIG.retried.dotClass,
+                  },
+                }}
+                onToggle={(k) => toggle('statuses', k)}
+                onClear={() => clearDimension('statuses')}
+                searchPlaceholder={(s as any).commonSearch || '搜索请求状态...'}
+                noMatchLabel={noMatchLabel}
+                clearLabel={clearLabel}
+                minSearchCount={8}
+                maxListHeight="max-h-36"
+              />
+            </div>
           </div>
         )}
       </div>

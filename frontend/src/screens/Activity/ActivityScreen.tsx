@@ -10,14 +10,9 @@ import {
   ChevronRight,
   Activity,
   Zap,
-  Gauge,
   Check,
   Clock,
-  BarChart3,
-  Layers,
-  CircleAlert,
   Bolt,
-  Timer,
   Database,
   ArrowUpRight,
   MessageSquare,
@@ -49,6 +44,9 @@ import {
 import { classifyClientSource } from './clientClassifier';
 import { MUTED_BADGE_CLASS } from '../../theme/mutedBadge';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
+import { PageHeader } from '../../components/PageHeader';
+import { StudioGlassSurface } from '../../components/StudioGlassSurface';
+import { StudioSegmented } from '../../components/StudioSegmented';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
@@ -59,7 +57,6 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs } from './activityRow';
-import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -210,121 +207,285 @@ function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): Luc
   }
 }
 
-interface MetricCardProps {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  unit?: string;
-  tone?: string;
-  warning?: boolean;
-  selected?: boolean;
-  drillDown?: boolean;
-  badge?: string;
-  title?: string;
-  onClick?: () => void;
+interface ActivityMasterHeaderProps {
+  searchTerm: string;
+  onSearchTermChange: (val: string) => void;
+  filter: ActivityFilterState;
+  onOpenFilterDialog: () => void;
+  autoScroll: boolean;
+  onToggleAutoScroll: () => void;
+  onClearLogs: () => void;
+  stats: {
+    total_count: number;
+    failed_count: number;
+    average_first_token_ms: number;
+    first_token_samples: number;
+    average_tps: number;
+    tps_samples: number;
+    average_e2e_tps: number;
+    e2e_tps_samples: number;
+    average_duration: number;
+    duration_samples: number;
+    cache_hit_rate: number;
+    cache_samples: number;
+  };
+  setFilter: React.Dispatch<React.SetStateAction<ActivityFilterState>>;
+  ttftSplit: { value: string; unit: string } | null;
+  tpsValue: number | null;
+  e2eTps: number | null;
+  durationSplit: { value: string; unit: string } | null;
+  cacheAvailable: boolean;
+  onOpenLatencyStats: () => void;
+  s: any;
 }
 
-/** 指标卡（1:1 对齐 CMP `ActivityMetricCard` 的容器、选中态与悬停抬升）。 */
-const MetricCard: React.FC<MetricCardProps> = ({
-  icon: Icon,
-  label,
-  value,
-  unit,
-  tone,
-  warning,
-  selected,
-  drillDown,
-  badge,
-  title,
-  onClick,
+/**
+ * 调用日志顶栏控制台（磨砂玻璃卡片，1:1 对齐会话管理 SessionMasterHeader 架构）。
+ * 双行一体化卡片：
+ * 1. 上行：全局检索与操作控制台（搜索框 + 日志筛选 + 自动滚动 + 清空日志）
+ * 2. 下行：极细中隔线 + 状态维度标牌 + StudioSegmented 分段切换 + 性能/速率/缓存指标流
+ */
+const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
+  searchTerm,
+  onSearchTermChange,
+  filter,
+  onOpenFilterDialog,
+  autoScroll,
+  onToggleAutoScroll,
+  onClearLogs,
+  stats,
+  setFilter,
+  ttftSplit,
+  tpsValue,
+  e2eTps,
+  durationSplit,
+  cacheAvailable,
+  onOpenLatencyStats,
+  s,
 }) => {
-  const [hovered, setHovered] = useState(false);
-  const labelColor = selected
-    ? warning
-      ? 'var(--md-sys-color-error)'
-      : 'var(--md-sys-color-primary)'
-    : warning
-      ? 'var(--md-sys-color-error)'
-      : 'var(--md-sys-color-on-surface-variant)';
-  const valueColor = selected
-    ? warning
-      ? 'var(--md-sys-color-error)'
-      : 'var(--md-sys-color-primary)'
-    : tone ?? (warning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-on-surface)');
-  const containerColor = selected
-    ? warning
-      ? 'color-mix(in srgb, var(--md-sys-color-error-container) 45%, transparent)'
-      : 'color-mix(in srgb, var(--md-sys-color-primary-container) 45%, transparent)'
-    : warning
-      ? 'color-mix(in srgb, var(--md-sys-color-error-container) 12%, transparent)'
-      : hovered
-        ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 28%, transparent)';
-  const borderColor = selected
-    ? warning
-      ? 'var(--md-sys-color-error)'
-      : 'var(--md-sys-color-primary)'
-    : warning
-      ? 'color-mix(in srgb, var(--md-sys-color-error) 35%, transparent)'
-      : hovered
-        ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)';
+  const isFailedSelected = filter.statuses.length === 1 && filter.statuses.includes("failed");
 
   return (
-    <div
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      title={title}
-      className={`flex flex-col gap-1.5 rounded-[10px] border px-3.5 py-2.5 transition-all duration-200 ${
-        onClick ? 'cursor-pointer' : ''
-      } ${hovered && onClick ? '-translate-y-0.5 shadow-md' : ''}`}
-      style={{
-        backgroundColor: containerColor,
-        borderColor,
-        borderWidth: selected ? 2 : 1,
-      }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className="flex min-w-0 items-center gap-1.5 text-xs font-medium"
-          style={{ color: labelColor }}
-        >
-          <Icon size={16} style={{ color: labelColor, opacity: 0.85 }} className="shrink-0" />
-          <span className="truncate">{label}</span>
-        </span>
-        {badge && (
-          <span
-            className="shrink-0 rounded px-1 py-0.5 text-[10px] font-bold"
+    <StudioGlassSurface variant="card" className="flex flex-col overflow-visible select-none shrink-0">
+      {/* 1. 第一行：全局检索与操作工具栏 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        {/* 左侧控制组：搜索框 + 日志筛选 */}
+        <div className="flex flex-1 items-center gap-2.5 min-w-[300px]">
+          {/* 搜索框 */}
+          <div
+            className="flex h-[34px] flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-3 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container) 80%, transparent)',
-              color: 'var(--md-sys-color-on-secondary-container)',
+              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
             }}
           >
-            {badge}
-          </span>
-        )}
-        {drillDown && (
-          <ArrowUpRight
-            size={12}
-            className="shrink-0"
-            style={{ color: labelColor, opacity: hovered ? 0.85 : 0.32 }}
+            <Search size={14} className="shrink-0 text-[var(--studio-text-muted,#64748B)]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => onSearchTermChange(e.target.value)}
+              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型、账号或错误..."}
+              className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
+            />
+            {searchTerm !== "" && (
+              <button
+                type="button"
+                onClick={() => onSearchTermChange("")}
+                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {/* 日志筛选 */}
+          <button
+            type="button"
+            onClick={onOpenFilterDialog}
+            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            style={{
+              borderColor: isFilterActive(filter)
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
+                : "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: isFilterActive(filter)
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
+                : "var(--md-sys-color-surface, #FFFFFF)",
+              color: isFilterActive(filter)
+                ? "var(--md-sys-color-primary, #0284C7)"
+                : "var(--studio-text-secondary, #334155)",
+            }}
+          >
+            <Filter size={13} />
+            <span>
+              {((s as any).activityFilterButton || "日志筛选") +
+                (isFilterActive(filter) ? ` (${totalActiveFilterCount(filter)})` : "")}
+            </span>
+          </button>
+        </div>
+
+        {/* 右侧控制组：自动滚动 + 清空日志 */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* 自动滚动切换 */}
+          <button
+            type="button"
+            onClick={onToggleAutoScroll}
+            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            style={{
+              borderColor: autoScroll
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
+                : "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: autoScroll
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
+                : "var(--md-sys-color-surface, #FFFFFF)",
+              color: autoScroll
+                ? "var(--md-sys-color-primary, #0284C7)"
+                : "var(--studio-text-secondary, #334155)",
+            }}
+          >
+            {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+            {autoScroll ? <Play size={13} /> : <Pause size={13} />}
+            <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
+          </button>
+
+          {/* 清空日志 */}
+          <button
+            type="button"
+            onClick={onClearLogs}
+            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            style={{
+              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
+              color: "var(--studio-text-secondary, #334155)",
+            }}
+          >
+            <Trash2 size={13} />
+            <span>{(s as any).activityClearLogsButton || "清空日志"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 极细中隔水平分割线 */}
+      <div className="h-px w-full bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/40" />
+
+      {/* 2. 第二行：状态维度与性能/缓存指标流 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
+        {/* 左侧：状态滑动分段器 */}
+        <div className="flex items-center shrink-0">
+          <StudioSegmented<string>
+            size="sm"
+            value={isFailedSelected ? "failed" : "all"}
+            onChange={(val) => {
+              if (val === "failed") {
+                setFilter((prev) => ({ ...prev, statuses: ["failed"] }));
+              } else {
+                setFilter((prev) => ({ ...prev, statuses: [] }));
+              }
+            }}
+            options={[
+              {
+                value: "all",
+                label: "全部",
+                count: stats.total_count,
+              },
+              {
+                value: "failed",
+                label: "异常",
+                count: stats.failed_count,
+                activeColor: stats.failed_count > 0 ? "#E11D48" : undefined,
+              },
+            ]}
           />
-        )}
+        </div>
+
+        {/* 右侧：性能延迟指标 (支持下钻) + 缓存命中率 */}
+        <div className="flex items-center gap-3 shrink-0">
+          {/* 性能指标组合 */}
+          <div
+            onClick={onOpenLatencyStats}
+            title={(s as any).activityMetricLatencyDrillTitle || "点击查看模型延迟统计下钻"}
+            className="group flex items-center gap-3 px-2.5 py-1 rounded-lg cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 border border-transparent hover:border-[var(--md-sys-color-outline-variant,#CBD5E1)]/50 transition-all text-xs"
+          >
+            {/* 首字耗时 */}
+            <div className="flex items-center gap-1.5">
+              <Zap size={12.5} className="text-amber-500 shrink-0" />
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+                {(s as any).activityMetricFirstToken || "首字"}
+              </span>
+              <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : "--"}
+              </span>
+            </div>
+
+            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+
+            {/* 输出速率 */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+                {(s as any).activityMetricTps || "速率"}
+              </span>
+              <div className="flex items-baseline gap-0.5">
+                <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                  {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : "--"}
+                </span>
+                {tpsValue != null && (
+                  <span className="font-mono text-[10px] text-[var(--studio-text-muted,#94A3B8)]">t/s</span>
+                )}
+              </div>
+              {e2eTps != null && (
+                <span className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                  E2E
+                </span>
+              )}
+            </div>
+
+            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+
+            {/* 会话耗时 */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+                {(s as any).activityMetricDuration || "耗时"}
+              </span>
+              <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : "--"}
+              </span>
+            </div>
+
+            {/* 下钻箭头 */}
+            <div className="flex items-center gap-0.5 text-[11px] text-[var(--studio-text-muted,#94A3B8)] group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0">
+              <ArrowUpRight
+                size={12}
+                className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              />
+            </div>
+          </div>
+
+          {/* 细竖分割线 */}
+          <div className="h-4 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+
+          {/* 缓存命中率 */}
+          <div
+            className="flex items-center gap-1.5 text-xs shrink-0"
+            title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
+          >
+            <Database size={12.5} className="text-emerald-500 shrink-0" />
+            <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+              {(s as any).activityMetricCacheHit || "缓存命中"}
+            </span>
+            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
+            </span>
+            {cacheAvailable && (
+              <span className="hidden xl:inline font-mono text-[10.5px] text-[var(--studio-text-muted,#94A3B8)]">
+                ({stats.cache_samples}次)
+              </span>
+            )}
+          </div>
+        </div>
       </div>
-      <div className="flex items-baseline gap-1">
-        <span className="text-lg font-bold leading-none" style={{ color: valueColor }}>
-          {value}
-        </span>
-        {unit && (
-          <span className="text-xs font-medium" style={{ color: valueColor, opacity: 0.72 }}>
-            {unit}
-          </span>
-        )}
-      </div>
-    </div>
+    </StudioGlassSurface>
   );
 };
+
 
 
 /** 搜索命中高亮：把命中片段包上 <mark>（1:1 对齐 CMP HighlightedText）。 */
@@ -601,89 +762,46 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
-      {/* 顶部 Header 行 (固定在顶部，不参与上下滚动，1:1 对齐 CMP) */}
-      <div className="shrink-0 px-8 pt-7 pb-3 z-20">
-        <div
-          className="flex items-center justify-between min-h-[36px] app-region-drag"
-          data-app-region="drag"
-          style={dragRegionStyle}
-        >
-          <div className="flex items-center space-x-2.5">
-            <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">{(s as any).activityPageTitle || '调用日志'}</h1>
-            <span className="px-1.5 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] text-[var(--studio-text-accent)] text-xs font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] font-mono">
-              {total}
-            </span>
-          </div>
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none">
+      {/* 1. 顶部大标题与 Badge 计数 (统一使用 PageHeader，与 Sessions / Usage 完全对齐) */}
+      <PageHeader
+        title={(s as any).activityPageTitle || "调用日志"}
+        badge={
+          <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
+            {stats.total_count || total}
+          </span>
+        }
+        className="pb-0"
+      />
 
-          {/* 顶部搜索与操作条 (交互区域阻断拖拽拦截) */}
-          <div className="flex items-center space-x-2.5 app-region-no-drag" data-app-region="no-drag" style={noDragStyle}>
-            <div className="relative w-[280px]">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--md-sys-color-on-surface-variant)]/60" />
-              <input
-                type="text"
-                placeholder={(s as any).activitySearchPlaceholder || '搜索接口、模型、账号或错误...'}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full h-8 pl-8 pr-3 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
-              />
-            </div>
+      {/* 2. 顶栏控制台（磨砂玻璃卡片，1:1 对齐会话管理 SessionMasterHeader） */}
+      <ActivityMasterHeader
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        filter={filter}
+        onOpenFilterDialog={() => setShowFilterDialog(true)}
+        autoScroll={autoScroll}
+        onToggleAutoScroll={() => handleToggleAutoScroll(!autoScroll)}
+        onClearLogs={handleClearLogs}
+        stats={stats}
+        setFilter={setFilter}
+        ttftSplit={ttftSplit}
+        tpsValue={tpsValue}
+        e2eTps={e2eTps}
+        durationSplit={durationSplit}
+        cacheAvailable={cacheAvailable}
+        onOpenLatencyStats={() => setShowLatencyStats(true)}
+        s={s}
+      />
 
-            <button
-              onClick={() => setShowFilterDialog(true)}
-              className={`flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs transition-colors cursor-pointer ${
-                isFilterActive(filter)
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] text-[var(--studio-text-accent)] font-semibold'
-                  : 'bg-[var(--md-sys-color-surface)] border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface-variant)] font-medium hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
-              }`}
-            >
-              <Filter size={13} />
-              <span>{((s as any).activityFilterButton || '日志筛选') + (isFilterActive(filter) ? ` (${totalActiveFilterCount(filter)})` : '')}</span>
-            </button>
-
-            <button
-              onClick={() => setShowLatencyStats(true)}
-              className="flex h-8 items-center gap-1.5 px-3 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--md-sys-color-on-surface-variant)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] font-medium cursor-pointer transition-colors"
-              title={(s as any).activityLatencyStatsButton || '延迟统计'}
-            >
-              <BarChart3 size={13} />
-              <span>{(s as any).activityLatencyStatsButton || '延迟统计'}</span>
-            </button>
-
-            <button
-              onClick={() => handleToggleAutoScroll(!autoScroll)}
-              className={`flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs cursor-pointer transition-colors ${
-                autoScroll
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] font-semibold'
-                  : 'bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface-variant)] border-[var(--md-sys-color-outline-variant)] font-medium'
-              }`}
-            >
-              {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
-              {autoScroll ? <Play size={13} /> : <Pause size={13} />}
-              <span>{(s as any).activityAutoScrollButton || '自动滚动'}</span>
-            </button>
-
-            <button
-              onClick={handleClearLogs}
-              className="flex h-8 items-center gap-1.5 px-3 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--md-sys-color-on-surface-variant)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] font-medium cursor-pointer transition-colors"
-            >
-              <Trash2 size={13} />
-              <span>{(s as any).activityClearLogsButton || '清空日志'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 滚动区域：KPI 与分页固定，仅日志列表滚动（1:1 对齐 CMP LazyColumn 布局） */}
-      <div className="flex flex-1 min-h-0 flex-col gap-5 px-8 pb-6">
-
+      {/* 3. 活跃筛选标签栏（若有筛选条件时展示） */}
       {hasActiveQuery && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 shrink-0">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {searchTerm.trim() &&
-              renderFilterChip(`搜索: ${searchTerm.trim()}`, () => setSearchTerm(''))}
+              renderFilterChip(`搜索: ${searchTerm.trim()}`, () => setSearchTerm(""))}
             {filter.onlyAiChat &&
-              renderFilterChip('仅 AI 对话', () => setFilter((prev) => ({ ...prev, onlyAiChat: false })))}
+              renderFilterChip("仅 AI 对话", () => setFilter((prev) => ({ ...prev, onlyAiChat: false })))}
             {filter.clients.length > 0 &&
               renderFilterChip(
                 filter.clients.length === 1
@@ -716,7 +834,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             <button
               onClick={() => {
                 setFilter(EMPTY_FILTER);
-                setSearchTerm('');
+                setSearchTerm("");
                 setCurrentPage(1);
               }}
               className="font-semibold text-[var(--studio-text-accent)] cursor-pointer"
@@ -726,72 +844,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           </div>
         </div>
       )}
-
-      {/* 6 大指标卡片看板 (100% 真实统计数据驱动)
-          点击联动（1:1 对齐 CMP ActivityMetrics）：总数/异常卡切换状态筛选，
-          首字/TPS/时长卡打开模型延迟统计下钻 */}
-      <div className="grid grid-cols-6 gap-2">
-        <MetricCard
-          icon={Layers}
-          label={(s as any).activityMetricTotal || '筛选内请求'}
-          value={String(stats.total_count)}
-          selected={filter.statuses.length === 0}
-          onClick={() => setFilter((prev) => ({ ...prev, statuses: [] }))}
-          title={(s as any).activityMetricScopeTooltip || '统计当前筛选条件下的全部日志，不受分页影响'}
-        />
-        <MetricCard
-          icon={CircleAlert}
-          label={(s as any).activityMetricFailed || '异常请求'}
-          value={String(stats.failed_count)}
-          warning
-          selected={filter.statuses.length === 1 && filter.statuses.includes('failed')}
-          onClick={() => setFilter((prev) => ({ ...prev, statuses: ['failed'] }))}
-          title={(s as any).activityMetricFailedFilterTitle || '点击筛选失败请求 (4xx / 5xx)'}
-        />
-        <MetricCard
-          icon={Bolt}
-          label={(s as any).activityMetricFirstToken || '首字耗时'}
-          value={ttftSplit?.value ?? '--'}
-          unit={ttftSplit?.unit}
-          tone="#E11D48"
-          drillDown
-          onClick={() => setShowLatencyStats(true)}
-          title={(s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'}
-        />
-        <MetricCard
-          icon={Gauge}
-          label={(s as any).activityMetricTps || '输出速率'}
-          value={tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : '--'}
-          unit={tpsValue != null ? 't/s' : undefined}
-          badge={e2eTps != null ? (s as any).activityE2eBadge || 'E2E' : undefined}
-          tone="var(--md-sys-color-primary)"
-          drillDown
-          onClick={() => setShowLatencyStats(true)}
-          title={
-            e2eTps != null
-              ? (s as any).activityAvgE2eTpsTooltip || '无可测生成速率时展示端到端吞吐（输出 Token ÷ 总耗时）'
-              : (s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'
-          }
-        />
-        <MetricCard
-          icon={Timer}
-          label={(s as any).activityMetricDuration || '会话耗时'}
-          value={durationSplit?.value ?? '--'}
-          unit={durationSplit?.unit}
-          tone="#D97706"
-          drillDown
-          onClick={() => setShowLatencyStats(true)}
-          title={(s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'}
-        />
-        <MetricCard
-          icon={Database}
-          label={(s as any).activityMetricCacheHit || '缓存命中率'}
-          value={cacheAvailable ? stats.cache_hit_rate.toFixed(1) : '--'}
-          unit={cacheAvailable ? '%' : undefined}
-          tone="#059669"
-          title={(s as any).activityMetricCacheHitTooltip || '缓存读取占总输入的比例（含缓存写入）'}
-        />
-      </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
       {/* 日志条目列表 */}
@@ -843,8 +895,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
           const en = language === 'en-US';
           const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
-          const statusBorder = isZero ? 'border-l-sky-500' : isCancelled ? 'border-l-slate-400'
-            : code >= 200 && code < 400 ? 'border-l-emerald-500' : 'border-l-rose-500';
 
           const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
             relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
@@ -856,11 +906,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           const clientInfo = classifyClientSource(log.client_source);
           const ClientIcon = clientSourceIcon(clientInfo.kind);
           const firstTokenMs = activityFirstOutputMs(log);
-          const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--md-sys-color-on-surface)]'
+          const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
             : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
             : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
-          const durationTone = log.duration_ms <= 0 ? 'text-[var(--md-sys-color-on-surface)]'
-            : log.duration_ms <= 5000 ? 'text-emerald-600 dark:text-emerald-400'
+          const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
+            : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary,#0F172A)]'
             : log.duration_ms <= 15000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
 
           const isSelected = selectedLog?.id === log.id;
@@ -869,10 +919,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             <div
               key={log.id}
               onClick={() => handleSelectLog(log)}
-              className={`group relative min-h-[72px] overflow-hidden rounded-[10px] border border-l-4 ${statusBorder} cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+              className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
                 isSelected
-                  ? 'border-[var(--md-sys-color-primary)]'
-                  : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_60%,transparent)]'
+                  ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
+                  : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
               }`}
               style={{
                 contentVisibility: 'auto',
@@ -969,25 +1019,59 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     )}
                   </div>
 
-                  {/* 指标仅显示已观测到的值，按 CMP 的首字 · 总耗时 ·〔Token 费用〕分组。 */}
+                  {/* 指标仅显示已观测到的值，1:1 对齐 CMP ActivityLogRow 的标签弱化与数值高亮分组 */}
                   {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
-                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 font-mono text-[11px]">
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-[11px]">
                       {firstTokenMs !== null && (
-                        <span className={`font-semibold ${firstTone}`} title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}>
-                          {en ? 'TTFT' : '首字'} {activityDuration(firstTokenMs)}
+                        <span
+                          className="inline-flex items-center gap-1 font-mono text-[11px]"
+                          title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}
+                        >
+                          <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                            {en ? 'TTFT' : '首字'}
+                          </span>
+                          <span className={`font-semibold ${firstTone}`}>
+                            {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
+                          </span>
                         </span>
                       )}
-                      {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && <span className="opacity-40">·</span>}
-                      {!isZero && <span className={`font-semibold ${durationTone}`}>{en ? 'Duration' : '总耗时'} {activityDuration(log.duration_ms)}</span>}
-                      {!isZero && (tokenTotal !== null || cost) && <span className="opacity-40">·</span>}
+                      {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && (
+                        <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                      )}
+                      {!isZero && (
+                        <span
+                          className="inline-flex items-center gap-1 font-mono text-[11px]"
+                          title={en ? 'Total request duration' : '请求端到端总耗时'}
+                        >
+                          <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                            {en ? 'Duration' : '总耗时'}
+                          </span>
+                          <span className={`font-semibold ${durationTone}`}>
+                            {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
+                          </span>
+                        </span>
+                      )}
+                      {!isZero && (tokenTotal !== null || cost) && (
+                        <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                      )}
                       {(tokenTotal !== null || cost) && (
-                        <span className="inline-flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
                           {tokenTotal !== null && (
-                            <span className="text-[var(--md-sys-color-on-surface-variant)]" title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}>
+                            <span
+                              className="text-[var(--md-sys-color-on-surface-variant)]"
+                              title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
+                            >
                               {activityTokenLabel(tokenTotal)}
                             </span>
                           )}
-                          {cost && <span className="font-semibold text-[var(--studio-text-accent)]" title={cost.tooltip}>{cost.label}</span>}
+                          {cost && (
+                            <span
+                              className="font-medium text-[var(--studio-text-accent)]"
+                              title={cost.tooltip}
+                            >
+                              {cost.label}
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>
@@ -1064,14 +1148,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           </div>
         </div>
       </div>
-      </div>
 
-      {/* 报文详情抽屉 (Inspector) */}
-            <ActivityFilterDialog
+      {/* 日志筛选弹窗 */}
+      <ActivityFilterDialog
         open={showFilterDialog}
         filter={filter}
         totalCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
-        matchingCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
+        matchingCount={pageData?.total ?? 0}
         showEndpointsFilter={collectNonChatLogs}
         onChange={(next) => {
           setFilter(next);
