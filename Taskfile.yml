@@ -44,6 +44,11 @@ tasks:
     cmds:
       - scripts/release-build.sh {{.PLATFORM | default "darwin/arm64"}}
 
+  release:local:
+    summary: Builds, manifests, and optionally uploads release artifacts locally
+    cmds:
+      - scripts/release-local.sh {{.PLATFORM | default "darwin/arm64"}} {{.CLI_ARGS}}
+
   test:
     summary: Runs the core Go business tests
     cmds:
