@@ -146,6 +146,45 @@ type ActivityLogPage struct {
 	Statistics ActivityStatistics `json:"statistics"`
 }
 
+// ModelLatencyStat 单模型耗时与生成速率统计（1:1 对齐前端 ModelLatencyStat 契约）。
+type ModelLatencyStat struct {
+	ModelID               string   `json:"modelId"`
+	DisplayName           *string  `json:"displayName"`
+	SampleCount           int      `json:"sampleCount"`
+	AverageFirstTokenMs   int64    `json:"averageFirstTokenMs"`
+	MinFirstTokenMs       int64    `json:"minFirstTokenMs"`
+	MaxFirstTokenMs       int64    `json:"maxFirstTokenMs"`
+	P50FirstTokenMs       int64    `json:"p50FirstTokenMs"`
+	P95FirstTokenMs       int64    `json:"p95FirstTokenMs"`
+	AverageDurationMs     int64    `json:"averageDurationMs"`
+	MinDurationMs         int64    `json:"minDurationMs"`
+	MaxDurationMs         int64    `json:"maxDurationMs"`
+	P50DurationMs         int64    `json:"p50DurationMs"`
+	P95DurationMs         int64    `json:"p95DurationMs"`
+	AverageTps            *float64 `json:"averageTps"`
+	MinTps                *float64 `json:"minTps"`
+	MaxTps                *float64 `json:"maxTps"`
+	P50Tps                *float64 `json:"p50Tps"`
+	ThroughputSampleCount int      `json:"throughputSampleCount"`
+	P95MaxChunkGapMs      int64    `json:"p95MaxChunkGapMs"`
+	TotalStallCount       int      `json:"totalStallCount"`
+	CompletedCount        int      `json:"completedCount"`
+	TotalRequests         int      `json:"totalRequests"`
+}
+
+// ModelLatencyOverview 模型耗时与速度综合统计（覆盖当前筛选条件的整库全量历史）。
+type ModelLatencyOverview struct {
+	ActiveModelCount       int                `json:"activeModelCount"`
+	TotalCompletedRequests int                `json:"totalCompletedRequests"`
+	OverallAvgTtft         *int64             `json:"overallAvgTtft"`
+	OverallAvgTps          *float64           `json:"overallAvgTps"`
+	OverallAvgDuration     int64              `json:"overallAvgDuration"`
+	MaxAvgTtft             int64              `json:"maxAvgTtft"`
+	MaxAvgTps              float64            `json:"maxAvgTps"`
+	MaxAvgDuration         int64              `json:"maxAvgDuration"`
+	Models                 []ModelLatencyStat `json:"models"`
+}
+
 // ActivityPage 别名兼容
 type ActivityPage = ActivityLogPage
 
