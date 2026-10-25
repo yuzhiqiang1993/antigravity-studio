@@ -444,14 +444,20 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
   const displayAccounts = useMemo(() => {
-    // 宿主真实登录邮箱优先于活跃会话；主号、备用号与历史绑定不代表当前登录。
+    // 宿主真实登录邮箱优先于活跃会话；无显式宿主登录时与卡片展示徽章同口径以默认主号兜底置顶。
     const ideEmail =
       hostActiveEmails.ide || hosts.find((h) => h.type === 'ide')?.active_email || null;
     const appCliEmail =
       hostActiveEmails.app_cli ||
       hosts.find((h) => h.type === 'app')?.active_email ||
       hosts.find((h) => h.type === 'cli')?.active_email ||
+      hosts.find((h) => h.type === 'extension' || h.type === 'vscode')?.active_email ||
       null;
+    const hasExplicitHost = Boolean((ideEmail || '').trim() || (appCliEmail || '').trim());
+    const effectiveHostAccount =
+      accounts.find((a) => a.is_active) || (accounts.length > 0 ? accounts[0] : null);
+    const fallbackHostAccountId =
+      !hasExplicitHost && effectiveHostAccount ? effectiveHostAccount.id : null;
     const servingAccountIds = new Set<string>();
     for (const [id, activity] of accountActivity) {
       if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
@@ -471,6 +477,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       {
         ideActiveEmail: ideEmail,
         appCliActiveEmail: appCliEmail,
+        fallbackHostAccountId,
         currentlyActiveAccountIds: servingAccountIds,
         candidateMinPercent: relayConfig.candidate_min_percent,
         pinActive: true,
@@ -858,6 +865,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const ideHost = hosts.find((h) => h.type === 'ide');
             const appHost = hosts.find((h) => h.type === 'app');
             const cliHost = hosts.find((h) => h.type === 'cli');
+            const extHost = hosts.find((h) => h.type === 'extension' || h.type === 'vscode');
             const accEmail = (acc.profile?.email || '').toLowerCase();
             const sameAccount = (host?: HostDetailedStatus) =>
               Boolean(
@@ -868,7 +876,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               );
 
             const ideActiveEmail = hostActiveEmails.ide || ideHost?.active_email || '';
-            const appCliActiveEmail = hostActiveEmails.app_cli || appHost?.active_email || cliHost?.active_email || '';
+            const appCliActiveEmail =
+              hostActiveEmails.app_cli ||
+              appHost?.active_email ||
+              cliHost?.active_email ||
+              extHost?.active_email ||
+              '';
             const hasExplicitHost = Boolean(ideActiveEmail.trim() || appCliActiveEmail.trim());
 
             const effectiveHostAccount = accounts.find((a) => a.is_active) || (accounts.length > 0 ? accounts[0] : null);
@@ -880,7 +893,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const isAppCliActive =
               Boolean(appCliActiveEmail && accEmail === appCliActiveEmail.toLowerCase()) ||
               sameAccount(appHost) ||
-              sameAccount(cliHost);
+              sameAccount(cliHost) ||
+              sameAccount(extHost);
             const isAppActive = isFallbackHost;
 
             const activity = accountActivity.get(acc.id);
