@@ -6,14 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // VerifyDownloadedArtifact revalidates manifest metadata and the on-disk digest.
 func VerifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact) error {
+	return verifyDownloadedArtifact(artifact, releaseSigningPublicKeyPEM)
+}
+
+func verifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact, publicKey string) error {
 	if artifact.FilePath == "" {
 		return errors.New("更新包路径为空")
 	}
@@ -32,54 +36,68 @@ func VerifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact) error {
 		if len(artifact.ManifestBytes) == 0 || len(artifact.Signature) == 0 {
 			return errors.New("更新签名材料不完整")
 		}
-		publicKey := releaseSigningPublicKeyPEM
 		if err := verifyManifestSignature(artifact.ManifestBytes, artifact.Signature, publicKey); err != nil {
 			return err
 		}
-		if err := verifyArtifact(artifact.FilePath, *artifact.Manifest, filepath.Base(artifact.FilePath), false); err != nil {
+		manifest, err := model.DecodeUpdateManifest(artifact.ManifestBytes)
+		if err != nil || manifest != *artifact.Manifest {
+			return errors.New("更新清单与已签名内容不一致")
+		}
+		if err := verifyArtifact(artifact.FilePath, manifest, manifest.AssetName, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// LaunchInstaller opens the platform installer while the app stays alive.
+// LaunchInstaller requests opening an installer, not successful installation.
+// Linux archives, debs and AppImages are never executed here.
 func LaunchInstaller(path string) error {
+	return launchInstaller(path, runtime.GOOS, runtime.GOARCH, func(name string, args ...string) error {
+		cmd := exec.Command(name, args...)
+		if runtime.GOOS == "darwin" {
+			// Wait for the opener, not the application, so open failures reach the UI.
+			return cmd.Run()
+		}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		// Windows Setup must outlive this app; release its handle without waiting.
+		return cmd.Process.Release()
+	})
+}
+
+func launchInstaller(path, goos, goarch string, start func(string, ...string) error) error {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 		return errors.New("更新包不存在或为空")
 	}
-	if !canLaunchInstaller(runtime.GOOS, path) {
+	if !canLaunchInstaller(goos, goarch, filepath.Base(path)) {
 		return fmt.Errorf("更新包 %s 不支持自动安装，请手动安装", filepath.Base(path))
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", path).Start()
-	case "windows":
-		return exec.Command("cmd", "/c", "start", "", path).Start()
-	case "linux":
-		if err := os.Chmod(path, 0o755); err != nil {
-			return fmt.Errorf("设置安装包执行权限失败: %w", err)
-		}
-		return exec.Command(path).Start()
-	default:
-		return fmt.Errorf("当前平台 %s 不支持自动安装，请手动安装", runtime.GOOS)
+	if goos == "darwin" {
+		return start("open", path)
 	}
+	// Execute the Setup binary directly: cmd /c start would reinterpret path data.
+	return start(path)
 }
 
-func canLaunchInstaller(goos, name string) bool {
-	goos = strings.ToLower(goos)
-	name = strings.ToLower(name)
-	switch {
-	case strings.Contains(goos, "darwin"):
-		return strings.HasSuffix(name, ".dmg") || strings.HasSuffix(name, ".pkg")
-	case strings.Contains(goos, "windows"):
-		return strings.HasSuffix(name, ".exe") || strings.HasSuffix(name, ".msi")
-	case strings.Contains(goos, "linux"):
-		return strings.HasSuffix(name, ".appimage")
-	default:
+var installerNamePattern = regexp.MustCompile(`^Antigravity Studio (?:Setup )?(` + releaseVersionExpression + `)(?: (amd64|arm64))?\.(?:dmg|exe)$`)
+
+func canLaunchInstaller(goos, goarch, name string) bool {
+	if goos != "darwin" && goos != "windows" {
 		return false
 	}
+	match := installerNamePattern.FindStringSubmatch(name)
+	if match == nil {
+		return false
+	}
+	for _, candidate := range platformAssetNames(match[1], goos, goarch) {
+		if candidate == name {
+			return true
+		}
+	}
+	return false
 }
 
 func equalFold(a, b string) bool {

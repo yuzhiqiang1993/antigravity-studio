@@ -19,7 +19,7 @@ export interface UpdateDialogProps {
   onIgnore: () => void;
 }
 
-/** 应用更新弹窗（对齐 CMP UpdateDialog 的下载/失败/安装三态）。 */
+/** 下载完成、安装器启动和升级完成是不同状态。 */
 export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   result,
   downloadState,
@@ -30,8 +30,18 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const [launched, setLaunched] = useState(false);
   const status = downloadState.status;
   const downloading = status === 'downloading';
-  const completed = status === 'completed';
+  const asset = getUpdateAssetPresentation(result, downloadState);
+  const completed = status === 'completed' && asset.matchesDownload;
   const failed = status === 'failed';
+  const canDownload = result.has_update && Boolean(result.download_url) && Boolean(asset.name);
+  const canInstall = completed && canDownload && asset.canLaunch;
+  const guide = asset.format === 'dmg' && asset.canLaunch ? s.updateDialogMacDmgGuide
+    : asset.format === 'exe' && asset.canLaunch ? s.updateDialogWindowsGuide
+    : asset.format === 'deb' ? s.updateDialogDebGuide
+    : asset.format === 'tar.gz' ? s.updateDialogArchiveGuide
+    : s.updateDialogManualGuide;
+
+  useEffect(() => { setLaunched(false); }, [result.latest_version, asset.name, downloadState.file_path]);
 
   const changelog = useMemo(() => parseBilingualChangelog(result.release_notes || ''), [result.release_notes]);
   const [lang, setLang] = useState<'zh' | 'en'>(() =>
@@ -50,7 +60,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   }, [downloading, onDismiss]);
 
   const startDownload = async () => {
-    if (downloadState.status === 'downloading' || downloadState.status === 'completed') return;
+    if (!canDownload || downloading || completed) return;
     try {
       setLaunched(false);
       await StudioApi.startUpdateDownload(result.latest_version);
@@ -60,6 +70,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   };
 
   const install = async () => {
+    if (!canInstall) return;
     try {
       await StudioApi.installUpdate();
       setLaunched(true);
@@ -73,6 +84,15 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       await StudioApi.quitAfterUpdate();
     } catch (err: any) {
       notify.error(`退出应用失败: ${err?.message || '未知错误'}`);
+    }
+  };
+
+  const openReleases = async () => {
+    try {
+      const url = result.release_url || (await StudioApi.getAppInfo()).releases_url;
+      if (url) await StudioApi.openExternalURL(url);
+    } catch (err: any) {
+      notify.error(err?.message || s.commonUnknownError);
     }
   };
 
@@ -128,6 +148,14 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               >
                 {s.updateDialogCancelDownload}
               </button>
+            ) : !canDownload ? (
+              <button
+                type="button"
+                onClick={() => void openReleases()}
+                className="rounded-lg bg-[var(--md-sys-color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] cursor-pointer"
+              >
+                {s.updateDialogRestrictedOpenReleases}
+              </button>
             ) : completed ? (
               <>
                 <button
@@ -138,14 +166,14 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 >
                   {s.updateDialogLater}
                 </button>
-                <button
+                {canInstall && <button
                   type="button"
                   onClick={() => void (launched ? quitAfterUpdate() : install())}
                   className="flex items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] cursor-pointer"
                 >
                   <Download size={14} />
                   {launched ? s.updateDialogQuitAndInstall : s.updateDialogInstallNow}
-                </button>
+                </button>}
               </>
             ) : failed ? (
               <>
@@ -243,6 +271,13 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         {displayChangelog || s.updateDialogNoChangelog}
       </div>
 
+      {!canDownload && !downloading && (
+        <p className="mt-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          {result.asset_name ? s.updateDialogMissingSignature : s.updateDialogNoCompatibleAsset}
+        </p>
+      )}
+      {asset.name && <p className="mt-3 break-all text-xs text-[var(--md-sys-color-on-surface-variant)]">{asset.name}</p>}
+
       {(downloading || failed || completed) && (
         <div className="mt-3 rounded-xl border p-3">
           {downloading && (
@@ -271,7 +306,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           {completed && (
             <div className="flex items-center gap-2 text-xs text-emerald-700">
               <CheckCircle2 size={15} />
-              {launched ? s.updateDialogMacDmgGuide : s.updateDialogPackageReady}
+              {asset.canLaunch && !launched ? s.updateDialogPackageReady : guide}
             </div>
           )}
           {failed && (
@@ -282,12 +317,10 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  if (result.download_url) void StudioApi.openExternalURL(result.download_url);
-                }}
+                onClick={() => void openReleases()}
                 className="shrink-0 underline cursor-pointer"
               >
-                {s.updateDialogOpenInBrowser}
+                {s.updateDialogRestrictedOpenReleases}
               </button>
             </div>
           )}
@@ -296,6 +329,22 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+// Events currently omit asset_name; use only the backend-selected URL as fallback.
+// Unknown formats remain manual, never inferred as installers from a bare .exe.
+export function getUpdateAssetPresentation(result: UpdateCheckResult, state: UpdateDownloadState) {
+  let name = result.asset_name || '';
+  if (!name && result.download_url) {
+    try { name = decodeURIComponent(new URL(result.download_url).pathname.split('/').pop() || ''); } catch { /* no safe filename */ }
+  }
+  const format = name.endsWith('.tar.gz') ? 'tar.gz' : name.split('.').pop()?.toLowerCase() || '';
+  const version = result.latest_version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const canLaunch = new RegExp(`^Antigravity Studio (?:${version}(?: (?:amd64|arm64))?\\.dmg|Setup ${version} (?:amd64|arm64)\\.exe)$`).test(name);
+  return {
+    name, format, canLaunch,
+    matchesDownload: Boolean(name) && state.file_path?.split(/[\\/]/).pop() === name,
+  };
+}
 
 function parseBilingualChangelog(raw: string) {
   let zh = '';

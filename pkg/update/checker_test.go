@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -10,149 +11,235 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type fakeTransport func(*http.Request) (*http.Response, error)
+
+func (f fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func fakeResponse(r *http.Request, code int, body []byte) *http.Response {
+	return &http.Response{StatusCode: code, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header), Request: r}
+}
+
+func releaseAsset(name string) model.ReleaseAsset {
+	return model.ReleaseAsset{Name: name, DownloadURL: "https://github.com/example/releases/download/v1.2.0/" + url.PathEscape(name), SizeBytes: 42}
+}
+
+func signedRelease(names ...string) *model.ReleaseInfo {
+	r := &model.ReleaseInfo{TagName: "v1.2.0"}
+	for _, name := range names {
+		r.Assets = append(r.Assets, releaseAsset(name), releaseAsset(name+manifestSuffix), releaseAsset(name+signatureSuffix))
+	}
+	return r
+}
+
 func TestUpdateCheckSelectsPlatformAsset(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	release := signedRelease("Antigravity Studio Setup 1.2.0 amd64.exe")
+	checker := &Checker{client: &http.Client{Transport: fakeTransport(func(r *http.Request) (*http.Response, error) {
 		if !strings.HasPrefix(r.Header.Get("User-Agent"), "AntigravityStudio/") {
 			t.Errorf("unexpected User-Agent: %q", r.Header.Get("User-Agent"))
 		}
-		_ = json.NewEncoder(w).Encode(model.ReleaseInfo{
-			TagName: "v1.2.0",
-			Assets: []model.ReleaseAsset{
-				{Name: "Antigravity-Studio-1.2.0-macos-arm64.dmg", DownloadURL: "https://github.com/example/macos.dmg"},
-				{Name: "Antigravity-Studio-1.2.0-windows-x64.exe", DownloadURL: "https://github.com/example/windows.exe", SizeBytes: 42},
-			},
-		})
-	}))
-	defer server.Close()
-
-	release, err := NewChecker().Check(context.Background(), "1.1.0", server.URL)
+		raw, _ := json.Marshal(release)
+		return fakeResponse(r, 200, raw), nil
+	})}}
+	got, err := checker.Check(context.Background(), "1.1.0", "https://example.invalid/latest.json")
 	if err != nil {
-		t.Fatalf("Check: %v", err)
+		t.Fatal(err)
 	}
-	result := BuildResultResolved(release, "1.1.0", "windows", "arm64")
-	if !result.HasUpdate || result.LatestVersion != "1.2.0" || result.AssetName != "Antigravity-Studio-1.2.0-windows-x64.exe" || result.AssetSize != 42 {
-		t.Fatalf("unexpected update selection: %+v", result)
+	result := BuildResultResolved(got, "1.1.0", "windows", "amd64")
+	if !result.HasUpdate || result.LatestVersion != "1.2.0" || result.AssetSize != 42 || result.DownloadURL == "" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if got := ResolvePlatformAsset(got, "windows", "arm64"); got != nil {
+		t.Fatalf("must not fall back to amd64: %+v", got)
 	}
 }
 
-func TestUpdateAssetSelectionMatchesInstallerCapability(t *testing.T) {
-	release := &model.ReleaseInfo{Assets: []model.ReleaseAsset{
-		{Name: "Antigravity-Studio-1.2.0-linux-x64.deb", DownloadURL: "https://github.com/example/app.deb"},
-		{Name: "Antigravity-Studio-1.2.0-linux-x64.rpm", DownloadURL: "https://github.com/example/app.rpm"},
-		{Name: "Antigravity-Studio-1.2.0-linux-x64.tar.gz", DownloadURL: "https://github.com/example/app.tar.gz"},
-		{Name: "Antigravity-Studio-1.2.0-linux-x64.AppImage", DownloadURL: "https://github.com/example/app.AppImage"},
-	}}
-
-	asset := ResolvePlatformAsset(release, "linux", "amd64")
-	if asset == nil || !strings.HasSuffix(strings.ToLower(asset.Name), ".appimage") {
-		t.Fatalf("linux asset = %+v, want AppImage", asset)
+func TestUpdateAssetSelectionMatchesMyGoProductAndPlatform(t *testing.T) {
+	for _, tc := range []struct{ os, arch, name string }{
+		{"windows", "amd64", "Antigravity Studio Setup 1.2.0 amd64.exe"},
+		{"windows", "arm64", "Antigravity Studio Setup 1.2.0 arm64.exe"},
+		{"darwin", "amd64", "Antigravity Studio 1.2.0 amd64.dmg"},
+		{"darwin", "arm64", "Antigravity Studio 1.2.0 arm64.dmg"},
+		{"darwin", "arm64", "Antigravity Studio 1.2.0.dmg"},
+		{"linux", "amd64", "antigravity-studio_1.2.0_amd64.deb"},
+		{"linux", "arm64", "antigravity-studio_1.2.0_arm64.deb"},
+		{"linux", "amd64", "antigravity-studio-1.2.0-linux-amd64.tar.gz"},
+		{"linux", "arm64", "antigravity-studio-1.2.0-linux-arm64.tar.gz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := signedRelease("Antigravity-Studio-1.2.0-windows-x64.exe", "Antigravity-Studio-1.2.0-macos-arm64.dmg", tc.name)
+			got := BuildResultResolved(r, "1.1.0", tc.os, tc.arch)
+			if got.AssetName != tc.name || got.DownloadURL == "" {
+				t.Fatalf("unexpected selection: %+v", got)
+			}
+		})
 	}
-	for _, manual := range release.Assets[:3] {
-		if canLaunchInstaller("linux", manual.Name) {
-			t.Fatalf("manual package reported as launchable: %s", manual.Name)
+	for _, name := range []string{
+		"Antigravity-Studio-1.2.0-windows-x64.exe", "Antigravity-Studio-1.2.0-windows-amd64.exe",
+		"Antigravity-Studio-1.2.0-macos-arm64.dmg", "Antigravity-Studio-1.2.0-linux-x64.deb",
+		"Antigravity Studio.exe", "Antigravity Studio Setup 1.2.0 x64.exe",
+		"Other Setup 1.2.0 amd64.exe", "Antigravity Studio Setup 1.3.0 amd64.exe",
+		"Antigravity Studio Setup 1.2.0 amd64.exe.bak", "antigravity-studio-1.2.0-linux-amd64.AppImage",
+	} {
+		for _, os := range []string{"windows", "darwin", "linux"} {
+			if got := ResolvePlatformAsset(signedRelease(name), os, "amd64"); got != nil {
+				t.Errorf("accepted unproven product/format/version %s: %+v", name, got)
+			}
 		}
 	}
-	if got := ResolvePlatformAsset(&model.ReleaseInfo{Assets: release.Assets[:3]}, "linux", "amd64"); got != nil {
-		t.Fatalf("manual-only release selected %+v", got)
+	r := signedRelease("Antigravity Studio Setup 1.2.0 amd64.exe")
+	for _, target := range [][2]string{{"not-windows", "amd64"}, {"windows", "x64"}, {"windows", "386"}} {
+		if ResolvePlatformAsset(r, target[0], target[1]) != nil {
+			t.Errorf("accepted unsupported target %v", target)
+		}
 	}
+	r.Assets = append(r.Assets, r.Assets[0])
+	if ResolvePlatformAsset(r, "windows", "amd64") != nil {
+		t.Fatal("ambiguous duplicate accepted")
+	}
+	pre := signedRelease("antigravity-studio_1.2.0~rc.1~build_amd64.deb")
+	pre.TagName = "v1.2.0-rc-1+build"
+	if ResolvePlatformAsset(pre, "linux", "amd64") == nil {
+		t.Fatal("MyGo Debian prerelease naming not recognized")
+	}
+}
 
-	manualPath := filepath.Join(t.TempDir(), "update.deb")
-	if err := os.WriteFile(manualPath, []byte("deb"), 0o600); err != nil {
-		t.Fatal(err)
+func TestUpdateResultRequiresSignatureMetadata(t *testing.T) {
+	name := "Antigravity Studio Setup 1.2.0 amd64.exe"
+	for _, mutate := range []func(*model.ReleaseInfo){
+		func(r *model.ReleaseInfo) { r.Assets = r.Assets[:1] },
+		func(r *model.ReleaseInfo) { r.Assets = r.Assets[:2] },
+		func(r *model.ReleaseInfo) { r.Assets[2].SizeBytes = 0 },
+		func(r *model.ReleaseInfo) { r.Assets[2].DownloadURL = "https://github.com/other/signature" },
+		func(r *model.ReleaseInfo) { r.Assets = append(r.Assets, r.Assets[1]) },
+	} {
+		r := signedRelease(name)
+		mutate(r)
+		if ResolvePlatformAsset(r, "windows", "amd64") != nil {
+			t.Fatal("service must not cache an asset without complete signing metadata")
+		}
+		got := BuildResultResolved(r, "1.1.0", "windows", "amd64")
+		if !got.HasUpdate || got.AssetName != name || got.DownloadURL != "" || got.ReleaseURL == "" {
+			t.Fatalf("missing metadata must retain release/asset but disable download: %+v", got)
+		}
 	}
-	if err := LaunchInstaller(manualPath); err == nil || !strings.Contains(err.Error(), "手动安装") {
-		t.Fatalf("LaunchInstaller error = %v, want manual-install guidance", err)
+	r := signedRelease("Antigravity-Studio-1.2.0-windows-x64.exe")
+	got := BuildResultResolved(r, "1.1.0", "windows", "amd64")
+	if !got.HasUpdate || got.AssetName != "" || got.DownloadURL != "" || got.ReleaseURL == "" {
+		t.Fatalf("unsafe product must retain only release information: %+v", got)
+	}
+}
+
+func TestLinuxSignedManualFallback(t *testing.T) {
+	archive := "antigravity-studio-1.2.0-linux-amd64.tar.gz"
+	deb := "antigravity-studio_1.2.0_amd64.deb"
+	r := signedRelease(deb)
+	r.Assets = append(r.Assets, releaseAsset(archive))
+	if got := ResolvePlatformAsset(r, "linux", "amd64"); got == nil || got.Name != deb {
+		t.Fatalf("unsigned archive must not hide signed deb: %+v", got)
+	}
+	r.Assets = append(r.Assets, releaseAsset(archive+manifestSuffix), releaseAsset(archive+signatureSuffix))
+	if got := ResolvePlatformAsset(r, "linux", "amd64"); got == nil || got.Name != archive {
+		t.Fatalf("prefer signed distro-neutral archive: %+v", got)
+	}
+}
+
+func TestInstallerLaunchIsNotInstallation(t *testing.T) {
+	for _, tc := range []struct {
+		os, arch, name string
+		launch         bool
+	}{
+		{"windows", "amd64", "Antigravity Studio Setup 1.2.0 amd64.exe", true},
+		{"windows", "arm64", "Antigravity Studio Setup 1.2.0 amd64.exe", false},
+		{"windows", "amd64", "Antigravity Studio.exe", false},
+		{"darwin", "arm64", "Antigravity Studio 1.2.0 arm64.dmg", true},
+		{"darwin", "arm64", "Antigravity Studio 1.2.0.dmg", true},
+		{"darwin", "arm64", "unknown.pkg", false},
+		{"linux", "amd64", "antigravity-studio_1.2.0_amd64.deb", false},
+		{"linux", "amd64", "antigravity-studio-1.2.0-linux-amd64.tar.gz", false},
+		{"linux", "amd64", "update.AppImage", false},
+	} {
+		t.Run(tc.os+tc.name+tc.arch, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "更新 空格 & % ! '")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, tc.name)
+			if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			failure := errors.New("fake launch refused")
+			err := launchInstaller(path, tc.os, tc.arch, func(command string, args ...string) error {
+				calls++
+				if tc.os == "windows" && (command != path || len(args) != 0) {
+					t.Fatalf("path interpreted by shell: %s %v", command, args)
+				}
+				if tc.os == "darwin" && (command != "open" || !reflect.DeepEqual(args, []string{path})) {
+					t.Fatalf("bad open command: %s %v", command, args)
+				}
+				return failure
+			})
+			if tc.launch {
+				if calls != 1 || !errors.Is(err, failure) {
+					t.Fatalf("launch error lost: calls=%d err=%v", calls, err)
+				}
+			} else if calls != 0 || err == nil || !strings.Contains(err.Error(), "手动安装") {
+				t.Fatalf("manual artifact executed: calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }
 
 func TestDownloaderSignaturePolicy(t *testing.T) {
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
 	payload := []byte("legacy-update")
-	digest := sha256.Sum256(payload)
-	assetName := "Antigravity-Studio-1.2.0-macos-arm64.dmg"
-	manifestBytes, err := json.Marshal(model.UpdateManifest{
-		Version:   "1.2.0",
-		AssetName: assetName,
-		SHA256:    hex.EncodeToString(digest[:]),
-		Size:      int64(len(payload)),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, signatureSuffix):
-			http.NotFound(w, r)
-		case strings.HasSuffix(r.URL.Path, manifestSuffix):
-			if strings.Contains(r.URL.Path, "/missing-signature/") {
-				_, _ = w.Write(manifestBytes)
-				return
+	asset.SizeBytes = int64(len(payload))
+	for _, tc := range []struct {
+		name                   string
+		policy                 SignaturePolicy
+		manifestStatus         int
+		networkError, accepted bool
+	}{
+		{"strict rejects absent manifest", SignatureRequired, 404, false, false},
+		{"explicit compatibility accepts absent manifest", UnsignedAllowed, 404, false, true},
+		{"compatibility rejects missing signature", UnsignedAllowed, 200, false, false},
+		{"compatibility does not hide network errors", UnsignedAllowed, 0, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			digest := sha256.Sum256(payload)
+			manifest, _ := json.Marshal(model.UpdateManifest{Version: "1.2.0", AssetName: asset.Name, SHA256: hex.EncodeToString(digest[:]), Size: asset.SizeBytes})
+			d := NewDownloaderWithSignaturePolicy(t.TempDir(), tc.policy)
+			d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+				if tc.networkError {
+					return nil, errors.New("fake offline")
+				}
+				if strings.HasSuffix(r.URL.Path, signatureSuffix) {
+					return fakeResponse(r, 404, nil), nil
+				}
+				if strings.HasSuffix(r.URL.Path, manifestSuffix) {
+					return fakeResponse(r, tc.manifestStatus, manifest), nil
+				}
+				return fakeResponse(r, 200, payload), nil
+			})
+			artifact, err := d.Download(context.Background(), asset, "1.2.0", nil)
+			if tc.accepted != (err == nil) {
+				t.Fatalf("artifact=%+v err=%v", artifact, err)
 			}
-			http.NotFound(w, r)
-		default:
-			_, _ = w.Write(payload)
-		}
-	}))
-	defer server.Close()
-
-	asset := func(scenario string) model.ReleaseAsset {
-		return model.ReleaseAsset{
-			Name:        assetName,
-			DownloadURL: server.URL + "/" + scenario + "/" + assetName,
-			SizeBytes:   int64(len(payload)),
-		}
+		})
 	}
-	newCompatibilityDownloader := func(dir string, client *http.Client) *Downloader {
-		downloader := NewDownloaderWithSignaturePolicy(dir, UnsignedAllowed)
-		downloader.client = client
-		downloader.allowTest = true
-		return downloader
-	}
-
-	t.Run("default is strict", func(t *testing.T) {
-		if _, err := NewDownloaderForTest(t.TempDir(), server.Client()).Download(context.Background(), asset("unsigned"), "1.2.0", nil); err == nil {
-			t.Fatal("strict downloader accepted a release without a manifest")
-		}
-	})
-
-	t.Run("explicit compatibility accepts absent manifest", func(t *testing.T) {
-		artifact, err := newCompatibilityDownloader(t.TempDir(), server.Client()).Download(context.Background(), asset("unsigned"), "1.2.0", nil)
-		if err != nil {
-			t.Fatalf("Download: %v", err)
-		}
-		if artifact.Manifest != nil || artifact.DownloadSHA != hex.EncodeToString(digest[:]) {
-			t.Fatalf("unexpected unsigned artifact: %+v", artifact)
-		}
-	})
-
-	t.Run("compatibility rejects missing signature", func(t *testing.T) {
-		if _, err := newCompatibilityDownloader(t.TempDir(), server.Client()).Download(context.Background(), asset("missing-signature"), "1.2.0", nil); err == nil {
-			t.Fatal("compatibility downloader accepted a manifest without its signature")
-		}
-	})
-
-	t.Run("compatibility does not hide network errors", func(t *testing.T) {
-		closedServer := httptest.NewTLSServer(http.NotFoundHandler())
-		client := closedServer.Client()
-		url := closedServer.URL
-		closedServer.Close()
-		downloader := newCompatibilityDownloader(t.TempDir(), client)
-		brokenAsset := asset("network-error")
-		brokenAsset.DownloadURL = url + "/" + assetName
-		if _, err := downloader.Download(context.Background(), brokenAsset, "1.2.0", nil); err == nil {
-			t.Fatal("compatibility downloader hid a network failure")
-		}
-	})
 }
 
 func TestUpdateArtifactTrustLifecycle(t *testing.T) {
@@ -164,80 +251,107 @@ func TestUpdateArtifactTrustLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousKey := releaseSigningPublicKeyOverride
-	SetReleaseSigningPublicKeyForTest(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
-	t.Cleanup(func() { SetReleaseSigningPublicKeyForTest(previousKey) })
-
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 	payload := []byte("trusted-update")
-	tampered := append([]byte(nil), payload...)
-	tampered[0] ^= 0xff
 	digest := sha256.Sum256(payload)
-	assetName := "Antigravity-Studio-1.2.0-macos-arm64.dmg"
-	manifest := model.UpdateManifest{
-		Version:   "1.2.0",
-		AssetName: assetName,
-		SHA256:    hex.EncodeToString(digest[:]),
-		Size:      int64(len(payload)),
-	}
-	manifestBytes, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, manifestBytes))
-
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, signatureSuffix):
-			if strings.Contains(r.URL.Path, "/bad-signature/") {
-				_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString([]byte("forged"))))
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
+	asset.SizeBytes = int64(len(payload))
+	manifest := model.UpdateManifest{Version: "1.2.0", AssetName: asset.Name, SHA256: hex.EncodeToString(digest[:]), Size: asset.SizeBytes}
+	for _, scenario := range []string{"trusted", "bad-signature", "bad-digest", "wrong-name", "wrong-version", "missing-signature"} {
+		t.Run(scenario, func(t *testing.T) {
+			m := manifest
+			if scenario == "wrong-name" {
+				m.AssetName = "Antigravity-Studio-1.2.0-macos-arm64.dmg"
+			}
+			if scenario == "wrong-version" {
+				m.Version = "1.3.0"
+			}
+			raw, _ := json.Marshal(m)
+			sig := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, raw)))
+			d := NewDownloader(t.TempDir())
+			d.signingKey = key
+			bodyRequests := 0
+			d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, signatureSuffix):
+					if scenario == "missing-signature" {
+						return fakeResponse(r, 404, nil), nil
+					}
+					if scenario == "bad-signature" {
+						return fakeResponse(r, 200, []byte("forged")), nil
+					}
+					return fakeResponse(r, 200, sig), nil
+				case strings.HasSuffix(r.URL.Path, manifestSuffix):
+					return fakeResponse(r, 200, raw), nil
+				default:
+					bodyRequests++
+					body := append([]byte(nil), payload...)
+					if scenario == "bad-digest" {
+						body[0] ^= 0xff
+					}
+					return fakeResponse(r, 200, body), nil
+				}
+			})
+			artifact, err := d.Download(context.Background(), asset, "1.2.0", nil)
+			if scenario != "trusted" {
+				if err == nil {
+					t.Fatal("accepted untrusted artifact")
+				}
+				if scenario != "bad-digest" && bodyRequests != 0 {
+					t.Fatal("downloaded payload before trust verification")
+				}
+				if _, err := os.Stat(filepath.Join(d.downloadDir, asset.Name)); !os.IsNotExist(err) {
+					t.Fatal("published untrusted artifact")
+				}
 				return
 			}
-			_, _ = w.Write([]byte(signature))
-		case strings.HasSuffix(r.URL.Path, manifestSuffix):
-			_, _ = w.Write(manifestBytes)
-		case strings.Contains(r.URL.Path, "/bad-digest/"):
-			_, _ = w.Write(tampered)
-		default:
-			_, _ = w.Write(payload)
-		}
-	}))
-	defer server.Close()
-
-	download := func(t *testing.T, scenario string) (*model.DownloadedUpdateArtifact, error) {
-		t.Helper()
-		downloader := NewDownloaderForTest(t.TempDir(), server.Client())
-		return downloader.Download(context.Background(), model.ReleaseAsset{
-			Name:        assetName,
-			DownloadURL: server.URL + "/" + scenario + "/" + assetName,
-			SizeBytes:   int64(len(payload)),
-		}, "1.2.0", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyDownloadedArtifact(*artifact, key); err != nil {
+				t.Fatalf("valid artifact failed revalidation: %v", err)
+			}
+			if _, err := d.FindCached(context.Background(), asset, "1.2.0"); err != nil {
+				t.Fatalf("cache: %v", err)
+			}
+			if bodyRequests != 1 {
+				t.Fatal("cache downloaded payload again")
+			}
+			changed := *artifact.Manifest
+			changed.AssetName = "different.dmg"
+			forged := *artifact
+			forged.Manifest = &changed
+			if verifyDownloadedArtifact(forged, key) == nil {
+				t.Fatal("trusted unsigned manifest fields")
+			}
+			renamed := filepath.Join(d.downloadDir, "renamed.dmg")
+			if err := os.Rename(artifact.FilePath, renamed); err != nil {
+				t.Fatal(err)
+			}
+			artifact.FilePath = renamed
+			if verifyDownloadedArtifact(*artifact, key) == nil {
+				t.Fatal("accepted renamed signed asset")
+			}
+			if err := os.WriteFile(renamed, []byte("tampered"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if verifyDownloadedArtifact(*artifact, key) == nil {
+				t.Fatal("accepted tampered downloaded asset")
+			}
+		})
 	}
+}
 
-	t.Run("rejects forged signature", func(t *testing.T) {
-		if _, err := download(t, "bad-signature"); err == nil {
-			t.Fatal("expected signature verification failure")
-		}
+func TestDownloaderRejectsUntrustedRedirect(t *testing.T) {
+	d := NewDownloader(t.TempDir())
+	calls := 0
+	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		response := fakeResponse(r, http.StatusFound, nil)
+		response.Header.Set("Location", "https://untrusted.invalid/update")
+		return response, nil
 	})
-
-	t.Run("rejects digest mismatch", func(t *testing.T) {
-		if _, err := download(t, "bad-digest"); err == nil {
-			t.Fatal("expected digest verification failure")
-		}
-	})
-
-	t.Run("reverifies before install", func(t *testing.T) {
-		artifact, err := download(t, "trusted")
-		if err != nil {
-			t.Fatalf("Download: %v", err)
-		}
-		if artifact.DownloadSHA != manifest.SHA256 {
-			t.Fatalf("download digest = %q, want %q", artifact.DownloadSHA, manifest.SHA256)
-		}
-		if err := os.WriteFile(artifact.FilePath, tampered, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := VerifyDownloadedArtifact(*artifact); err == nil {
-			t.Fatal("expected pre-install verification to reject the modified artifact")
-		}
-	})
+	if _, err := d.open(context.Background(), "https://github.com/example/asset"); err == nil || calls != 1 {
+		t.Fatalf("untrusted redirect reached: calls=%d err=%v", calls, err)
+	}
 }
