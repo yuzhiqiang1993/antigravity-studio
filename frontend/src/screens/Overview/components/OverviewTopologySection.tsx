@@ -748,7 +748,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     <div
       ref={containerRef}
       data-topology-section="true"
-      className={`relative w-full rounded-2xl border transition-all duration-300 overflow-hidden min-h-[380px] flex flex-col justify-between shadow-2xs ${className ?? ''}`}
+      className={`relative w-full rounded-2xl border transition-all duration-300 overflow-hidden min-h-[440px] xl:min-h-[460px] flex flex-col justify-between shadow-2xs ${className ?? ''}`}
       style={{
         backgroundColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent)'
@@ -781,7 +781,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       </div>
 
       {/* 2. 上层三列黄金节点布局：等比三栏对称网格，确保中央中枢绝对水平居中，超宽屏自适应凝聚 */}
-      <div className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-4 min-h-[300px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
+      <div className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-6 xl:py-7 min-h-[360px] xl:min-h-[380px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
         {/* 左列：开发工具接入通道机架 (靠左对齐，宽 288px 紧凑机架) */}
         <div ref={hostColumnRef} className="justify-self-start">
           <HostChannelColumn
