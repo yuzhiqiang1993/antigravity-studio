@@ -1,9 +1,11 @@
-import React, { useState, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useState, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { ChevronDown, GitBranch, Clock } from 'lucide-react';
 import chevronDown from 'react-useanimations/lib/chevronDown';
-import type { ActivityLog, TopologyEvent } from '../../types';
+import type { ActivityLog, ActivityPayload, TopologyEvent } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
+import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
+import { StudioApi } from '../../ipc/bindings';
 
 import { isPhaseInFlight, maskOverviewEmail, type TopologySession } from './types';
 import { useTickerQueue } from './useTickerQueue';
@@ -63,15 +65,71 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const config = useModelStore((state) => state.config);
   const [isHovered, setIsHovered] = useState(false);
   const [isListExpanded, setIsListExpanded] = useState(true);
+  const [filterMode, setFilterMode] = useState<'all' | 'relayed' | 'error'>('all');
+  const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
+  const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
+  const [loadingPayload, setLoadingPayload] = useState(false);
+
+  const logMap = useMemo(() => {
+    const map = new Map<string, ActivityLog>();
+    for (const log of recentLogs) {
+      if (log?.id) map.set(log.id, log);
+    }
+    return map;
+  }, [recentLogs]);
+
+  const handleInspectLog = useCallback(async (logId: string) => {
+    const log = logMap.get(logId);
+    if (!log) return;
+    setInspectingLog(log);
+    if (log.has_payload) {
+      setLoadingPayload(true);
+      try {
+        const payload = await StudioApi.getLogPayload(log.id);
+        setInspectingPayload(payload);
+      } catch {
+        setInspectingPayload(null);
+      } finally {
+        setLoadingPayload(false);
+      }
+    } else {
+      setInspectingPayload(null);
+    }
+  }, [logMap]);
+
+  const handleCloseInspect = useCallback(() => {
+    setInspectingLog(null);
+    setInspectingPayload(null);
+  }, []);
+
   const liveIds = useMemo(() => new Set(activeSessions
     .filter((session) => isPhaseInFlight(session.phase) && session.exitAlpha > 0)
     .map((session) => session.requestId)), [activeSessions]);
   const candidates = useMemo(() => buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy),
     [activeSessions, recentLogs, language, isPrivacy]);
   const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, false);
-  const recentDispatches = useMemo(() =>
-    buildTickerAttributions([], recentLogs, language, isPrivacy).reverse().slice(0, 5),
-    [recentLogs, language, isPrivacy]);
+
+  const allDispatches = useMemo(() =>
+    buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy).reverse(),
+    [activeSessions, recentLogs, language, isPrivacy]);
+
+  const relayedCount = useMemo(() =>
+    allDispatches.filter((d) => d.isRelayed || (d.hostAccount && d.account && d.hostAccount !== d.account)).length,
+    [allDispatches]);
+
+  const errorCount = useMemo(() =>
+    allDispatches.filter((d) => d.statusTone === 'error').length,
+    [allDispatches]);
+
+  const displayDispatches = useMemo(() => {
+    let list = allDispatches;
+    if (filterMode === 'relayed') {
+      list = list.filter((d) => d.isRelayed || (d.hostAccount && d.account && d.hostAccount !== d.account));
+    } else if (filterMode === 'error') {
+      list = list.filter((d) => d.statusTone === 'error');
+    }
+    return list.slice(0, 15);
+  }, [allDispatches, filterMode]);
   // A retiring queue item may no longer be in the current input; apply privacy at render too.
   const display = (text: string) => isPrivacy
     ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
@@ -245,34 +303,85 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       {/* 展开的调度明细抽屉列表 */}
       {isListExpanded && (
         <div className="border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-5 py-3 select-text">
-          <div className="flex items-center justify-between pb-2 mb-1 border-b border-slate-100 dark:border-slate-800/80 text-xs">
-            <span className="font-bold text-slate-800 dark:text-slate-200">
-              {s.dispatchTableTitle || '最近调度记录'}
-            </span>
+          <div className="flex items-center justify-between pb-2.5 mb-1.5 border-b border-slate-100 dark:border-slate-800/80 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="font-bold text-slate-800 dark:text-slate-200 text-xs tracking-tight">
+                {s.dispatchTableTitle || '最近调度记录'}
+              </span>
+
+              {/* 快捷过滤药丸组 */}
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg border border-slate-200/60 dark:border-slate-700/60">
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('all')}
+                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer ${
+                    filterMode === 'all'
+                      ? 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-2xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {s.dispatchTableFilterAll || '全部'} ({allDispatches.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('relayed')}
+                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer flex items-center gap-1 ${
+                    filterMode === 'relayed'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-2xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <span>{s.dispatchTableFilterRelayed || '仅看代跑'}</span>
+                  {relayedCount > 0 && (
+                    <span className="px-1 py-0.1 text-[9px] rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold">
+                      {relayedCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('error')}
+                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer flex items-center gap-1 ${
+                    filterMode === 'error'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-2xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <span>{s.dispatchTableFilterErrors || '异常/限流'}</span>
+                  {errorCount > 0 && (
+                    <span className="px-1 py-0.1 text-[9px] rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold">
+                      {errorCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
             {onViewAllLogs && (
               <button
                 type="button"
                 onClick={onViewAllLogs}
-                className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer flex items-center gap-1"
               >
-                {s.dispatchTableOpenAll || '查看完整日志 ↗'}
+                <span>{s.dispatchTableOpenAll || '查看完整日志 ↗'}</span>
               </button>
             )}
           </div>
 
           {/* 表头规范化 */}
-          <div className="grid grid-cols-[72px_120px_minmax(160px,1.4fr)_100px_minmax(160px,1.2fr)_80px] items-center gap-3 py-1.5 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="grid grid-cols-[70px_110px_minmax(140px,1.2fr)_95px_minmax(180px,1.5fr)_90px_80px] items-center gap-3 py-1.5 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-800/80">
             <span>{en ? 'Time' : '时间'}</span>
             <span>{en ? 'Tool' : '来源工具'}</span>
             <span>{en ? 'Model' : '请求模型'}</span>
             <span>{en ? 'Strategy' : '调度策略'}</span>
             <span>{en ? 'Account' : '调度账号'}</span>
+            <span>{en ? 'Tokens' : 'Token / 缓存'}</span>
             <span className="text-right">{en ? 'Duration' : '耗时'}</span>
           </div>
 
-          {recentDispatches.length > 0 ? (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/60 max-h-[260px] overflow-y-auto">
-              {recentDispatches.map((dispatch) => {
+          {displayDispatches.length > 0 ? (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/60 max-h-[300px] overflow-y-auto studio-scroll-visible pr-0.5">
+              {displayDispatches.map((dispatch) => {
                 const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
                 const modelDisplay = readableModelName(
                   dispatch.requestedModel || dispatch.runtimeModel,
@@ -281,6 +390,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 );
                 const strategyDisplay = dispatch.official ? dispatch.strategyLabel : s.topologyTickerThirdPartyService;
                 const duration = dispatch.durationMs;
+                const isRelayedDecision = dispatch.isRelayed || (Boolean(dispatch.hostAccount) && Boolean(dispatch.account) && dispatch.hostAccount !== dispatch.account);
 
                 const durationDotColor = dispatch.statusTone === 'error'
                   ? 'bg-rose-500'
@@ -292,32 +402,116 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         ? 'bg-sky-500'
                         : 'bg-amber-500';
 
+                const hasLogDetail = logMap.has(dispatch.id);
+
                 return (
                   <div
                     key={dispatch.id}
-                    className="grid grid-cols-[72px_120px_minmax(160px,1.4fr)_100px_minmax(160px,1.2fr)_80px] items-center gap-3 py-2 text-[11px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded transition-colors px-1"
+                    onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
+                    title={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
+                    className={`grid grid-cols-[70px_110px_minmax(140px,1.2fr)_95px_minmax(180px,1.5fr)_90px_80px] items-center gap-3 py-2 text-[11px] rounded transition-all px-1 ${
+                      hasLogDetail ? 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/50' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,transparent)]' : ''}`}
                   >
-                    <span className="font-mono text-slate-400 dark:text-slate-500 text-[10.5px]">
-                      {dispatch.timeStr}
-                    </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                      {dispatch.source}
-                    </span>
+                    {/* 时间 */}
+                    <div className="flex items-center gap-1 font-mono text-slate-400 dark:text-slate-500 text-[10.5px]">
+                      {dispatch.isPending ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse" />
+                      ) : null}
+                      <span>{dispatch.timeStr}</span>
+                    </div>
+
+                    {/* 来源工具 */}
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {dispatch.source}
+                      </span>
+                      {dispatch.isSubagent && (
+                        <span className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 shrink-0" title={en ? 'Subagent session' : '子代理会话'}>
+                          {s.dispatchTableSubagentBadge || '子代理'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 请求模型 */}
                     <div className="min-w-0 truncate">
                       <span className="inline-block max-w-full font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 truncate shadow-2xs">
                         {modelDisplay}
                       </span>
                     </div>
-                    <span className="text-slate-600 dark:text-slate-300 truncate text-[11px]">
-                      {strategyDisplay}
-                    </span>
-                    <span className={`font-mono truncate text-[11px] ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400'}`}>
-                      {accountDisplay}
-                    </span>
-                    <span title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-slate-700 dark:text-slate-200 text-[11px]">
+
+                    {/* 调度策略 */}
+                    <div className="min-w-0 truncate flex items-center gap-1">
+                      <span className="text-slate-600 dark:text-slate-300 truncate text-[11px]">
+                        {strategyDisplay}
+                      </span>
+                    </div>
+
+                    {/* 调度账号与决策 */}
+                    <div className="min-w-0 flex flex-col justify-center">
+                      {isRelayedDecision ? (
+                        <div className="flex flex-col min-w-0">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                              {s.dispatchTableRelayBadge || '代跑'}
+                            </span>
+                            {dispatch.hostAccount && (
+                              <>
+                                <span className="font-mono text-[10px] text-slate-400 line-through truncate max-w-[80px]" title={`原宿主账号: ${dispatch.hostAccount}`}>
+                                  {dispatch.hostAccount}
+                                </span>
+                                <span className="text-slate-400 text-[10px] shrink-0">➔</span>
+                              </>
+                            )}
+                            <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate" title={`实际服务账号: ${accountDisplay}`}>
+                              {accountDisplay}
+                            </span>
+                          </div>
+                          {dispatch.reason && (
+                            <span className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5" title={dispatch.reason}>
+                              {dispatch.reason}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col min-w-0">
+                          <span className={`font-mono truncate text-[11px] ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-600' : 'text-slate-600 dark:text-slate-300'}`}>
+                            {accountDisplay}
+                          </span>
+                          {dispatch.reason && dispatch.reason !== dispatch.strategyLabel && (
+                            <span className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5" title={dispatch.reason}>
+                              {dispatch.reason}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Token / 缓存消耗 */}
+                    <div className="min-w-0 flex items-center gap-1 text-[10.5px]">
+                      {dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
+                        <div className="flex flex-col min-w-0 font-mono">
+                          <span className="text-slate-700 dark:text-slate-200 tabular-nums">
+                            {formatTokens(dispatch.totalTokens)}
+                          </span>
+                          {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
+                            <span className="text-[9.5px] text-emerald-600 dark:text-emerald-400">
+                              Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-600">—</span>
+                      )}
+                    </div>
+
+                    {/* 耗时与状态 */}
+                    <div title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-slate-700 dark:text-slate-200 text-[11px]">
                       <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
-                      <span className="tabular-nums font-medium">{formatDuration(duration)}</span>
-                    </span>
+                      <span className="tabular-nums font-medium">
+                        {dispatch.isPending ? (s.dispatchTableInFlight || '处理中') : formatDuration(duration)}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -328,6 +522,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* 调度详情检视弹窗 */}
+      {inspectingLog && (
+        <ActivityDetailDialog
+          log={inspectingLog}
+          payload={inspectingPayload}
+          loadingPayload={loadingPayload}
+          isPrivacyMode={Boolean(isPrivacy)}
+          onClose={handleCloseInspect}
+        />
       )}
     </div>
   );

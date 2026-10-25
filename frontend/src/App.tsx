@@ -208,7 +208,7 @@ export default function App() {
                   重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
               <ErrorBoundary fallbackTitle="页面加载异常" onReset={() => window.location.reload()}>
                 {currentTab === 'overview' && (
-                  <OverviewScreen onRefresh={loadData} />
+                  <OverviewScreen onRefresh={loadData} onNavigateTab={setCurrentTab} />
                 )}
 
                 {currentTab === 'accounts' && (

@@ -15,7 +15,6 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../types';
@@ -48,7 +47,7 @@ export function getHostMeta(hostKey: HostKey, s: any) {
       };
     case 'extension':
       return {
-        title: 'VS Code',
+        title: 'Antigravity for VS Code',
         downloadUrl: HOST_DOWNLOAD_URL.extension,
         officialUrl: HOST_OFFICIAL_URL.extension,
         desc: s.hostExtensionSubtitle || 'VS Code 插件 · 实时拦截',
@@ -118,17 +117,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   const { s } = useTranslation();
   const [showIdleExpanded, setShowIdleExpanded] = useState(false);
   const isBusy = !!operatingHost;
-  const [cliInstallCommand, setCliInstallCommand] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    StudioApi.getAppInfo()
-      .then((info) => {
-        if (!cancelled) setCliInstallCommand(getCliInstallCommand(info?.platform));
-      })
-      .catch(() => {}); // 平台未知或读取失败时保留官网手动安装入口。
-    return () => { cancelled = true; };
-  }, []);
 
   // 映射 hostKey -> HostDetailedStatus
   const hostMap = React.useMemo(() => {
@@ -209,11 +197,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight">
-                          {meta.title}
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight flex items-center gap-1">
+                          <span>{meta.title}</span>
+                          {isRunning && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
+                          )}
                         </div>
                         <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 未接入' : '已就绪'}
+                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 官方直连' : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -229,19 +220,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         >
                           <Link size={10} />
                           <span>接入</span>
-                        </button>
-                      ) : key === 'cli' && cliInstallCommand ? (
-                        <button
-                          type="button"
-                          title={s.hostCliInstallPosixHint}
-                          onClick={() => {
-                            navigator.clipboard.writeText(cliInstallCommand);
-                            notify.success(s.hostCliInstallCommandCopied);
-                          }}
-                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
-                        >
-                          <Copy size={10} />
-                          <span>{s.hostCliInstallPosix}</span>
                         </button>
                       ) : (
                         <a
@@ -275,7 +253,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
               key={key}
               hostKey={key}
               host={hostMap[key]}
-              cliInstallCommand={cliInstallCommand}
               activeCount={activeSessionCounts[key] ?? 0}
               actualPort={actualPort}
               isDark={isDark}
@@ -310,9 +287,16 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
               <span className="truncate">接入其他工具</span>
-              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">
-                ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
-              </span>
+              {idleKeys.some((k) => hostMap[k]?.is_running) ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0 animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span>有运行中工具</span>
+                </span>
+              ) : (
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">
+                  ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
+                </span>
+              )}
             </div>
             <ChevronDown
               size={12}
@@ -355,11 +339,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight">
-                          {idleMeta.title}
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight flex items-center gap-1">
+                          <span>{idleMeta.title}</span>
+                          {isRunning && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
+                          )}
                         </div>
                         <div className="text-[9px] text-slate-400 truncate">
-                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 未接入' : '已就绪'}
+                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 官方直连' : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -375,19 +362,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         >
                           <Link size={9} />
                           <span>接入</span>
-                        </button>
-                      ) : idleKey === 'cli' && cliInstallCommand ? (
-                        <button
-                          type="button"
-                          title={s.hostCliInstallPosixHint}
-                          onClick={() => {
-                            navigator.clipboard.writeText(cliInstallCommand);
-                            notify.success(s.hostCliInstallCommandCopied);
-                          }}
-                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
-                        >
-                          <Copy size={9} />
-                          <span>{s.hostCliInstallPosix}</span>
                         </button>
                       ) : (
                         <a
@@ -485,7 +459,6 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
 interface HostChannelBayItemProps {
   hostKey: HostKey;
   host?: HostDetailedStatus;
-  cliInstallCommand: string | null;
   activeCount: number;
   actualPort: number;
   isDark: boolean;
@@ -508,7 +481,6 @@ interface HostChannelBayItemProps {
 const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   hostKey,
   host,
-  cliInstallCommand,
   activeCount,
   actualPort,
   isDark,
@@ -582,15 +554,6 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCopyCliInstall = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!cliInstallCommand) return;
-    navigator.clipboard.writeText(cliInstallCommand);
-    setCopied(true);
-    notify.success(s.hostCliInstallCommandCopied);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   return (
     <div
       ref={bayRef}
@@ -637,7 +600,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       )}
 
       {/* 1. 头部：图标 + 标题 + 运行状态 */}
-      <div className="flex items-center justify-between gap-2">
+      <div
+        className="flex items-center justify-between gap-2"
+        title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : '就绪'}) · ${isRunning ? '已运行' : '未启动'} · ${hostKey === 'ide' ? 'IDE 独立凭据' : 'App/CLI 共享凭据'}`}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <div
             className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
@@ -704,7 +670,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
       {/* 2. 下部操作区：连接状态 + 核心操作 (接入/断开 + 重启/打开 + 退出电源 + 更多) */}
       <div
-        className="mt-2.5 pt-2 border-t border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5"
+        className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 左侧连接状态标签 (精简文案释放横向空间，杜绝换行与挤压) */}
@@ -742,28 +708,16 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           {!isInstalled ? (
             /* 未安装状态 */
             <>
-              {hostKey === 'cli' && cliInstallCommand ? (
-                <button
-                  type="button"
-                  title={s.hostCliInstallPosixHint}
-                  onClick={handleCopyCliInstall}
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Copy size={11} />
-                  <span>{s.hostCliInstallPosix}</span>
-                </button>
-              ) : (
-                <a
-                  href={meta.officialUrl}
-                  title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Download size={11} />
-                  <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
-                </a>
-              )}
+              <a
+                href={meta.officialUrl}
+                title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              >
+                <Download size={11} />
+                <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
+              </a>
 
               {onConfigurePath && (
                 <button
@@ -800,7 +754,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400'
                       : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 shadow-2xs'
                   }`}
-                  title={isConnected ? '切断与 Studio 的连接，恢复为官方直连' : '接入 Studio 统一调度'}
+                  title={isConnected ? '切断代理接管，恢复为官方直连（不会关闭软件进程）' : '一键接入 Studio 统一代理与调度'}
                 >
                   {isConnected ? <Unlink size={11} /> : <Link size={11} />}
                   <span>{isConnected ? '断开' : '接入'}</span>
@@ -879,9 +833,12 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
                 {showMenu && (
                   <div
-                    className="absolute right-0 bottom-full mb-1.5 w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
+                    className="absolute right-0 bottom-full mb-1.5 w-38 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
                     onClick={() => setShowMenu(false)}
                   >
+                    <div className="px-2 py-1 text-[9.5px] text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-700/60 font-medium">
+                      {hostKey === 'ide' ? 'IDE 独立认证体系' : 'App/CLI 共享体系'}
+                    </div>
                     <button
                       type="button"
                       disabled={isRefreshing || actionsDisabled}

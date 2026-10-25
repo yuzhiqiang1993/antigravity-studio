@@ -27,14 +27,14 @@ export const HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
 export const HOST_OFFICIAL_URL: Record<HostKey, string> = {
   app: 'https://antigravity.google/download#antigravity-2',
   extension: 'https://marketplace.visualstudio.com/items?itemName=google.google-antigravity',
-  cli: 'https://antigravity.google/download#antigravity-cli',
+  cli: 'https://antigravity.google/download?os=mac#antigravity-cli',
   ide: 'https://antigravity.google/download#antigravity-ide',
 };
 
 export const HOST_DOWNLOAD_URL: Record<HostKey, string> = {
   app: 'https://antigravity.google/download#antigravity-2',
   extension: 'http://antigravity.google/docs/ide/extensions',
-  cli: 'https://antigravity.google/download#antigravity-cli',
+  cli: 'https://antigravity.google/download?os=mac#antigravity-cli',
   ide: 'https://antigravity.google/download#antigravity-ide',
 };
 

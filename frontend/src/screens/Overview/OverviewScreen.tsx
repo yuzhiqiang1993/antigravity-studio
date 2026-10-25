@@ -33,6 +33,7 @@ interface OverviewScreenProps {
   activeSessions?: ActiveSessionTrack[];
   config?: any;
   onRefresh?: () => void;
+  onNavigateTab?: (tab: any) => void;
 }
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
@@ -43,6 +44,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   activeSessions: propActiveSessions,
   config: propConfig,
   onRefresh = () => {},
+  onNavigateTab,
 }) => {
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
@@ -257,6 +259,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           latestEvent={latestEvent}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
+          onViewAllLogs={() => onNavigateTab?.('activity')}
 
           onCopyAddress={handleCopyAddress}
           actualPort={port}
