@@ -65,6 +65,30 @@ export class UsageStatsController {
     this.publish(this.view);
   }
 
+  disconnect(listener?: (view: UsageView) => void): void {
+    if (!listener || this.listener === listener) {
+      this.listener = () => {};
+    }
+  }
+
+  getView(): UsageView {
+    return this.view;
+  }
+
+  isBusy(): boolean {
+    return this.running !== null || this.pending !== null;
+  }
+
+  preload(query: UsageQuery): Promise<void> {
+    if (!this.visible) return Promise.resolve();
+    const key = usageQueryKey(query);
+    if (this.cache.has(key)) return Promise.resolve();
+    if (!this.listener) {
+      this.listener = () => {};
+    }
+    return this.request(query, false);
+  }
+
   private publish(view: UsageView): void {
     this.view = view;
     this.listener?.(view);

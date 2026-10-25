@@ -941,6 +941,22 @@ func TestUsageQueryCacheCommittedFileAndScanInterval(t *testing.T) {
 	if got := query(nil, false); got.TotalCalls != 1 || len(repo.scannedMtimes) != 1 {
 		t.Fatalf("first query did not scan: %+v", got)
 	}
+	// A cold repository with the same disk cache must restore scannedMtimes and
+	// skip reparsing unchanged conversation databases without rewriting the file.
+	firstCacheInfo, err := os.Stat(repo.paths.DeepStatsCacheFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	coldRepo := NewUsageRepository(repo.paths, pricing)
+	defer coldRepo.Close()
+	coldRepo.conversationRoots = repo.conversationRoots
+	if count, tokens, err := coldRepo.ScanHostConversations(); err != nil || count != 1 || tokens != 0 || len(coldRepo.scannedMtimes) != 1 {
+		t.Fatalf("cold scan did not reuse persisted mtimes: count=%d tokens=%d mtimes=%d err=%v", count, tokens, len(coldRepo.scannedMtimes), err)
+	}
+	afterColdInfo, err := os.Stat(repo.paths.DeepStatsCacheFile())
+	if err != nil || !sameUsageCacheFile(firstCacheInfo, afterColdInfo) {
+		t.Fatal("cold scan rewrote unchanged disk cache")
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)

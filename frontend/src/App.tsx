@@ -4,7 +4,7 @@ import { OverviewScreen } from './screens/Overview/OverviewScreen';
 import { AccountsScreen } from './screens/Accounts/AccountsScreen';
 import { ModelsScreen } from './screens/Models/ModelsScreen';
 import { SessionScreen } from './screens/Sessions/SessionScreen';
-import { UsageScreen } from './screens/Usage/UsageScreen';
+import { UsageScreen, preloadDefaultUsageStats } from './screens/Usage/UsageScreen';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
@@ -117,8 +117,10 @@ export default function App() {
     };
     window.addEventListener('focus', handleWindowFocus);
     loadData();
+    const usagePreloadTimer = window.setTimeout(preloadDefaultUsageStats, 400);
 
     return () => {
+      window.clearTimeout(usagePreloadTimer);
       cancelTopology();
       cancelActiveSessions();
       cancelActivityLog();

@@ -426,7 +426,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		s.backgroundWG.Add(1)
 		go func() {
 			defer s.backgroundWG.Done()
-			timer := time.NewTimer(2 * time.Second)
+			timer := time.NewTimer(300 * time.Millisecond)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
@@ -436,8 +436,8 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if _, _, err := s.usageRepo.ScanHostConversations(); err != nil {
-				log.Printf("[UsageScanner] 后台扫描失败: %v", err)
+			if _, err := s.GetUsageStats("today", nil, nil); err != nil {
+				log.Printf("[UsageScanner] 后台预热失败: %v", err)
 			}
 		}()
 	}
