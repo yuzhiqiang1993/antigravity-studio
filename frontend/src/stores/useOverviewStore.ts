@@ -9,7 +9,7 @@ import type {
 import { StudioApi } from '../ipc/bindings';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 
-const RECENT_LOG_LIMIT = 10;
+const RECENT_LOG_LIMIT = 20;
 let recentLogsRequest = 0;
 const hostProxyOperations = new Set<string>();
 
