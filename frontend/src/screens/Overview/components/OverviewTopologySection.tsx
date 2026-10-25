@@ -640,7 +640,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       });
     }
 
-    // 宿主待机虚线接入点（仅对没有活跃会话但已连入中枢的宿主展示，无工作波纹）
+    // 宿主待机虚线接入点（仅对没有活跃会话但已接入中枢的宿主展示，无工作波纹）
     activeHostKeys.forEach((hostKey, idx) => {
       const hasActive = activeHostIndices.has(idx) || (activeSessionCounts[hostKey] ?? 0) > 0;
       if (!hasActive && idx < hubLeftAnchors.length) {

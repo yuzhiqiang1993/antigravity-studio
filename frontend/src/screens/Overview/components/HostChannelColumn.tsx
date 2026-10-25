@@ -11,6 +11,8 @@ import {
   Unlink,
   MoreHorizontal,
   ExternalLink,
+  Plus,
+  ChevronDown,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
@@ -26,6 +28,44 @@ import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
+
+export function getHostMeta(hostKey: HostKey, s: any) {
+  switch (hostKey) {
+    case 'app':
+      return {
+        title: 'Antigravity App',
+        downloadUrl: HOST_DOWNLOAD_URL.app,
+        officialUrl: HOST_OFFICIAL_URL.app,
+        desc: s.hostAppSubtitle || '官方桌面客户端 · 原生运行',
+        onboardingDesc: s.hostAppOnboardingShort || '支持官方客户端直接接入',
+      };
+    case 'extension':
+      return {
+        title: 'VS Code',
+        downloadUrl: HOST_DOWNLOAD_URL.extension,
+        officialUrl: HOST_OFFICIAL_URL.extension,
+        desc: s.hostExtensionSubtitle || 'VS Code 插件 · 实时拦截',
+        onboardingDesc: s.hostExtensionOnboardingShort || '支持官方插件直接转发',
+      };
+    case 'cli':
+      return {
+        title: 'Antigravity CLI',
+        downloadUrl: HOST_DOWNLOAD_URL.cli,
+        officialUrl: HOST_OFFICIAL_URL.cli,
+        desc: s.hostCliSubtitle || '命令行终端工具 · 守护进程',
+        onboardingDesc: s.hostCliOnboardingShort || '终端里直接用的命令行版本',
+      };
+    case 'ide':
+    default:
+      return {
+        title: 'Antigravity IDE',
+        downloadUrl: HOST_DOWNLOAD_URL.ide,
+        officialUrl: HOST_OFFICIAL_URL.ide,
+        desc: s.hostIdeSubtitle || '官方定制 IDE · 深度集成',
+        onboardingDesc: s.hostIdeOnboardingShort || '官方独立 IDE 版本',
+      };
+  }
+}
 
 export interface HostChannelColumnProps {
   hosts: HostDetailedStatus[];
@@ -68,6 +108,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   onRequestHover,
   className,
 }) => {
+  const { s } = useTranslation();
+  const [showIdleExpanded, setShowIdleExpanded] = useState(false);
+
   // 映射 hostKey -> HostDetailedStatus
   const hostMap = React.useMemo(() => {
     const map: Record<string, HostDetailedStatus | undefined> = {};
@@ -81,34 +124,256 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
     return map;
   }, [hosts]);
 
+  // 判断是否为已接入拓扑网络的宿主
+  const isManaged = (h?: HostDetailedStatus) =>
+    h?.integration_state === 'MANAGED' && h?.configuration_state !== 'NEEDS_UPDATE';
+
+  // 1. 已接入 / 有活跃流量的通道列表 (方案一核心：大盘主区仅平铺展示此类宿主)
+  const connectedKeys = React.useMemo(() => {
+    return SORTED_HOST_KEYS.filter((key) => {
+      const h = hostMap[key];
+      const activeCount = activeSessionCounts[key] ?? 0;
+      return isManaged(h) || activeCount > 0;
+    });
+  }, [hostMap, activeSessionCounts]);
+
+  // 2. 待接入（闲置/官方直连/未安装）的通道列表
+  const idleKeys = React.useMemo(() => {
+    return SORTED_HOST_KEYS.filter((key) => !connectedKeys.includes(key));
+  }, [connectedKeys]);
+
   return (
     <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>
-      {/* 4 路接驳通道 */}
+      {/* 活跃接入通道机架列表 */}
       <div className="grid gap-2">
-        {SORTED_HOST_KEYS.map((key) => (
-          <HostChannelBayItem
-            key={key}
-            hostKey={key}
-            host={hostMap[key]}
-            activeCount={activeSessionCounts[key] ?? 0}
-            actualPort={actualPort}
-            isDark={isDark}
-            isSelected={selectedHost === key}
-            isLoading={operatingHost === key}
-            isRefreshing={refreshingHost === key}
-            onSelect={() => onSelectHost?.(key)}
-            onToggleProxy={onToggleProxy}
-            onControlHost={onControlHost}
-            onRefreshHost={onRefreshHost}
-            onConfigurePath={onConfigurePath}
-            onAnchorPositioned={onAnchorPositioned}
-            activeRequests={activeRequestsByHost?.[key] ?? []}
-            anchorOffsets={anchorOffsets}
-            sessionColors={sessionColors}
-            onRequestHover={onRequestHover}
-          />
-        ))}
+        {connectedKeys.length === 0 ? (
+          /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1.5">
+                <Link size={13} className="text-[var(--studio-text-accent)]" />
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  接入本地开发工具
+                </span>
+              </div>
+              <span className="text-[9.5px] text-slate-400 font-mono">
+                点击接入启动拓扑
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              {SORTED_HOST_KEYS.map((key) => {
+                const h = hostMap[key];
+                const meta = getHostMeta(key, s);
+                const isInstalled = h?.is_installed ?? false;
+                const isRunning = h?.is_running ?? false;
+                const brand = hostBrandColor(key, isDark);
+
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-6 h-6 rounded-md border flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
+                          borderColor: `${brand}44`,
+                        }}
+                      >
+                        <img
+                          src={HOST_ICON_SRC[key]}
+                          alt=""
+                          className="w-3.5 h-3.5"
+                          style={{ filter: isDark && key !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight">
+                          {meta.title}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
+                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 未接入' : '已就绪'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center">
+                      {isInstalled ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleProxy(key, false)}
+                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs"
+                          title="一键接入 Studio 调度拓扑"
+                        >
+                          <Link size={10} />
+                          <span>接入</span>
+                        </button>
+                      ) : key === 'cli' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
+                            notify.success(s.hostCliInstallCommandCopied || '安装命令已复制');
+                          }}
+                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
+                        >
+                          <Copy size={10} />
+                          <span>复制代码</span>
+                        </button>
+                      ) : (
+                        <a
+                          href={meta.downloadUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
+                        >
+                          <Download size={10} />
+                          <span>下载 ↗</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          connectedKeys.map((key) => (
+            <HostChannelBayItem
+              key={key}
+              hostKey={key}
+              host={hostMap[key]}
+              activeCount={activeSessionCounts[key] ?? 0}
+              actualPort={actualPort}
+              isDark={isDark}
+              isSelected={selectedHost === key}
+              isLoading={operatingHost === key}
+              isRefreshing={refreshingHost === key}
+              onSelect={() => onSelectHost?.(key)}
+              onToggleProxy={onToggleProxy}
+              onControlHost={onControlHost}
+              onRefreshHost={onRefreshHost}
+              onConfigurePath={onConfigurePath}
+              onAnchorPositioned={onAnchorPositioned}
+              activeRequests={activeRequestsByHost?.[key] ?? []}
+              anchorOffsets={anchorOffsets}
+              sessionColors={sessionColors}
+              onRequestHover={onRequestHover}
+            />
+          ))
+        )}
       </div>
+
+      {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
+      {connectedKeys.length > 0 && idleKeys.length > 0 && (
+        <div className="mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden transition-all duration-200 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setShowIdleExpanded((prev) => !prev)}
+            className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-all text-[11px] font-medium cursor-pointer group"
+            title="接入其他未接入的开发工具"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
+              <span className="truncate">接入其他工具</span>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">
+                ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
+              </span>
+            </div>
+            <ChevronDown
+              size={12}
+              className={`text-slate-400 transition-transform duration-200 shrink-0 ${
+                showIdleExpanded ? 'rotate-180 text-[var(--studio-text-accent)]' : ''
+              }`}
+            />
+          </button>
+
+          {/* 就地展开的轻量抽屉列表 (在文档流内展开，配合 max-h 限高与纤细滚动条) */}
+          {showIdleExpanded && (
+            <div className="px-2 pb-2 pt-1 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5 max-h-[145px] overflow-y-auto studio-scroll-visible">
+              {idleKeys.map((idleKey) => {
+                const idleHost = hostMap[idleKey];
+                const idleMeta = getHostMeta(idleKey, s);
+                const isInstalled = idleHost?.is_installed ?? false;
+                const isRunning = idleHost?.is_running ?? false;
+                const brand = hostBrandColor(idleKey, isDark);
+
+                return (
+                  <div
+                    key={idleKey}
+                    className="flex items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
+                          borderColor: `${brand}44`,
+                        }}
+                      >
+                        <img
+                          src={HOST_ICON_SRC[idleKey]}
+                          alt=""
+                          className="w-3 h-3"
+                          style={{
+                            filter: isDark && idleKey !== 'extension' ? 'brightness(0) invert(1)' : undefined,
+                          }}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight">
+                          {idleMeta.title}
+                        </div>
+                        <div className="text-[9px] text-slate-400 truncate">
+                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 未接入' : '已就绪'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-1">
+                      {isInstalled ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleProxy(idleKey, false)}
+                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs"
+                          title="一键接入 Studio 调度拓扑"
+                        >
+                          <Link size={9} />
+                          <span>接入</span>
+                        </button>
+                      ) : idleKey === 'cli' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
+                            notify.success(s.hostCliInstallCommandCopied || '安装命令已复制');
+                          }}
+                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
+                        >
+                          <Copy size={9} />
+                          <span>复制</span>
+                        </button>
+                      ) : (
+                        <a
+                          href={idleMeta.downloadUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
+                        >
+                          <Download size={9} />
+                          <span>下载 ↗</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -195,44 +460,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   const hasUpdate = host?.has_update ?? false;
   const latestVersion = host?.latest_version || '';
   const brand = hostBrandColor(hostKey, isDark);
-
-  const meta = (() => {
-    switch (hostKey) {
-      case 'app':
-        return {
-          title: 'Antigravity App',
-          downloadUrl: HOST_DOWNLOAD_URL.app,
-          officialUrl: HOST_OFFICIAL_URL.app,
-          desc: s.hostAppSubtitle || '官方桌面客户端 · 原生运行',
-          onboardingDesc: s.hostAppOnboardingShort || '安装后即可连入 Studio 调度',
-        };
-      case 'extension':
-        return {
-          title: 'VS Code',
-          downloadUrl: HOST_DOWNLOAD_URL.extension,
-          officialUrl: HOST_OFFICIAL_URL.extension,
-          desc: s.hostExtensionSubtitle || 'VS Code 插件 · 实时拦截',
-          onboardingDesc: s.hostExtensionOnboardingShort || '支持官方插件直接转发',
-        };
-      case 'cli':
-        return {
-          title: 'Antigravity CLI',
-          downloadUrl: HOST_DOWNLOAD_URL.cli,
-          officialUrl: HOST_OFFICIAL_URL.cli,
-          desc: s.hostCliSubtitle || '命令行终端工具 · 守护进程',
-          onboardingDesc: s.hostCliOnboardingShort || '终端里直接用的命令行版本',
-        };
-      case 'ide':
-      default:
-        return {
-          title: 'Antigravity IDE',
-          downloadUrl: HOST_DOWNLOAD_URL.ide,
-          officialUrl: HOST_OFFICIAL_URL.ide,
-          desc: s.hostIdeSubtitle || '官方定制 IDE · 深度集成',
-          onboardingDesc: s.hostIdeOnboardingShort || '官方独立 IDE 版本',
-        };
-    }
-  })();
+  const meta = getHostMeta(hostKey, s);
 
   const handleCopyCliLaunch = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -365,7 +593,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         </div>
       </div>
 
-      {/* 2. 下部操作区：连接状态 + 核心操作 (连入/断开 + 重启/打开 + 退出电源 + 更多) */}
+      {/* 2. 下部操作区：连接状态 + 核心操作 (接入/断开 + 重启/打开 + 退出电源 + 更多) */}
       <div
         className="mt-2.5 pt-2 border-t border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5"
         onClick={(e) => e.stopPropagation()}
@@ -380,7 +608,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
             <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
               <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
-                已连入
+                已接入
               </span>
               {activeCount > 0 ? (
                 <span className="font-mono text-slate-500 dark:text-slate-400 text-[10px] shrink-0">
@@ -440,7 +668,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           ) : (
             /* 已安装状态 */
             <>
-              {/* 1. 代理主控：连入 Studio / 断开 */}
+              {/* 1. 代理主控：接入 Studio / 断开 */}
               {needsUpdate ? (
                 <button
                   type="button"
@@ -461,10 +689,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400'
                       : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 shadow-2xs'
                   }`}
-                  title={isConnected ? '切断与 Studio 的连接，恢复为官方直连' : '连入 Studio 统一调度'}
+                  title={isConnected ? '切断与 Studio 的连接，恢复为官方直连' : '接入 Studio 统一调度'}
                 >
                   {isConnected ? <Unlink size={11} /> : <Link size={11} />}
-                  <span>{isConnected ? '断开' : '连入'}</span>
+                  <span>{isConnected ? '断开' : '接入'}</span>
                 </button>
               )}
 
