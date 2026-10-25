@@ -31,8 +31,9 @@ const (
 )
 
 var (
-	senderRegex = regexp.MustCompile(`"sender"\s*:\s*"([^"]+)"`)
-	brainRoots  = []string{
+	senderRegex       = regexp.MustCompile(`"sender"\s*:\s*"([^"]+)"`)
+	messageTitleRegex = regexp.MustCompile(`"messageTitle"\s*:\s*"([^"]+)"`)
+	brainRoots        = []string{
 		".gemini/antigravity/brain",
 		".gemini/antigravity-ide/brain",
 		".gemini/antigravity-cli/brain",
@@ -59,9 +60,40 @@ func NewParentSessionResolver(homeOverride string) *ParentSessionResolver {
 	}
 }
 
-// ResolveParentSessionID 解析指定会话的父会话 ID。若该会话本身是主会话或独立会话，则返回空字符串。
+// ResolveParentSessionID 解析指定会话的根父会话 ID（支持多级子代理链向上追溯）。若该会话本身是主会话或独立会话，则返回空字符串。
 func (r *ParentSessionResolver) ResolveParentSessionID(sessionID string) string {
 	cleanID := strings.TrimSpace(sessionID)
+	if cleanID == "" {
+		return ""
+	}
+
+	const maxParentDepth = 8
+	curr := cleanID
+	resolved := ""
+	var seen [maxParentDepth]string
+	for depth := 0; depth < maxParentDepth; depth++ {
+		seen[depth] = curr
+		parent := r.resolveDirectParent(curr)
+		if parent == "" {
+			break
+		}
+		cycle := false
+		for i := 0; i <= depth; i++ {
+			if seen[i] == parent {
+				cycle = true
+				break
+			}
+		}
+		if cycle {
+			break
+		}
+		resolved = parent
+		curr = parent
+	}
+	return resolved
+}
+
+func (r *ParentSessionResolver) resolveDirectParent(cleanID string) string {
 	if cleanID == "" {
 		return ""
 	}
@@ -197,14 +229,29 @@ func (r *ParentSessionResolver) resolveFromMessages(childID, home string) string
 				continue
 			}
 
-			if strings.Contains(string(data), parentAgentMarker) {
-				matches := senderRegex.FindStringSubmatch(string(data))
-				if len(matches) >= 2 {
-					sender := strings.TrimSpace(matches[1])
-					if sender != "" && sender != childID {
-						return sender
-					}
+			raw := string(data)
+			if !strings.Contains(raw, parentAgentMarker) {
+				continue
+			}
+			// 若消息结构包含 messageTitle（如子代理向父代理汇报结果），必须严格匹配 "Message from Parent Agent"，
+			// 防止子代理汇报正文中引用该常量字符串时反向把子代理误判为父会话。
+			if titleMatch := messageTitleRegex.FindStringSubmatch(raw); len(titleMatch) >= 2 {
+				if strings.TrimSpace(titleMatch[1]) != parentAgentMarker {
+					continue
 				}
+			}
+			matches := senderRegex.FindStringSubmatch(raw)
+			if len(matches) >= 2 {
+				sender := strings.TrimSpace(matches[1])
+				if sender == "" || sender == childID {
+					continue
+				}
+				// 防御反向环路：若 sender 实际是当前会话名下的子代理，则绝不是当前会话的父会话
+				ownSubagentFile := filepath.Join(home, root, childID, ".system_generated", "subagents", sender+".json")
+				if fi, err := os.Stat(ownSubagentFile); err == nil && !fi.IsDir() {
+					continue
+				}
+				return sender
 			}
 		}
 	}

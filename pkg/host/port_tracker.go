@@ -3,11 +3,15 @@ package host
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 const (
@@ -76,6 +80,8 @@ func (t *PortHostTracker) ResolveClient(remotePort int, proxyPort int) string {
 }
 
 func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, string) {
+	selfPID := strconv.Itoa(os.Getpid())
+
 	switch runtime.GOOS {
 	case "darwin", "linux":
 		// lsof -iTCP:<proxyPort> -sTCP:ESTABLISHED -n -P
@@ -88,18 +94,7 @@ func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, stri
 			return "", ""
 		}
 
-		portStr := fmt.Sprintf(":%d", remotePort)
-		for _, line := range strings.Split(string(out), "\n") {
-			if !strings.Contains(line, portStr) {
-				continue
-			}
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				pid := fields[1]
-				client := t.classifyPID(pid)
-				return client, pid
-			}
-		}
+		return parseLsofPortOwner(string(out), remotePort, selfPID, t.classifyPID)
 
 	case "windows":
 		// Windows 通过 netstat -ano
@@ -112,20 +107,69 @@ func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, stri
 			return "", ""
 		}
 
-		portStr := fmt.Sprintf(":%d", remotePort)
-		for _, line := range strings.Split(string(out), "\n") {
-			if !strings.Contains(line, portStr) || !strings.Contains(line, "ESTABLISHED") {
+		return parseNetstatPortOwner(string(out), remotePort, selfPID, t.classifyPID)
+	}
+
+	return "", ""
+}
+
+// parseLsofPortOwner 从 lsof 输出中提取发起端（localPort == remotePort）的真实客户端进程。
+// lsof -iTCP:<proxyPort> 会同时列出网关自身（:<proxyPort>-><peer>:<remotePort>）与客户端（:<remotePort>-><peer>:<proxyPort>），
+// 必须只匹配客户端侧并跳过网关自身进程，避免首行命中有网关自身 PID 而提前返回空。
+func parseLsofPortOwner(out string, remotePort int, selfPID string, classify func(string) string) (string, string) {
+	if remotePort <= 0 || out == "" {
+		return "", ""
+	}
+	clientPortToken := fmt.Sprintf(":%d->", remotePort)
+	fallbackPortToken := fmt.Sprintf(":%d", remotePort)
+
+	for _, matchToken := range []string{clientPortToken, fallbackPortToken} {
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.Contains(line, matchToken) {
 				continue
 			}
 			fields := strings.Fields(line)
-			if len(fields) >= 5 {
-				pid := fields[len(fields)-1]
-				client := t.classifyPID(pid)
+			if len(fields) < 2 {
+				continue
+			}
+			pid := fields[1]
+			if pid == "" || pid == "PID" || pid == selfPID {
+				continue
+			}
+			if client := classify(pid); client != "" {
 				return client, pid
 			}
 		}
 	}
+	return "", ""
+}
 
+// parseNetstatPortOwner 从 Windows netstat -ano 输出中提取 Local Address 端口为 remotePort 的发起端进程。
+func parseNetstatPortOwner(out string, remotePort int, selfPID string, classify func(string) string) (string, string) {
+	if remotePort <= 0 || out == "" {
+		return "", ""
+	}
+	portSuffix := fmt.Sprintf(":%d", remotePort)
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(line, portSuffix) || !strings.Contains(line, "ESTABLISHED") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		// fields[1] 为 Local Address，fields[2] 为 Foreign Address；客户端行的 Local Address 以 :<remotePort> 结尾
+		if !strings.HasSuffix(fields[1], portSuffix) {
+			continue
+		}
+		pid := fields[len(fields)-1]
+		if pid == "" || pid == "0" || pid == selfPID {
+			continue
+		}
+		if client := classify(pid); client != "" {
+			return client, pid
+		}
+	}
 	return "", ""
 }
 
@@ -174,11 +218,34 @@ func (t *PortHostTracker) classifyPID(pid string) string {
 
 // ClassifyProcessCommand 核心特征匹配器：基于进程启动命令行与路径判定宿主身份（1:1 对齐 CMP PortHostTracker.classifyProcess）
 func ClassifyProcessCommand(commandLine string) string {
-	lowerCmd := strings.ToLower(commandLine)
+	trimmed := strings.TrimSpace(commandLine)
+	if trimmed == "" {
+		return ""
+	}
+	snapshot := ProcessSnapshot{CommandLine: trimmed}
+	if isStudioProcess(processExecutable(snapshot)) {
+		return ""
+	}
+	if hostType, ok := languageServerHost(snapshot); ok {
+		switch hostType {
+		case model.HostTypeExtension, model.HostTypeVSCode:
+			return "VS Code"
+		case model.HostTypeIDE:
+			return "Antigravity IDE"
+		case model.HostTypeApp:
+			return "Antigravity App"
+		case model.HostTypeCLI:
+			return "Antigravity CLI"
+		}
+	}
+
+	lowerCmd := strings.ToLower(trimmed)
 
 	switch {
-	// 1. VS Code 扩展 (带有 --hub-port、google.google-antigravity，或运行在 Code 进程树下)
-	case strings.Contains(lowerCmd, "--hub-port") ||
+	// 1. VS Code 扩展 (带有 --hub / --hub-port、google.google-antigravity，或运行在 Code 进程树下)
+	case hasCommandFlag(lowerCmd, "--hub") ||
+		hasCommandFlag(lowerCmd, "--hub-port") ||
+		strings.Contains(lowerCmd, "--hub-port") ||
 		strings.Contains(lowerCmd, "google.google-antigravity") ||
 		strings.Contains(lowerCmd, "code.exe") ||
 		strings.Contains(lowerCmd, "code helper") ||

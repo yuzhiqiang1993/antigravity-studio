@@ -62,7 +62,10 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 
 	sessionID := ""
 	if len(sessionIDOpt) > 0 && sessionIDOpt[0] != "" {
-		sessionID = strings.ToLower(strings.TrimSpace(sessionIDOpt[0]))
+		candidate := strings.ToLower(strings.TrimSpace(sessionIDOpt[0]))
+		if !isPlaceholderSessionID(candidate) {
+			sessionID = candidate
+		}
 	}
 
 	// 1. 显式客户端声明 Header（最高优先级）
@@ -124,19 +127,33 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 		return cacheAndReturn(sessionID, "Xcode")
 	}
 
-	// 4. 会话粘性缓存（同一 Session 来源绝对稳固，0ms 极速命中）
+	// 4. 会话粘性缓存（同一 Session 及子代理继承父会话来源绝对稳固，0ms 极速命中）
+	parentSessionID := ""
 	if sessionID != "" {
 		if cached, ok := sessionSourceCache.Load(sessionID); ok {
 			if s, isStr := cached.(string); isStr && s != "" {
 				return s
 			}
 		}
+		parentSessionID = strings.ToLower(strings.TrimSpace(host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID)))
+		if parentSessionID != "" {
+			if cached, ok := sessionSourceCache.Load(parentSessionID); ok {
+				if s, isStr := cached.(string); isStr && s != "" {
+					sessionSourceCache.Store(sessionID, s)
+					return s
+				}
+			}
+		}
 	}
 
-	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id 是否发自 VS Code 官方扩展（1:1 对齐 CMP isVsCodeSession）
+	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id（或其父会话）是否发自 VS Code 官方扩展（1:1 对齐 CMP isVsCodeSession）
 	if sessionID != "" {
-		if host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession(sessionID) {
+		vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
+		if vsCodeHelper.IsKnownVsCodeSession(sessionID) || (parentSessionID != "" && vsCodeHelper.IsKnownVsCodeSession(parentSessionID)) {
 			sessionSourceCache.Store(sessionID, "VS Code")
+			if parentSessionID != "" {
+				sessionSourceCache.Store(parentSessionID, "VS Code")
+			}
 			return "VS Code"
 		}
 	}
@@ -144,10 +161,16 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程（1:1 对齐 CMP PortHostTracker）
 	remotePort := extractRemotePort(r.RemoteAddr)
 	if remotePort > 0 {
-		proxyPort := model.DefaultGoProxyPort
+		proxyPort := extractRemotePort(r.Host)
+		if proxyPort <= 0 {
+			proxyPort = model.DefaultGoProxyPort
+		}
 		if resolved := host.GetDefaultPortHostTracker().ResolveClient(remotePort, proxyPort); resolved != "" {
 			if sessionID != "" {
 				sessionSourceCache.Store(sessionID, resolved)
+			}
+			if parentSessionID != "" {
+				sessionSourceCache.Store(parentSessionID, resolved)
 			}
 			return resolved
 		}
@@ -432,19 +455,27 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 	}
 
 	if len(bodyBytes) > 0 {
-		maxLen := 16384
-		if len(bodyBytes) < maxLen {
-			maxLen = len(bodyBytes)
+		const headLimit = 65536
+		const tailLimit = 8192
+		var snippet string
+		if len(bodyBytes) <= headLimit+tailLimit {
+			snippet = string(bodyBytes)
+		} else {
+			snippet = string(bodyBytes[:headLimit]) + "\n" + string(bodyBytes[len(bodyBytes)-tailLimit:])
 		}
-		snippet := string(bodyBytes[:maxLen])
 
 		// 1. CMP 最优先：从 agent/checkpoint/chat 的 requestId 中提取 36 位会话 UUID
 		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
 			return strings.TrimSpace(m[1])
 		}
-		// 2. 字段名直取
-		if m := sessionIdJsonRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
-			return strings.TrimSpace(m[1])
+		// 2. 字段名直取（忽略官方空串 FNV-1a 64 位占位哈希 -3750763034362895579，避免掩盖真实 Conversation ID）
+		for _, m := range sessionIdJsonRegex.FindAllStringSubmatch(snippet, 4) {
+			if len(m) >= 2 {
+				cand := strings.TrimSpace(m[1])
+				if cand != "" && !isPlaceholderSessionID(cand) {
+					return cand
+				}
+			}
 		}
 		// 3. Prompt 内嵌标记
 		if m := conversationPromptRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
@@ -453,4 +484,9 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 	}
 
 	return ""
+}
+
+// isPlaceholderSessionID 判断是否为官方 language_server/agy 对空串计算的 FNV-1a 64 位常量哈希（0xcbf29ce484222325 = -3750763034362895579）。
+func isPlaceholderSessionID(sid string) bool {
+	return sid == "-3750763034362895579" || sid == "14695981039346656037"
 }

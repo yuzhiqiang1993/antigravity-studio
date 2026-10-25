@@ -336,6 +336,44 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		if got := resolver.ResolveParentSessionID("db-child"); got != "db-parent" {
 			t.Fatalf("database parent = %q", got)
 		}
+
+		grandchildID := "subagent-grandchild"
+		grandchildFile := filepath.Join(home, ".gemini", "antigravity", "brain", childID, ".system_generated", "subagents", grandchildID+".json")
+		if err := os.MkdirAll(filepath.Dir(grandchildFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(grandchildFile, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := resolver.ResolveParentSessionID(grandchildID); got != "subagent-parent" {
+			t.Fatalf("nested subagent root parent = %q, want subagent-parent", got)
+		}
+	})
+
+	t.Run("port owner parser skips studio server socket and classifies vscode hub", func(t *testing.T) {
+		lsofOut := "COMMAND     PID       USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n" +
+			"Antigravi 39243 yuzhiqiang   18u  IPv4 0xe863d05ce14c0a9b      0t0  TCP 127.0.0.1:8321->127.0.0.1:63512 (ESTABLISHED)\n" +
+			"agy       64289 yuzhiqiang  403u  IPv4 0x2476d41820c679dc      0t0  TCP 127.0.0.1:63512->127.0.0.1:8321 (ESTABLISHED)\n"
+		cmds := map[string]string{
+			"39243": "/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio",
+			"64289": "/Users/test/.gemini/bin/agy --hub --hub-port=50473 --app_data_dir=antigravity",
+		}
+		client, pid := parseLsofPortOwner(lsofOut, 63512, "39243", func(p string) string {
+			return ClassifyProcessCommand(cmds[p])
+		})
+		if client != "VS Code" || pid != "64289" {
+			t.Fatalf("parseLsofPortOwner = (%q, %q), want (\"VS Code\", \"64289\")", client, pid)
+		}
+
+		netstatOut := "  Proto  Local Address          Foreign Address        State           PID\n" +
+			"  TCP    127.0.0.1:8321         127.0.0.1:63512        ESTABLISHED     39243\n" +
+			"  TCP    127.0.0.1:63512        127.0.0.1:8321         ESTABLISHED     64289\n"
+		wClient, wPID := parseNetstatPortOwner(netstatOut, 63512, "39243", func(p string) string {
+			return ClassifyProcessCommand(cmds[p])
+		})
+		if wClient != "VS Code" || wPID != "64289" {
+			t.Fatalf("parseNetstatPortOwner = (%q, %q), want (\"VS Code\", \"64289\")", wClient, wPID)
+		}
 	})
 
 	t.Run("watcher emits only deduplicated state changes", func(t *testing.T) {
