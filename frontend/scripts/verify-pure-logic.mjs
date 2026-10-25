@@ -358,6 +358,11 @@ async function main() {
     [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
     '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now
   ).map((acc) => acc.id), ['idle', 'primary']);
+  check('sorter fallback host account pins to top', calculateDisplayAccounts(
+    [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
+    '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now,
+    { fallbackHostAccountId: 'primary' }
+  ).map((acc) => acc.id), ['primary', 'idle']);
 
   const scoredQuota = weeklyQuota('score', now + 86400);
   scoredQuota.groups[0].buckets[0].resetTimeEpochSeconds = now + 7200;

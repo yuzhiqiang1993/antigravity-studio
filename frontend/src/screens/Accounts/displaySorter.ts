@@ -88,6 +88,8 @@ export function calculateDisplayAccounts(
     /** 宿主真实登录邮箱（来自 HostDetailedStatus.active_email） */
     ideActiveEmail?: string | null;
     appCliActiveEmail?: string | null;
+    /** 兜底主号账号 ID（无显式宿主登录时与卡片徽章保持一致置顶） */
+    fallbackHostAccountId?: string | null;
     /** 当前 Tab 正在执行请求的账号 ID 集合 */
     currentlyActiveAccountIds?: Set<string>;
     /** 候选阈值百分比 */
@@ -136,12 +138,14 @@ export function calculateDisplayAccounts(
 
   const ideActiveEmail = (options?.ideActiveEmail || '').trim().toLowerCase();
   const appCliActiveEmail = (options?.appCliActiveEmail || '').trim().toLowerCase();
+  const fallbackHostAccountId = options?.fallbackHostAccountId ?? null;
 
   // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
   const activityRank = (acc: AccountInfo): number => {
     if (!pinActive) return 2;
     const email = (acc.profile?.email || '').trim().toLowerCase();
     if (email && (email === ideActiveEmail || email === appCliActiveEmail)) return 0;
+    if (fallbackHostAccountId && acc.id === fallbackHostAccountId) return 0;
     return currentlyActiveAccountIds.has(acc.id) ? 1 : 2;
   };
 
