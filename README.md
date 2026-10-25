@@ -1,7 +1,5 @@
 # Antigravity Studio
 
-简体中文 · [架构与扩展](docs/架构与扩展.md)
-
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [平台状态：macOS / Windows、Linux 适配中](#平台支持边界与运行前提)
 [![Latest Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?color=green)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
@@ -209,7 +207,7 @@ React、GSAP 等 `vendor-*` chunk 跳过混淆，不启用控制流平坦化、�
 garble 需要重建 Go 链接器，因此发布构建的 GOROOT 不能在 `GOMODCACHE` 内。
 优先用 `STUDIO_GO_ROOT` 指定，其次自动使用 `.mygo/tools/goroot`（可用 `go install golang.org/dl/go<版本>@latest` 后下载到该目录）。
 
-可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。模块职责、启动关闭顺序和扩展协议见 [架构与扩展](docs/架构与扩展.md)。
+可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。模块职责、启动关闭顺序和扩展协议见本地维护的 `docs/` 目录（该目录不入库）。
 
 ---
 

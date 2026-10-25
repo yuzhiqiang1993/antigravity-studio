@@ -7,7 +7,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 - **当前架构为 Go + MyGo + React 19**。Kotlin / Compose Multiplatform 已归档，禁止引入 Kotlin、Gradle 或 CMP 代码与依赖。源码中的 CMP 对齐注释仅说明历史兼容关系。
 - 项目没有动态插件运行时；协议、调度策略和宿主适配器通过编译期注册与依赖注入扩展。
 - 依赖和工具链以 `go.mod`、根目录及 `frontend/package.json`、两份 `bun.lock` 为准；开发与构建以 `Taskfile.yml`、`mygo.config.ts` 和实际脚本为准。
-- 修改子系统前先读相关源码；架构边界参考 `docs/架构与扩展.md`，全景背景参考 `docs/architecture_overview.md`。文档中的版本、数量、参数和性能描述可能滞后，冲突时核对当前实现，不照抄历史结论。
+- 修改子系统前先读相关源码；架构边界参考 `docs/架构与扩展.md`，全景背景参考 `docs/architecture_overview.md`（`docs/` 仅本地维护、不入库，远端克隆不存在）。文档中的版本、数量、参数和性能描述可能滞后，冲突时核对当前实现，不照抄历史结论。
 - 本文件不维护 RPC / 事件 / 测试文件数量及未经实测的内存、吞吐指标，避免把阶段性统计当成长期约束。
 
 ## 2. 当前技术栈
@@ -60,7 +60,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   └── package.json        # 前端命令与依赖
 ├── scripts/                # 混淆发布、二进制与依赖年龄检查
 ├── test/                   # 专项验证与端到端辅助程序
-└── docs/                   # 架构与扩展说明
+└── docs/                   # 架构与扩展说明（仅本地，不入库）
 ```
 
 ## 4. 核心链路与模块边界
