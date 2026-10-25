@@ -34,6 +34,7 @@ func testQuota(accountID string, resetAfter time.Duration, weekly, fiveHour floa
 	fiveHourReset := time.Now().Add(4 * time.Hour).Unix()
 	return model.AccountQuotaSnapshot{
 		AccountID: accountID,
+		Models:    []model.ModelQuotaInfo{{ID: "gemini-2.5-pro", Window: model.QuotaWindowUnknown}},
 		Groups: []model.QuotaGroup{{
 			Family: family,
 			Buckets: []model.ModelQuotaInfo{

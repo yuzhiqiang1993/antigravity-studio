@@ -203,8 +203,12 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		return []model.AccountInfo{}
 	}
 	quotas := p.getQuotas()
-	family := ResolveModelFamily(modelID)
-	quotaFamily := ResolveQuotaFamily(modelID)
+	routingID, valid := routingModelID(accounts, quotas, modelID)
+	if !valid {
+		return nil
+	}
+	family := ResolveModelFamily(routingID)
+	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	effectiveHost := ResolveHostAccount(accounts, model.AccountDecisionContext{
@@ -237,7 +241,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		if !passScopedRouting(account, &snapshot, modelID, cooldownTracker, circuitBreaker) {
 			continue
 		}
-		if !passStage1ProviderMatch(account, &snapshot, family) || !passArgonModelSupport(&snapshot, modelID) {
+		if !passStage1ProviderMatch(account, &snapshot, routingID) || !passModelSupport(&snapshot, modelID) {
 			continue
 		}
 		if quotaFamily == model.QuotaGroupGeminiArgon && !passStage2Credential(account, &snapshot) {
@@ -521,7 +525,11 @@ func (p *AccountPool) SelectAccountWithContext(
 	}
 
 	quotas := p.getQuotas()
-	family := ResolveQuotaFamily(dCtx.ModelID)
+	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	if !valid {
+		return nil, ErrRoutingDenied
+	}
+	family := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 
 	// 配额快照更新后自动解除已恢复健康的冷却与版本锁。
@@ -620,7 +628,9 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	var finalDecision *model.AccountSelectionDecision
 	for len(candidates) > 0 {
-		decision, err := selector.SelectAccount(ctx, candidates, quotas, dCtx)
+		selectorCtx := dCtx
+		selectorCtx.ModelID = routingID
+		decision, err := selector.SelectAccount(ctx, candidates, quotas, selectorCtx)
 		if err != nil || decision == nil || decision.SelectedAccount == nil {
 			// 兜底降级
 			chosen := &candidates[0]
@@ -741,10 +751,11 @@ func (p *AccountPool) selectLastGaspFallback(
 	cfg model.AccountPoolRelayConfig,
 	dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
-	quotaFamily := family
-	if ResolveQuotaFamily(dCtx.ModelID) == model.QuotaGroupGeminiArgon {
-		quotaFamily = model.QuotaGroupGeminiArgon
+	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	if !valid {
+		return nil
 	}
+	quotaFamily := ResolveQuotaFamily(routingID)
 	excluded := make(map[string]bool, len(cfg.ExcludedAccountIDs))
 	for _, id := range cfg.ExcludedAccountIDs {
 		excluded[id] = true
@@ -767,8 +778,8 @@ func (p *AccountPool) selectLastGaspFallback(
 				snap = &cp
 			}
 		}
-		if !passArgonModelSupport(snap, dCtx.ModelID) ||
-			!passStage1ProviderMatch(acc, snap, ResolveModelFamily(dCtx.ModelID)) || !passStage2Credential(acc, snap) ||
+		if !passModelSupport(snap, dCtx.ModelID) ||
+			!passStage1ProviderMatch(acc, snap, routingID) || !passStage2Credential(acc, snap) ||
 			!passScopedRouting(acc, snap, dCtx.ModelID, p.cooldownTracker, p.circuitBreaker) {
 			return false
 		}
@@ -782,7 +793,7 @@ func (p *AccountPool) selectLastGaspFallback(
 			IsRelayed:       false,
 			Reason:          "Last-gasp fallback to host account with remaining 5h quota",
 		}
-		if p.reserveDecision(decision, ResolveQuotaFamily(dCtx.ModelID)) {
+		if p.reserveDecision(decision, quotaFamily) {
 			return decision
 		}
 	}
@@ -823,7 +834,7 @@ func (p *AccountPool) selectLastGaspFallback(
 		IsRelayed:       true,
 		Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
 	}
-	if p.reserveDecision(decision, ResolveQuotaFamily(dCtx.ModelID)) {
+	if p.reserveDecision(decision, quotaFamily) {
 		return decision
 	}
 	return nil
@@ -932,7 +943,11 @@ func (p *AccountPool) SelectNextAfterFailure(
 	}
 
 	quotas := p.getQuotas()
-	family := ResolveQuotaFamily(dCtx.ModelID)
+	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	if !valid {
+		return nil, ErrRoutingDenied
+	}
+	family := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
@@ -942,7 +957,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 	dCtx.IsSubagent = dCtx.IsSubagent || dCtx.ParentSessionID != ""
 
 	// 失败号不能占住 Argon 健康池，阻止其它账号进入低水位降级池。
-	if ResolveQuotaFamily(dCtx.ModelID) == model.QuotaGroupGeminiArgon {
+	if family == model.QuotaGroupGeminiArgon {
 		relayCfg.ExcludedAccountIDs = append(slices.Clone(relayCfg.ExcludedAccountIDs), failedAccountID)
 	}
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
@@ -966,7 +981,9 @@ func (p *AccountPool) SelectNextAfterFailure(
 	p.setSelectorThreshold(activeStrategy, minPercent)
 
 	for len(candidates) > 0 {
-		decision, err := selector.SelectNextAfterFailure(ctx, failedAccountID, candidates, quotas, dCtx)
+		selectorCtx := dCtx
+		selectorCtx.ModelID = routingID
+		decision, err := selector.SelectNextAfterFailure(ctx, failedAccountID, candidates, quotas, selectorCtx)
 		if err != nil || decision == nil || decision.SelectedAccount == nil {
 			return nil, nil
 		}
@@ -1419,10 +1436,21 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 
 	quotas := p.getQuotas()
-	quotaFamily := targetFamily
-	if ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon {
-		quotaFamily = model.QuotaGroupGeminiArgon
+	routingID, valid := routingModelID(candidates, quotas, modelID)
+	if !valid {
+		return model.PreflightNoAccountReasonModelUnsupported
 	}
+	supported := make([]model.AccountInfo, 0, len(candidates))
+	for _, acc := range candidates {
+		if passModelSupport(snapshotForAccount(quotas, acc.ID), modelID) {
+			supported = append(supported, acc)
+		}
+	}
+	if len(supported) == 0 {
+		return model.PreflightNoAccountReasonModelUnsupported
+	}
+	candidates = supported
+	quotaFamily := ResolveQuotaFamily(routingID)
 
 	// 1. 检查是否所有候选账号额度真正耗尽（0%）
 	allTrulyExhausted := true

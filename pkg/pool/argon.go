@@ -59,20 +59,25 @@ func hasIndependentArgonQuota(snap *model.AccountQuotaSnapshot) bool {
 }
 
 func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string) bool {
-	if ResolveQuotaFamily(modelID) != model.QuotaGroupGeminiArgon {
+	routingID, valid := accountRoutingModelID(snap, modelID)
+	if !valid {
+		return false
+	}
+	if ResolveQuotaFamily(routingID) != model.QuotaGroupGeminiArgon {
 		return true
 	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
-	id := strings.ToLower(strings.TrimSpace(modelID))
+	id := strings.ToLower(model.NormalizeModelID(modelID))
 	found, usable := false, false
 	for _, q := range snap.Models {
 		// 上游的 disabled 占位条目表示该账号尚未开放 Argon。
 		if isArgonQuota(q) && q.Disabled && strings.HasSuffix(strings.ToLower(q.ID), "-disabled") {
 			return false
 		}
-		if !strings.EqualFold(q.ID, id) {
+		if !strings.EqualFold(model.NormalizeModelID(q.ID), id) &&
+			(q.RuntimeModelID == "" || !strings.EqualFold(model.NormalizeModelID(q.RuntimeModelID), id)) {
 			continue
 		}
 		found = true
@@ -85,10 +90,10 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string) boo
 	if found {
 		return usable
 	}
-	if !isArgonPlaceholder(id) && id != model.QuotaGroupGeminiArgon {
+	if id != model.QuotaGroupGeminiArgon {
 		return false
 	}
-	// 没有权威的 placeholder -> 档位映射时，不猜权限：三个具体档位必须均可用。
+	// 仅模型族概览要求全部档位可用；具体模型/placeholder 必须有精确证据。
 	for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
 		if !passArgonModelSupport(snap, variant) {
 			return false
@@ -124,26 +129,31 @@ func eligibleArgonQuota(snap *model.AccountQuotaSnapshot, thresholdPercent int, 
 	return true
 }
 
-// Direct routing cannot bypass scoped feedback. Ordinary models retain their
-// missing-quota compatibility; Argon always requires positive permission/evidence.
-func (p *AccountPool) passDirectArgonRouting(acc *model.AccountInfo, modelID string) bool {
+// Direct routing cannot bypass exact model permissions or scoped feedback.
+func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID string) bool {
 	if acc == nil {
 		return false
 	}
 	quotas := p.getQuotas()
 	p.cooldownTracker.CleanRecovered(quotas, 0)
 	snap := quotas[acc.ID]
-	if ResolveQuotaFamily(modelID) != model.QuotaGroupGeminiArgon {
+	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID) {
+		return false
+	}
+	routingID, valid := accountRoutingModelID(&snap, modelID)
+	if !valid {
+		return false
+	}
+	if ResolveQuotaFamily(routingID) != model.QuotaGroupGeminiArgon {
 		// Keep legacy relay-disabled pass-through, but shared quota exhaustion and
 		// explicit model/account denial must still be enforced.
 		return !p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(&snap, modelID)) &&
-			!p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(modelID))
+			passModelCooldown(acc.ID, &snap, modelID, p.cooldownTracker)
 	}
 	if !passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker) {
 		return false
 	}
-	if ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon &&
-		(!passStage2Credential(*acc, &snap) || !passArgonModelSupport(&snap, modelID) || !eligibleArgonQuota(&snap, 0, time.Now().Unix())) {
+	if !passStage2Credential(*acc, &snap) || !eligibleArgonQuota(&snap, 0, time.Now().Unix()) {
 		return false
 	}
 	return true

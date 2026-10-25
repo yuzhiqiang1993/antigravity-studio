@@ -59,7 +59,7 @@ func TestLastGaspPreservesRoutingGuards(t *testing.T) {
 				host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
 				snap := relayTestQuota(backup.ID, "claude", .8, .8)
 				cfg := model.AccountPoolRelayConfig{Enabled: true, Strategy: strategy, CandidateMinPercent: 5}
-				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "claude-sonnet-4", SessionID: "session"}
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "claude", SessionID: "session"}
 				switch guard {
 				case "claude restricted":
 					backup.ClaudeStatus = model.ProviderStatusRestricted

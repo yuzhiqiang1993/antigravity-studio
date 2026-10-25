@@ -30,6 +30,92 @@ func ResolveModelFamily(modelID string) string {
 	}
 }
 
+// passModelSupport requires account-specific evidence for an exact official model.
+// Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
+func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string) bool {
+	id := model.NormalizeModelID(modelID)
+	routingID, valid := accountRoutingModelID(snap, id)
+	if !valid {
+		return false
+	}
+	if ResolveQuotaFamily(routingID) == model.QuotaGroupGeminiArgon {
+		return passArgonModelSupport(snap, id)
+	}
+	if id == "" || id == "claude" || id == "gemini" {
+		return true
+	}
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	found := false
+	for _, q := range snap.Models {
+		if !modelQuotaMatches(q, id) {
+			continue
+		}
+		// Conflicting alias entries must not override an explicit denial.
+		if q.Disabled {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+func modelQuotaMatches(q model.ModelQuotaInfo, id string) bool {
+	return model.NormalizeModelID(q.ID) == id ||
+		(q.RuntimeModelID != "" && model.NormalizeModelID(q.RuntimeModelID) == id)
+}
+
+// matchedRoutingModelID resolves only explicit account catalog/runtime identities.
+// Conflicting mappings are rejected rather than choosing by map iteration order.
+func matchedRoutingModelID(snap *model.AccountQuotaSnapshot, id string, includeDisabled bool) (string, bool) {
+	resolved, found := "", false
+	if snap != nil {
+		for _, q := range snap.Models {
+			if (!includeDisabled && q.Disabled) || !modelQuotaMatches(q, id) {
+				continue
+			}
+			catalogID := model.NormalizeModelID(q.ID)
+			if found && resolved != catalogID {
+				return "", true
+			}
+			resolved, found = catalogID, true
+		}
+	}
+	return resolved, found
+}
+
+func accountRoutingModelID(snap *model.AccountQuotaSnapshot, modelID string) (string, bool) {
+	id := model.NormalizeModelID(modelID)
+	if resolved, found := matchedRoutingModelID(snap, id, true); found {
+		return resolved, resolved != ""
+	}
+	return id, true
+}
+
+func routingModelID(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, modelID string) (string, bool) {
+	id := model.NormalizeModelID(modelID)
+	resolved, found := "", false
+	for _, account := range accounts {
+		snap, ok := quotas[account.ID]
+		if !ok || !passStage2Credential(account, &snap) {
+			continue
+		}
+		candidate, matches := matchedRoutingModelID(&snap, id, false)
+		if !matches {
+			continue
+		}
+		if candidate == "" || (found && candidate != resolved) {
+			return "", false
+		}
+		resolved, found = candidate, true
+	}
+	if found {
+		return resolved, true
+	}
+	return id, true
+}
+
 // FilterEligibleCandidates 执行四级过滤流水线并支持降级兜底。
 func FilterEligibleCandidates(
 	accounts []model.AccountInfo,
@@ -60,8 +146,11 @@ func filterEligibleCandidates(
 		return nil
 	}
 
-	family := ResolveModelFamily(dCtx.ModelID)
-	quotaFamily := ResolveQuotaFamily(dCtx.ModelID)
+	routingID, valid := routingModelID(accounts, quotas, dCtx.ModelID)
+	if !valid {
+		return nil
+	}
+	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	excludedMap := make(map[string]bool, len(cfg.ExcludedAccountIDs))
@@ -95,7 +184,7 @@ func filterEligibleCandidates(
 		}
 
 		// Stage 1: Provider Match
-		if !passStage1ProviderMatch(acc, snap, family) || !passArgonModelSupport(snap, dCtx.ModelID) {
+		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID) {
 			continue
 		}
 
@@ -153,10 +242,14 @@ func filterEligibleCandidates(
 	return nil
 }
 
-func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string) bool {
-	if family == "claude" {
+func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
+	if ResolveModelFamily(modelID) == "claude" {
 		if acc.ClaudeStatus == model.ProviderStatusRestricted {
 			return false
+		}
+		// Concrete requests use exact model evidence, not legacy tier/tag inference.
+		if model.NormalizeModelID(modelID) != "claude" {
+			return true
 		}
 		for _, tag := range acc.Tags {
 			if strings.EqualFold(tag, "jio") {

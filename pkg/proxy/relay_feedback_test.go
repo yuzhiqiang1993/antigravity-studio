@@ -219,20 +219,24 @@ func TestArgonNoAccountFailsWithoutRelayOrModelFallback(t *testing.T) {
 		return nil, errors.New("must not contact upstream")
 	})}
 	response := runArgonFeedbackRequest(t, s)
-	if called || response.Code != 429 || !strings.Contains(response.Body.String(), "Argon") {
+	if called || response.Code != 429 || !strings.Contains(response.Body.String(), "gemini-4-argon-high") {
 		t.Fatalf("called=%t status=%d body=%s", called, response.Code, response.Body.String())
 	}
 }
 
 func TestRelayDisabledOrdinaryRoutingDenialIsNotTokenPassthrough(t *testing.T) {
-	for _, condition := range []string{"shared quota exhausted", "model denied", "account denied", "independent Argon exhausted", "no managed accounts"} {
+	for _, condition := range []string{"shared quota exhausted", "model denied", "account denied", "independent Argon exhausted", "no managed accounts", "model permission missing"} {
 		t.Run(condition, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
 			if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
 				t.Fatal(err)
 			}
 			shared := condition != "independent Argon exhausted"
-			if err := s.accountStore.SaveQuotaSnapshot("primary", proxyArgonQuota("primary", shared)); err != nil {
+			snapshot := proxyArgonQuota("primary", shared)
+			if condition != "model permission missing" {
+				snapshot.Models = append(snapshot.Models, model.ModelQuotaInfo{ID: "gemini-2.5-pro", Window: model.QuotaWindowUnknown})
+			}
+			if err := s.accountStore.SaveQuotaSnapshot("primary", snapshot); err != nil {
 				t.Fatal(err)
 			}
 			switch condition {
@@ -266,6 +270,9 @@ func TestRelayDisabledOrdinaryRoutingDenialIsNotTokenPassthrough(t *testing.T) {
 				}
 			} else if attempts != 0 || response.Code != 429 {
 				t.Fatalf("managed denial leaked incoming token upstream: attempts=%d status=%d", attempts, response.Code)
+			}
+			if condition == "model permission missing" && !strings.Contains(response.Body.String(), "没有已确认支持模型 gemini-2.5-pro") {
+				t.Fatalf("missing model permission reason: %s", response.Body.String())
 			}
 		})
 	}

@@ -46,7 +46,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 			f := NewFetcher(func(string) (string, error) { return "synthetic-refreshed-token", nil }, nil, provider)
 			if mode == "quota" {
 				snapshot, err := f.FetchAccountQuotaContext(context.Background(), debugTestAccount())
-				if err != nil || snapshot == nil || snapshot.IsError || len(snapshot.Groups) != 2 || len(snapshot.Models) != 5 {
+				if err != nil || snapshot == nil || snapshot.IsError || len(snapshot.Groups) != 2 || len(snapshot.Models) != 7 {
 					t.Fatalf("quota chain = %+v, %v", snapshot, err)
 				}
 				for _, quota := range snapshot.Models {

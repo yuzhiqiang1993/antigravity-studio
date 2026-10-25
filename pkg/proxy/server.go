@@ -1624,6 +1624,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 				errorMessage = fmt.Sprintf("账号池中没有可用于 %s 的有效账号，已停止重试。", familyName)
 			case model.PreflightNoAccountReasonClaudeRestricted:
 				errorMessage = "账号池中针对 Claude 的账号均处于受限状态，已停止重试。"
+			case model.PreflightNoAccountReasonModelUnsupported:
+				errorMessage = fmt.Sprintf("账号池中没有已确认支持模型 %s 的账号，请刷新账号额度以更新模型权限，已停止重试。", modelID)
 			case model.PreflightNoAccountReasonAllTrulyExhausted:
 				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号额度已耗尽，已停止重试。", familyName)
 			case model.PreflightNoAccountReasonAllRateLimited:

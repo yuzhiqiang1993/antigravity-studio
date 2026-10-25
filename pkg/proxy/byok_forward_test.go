@@ -410,6 +410,7 @@ func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
 		err := accountStore.SaveQuotaSnapshot(account.ID, model.AccountQuotaSnapshot{
 			AccountID: account.ID, FetchedAt: time.Now().UnixMilli(),
 			Models: []model.ModelQuotaInfo{
+				{ID: "gemini-2.5-pro", Family: &family, Window: model.QuotaWindowUnknown},
 				{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, Percentage: percentage, RemainingFraction: float64(percentage) / 100, ResetTimeEpochSeconds: &reset},
 				{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, Percentage: percentage, RemainingFraction: float64(percentage) / 100, ResetTimeEpochSeconds: &reset},
 			},

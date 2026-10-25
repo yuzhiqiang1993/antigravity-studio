@@ -10,7 +10,8 @@ import (
 
 // ResolveQuotaScope resolves the consumed pool, not the model family or scheduling group.
 func ResolveQuotaScope(snap *model.AccountQuotaSnapshot, modelID string) string {
-	group := ResolveQuotaFamily(modelID)
+	routingID, _ := accountRoutingModelID(snap, modelID)
+	group := ResolveQuotaFamily(routingID)
 	if group == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
 		return "gemini"
 	}
@@ -26,22 +27,45 @@ func snapshotForAccount(quotas map[string]model.AccountQuotaSnapshot, accountID 
 }
 
 func modelCooldownScope(modelID string) string {
-	return "model/" + strings.ToLower(strings.TrimSpace(modelID))
+	return "model/" + strings.ToLower(model.NormalizeModelID(modelID))
+}
+
+func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker) bool {
+	if tracker == nil {
+		return true
+	}
+	id := model.NormalizeModelID(modelID)
+	if tracker.IsCoolingDown(accountID, modelCooldownScope(id)) {
+		return false
+	}
+	if snap != nil {
+		for _, q := range snap.Models {
+			if modelQuotaMatches(q, id) && (tracker.IsCoolingDown(accountID, modelCooldownScope(q.ID)) ||
+				(q.RuntimeModelID != "" && tracker.IsCoolingDown(accountID, modelCooldownScope(q.RuntimeModelID)))) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker) bool {
-	group := ResolveQuotaFamily(modelID)
+	routingID, valid := accountRoutingModelID(snap, modelID)
+	if !valid {
+		return false
+	}
+	group := ResolveQuotaFamily(routingID)
 	if !passStage3CooldownAndBreaker(acc, group, tracker, breaker) {
 		return false
 	}
 	if tracker == nil {
 		return true
 	}
-	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID)) || tracker.IsCoolingDown(acc.ID, modelCooldownScope(modelID)) {
+	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID)) || !passModelCooldown(acc.ID, snap, modelID, tracker) {
 		return false
 	}
-	// A group-only dashboard/placeholder cannot promise a particular permitted variant.
-	if group == model.QuotaGroupGeminiArgon && (modelID == group || isArgonPlaceholder(strings.ToLower(modelID))) {
+	// A group-only dashboard cannot promise a particular permitted variant.
+	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group {
 		for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
 			if tracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
 				return false
@@ -76,7 +100,11 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, strategy != model.StrategyResetFirst)
 	for _, account := range candidates {
 		if account.ID == accountID {
-			return p.circuitBreaker.AcquireLease(accountID, ResolveQuotaFamily(dCtx.ModelID))
+			routingID, valid := routingModelID(accounts, quotas, dCtx.ModelID)
+			if !valid {
+				return nil, false
+			}
+			return p.circuitBreaker.AcquireLease(accountID, ResolveQuotaFamily(routingID))
 		}
 	}
 	return nil, false
@@ -89,10 +117,11 @@ func (p *AccountPool) reserveDecision(decision *model.AccountSelectionDecision, 
 }
 
 func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDecision, modelID string) bool {
-	if !p.passDirectArgonRouting(decision.SelectedAccount, modelID) {
+	if !p.passDirectModelRouting(decision.SelectedAccount, modelID) {
 		return false
 	}
-	group := ResolveQuotaFamily(modelID)
+	routingID, _ := accountRoutingModelID(snapshotForAccount(p.getQuotas(), decision.SelectedAccount.ID), modelID)
+	group := ResolveQuotaFamily(routingID)
 	if group != model.QuotaGroupGeminiArgon {
 		// Legacy relay-disabled routing does not acquire a half-open probe.
 		decision.Reservation = p.circuitBreaker.closedReservation(decision.SelectedAccount.ID, group)
@@ -116,6 +145,9 @@ type RelayAttempt struct {
 
 func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation ...*model.RelayReservation) *RelayAttempt {
 	snap := p.getQuotas()[accountID]
+	if routingID, valid := accountRoutingModelID(&snap, modelID); valid {
+		modelID = routingID
+	}
 	configured := time.Duration(p.getRelayConfig().RateLimitCooldownSeconds) * time.Second
 	if configured <= 0 {
 		configured = time.Minute

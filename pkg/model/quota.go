@@ -88,6 +88,7 @@ type QuotaRefreshResult struct {
 // ModelQuotaInfo 单个模型或模型族的配额槽位
 type ModelQuotaInfo struct {
 	ID                    string      `json:"id"`
+	RuntimeModelID        string      `json:"runtimeModelId,omitempty"`
 	DisplayName           string      `json:"displayName"`
 	Family                *string     `json:"family,omitempty"`
 	Window                QuotaWindow `json:"window"`            // 5h, weekly, daily
