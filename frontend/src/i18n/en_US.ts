@@ -366,7 +366,7 @@ export const enUS = {
   hostCliInstallCommandCopied: "POSIX install command copied. Run in a Bash terminal on macOS / Linux (requires curl).",
   hostCliInstallPosix: "Copy POSIX",
   hostCliInstallPosixHint: "Copy POSIX install command for macOS / Linux only; requires Bash and curl",
-  hostCliInstallManual: "Manual install ↗",
+  hostCliInstallManual: "Install",
   hostCliInstallManualHint: "Visit the official site for manual installation instructions for your platform",
   hostStatusReady: "Ready",
   hostStatusStopped: "Stopped",
