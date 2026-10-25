@@ -162,6 +162,8 @@ func (r *InFlightRegistry) RegisterSession(
 	badge := ""
 	if !isOfficial {
 		badge = "BYOK"
+	} else if r.quotaResolver != nil {
+		badge = r.quotaResolver(accountID, email, modelName)
 	}
 
 	entry := &activeEntry{
@@ -204,6 +206,8 @@ func (r *InFlightRegistry) UpdateAttribution(reqID, accountID, accountEmail stri
 			entry.quotaBadgeText = ""
 			if !isOfficial {
 				entry.quotaBadgeText = "BYOK"
+			} else if r.quotaResolver != nil {
+				entry.quotaBadgeText = r.quotaResolver(accountID, accountEmail, entry.modelName)
 			}
 		}
 		entry.accountID = accountID
@@ -261,6 +265,7 @@ func (r *InFlightRegistry) RecordChunk(reqID string, chunkTokens int, isFirst bo
 		return
 	}
 
+	prevPhase := entry.flowPhase
 	entry.tokens += int64(chunkTokens)
 	if isFirst {
 		entry.flowPhase = model.PhaseStreamingBack
@@ -276,7 +281,10 @@ func (r *InFlightRegistry) RecordChunk(reqID string, chunkTokens int, isFirst bo
 		entry.tokensPerSecond = float64(entry.tokens) / totalDurationSec
 	}
 
-	go r.triggerBroadcast()
+	// 仅在首包或阶段跃迁时立即广播；后续分块由定时器按固定节拍推送，避免每个 SSE chunk 触发全量 IPC 广播。
+	if isFirst || entry.flowPhase != prevPhase {
+		go r.triggerBroadcast()
+	}
 }
 
 // CompleteSession 请求结束，设置 isRetiring 状态并触发平滑退场
@@ -383,7 +391,7 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 		// 回写 e.quotaBadgeText 会造成数据竞争（历史 race）。
 		// 动态解析结果直接写入本次快照，缓存由 SetQuotaBadge / RefreshAccountQuotas 在写锁下维护。
 		badge := e.quotaBadgeText
-		if r.quotaResolver != nil && e.isOfficial {
+		if badge == "" && r.quotaResolver != nil && e.isOfficial {
 			if latest := r.quotaResolver(e.accountID, e.accountEmail, e.modelName); latest != "" {
 				badge = latest
 			}

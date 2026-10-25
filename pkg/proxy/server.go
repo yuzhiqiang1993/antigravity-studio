@@ -1345,7 +1345,7 @@ func (s *Server) forwardBYOK(
 					if s.inFlightRegistry != nil {
 						s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 					}
-					if s.onEvent != nil {
+					if isFirst && s.onEvent != nil {
 						s.onEvent(model.TopologyEvent{
 							Type:      "token_chunk",
 							RequestID: reqID,
@@ -1421,7 +1421,7 @@ func (s *Server) forwardBYOK(
 			if s.inFlightRegistry != nil {
 				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 			}
-			if s.onEvent != nil {
+			if isFirst && s.onEvent != nil {
 				s.onEvent(model.TopologyEvent{
 					Type:      "token_chunk",
 					RequestID: reqID,
@@ -2245,7 +2245,7 @@ retryLoop:
 			if isAiChat && s.inFlightRegistry != nil {
 				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
 			}
-			if isAiChat && s.onEvent != nil {
+			if isAiChat && isFirst && s.onEvent != nil {
 				s.onEvent(model.TopologyEvent{
 					Type:      "token_chunk",
 					RequestID: reqID,

@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -28,25 +29,35 @@ func commandExecutable(command string) string {
 		return ""
 	}
 	// 不允许从参数中寻找另一个可执行文件。
-	prefix := strings.SplitN(command, " --", 2)[0]
+	prefix := strings.TrimSpace(strings.SplitN(command, " --", 2)[0])
 	first := strings.Fields(command)[0]
+	if prefix == first {
+		return first
+	}
 	if argumentPathPattern.MatchString(prefix) {
 		return first
 	}
-	if !strings.ContainsAny(first, `/\`) && !strings.HasSuffix(strings.ToLower(prefix), ".app") {
+	lowerPrefix := strings.ToLower(prefix)
+	if !strings.ContainsAny(first, `/\`) && !strings.HasSuffix(lowerPrefix, ".app") {
 		return first
 	}
-	if strings.HasSuffix(strings.ToLower(prefix), ".app") {
+	if strings.HasSuffix(lowerPrefix, ".app") {
 		return prefix
 	}
-	if m := macExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
-		return m[1]
+	if strings.Contains(lowerPrefix, ".app/contents/macos/") {
+		if m := macExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
+			return m[1]
+		}
 	}
-	if m := lsExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
-		return m[1]
+	if strings.Contains(lowerPrefix, "language_server") || strings.Contains(lowerPrefix, "agy") {
+		if m := lsExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
+			return m[1]
+		}
 	}
-	if m := windowsExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
-		return m[1]
+	if strings.Contains(lowerPrefix, ".exe") {
+		if m := windowsExecutablePattern.FindStringSubmatch(prefix); len(m) > 1 {
+			return m[1]
+		}
 	}
 	// 未识别的带空格应用包路径不能截成 /Applications/Antigravity，
 	// 否则包内无关工具会被当成宿主主程序。
@@ -69,7 +80,7 @@ func processExecutable(s ProcessSnapshot) string {
 
 func isLanguageServerProcess(s ProcessSnapshot) bool {
 	name := path.Base(processExecutable(s))
-	return languageServerNamePattern.MatchString(name) ||
+	return (strings.HasPrefix(name, "language_server") && languageServerNamePattern.MatchString(name)) ||
 		((name == "agy" || name == "agy.exe") &&
 			(hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port") || hasCommandFlag(s.CommandLine, "--app_data_dir")))
 }
@@ -132,16 +143,39 @@ func isStudioProcess(executable string) bool {
 		strings.Contains(executable, "antigravity studio") || strings.Contains(executable, "antigravity_studio")
 }
 
+var (
+	flagValuePatternCache    sync.Map
+	flagPresencePatternCache sync.Map
+)
+
 func commandFlagPattern(flag string) *regexp.Regexp {
-	return regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s]+))`)
+	if cached, ok := flagValuePatternCache.Load(flag); ok {
+		return cached.(*regexp.Regexp)
+	}
+	compiled := regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s]+))`)
+	flagValuePatternCache.Store(flag, compiled)
+	return compiled
 }
 
 func hasCommandFlag(command, flag string) bool {
-	return regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s|$)`).MatchString(command)
+	if !strings.Contains(command, flag) {
+		return false
+	}
+	var pattern *regexp.Regexp
+	if cached, ok := flagPresencePatternCache.Load(flag); ok {
+		pattern = cached.(*regexp.Regexp)
+	} else {
+		pattern = regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s|$)`)
+		flagPresencePatternCache.Store(flag, pattern)
+	}
+	return pattern.MatchString(command)
 }
 
 // extractCommandFlag 接受 --flag value / --flag=value 及带空格的引号值，拒绝前缀匹配。
 func extractCommandFlag(command, flag string) string {
+	if !strings.Contains(command, flag) {
+		return ""
+	}
 	match := commandFlagPattern(flag).FindStringSubmatch(command)
 	if len(match) == 0 {
 		return ""

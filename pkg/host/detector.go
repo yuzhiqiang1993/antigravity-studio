@@ -159,6 +159,52 @@ type hostScan struct {
 	// 此时 PIDs / IsRunning 属于「未知」而非「未运行」，但安装态（磁盘事实）
 	// 与配置态（settings / ownership 收据）仍可独立判定，不能因此短路成未安装。
 	pidsUnavailable bool
+
+	externalEnvRead bool
+	externalUrl     string
+	externalEnvErr  error
+
+	envReceiptRead bool
+	envReceipt     *model.EnvironmentReceipt
+	envReceiptErr  error
+
+	launchReceiptRead bool
+	launchReceipt     *model.LaunchReceipt
+	launchReceiptErr  error
+}
+
+func (s *hostScan) readExternalSystemUrl(ctx context.Context) (string, error) {
+	if s == nil {
+		url, _, err := GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+		return url, err
+	}
+	if !s.externalEnvRead {
+		s.externalUrl, _, s.externalEnvErr = GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+		s.externalEnvRead = true
+	}
+	return s.externalUrl, s.externalEnvErr
+}
+
+func (s *hostScan) readEnvironmentReceipt(store *HostOwnershipStore) (*model.EnvironmentReceipt, error) {
+	if s == nil {
+		return store.ReadEnvironmentReceipt()
+	}
+	if !s.envReceiptRead {
+		s.envReceipt, s.envReceiptErr = store.ReadEnvironmentReceipt()
+		s.envReceiptRead = true
+	}
+	return s.envReceipt, s.envReceiptErr
+}
+
+func (s *hostScan) readLaunchReceipt(store *HostOwnershipStore) (*model.LaunchReceipt, error) {
+	if s == nil {
+		return store.ReadLaunchReceipt()
+	}
+	if !s.launchReceiptRead {
+		s.launchReceipt, s.launchReceiptErr = store.ReadLaunchReceipt()
+		s.launchReceiptRead = true
+	}
+	return s.launchReceipt, s.launchReceiptErr
 }
 
 // pidsFor 返回指定宿主类型的进程 PID 列表。
@@ -262,6 +308,13 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 	if !fresh && m.detectTTL > 0 {
 		if entry, ok := m.detectCache[actualPort]; ok && time.Since(entry.at) < m.detectTTL {
 			return append([]model.HostDetailedStatus(nil), entry.results...), nil
+		}
+		if actualPort == 0 {
+			for _, entry := range m.detectCache {
+				if time.Since(entry.at) < m.detectTTL {
+					return append([]model.HostDetailedStatus(nil), entry.results...), nil
+				}
+			}
 		}
 	}
 
@@ -454,8 +507,8 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.Version = readInstalledAppVersion(status.InstallPath)
 		settingsFile, _ := hostSettingsPath(model.HostTypeIDE)
 		store := GetDefaultOwnershipStore()
-		envReceipt, envErr := store.ReadEnvironmentReceipt()
-		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		envReceipt, envErr := scan.readEnvironmentReceipt(store)
+		launchReceipt, launchErr := scan.readLaunchReceipt(store)
 		ideReceipt, ideErr := store.ReadIdeReceipt()
 		if err := errors.Join(envErr, launchErr, ideErr); err != nil {
 			return status, err
@@ -514,8 +567,8 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		}
 
 		store := GetDefaultOwnershipStore()
-		envReceipt, envErr := store.ReadEnvironmentReceipt()
-		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		envReceipt, envErr := scan.readEnvironmentReceipt(store)
+		launchReceipt, launchErr := scan.readLaunchReceipt(store)
 		if err := errors.Join(envErr, launchErr); err != nil {
 			return status, err
 		}
@@ -551,8 +604,8 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 			shimInstalled = marked
 		}
 		store := GetDefaultOwnershipStore()
-		envReceipt, envErr := store.ReadEnvironmentReceipt()
-		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		envReceipt, envErr := scan.readEnvironmentReceipt(store)
+		launchReceipt, launchErr := scan.readLaunchReceipt(store)
 		if err := errors.Join(envErr, launchErr); err != nil {
 			return status, err
 		}
@@ -573,7 +626,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	}
 
 	// 检查系统全局环境变量残留（如 launchctl / Windows 用户环境残留旧端口）
-	externalUrl, _, envErr := GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+	externalUrl, envErr := scan.readExternalSystemUrl(ctx)
 	if envErr != nil {
 		return status, envErr
 	}
