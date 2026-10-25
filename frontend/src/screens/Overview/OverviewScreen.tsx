@@ -78,6 +78,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     key: HostKey;
     title: string;
     path: string;
+    detectedPath?: string;
   } | null>(null);
 
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
@@ -271,10 +272,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           onConfigurePath={(k) => {
             const currentCustomPath =
               (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
+            const detectedPath = hostMap[k]?.install_path || "";
             setCustomPathDialogState({
               key: k,
               title: getHostMetaTitle(k),
               path: currentCustomPath,
+              detectedPath,
             });
           }}
         />
@@ -303,10 +306,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           onConfigurePath={(k, title) => {
             const currentCustomPath =
               (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
+            const detectedPath = hostMap[k]?.install_path || "";
             setCustomPathDialogState({
               key: k,
               title: title,
               path: currentCustomPath,
+              detectedPath,
             });
           }}
         />
@@ -318,6 +323,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           hostKey={customPathDialogState.key}
           hostTitle={customPathDialogState.title}
           initialPath={customPathDialogState.path}
+          detectedPath={customPathDialogState.detectedPath}
           onSave={async (newPath) => {
             const currentPaths = { ...(config?.custom_host_paths || {}) };
             if (newPath) {
