@@ -26,7 +26,7 @@ import {
 import { resolveSessionColorMap } from './sessionColors';
 import { TopologyCanvas } from './TopologyCanvas';
 import { HostChannelColumn } from './HostChannelColumn';
-import { StudioGatewayHub } from './StudioGatewayHub';
+import { StudioGatewayHub, type HubPinItem } from './StudioGatewayHub';
 import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar, TOPOLOGY_TICKER_HEIGHT } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
@@ -598,6 +598,113 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     [normalizedSessions, isDark]
   );
 
+  // 8. 映射各宿主当前的活跃会话请求 ID 集合
+  const activeRequestsByHost = useMemo(() => {
+    const map: Record<string, string[]> = { app: [], extension: [], cli: [], ide: [] };
+    for (const sess of normalizedSessions) {
+      const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
+      if (hostKey && map[hostKey]) {
+        map[hostKey].push(sess.requestId);
+      }
+    }
+    return map;
+  }, [normalizedSessions]);
+
+  // 9. 计算中枢左右边缘物理引脚端点（严格跟随实际绘制的光缆或虚线，无光缆绝不渲染无头半圆）
+  const { hubLeftPins, hubRightPins } = useMemo(() => {
+    if (!hubCenterBounds || hubCenterBounds.height <= 0) {
+      return { hubLeftPins: [], hubRightPins: [] };
+    }
+
+    const hubTop = hubCenterBounds.y;
+    const leftPins: HubPinItem[] = [];
+    const rightPins: HubPinItem[] = [];
+
+    // --- 中枢左侧引脚 ---
+    if (normalizedSessions.length > 0) {
+      // 存在活跃会话：每个会话在左侧光缆穿入点渲染专属引脚（带工作波纹）
+      normalizedSessions.forEach((sess, idx) => {
+        const anchor = sessionHubLeftAnchors[idx];
+        if (anchor && anchor.y > 0) {
+          const topPx = anchor.y - hubTop;
+          const color = sessionColorMap.get(sess.requestId) ?? 'var(--md-sys-color-primary)';
+          leftPins.push({
+            id: `hub-left-session-${sess.requestId}`,
+            top: topPx,
+            ringColor: `color-mix(in srgb, ${color} 90%, transparent)`,
+            dotColor: color,
+            requestId: sess.requestId,
+            isActive: true,
+          });
+        }
+      });
+    }
+
+    // 宿主待机虚线接入点（仅对没有活跃会话但已连入中枢的宿主展示，无工作波纹）
+    activeHostKeys.forEach((hostKey, idx) => {
+      const hasActive = activeHostIndices.has(idx) || (activeSessionCounts[hostKey] ?? 0) > 0;
+      if (!hasActive && idx < hubLeftAnchors.length) {
+        const anchor = hubLeftAnchors[idx];
+        if (anchor && anchor.y > 0) {
+          const topPx = anchor.y - hubTop;
+          leftPins.push({
+            id: `hub-left-idle-${hostKey}`,
+            top: topPx,
+            ringColor: 'color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)',
+            dotColor: 'var(--md-sys-color-primary)',
+            isActive: false,
+          });
+        }
+      }
+    });
+
+    // --- 中枢右侧引脚 ---
+    if (normalizedSessions.length > 0) {
+      // 存在活跃会话：每个会话在右侧光缆引出点渲染专属引脚（带工作波纹）
+      normalizedSessions.forEach((sess, idx) => {
+        const anchor = hubRightAnchors[idx];
+        if (anchor && anchor.y > 0) {
+          const topPx = anchor.y - hubTop;
+          const color = sessionColorMap.get(sess.requestId) ?? 'var(--md-sys-color-primary)';
+          rightPins.push({
+            id: `hub-right-session-${sess.requestId}`,
+            top: topPx,
+            ringColor: `color-mix(in srgb, ${color} 90%, transparent)`,
+            dotColor: color,
+            requestId: sess.requestId,
+            isActive: true,
+          });
+        }
+      });
+    } else if (idleAnchor && hubRightAnchors.length > 0) {
+      // 全场无会话，连接静息待命卡片：渲染唯一右侧待机出站引脚（无工作波纹）
+      const anchor = hubRightAnchors[0];
+      if (anchor && anchor.y > 0) {
+        const topPx = anchor.y - hubTop;
+        rightPins.push({
+          id: 'hub-right-idle',
+          top: topPx,
+          ringColor: 'color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)',
+          dotColor: 'var(--md-sys-color-primary)',
+          isActive: false,
+        });
+      }
+    }
+
+    return { hubLeftPins: leftPins, hubRightPins: rightPins };
+  }, [
+    hubCenterBounds,
+    normalizedSessions,
+    sessionHubLeftAnchors,
+    sessionColorMap,
+    activeHostKeys,
+    activeHostIndices,
+    activeSessionCounts,
+    hubLeftAnchors,
+    hubRightAnchors,
+    idleAnchor,
+  ]);
+
   const gatewayPort = resolveGatewayPort(summary?.proxy_port);
   const isGatewayRunning = summary?.is_running ?? true;
   const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);
@@ -659,6 +766,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
             onRefreshHost={onRefreshHost}
             onConfigurePath={onConfigurePath}
             onAnchorPositioned={handleHostPositioned}
+            anchorOffsets={hostOffsetByRequest}
+            sessionColors={sessionColorMap}
+            activeRequestsByHost={activeRequestsByHost}
+            onRequestHover={setHoveredRequestId}
           />
         </div>
 
@@ -675,6 +786,9 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
             isDark={isDark}
             onHubPositioned={handleHubPositioned}
             onCopyAddress={onCopyAddress}
+            leftPins={hubLeftPins}
+            rightPins={hubRightPins}
+            onRequestHover={setHoveredRequestId}
           />
         </div>
 

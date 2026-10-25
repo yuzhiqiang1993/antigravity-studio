@@ -23,6 +23,7 @@ import {
   CLI_LAUNCH_COMMAND,
 } from '../types';
 import { hostBrandColor } from './hostTheme';
+import { TopologyPin } from './TopologyPin';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
 
@@ -40,6 +41,10 @@ export interface HostChannelColumnProps {
   onRefreshHost: (hostKey: HostKey) => void;
   onConfigurePath?: (hostKey: HostKey) => void;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
+  anchorOffsets?: Map<string, number>;
+  sessionColors?: Map<string, string>;
+  activeRequestsByHost?: Record<string, string[]>;
+  onRequestHover?: (requestId: string | null) => void;
   className?: string;
 }
 
@@ -57,6 +62,10 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   onRefreshHost,
   onConfigurePath,
   onAnchorPositioned,
+  anchorOffsets,
+  sessionColors,
+  activeRequestsByHost,
+  onRequestHover,
   className,
 }) => {
   // 映射 hostKey -> HostDetailedStatus
@@ -93,6 +102,10 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             onRefreshHost={onRefreshHost}
             onConfigurePath={onConfigurePath}
             onAnchorPositioned={onAnchorPositioned}
+            activeRequests={activeRequestsByHost?.[key] ?? []}
+            anchorOffsets={anchorOffsets}
+            sessionColors={sessionColors}
+            onRequestHover={onRequestHover}
           />
         ))}
       </div>
@@ -115,6 +128,10 @@ interface HostChannelBayItemProps {
   onRefreshHost: (hostKey: HostKey) => void;
   onConfigurePath?: (hostKey: HostKey) => void;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
+  activeRequests?: string[];
+  anchorOffsets?: Map<string, number>;
+  sessionColors?: Map<string, string>;
+  onRequestHover?: (requestId: string | null) => void;
 }
 
 const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
@@ -132,6 +149,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   onRefreshHost,
   onConfigurePath,
   onAnchorPositioned,
+  activeRequests = [],
+  anchorOffsets,
+  sessionColors,
+  onRequestHover,
 }) => {
   const { s } = useTranslation();
   const bayRef = useRef<HTMLDivElement | null>(null);
@@ -238,7 +259,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       ref={bayRef}
       data-topo-host={hostKey}
       onClick={onSelect}
-      className={`group relative rounded-xl border px-2.5 py-2 transition-all duration-150 select-none ${
+      className={`group relative rounded-xl border px-2.5 py-2 transition-all duration-200 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md hover:-translate-y-0.5 ${
         !isInstalled
           ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
           : isSelected
@@ -248,6 +269,36 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               : 'border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-900/60 hover:border-slate-300'
       }`}
     >
+      {/* 物理接驳端口端子 (Jack Pin - 严格跟随连线，无连线时不展示无头半圆) */}
+      {isConnected && (
+        activeRequests.length > 0 ? (
+          activeRequests.map((requestId) => {
+            const offset = anchorOffsets?.get(requestId) ?? 0;
+            const color = sessionColors?.get(requestId) ?? 'var(--md-sys-color-primary)';
+            return (
+              <TopologyPin
+                key={requestId}
+                side="right"
+                top={`calc(50% + ${offset}px)`}
+                ringColor={`color-mix(in srgb, ${color} 90%, transparent)`}
+                dotColor={color}
+                requestId={requestId}
+                onHover={onRequestHover}
+                isActive={true}
+              />
+            );
+          })
+        ) : (
+          <TopologyPin
+            side="right"
+            top="50%"
+            ringColor="color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)"
+            dotColor="var(--md-sys-color-primary)"
+            isActive={false}
+          />
+        )
+      )}
+
       {/* 1. 头部：图标 + 标题 + 运行状态 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -274,8 +325,11 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 </span>
               )}
               {hasUpdate && latestVersion && (
-                <span className="text-[9px] text-amber-500 font-semibold shrink-0 whitespace-nowrap" title={`可更新至 v${latestVersion.replace(/^v/, '')}`}>
-                  ↑ v{latestVersion.replace(/^v/, '')}
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+                  title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                >
+                  <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                 </span>
               )}
             </div>
@@ -286,24 +340,24 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           </div>
         </div>
 
-        {/* 右上角运行状态微标 */}
+        {/* 右上角运行状态微标 (胶囊化规范) */}
         <div className="shrink-0 flex items-center">
           {!isInstalled ? (
-            <span className="text-[9.5px] text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
               未安装
             </span>
           ) : hostKey === 'cli' ? (
-            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               <span>就绪</span>
             </span>
           ) : isRunning ? (
-            <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-500/25 shadow-2xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               <span>已运行</span>
             </span>
           ) : (
-            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               <span>未启动</span>
             </span>

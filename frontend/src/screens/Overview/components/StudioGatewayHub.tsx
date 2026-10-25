@@ -4,7 +4,17 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { formatGroupedInt, splitLatencyText } from '../types';
 import { themePrimary } from './hostTheme';
+import { TopologyPin } from './TopologyPin';
 import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
+
+export interface HubPinItem {
+  id: string;
+  top: number | string;
+  ringColor?: string;
+  dotColor?: string;
+  requestId?: string;
+  isActive?: boolean;
+}
 
 export interface StudioGatewayHubProps {
   gatewayPort: number;
@@ -20,6 +30,11 @@ export interface StudioGatewayHubProps {
   /** 中枢中心图标挂载/尺寸变化时回传真实 DOM 元素 */
   onCenterIconPositioned?: (element: HTMLElement) => void;
   onCopyAddress?: () => void;
+  /** 严格跟随实际接入光缆/虚线的端点引脚（无光缆时不渲染无头半圆） */
+  leftPins?: HubPinItem[];
+  /** 严格跟随实际引出光缆/虚线的端点引脚（无光缆时不渲染无头半圆） */
+  rightPins?: HubPinItem[];
+  onRequestHover?: (requestId: string | null) => void;
   motionEnabled?: boolean;
   className?: string;
 }
@@ -37,6 +52,9 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   onHubPositioned,
   onCenterIconPositioned,
   onCopyAddress,
+  leftPins,
+  rightPins,
+  onRequestHover,
   motionEnabled = true,
   className,
 }) => {
@@ -104,6 +122,34 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
         flexDirection: 'column',
       }}
     >
+      {/* 中枢左侧物理接驳端子 (严格跟随实际接入光缆/虚线，无光缆时不渲染无头半圆) */}
+      {leftPins?.map((pin) => (
+        <TopologyPin
+          key={pin.id}
+          side="left"
+          top={pin.top}
+          ringColor={pin.ringColor ?? (isGatewayRunning ? 'color-mix(in srgb, var(--md-sys-color-primary) 90%, transparent)' : cardBorderColor)}
+          dotColor={pin.dotColor ?? (isGatewayRunning ? primary : 'var(--studio-text-tertiary)')}
+          requestId={pin.requestId}
+          onHover={onRequestHover}
+          isActive={pin.isActive}
+        />
+      ))}
+
+      {/* 中枢右侧物理接驳端子 (严格跟随实际引出光缆/虚线，无光缆时不渲染无头半圆) */}
+      {rightPins?.map((pin) => (
+        <TopologyPin
+          key={pin.id}
+          side="right"
+          top={pin.top}
+          ringColor={pin.ringColor ?? (isGatewayRunning ? 'color-mix(in srgb, var(--md-sys-color-primary) 90%, transparent)' : cardBorderColor)}
+          dotColor={pin.dotColor ?? (isGatewayRunning ? primary : 'var(--studio-text-tertiary)')}
+          requestId={pin.requestId}
+          onHover={onRequestHover}
+          isActive={pin.isActive}
+        />
+      ))}
+
       <div className="flex h-full w-full flex-col items-center justify-between px-3 py-3">
         <HubCenterVisual
           iconRef={iconRef}
