@@ -67,7 +67,17 @@ export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
   useTopologyListFlip(listRef, layoutKey, onMotion);
 
   return (
-    <div className={className ?? 'shrink-0'} style={{ display: 'flex', alignItems: 'center', width: 'clamp(300px, 30vw, 420px)', maxWidth: '40%', minWidth: 0 }}>
+    <div
+      className={className ?? 'shrink-0 transition-all duration-200'}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        // 空态时紧凑收敛 (280px ~ 320px)；有会话时自适应内容宽度 (280px ~ 360px，超大屏自适应至 440px)
+        width: entries.length === 0 ? 'clamp(280px, 20vw, 320px)' : 'fit-content',
+        minWidth: 'clamp(280px, 20vw, 340px)',
+        maxWidth: 'clamp(360px, 26vw, 440px)',
+      }}
+    >
       {entries.length === 0 ? (
         <IdleSessionCard isDark={isDark} onIdleAnchorPositioned={onIdleAnchorPositioned} onMotion={onMotion} />
       ) : (
@@ -122,31 +132,33 @@ const IdleSessionCard: React.FC<{
   return (
     <div
       ref={cardRef}
-      className="relative h-[96px] w-full overflow-hidden rounded-[14px] border"
+      className="relative h-[106px] w-full overflow-hidden rounded-2xl border shadow-2xs transition-all duration-300"
       data-topo-idle-card="true"
       style={{
         backgroundColor: isDark
-          ? 'rgba(15, 23, 42, 0.4)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 60%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
         borderColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        backdropFilter: 'blur(10px)',
       }}
     >
       {/* 左边缘无形物理接入点 */}
       <span ref={anchorRef} className="absolute left-0 top-1/2 h-px w-px" aria-hidden="true" />
 
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3.5">
-        <Route
-          size={24}
-          style={{ color: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 80 : 70}%, transparent)` }}
-        />
-        <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 py-3">
+        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] shrink-0">
+          <Route
+            size={18}
+            style={{ color: 'var(--md-sys-color-primary)' }}
+          />
+        </div>
+        <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100">
           {s.routingIdleTitle}
         </span>
         <span
-          className="text-center text-[12px] leading-4"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+          className="text-center text-[11px] leading-4 text-slate-500 dark:text-slate-400"
         >
           {s.routingIdleDesc}
         </span>

@@ -9,7 +9,6 @@ import type {
   TargetCardNode,
 } from '../types';
 import {
-  dominantFlowPhase,
   normalizeTopologySessions,
   normalizeHostKey,
   targetCardKey,
@@ -26,7 +25,7 @@ import {
 } from './TopologyAnchorGeometry';
 import { resolveSessionColorMap } from './sessionColors';
 import { TopologyCanvas } from './TopologyCanvas';
-import { HostCompactColumn, type HostCompactNode } from './HostCompactColumn';
+import { HostChannelColumn } from './HostChannelColumn';
 import { StudioGatewayHub } from './StudioGatewayHub';
 import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar, TOPOLOGY_TICKER_HEIGHT } from '../TopologyTickerBar';
@@ -47,6 +46,16 @@ export interface OverviewTopologySectionProps {
   isTickerCollapsed?: boolean;
   onTickerCollapseChange?: (collapsed: boolean) => void;
   onCopyAddress?: () => void;
+  actualPort?: number;
+  operatingHost?: string | null;
+  refreshingHost?: string | null;
+  selectedHost?: HostKey | null;
+  onSelectHost?: (key: HostKey) => void;
+  onToggleProxy?: (hostKey: HostKey, currentActive: boolean) => void;
+  onControlHost?: (hostKey: HostKey, action: string) => void;
+  onRefreshHost?: (hostKey: HostKey) => void;
+  onConfigurePath?: (hostKey: HostKey) => void;
+  onViewAllLogs?: () => void;
   className?: string;
 }
 
@@ -61,6 +70,16 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   isTickerCollapsed = false,
   onTickerCollapseChange,
   onCopyAddress,
+  actualPort = 8321,
+  operatingHost,
+  refreshingHost,
+  selectedHost,
+  onSelectHost,
+  onToggleProxy = () => {},
+  onControlHost = () => {},
+  onRefreshHost = () => {},
+  onConfigurePath,
+  onViewAllLogs,
   className,
 }) => {
   const { s } = useTranslation();
@@ -114,6 +133,17 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return SORTED_HOST_KEYS.filter((key) => proxyActive.has(key) || withSessions.has(key));
   }, [hosts, normalizedSessions]);
 
+  const activeSessionCounts = useMemo(() => {
+    const counts: Record<string, number> = { app: 0, extension: 0, cli: 0, ide: 0 };
+    normalizedSessions.forEach((s) => {
+      const key = normalizeHostKey(s.sourceHost) ?? s.sourceHost;
+      if (key && counts[key] !== undefined) {
+        counts[key] += 1;
+      }
+    });
+    return counts;
+  }, [normalizedSessions]);
+
   const hostIndexMap = useMemo(() => {
     const map = new Map<string, number>();
     activeHostKeys.forEach((key, idx) => map.set(key, idx));
@@ -136,19 +166,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return orderedKeys.map((k) => cardMap.get(k)).filter((c): c is TargetCardNode => Boolean(c));
   }, [rawTargetCards, hostIndexMap]);
 
-  // 3. 宿主节点状态（严格按顺序：App -> VS Code -> CLI -> IDE）
-  const hostNodes = useMemo<HostCompactNode[]>(() => {
-    return activeHostKeys.map((key) => {
-      const hostSessions = normalizedSessions.filter(
-        (sess) => (normalizeHostKey(sess.sourceHost) ?? sess.sourceHost) === key
-      );
-      const phases = hostSessions.map((s) => s.phase);
-      const phase = dominantFlowPhase(phases);
-      return { hostType: key, phase, requestIds: hostSessions.map((sess) => sess.requestId) };
-    });
-  }, [normalizedSessions, activeHostKeys]);
-
-  // 4. DOM 测量与锚点采集（全局动态联动同步体系）
+  // 3. DOM 测量与锚点采集（全局动态联动同步体系）
   const [hostBounds, setHostBounds] = useState<Record<string, Bounds>>({});
   const [hubCenterBounds, setHubCenterBounds] = useState<Bounds | null>(null);
   const [targetCardBounds, setTargetCardBounds] = useState<Record<string, Bounds>>({});
@@ -623,45 +641,57 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         />
       </div>
 
-      {/* 2. 上层三列黄金节点布局 (左: 宿主列 | 中: Gateway Hub | 右: 会话目标列) */}
-      <div className="relative z-10 flex-1 flex items-center justify-between px-6 py-4 min-h-[290px]">
-        {/* 左列：开启代理的宿主端点 (宽 228px) */}
-        <HostCompactColumn
-          hosts={hostNodes}
-          isDark={isDark}
-          anchorOffsets={hostOffsetByRequest}
-          sessionColors={sessionColorMap}
-          onRequestHover={setHoveredRequestId}
-          onAnchorPositioned={handleHostPositioned}
-          onMotion={requestMotionSync}
-        />
+      {/* 2. 上层三列黄金节点布局：等比三栏对称网格，确保中央中枢绝对水平居中，超宽屏自适应凝聚 */}
+      <div className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-4 min-h-[300px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
+        {/* 左列：开发工具接入通道机架 (靠左对齐，宽 288px 紧凑机架) */}
+        <div className="justify-self-start">
+          <HostChannelColumn
+            hosts={hosts}
+            activeSessionCounts={activeSessionCounts}
+            actualPort={actualPort}
+            isDark={isDark}
+            operatingHost={operatingHost}
+            refreshingHost={refreshingHost}
+            selectedHost={selectedHost}
+            onSelectHost={onSelectHost}
+            onToggleProxy={onToggleProxy}
+            onControlHost={onControlHost}
+            onRefreshHost={onRefreshHost}
+            onConfigurePath={onConfigurePath}
+            onAnchorPositioned={handleHostPositioned}
+          />
+        </div>
 
-        {/* 中列：高长型科技中枢卡片 (宽 192px x 高 268px) */}
-        <StudioGatewayHub
-          gatewayPort={gatewayPort}
-          isGatewayRunning={isGatewayRunning}
-          totalRequestsToday={totalRequestsToday}
-          avgLatencyText={avgLatencyText}
-          activeChannelsCount={activeChannelsCount}
-          activeSessionCount={normalizedSessions.length}
-          routingStrategyName={routingStrategyName}
-          isDark={isDark}
-          onHubPositioned={handleHubPositioned}
-          onCopyAddress={onCopyAddress}
-        />
+        {/* 中列：Studio 调度中枢 (精准水平居中，宽 176px x 高 268px) */}
+        <div className="justify-self-center">
+          <StudioGatewayHub
+            gatewayPort={gatewayPort}
+            isGatewayRunning={isGatewayRunning}
+            totalRequestsToday={totalRequestsToday}
+            avgLatencyText={avgLatencyText}
+            activeChannelsCount={activeChannelsCount}
+            activeSessionCount={normalizedSessions.length}
+            routingStrategyName={routingStrategyName}
+            isDark={isDark}
+            onHubPositioned={handleHubPositioned}
+            onCopyAddress={onCopyAddress}
+          />
+        </div>
 
-        {/* 右列：目标账号与模型卡片 (自适应弹性宽度 340px ~ 480px) */}
-        <SessionCompactColumn
-          cards={targetCards}
-          isDark={isDark}
-          isPrivacy={isPrivacy}
-          anchorOffsets={targetOffsetByRequest}
-          sessionColors={sessionColorMap}
-          onRequestHover={setHoveredRequestId}
-          onAnchorPositioned={handleTargetCardPositioned}
-          onIdleAnchorPositioned={handleIdleAnchorPositioned}
-          onMotion={requestMotionSync}
-        />
+        {/* 右列：目标账号与模型卡片 (靠右对齐，紧凑宽 250px) */}
+        <div className="justify-self-end">
+          <SessionCompactColumn
+            cards={targetCards}
+            isDark={isDark}
+            isPrivacy={isPrivacy}
+            anchorOffsets={targetOffsetByRequest}
+            sessionColors={sessionColorMap}
+            onRequestHover={setHoveredRequestId}
+            onAnchorPositioned={handleTargetCardPositioned}
+            onIdleAnchorPositioned={handleIdleAnchorPositioned}
+            onMotion={requestMotionSync}
+          />
+        </div>
       </div>
 
       {/* 3. 调度情报底栏 (TopologyTickerBar) 与折叠过渡 */}
@@ -669,8 +699,12 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         onTransitionEnd={(event) => {
           if (event.target === event.currentTarget) syncAllBounds();
         }}
-        className="relative z-20 shrink-0 overflow-hidden transition-[height,opacity] duration-300"
-        style={{ height: isTickerCollapsed ? 0 : TOPOLOGY_TICKER_HEIGHT, opacity: isTickerCollapsed ? 0 : 1 }}
+        className="relative z-20 shrink-0 transition-[height,opacity] duration-300"
+        style={{
+          height: isTickerCollapsed ? 0 : 'auto',
+          minHeight: isTickerCollapsed ? 0 : TOPOLOGY_TICKER_HEIGHT,
+          opacity: isTickerCollapsed ? 0 : 1,
+        }}
       >
         <TopologyTickerBar
           activeSessions={normalizedSessions}
@@ -681,6 +715,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           isDark={isDark}
           isPrivacy={isPrivacy}
           onCollapseClick={() => onTickerCollapseChange?.(!isTickerCollapsed)}
+          onViewAllLogs={onViewAllLogs}
           isCollapsed={isTickerCollapsed}
         />
       </div>

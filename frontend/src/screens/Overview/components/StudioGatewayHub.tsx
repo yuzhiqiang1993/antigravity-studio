@@ -92,14 +92,14 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
       data-topo-hub="true"
       className={`relative ${className ?? 'shrink-0'}`}
       style={{
-        width: 192,
+        width: 184,
         height: 268,
         borderRadius: 20,
         backgroundColor: isDark ? 'rgba(13, 21, 39, 0.94)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
         border: `1.2px solid ${cardBorderColor}`,
         boxShadow: isDark
-          ? '0 8px 20px -12px rgba(0, 0, 0, 0.3)'
-          : '0 6px 16px -10px rgba(15, 23, 42, 0.14)',
+          ? '0 12px 28px -10px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05)'
+          : '0 10px 24px -10px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04)',
         display: 'flex',
         flexDirection: 'column',
       }}
@@ -183,19 +183,19 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
             />
 
             {/* 第一行：活跃会话 & 账号池策略 */}
-            <div className="flex w-full gap-3.5">
+            <div className="flex w-full gap-2.5">
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
                   {s.topologyGatewayActiveSessions}
                 </div>
                 <div
-                  className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums"
+                  className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums"
                   style={{ color: activeSessionCount > 0 ? primary : 'var(--studio-text-primary)' }}
                 >
                   {activeSessionCount}
                   {s.topologyGatewayActiveUnit.trim() !== '' && (
                     <span
-                      className="ml-1 text-[11px] font-normal leading-none"
+                      className="ml-0.5 text-[10.5px] font-normal leading-none"
                       style={{ color: 'var(--studio-text-tertiary)' }}
                     >
                       {s.topologyGatewayActiveUnit}
@@ -205,11 +205,11 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
                   {s.topologyGatewayPoolStrategy}
                 </div>
                 <div
-                  className="mt-0.5 truncate text-[15px] font-semibold leading-5.5"
+                  className="mt-0.5 truncate text-[14px] font-semibold leading-5"
                   style={{ color: 'var(--studio-text-primary)' }}
                   title={strategyName}
                 >
@@ -219,18 +219,18 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
             </div>
 
             {/* 第二行：近期采样 & 平均耗时 */}
-            <div className="flex w-full gap-3.5">
+            <div className="flex w-full gap-2.5">
               <div className="min-w-0 flex-1">
                 <StudioTooltip text={s.topologyGatewayRecentSampleTooltip} className="w-full">
                   <div className="w-full">
-                    <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                    <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
                       {s.topologyGatewayRecentRequests}
                     </div>
-                    <div className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
+                    <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
                       {formattedCount}
                       {s.topologyGatewayRecentUnit.trim() !== '' && (
                         <span
-                          className="ml-1 text-[11px] font-normal leading-none"
+                          className="ml-0.5 text-[10.5px] font-normal leading-none"
                           style={{ color: 'var(--studio-text-tertiary)' }}
                         >
                           {s.topologyGatewayRecentUnit}
@@ -242,15 +242,15 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
                   {s.topologyGatewayAvgLatency}
                 </div>
-                <div className="mt-0.5 text-[15px] font-semibold leading-5.5 tabular-nums">
+                <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
                   <span className="font-mono" style={{ color: isDark ? '#4ADE80' : '#15803D' }}>
                     {latency.value}
                   </span>
                   <span
-                    className="ml-1 text-[11px] font-normal leading-none"
+                    className="ml-0.5 text-[10.5px] font-normal leading-none"
                     style={{ color: 'var(--studio-text-secondary)' }}
                   >
                     {latency.unit}
