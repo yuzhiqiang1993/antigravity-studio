@@ -65,7 +65,7 @@ export interface OverviewState {
 
   fetchSummary: () => Promise<void>;
   fetchOverviewData: () => Promise<void>;
-  fetchHosts: () => Promise<void>;
+  fetchHosts: (fresh?: boolean) => Promise<void>;
   fetchRecentLogs: () => Promise<void>;
   applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
@@ -112,9 +112,9 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     }
   },
 
-  fetchHosts: async () => {
+  fetchHosts: async (fresh: boolean = false) => {
     try {
-      const hosts = await StudioApi.getHosts();
+      const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
       set({ hosts, hostsLoaded: true });
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
@@ -156,6 +156,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       void get().fetchHosts();
       return;
     }
+    let shouldFetchFull = false;
     set((state) => ({
       hosts: state.hosts.map((h) => {
         const matches =
@@ -164,11 +165,28 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
           (targetType === 'cli' && h.type === 'cli') ||
           (targetType === 'ide' && h.type === 'ide');
         if (matches) {
-          return { ...h, integration_state: nextState };
+          const hasInstallChange =
+            typeof event.is_installed === 'boolean' && event.is_installed !== h.is_installed;
+          if (hasInstallChange) {
+            shouldFetchFull = true;
+          }
+          return {
+            ...h,
+            is_installed:
+              typeof event.is_installed === 'boolean' ? event.is_installed : h.is_installed,
+            is_running:
+              typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
+            version: event.version || h.version,
+            install_path: event.install_path || h.install_path,
+            integration_state: nextState,
+          };
         }
         return h;
       }),
     }));
+    if (shouldFetchFull) {
+      void get().fetchHosts();
+    }
   },
 
   toggleHostProxy: async (hostType: string, enabled: boolean) => {

@@ -98,6 +98,29 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   const isIdeInstalled = Boolean(hostMap["ide"]?.is_installed);
 
+  // 挂载及切入概览页时即时同步宿主探测状态
+  useEffect(() => {
+    useOverviewStore.getState().fetchHosts().catch(() => {});
+  }, []);
+
+  // 当存在尚未安装的宿主时，设置 8 秒温和后台探测轮询，一旦全部安装完成立即自动停止
+  const hasUninstalledHosts = useMemo(() => {
+    return (
+      !hostMap['app']?.is_installed ||
+      !hostMap['extension']?.is_installed ||
+      !hostMap['cli']?.is_installed ||
+      !hostMap['ide']?.is_installed
+    );
+  }, [hostMap]);
+
+  useEffect(() => {
+    if (!hasUninstalledHosts) return;
+    const timer = setInterval(() => {
+      useOverviewStore.getState().fetchHosts(true).catch(() => {});
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [hasUninstalledHosts]);
+
   // 探测 Cockpit 插件安装状态（仅在安装了 IDE 时按需探测）
   useEffect(() => {
     if (!isIdeInstalled) {
@@ -212,10 +235,16 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  const handleRefreshHost = (hostKey: HostKey) => {
+  const handleRefreshHost = async (hostKey: HostKey) => {
     setRefreshingHost(hostKey);
-    onRefresh();
-    setTimeout(() => setRefreshingHost(null), 600);
+    try {
+      await useOverviewStore.getState().fetchHosts(true);
+      onRefresh();
+    } catch {
+      onRefresh();
+    } finally {
+      setTimeout(() => setRefreshingHost(null), 600);
+    }
   };
 
   const handleCopyAddress = () => {
