@@ -3989,9 +3989,6 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 		for _, session := range topologySessions {
 			activeSessions = append(activeSessions, session.ToSessionItem())
 		}
-		if s.eventBus != nil {
-			s.eventBus.Emit(EventTopology, topologySessions)
-		}
 	}
 
 	return &model.OverviewData{

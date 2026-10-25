@@ -55,6 +55,7 @@ type lsCandidate struct {
 	CSRFToken string
 	Ports     []int
 	identity  lsPortIdentity
+	findPorts func(context.Context, int) ([]int, error)
 }
 
 // 兼容旧调用方；需要生命周期取消/错误传播的调用方应使用 Context 入口。
@@ -80,19 +81,40 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 	for _, c := range candidates {
 		var candidateErrors []error
 		confirmed := false
-		for _, port := range c.Ports {
-			if err := ctx.Err(); err != nil {
-				return nil, errors.Join(discoveryErr, err)
+		tried := make(map[int]bool, len(c.Ports))
+		tryPorts := func(ports []int) (*string, error) {
+			for _, port := range ports {
+				if tried[port] {
+					continue
+				}
+				tried[port] = true
+				if err := ctx.Err(); err != nil {
+					return nil, errors.Join(discoveryErr, err)
+				}
+				email, err := request(ctx, c, port)
+				if err != nil {
+					candidateErrors = append(candidateErrors, err)
+					continue
+				}
+				confirmed = true
+				lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
+				if email != "" {
+					return &email, nil
+				}
 			}
-			email, err := request(ctx, c, port)
+			return nil, nil
+		}
+		if email, err := tryPorts(c.Ports); email != nil || err != nil {
+			return email, err
+		}
+		if !confirmed && c.findPorts != nil {
+			lsPortCache.Delete(c.identity)
+			discovered, err := c.findPorts(ctx, c.PID)
 			if err != nil {
 				candidateErrors = append(candidateErrors, err)
-				continue
 			}
-			confirmed = true
-			lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
-			if email != "" {
-				return &email, nil
+			if email, reqErr := tryPorts(discovered); email != nil || reqErr != nil {
+				return email, reqErr
 			}
 		}
 		if !confirmed {
@@ -151,6 +173,16 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 		}
 		if cached, ok := lsPortCache.Load(identity); ok {
 			ports = appendUniquePort(ports, cached.(lsCachedPort).Port)
+			if len(ports) > 0 {
+				result = append(result, lsCandidate{
+					PID:       snapshot.PID,
+					CSRFToken: token,
+					Ports:     ports,
+					identity:  identity,
+					findPorts: findPorts,
+				})
+				continue
+			}
 		}
 		// 命令行端口可能是 0；Windows 与 RPC 共用 netstat/PID 校验。
 		discovered, err := findPorts(ctx, snapshot.PID)
