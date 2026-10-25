@@ -3,8 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { releaseObfuscation } from "./scripts/obfuscate-release.mjs";
 
-// 前端绑定统一由 mygo 生成到 src/mygo.ts（见 mygo.config.ts），
-// 不再使用 wails 生成的 bindings 目录，故无需 @wailsio/runtime 的 vite 插件。
+// 前端绑定由 MyGo 生成到 src/mygo.ts（见 mygo.config.ts）。
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => ({
   server: {

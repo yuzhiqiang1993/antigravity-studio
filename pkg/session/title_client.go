@@ -608,14 +608,3 @@ func stripRequestFiller(text string) string {
 	}
 	return trimmed
 }
-
-func truncateRune(s string, maxRunes int) string {
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes])
-}
-
-// 保留 utf8 引用，避免未来调整长度规则时遗漏导入。
-var _ = utf8.RuneCountInString

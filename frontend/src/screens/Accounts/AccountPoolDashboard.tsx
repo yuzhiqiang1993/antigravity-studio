@@ -31,7 +31,7 @@ const PoolControls: React.FC<{
   modelTab: AccountModelTab;
   isDark: boolean;
   showTitle?: boolean;
-}> = ({ relayConfig, onToggleEnabled, onSelectStrategy, modelTab, isDark, showTitle = true }) => {
+}> = ({ relayConfig, onToggleEnabled, onSelectStrategy, modelTab, isDark }) => {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
 

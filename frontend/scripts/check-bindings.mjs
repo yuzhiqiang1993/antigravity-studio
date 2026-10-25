@@ -7,7 +7,7 @@
  *   2. 重新生成时会覆盖手工补充的方法。
  * 结果是前端调用新 RPC 时报 `xxx is not a function`，且只在运行时暴露。
  *
- * 本脚本在 `pnpm build` 前对比 Go 侧 StudioService 的导出方法与 mygo.ts 中的客户端方法，
+ * 本脚本在 `bun run build` 前对比 Go 侧 StudioService 的导出方法与 mygo.ts 中的客户端方法，
  * 不一致时直接失败并给出可执行的修复提示。
  */
 

@@ -421,7 +421,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   );
 };
 
-/** 阶段 -> i18n 键（与 HostCompactColumn 保持同一映射口径） */
+/** 阶段 -> i18n 键 */
 function phaseLabelKey(phase: TargetCardNode['phase']): string {
   switch (phase) {
     case 'DISPATCHING':

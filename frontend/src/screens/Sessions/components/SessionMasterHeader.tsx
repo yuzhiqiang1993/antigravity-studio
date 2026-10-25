@@ -12,11 +12,6 @@ import {
   RefreshCw,
   Timer,
   Check,
-  FolderInput,
-  Trash2,
-  Pencil,
-  Pin,
-  ExternalLink,
   Laptop,
 } from 'lucide-react';
 import { StudioGlassSurface } from '../../../components/StudioGlassSurface';
@@ -136,7 +131,6 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
       })),
     [sourceCountOf]
   );
-
 
   // 规范工程当前选中状态
   const selectedWs = state.currentFilter.selectedWorkspace;
@@ -546,100 +540,5 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
         />
       </div>
     </StudioGlassSurface>
-  );
-};
-
-export interface SessionRowActionsProps {
-  onRename: () => void;
-  onMove: () => void;
-  onReveal: () => void;
-  onDelete: () => void;
-  onTogglePin?: () => void;
-  isPinned?: boolean;
-}
-
-/** 会话卡片行内操作工具栏（导出供其他场景复用） */
-export const SessionRowActions: React.FC<SessionRowActionsProps> = ({
-  onRename,
-  onMove,
-  onReveal,
-  onDelete,
-  onTogglePin,
-  isPinned = false,
-}) => {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-1">
-      {onTogglePin && (
-        <StudioTooltip text={t('sessionsTogglePin' as never) || '切换置顶'}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePin();
-            }}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
-              isPinned
-                ? 'border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-primary-container,#E0F2FE)] text-[var(--studio-text-accent)]'
-                : 'border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] hover:text-[var(--studio-text-primary,#0F172A)]'
-            }`}
-          >
-            <Pin size={13} />
-          </button>
-        </StudioTooltip>
-      )}
-
-      <StudioTooltip text={t('sessionsMoveWorkspace' as never) || '迁移工作区'}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onMove();
-          }}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/5"
-        >
-          <FolderInput size={13} />
-        </button>
-      </StudioTooltip>
-
-      <StudioTooltip text={t('sessionsRename' as never) || '重命名标题'}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRename();
-          }}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/5"
-        >
-          <Pencil size={13} />
-        </button>
-      </StudioTooltip>
-
-      <StudioTooltip text={t('sessionsOpenWorkspace' as never) || '打开所属项目目录'}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onReveal();
-          }}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/5"
-        >
-          <ExternalLink size={13} />
-        </button>
-      </StudioTooltip>
-
-      <StudioTooltip text={t('sessionsDelete' as never) || '删除会话'}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-status-error,#EF4444)] hover:border-[var(--studio-status-error,#EF4444)]/40 hover:bg-rose-50 dark:hover:bg-rose-950/20"
-        >
-          <Trash2 size={13} />
-        </button>
-      </StudioTooltip>
-    </div>
   );
 };

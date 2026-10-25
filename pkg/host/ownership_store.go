@@ -612,24 +612,6 @@ func unsetSystemEnvironmentUrlDefault() error {
 	return os.Unsetenv(EnvironmentKey)
 }
 
-// cleanStudioHttpProxy 仅清理指向 Studio 回环端口的 http.proxy，保留用户外部科学上网代理
-func cleanStudioHttpProxy(content string, proxyPort int) string {
-	target := fmt.Sprintf("127.0.0.1:%d", proxyPort)
-	if !strings.Contains(content, target) {
-		return content
-	}
-	// 简单安全的逐行或关键字替换
-	lines := strings.Split(content, "\n")
-	var result []string
-	for _, line := range lines {
-		if strings.Contains(line, "http.proxy") && strings.Contains(line, target) {
-			continue // 剔除针对 studio 端口的代理行
-		}
-		result = append(result, line)
-	}
-	return strings.Join(result, "\n")
-}
-
 // IDE 端点相关的行内/整行正则（1:1 对齐 CMP `HostOwnershipStore.IDE_ENDPOINT_REGEX` / `IDE_LINE_REGEX`）。
 var (
 	ideEndpointRegex = regexp.MustCompile(`"` + regexp.QuoteMeta(IdeSettingKey) + `"\s*:\s*"([^"]*)"`)

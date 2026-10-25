@@ -3,8 +3,6 @@ bin
 frontend/dist
 frontend/node_modules
 frontend/.bindings-tmp*
-build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 .DS_Store
 .idea/
 .agents/
@@ -19,8 +17,8 @@ node_modules/
 *.exe
 *.dmg
 build/darwin-*/
-build/windows/
-build/linux/
+build/windows-*/
+build/linux-*/
 .mygo/
 
 build/.staging*

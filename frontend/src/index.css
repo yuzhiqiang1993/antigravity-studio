@@ -226,27 +226,6 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
   display: none;
 }
 
-/* Studio Elevations */
-.studio-elevation-0 { box-shadow: none; }
-.studio-elevation-1 { box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.02); }
-.studio-elevation-2 { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.03); }
-.studio-elevation-3 { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.03); }
-.studio-elevation-4 { box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.04); }
-.studio-elevation-5 { box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.18); }
-
-.studio-card-shadow {
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 2px 8px -1px rgba(0, 0, 0, 0.03);
-}
-
-.studio-card-hover {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.studio-card-hover:hover {
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.08);
-  border-color: var(--md-sys-color-primary, #0284c7);
-}
-
 /* ==========================================================================
    Status Semantic Tokens (1:1 对齐 CMP AppTokens.lightStatusColors / darkStatusColors)
    ========================================================================== */
@@ -433,7 +412,6 @@ html.dark {
   [data-topo-card-key], [data-topo-host] { transition: none !important; }
 }
 
-
 .studio-ticker-enter {
   animation: studio-ticker-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -522,16 +500,6 @@ html.dark {
   animation: studio-rotate 800ms linear infinite;
 }
 
-/* 徽章脉冲 (1:1 对齐 CMP AppTokens.Motion.badgePulse = 900ms) */
-@keyframes studio-badge-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
-}
-
-.studio-badge-pulse {
-  animation: studio-badge-pulse 900ms ease-in-out infinite;
-}
-
 /* 页面导航进入 (1:1 对齐 CMP AppTokens.Motion.navigationEnter = 180ms) */
 @keyframes studio-navigation-enter {
   from {
@@ -562,20 +530,6 @@ html.dark {
 
 .studio-card-enter {
   animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 宿主网格三态切换 (1:1 对齐 CMP AnimatedContent fadeIn navigationEnter = 180ms) */
-@keyframes studio-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.studio-fade-in {
-  animation: studio-fade-in 180ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 /* 选中态左侧主色条：从中心纵向展开，避免直接闪现 (220ms) */
@@ -627,8 +581,7 @@ html.dark {
   .studio-accent-bar,
   .studio-card-flash,
   .studio-card-enter,
-  .studio-navigation-enter,
-  .studio-dialog-enter {
+  .studio-navigation-enter {
     animation: none;
   }
 
@@ -636,59 +589,6 @@ html.dark {
     animation: none;
     width: 100%;
   }
-}
-
-/* 对话框进入 (1:1 对齐 CMP AppTokens.Motion.containerEnter = 220ms) */
-@keyframes studio-dialog-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.studio-dialog-enter {
-  animation: studio-dialog-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* ==========================================================================
-   Studio Modal Glass Backdrop (100% 全屏硬件加速毛玻璃遮罩)
-   ========================================================================== */
-.studio-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 9990;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background-color: var(--studio-modal-scrim);
-  background-image: var(--studio-modal-scrim-glow);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  backdrop-filter: blur(16px) saturate(180%);
-  transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1),
-              background-color 180ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-/* 抽屉从右侧滑入 (1:1 对齐 CMP AppTokens.Motion.containerEnter = 220ms) */
-@keyframes studio-drawer-enter {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.studio-drawer-enter {
-  animation: studio-drawer-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 /* ==========================================================================
@@ -722,27 +622,10 @@ html.dark {
 @media (prefers-reduced-motion: reduce) {
   .studio-skeleton-shimmer,
   .studio-spin,
-  .studio-badge-pulse,
   .studio-navigation-enter,
-  .studio-card-enter,
-  .studio-fade-in,
-  .studio-dialog-enter,
-  .studio-drawer-enter {
+  .studio-card-enter {
     animation: none !important;
   }
-}
-
-/* ==========================================================================
-   Version Chip — 宿主卡片版本号胶囊
-   ========================================================================== */
-.studio-version-chip {
-  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.studio-version-chip:hover {
-  background-color: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
-  color: var(--md-sys-color-primary);
 }
 
 /* ==========================================================================
@@ -905,4 +788,3 @@ select:focus-visible {
   --app-region: no-drag;
   -webkit-app-region: no-drag;
 }
-

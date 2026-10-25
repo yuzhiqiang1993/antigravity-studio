@@ -114,23 +114,6 @@ export const LocalOfferIcon: React.FC<IconProps> = ({ size = 16, className = '',
 );
 
 /**
- * 选号顺位双向箭头 (1:1 对齐 CMP Icons.Outlined.SwapVert)
- */
-export const SwapVertIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z" />
-  </svg>
-);
-
-/**
  * 升序与降序箭头 (1:1 对齐 CMP Icons.Outlined.ArrowDownward / ArrowUpward)
  */
 export const ArrowDownwardIcon: React.FC<IconProps> = ({ size = 14, className = '', style }) => (
@@ -243,107 +226,6 @@ export const ChevronDownIcon: React.FC<IconProps> = ({ size = 14, className = ''
   </svg>
 );
 
-/**
- * 概览导航图标 (1:1 对齐 CMP Icons.Outlined.Dashboard)
- */
-export const DashboardIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M19 5v2h-4V5h4M9 5v6H5V5h4m10 8v6h-4v-6h4M9 17v2H5v-2h4M21 3h-8v6h8V3zM11 3H3v10h8V3zm10 8h-8v10h8V11zm-10 4H3v6h8v-6z" />
-  </svg>
-);
-
-/**
- * 账号导航图标 (1:1 对齐 CMP Icons.Outlined.AccountCircle)
- */
-export const AccountCircleIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z" />
-  </svg>
-);
-
-/**
- * 模型导航图标 (1:1 对齐 CMP Icons.Outlined.Memory)
- */
-export const MemoryIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z" />
-  </svg>
-);
-
-/**
- * 会话导航图标 (1:1 对齐 CMP Icons.Outlined.Forum)
- */
-export const ForumIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M15 4v7H5.17l-.59.59-.58.58V4h11m1-2H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1V3c0-.55-.45-1-1-1zm5 4h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1z" />
-  </svg>
-);
-
-/**
- * 用量导航图标 (1:1 对齐 CMP Icons.Outlined.BarChart)
- */
-export const BarChartIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M4 9h4v11H4zm12 4h4v7h-4zm-6-9h4v16h-4z" />
-  </svg>
-);
-
-/**
- * 日志导航图标 (1:1 对齐 CMP Icons.Outlined.Description)
- */
-export const DescriptionIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z" />
-  </svg>
-);
 
 /**
  * 设置导航图标 (1:1 对齐 CMP Icons.Outlined.Settings)

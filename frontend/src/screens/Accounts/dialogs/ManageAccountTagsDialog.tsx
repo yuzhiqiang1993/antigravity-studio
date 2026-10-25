@@ -24,7 +24,6 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
   onCreateTag,
   onRenameTag,
   onDeleteTag,
-  isDark,
 }) => {
   const { t } = useTranslation();
 
