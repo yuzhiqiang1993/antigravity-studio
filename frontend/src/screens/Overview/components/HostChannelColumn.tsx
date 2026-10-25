@@ -173,6 +173,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const version = h?.version;
                 const hasUpdate = Boolean(h?.has_update);
                 const latestVersion = h?.latest_version;
+                const updateUrl = h?.version_update_url || meta.officialUrl;
 
                 return (
                   <div
@@ -203,12 +204,16 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                             </span>
                           )}
                           {hasUpdate && latestVersion && (
-                            <span
+                            <a
+                              href={updateUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
                               className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
                             >
                               <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-                            </span>
+                            </a>
                           )}
                           {isRunning && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
@@ -333,6 +338,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const version = idleHost?.version;
                 const hasUpdate = Boolean(idleHost?.has_update);
                 const latestVersion = idleHost?.latest_version;
+                const updateUrl = idleHost?.version_update_url || idleMeta.officialUrl;
 
                 return (
                   <div
@@ -365,12 +371,16 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                             </span>
                           )}
                           {hasUpdate && latestVersion && (
-                            <span
+                            <a
+                              href={updateUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
                               className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
                             >
                               <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-                            </span>
+                            </a>
                           )}
                           {isRunning && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
@@ -572,6 +582,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   const latestVersion = host?.latest_version || '';
   const brand = hostBrandColor(hostKey, isDark);
   const meta = getHostMeta(hostKey, s);
+  const updateUrl = host?.version_update_url || meta.officialUrl;
 
   const handleCopyCliLaunch = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -659,12 +670,16 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 </span>
               )}
               {hasUpdate && latestVersion && (
-                <span
+                <a
+                  href={updateUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                  title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                  title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
                 >
                   <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-                </span>
+                </a>
               )}
             </div>
             {/* 宽屏时展示富描述 */}
