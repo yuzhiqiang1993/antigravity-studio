@@ -47,7 +47,7 @@ export interface OfficialModelsViewProps {
  * - 工具栏：测试连接 / 刷新 / 原始 JSON / 修改后 JSON（后两者仅调试模式可见）；
  * - 骨架屏：首次拉取且无数据时展示 6 张 SkeletonCard；
  * - 空态：无账号引导跳转账号页，有账号引导刷新；
- * - 网格：以 360px 最小卡宽按容器自适应列数，卡片经状态工厂派生。
+ * - 网格：以 310px 最小卡宽按容器自适应列数，卡片经状态工厂派生。
  */
 export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
   groupedModels,
@@ -180,7 +180,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
 
       {/* 内容区 */}
       {groupedModels.length === 0 && isFetching ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,360px),1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
           {Array.from({ length: 6 }).map((_, index) => (
             <SkeletonCard key={index} height={180} />
           ))}
@@ -252,7 +252,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,360px),1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
           {cards.map((card) => (
             <UniversalModelCard key={card.key} state={card.state} testStatus={card.testStatus} />
           ))}
