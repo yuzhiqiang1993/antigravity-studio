@@ -1,11 +1,11 @@
-import React, { useState, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useLayoutEffect, useMemo, useRef, useCallback, useEffect } from 'react';
 import { ChevronDown, GitBranch, Clock } from 'lucide-react';
-import chevronDown from 'react-useanimations/lib/chevronDown';
+import gsap from 'gsap';
 import type { ActivityLog, ActivityPayload, TopologyEvent } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
 import { StudioApi } from '../../ipc/bindings';
+import { prefersReducedMotion, popElement } from '../../components/motion/gsapMotion';
 
 import { isPhaseInFlight, maskOverviewEmail, type TopologySession } from './types';
 import { useTickerQueue } from './useTickerQueue';
@@ -28,6 +28,7 @@ export interface TopologyTickerBarProps {
   isPrivacy?: boolean;
 
   onViewAllLogs?: () => void;
+  onLayoutMotion?: (durationMs: number) => void;
 }
 
 /** Only request changes animate; elapsed time and response metadata update in place. */
@@ -58,17 +59,23 @@ function TickerContentTransition({ itemKey, children }: { itemKey: string; child
 /** Live FIFO only: logs complete known requests, never initiate history playback. */
 export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   activeSessions = [], recentLogs = [], isGatewayRunning, isDark = false,
-  isPrivacy = false, onViewAllLogs,
+  isPrivacy = false, onViewAllLogs, onLayoutMotion,
 }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
   const config = useModelStore((state) => state.config);
   const [isHovered, setIsHovered] = useState(false);
   const [isListExpanded, setIsListExpanded] = useState(true);
-  const [filterMode, setFilterMode] = useState<'all' | 'relayed' | 'error'>('all');
+  const [filterMode, setFilterMode] = useState<string>('all');
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(false);
+
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const arrowIconRef = useRef<HTMLSpanElement | null>(null);
+  const tableBodyRef = useRef<HTMLDivElement | null>(null);
+  const errorBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const isFirstRender = useRef(true);
 
   const logMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
@@ -113,9 +120,16 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy).reverse(),
     [activeSessions, recentLogs, language, isPrivacy]);
 
-  const relayedCount = useMemo(() =>
-    allDispatches.filter((d) => d.isRelayed || (d.hostAccount && d.account && d.hostAccount !== d.account)).length,
-    [allDispatches]);
+  const strategyFacets = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of allDispatches) {
+      const label = d.official ? d.strategyLabel : (d.provider || '第三方服务');
+      if (label && label !== '策略未记录' && label !== 'Strategy not recorded') {
+        counts.set(label, (counts.get(label) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).map(([label, count]) => ({ label, count }));
+  }, [allDispatches]);
 
   const errorCount = useMemo(() =>
     allDispatches.filter((d) => d.statusTone === 'error').length,
@@ -123,10 +137,10 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
   const displayDispatches = useMemo(() => {
     let list = allDispatches;
-    if (filterMode === 'relayed') {
-      list = list.filter((d) => d.isRelayed || (d.hostAccount && d.account && d.hostAccount !== d.account));
-    } else if (filterMode === 'error') {
+    if (filterMode === 'error') {
       list = list.filter((d) => d.statusTone === 'error');
+    } else if (filterMode !== 'all') {
+      list = list.filter((d) => (d.official ? d.strategyLabel : (d.provider || '第三方服务')) === filterMode);
     }
     return list.slice(0, 15);
   }, [allDispatches, filterMode]);
@@ -139,9 +153,8 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     currentItem.official && currentItem.requestedModel ? currentItem.requestedModel : currentItem.displayModel,
     config,
   );
-  const upstreamModel = currentItem?.responseModel || currentItem?.upstreamModel || '';
-  const showUpstream = Boolean(upstreamModel && modelName
-    && upstreamModel.replace(/^models\//i, '').toLowerCase() !== modelName.replace(/^models\//i, '').toLowerCase());
+  const upstreamModel = (currentItem?.responseModel || currentItem?.upstreamModel || '').replace(/^models\//i, '').trim();
+  const showUpstream = Boolean(upstreamModel);
   const isReported = Boolean(currentItem?.responseModel);
   const modelDetails = currentItem ? [
     `${en ? 'Source' : '会话来源'}: ${display(currentItem.source)}`,
@@ -167,27 +180,139 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
         : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300';
   const handleToggle = () => {
-    setIsListExpanded((prev) => !prev);
-
+    setIsListExpanded((prev) => {
+      const next = !prev;
+      onLayoutMotion?.(320);
+      return next;
+    });
   };
 
+  // 1. GSAP 精准驱动折叠/展开箭头 180 度翻转动效
+  useLayoutEffect(() => {
+    if (!arrowIconRef.current) return;
+    if (isFirstRender.current) {
+      gsap.set(arrowIconRef.current, { rotation: isListExpanded ? 180 : 0 });
+      return;
+    }
+    const reduced = prefersReducedMotion();
+    gsap.to(arrowIconRef.current, {
+      rotation: isListExpanded ? 180 : 0,
+      duration: reduced ? 0 : 0.28,
+      ease: 'power2.out',
+      overwrite: 'auto',
+    });
+  }, [isListExpanded]);
+
+  // 2. GSAP 驱动抽屉高度从 0 到真实高度及透明度渐变手风琴动效
+  useLayoutEffect(() => {
+    const el = drawerRef.current;
+    if (!el) return;
+
+    if (isFirstRender.current) {
+      if (!isListExpanded) {
+        gsap.set(el, { height: 0, autoAlpha: 0, overflow: 'hidden', display: 'none' });
+      } else {
+        gsap.set(el, { height: 'auto', autoAlpha: 1, overflow: 'visible', display: 'block' });
+      }
+      return;
+    }
+
+    const reduced = prefersReducedMotion();
+
+    if (isListExpanded) {
+      el.style.display = 'block';
+      el.style.overflow = 'hidden';
+      // 临时测量自适应目标高度
+      gsap.set(el, { height: 'auto', autoAlpha: 0 });
+      const targetHeight = el.scrollHeight;
+      gsap.set(el, { height: 0, autoAlpha: 0 });
+
+      gsap.to(el, {
+        height: targetHeight,
+        autoAlpha: 1,
+        duration: reduced ? 0 : 0.32,
+        ease: 'power3.out',
+        overwrite: 'auto',
+        onComplete: () => {
+          if (drawerRef.current) {
+            drawerRef.current.style.height = 'auto';
+            drawerRef.current.style.overflow = 'visible';
+          }
+        },
+      });
+    } else {
+      const currentHeight = el.offsetHeight;
+      el.style.overflow = 'hidden';
+
+      gsap.fromTo(
+        el,
+        { height: currentHeight, autoAlpha: 1 },
+        {
+          height: 0,
+          autoAlpha: 0,
+          duration: reduced ? 0 : 0.25,
+          ease: 'power3.inOut',
+          overwrite: 'auto',
+          onComplete: () => {
+            if (drawerRef.current) {
+              drawerRef.current.style.height = '0px';
+              drawerRef.current.style.overflow = 'hidden';
+              drawerRef.current.style.display = 'none';
+            }
+          },
+        }
+      );
+    }
+  }, [isListExpanded]);
+
+  // 3. 抽屉展开或过滤切换时，调度数据行交错（stagger）丝滑入场
+  useLayoutEffect(() => {
+    if (!isListExpanded || !tableBodyRef.current || prefersReducedMotion()) return;
+    const rows = tableBodyRef.current.querySelectorAll('.dispatch-table-row');
+    if (rows.length === 0) return;
+
+    gsap.fromTo(
+      rows,
+      { autoAlpha: 0, y: 6 },
+      {
+        autoAlpha: 1,
+        y: 0,
+        duration: 0.22,
+        stagger: 0.025,
+        ease: 'power2.out',
+        overwrite: 'auto',
+        clearProps: 'transform',
+      }
+    );
+  }, [filterMode, displayDispatches.length, isListExpanded]);
+
+  // 4. 异常数量增加时的微弹跳动画
+  const prevErrorCount = useRef(errorCount);
+  useEffect(() => {
+    if (prevErrorCount.current !== errorCount && errorCount > 0) {
+      popElement(errorBadgeRef.current, 1.25);
+    }
+    prevErrorCount.current = errorCount;
+  }, [errorCount]);
+
+  useEffect(() => {
+    isFirstRender.current = false;
+  }, []);
+
   const collapseButton = (
-    <StudioAnimatedIcon
-      animation={chevronDown}
-      fallback={<ChevronDown size={14} className={isListExpanded ? 'rotate-180' : ''} />}
-      size={14}
-      interaction="click-toggle"
-      active={isListExpanded}
-      render={(events, icon) => (
-        <button type="button" {...events} onClick={handleToggle} aria-expanded={isListExpanded}
-          className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
-          title={isListExpanded
-            ? (en ? 'Collapse dispatch details' : '收起调度记录')
-            : (en ? 'Expand dispatch details' : '展开调度记录')}>
-          {icon}
-        </button>
-      )}
-    />
+    <button
+      type="button"
+      onClick={handleToggle}
+      aria-expanded={isListExpanded}
+      className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors active:scale-95"
+      title={isListExpanded
+        ? (en ? 'Collapse dispatch details' : '收起调度记录')
+        : (en ? 'Expand dispatch details' : '展开调度记录')}
+    >
+      <span ref={arrowIconRef} className="inline-flex items-center justify-center w-3.5 h-3.5">
+        <ChevronDown size={14} />
+      </span>
+    </button>
   );
 
   return (
@@ -206,7 +331,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       <div style={{ height: TOPOLOGY_TICKER_HEIGHT }}>
         <TickerContentTransition key={`${language}-${isPrivacy}`} itemKey={currentItem?.id ?? 'idle'}>
           {!currentItem ? (
-            <div className="flex h-full min-h-0 items-center justify-between gap-3 px-5 text-xs">
+            <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-xs">
               <div className="flex min-w-0 items-center gap-2.5">
                 <GitBranch size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
                 <span className="shrink-0 font-semibold text-slate-800 dark:text-slate-200">{s.topologyTickerLatestDispatch}</span>
@@ -217,7 +342,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex h-full min-h-0 flex-col justify-center gap-1 px-5 py-2 text-xs">
+            <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full flex h-full min-h-0 flex-col justify-center gap-1 px-6 py-2 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
                   <GitBranch size={13} className="shrink-0 text-[var(--md-sys-color-primary)]" />
@@ -225,7 +350,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
                   </span>
                   <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
-                    <span className="block truncate text-slate-600 dark:text-slate-300">
+                    <span className="block truncate text-slate-700 dark:text-slate-200">
                       {en ? 'Session from ' : '来自'}<span className="font-semibold text-[var(--studio-text-accent)]">{display(currentItem.source)}</span>
                       {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
                       {en ? ' chose ' : ' 的会话，选择的是'}
@@ -236,16 +361,16 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {queuedCount > 0 && (
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                    <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200"
                       title={en ? `${queuedCount} dispatches waiting` : `${queuedCount} 条调度等待展示`}>
-                      {en ? 'Queued' : '待展示'} <span className="font-semibold text-slate-800 dark:text-slate-100">{queuedCount}</span>
+                      {en ? 'Queued' : '待展示'} <span className="font-semibold text-slate-900 dark:text-slate-100">{queuedCount}</span>
                     </span>
                   )}
-                  <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] ${statusClass}`}>
+                  <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${statusClass}`}>
                     <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'animate-pulse' : ''}`} />{currentItem.statusText}
                   </span>
                   {currentItem.timeStr !== '--:--:--' && (
-                    <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                    <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-200">
                       <Clock size={10} className="text-slate-500 dark:text-slate-400" />{currentItem.timeStr}
                     </span>
                   )}
@@ -278,12 +403,12 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       </span>
                     </StudioTooltip>
                   )}
-                  <span className="min-w-0 truncate text-slate-600 dark:text-slate-300" title={display(currentItem.reason)}>
+                  <span className="min-w-0 truncate text-slate-700 dark:text-slate-300 font-normal" title={display(currentItem.reason)}>
                     {display(currentItem.reason)}
                   </span>
 
                 </div>
-                <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300">
 
                   <span>{currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')} <span className="font-semibold text-slate-800 dark:text-slate-100">{formatDuration(currentItem.durationMs)}</span></span>
                   {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
@@ -300,12 +425,15 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         </TickerContentTransition>
       </div>
 
-      {/* 展开的调度明细抽屉列表 */}
-      {isListExpanded && (
-        <div className="border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-5 py-3 select-text">
-          <div className="flex items-center justify-between pb-2.5 mb-1.5 border-b border-slate-100 dark:border-slate-800/80 text-xs">
+      {/* 展开的调度明细抽屉列表（由 GSAP 驱动平滑手风琴折叠展开高度及淡入淡出动效） */}
+      <div
+        ref={drawerRef}
+        className="border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 py-3 select-text"
+      >
+        <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full px-6">
+          <div className="flex items-center justify-between pb-2.5 mb-1.5 border-b border-slate-200/60 dark:border-slate-800 text-xs">
             <div className="flex items-center gap-3">
-              <span className="font-bold text-slate-800 dark:text-slate-200 text-xs tracking-tight">
+              <span className="font-bold text-slate-900 dark:text-slate-100 text-xs tracking-tight">
                 {s.dispatchTableTitle || '最近调度记录'}
               </span>
 
@@ -314,42 +442,55 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterMode('all')}
-                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer ${
+                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer ${
                     filterMode === 'all'
-                      ? 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-2xs font-semibold'
-                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
                   {s.dispatchTableFilterAll || '全部'} ({allDispatches.length})
                 </button>
+                {strategyFacets.map((facet) => {
+                  const isSelected = filterMode === facet.label;
+                  return (
+                    <button
+                      key={facet.label}
+                      type="button"
+                      onClick={() => setFilterMode(isSelected ? 'all' : facet.label)}
+                      className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer flex items-center gap-1 ${
+                        isSelected
+                          ? 'bg-white dark:bg-slate-700 text-[var(--studio-text-accent)] shadow-2xs font-bold'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <span>{facet.label}</span>
+                      <span
+                        className={`inline-block px-1 py-0.1 text-[9px] rounded-full font-bold ${
+                          isSelected
+                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] text-[var(--studio-text-accent)]'
+                            : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {facet.count}
+                      </span>
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
-                  onClick={() => setFilterMode('relayed')}
-                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer flex items-center gap-1 ${
-                    filterMode === 'relayed'
-                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-2xs font-semibold'
-                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <span>{s.dispatchTableFilterRelayed || '仅看代跑'}</span>
-                  {relayedCount > 0 && (
-                    <span className="px-1 py-0.1 text-[9px] rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold">
-                      {relayedCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterMode('error')}
-                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all cursor-pointer flex items-center gap-1 ${
+                  onClick={() => setFilterMode(filterMode === 'error' ? 'all' : 'error')}
+                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer flex items-center gap-1 ${
                     filterMode === 'error'
-                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-2xs font-semibold'
-                      : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
+                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
-                  <span>{s.dispatchTableFilterErrors || '异常/限流'}</span>
+                  <span>{s.dispatchTableFilterErrors || '异常与限流'}</span>
                   {errorCount > 0 && (
-                    <span className="px-1 py-0.1 text-[9px] rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold">
+                    <span
+                      ref={errorBadgeRef}
+                      className="inline-block px-1 py-0.1 text-[9px] rounded-full bg-rose-500/20 text-rose-800 dark:text-rose-200 font-bold"
+                    >
                       {errorCount}
                     </span>
                   )}
@@ -361,7 +502,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
               <button
                 type="button"
                 onClick={onViewAllLogs}
-                className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer flex items-center gap-1"
+                className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer flex items-center gap-1 active:scale-95 transition-transform"
               >
                 <span>{s.dispatchTableOpenAll || '查看完整日志 ↗'}</span>
               </button>
@@ -369,18 +510,18 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
           </div>
 
           {/* 表头规范化 */}
-          <div className="grid grid-cols-[70px_110px_minmax(140px,1.2fr)_95px_minmax(180px,1.5fr)_90px_80px] items-center gap-3 py-1.5 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="grid grid-cols-[72px_minmax(96px,110px)_minmax(230px,1.8fr)_minmax(76px,86px)_minmax(200px,1.3fr)_minmax(80px,0.75fr)_minmax(76px,0.7fr)] items-center gap-3 py-1.5 px-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800 tracking-wider">
             <span>{en ? 'Time' : '时间'}</span>
             <span>{en ? 'Tool' : '来源工具'}</span>
-            <span>{en ? 'Model' : '请求模型'}</span>
+            <span>{en ? 'Model / Upstream' : '请求 / 上游模型'}</span>
             <span>{en ? 'Strategy' : '调度策略'}</span>
             <span>{en ? 'Account' : '调度账号'}</span>
-            <span>{en ? 'Tokens' : 'Token / 缓存'}</span>
+            <span className="text-right">{en ? 'Tokens' : 'Token / 缓存'}</span>
             <span className="text-right">{en ? 'Duration' : '耗时'}</span>
           </div>
 
           {displayDispatches.length > 0 ? (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/60 max-h-[300px] overflow-y-auto studio-scroll-visible pr-0.5">
+            <div ref={tableBodyRef} className="divide-y divide-slate-100 dark:divide-slate-800/60">
               {displayDispatches.map((dispatch) => {
                 const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
                 const modelDisplay = readableModelName(
@@ -388,9 +529,34 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
                   config,
                 );
+                const rowUpstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
+                const isUpstreamDifferent = Boolean(
+                  rowUpstreamModel && rowUpstreamModel.toLowerCase() !== modelDisplay.replace(/^models\//i, '').toLowerCase()
+                );
+                const rowModelTooltip = [
+                  `${en ? 'Requested model' : '请求模型'}: ${dispatch.requestedModel || modelDisplay}`,
+                  dispatch.runtimeModel && `${en ? 'Configured mapping' : '配置映射'}: ${dispatch.runtimeModel}`,
+                  dispatch.upstreamModel && `${en ? 'Sent upstream' : '实际发往'}: ${dispatch.upstreamModel}`,
+                  dispatch.responseModel && `${en ? 'Reported upstream' : '实际响应'}: ${dispatch.responseModel}`,
+                ].filter(Boolean).join('\n');
+
+                const hasDifferentHost = Boolean(dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account);
+                const rowAccountTooltip = hasDifferentHost
+                  ? [
+                      en ? '【Relayed Dispatch】' : '【代跑调度】',
+                      `${en ? 'Host Account' : '宿主账号'}: ${dispatch.hostAccount}`,
+                      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+                      dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
+                      dispatch.reason && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
+                    ].filter(Boolean).join('\n')
+                  : [
+                      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+                      dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
+                      dispatch.reason && dispatch.reason !== dispatch.strategyLabel && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
+                    ].filter(Boolean).join('\n');
+
                 const strategyDisplay = dispatch.official ? dispatch.strategyLabel : s.topologyTickerThirdPartyService;
                 const duration = dispatch.durationMs;
-                const isRelayedDecision = dispatch.isRelayed || (Boolean(dispatch.hostAccount) && Boolean(dispatch.account) && dispatch.hostAccount !== dispatch.account);
 
                 const durationDotColor = dispatch.statusTone === 'error'
                   ? 'bg-rose-500'
@@ -409,120 +575,140 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     key={dispatch.id}
                     onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
                     title={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
-                    className={`grid grid-cols-[70px_110px_minmax(140px,1.2fr)_95px_minmax(180px,1.5fr)_90px_80px] items-center gap-3 py-2 text-[11px] rounded transition-all px-1 ${
-                      hasLogDetail ? 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/50' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
-                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,transparent)]' : ''}`}
+                    className={`dispatch-table-row grid grid-cols-[72px_minmax(96px,110px)_minmax(230px,1.8fr)_minmax(76px,86px)_minmax(200px,1.3fr)_minmax(80px,0.75fr)_minmax(76px,0.7fr)] items-center gap-3 py-2 text-[11px] rounded-md transition-colors duration-150 px-1.5 ${
+                      hasLogDetail ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,transparent)]' : ''}`}
                   >
-                    {/* 时间 */}
-                    <div className="flex items-center gap-1 font-mono text-slate-400 dark:text-slate-500 text-[10.5px]">
-                      {dispatch.isPending ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse" />
-                      ) : null}
-                      <span>{dispatch.timeStr}</span>
-                    </div>
+                      {/* 时间 */}
+                      <div className="flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300 text-[11px] font-medium">
+                        {dispatch.isPending ? (
+                          <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse shrink-0" />
+                        ) : null}
+                        <span>{dispatch.timeStr}</span>
+                      </div>
 
-                    {/* 来源工具 */}
-                    <div className="flex items-center gap-1 min-w-0">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                        {dispatch.source}
-                      </span>
-                      {dispatch.isSubagent && (
-                        <span className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 shrink-0" title={en ? 'Subagent session' : '子代理会话'}>
-                          {s.dispatchTableSubagentBadge || '子代理'}
+                      {/* 来源工具 */}
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate text-[11px]">
+                          {dispatch.source}
                         </span>
-                      )}
-                    </div>
+                        {dispatch.isSubagent && (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 shrink-0" title={en ? 'Subagent session' : '子代理会话'}>
+                            {s.dispatchTableSubagentBadge || '子代理'}
+                          </span>
+                        )}
+                      </div>
 
-                    {/* 请求模型 */}
-                    <div className="min-w-0 truncate">
-                      <span className="inline-block max-w-full font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 truncate shadow-2xs">
-                        {modelDisplay}
-                      </span>
-                    </div>
-
-                    {/* 调度策略 */}
-                    <div className="min-w-0 truncate flex items-center gap-1">
-                      <span className="text-slate-600 dark:text-slate-300 truncate text-[11px]">
-                        {strategyDisplay}
-                      </span>
-                    </div>
-
-                    {/* 调度账号与决策 */}
-                    <div className="min-w-0 flex flex-col justify-center">
-                      {isRelayedDecision ? (
-                        <div className="flex flex-col min-w-0">
-                          <div className="flex items-center gap-1 min-w-0">
-                            <span className="inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
-                              {s.dispatchTableRelayBadge || '代跑'}
-                            </span>
-                            {dispatch.hostAccount && (
-                              <>
-                                <span className="font-mono text-[10px] text-slate-400 line-through truncate max-w-[80px]" title={`原宿主账号: ${dispatch.hostAccount}`}>
-                                  {dispatch.hostAccount}
-                                </span>
-                                <span className="text-slate-400 text-[10px] shrink-0">➔</span>
-                              </>
+                      {/* 请求与上游实际模型 */}
+                      <StudioTooltip position="above" maxWidth={460} className="min-w-0 flex flex-col items-start justify-center gap-0.5" text={rowModelTooltip}>
+                        <div className="flex items-center min-w-0 max-w-full">
+                          <span className="inline-block max-w-full font-mono text-[10.5px] px-2 py-0.5 rounded font-medium bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300/70 dark:border-slate-700 truncate shadow-2xs">
+                            {modelDisplay}
+                          </span>
+                        </div>
+                        {rowUpstreamModel && (
+                          <div className="flex items-center min-w-0 max-w-full font-mono text-[10.5px] leading-tight">
+                            {isUpstreamDifferent ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded font-semibold text-[10px] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] truncate shadow-2xs">
+                                <span className="opacity-90">{en ? 'Upstream: ' : '上游: '}</span>
+                                <span className="truncate">{rowUpstreamModel}</span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-600 dark:text-slate-400 px-0.5 font-medium truncate text-[10px]">
+                                <span className="text-slate-500 dark:text-slate-400 font-normal">{en ? 'Upstream: ' : '上游: '}</span>
+                                <span className="text-slate-700 dark:text-slate-300">{rowUpstreamModel}</span>
+                              </span>
                             )}
-                            <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate" title={`实际服务账号: ${accountDisplay}`}>
+                          </div>
+                        )}
+                      </StudioTooltip>
+
+                      {/* 调度策略 */}
+                      <div className="min-w-0 flex items-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">
+                          {strategyDisplay}
+                        </span>
+                      </div>
+
+                      {/* 调度账号与流转 */}
+                      <StudioTooltip position="above" maxWidth={480} className="min-w-0 flex flex-col items-start justify-center gap-0.5" text={rowAccountTooltip}>
+                        {hasDifferentHost ? (
+                          <>
+                            <div className="flex items-center min-w-0 max-w-full">
+                              <span
+                                className="font-mono text-[11px] text-slate-500 dark:text-slate-400 line-through truncate"
+                                title={`${en ? 'Host Account' : '宿主账号'}: ${dispatch.hostAccount}`}
+                              >
+                                {dispatch.hostAccount}
+                              </span>
+                            </div>
+                            <div
+                              className="flex items-center gap-1 font-mono text-[11.5px] text-emerald-700 dark:text-emerald-300 font-bold leading-tight min-w-0 max-w-full truncate"
+                              title={`${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`}
+                            >
+                              <span className="text-slate-400 dark:text-slate-500 font-bold text-[10px] shrink-0">➔</span>
+                              <span className="truncate">{accountDisplay}</span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center min-w-0 max-w-full">
+                            <span
+                              className={`font-mono truncate text-[11.5px] font-semibold ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}
+                              title={`${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`}
+                            >
                               {accountDisplay}
                             </span>
                           </div>
-                          {dispatch.reason && (
-                            <span className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5" title={dispatch.reason}>
-                              {dispatch.reason}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="flex flex-col min-w-0">
-                          <span className={`font-mono truncate text-[11px] ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-600' : 'text-slate-600 dark:text-slate-300'}`}>
-                            {accountDisplay}
-                          </span>
-                          {dispatch.reason && dispatch.reason !== dispatch.strategyLabel && (
-                            <span className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5" title={dispatch.reason}>
-                              {dispatch.reason}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                        )}
+                      </StudioTooltip>
 
-                    {/* Token / 缓存消耗 */}
-                    <div className="min-w-0 flex items-center gap-1 text-[10.5px]">
-                      {dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
-                        <div className="flex flex-col min-w-0 font-mono">
-                          <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                            {formatTokens(dispatch.totalTokens)}
-                          </span>
-                          {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                            <span className="text-[9.5px] text-emerald-600 dark:text-emerald-400">
-                              Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%
+                      {/* Token / 缓存消耗 */}
+                      <div className="min-w-0 flex flex-col items-end justify-center text-[11px]">
+                        {dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
+                          <div className="flex flex-col items-end min-w-0 font-mono">
+                            <span className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums text-[11.5px]">
+                              {formatTokens(dispatch.totalTokens)}
                             </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 dark:text-slate-600">—</span>
-                      )}
-                    </div>
+                            {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
+                              <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500 font-mono">—</span>
+                        )}
+                      </div>
 
-                    {/* 耗时与状态 */}
-                    <div title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-slate-700 dark:text-slate-200 text-[11px]">
-                      <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
-                      <span className="tabular-nums font-medium">
-                        {dispatch.isPending ? (s.dispatchTableInFlight || '处理中') : formatDuration(duration)}
-                      </span>
+                      {/* 耗时与状态 */}
+                      <div title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-[11px]">
+                        {dispatch.isPending ? (
+                          <>
+                            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse shrink-0" />
+                            <span className="tabular-nums font-semibold text-sky-700 dark:text-sky-300">
+                              {s.dispatchTableInFlight || '处理中'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
+                            <span className="tabular-nums font-semibold text-slate-800 dark:text-slate-100 text-[11.5px]">
+                              {formatDuration(duration)}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
-              {s.dispatchTableEmpty || '暂无流转记录 · 在编辑器里发条消息即可在此看到调度过程'}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                {s.dispatchTableEmpty || '暂无流转记录 · 在编辑器里发条消息即可在此看到调度过程'}
+              </div>
+            )}
         </div>
-      )}
+      </div>
 
       {/* 调度详情检视弹窗 */}
       {inspectingLog && (

@@ -210,7 +210,7 @@ export function buildTickerAttributions(
     // Keep each identity's meaning: neither requested nor response is a display fallback.
     const requestedModel = capturedText(metadata.requested_model_id, session?.requestModelId);
     const runtimeModel = capturedText(metadata.runtime_model_id, session?.runtimeModelId);
-    const upstreamModel = capturedText(metadata.upstream_model_id, session?.upstreamModelId);
+    const upstreamModel = capturedText(metadata.upstream_model_id, metadata.provider_model_id, session?.upstreamModelId);
     const responseModel = capturedText(metadata.response_model_id, session?.responseModelId);
     const displayModel = identityDisplayName(metadata) || session?.modelName || runtimeModel
       || log?.model_id || upstreamModel || requestedModel || (en ? 'Unknown model' : '未知模型');
