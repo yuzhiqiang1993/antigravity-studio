@@ -3887,8 +3887,14 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
 	log.Printf("[Host] inject host=%s port=%d err=%v", hostType, port, err)
 	if err == nil && s.eventBus != nil {
+		status := s.hostManager.DetectHost(model.HostType(hostType), port)
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         model.HostType(hostType),
+			HostType:         status.Type,
+			Name:             status.Name,
+			IsInstalled:      status.IsInstalled,
+			InstallPath:      status.InstallPath,
+			Version:          status.Version,
+			IsRunning:        status.IsRunning,
 			IntegrationState: "MANAGED",
 			Port:             port,
 		})
@@ -3898,13 +3904,20 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 
 // RestoreHostProxy 恢复宿主为直连并广播事件
 func (s *StudioService) RestoreHostProxy(hostType string) error {
+	port := s.proxyServer.GetActualPort()
 	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType))
-	log.Printf("[Host] restore host=%s port=%d err=%v", hostType, s.proxyServer.GetActualPort(), err)
+	log.Printf("[Host] restore host=%s port=%d err=%v", hostType, port, err)
 	if err == nil && s.eventBus != nil {
+		status := s.hostManager.DetectHost(model.HostType(hostType), port)
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         model.HostType(hostType),
+			HostType:         status.Type,
+			Name:             status.Name,
+			IsInstalled:      status.IsInstalled,
+			InstallPath:      status.InstallPath,
+			Version:          status.Version,
+			IsRunning:        status.IsRunning,
 			IntegrationState: "DIRECT",
-			Port:             s.proxyServer.GetActualPort(),
+			Port:             port,
 		})
 	}
 	return err
@@ -3917,10 +3930,17 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	}
 	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil && s.eventBus != nil {
+		port := s.proxyServer.GetActualPort()
+		status := s.hostManager.DetectHost(model.HostType(hostType), port)
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         model.HostType(hostType),
-			IntegrationState: "UNKNOWN",
-			Port:             s.proxyServer.GetActualPort(),
+			HostType:         status.Type,
+			Name:             status.Name,
+			IsInstalled:      status.IsInstalled,
+			InstallPath:      status.InstallPath,
+			Version:          status.Version,
+			IsRunning:        status.IsRunning,
+			IntegrationState: string(status.IntegrationState),
+			Port:             port,
 		})
 	}
 	return res, err

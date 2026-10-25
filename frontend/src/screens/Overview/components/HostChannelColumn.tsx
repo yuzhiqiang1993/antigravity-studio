@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import gsap from 'gsap';
 import {
   Download,
   FolderSearch,
@@ -27,6 +28,8 @@ import {
 import { DEFAULT_GATEWAY_PORT } from '../../../utils/gatewayPort';
 import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
+import { prefersReducedMotion } from '../../../components/motion/gsapMotion';
+import type { TopologyMotionScheduler } from './TopologyCardMotion';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
 
@@ -98,6 +101,7 @@ export interface HostChannelColumnProps {
   sessionColors?: Map<string, string>;
   activeRequestsByHost?: Record<string, string[]>;
   onRequestHover?: (requestId: string | null) => void;
+  onMotion?: TopologyMotionScheduler;
   className?: string;
 }
 
@@ -119,6 +123,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   sessionColors,
   activeRequestsByHost,
   onRequestHover,
+  onMotion,
   className,
 }) => {
   const { s } = useTranslation();
@@ -142,7 +147,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   const isManaged = (h?: HostDetailedStatus) =>
     h?.integration_state === 'MANAGED' && h?.configuration_state !== 'NEEDS_UPDATE';
 
-  // 1. 已接入 / 有活跃流量的通道列表 (方案一核心：大盘主区仅平铺展示此类宿主)
+  // 1. 已接入 / 有活跃流量的通道列表
   const connectedKeys = React.useMemo(() => {
     return SORTED_HOST_KEYS.filter((key) => {
       const h = hostMap[key];
@@ -156,13 +161,124 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
     return SORTED_HOST_KEYS.filter((key) => !connectedKeys.includes(key));
   }, [connectedKeys]);
 
+  // 3. 抽屉手风琴折叠展开与子项交错入场 (GSAP Core 驱动)
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const drawerContentRef = useRef<HTMLDivElement | null>(null);
+  const arrowIconRef = useRef<SVGSVGElement | null>(null);
+  const isDrawerFirstRender = useRef(true);
+
+  useLayoutEffect(() => {
+    const el = drawerRef.current;
+    const arrow = arrowIconRef.current;
+    if (!el) return;
+
+    if (isDrawerFirstRender.current) {
+      isDrawerFirstRender.current = false;
+      if (!showIdleExpanded) {
+        gsap.set(el, { height: 0, autoAlpha: 0, display: 'none', overflow: 'hidden' });
+        if (arrow) gsap.set(arrow, { rotation: 0 });
+      } else {
+        gsap.set(el, { height: 'auto', autoAlpha: 1, display: 'block', overflow: 'visible' });
+        if (arrow) gsap.set(arrow, { rotation: 180 });
+      }
+      return;
+    }
+
+    const reduced = prefersReducedMotion();
+
+    if (showIdleExpanded) {
+      if (arrow) {
+        gsap.to(arrow, {
+          rotation: 180,
+          duration: reduced ? 0 : 0.28,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        });
+      }
+
+      el.style.display = 'block';
+      el.style.overflow = 'hidden';
+      gsap.set(el, { height: 'auto', autoAlpha: 0 });
+      const targetHeight = el.scrollHeight;
+      gsap.set(el, { height: 0, autoAlpha: 0 });
+
+      onMotion?.(320);
+
+      gsap.to(el, {
+        height: targetHeight,
+        autoAlpha: 1,
+        duration: reduced ? 0 : 0.32,
+        ease: 'power3.out',
+        overwrite: 'auto',
+        onComplete: () => {
+          if (drawerRef.current) {
+            drawerRef.current.style.height = 'auto';
+            drawerRef.current.style.overflow = 'visible';
+          }
+        },
+      });
+
+      if (!reduced && drawerContentRef.current) {
+        const children = Array.from(drawerContentRef.current.children);
+        if (children.length > 0) {
+          gsap.fromTo(
+            children,
+            { y: -6, autoAlpha: 0 },
+            {
+              y: 0,
+              autoAlpha: 1,
+              duration: 0.22,
+              stagger: 0.04,
+              delay: 0.04,
+              ease: 'power2.out',
+              overwrite: 'auto',
+              clearProps: 'transform,opacity,visibility',
+            }
+          );
+        }
+      }
+    } else {
+      if (arrow) {
+        gsap.to(arrow, {
+          rotation: 0,
+          duration: reduced ? 0 : 0.28,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        });
+      }
+
+      const currentHeight = el.offsetHeight;
+      el.style.overflow = 'hidden';
+      onMotion?.(260);
+
+      gsap.fromTo(
+        el,
+        { height: currentHeight, autoAlpha: 1 },
+        {
+          height: 0,
+          autoAlpha: 0,
+          duration: reduced ? 0 : 0.26,
+          ease: 'power3.inOut',
+          overwrite: 'auto',
+          onComplete: () => {
+            if (drawerRef.current) {
+              drawerRef.current.style.display = 'none';
+            }
+          },
+        }
+      );
+    }
+  }, [showIdleExpanded, onMotion]);
+
   return (
     <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>
       {/* 活跃接入通道机架列表 */}
-      <div className="grid gap-2">
+      <div>
         {connectedKeys.length === 0 ? (
           /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs">
+          <div
+            className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs"
+          >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5">
                 <Link size={13} className="text-[var(--studio-text-accent)]" />
@@ -252,10 +368,18 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => onToggleProxy(key, false)}
-                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          className={`inline-flex items-center justify-center gap-1 h-6 min-w-[50px] px-2 rounded-md text-[10px] font-semibold transition-colors shadow-xs ${
+                            operatingHost === key
+                              ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
+                              : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                          }`}
                           title="一键接入 Studio 调度拓扑"
                         >
-                          <Link size={10} />
+                          {operatingHost === key ? (
+                            <RotateCw size={10} className="animate-spin shrink-0" />
+                          ) : (
+                            <Link size={10} className="shrink-0" />
+                          )}
                           <span>接入</span>
                         </button>
                       ) : (
@@ -285,40 +409,42 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             </div>
           </div>
         ) : (
-          connectedKeys.map((key) => (
-            <HostChannelBayItem
-              key={key}
-              hostKey={key}
-              host={hostMap[key]}
-              activeCount={activeSessionCounts[key] ?? 0}
-              actualPort={actualPort}
-              isDark={isDark}
-              isSelected={selectedHost === key}
-              isLoading={operatingHost === key}
-              actionsDisabled={isBusy}
-              isRefreshing={refreshingHost === key}
-              onSelect={() => onSelectHost?.(key)}
-              onToggleProxy={onToggleProxy}
-              onControlHost={onControlHost}
-              onRefreshHost={onRefreshHost}
-              onConfigurePath={onConfigurePath}
-              onAnchorPositioned={onAnchorPositioned}
-              activeRequests={activeRequestsByHost?.[key] ?? []}
-              anchorOffsets={anchorOffsets}
-              sessionColors={sessionColors}
-              onRequestHover={onRequestHover}
-            />
-          ))
+          <div className="grid gap-2">
+            {connectedKeys.map((key) => (
+              <HostChannelBayItem
+                key={key}
+                hostKey={key}
+                host={hostMap[key]}
+                activeCount={activeSessionCounts[key] ?? 0}
+                actualPort={actualPort}
+                isDark={isDark}
+                isSelected={selectedHost === key}
+                isLoading={operatingHost === key}
+                actionsDisabled={isBusy}
+                isRefreshing={refreshingHost === key}
+                onSelect={() => onSelectHost?.(key)}
+                onToggleProxy={onToggleProxy}
+                onControlHost={onControlHost}
+                onRefreshHost={onRefreshHost}
+                onConfigurePath={onConfigurePath}
+                onAnchorPositioned={onAnchorPositioned}
+                activeRequests={activeRequestsByHost?.[key] ?? []}
+                anchorOffsets={anchorOffsets}
+                sessionColors={sessionColors}
+                onRequestHover={onRequestHover}
+              />
+            ))}
+          </div>
         )}
       </div>
 
       {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
       {connectedKeys.length > 0 && idleKeys.length > 0 && (
-        <div className="mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden transition-all duration-200 shadow-2xs">
+        <div className="mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden shadow-2xs">
           <button
             type="button"
             onClick={() => setShowIdleExpanded((prev) => !prev)}
-            className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-all text-[11px] font-medium cursor-pointer group"
+            className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors text-[11px] font-medium cursor-pointer group"
             title="接入其他未接入的开发工具"
           >
             <div className="flex items-center gap-1.5 min-w-0">
@@ -340,16 +466,21 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
               )}
             </div>
             <ChevronDown
+              ref={arrowIconRef}
               size={12}
-              className={`text-slate-400 transition-transform duration-200 shrink-0 ${
-                showIdleExpanded ? 'rotate-180 text-[var(--studio-text-accent)]' : ''
-              }`}
+              className="text-slate-400 group-hover:text-[var(--studio-text-accent)] shrink-0"
             />
           </button>
 
-          {/* 就地展开的轻量抽屉列表 (在文档流内展开，配合 max-h 限高与纤细滚动条) */}
-          {showIdleExpanded && (
-            <div className="px-2 pb-2 pt-1 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5 max-h-[145px] overflow-y-auto studio-scroll-visible">
+          {/* 就地展开的轻量抽屉列表 (在文档流内自适应自然展开，无需限高与滚动条，GSAP 驱动平滑手风琴折叠展开) */}
+          <div
+            ref={drawerRef}
+            style={{ height: 0, opacity: 0, display: 'none', overflow: 'hidden' }}
+          >
+            <div
+              ref={drawerContentRef}
+              className="px-2 pb-2 pt-1 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5"
+            >
               {idleKeys.map((idleKey) => {
                 const idleHost = hostMap[idleKey];
                 const idleMeta = getHostMeta(idleKey, s);
@@ -419,10 +550,18 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => onToggleProxy(idleKey, false)}
-                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          className={`inline-flex items-center justify-center gap-1 h-5 min-w-[46px] px-2 rounded text-[9.5px] font-semibold transition-colors shadow-xs ${
+                            operatingHost === idleKey
+                              ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
+                              : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                          }`}
                           title="一键接入 Studio 调度拓扑"
                         >
-                          <Link size={9} />
+                          {operatingHost === idleKey ? (
+                            <RotateCw size={9} className="animate-spin shrink-0" />
+                          ) : (
+                            <Link size={9} className="shrink-0" />
+                          )}
                           <span>接入</span>
                         </button>
                       ) : (
@@ -450,7 +589,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 );
               })}
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>
@@ -525,7 +664,7 @@ interface HostChannelBayItemProps {
   actualPort: number;
   isDark: boolean;
   isSelected: boolean;
-  isLoading: boolean;
+  isLoading?: boolean;
   actionsDisabled: boolean;
   isRefreshing: boolean;
   onSelect: () => void;
@@ -547,7 +686,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   actualPort,
   isDark,
   isSelected,
-  isLoading,
+  isLoading = false,
   actionsDisabled,
   isRefreshing,
   onSelect,
@@ -619,7 +758,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       ref={bayRef}
       data-topo-host={hostKey}
       onClick={onSelect}
-      className={`group relative rounded-xl border px-2.5 py-2 transition-all duration-200 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md hover:-translate-y-0.5 ${
+      className={`group relative rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
           : isSelected
@@ -745,7 +884,11 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
             </span>
           ) : isConnected ? (
             <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
+              {isLoading ? (
+                <RotateCw size={10} className="animate-spin text-[var(--studio-text-accent)] shrink-0" />
+              ) : (
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
+              )}
               <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
                 已接入
               </span>
@@ -755,14 +898,20 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 </span>
               ) : (
                 <span className="text-slate-400 dark:text-slate-500 text-[10px] shrink-0">
-                  · 待命
+                  {isLoading ? '· 处理中' : '· 待命'}
                 </span>
               )}
             </div>
           ) : (
             <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap overflow-hidden text-ellipsis">
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
-              <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">官方直连</span>
+              {isLoading ? (
+                <RotateCw size={10} className="animate-spin text-slate-500 shrink-0" />
+              ) : (
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+              )}
+              <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                {isLoading ? '配置中...' : '官方直连'}
+              </span>
             </div>
           )}
         </div>
@@ -802,7 +951,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <button
                   type="button"
                   disabled={actionsDisabled}
-                  onClick={() => onToggleProxy(hostKey, false)}
+                  onClick={() => {
+                    if (actionsDisabled) return;
+                    onToggleProxy(hostKey, false);
+                  }}
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-all active:scale-95 shadow-2xs cursor-pointer"
                 >
                   <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
@@ -812,15 +964,26 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <button
                   type="button"
                   disabled={actionsDisabled}
-                  onClick={() => onToggleProxy(hostKey, isConnected)}
-                  className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold transition-all active:scale-95 cursor-pointer ${
-                    isConnected
-                      ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400'
-                      : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 shadow-2xs'
+                  onClick={() => {
+                    if (actionsDisabled) return;
+                    onToggleProxy(hostKey, isConnected);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 h-7 min-w-[56px] px-2.5 rounded-md text-[10.5px] font-semibold transition-colors shadow-2xs ${
+                    isLoading
+                      ? 'border border-[var(--md-sys-color-primary)]/40 bg-[var(--md-sys-color-primary)]/10 text-[var(--md-sys-color-primary)] cursor-wait opacity-80'
+                      : isConnected
+                        ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                        : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                   }`}
-                  title={isConnected ? '切断代理接管，恢复为官方直连（不会关闭软件进程）' : '一键接入 Studio 统一代理与调度'}
+                  title={isLoading ? '正在处理代理配置变更...' : isConnected ? '切断代理接管，恢复为官方直连（不会关闭软件进程）' : '一键接入 Studio 统一代理与调度'}
                 >
-                  {isConnected ? <Unlink size={11} /> : <Link size={11} />}
+                  {isLoading ? (
+                    <RotateCw size={11} className="animate-spin shrink-0" />
+                  ) : isConnected ? (
+                    <Unlink size={11} className="shrink-0" />
+                  ) : (
+                    <Link size={11} className="shrink-0" />
+                  )}
                   <span>{isConnected ? '断开' : '接入'}</span>
                 </button>
               )}
@@ -846,7 +1009,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     className="inline-flex items-center justify-center h-7 px-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer border-r border-slate-200 dark:border-slate-700"
                     title="重启此软件进程"
                   >
-                    <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
+                    <RotateCw size={11} />
                   </button>
                   <button
                     type="button"
