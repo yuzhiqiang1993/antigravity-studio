@@ -703,6 +703,7 @@ export interface ModelPreset {
 /** ModelQuotaInfo 单个模型或模型族的配额槽位 */
 export interface ModelQuotaInfo {
   id: string;
+  runtimeModelId?: string;
   displayName: string;
   family?: string;
   /** 5h, weekly, daily */

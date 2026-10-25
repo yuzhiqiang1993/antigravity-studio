@@ -1,0 +1,246 @@
+package pool
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func TestExactOfficialModelSupport(t *testing.T) {
+	const target = "official-future-model-v99-high"
+	for _, tc := range []struct {
+		name   string
+		models []model.ModelQuotaInfo
+		want   bool
+	}{
+		{"missing list", nil, false},
+		{"exact without quota", []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}, true},
+		{"namespace", []model.ModelQuotaInfo{{ID: "models/" + target}}, true},
+		{"runtime alias", []model.ModelQuotaInfo{{ID: "catalog-entry", RuntimeModelID: target}}, true},
+		{"disabled", []model.ModelQuotaInfo{{ID: target, Disabled: true}}, false},
+		{"disabled alias", []model.ModelQuotaInfo{{ID: "catalog-entry", RuntimeModelID: target, Disabled: true}}, false},
+		{"conflicting alias", []model.ModelQuotaInfo{{ID: target}, {ID: "catalog-entry", RuntimeModelID: target, Disabled: true}}, false},
+		{"different reasoning", []model.ModelQuotaInfo{{ID: "official-future-model-v99-low"}}, false},
+		{"different version", []model.ModelQuotaInfo{{ID: "official-future-model-v98-high"}}, false},
+		{"display name is not identity", []model.ModelQuotaInfo{{ID: "other", DisplayName: target}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := relayTestQuota("account", "gemini", .8, .8)
+			snap.Models = tc.models
+			if got := passModelSupport(&snap, " models/"+target+" "); got != tc.want {
+				t.Fatalf("support=%t want=%t", got, tc.want)
+			}
+		})
+	}
+	if passModelSupport(nil, target) {
+		t.Fatal("missing snapshot is not permission evidence")
+	}
+}
+
+func TestOfficialModelFilteringAcrossStrategies(t *testing.T) {
+	for _, target := range []string{"claude-opus-5-5-high", "claude-opus-4-6", "gemini-4-pro", "official-future-model-v99"} {
+		for _, strategy := range argonStrategies {
+			t.Run(target+"/"+string(strategy), func(t *testing.T) {
+				host, disabled := relayTestAccount("host", true), relayTestAccount("disabled", false)
+				a, b := relayTestAccount("a", false), relayTestAccount("b", false)
+				a.Tags = []string{"jio"}
+				accounts := []model.AccountInfo{host, disabled, a, b}
+				quotas := make(map[string]model.AccountQuotaSnapshot)
+				family := ResolveModelFamily(target)
+				for _, acc := range accounts {
+					snap := relayTestQuota(acc.ID, family, .8, .8)
+					snap.Models = []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}
+					if acc.ID == a.ID {
+						snap.ProChannelTier = model.ProChannelPromoGemini
+					}
+					if acc.ID == host.ID {
+						snap.Models[0].ID = target + "-other"
+					}
+					if acc.ID == disabled.ID {
+						snap.Models[0].Disabled = true
+					}
+					reset := time.Now().Add(time.Duration(1+len(quotas)) * time.Hour).Unix()
+					snap.Groups[0].Buckets[0].ResetTimeEpochSeconds = &reset
+					quotas[acc.ID] = snap
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: target + "-other", SessionID: "same-session"}
+				initial, err := p.SelectAccountWithContext(context.Background(), dCtx)
+				if err != nil || initial == nil || initial.SelectedAccount.ID != host.ID {
+					t.Fatalf("initial model selection=%+v err=%v", initial, err)
+				}
+				dCtx.ModelID = target
+				selected, err := p.SelectAccountWithContext(context.Background(), dCtx)
+				if err != nil || selected == nil || (selected.SelectedAccount.ID != a.ID && selected.SelectedAccount.ID != b.ID) {
+					t.Fatalf("model switch reused unsupported account: %+v err=%v", selected, err)
+				}
+				if strategy == model.StrategyResetFirst && selected.SelectedAccount.ID != a.ID {
+					t.Fatal("reset priority must still rank the matching accounts")
+				}
+				next, err := p.SelectNextAfterFailure(context.Background(), selected.SelectedAccount.ID, dCtx)
+				if err != nil || next == nil || next.SelectedAccount.ID == selected.SelectedAccount.ID ||
+					(next.SelectedAccount.ID != a.ID && next.SelectedAccount.ID != b.ID) {
+					t.Fatalf("retry did not use another matching account: %+v err=%v", next, err)
+				}
+				if _, ok := p.AcquireRetryLease(host.ID, dCtx); ok {
+					t.Fatal("in-place retry bypassed exact model support")
+				}
+				if _, ok := p.AcquireRetryLease(next.SelectedAccount.ID, dCtx); !ok {
+					t.Fatal("matching account cannot retry")
+				}
+				refreshed := quotas[next.SelectedAccount.ID]
+				refreshed.Models = nil
+				if err := p.accountStore.SaveQuotaSnapshot(next.SelectedAccount.ID, refreshed); err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := p.AcquireRetryLease(next.SelectedAccount.ID, dCtx); ok {
+					t.Fatal("retry ignored refreshed model permissions")
+				}
+			})
+		}
+	}
+}
+
+func TestOfficialModelSupportCannotBeRelaxed(t *testing.T) {
+	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+	const target = "claude-future-high"
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:   relayTestQuota(host.ID, "claude", .8, .8),
+		backup.ID: relayTestQuota(backup.ID, "claude", .8, .01),
+	}
+	snap := quotas[backup.ID]
+	snap.Models = []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}
+	quotas[backup.ID] = snap
+	p := NewAccountPool(nil)
+	cfg := model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyStickySession, CandidateMinPercent: 5}
+	dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: target}
+	accounts := []model.AccountInfo{host, backup}
+	got := filterEligibleCandidates(accounts, quotas, dCtx, cfg, nil, nil, true, true)
+	if len(got) != 1 || got[0].ID != backup.ID {
+		t.Fatalf("unsupported healthy account blocked matching relaxed candidate: %+v", got)
+	}
+	fallback := p.selectLastGaspFallback(&host, accounts, quotas, "claude", cfg, dCtx)
+	if fallback == nil || fallback.SelectedAccount.ID != backup.ID {
+		t.Fatalf("last-gasp bypassed permissions: %+v", fallback)
+	}
+	delete(quotas, backup.ID)
+	if got := p.selectLastGaspFallback(&host, accounts, quotas, "claude", cfg, dCtx); got != nil {
+		t.Fatal("no exact support must not fall back to family-only evidence")
+	}
+}
+
+func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
+	for _, target := range []string{"claude-future-high", argonHigh} {
+		for _, strategy := range argonStrategies {
+			t.Run(target+"/"+string(strategy), func(t *testing.T) {
+				host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+				quotas := make(map[string]model.AccountQuotaSnapshot)
+				for _, acc := range []model.AccountInfo{host, backup} {
+					snap := relayTestQuota(acc.ID, "claude", .8, .8)
+					snap.Models = []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}
+					if target == argonHigh {
+						snap = argonTestQuota(acc.ID, .8, time.Hour)
+					}
+					snap.Models[0].RuntimeModelID = "opaque-runtime-id"
+					quotas[acc.ID] = snap
+				}
+				p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas), WithStrategy(strategy))
+				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "opaque-runtime-id"}
+				selected, err := p.SelectAccountWithContext(context.Background(), dCtx)
+				if err != nil || selected == nil {
+					t.Fatalf("explicit runtime identity rejected: %+v %v", selected, err)
+				}
+				if got := selected.Reservation.SchedulingGroup; got != ResolveQuotaFamily(target) {
+					t.Fatalf("runtime group=%s want=%s", got, ResolveQuotaFamily(target))
+				}
+				accountID := selected.SelectedAccount.ID
+				p.BeginRelayAttempt(accountID, dCtx.ModelID, selected.Reservation).Complete(&model.RelayResult{StatusCode: 403})
+				for _, id := range []string{target, dCtx.ModelID} {
+					dCtx.ModelID = id
+					if _, ok := p.AcquireRetryLease(accountID, dCtx); ok {
+						t.Fatalf("model denial bypassed using %s", id)
+					}
+				}
+				if target == argonHigh {
+					p.ClearCooldown(accountID)
+					p.BeginRelayAttempt(accountID, "gemini-4-argon-low").Complete(&model.RelayResult{StatusCode: 403})
+					if !passScopedRouting(*selected.SelectedAccount, snapshotForAccount(quotas, accountID), "opaque-runtime-id", p.cooldownTracker, p.circuitBreaker) {
+						t.Fatal("unrelated variant denial blocked exact runtime mapping")
+					}
+					for id, snap := range quotas {
+						snap.Groups[1].Buckets[0].RemainingFraction = 0
+						quotas[id] = snap
+						if err := p.accountStore.SaveQuotaSnapshot(id, snap); err != nil {
+							t.Fatal(err)
+						}
+					}
+					dCtx.ModelID = "opaque-runtime-id"
+					if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got != nil {
+						t.Fatalf("runtime alias bypassed independent quota exhaustion: %+v %v", got, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRuntimeIdentityConflictIgnoresUnavailableAccounts(t *testing.T) {
+	a, b := relayTestAccount("a", true), relayTestAccount("b", false)
+	accounts := []model.AccountInfo{a, b}
+	quotas := make(map[string]model.AccountQuotaSnapshot)
+	for _, acc := range accounts {
+		snap := relayTestQuota(acc.ID, "gemini", .8, .8)
+		snap.Models = []model.ModelQuotaInfo{{ID: "gemini-" + acc.ID, RuntimeModelID: "runtime-id"}}
+		quotas[acc.ID] = snap
+	}
+	if _, valid := routingModelID(accounts, quotas, "runtime-id"); valid {
+		t.Fatal("conflicting active mappings must not depend on iteration order")
+	}
+	accounts[1].Status = model.AccountStatusError
+	if id, valid := routingModelID(accounts, quotas, "runtime-id"); !valid || id != "gemini-a" {
+		t.Fatalf("unavailable account polluted identity resolution: %q %t", id, valid)
+	}
+}
+
+func TestOfficialModelDirectRoutingRequiresSupport(t *testing.T) {
+	for _, relayDisabled := range []bool{false, true} {
+		for _, supported := range []bool{false, true} {
+			host := relayTestAccount("host", true)
+			accounts := []model.AccountInfo{host}
+			if relayDisabled {
+				accounts = append(accounts, relayTestAccount("backup", false))
+			}
+			const target = "gemini-future-pro"
+			snap := relayTestQuota(host.ID, "gemini", .8, .8)
+			if supported {
+				snap.Models = []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}
+			}
+			cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cs.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.Enabled = !relayDisabled
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			p := NewAccountPool(relayTestStore(t, accounts, map[string]model.AccountQuotaSnapshot{host.ID: snap}), WithConfigStore(cs))
+			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: target}
+			got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if supported {
+				if err != nil || got == nil || got.SelectedAccount.ID != host.ID {
+					t.Fatalf("matching direct account rejected: %+v %v", got, err)
+				}
+			} else if err != ErrRoutingDenied || got != nil {
+				t.Fatalf("unsupported direct account allowed: %+v %v", got, err)
+			}
+			if _, ok := p.AcquireRetryLease(host.ID, dCtx); ok != supported {
+				t.Fatal("direct retry bypassed model permissions")
+			}
+		}
+	}
+}

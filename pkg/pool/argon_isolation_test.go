@@ -83,6 +83,7 @@ func TestAttemptFeedbackScopes(t *testing.T) {
 				if shared {
 					snap = sharedArgonTestQuota(acc.ID)
 				}
+				snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: "gemini-2.5-pro", Window: model.QuotaWindowUnknown})
 				quotas := map[string]model.AccountQuotaSnapshot{acc.ID: snap}
 				p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, quotas))
 				for range tc.count {
@@ -204,6 +205,10 @@ func TestArgonStickyAndParentIsolation(t *testing.T) {
 		t.Run(strategy, func(t *testing.T) {
 			accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
 			quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, time.Hour), "b": argonTestQuota("b", .8, 2*time.Hour)}
+			for id, snap := range quotas {
+				snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: "gemini-2.5-pro", Window: model.QuotaWindowUnknown})
+				quotas[id] = snap
+			}
 			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
 			sticky := p.GetStickySelector()
 			sticky.BindSession("parent", "gemini", "a")

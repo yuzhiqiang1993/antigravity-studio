@@ -137,10 +137,10 @@ func TestParseQuotaSummaryLegacyAndSameFamilyWindows(t *testing.T) {
 }
 
 const argonModels = `{"response":{"models":{
-	"gemini-4-argon":{"displayName":"Gemini 4 Argon","quotaInfo":{"remainingFraction":0.17,"resetTime":"2030-01-03T03:04:05Z"}},
-	"gemini-4-argon-disabled":{"disabled":true},
+	"gemini-4-argon":{"displayName":"Gemini 4 Argon","model":" models/MODEL_PLACEHOLDER_M417 ","quotaInfo":{"remainingFraction":0.17,"resetTime":"2030-01-03T03:04:05Z"}},
+	"gemini-4-argon-disabled":{"disabled":true,"model":"models/MODEL_PLACEHOLDER_M418"},
 	"gemini-disabled-with-quota":{"disabled":true,"quotaInfo":{"remainingFraction":0.8}},
-	"gemini-no-quota":{"disabled":false},
+	" models/gemini-no-quota ":{"disabled":false,"model":" models/MODEL_PLACEHOLDER_M419 "},
 	"gemini-missing-quota":{},
 	"gemini-regular":{"disabled":false,"quotaInfo":{"remainingFraction":0.43}},
 	"claude-regular":{"quotaInfo":{"remainingFraction":0}},
@@ -148,35 +148,54 @@ const argonModels = `{"response":{"models":{
 }}}`
 
 func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
-	models := parseModelQuotas(argonModels, parseQuotaSummaryGroups(`{"groups":[`+argonSummary+`]}`))
-	if len(models) != 5 {
-		t.Fatalf("models = %+v", models)
-	}
-	byID := make(map[string]model.ModelQuotaInfo)
-	for _, quota := range models {
-		byID[quota.ID] = quota
-	}
-	argon := byID["gemini-4-argon"]
-	if argon.Window != model.QuotaWindowWeekly || argon.RemainingFraction != 0.17 || argon.Percentage != 17 || argon.Disabled || argon.ResetTimeEpochSeconds == nil {
-		t.Fatalf("Argon model weekly quota = %+v", argon)
-	}
-	disabled := byID["gemini-4-argon-disabled"]
-	if !disabled.Disabled || disabled.Window != model.QuotaWindowUnknown || disabled.RemainingFraction != 0 || disabled.ResetTimeIso != nil || disabled.IsExhausted {
-		t.Fatalf("disabled without quota must survive without invented quota evidence: %+v", disabled)
-	}
-	if quota := byID["gemini-disabled-with-quota"]; !quota.Disabled || quota.RemainingFraction != 0.8 {
-		t.Fatalf("disabled with quota = %+v", quota)
-	}
-	if quota := byID["gemini-regular"]; quota.Window != model.QuotaWindowFiveHour || quota.Disabled || quota.RemainingFraction != 0.43 {
-		t.Fatalf("ordinary model changed: %+v", quota)
-	}
-	if !byID["claude-regular"].IsExhausted {
-		t.Fatal("zero quota must remain exhausted")
-	}
-	for _, quota := range parseModelQuotas(argonModels) {
-		if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowWeekly {
-			t.Fatalf("Argon ID fallback = %+v", quota)
-		}
+	for name, body := range map[string]string{
+		"wrapped": argonModels,
+		"root":    strings.TrimSuffix(strings.TrimPrefix(argonModels, `{"response":`), "}"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			models := parseModelQuotas(body, parseQuotaSummaryGroups(`{"groups":[`+argonSummary+`]}`))
+			if len(models) != 7 {
+				t.Fatalf("models = %+v", models)
+			}
+			byID := make(map[string]model.ModelQuotaInfo)
+			for _, quota := range models {
+				byID[quota.ID] = quota
+			}
+			argon := byID["gemini-4-argon"]
+			if argon.RuntimeModelID != "MODEL_PLACEHOLDER_M417" || argon.Window != model.QuotaWindowWeekly || argon.RemainingFraction != 0.17 || argon.Percentage != 17 || argon.Disabled || argon.ResetTimeEpochSeconds == nil {
+				t.Fatalf("Argon model weekly quota = %+v", argon)
+			}
+			disabled := byID["gemini-4-argon-disabled"]
+			if !disabled.Disabled || disabled.RuntimeModelID != "MODEL_PLACEHOLDER_M418" || disabled.Window != model.QuotaWindowUnknown || disabled.RemainingFraction != 0 || disabled.ResetTimeIso != nil || disabled.IsExhausted {
+				t.Fatalf("disabled without quota must survive without invented quota evidence: %+v", disabled)
+			}
+			for _, id := range []string{"gemini-no-quota", "gemini-missing-quota"} {
+				quota, ok := byID[id]
+				if !ok || quota.Disabled || quota.Window != model.QuotaWindowUnknown || quota.RemainingFraction != 0 || quota.Percentage != 0 || quota.ResetTimeIso != nil || quota.ResetTimeEpochSeconds != nil || quota.IsExhausted {
+					t.Fatalf("model without quota must survive without invented quota evidence: %q = %+v", id, quota)
+				}
+			}
+			if quota := byID["gemini-no-quota"]; quota.RuntimeModelID != "MODEL_PLACEHOLDER_M419" || quota.DisplayName != "gemini-no-quota" {
+				t.Fatalf("normalized catalog/runtime alias = %+v", quota)
+			}
+			if quota := byID["gemini-missing-quota"]; quota.RuntimeModelID != "" {
+				t.Fatalf("missing runtime alias must stay empty: %+v", quota)
+			}
+			if quota := byID["gemini-disabled-with-quota"]; !quota.Disabled || quota.RemainingFraction != 0.8 {
+				t.Fatalf("disabled with quota = %+v", quota)
+			}
+			if quota := byID["gemini-regular"]; quota.Window != model.QuotaWindowFiveHour || quota.Disabled || quota.RemainingFraction != 0.43 {
+				t.Fatalf("ordinary model changed: %+v", quota)
+			}
+			if !byID["claude-regular"].IsExhausted {
+				t.Fatal("zero quota must remain exhausted")
+			}
+			for _, quota := range parseModelQuotas(body) {
+				if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowWeekly {
+					t.Fatalf("Argon ID fallback = %+v", quota)
+				}
+			}
+		})
 	}
 }
 
@@ -197,17 +216,20 @@ func TestQuotaIdentityJSONCompatibility(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"family":"gemini","buckets":[{"id":"gemini-argon-wtu-weekly","window":"weekly"}]}`), &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.ID != "" || old.Buckets[0].Disabled {
+	if old.ID != "" || old.Buckets[0].Disabled || old.Buckets[0].RuntimeModelID != "" {
 		t.Fatalf("legacy optional fields = %+v", old)
 	}
 	data, err := json.Marshal(old)
-	if err != nil || strings.Contains(string(data), `"disabled"`) || strings.Contains(string(data), `"id":""`) {
+	if err != nil || strings.Contains(string(data), `"disabled"`) || strings.Contains(string(data), `"runtimeModelId"`) || strings.Contains(string(data), `"id":""`) {
 		t.Fatalf("optional fields not omitted: %s (%v)", data, err)
 	}
-	want := model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-4-argon-disabled", Disabled: true}}}
+	want := model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-4-argon-disabled", RuntimeModelID: "MODEL_PLACEHOLDER_M418", Disabled: true}}}
 	data, err = json.Marshal(want)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"runtimeModelId":"MODEL_PLACEHOLDER_M418"`) {
+		t.Fatalf("runtime alias JSON field = %s", data)
 	}
 	var got model.QuotaGroup
 	if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {

@@ -759,7 +759,7 @@ func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
 	}
 }
 
-// parseModelQuotas 保留 disabled 条目，即使其没有 quotaInfo。
+// parseModelQuotas 保留所有对象型模型条目；无 quotaInfo 时不推断额度耗尽。
 // 未传 summary 时可按 Argon ID 识别周额度；传入 summary 时仅独立 Argon 组
 // 证明独立周池，避免 Ultra 沿用普通 Gemini 池时臆断窗口。
 func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.ModelQuotaInfo {
@@ -793,10 +793,8 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		}
 		disabled, _ := obj["disabled"].(bool)
 		quotaObj, hasQuota := obj["quotaInfo"].(map[string]any)
-		if !hasQuota && !disabled {
-			continue
-		}
 
+		modelID = model.NormalizeModelID(modelID)
 		displayName := firstString(obj, "displayName", "label")
 		if displayName == "" {
 			displayName = modelID
@@ -812,6 +810,7 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 
 		out = append(out, model.ModelQuotaInfo{
 			ID:                    modelID,
+			RuntimeModelID:        model.NormalizeModelID(firstString(obj, "model")),
 			DisplayName:           displayName,
 			Family:                strPtr(family),
 			Window:                window,

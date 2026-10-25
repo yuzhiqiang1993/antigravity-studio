@@ -52,6 +52,7 @@ func newOfficialRecoverySandbox(t *testing.T, strategy model.AccountSelectionStr
 		if err := accounts.SaveQuotaSnapshot(account.ID, model.AccountQuotaSnapshot{
 			AccountID: account.ID, FetchedAt: time.Now().UnixMilli(),
 			Models: []model.ModelQuotaInfo{
+				{ID: "claude-sonnet-4", Family: &family, Window: model.QuotaWindowUnknown},
 				{ID: "claude-weekly", Family: &family, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: .8, ResetTimeEpochSeconds: &reset},
 				{ID: "claude-5h", Family: &family, Window: model.QuotaWindowFiveHour, Percentage: 80, RemainingFraction: .8, ResetTimeEpochSeconds: &reset},
 			},

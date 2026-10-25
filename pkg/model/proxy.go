@@ -79,6 +79,7 @@ const (
 	PreflightNoAccountReasonNone              = "NONE"
 	PreflightNoAccountReasonNoAccounts        = "NO_ACCOUNTS"
 	PreflightNoAccountReasonClaudeRestricted  = "CLAUDE_RESTRICTED"
+	PreflightNoAccountReasonModelUnsupported  = "MODEL_UNSUPPORTED"
 	PreflightNoAccountReasonAllTrulyExhausted = "ALL_TRULY_EXHAUSTED"
 	PreflightNoAccountReasonAllRateLimited    = "ALL_RATE_LIMITED"
 	PreflightNoAccountReasonAllBelowThreshold = "ALL_BELOW_THRESHOLD"

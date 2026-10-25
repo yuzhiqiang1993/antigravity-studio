@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +296,12 @@ func TestArgonExactModelEvidence(t *testing.T) {
 				t.Fatal("model family and quota family must stay separate")
 			}
 			snap := argonTestQuota("account", .8, time.Hour)
+			if isArgonPlaceholder(strings.ToLower(id)) {
+				if passArgonModelSupport(&snap, id) {
+					t.Fatal("placeholder without explicit mapping must not borrow sibling permissions")
+				}
+				snap.Models[0].RuntimeModelID = id
+			}
 			if !passArgonModelSupport(&snap, id) {
 				t.Fatal("fully supported model rejected")
 			}
@@ -473,6 +480,11 @@ func TestArgonSelectAndReselect(t *testing.T) {
 			quotas := map[string]model.AccountQuotaSnapshot{
 				host.ID: invalidArgonQuota(host.ID, "disabled"), first.ID: argonTestQuota(first.ID, .8, time.Hour), second.ID: argonTestQuota(second.ID, .8, 2*time.Hour),
 			}
+			for _, id := range []string{first.ID, second.ID} {
+				snap := quotas[id]
+				snap.Models[0].RuntimeModelID = "MODEL_PLACEHOLDER_M419"
+				quotas[id] = snap
+			}
 			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
 			p.GetStickySelector().BindSession("session", "gemini", host.ID)
 			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "MODEL_PLACEHOLDER_M419", SessionID: "session"}
@@ -565,7 +577,7 @@ func TestArgonDirectRoutingGuards(t *testing.T) {
 						t.Fatalf("direct routing (retry=%t): %+v, %v", retry, got, err)
 					}
 				}
-				dCtx.ModelID = "gemini-2.5-pro"
+				dCtx.ModelID = "gemini"
 				if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got == nil || got.SelectedAccount.ID != host.ID {
 					t.Fatalf("ordinary direct compatibility changed: %+v, %v", got, err)
 				}
@@ -592,13 +604,13 @@ func TestArgonQuotaAndStateFamiliesStaySeparate(t *testing.T) {
 	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, dCtx, cfg, nil, breaker); len(got) != 1 {
 		t.Fatal("Argon must not inherit Gemini circuit breaker")
 	}
-	// 普通模型仍兼容启动时完全没有快照的旧行为，Argon 则等待刷新。
+	// 具体官方模型均要求权限证据，不能在缺少快照时按模型族放行。
 	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 0 {
 		t.Fatal("Argon cannot route without evidence")
 	}
 	dCtx.ModelID = "gemini-2.5-pro"
-	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 1 {
-		t.Fatal("ordinary missing-snapshot compatibility changed")
+	if got := FilterEligibleCandidates([]model.AccountInfo{acc}, nil, dCtx, cfg, nil, nil); len(got) != 0 {
+		t.Fatal("ordinary model cannot route without exact support evidence")
 	}
 }
 
@@ -678,6 +690,7 @@ func TestArgonUnavailableDoesNotBlockOrdinaryModels(t *testing.T) {
 				for _, acc := range accounts {
 					snap := argonTestQuota(acc.ID, 0, time.Hour)
 					snap.Models[0].Disabled = true
+					snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: modelID, Window: model.QuotaWindowUnknown})
 					snap.Groups = append(snap.Groups, relayTestQuota(acc.ID, "claude", .9, .9).Groups...)
 					quotas[acc.ID] = snap
 				}
