@@ -340,7 +340,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
         createPortal(
           <div
             ref={tooltipRef}
-            className="pointer-events-none fixed z-[9997] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium leading-4 shadow-md"
+            className="pointer-events-none fixed z-[9997] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium leading-relaxed shadow-md whitespace-pre-line"
             style={{
               top: coords!.top,
               left: coords!.left,

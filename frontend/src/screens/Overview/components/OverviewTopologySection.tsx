@@ -795,6 +795,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           isDark={isDark}
           isPrivacy={isPrivacy}
           onViewAllLogs={onViewAllLogs}
+          onLayoutMotion={requestMotionSync}
         />
       </div>
     </div>

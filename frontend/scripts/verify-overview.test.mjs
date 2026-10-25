@@ -48,11 +48,23 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
   const model = render([log('model', { model_id: 'response-model', model_identity_json: '{"requested_model_id":"selected-model"}' })]);
   assert.match(model, /selected-model/);
   assert.doesNotMatch(model, /response-model/);
+  const upstreamMapped = render([log('upstream', {
+    model_identity_json: '{"requested_model_id":"gemini-4-argon-medium","response_model_id":"gemini-4-argon-trial"}',
+  })]);
+  assert.match(upstreamMapped, /gemini-4-argon-medium/);
+  assert.match(upstreamMapped, /gemini-4-argon-trial/);
   const failed = render([log('failed', { error_source: 'UPSTREAM_TRANSPORT' })]);
   assert.match(failed, /bg-rose-500/);
   const byok = render([log('byok', { is_official_passthrough: false, provider_name: 'Local provider' })]);
   assert.match(byok, /Local provider/);
   assert.doesNotMatch(byok, /review@example\.test|粘性会话/);
+
+  const strategyHtml = render([
+    log('s1', { routing_strategy: 'RESET_FIRST' }),
+    log('s2', { routing_strategy: 'FAILOVER_RELAY' }),
+  ]);
+  assert.match(strategyHtml, /重置优先/);
+  assert.match(strategyHtml, /故障转移/);
 });
 
 test('recent logs keep live completions across stale fetches and remain bounded', async () => {
