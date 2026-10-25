@@ -68,6 +68,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       typeof window !== "undefined" &&
       Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
 
+  const [tickerCollapsed, setTickerCollapsed] = useState(false);
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
   const hostOperationInFlight = useRef(false);
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
@@ -289,6 +290,8 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           latestEvent={latestEvent}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
+          isTickerCollapsed={tickerCollapsed}
+          onTickerCollapseChange={setTickerCollapsed}
           onViewAllLogs={() => onNavigateTab?.('activity')}
 
           onCopyAddress={handleCopyAddress}

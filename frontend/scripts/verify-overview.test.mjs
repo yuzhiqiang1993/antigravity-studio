@@ -87,11 +87,11 @@ test('recent logs keep live completions across stale fetches and remain bounded'
   assert.ok(!logs.some((item) => item.id === 'obsolete'));
   store.applyActivityLog(log('live', { status_code: 0 }));
   assert.equal(useOverviewStore.getState().recentLogs.find((item) => item.id === 'live').duration_ms, 9000);
-  for (let i = 0; i < 15; i++) store.applyActivityLog(log(`new-${i}`, { timestamp: 2000 + i }));
+  for (let i = 0; i < 25; i++) store.applyActivityLog(log(`new-${i}`, { timestamp: 2000 + i }));
   logs = useOverviewStore.getState().recentLogs;
-  assert.equal(logs.length, 10);
-  assert.equal(logs[0].id, 'new-14');
-  assert.equal(new Set(logs.map((item) => item.id)).size, 10);
+  assert.equal(logs.length, 20);
+  assert.equal(logs[0].id, 'new-24');
+  assert.equal(new Set(logs.map((item) => item.id)).size, 20);
 });
 
 test('proxy operations reject opposite in-flight toggles and only roll back their own host', async () => {
@@ -180,4 +180,43 @@ test('CLI install command is POSIX-only and unknown platform renders official ma
     assert.ok(!html.includes(zhCN.hostCliInstallPosix));
     assert.doesNotMatch(html, /curl|install\.sh|复制代码/);
   }
+});
+
+test('dispatch table defaults to at most 20 items and keeps dedicated collapse controls', () => {
+  const logs = Array.from({ length: 25 }, (_, i) => log(`log-${i}`, {
+    timestamp: 1000 + i,
+    client_source: `Tool-${i}`,
+  }));
+
+  const html = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
+    recentLogs: logs,
+    latestEvent: null,
+    onCollapseClick() {},
+  }));
+
+  // 1. 验证调度信息折叠按钮与表格独立折叠按钮均存在
+  assert.match(html, /折叠调度信息/);
+  assert.match(html, /收起调度记录/);
+
+  // 2. 验证默认最多展示 20 条记录（不会出现 21 等越界数字）
+  assert.match(html, /全部 \(20\)/);
+  const rowMatches = html.match(/dispatch-table-row/g) || [];
+  assert.equal(rowMatches.length, 20);
+  assert.match(html, /Tool-24/);
+  assert.doesNotMatch(html, /Tool-4\b/);
+
+  // 3. 验证顶部调度信息折叠 (isCollapsed=true) 时，仅折叠顶部调度信息栏，绝不隐藏或禁用底部调度记录表格
+  const collapsedHtml = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
+    recentLogs: logs,
+    latestEvent: null,
+    isCollapsed: true,
+    onCollapseClick() {},
+  }));
+  const [tickerPart, tablePart] = collapsedHtml.split('data-dispatch-table="true"');
+  assert.ok(tickerPart && tablePart);
+  assert.match(tickerPart, /data-ticker-bar="true"[^>]*aria-hidden="true"/);
+  assert.match(tickerPart, /height:0;opacity:0/);
+  assert.doesNotMatch(tablePart, /inert=""/);
+  assert.doesNotMatch(tablePart.slice(0, tablePart.indexOf('>')), /aria-hidden|inert|height:0/);
+  assert.equal((tablePart.match(/dispatch-table-row/g) || []).length, 20);
 });
