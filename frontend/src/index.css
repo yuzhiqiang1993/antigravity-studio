@@ -466,6 +466,36 @@ html.dark {
   50% { transform: scale(1.08); opacity: 0.82; }
 }
 
+/* 活跃会话端点半圆波纹向外扩散动效 (极致轻柔微澜) */
+@keyframes studio-semi-ripple {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.42;
+    stroke-width: 0.9px;
+  }
+  50% {
+    opacity: 0.16;
+    stroke-width: 0.65px;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+    stroke-width: 0.35px;
+  }
+}
+
+/* 活跃会话端点中心点微脉冲 (温和轻柔) */
+@keyframes studio-semi-core-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.94;
+  }
+}
+
 /* 骨架屏扫光 (1:1 对齐 CMP AppTokens.Motion.durationShimmer = 1200ms) */
 @keyframes studio-shimmer {
   0% { background-position: -200% 0; }

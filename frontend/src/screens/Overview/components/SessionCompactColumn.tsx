@@ -144,11 +144,25 @@ const IdleSessionCard: React.FC<{
         backdropFilter: 'blur(10px)',
       }}
     >
-      {/* 左边缘无形物理接入点 */}
+      {/* 左边缘物理接驳端口端子 (Jack Pin - 统一内半圆微环，待命态无工作波纹) */}
+      <TopologyPin
+        side="left"
+        top="50%"
+        ringColor="color-mix(in srgb, var(--md-sys-color-primary) 90%, transparent)"
+        dotColor="var(--md-sys-color-primary)"
+        isActive={false}
+      />
+      {/* 隐藏的几何测量点 */}
       <span ref={anchorRef} className="absolute left-0 top-1/2 h-px w-px" aria-hidden="true" />
 
+      {/* 右上角在线待命节点标识 */}
+      <div className="absolute top-2.5 right-3 flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] text-[var(--studio-text-accent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] shadow-2xs">
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse" />
+        <span>待命监听</span>
+      </div>
+
       <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 py-3">
-        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] shrink-0">
+        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] shadow-[0_0_12px_rgba(2,132,199,0.18)] shrink-0">
           <Route
             size={18}
             style={{ color: 'var(--md-sys-color-primary)' }}
@@ -399,6 +413,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             dotColor={color}
             requestId={requestId}
             onHover={onRequestHover}
+            isActive={true}
           />
         );
       })}
