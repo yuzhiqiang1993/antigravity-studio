@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,18 @@ import (
 )
 
 const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"
+
+// CMP（Kotlin / Compose）版启动器的模板头与收据文件名。
+// 三个模板头取自 archive/cmp 分支 CliHostManager 的 generatePosixLauncherScript /
+// generateWindowsLauncherScript / generateWindowsPowerShellScript，逐字匹配而非子串匹配，
+// 避免把用户自建的同名脚本误判为可接管。
+const (
+	legacyCmpLauncherHeader   = "# Antigravity Studio CLI Launcher"
+	legacyCmpPowerShellHeader = "# Antigravity Studio CLI Launcher (PowerShell)"
+	legacyCmpCmdHeader        = "rem Antigravity Studio CLI Launcher (CMD)"
+	legacyCmpLauncherReceipt  = "host-launch-ownership.json"
+	legacyCmpLauncherMaxSize  = 16 * 1024
+)
 
 func shellLiteral(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
@@ -74,6 +87,38 @@ func ownedCliLauncher(data []byte) bool {
 	return normalized == "#!/usr/bin/env sh\nunset ANTIGRAVITY_LS_ADDRESS\nexport CLOUD_CODE_URL=\"ENDPOINT\"\nexec agy \"$@\"\n" || normalized == "@echo off\r\nset \"ANTIGRAVITY_LS_ADDRESS=\"\r\nset \"CLOUD_CODE_URL=ENDPOINT\"\r\nagy %*\r\n"
 }
 
+// legacyCmpCliLauncher 识别 CMP（Kotlin / Compose）版遗留的 agy-studio 启动脚本。
+// CMP 版是 bash / CMD / PowerShell 模板、直接解析收据 JSON；Go 版改为 /bin/sh + awk 严格校验，
+// 两者格式互不兼容。升级用户若不接管该文件，会被归属校验挡住而无法开启 CLI 接入。
+// 判定依据是「模板头逐字匹配 + 收据文件名 + 解释器形状」三项同时成立。
+func legacyCmpCliLauncher(data []byte) bool {
+	if len(data) == 0 || len(data) > legacyCmpLauncherMaxSize {
+		return false
+	}
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	if !strings.Contains(text, legacyCmpLauncherReceipt) {
+		return false
+	}
+	lines := strings.SplitN(text, "\n", 3)
+	if len(lines) < 2 {
+		return false
+	}
+	first := strings.TrimSpace(strings.TrimSuffix(lines[0], "\r"))
+	if first == legacyCmpPowerShellHeader {
+		return true
+	}
+	switch strings.TrimSpace(strings.TrimSuffix(lines[1], "\r")) {
+	case legacyCmpLauncherHeader:
+		return strings.HasPrefix(first, "#!") &&
+			(strings.Contains(first, "bash") || strings.HasSuffix(first, "/sh"))
+	case legacyCmpCmdHeader:
+		return strings.HasPrefix(strings.ToLower(first), "@echo off")
+	}
+	return false
+}
+
+// readOwnedCliLauncher 读取目标路径上的启动器并判定是否可接管。
+// 可接管包括 Go 版自身（V2 标记或早期模板）与 CMP 旧版模板；后者在覆盖前会被单独备份。
 func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	fi, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -89,10 +134,32 @@ func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	if !ownedCliLauncher(data) {
+	if !ownedCliLauncher(data) && !legacyCmpCliLauncher(data) {
 		return nil, true, fmt.Errorf("CLI launcher %q is not Studio-owned; preserve it and choose another location", path)
 	}
 	return data, true, nil
+}
+
+// backupLegacyCmpLauncher 在接管前把 CMP 旧版启动器原样留存，便于用户回滚。
+// 已存在备份时不覆盖，保留最早的一份，避免反复接入把原始脚本冲掉。
+func backupLegacyCmpLauncher(path string, data []byte) error {
+	backup := path + ".cmp.bak"
+	file, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	log.Printf("[CLI] 已备份 CMP 旧版启动器: %s", backup)
+	return nil
 }
 
 func writeCliLauncher(path string, data []byte) error {
@@ -159,6 +226,12 @@ func replaceCliLauncherFiles(path, content, executable, receipt string, port int
 		}
 		if existed {
 			previous[file] = data
+			// CMP → Go 无感升级：旧版脚本先留档再覆盖，用户可随时回滚。
+			if !ownedCliLauncher(data) && legacyCmpCliLauncher(data) {
+				if err := backupLegacyCmpLauncher(file, data); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	attempted := 0

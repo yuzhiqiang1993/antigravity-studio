@@ -92,8 +92,15 @@ func UninstallCliLauncher() error {
 	path := GetDefaultCliLauncherPath()
 	paths := cliLauncherFiles(path)
 	for _, file := range paths {
-		if _, _, err := readOwnedCliLauncher(file); err != nil {
+		data, existed, err := readOwnedCliLauncher(file)
+		if err != nil {
 			return err
+		}
+		// 卸载 CMP 旧版脚本前同样留档，避免升级用户失去唯一的启动入口。
+		if existed && !ownedCliLauncher(data) && legacyCmpCliLauncher(data) {
+			if err := backupLegacyCmpLauncher(file, data); err != nil {
+				return err
+			}
 		}
 	}
 	// Remove the entry first so a partially uninstalled launcher cannot run.

@@ -106,6 +106,10 @@ func TestHostPathsSettingsShareSnapshotBase(t *testing.T) {
 func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
 	manager := NewHostManager()
 	scanErr := errors.New("fixture scan denied")
+	// 进程表不可用不能抹掉磁盘安装态：固定一个「已安装」的宿主用于断言。
+	installed := filepath.Join(t.TempDir(), "Antigravity.exe")
+	pathFixture(t, installed, []byte("fixture, never executed"), 0700)
+	manager.SetCustomPaths(map[string]string{string(model.HostTypeApp): installed})
 	calls := 0
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { calls++; return nil, scanErr }
 	for i := 0; i < 2; i++ {
@@ -116,6 +120,15 @@ func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
 		for _, status := range statuses {
 			if status.ConfigurationState != model.ConfigStateUnavailable {
 				t.Fatalf("scan failure became not-running: %+v", status)
+			}
+			// 降级路径只允许运行态未知，安装态必须保留，否则 UI 会把已安装宿主显示成未安装。
+			if status.Type == model.HostTypeApp {
+				if !status.IsInstalled || status.InstallPath == "" || !status.CanEnable {
+					t.Fatalf("scan failure dropped installation state: %+v", status)
+				}
+				if status.IsRunning || len(status.PIDs) != 0 {
+					t.Fatalf("scan failure claimed running state: %+v", status)
+				}
 			}
 		}
 	}
@@ -269,6 +282,87 @@ func TestHostLauncherPreservesUserFiles(t *testing.T) {
 	data, _ := os.ReadFile(GetDefaultCliLauncherPath())
 	if string(data) != "user script" {
 		t.Fatal("unknown launcher modified")
+	}
+}
+
+// CMP 三个模板头逐字匹配，其它脚本一律不得误判。
+func TestLegacyCmpLauncherFingerprint(t *testing.T) {
+	receipt := "/Users/x/Library/Application Support/Antigravity Studio/host-launch-ownership.json"
+	posix := "#!/usr/bin/env bash\n" + legacyCmpLauncherHeader + "\nset -e\nRECEIPT_FILE='" + receipt + "'\n"
+	cmd := "@echo off\r\n" + legacyCmpCmdHeader + "\r\nsetlocal enabledelayedexpansion\r\nset \"RECEIPT_FILE=" + receipt + "\"\r\n"
+	powerShell := legacyCmpPowerShellHeader + "\n[CmdletBinding()]\n$receiptFile = '" + receipt + "'\n"
+	cases := []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"posix", posix, true},
+		{"cmd", cmd, true},
+		{"powershell", powerShell, true},
+		{"bom posix", "\ufeff" + posix, true},
+		{"plain user script", "#!/bin/sh\nexec agy \"$@\"\n", false},
+		{"header only", legacyCmpLauncherHeader + "\nexec agy \"$@\"\n", false},
+		{"receipt without header", "#!/bin/sh\n# " + receipt + "\nexec agy \"$@\"\n", false},
+		{"header with foreign interpreter", "#!/usr/bin/env python3\n" + legacyCmpLauncherHeader + "\n" + receipt + "\n", false},
+		{"cmd header without echo off", "setlocal\n" + legacyCmpCmdHeader + "\n" + receipt + "\n", false},
+	}
+	for _, tc := range cases {
+		if got := legacyCmpCliLauncher([]byte(tc.data)); got != tc.want {
+			t.Errorf("%s: legacyCmpCliLauncher=%v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// CMP（Kotlin）版升级到 Go 版时，旧 bash 启动器必须被无感接管，并留下可回滚备份。
+func TestHostLauncherMigratesLegacyCmpLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("CMP POSIX launcher fixture")
+	}
+	dir := t.TempDir()
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(dir, "receipts")))
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
+	t.Cleanup(func() { SetCliLauncherDirOverride("") })
+	SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, nil }, func(string) error { return nil }, func() error { return nil })
+	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+
+	exe := filepath.Join(dir, "agy")
+	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
+	legacy := []byte("#!/usr/bin/env bash\n# Antigravity Studio CLI Launcher\nset -e\n" +
+		"RECEIPT_FILE='" + filepath.Join(dir, "host-launch-ownership.json") + "'\n" +
+		"ENDPOINT=$(grep -o '\"cliEndpoint\": *\"[^\"]*\"' \"$RECEIPT_FILE\" | cut -d'\"' -f4)\n" +
+		"exec env CLOUD_CODE_URL=\"$ENDPOINT\" \"$0\" \"$@\"\n")
+	launcher := filepath.Join(dir, "bin", "agy-studio")
+	pathFixture(t, launcher, legacy, 0700)
+
+	manager := NewHostManager()
+	manager.SetCustomPaths(map[string]string{"cli": exe})
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
+		t.Fatalf("CMP launcher blocked the upgrade: %v", err)
+	}
+	migrated, err := os.ReadFile(launcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ownedCliLauncher(migrated) || !strings.Contains(string(migrated), cliLauncherMarker) {
+		t.Fatalf("launcher not migrated: %s", migrated)
+	}
+	if backup, err := os.ReadFile(launcher + ".cmp.bak"); err != nil || string(backup) != string(legacy) {
+		t.Fatalf("legacy launcher not preserved: %v %q", err, backup)
+	}
+
+	// 只带其中一个特征的同名脚本仍属他人，必须继续拒绝覆盖。
+	decoy := []byte("#!/bin/sh\nexport CLOUD_CODE_URL=http://127.0.0.1:9000\nexec agy \"$@\"\n")
+	pathFixture(t, launcher, decoy, 0700)
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err == nil {
+		t.Fatal("overwrote a script that only mimics one legacy marker")
+	}
+	if data, _ := os.ReadFile(launcher); string(data) != string(decoy) {
+		t.Fatal("decoy launcher modified")
 	}
 }
 

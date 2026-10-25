@@ -155,6 +155,10 @@ type hostScan struct {
 	err        error
 	pidsByType map[model.HostType][]int
 	processes  []ProcessSnapshot
+	// pidsUnavailable 标记进程表不可用（扫描失败或被拒绝）。
+	// 此时 PIDs / IsRunning 属于「未知」而非「未运行」，但安装态（磁盘事实）
+	// 与配置态（settings / ownership 收据）仍可独立判定，不能因此短路成未安装。
+	pidsUnavailable bool
 }
 
 // pidsFor 返回指定宿主类型的进程 PID 列表。
@@ -263,6 +267,8 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 
 	results, err := m.detectAllOnceContext(ctx, actualPort, parent)
 
+	// 仅在无错误时缓存：失败结果不能冻结在 TTL 内，否则一次瞬时失败会掩盖恢复。
+	// CLI 版本另有 cliVersionCache，重复探测不会重复执行 `agy --version`。
 	if err == nil && m.detectTTL > 0 {
 		if m.detectCache == nil {
 			m.detectCache = make(map[int]detectCacheEntry, 2)
@@ -282,23 +288,35 @@ func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
 	return results
 }
 
+// degradedHostScan 构造「进程表不可用」时的降级快照：没有 PID 与进程记录，
+// 只标记 pidsUnavailable，让探测函数跳过运行态判定、继续用磁盘与配置收据判定安装态。
+func degradedHostScan(ctx context.Context) *hostScan {
+	return &hostScan{
+		ctx:             ctx,
+		pidsByType:      make(map[model.HostType][]int, 4),
+		pidsUnavailable: true,
+	}
+}
+
 func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, versionParents ...context.Context) ([]model.HostDetailedStatus, error) {
 	scan, scanErr := m.scanHostsContext(ctx)
+	if scanErr != nil {
+		// 进程表不可用不代表宿主未安装：安装态是磁盘事实（os.Stat / 版本文件），
+		// 与 ps 无关。这里降级为「运行态未知」而不是把四个宿主整体短路成
+		// UNAVAILABLE，否则已安装的宿主会被误报成未安装。
+		scan = degradedHostScan(ctx)
+	}
 
 	results := make([]model.HostDetailedStatus, 0, len(hostAdapters))
 	for i := range hostAdapters {
 		adapter := &hostAdapters[i]
 		if adapter.detectAll && adapter.detect != nil {
-			if scanErr != nil {
-				results = append(results, unavailableHostStatus(adapter.hostType, actualPort, scanErr))
-			} else {
-				results = append(results, adapter.detect(m, actualPort, scan))
-			}
+			results = append(results, adapter.detect(m, actualPort, scan))
 		}
 	}
 
 	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）
-	if scanErr == nil && scan.err == nil && m.versionChecker != nil && flag.Lookup("test.v") == nil {
+	if scan.err == nil && m.versionChecker != nil && flag.Lookup("test.v") == nil {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
 			key := string(r.Type)
@@ -346,12 +364,13 @@ func (m *HostManager) DetectHostContext(ctx context.Context, hostType model.Host
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	scan, err := m.scanHostsContext(ctx)
-	if err != nil {
-		return unavailableHostStatus(hostType, actualPort, err), err
+	scan, scanErr := m.scanHostsContext(ctx)
+	if scanErr != nil {
+		// 与 DetectAll 口径一致：进程表不可用只降级运行态，仍返回安装态结论。
+		scan = degradedHostScan(ctx)
 	}
 	status := adapter.detect(m, actualPort, scan)
-	return status, errors.Join(scan.err, ctx.Err())
+	return status, errors.Join(scanErr, scan.err, ctx.Err())
 }
 
 type hostAccountProbeError struct{ error }
@@ -576,6 +595,14 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.ConfigurationState = model.ConfigStateNotRunning
 	default:
 		status.ConfigurationState = model.ConfigStateMatched
+	}
+
+	if scan.pidsUnavailable {
+		// 进程表不可用：运行态属于未知，既不能断言「未运行」，也不能断言配置已匹配。
+		// 安装态、版本、接管状态与可开启能力仍按磁盘与收据结论保留。
+		status.PIDs = nil
+		status.IsRunning = false
+		status.ConfigurationState = model.ConfigStateUnavailable
 	}
 
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
