@@ -65,25 +65,26 @@ type MemoryTrimStats struct {
 
 // RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。
 type RuntimePerformanceSnapshot struct {
-	ProcessCPUPercent    float64 `json:"process_cpu_percent"`
-	NormalizedCPUPercent float64 `json:"normalized_cpu_percent"`
-	SystemCPUPercent     float64 `json:"system_cpu_percent"`
-	AvailableProcessors  int     `json:"available_processors"`
-	PhysicalRSSBytes     int64   `json:"physical_rss_bytes"`
-	HeapAllocBytes       int64   `json:"heap_alloc_bytes"`
-	HeapInuseBytes       int64   `json:"heap_inuse_bytes"`
-	HeapSysBytes         int64   `json:"heap_sys_bytes"`
-	HeapReleasedBytes    int64   `json:"heap_released_bytes"`
-	StackInuseBytes      int64   `json:"stack_inuse_bytes"`
-	StackSysBytes        int64   `json:"stack_sys_bytes"`
-	MSpanInuseBytes      int64   `json:"mspan_inuse_bytes"`
-	MSpanSysBytes        int64   `json:"mspan_sys_bytes"`
-	MCacheInuseBytes     int64   `json:"mcache_inuse_bytes"`
-	MCacheSysBytes       int64   `json:"mcache_sys_bytes"`
-	OtherSysBytes        int64   `json:"other_sys_bytes"`
-	SysBytes             int64   `json:"sys_bytes"`
-	NumGoroutine         int     `json:"num_goroutine"`
-	NumGC                uint32  `json:"num_gc"`
+	// nil 表示未支持或采集失败；成功采集的零保留为 0，JSON 不省略字段。
+	ProcessCPUPercent    *float64 `json:"process_cpu_percent"`
+	NormalizedCPUPercent *float64 `json:"normalized_cpu_percent"`
+	SystemCPUPercent     *float64 `json:"system_cpu_percent"`
+	AvailableProcessors  int      `json:"available_processors"`
+	PhysicalRSSBytes     *int64   `json:"physical_rss_bytes"`
+	HeapAllocBytes       int64    `json:"heap_alloc_bytes"`
+	HeapInuseBytes       int64    `json:"heap_inuse_bytes"`
+	HeapSysBytes         int64    `json:"heap_sys_bytes"`
+	HeapReleasedBytes    int64    `json:"heap_released_bytes"`
+	StackInuseBytes      int64    `json:"stack_inuse_bytes"`
+	StackSysBytes        int64    `json:"stack_sys_bytes"`
+	MSpanInuseBytes      int64    `json:"mspan_inuse_bytes"`
+	MSpanSysBytes        int64    `json:"mspan_sys_bytes"`
+	MCacheInuseBytes     int64    `json:"mcache_inuse_bytes"`
+	MCacheSysBytes       int64    `json:"mcache_sys_bytes"`
+	OtherSysBytes        int64    `json:"other_sys_bytes"`
+	SysBytes             int64    `json:"sys_bytes"`
+	NumGoroutine         int      `json:"num_goroutine"`
+	NumGC                uint32   `json:"num_gc"`
 }
 
 // Model 测试请求与结果别名契约

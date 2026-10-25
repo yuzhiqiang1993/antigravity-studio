@@ -1051,11 +1051,11 @@ export interface RelayServingAssignment {
 
 /** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。 */
 export interface RuntimePerformanceSnapshot {
-  process_cpu_percent: number;
-  normalized_cpu_percent: number;
-  system_cpu_percent: number;
+  process_cpu_percent: number | null;
+  normalized_cpu_percent: number | null;
+  system_cpu_percent: number | null;
   available_processors: number;
-  physical_rss_bytes: number;
+  physical_rss_bytes: number | null;
   heap_alloc_bytes: number;
   heap_inuse_bytes: number;
   heap_sys_bytes: number;

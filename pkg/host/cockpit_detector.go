@@ -20,8 +20,6 @@ func IsCockpitPluginInstalled() bool {
 		filepath.Join(home, ".antigravity", "extensions"),
 		filepath.Join(home, ".vscode", "extensions"),
 		filepath.Join(home, ".vscode-insiders", "extensions"),
-		filepath.Join(home, ".cursor", "extensions"),
-		filepath.Join(home, ".windsurf", "extensions"),
 	}
 
 	if runtime.GOOS == "windows" {
@@ -53,4 +51,3 @@ func IsCockpitPluginInstalled() bool {
 	}
 	return false
 }
-

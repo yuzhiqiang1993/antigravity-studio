@@ -1,0 +1,95 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const hostProbeCommandTimeout = 3 * time.Second
+
+type probeCommandRunner func(context.Context, string, ...string) ([]byte, error)
+
+func runProbeCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 100 * time.Millisecond
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return out, err
+}
+
+// discoverListeningPorts 复用 netstat 的精确 PID 校验，不经 cmd 管道。
+// 缺少 lsof/权限不足是探测错误，不是“进程未运行”。
+func discoverListeningPorts(ctx context.Context, goos string, pid int, run probeCommandRunner) ([]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if pid <= 0 {
+		return nil, fmt.Errorf("invalid process ID %d", pid)
+	}
+	pidStr := strconv.Itoa(pid)
+	var out []byte
+	var err error
+	switch goos {
+	case "darwin", "linux":
+		out, err = run(ctx, "lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pidStr)
+		// lsof 用 exit 1 + 空输出表示无匹配；带 stderr 的失败仍须报告。
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(exitErr.Stderr) == 0 && len(out) == 0 {
+			return nil, nil
+		}
+	case "windows":
+		out, err = run(ctx, "netstat.exe", "-ano", "-p", "tcp")
+	default:
+		return nil, fmt.Errorf("TCP port discovery unsupported on %s", goos)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("discover TCP listeners for PID %d on %s (requires %s): %w", pid, goos, portDiscoveryTool(goos), err)
+	}
+	var ports []int
+	seen := make(map[int]bool)
+	for _, line := range strings.Split(string(out), "\n") {
+		var portString string
+		if goos == "windows" {
+			m := winNetstatPortRegex.FindStringSubmatch(line)
+			if len(m) < 3 || m[2] != pidStr {
+				continue
+			}
+			portString = m[1]
+		} else {
+			m := listenPortRegex.FindStringSubmatch(line)
+			if len(m) < 2 {
+				continue
+			}
+			portString = m[1]
+		}
+		port, err := strconv.Atoi(portString)
+		if err == nil && port > 0 && port <= 65535 && !seen[port] {
+			seen[port] = true
+			ports = append(ports, port)
+		}
+	}
+	return ports, nil
+}
+
+func portDiscoveryTool(goos string) string {
+	if goos == "windows" {
+		return "netstat.exe"
+	}
+	return "lsof"
+}
+
+func logProbeError(operation string, err error) {
+	if err != nil && !errors.Is(err, context.Canceled) {
+		slog.Warn(operation, "error", err)
+	}
+}

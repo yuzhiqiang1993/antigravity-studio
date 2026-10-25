@@ -33,27 +33,12 @@ func managedHostAdapter(hostType model.HostType, detectAll bool, aliases ...mode
 	}
 }
 
-func settingsHostAdapter(hostType model.HostType) hostAdapter {
-	return hostAdapter{
-		hostType: hostType,
-		inject: func(manager *HostManager, port int) error {
-			return manager.injectProxyByType(hostType, port)
-		},
-		restore: func(manager *HostManager) error {
-			return manager.restoreProxyByType(hostType)
-		},
-	}
-}
-
-// hostAdapters 的顺序同时定义 DetectAll 的稳定输出顺序。
+// 仅适配 App、VS Code、CLI、IDE；顺序同时定义 DetectAll 的稳定输出顺序。
 var hostAdapters = []hostAdapter{
 	managedHostAdapter(model.HostTypeApp, true),
 	managedHostAdapter(model.HostTypeExtension, true, model.HostTypeVSCode),
 	managedHostAdapter(model.HostTypeCLI, true),
 	managedHostAdapter(model.HostTypeIDE, true),
-	settingsHostAdapter(model.HostTypeCursor),
-	settingsHostAdapter(model.HostTypeWindsurf),
-	settingsHostAdapter(model.HostTypeTrae),
 }
 
 func registeredHostAdapter(hostType model.HostType) (*hostAdapter, bool) {

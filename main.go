@@ -198,6 +198,7 @@ func main() {
 		})
 
 		studioService.SetMainWindow(mainWindow)
+		var trayCreated atomic.Bool
 
 		// 拦截窗口关闭事件 -> 转为隐藏至系统托盘，实现常驻保活；退出应用时则放行正常关闭
 		mainWindow.OnClose(func(e *mygo.CloseEvent) {
@@ -218,6 +219,13 @@ func main() {
 				eventBus.EmitConfigChanged(configStore.Get())
 			}
 
+			if !trayCreated.Load() {
+				// 没有可恢复入口时不允许把唯一窗口隐藏到后台。
+				log.Print("[Tray] unavailable; closing the window quits the application")
+				isQuitting.Store(true)
+				mygo.App.Quit()
+				return
+			}
 			mainWindow.Hide()
 			isWindowVisible.Store(false)
 
@@ -236,6 +244,8 @@ func main() {
 		}
 		tray, err := mygo.NewTray(trayOpts)
 		if err == nil && tray != nil {
+			// SDK 成功不等于系统托盘已可见；原生桌面验收仍是发布门槛。
+			trayCreated.Store(true)
 			var rebuildTrayMenu func()
 			rebuildTrayMenu = func() {
 				currentCfg := configStore.Get()
@@ -328,6 +338,8 @@ func main() {
 				service.ApplyGCProfile(false)
 				rebuildTrayMenu()
 			})
+		} else {
+			log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
 		}
 	})
 

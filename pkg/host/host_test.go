@@ -18,6 +18,74 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
+func TestVSCodeRunningProcessIdentity(t *testing.T) {
+	for _, tt := range []struct {
+		name, command string
+		want          bool
+	}{
+		{"mac stable", `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, true},
+		{"mac insiders", `/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron`, true},
+		{"unsupported mac codium", `/Applications/VSCodium.app/Contents/MacOS/Electron`, false},
+		{"mac code executable", `/Applications/Visual Studio Code.app/Contents/MacOS/Code`, true},
+		{"windows stable", `"C:\Program Files\Microsoft VS Code\Code.exe"`, true},
+		{"windows insiders", `"C:\Program Files\Microsoft VS Code Insiders\Code - Insiders.exe"`, true},
+		{"linux stable", `/usr/share/code/code`, true},
+		{"linux insiders", `/usr/bin/code-insiders`, true},
+		{"unsupported linux oss", `/usr/bin/code-oss`, false},
+		{"unsupported linux codium", `/usr/bin/codium`, false},
+		{"bare executable", `code`, true},
+		{"codex CLI", `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`, false},
+		{"codex service", `/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/Codex (Service).app/Contents/MacOS/Codex (Service)`, false},
+		{"code signing helper", `/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/com.apple.CodeSigningHelper.xpc/Contents/MacOS/com.apple.CodeSigningHelper`, false},
+		{"code in parent path", `/home/code/project/bin/node`, false},
+		{"codex runtime", `/Users/test/.codex/runtime/bin/node`, false},
+		{"workspace argument", `/usr/bin/node /tmp/vscode/workspace.js`, false},
+		{"other electron app", `/Applications/Other.app/Contents/MacOS/Electron`, false},
+		{"mac helper without main", `/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper --type=utility`, false},
+		{"windows helper without main", `"C:\Program Files\Microsoft VS Code\Code.exe" --type=renderer`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			snapshot := ProcessSnapshot{CommandLine: tt.command}
+			hostType, ok := ClassifyHost(snapshot)
+			if got := ok && hostType == model.HostTypeVSCode; got != tt.want {
+				t.Errorf("VS Code running = %v (%s), want %v", got, hostType, tt.want)
+			}
+			if got := isVsCodeMainProcess(snapshot); got != tt.want {
+				t.Errorf("VS Code control target = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	// Both status discovery and process control must ignore unrelated code-named processes.
+	snapshots := []ProcessSnapshot{
+		{PID: 900001, CommandLine: `/usr/local/bin/codex`},
+		{PID: 900002, CommandLine: `/usr/libexec/CodeSigningHelper`},
+	}
+	scan := func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
+	manager := &HostManager{scanProcessesHook: scan}
+	controller := &ProcessManager{scanProcesses: scan}
+	for _, running := range []bool{false, true} {
+		if running {
+			snapshots = append(snapshots, ProcessSnapshot{PID: 900003, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`})
+		}
+		status, err := manager.scanHostsContext(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pids, err := controller.findHostPidsContext(context.Background(), model.HostTypeExtension)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		if running {
+			want = 1
+		}
+		if len(status.pidsFor(model.HostTypeVSCode)) != want || len(pids) != want {
+			t.Fatalf("running=%v: detected=%v, control=%v", running, status.pidsFor(model.HostTypeVSCode), pids)
+		}
+	}
+}
+
 func TestAppInstanceLock(t *testing.T) {
 	const helperDirEnv = "ANTIGRAVITY_INSTANCE_LOCK_TEST_DIR"
 	if dir := os.Getenv(helperDirEnv); dir != "" {
@@ -132,7 +200,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		}
 	})
 
-	t.Run("failed environment takeover rolls back receipt", func(t *testing.T) {
+	t.Run("failed environment takeover retains recovery receipt", func(t *testing.T) {
 		ownership := NewHostOwnershipStore(t.TempDir())
 		writeErr := errors.New("permission denied")
 		SetSystemEnvHooksForTest(
@@ -146,8 +214,8 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		if !errors.Is(err, writeErr) {
 			t.Fatalf("takeover error = %v, want %v", err, writeErr)
 		}
-		if receipt, readErr := ownership.ReadEnvironmentReceipt(); readErr != nil || receipt != nil {
-			t.Fatalf("failed takeover left managed state: receipt=%+v err=%v", receipt, readErr)
+		if receipt, readErr := ownership.ReadEnvironmentReceipt(); readErr != nil || receipt == nil || receipt.OriginalEndpoint != nil {
+			t.Fatalf("failed takeover lost recovery evidence: receipt=%+v err=%v", receipt, readErr)
 		}
 	})
 
@@ -166,9 +234,32 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			t.Fatalf("DetectAll registry order = %q, want %q", got, want)
 		}
 
+		if len(hostAdapters) != 4 {
+			t.Fatalf("registered %d hosts, want only the four supported hosts", len(hostAdapters))
+		}
+		if alias, ok := registeredHostAdapter(model.HostTypeVSCode); !ok || alias.hostType != model.HostTypeExtension {
+			t.Fatal("VS Code must remain an alias of the extension host")
+		}
 		manager := NewHostManager()
-		if _, err := manager.DetectHostChecked(model.HostTypeCursor, 8321); err == nil {
-			t.Fatal("cursor detection unexpectedly succeeded")
+		for _, unsupported := range []model.HostType{model.HostTypeCursor, model.HostTypeWindsurf, model.HostTypeTrae, "vscodium", "code-oss"} {
+			if _, ok := registeredHostAdapter(unsupported); ok {
+				t.Fatalf("unrelated host %q is registered", unsupported)
+			}
+			if _, err := manager.DetectHostChecked(unsupported, 8321); err == nil {
+				t.Fatalf("unrelated host %q detection succeeded", unsupported)
+			}
+			if err := manager.InjectProxy(unsupported, 8321); err == nil {
+				t.Fatalf("unrelated host %q injection succeeded", unsupported)
+			}
+			if err := manager.RestoreProxy(unsupported); err == nil {
+				t.Fatalf("unrelated host %q restore succeeded", unsupported)
+			}
+			if _, err := ResolveStateDbPath(unsupported); err == nil {
+				t.Fatalf("unrelated host %q database path resolved", unsupported)
+			}
+			if _, err := (&ProcessManager{}).ControlHostProcess(unsupported, "terminate"); err == nil {
+				t.Fatalf("unrelated host %q process control succeeded", unsupported)
+			}
 		}
 		if _, err := manager.DetectHostChecked(model.HostType("unknown"), 8321); err == nil {
 			t.Fatal("unknown host detection unexpectedly succeeded")

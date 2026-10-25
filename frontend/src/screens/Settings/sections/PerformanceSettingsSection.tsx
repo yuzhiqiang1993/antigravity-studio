@@ -23,7 +23,8 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
       const next = await StudioApi.getRuntimePerformanceSnapshot();
       setSnapshot(next);
     } catch {
-      // 保持最后一帧真实数据，避免用伪造值填充。
+      // 旧帧不能继续冒充实时采样；失败时显示不可用而非零或空闲。
+      setSnapshot(null);
     }
   }, []);
 
@@ -37,8 +38,7 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
     setIsTrimming(true);
     try {
       const stats = await StudioApi.triggerGC();
-      const next = await StudioApi.getRuntimePerformanceSnapshot();
-      setSnapshot(next);
+      await loadSnapshot();
       notify.success(
         stats && stats.freed_alloc_bytes > 0
           ? s.settingsMemoryTrimSuccessWithFreed.replace('$freedMb', formatMB(stats.freed_alloc_bytes))
@@ -51,37 +51,9 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
     }
   };
 
-  const processCPU = snapshot?.normalized_cpu_percent ?? 0;
-  const isCpuIdle = processCPU < 1;
-  const rssMB = bytesToMB(snapshot?.physical_rss_bytes ?? 0);
-  const goHeapMB = bytesToMB(snapshot?.heap_alloc_bytes ?? 0);
-  const goHeapSysMB = bytesToMB(snapshot?.heap_sys_bytes ?? 0);
-  const goRuntimeSysMB = bytesToMB(snapshot?.sys_bytes ?? 0);
-
   return (
     <SettingsCard title={s.settingsPerfRealtimeTitle} icon={<Activity size={18} />}>
-      <div className="grid grid-cols-1 gap-3 py-1 md:grid-cols-2">
-        <ResourcePanel
-          icon={<Cpu size={16} />}
-          title={s.settingsProcessCpuLabel}
-          subtitle={s.settingsProcessCpuDesc}
-          value={snapshot ? `${processCPU.toFixed(1)}%` : '--'}
-          detail={`${s.settingsSystemCpuLabel}: ${snapshot ? snapshot.system_cpu_percent.toFixed(1) : '--'}%`}
-          meta={`${s.settingsProcessCpuPerCoreLabel}: ${snapshot ? snapshot.process_cpu_percent.toFixed(1) : '--'}% · ${snapshot?.available_processors ?? '--'} ${s.settingsPerfCoreCountLabel}`}
-          progress={Math.min(1, processCPU / 100)}
-          badge={isCpuIdle ? s.settingsCpuStatusIdle : s.settingsCpuStatusActive}
-          badgeTone={isCpuIdle ? 'success' : 'info'}
-        />
-        <ResourcePanel
-          icon={<MemoryStick size={16} />}
-          title={s.settingsProcessRssLabel}
-          subtitle={s.settingsProcessRssGoDesc}
-          value={snapshot ? `${rssMB} MB` : '--'}
-          detail={`${s.settingsGoHeapLabel}: ${snapshot ? goHeapMB : '--'} MB`}
-          meta={`${s.settingsGoHeapReservedLabel}: ${snapshot ? goHeapSysMB : '--'} MB · ${s.settingsGoRuntimeSysLabel}: ${snapshot ? goRuntimeSysMB : '--'} MB`}
-          progress={snapshot && snapshot.sys_bytes > 0 ? Math.min(1, snapshot.heap_alloc_bytes / snapshot.sys_bytes) : 0}
-        />
-      </div>
+      <PerformanceResourcePanels snapshot={snapshot} />
 
       <SettingsDivider />
       <div className="py-1">
@@ -126,6 +98,37 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
   );
 };
 
+export const PerformanceResourcePanels: React.FC<{ snapshot: RuntimePerformanceSnapshot | null }> = ({ snapshot }) => {
+  const { s } = useTranslation();
+  const processCPU = snapshot?.normalized_cpu_percent;
+  const isCpuIdle = processCPU != null && processCPU < 1;
+
+  return (
+    <div className="grid grid-cols-1 gap-3 py-1 md:grid-cols-2">
+      <ResourcePanel
+        icon={<Cpu size={16} />}
+        title={s.settingsProcessCpuLabel}
+        subtitle={s.settingsProcessCpuDesc}
+        value={formatPercent(processCPU)}
+        detail={`${s.settingsSystemCpuLabel}: ${formatPercent(snapshot?.system_cpu_percent)}`}
+        meta={`${s.settingsProcessCpuPerCoreLabel}: ${formatPercent(snapshot?.process_cpu_percent)} · ${snapshot?.available_processors ?? '—'} ${s.settingsPerfCoreCountLabel}`}
+        progress={processCPU == null ? null : Math.min(1, processCPU / 100)}
+        badge={processCPU == null ? undefined : isCpuIdle ? s.settingsCpuStatusIdle : s.settingsCpuStatusActive}
+        badgeTone={isCpuIdle ? 'success' : 'info'}
+      />
+      <ResourcePanel
+        icon={<MemoryStick size={16} />}
+        title={s.settingsProcessRssLabel}
+        subtitle={s.settingsProcessRssGoDesc}
+        value={snapshot?.physical_rss_bytes == null ? '—' : `${bytesToMB(snapshot.physical_rss_bytes)} MB`}
+        detail={`${s.settingsGoHeapLabel}: ${snapshot ? `${bytesToMB(snapshot.heap_alloc_bytes)} MB` : '—'}`}
+        meta={`${s.settingsGoHeapReservedLabel}: ${snapshot ? `${bytesToMB(snapshot.heap_sys_bytes)} MB` : '—'} · ${s.settingsGoRuntimeSysLabel}: ${snapshot ? `${bytesToMB(snapshot.sys_bytes)} MB` : '—'}`}
+        progress={snapshot && snapshot.sys_bytes > 0 ? Math.min(1, snapshot.heap_alloc_bytes / snapshot.sys_bytes) : null}
+      />
+    </div>
+  );
+};
+
 const ResourcePanel: React.FC<{
   icon: React.ReactNode;
   title: string;
@@ -133,7 +136,7 @@ const ResourcePanel: React.FC<{
   value: string;
   detail: string;
   meta: string;
-  progress: number;
+  progress: number | null;
   badge?: string;
   badgeTone?: 'success' | 'info';
 }> = ({ icon, title, subtitle, value, detail, meta, progress, badge, badgeTone }) => (
@@ -168,12 +171,18 @@ const ResourcePanel: React.FC<{
       <span className="font-mono text-2xl font-bold">{value}</span>
       <span className="text-[10px] text-[var(--md-sys-color-on-surface-variant)]">{detail}</span>
     </div>
-    <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-variant)]">
-      <div className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-300" style={{ width: `${Math.max(0, Math.min(1, progress)) * 100}%` }} />
-    </div>
+    {progress != null && (
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-variant)]">
+        <div className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-300" style={{ width: `${Math.max(0, Math.min(1, progress)) * 100}%` }} />
+      </div>
+    )}
     <div className="mt-2 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">{meta}</div>
   </div>
 );
+
+function formatPercent(value: number | null | undefined): string {
+  return value == null ? '—' : `${value.toFixed(1)}%`;
+}
 
 function bytesToMB(bytes: number): number {
   return Math.round(bytes / 1024 / 1024);

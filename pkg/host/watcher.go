@@ -14,9 +14,9 @@ import (
 // 固定间隔轮询 + 状态指纹比对实现同等语义（跨平台、零额外依赖）：
 // 只有宿主安装/运行/接管状态真正变化时才向上层广播，避免事件风暴。
 type HostWatcher struct {
-	detect   func() []model.HostDetailedStatus
+	detect   func(context.Context) []model.HostDetailedStatus
 	interval time.Duration
-	onChange func([]model.HostDetailedStatus)
+	onChange func(context.Context, []model.HostDetailedStatus)
 
 	mu      sync.Mutex
 	last    map[string]model.HostDetailedStatus
@@ -31,6 +31,23 @@ func NewHostWatcher(
 	detect func() []model.HostDetailedStatus,
 	interval time.Duration,
 	onChange func([]model.HostDetailedStatus),
+) *HostWatcher {
+	return NewHostWatcherWithContext(
+		func(context.Context) []model.HostDetailedStatus { return detect() }, interval,
+		func(_ context.Context, hosts []model.HostDetailedStatus) {
+			if onChange != nil {
+				onChange(hosts)
+			}
+		},
+	)
+}
+
+// NewHostWatcherWithContext 将生命周期传入探测和广播。旧构造函数仍兼容，
+// 但无法中断不接收 context 的调用方；service/detector 应使用本入口完成取消链。
+func NewHostWatcherWithContext(
+	detect func(context.Context) []model.HostDetailedStatus,
+	interval time.Duration,
+	onChange func(context.Context, []model.HostDetailedStatus),
 ) *HostWatcher {
 	if interval <= 0 {
 		interval = 3 * time.Second
@@ -68,7 +85,7 @@ func (w *HostWatcher) StartContext(parent context.Context) {
 	go func() {
 		defer close(w.doneCh)
 		// 首次立即采样，建立基线（不触发事件）
-		w.sample(false)
+		w.sampleContext(ctx, false)
 		ticker := time.NewTicker(w.interval)
 		defer ticker.Stop()
 		for {
@@ -76,7 +93,7 @@ func (w *HostWatcher) StartContext(parent context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				w.sample(true)
+				w.sampleContext(ctx, true)
 			}
 		}
 	}()
@@ -101,7 +118,17 @@ func (w *HostWatcher) Stop() {
 }
 
 func (w *HostWatcher) sample(emit bool) {
-	hosts := w.detect()
+	w.sampleContext(context.Background(), emit)
+}
+
+func (w *HostWatcher) sampleContext(ctx context.Context, emit bool) {
+	if ctx.Err() != nil {
+		return
+	}
+	hosts := w.detect(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	next := make(map[string]model.HostDetailedStatus, len(hosts))
 	for _, host := range hosts {
 		next[string(host.Type)] = host
@@ -112,8 +139,8 @@ func (w *HostWatcher) sample(emit bool) {
 	w.last = next
 	w.mu.Unlock()
 
-	if emit && len(changed) > 0 && w.onChange != nil {
-		w.onChange(changed)
+	if emit && ctx.Err() == nil && len(changed) > 0 && w.onChange != nil {
+		w.onChange(ctx, changed)
 	}
 }
 

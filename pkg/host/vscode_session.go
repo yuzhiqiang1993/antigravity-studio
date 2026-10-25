@@ -104,7 +104,6 @@ func getCandidateVsCodeStateDbFiles() []string {
 		candidates = []string{
 			filepath.Join(home, "Library/Application Support/Code/User/globalStorage/state.vscdb"),
 			filepath.Join(home, "Library/Application Support/Code - Insiders/User/globalStorage/state.vscdb"),
-			filepath.Join(home, "Library/Application Support/VSCodium/User/globalStorage/state.vscdb"),
 		}
 	case "windows":
 		appData := os.Getenv("APPDATA")
@@ -114,13 +113,11 @@ func getCandidateVsCodeStateDbFiles() []string {
 		candidates = []string{
 			filepath.Join(appData, "Code/User/globalStorage/state.vscdb"),
 			filepath.Join(appData, "Code - Insiders/User/globalStorage/state.vscdb"),
-			filepath.Join(appData, "VSCodium/User/globalStorage/state.vscdb"),
 		}
 	default:
 		candidates = []string{
 			filepath.Join(home, ".config/Code/User/globalStorage/state.vscdb"),
 			filepath.Join(home, ".config/Code - Insiders/User/globalStorage/state.vscdb"),
-			filepath.Join(home, ".config/VSCodium/User/globalStorage/state.vscdb"),
 		}
 	}
 	return candidates

@@ -5,66 +5,92 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 func sendGracefulSignal(ctx context.Context, pid int) error {
-	return syscall.Kill(pid, syscall.SIGTERM)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := syscall.Kill(pid, syscall.SIGTERM)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
 }
 
 func forceKillProcessTree(ctx context.Context, pid int) error {
-	// 收集所有子进程 PID
-	descendants := collectDescendantPids(ctx, pid)
-	allPids := append(descendants, pid)
-
-	// 倒序强杀（先子后父）
-	for i := len(allPids) - 1; i >= 0; i-- {
-		pID := allPids[i]
-		_ = syscall.Kill(pID, syscall.SIGKILL)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-
-	// 仅当目标进程为其自身进程组 leader 时，才执行负数进程组强杀，防止误伤其他进程组
-	if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+		return nil
 	}
-
-	// 确认回收
-	time.Sleep(100 * time.Millisecond)
-	return nil
+	descendants, err := collectDescendantPidsChecked(ctx, pid)
+	if err != nil {
+		return err
+	}
+	// Capture the group before killing its leader. Never signal a shared process group.
+	pgid, groupErr := syscall.Getpgid(pid)
+	var failures []error
+	kill := func(target int) {
+		if err := syscall.Kill(target, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			failures = append(failures, fmt.Errorf("kill PID/group %d: %w", target, err))
+		}
+	}
+	for i := len(descendants) - 1; i >= 0; i-- {
+		kill(descendants[i])
+	}
+	kill(pid)
+	if groupErr == nil && pgid == pid {
+		kill(-pid)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return err
+	}
+	return waitHostProcessesExited(ctx, append(descendants, pid))
 }
 
 func checkPidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return pid > 0 && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited
 }
 
 func collectDescendantPids(ctx context.Context, parentPid int) []int {
+	pids, err := collectDescendantPidsChecked(ctx, parentPid)
+	logProbeError("collect descendant processes", err)
+	return pids
+}
+
+func collectDescendantPidsChecked(ctx context.Context, parentPid int) ([]int, error) {
 	var descendants []int
 	queue := []int{parentPid}
-
+	seen := map[int]bool{parentPid: true}
 	for len(queue) > 0 {
 		curr := queue[0]
 		queue = queue[1:]
-
-		cmd := exec.CommandContext(ctx, "pgrep", "-P", strconv.Itoa(curr))
-		out, err := cmd.Output()
-		if err == nil {
-			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-			for _, line := range lines {
-				line = strings.TrimSpace(line)
-				if childPid, err := strconv.Atoi(line); err == nil && childPid > 0 {
-					descendants = append(descendants, childPid)
-					queue = append(queue, childPid)
-				}
+		out, err := runProbeCommand(ctx, "pgrep", "-P", strconv.Itoa(curr))
+		if err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(exitErr.Stderr) == 0 && len(out) == 0 {
+				continue
+			}
+			return nil, fmt.Errorf("scan descendants of PID %d: %w", curr, err)
+		}
+		for _, line := range strings.Fields(string(out)) {
+			child, err := strconv.Atoi(line)
+			if err != nil || child <= 0 {
+				return nil, fmt.Errorf("invalid descendant PID %q", line)
+			}
+			if !seen[child] {
+				seen[child] = true
+				descendants = append(descendants, child)
+				queue = append(queue, child)
 			}
 		}
 	}
-	return descendants
+	return descendants, nil
 }

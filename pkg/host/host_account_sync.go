@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -88,10 +90,11 @@ func cloneAccountProfile(profile *model.AccountProfile) *model.AccountProfile {
 //   - 周期探测 IDE / App / CLI 的真实登录账号；
 //   - 活跃态带 60s 宽限期，避免系统命令或网络抖动导致 UI 掉标闪烁；
 //   - 自动把宿主已登录账号导入 Studio 账号池（含 refresh_token 补齐）；
-//   - 切号前可通过 PrepareForSwitch 失效旧证据。
+//   - 切号事务通过 BeginSwitch / EndSwitch 暂停同步，PrepareForSwitch 仅失效旧证据。
 type HostAccountSyncService struct {
 	mu              sync.Mutex
 	syncMu          sync.Mutex
+	syncBlockedErr  error // 由 syncMu 保护；Start/Stop 和 BeginSwitch 均不能解除。
 	accountStore    *store.AccountStore
 	hostManager     *HostManager
 	onQuotaRefresh  func(accountID string)
@@ -128,6 +131,9 @@ func NewHostAccountSyncService(
 
 // Start 启动后台周期同步。
 func (s *HostAccountSyncService) Start(interval time.Duration) {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
@@ -135,14 +141,21 @@ func (s *HostAccountSyncService) Start(interval time.Duration) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.done = make(chan struct{})
+	done := make(chan struct{})
+	s.done = done
 	s.running = true
 	s.mu.Unlock()
 
 	go func() {
-		defer close(s.done)
-		// 启动即同步一次
-		s.Sync()
+		defer func() {
+			s.mu.Lock()
+			s.running = false
+			s.cancel = nil
+			close(done)
+			s.mu.Unlock()
+		}()
+		// 启动即同步一次；停止时同时取消在途探测和同步锁等待。
+		logProbeError("sync host accounts", s.SyncContext(ctx))
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -150,7 +163,7 @@ func (s *HostAccountSyncService) Start(interval time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.Sync()
+				logProbeError("sync host accounts", s.SyncContext(ctx))
 			}
 		}
 	}()
@@ -165,8 +178,6 @@ func (s *HostAccountSyncService) Stop() {
 	}
 	cancel := s.cancel
 	done := s.done
-	s.running = false
-	s.cancel = nil
 	s.mu.Unlock()
 
 	if cancel != nil {
@@ -177,7 +188,49 @@ func (s *HostAccountSyncService) Stop() {
 	}
 }
 
+// BeginSwitch 等待本轮同步完成，并在切号及回滚期间阻止新的同步。
+// 成功后必须调用 EndSwitch；需同步切号结果时，应先 EndSwitch 再 SyncContext。
+func (s *HostAccountSyncService) BeginSwitch(ctx context.Context, appCli, ide bool) error {
+	if err := s.lockSync(ctx); err != nil {
+		return err
+	}
+	s.PrepareForSwitch(appCli, ide)
+	return nil
+}
+
+// EndSwitch 释放切号互斥并丢弃事务期间缓存的探测结果。
+// 回滚不完整后持续拒绝同步，只有后续切号成功才解除；无参数兼容旧的成功调用。
+func (s *HostAccountSyncService) EndSwitch(switchErrors ...error) {
+	defer s.syncMu.Unlock()
+	switchErr := errors.Join(switchErrors...)
+	if errors.Is(switchErr, ErrSwitchRollbackIncomplete) {
+		s.syncBlockedErr = switchErr
+	} else if switchErr == nil {
+		s.syncBlockedErr = nil
+	}
+	clearLanguageServerPortCache()
+	if s.hostManager != nil {
+		s.hostManager.InvalidateDetectCache()
+	}
+}
+
+func (s *HostAccountSyncService) lockSync(ctx context.Context) error {
+	for !s.syncMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		s.syncMu.Unlock()
+		return err
+	}
+	return nil
+}
+
 // PrepareForSwitch 在切号前失效旧探测证据（对齐 KMP prepareForSwitch）。
+// 仅保留旧 API 语义，不阻止新同步；完整切号事务应使用 BeginSwitch / EndSwitch。
 func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 	if !appCli && !ide {
 		return
@@ -212,35 +265,62 @@ func (s *HostAccountSyncService) ActiveEmails() (ideEmail, appCliEmail string) {
 	return ideEmail, appCliEmail
 }
 
-// Sync 执行一次宿主账号同步。
+// Sync 保留旧调用方式；需要感知取消或扫描失败的调用方应使用 SyncContext。
 func (s *HostAccountSyncService) Sync() {
-	if s.accountStore == nil {
-		return
+	logProbeError("sync host accounts", s.SyncContext(context.Background()))
+}
+
+// SyncContext 执行一次宿主账号同步。探测失败时不导入静态凭据、不刷新活跃态。
+func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-
-	s.syncMu.Lock()
+	if err := s.lockSync(ctx); err != nil {
+		return err
+	}
 	defer s.syncMu.Unlock()
-
-	// 历史版本把毫秒写进 IDE OAuthTokenInfo.expiry（秒），会导致 IDE 永不刷新 Token。
-	// 这是历史数据的一次性自愈，不能每 5s 都去开一次 state.vscdb，故降频到 10 分钟。
-	if shouldCheckLegacyCredentialRepair() {
-		if repaired, err := RepairLegacyIdeCredentialExpiry(context.Background()); err == nil && repaired {
-			log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
-		}
+	if s.syncBlockedErr != nil {
+		return fmt.Errorf("宿主账号同步已暂停，须成功完成后续切号后恢复: %w", s.syncBlockedErr)
+	}
+	if s.accountStore == nil {
+		return nil
 	}
 
 	s.mu.Lock()
 	generation := s.generation
 	s.mu.Unlock()
 
-	ideEvidence := s.detectIdeEvidence()
-	appCliEvidence := s.detectAppCliEvidence()
+	var hosts []model.HostDetailedStatus
+	if s.hostManager != nil {
+		var err error
+		hosts, err = s.hostManager.DetectAllContext(ctx, 0)
+		if err != nil {
+			return fmt.Errorf("sync host accounts: %w", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// 历史版本把毫秒写进 IDE OAuthTokenInfo.expiry（秒），会导致 IDE 永不刷新 Token。
+	// 扫描成功后再自愈，避免失败探测引发凭据写入；仍按 10 分钟降频。
+	if shouldCheckLegacyCredentialRepair() {
+		if repaired, err := RepairLegacyIdeCredentialExpiry(ctx); err == nil && repaired {
+			log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
+		}
+	}
+
+	ideEvidence := detectIdeEvidence(ctx, hosts)
+	appCliEvidence := detectAppCliEvidence(hosts)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	now := time.Now()
 	s.mu.Lock()
 	if generation != s.generation {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	wasIDEWithinGrace := s.ideActiveEmail != "" &&
 		(s.ideActiveAt.IsZero() || now.Sub(s.ideActiveAt) <= hostActiveGracePeriod)
@@ -283,6 +363,7 @@ func (s *HostAccountSyncService) Sync() {
 	if activeChanged && s.onActiveChanged != nil {
 		s.onActiveChanged(nextIDE, nextAppCli)
 	}
+	return nil
 }
 
 // HostAccountEvidence 保存单个宿主生态的账号证据。
@@ -300,59 +381,55 @@ func (e HostAccountEvidence) Profile() *model.AccountProfile {
 	return e.ConfiguredProfile
 }
 
-func (s *HostAccountSyncService) detectIdeEvidence() HostAccountEvidence {
+func detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) HostAccountEvidence {
 	evidence := HostAccountEvidence{}
-	if s.hostManager != nil {
-		for _, h := range s.hostManager.DetectAll(0) {
-			if h.Type != model.HostTypeIDE || !h.IsRunning || h.ActiveEmail == nil {
-				continue
-			}
-			email := strings.TrimSpace(*h.ActiveEmail)
-			if model.IsValidAccountEmail(email) {
-				evidence.RuntimeProfile = &model.AccountProfile{
-					Email: email,
-					Name:  hostDisplayName(email),
-					Tier:  model.TierPro,
-				}
-			}
-			break
+	for _, h := range hosts {
+		if h.Type != model.HostTypeIDE || !h.IsRunning || h.ActiveEmail == nil {
+			continue
 		}
+		email := strings.TrimSpace(*h.ActiveEmail)
+		if model.IsValidAccountEmail(email) {
+			evidence.RuntimeProfile = &model.AccountProfile{
+				Email: email,
+				Name:  hostDisplayName(email),
+				Tier:  model.TierPro,
+			}
+		}
+		break
 	}
-	if profile := readStateDbProfile(model.HostTypeIDE); profile != nil {
+	if profile := readStateDbProfile(ctx, model.HostTypeIDE); profile != nil {
 		evidence.ConfiguredProfile = profile
 	}
 	return evidence
 }
 
-func (s *HostAccountSyncService) detectAppCliEvidence() HostAccountEvidence {
+func detectAppCliEvidence(hosts []model.HostDetailedStatus) HostAccountEvidence {
 	evidence := HostAccountEvidence{}
-	if s.hostManager != nil {
-		var cliProfile *model.AccountProfile
-		for _, h := range s.hostManager.DetectAll(0) {
-			if (h.Type != model.HostTypeApp && h.Type != model.HostTypeCLI) ||
-				!h.IsRunning || h.ActiveEmail == nil {
-				continue
-			}
-			email := strings.TrimSpace(*h.ActiveEmail)
-			if !model.IsValidAccountEmail(email) {
-				continue
-			}
-			profile := &model.AccountProfile{
-				Email: email,
-				Name:  hostDisplayName(email),
-				Tier:  model.TierPro,
-			}
-			if h.Type == model.HostTypeApp {
-				evidence.RuntimeProfile = profile
-				break
-			}
-			if cliProfile == nil {
-				cliProfile = profile
-			}
+	var cliProfile *model.AccountProfile
+	for _, h := range hosts {
+		if (h.Type != model.HostTypeApp && h.Type != model.HostTypeCLI) ||
+			!h.IsRunning || h.ActiveEmail == nil {
+			continue
 		}
-		if evidence.RuntimeProfile == nil {
-			evidence.RuntimeProfile = cliProfile
+		email := strings.TrimSpace(*h.ActiveEmail)
+		if !model.IsValidAccountEmail(email) {
+			continue
 		}
+		profile := &model.AccountProfile{
+			Email: email,
+			Name:  hostDisplayName(email),
+			Tier:  model.TierPro,
+		}
+		if h.Type == model.HostTypeApp {
+			evidence.RuntimeProfile = profile
+			break
+		}
+		if cliProfile == nil {
+			cliProfile = profile
+		}
+	}
+	if evidence.RuntimeProfile == nil {
+		evidence.RuntimeProfile = cliProfile
 	}
 	if profile := readAppCliCredentialProfile(); profile != nil {
 		evidence.ConfiguredProfile = profile
@@ -365,7 +442,7 @@ func (s *HostAccountSyncService) detectAppCliEvidence() HostAccountEvidence {
 }
 
 // readStateDbProfile 读取 IDE state.vscdb 中的静态账号配置。
-func readStateDbProfile(hostType model.HostType) *model.AccountProfile {
+func readStateDbProfile(ctx context.Context, hostType model.HostType) *model.AccountProfile {
 	dbPath, err := ResolveStateDbPath(hostType)
 	if err != nil || !fileExists(dbPath) {
 		return nil
@@ -380,7 +457,7 @@ func readStateDbProfile(hostType model.HostType) *model.AccountProfile {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	profile, err := NewSQLiteStateDbInjector().ReadProfile(ctx, dbPath)
 	if err != nil || profile == nil || !model.IsValidAccountEmail(profile.Email) {

@@ -1,0 +1,141 @@
+package store
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func switchStoreFixture(t *testing.T) (*AccountStore, model.AccountInfo) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(home, "shared"))
+	s, err := NewAccountStore(NewAppDataPaths(filepath.Join(home, "studio")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idToken := "old-id-token"
+	accounts := []model.AccountInfo{
+		{ID: "first", IsActive: true, Profile: model.AccountProfile{Email: "first@example.com"}, Tokens: model.OAuthTokens{AccessToken: "first-token"}},
+		{ID: "target", Status: model.AccountStatusExpired, Profile: model.AccountProfile{Email: "target@example.com", Name: "old-name", Tier: model.TierFree, AvatarURL: "old-avatar"}, Tokens: model.OAuthTokens{AccessToken: "old-token", RefreshToken: "old-refresh", IDToken: &idToken}, Tags: []string{"keep"}},
+		{ID: "last", Profile: model.AccountProfile{Email: "last@example.com"}, Tokens: model.OAuthTokens{AccessToken: "last-token"}},
+	}
+	if err := s.SaveAccounts(accounts); err != nil {
+		t.Fatal(err)
+	}
+	target := accounts[1]
+	target.Profile.Name, target.Profile.Tier, target.Profile.AvatarURL = "new-name", model.TierPro, "new-avatar"
+	target.Tokens = model.OAuthTokens{AccessToken: "new-token", ExpiryTimestamp: 1234}
+	return s, target
+}
+
+func TestCommitSwitchedAccountReorderAndMirror(t *testing.T) {
+	s, target := switchStoreFixture(t)
+	if err := s.CommitSwitchedAccount(target); err != nil {
+		t.Fatal(err)
+	}
+	accounts := s.GetAccounts()
+	if accounts[0].ID != target.ID || accounts[1].ID != "first" || accounts[2].ID != "last" || s.GetActiveAccountID() != target.ID {
+		t.Fatal("reorder selected a stale slice element")
+	}
+	if accounts[0].Profile != target.Profile || accounts[0].Status != model.AccountStatusActive || accounts[0].Tokens.RefreshToken != "old-refresh" || accounts[0].Tokens.IDToken == nil {
+		t.Fatal("committed target lost merged state")
+	}
+	for i, account := range accounts {
+		if account.IsActive != (i == 0) {
+			t.Fatal("active flags disagree with order")
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(s.paths.SharedRuntimeDir(), "active-account.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mirror model.ActiveAccountSnapshot
+	if err := json.Unmarshal(raw, &mirror); err != nil {
+		t.Fatal(err)
+	}
+	if mirror.AccountID != target.ID || mirror.Email != target.Profile.Email {
+		t.Fatal("mirror points to the displaced account")
+	}
+}
+
+func TestCommitSwitchedAccountRestoresCompleteState(t *testing.T) {
+	for _, mode := range []string{"existing", "inserted", "absent account file"} {
+		t.Run(mode, func(t *testing.T) {
+			s, target := switchStoreFixture(t)
+			if mode == "inserted" {
+				target.ID, target.Profile.Email = "new", "new@example.com"
+			}
+			if mode == "absent account file" {
+				if err := os.Remove(s.accountPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			beforeAccounts, beforeID := s.GetAccounts(), s.GetActiveAccountID()
+			beforeBytes, beforeErr := os.ReadFile(s.accountPath)
+			mirrorErr := errors.New("mirror denied")
+			err := s.commitSwitchedAccount(target, func(model.AccountInfo) error { return mirrorErr })
+			if !errors.Is(err, mirrorErr) {
+				t.Fatalf("lost mirror failure: %v", err)
+			}
+			if !reflect.DeepEqual(s.GetAccounts(), beforeAccounts) || s.GetActiveAccountID() != beforeID {
+				t.Fatal("status/profile/order/tokens/active state was not restored")
+			}
+			afterBytes, afterErr := os.ReadFile(s.accountPath)
+			if errors.Is(beforeErr, os.ErrNotExist) {
+				if !errors.Is(afterErr, os.ErrNotExist) {
+					t.Fatal("compensation created a previously absent file")
+				}
+			} else if afterErr != nil || !bytes.Equal(beforeBytes, afterBytes) {
+				t.Fatal("compensation did not restore original account bytes")
+			}
+		})
+	}
+}
+
+func TestCommitSwitchedAccountSaveFailureDoesNotPublish(t *testing.T) {
+	s, target := switchStoreFixture(t)
+	beforeAccounts, beforeID := s.GetAccounts(), s.GetActiveAccountID()
+	link := filepath.Join(filepath.Dir(s.accountPath), "blocked-symlink.json")
+	if err := os.Symlink(s.accountPath, link); err != nil {
+		t.Skipf("symlink fixture unavailable: %v", err)
+	}
+	s.accountPath = link
+	err := s.commitSwitchedAccount(target, func(model.AccountInfo) error { t.Fatal("mirror written after failed account save"); return nil })
+	if err == nil {
+		t.Fatal("atomic writer accepted the symlink")
+	}
+	if s.GetActiveAccountID() != beforeID || !reflect.DeepEqual(s.GetAccounts(), beforeAccounts) {
+		t.Fatal("failed save published a new active account")
+	}
+}
+
+func TestCommitSwitchedAccountReportsCompensationFailure(t *testing.T) {
+	s, target := switchStoreFixture(t)
+	beforeAccounts, beforeID := s.GetAccounts(), s.GetActiveAccountID()
+	mirrorErr := errors.New("mirror failed")
+	err := s.commitSwitchedAccount(target, func(model.AccountInfo) error {
+		if err := os.Remove(s.accountPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(s.accountPath, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return mirrorErr
+	})
+	if !errors.Is(err, mirrorErr) || !strings.Contains(err.Error(), "补偿账号文件失败") {
+		t.Fatalf("lost original or compensation error: %v", err)
+	}
+	if s.GetActiveAccountID() != beforeID || !reflect.DeepEqual(s.GetAccounts(), beforeAccounts) {
+		t.Fatal("failed compensation left new in-memory state published")
+	}
+}

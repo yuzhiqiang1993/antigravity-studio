@@ -366,9 +366,10 @@ func (s *StudioService) start() {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	s.lifecycleCtx = ctx
-	s.lifecycleCancel = cancel
+	if s.lifecycleCtx == nil {
+		s.lifecycleCtx, s.lifecycleCancel = context.WithCancel(context.Background())
+	}
+	ctx := s.lifecycleCtx
 	s.started = true
 
 	s.pricingMu.Lock()
@@ -1839,7 +1840,9 @@ func (s *StudioService) GetHostActiveEmails() map[string]string {
 // SyncHostAccounts 立即触发一次宿主账号同步（对齐 KMP syncHostAccounts）。
 func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 	if s.hostAccountSync != nil {
-		s.hostAccountSync.Sync()
+		if err := s.hostAccountSync.SyncContext(s.operationContext()); err != nil {
+			log.Printf("[Host] sync accounts: %v", err)
+		}
 	}
 	accounts := s.accountStore.GetAccounts()
 	if s.accountPool != nil {
@@ -1854,33 +1857,51 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 
 // SwitchAccount 执行宿主一键切号事务（带 4 阶段进度与回滚）
 func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error) {
-	if s.hostAccountSync != nil {
-		s.hostAccountSync.PrepareForSwitch(req.ApplyToAppCli, req.ApplyToIDE)
+	s.lifecycleMu.Lock()
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		return nil, context.Canceled
 	}
-	coordinator := host.NewAccountSwitchCoordinator(s.accountStore)
-	report, err := coordinator.ExecuteSwitch(req, func(phase string) {
-		if s.eventBus != nil {
-			s.eventBus.Emit("account_switch_progress", map[string]any{"phase": phase})
+	if s.lifecycleCtx == nil {
+		s.lifecycleCtx, s.lifecycleCancel = context.WithCancel(context.Background())
+	}
+	ctx := s.lifecycleCtx
+	// Close must wait for credential rollback before releasing the application's lock.
+	s.backgroundWG.Add(1)
+	s.lifecycleMu.Unlock()
+	defer s.backgroundWG.Done()
+
+	if s.configStore != nil {
+		host.DefaultProcessManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
+	}
+	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
+		if s.hostAccountSync != nil {
+			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli, req.ApplyToIDE); err != nil {
+				return nil, err
+			}
+			defer func() { s.hostAccountSync.EndSwitch(switchErr) }()
 		}
-	})
-	if s.hostAccountSync != nil {
-		// 切号改写了宿主凭据与配置，必须丢弃探测缓存，
-		// 否则紧接着的 Sync 会读到切换前的旧登录态。
-		if s.hostManager != nil {
-			s.hostManager.InvalidateDetectCache()
+		coordinator := host.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry)
+		return coordinator.ExecuteSwitchContext(ctx, req, func(phase string) {
+			if s.eventBus != nil && ctx.Err() == nil {
+				s.eventBus.Emit("account_switch_progress", map[string]any{"phase": phase})
+			}
+		})
+	}()
+	if err == nil && s.hostAccountSync != nil {
+		if syncErr := s.hostAccountSync.SyncContext(ctx); syncErr != nil {
+			log.Printf("[Host] sync after switch: %v", syncErr)
 		}
-		s.hostAccountSync.Sync()
+	}
+	if ctx.Err() != nil {
+		return report, err
 	}
 	if s.accountPool != nil {
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		ide, appCli := s.hostAccountSync.ActiveEmails()
-		s.eventBus.Emit(EventHostActiveEmailsChanged, map[string]string{
-			"ide":     ide,
-			"app_cli": appCli,
-		})
+		s.eventBus.Emit(EventHostActiveEmailsChanged, s.GetHostActiveEmails())
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
 	s.notifySwitchResult(report, err)
@@ -1925,7 +1946,7 @@ func (s *StudioService) GetQuotas() map[string]model.AccountQuotaSnapshot {
 	return s.accountStore.GetQuotas()
 }
 
-func (s *StudioService) quotaRefreshContext() context.Context {
+func (s *StudioService) operationContext() context.Context {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if s.lifecycleCtx != nil {
@@ -1936,12 +1957,12 @@ func (s *StudioService) quotaRefreshContext() context.Context {
 
 // RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。
 func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, error) {
-	return s.quotaService.RefreshAll(s.quotaRefreshContext())
+	return s.quotaService.RefreshAll(s.operationContext())
 }
 
 // RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。
 func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error) {
-	return s.quotaService.RefreshAccount(s.quotaRefreshContext(), accountID)
+	return s.quotaService.RefreshAccount(s.operationContext(), accountID)
 }
 
 // =========================================================================
@@ -3422,7 +3443,19 @@ func (s *StudioService) RevealInFileManager(targetPath string) error {
 	} else if runtime.GOOS == "windows" {
 		return exec.Command("explorer.exe", fmt.Sprintf("/select,%s", targetPath)).Start()
 	} else {
-		return exec.Command("xdg-open", targetPath).Start()
+		info, err := os.Stat(targetPath)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			targetPath = filepath.Dir(targetPath)
+		}
+		cmd := exec.Command("xdg-open", targetPath)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
 	}
 }
 
@@ -3595,15 +3628,29 @@ func (s *StudioService) GetHosts() []model.HostDetailedStatus {
 
 // getHosts 探测宿主状态；fresh 为 true 时绕过探测缓存（强一致场景）。
 func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
+	return s.getHostsContext(s.operationContext(), fresh)
+}
+
+func (s *StudioService) getHostsContext(ctx context.Context, fresh bool) []model.HostDetailedStatus {
+	if s.hostManager == nil {
+		return nil
+	}
 	if s.configStore != nil {
 		cfg := s.configStore.Get()
 		s.hostManager.SetCustomPaths(cfg.CustomHostPaths)
 	}
-	port := s.proxyServer.GetActualPort()
+	port := s.gatewayPort()
+	var hosts []model.HostDetailedStatus
+	var err error
 	if fresh {
-		return s.hostManager.DetectAllFresh(port)
+		hosts, err = s.hostManager.DetectAllFreshContext(ctx, port)
+	} else {
+		hosts, err = s.hostManager.DetectAllContext(ctx, port)
 	}
-	return s.hostManager.DetectAll(port)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("[Host] detect: %v", err)
+	}
+	return hosts
 }
 
 // HostPathExists 判定自定义宿主路径是否真实存在（文件或目录）。
@@ -3631,7 +3678,7 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 			}
 			versions[key] = h.Version
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(s.operationContext(), 10*time.Second)
 		defer cancel()
 		results := s.hostManager.GetVersionChecker().CheckAll(ctx, versions, force)
 		for i := range hosts {
@@ -3672,10 +3719,10 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	s.hostWatcherCancel = cancel
-	s.hostWatcher = host.NewHostWatcher(
-		func() []model.HostDetailedStatus { return s.GetHosts() },
+	s.hostWatcher = host.NewHostWatcherWithContext(
+		func(ctx context.Context) []model.HostDetailedStatus { return s.getHostsContext(ctx, false) },
 		3*time.Second,
-		func(changed []model.HostDetailedStatus) {
+		func(ctx context.Context, changed []model.HostDetailedStatus) {
 			if s.eventBus == nil {
 				return
 			}
@@ -3685,7 +3732,10 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 				// 宿主（及其 Language Server）重新启动后，接管必须重新下发，
 				// 否则界面显示已接管、请求实际仍直连官方。
 				if item.IsRunning && item.IntegrationState == "MANAGED" && port > 0 {
-					s.hostManager.RebroadcastActiveIntegrations(port)
+					s.rebroadcastHostIntegrations(ctx, port)
+				}
+				if ctx.Err() != nil {
+					return
 				}
 				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 					HostType:         item.Type,
@@ -3739,14 +3789,14 @@ func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
 					continue
 				}
 				managed := false
-				for _, h := range s.GetHosts() {
+				for _, h := range s.getHostsContext(ctx, false) {
 					if h.IsRunning && h.IntegrationState == "MANAGED" {
 						managed = true
 						break
 					}
 				}
 				if managed {
-					s.hostManager.RebroadcastActiveIntegrations(port)
+					s.rebroadcastHostIntegrations(ctx, port)
 				}
 			}
 		}
@@ -3759,10 +3809,12 @@ func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 		return
 	}
 	port := s.gatewayPort()
-	s.hostManager.ReapplyActiveIntegrations(port)
+	if err := s.hostManager.ReapplyActiveIntegrationsContext(ctx, port); err != nil && ctx.Err() == nil {
+		log.Printf("[Host] reapply integrations: %v", err)
+	}
 
 	for i := 0; i < 20; i++ {
-		if ctx.Err() != nil || s.hostManager.RebroadcastActiveIntegrations(port) > 0 {
+		if ctx.Err() != nil || s.rebroadcastHostIntegrations(ctx, port) > 0 {
 			return
 		}
 		timer := time.NewTimer(500 * time.Millisecond)
@@ -3773,6 +3825,14 @@ func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+func (s *StudioService) rebroadcastHostIntegrations(ctx context.Context, port int) int {
+	count, err := s.hostManager.RebroadcastActiveIntegrationsContext(ctx, port)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("[Host] rebroadcast integrations: %v", err)
+	}
+	return count
 }
 
 // StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。
@@ -3813,7 +3873,7 @@ func (s *StudioService) StopHostWatcher() {
 // InjectHostProxy 自动注入宿主代理配置并广播事件
 func (s *StudioService) InjectHostProxy(hostType string) error {
 	port := s.proxyServer.GetActualPort()
-	err := s.hostManager.InjectProxy(model.HostType(hostType), port)
+	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
 	log.Printf("[Host] inject host=%s port=%d err=%v", hostType, port, err)
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
@@ -3827,7 +3887,7 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 
 // RestoreHostProxy 恢复宿主为直连并广播事件
 func (s *StudioService) RestoreHostProxy(hostType string) error {
-	err := s.hostManager.RestoreProxy(model.HostType(hostType))
+	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType))
 	log.Printf("[Host] restore host=%s port=%d err=%v", hostType, s.proxyServer.GetActualPort(), err)
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
@@ -3844,7 +3904,7 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	if s.configStore != nil {
 		host.DefaultProcessManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
 	}
-	res, err := host.DefaultProcessManager.ControlHostProcess(model.HostType(hostType), action)
+	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         model.HostType(hostType),
@@ -3855,11 +3915,11 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	return res, err
 }
 
-// MigrateSharedHostEnvironment 清除外部残留环境变量并将环境收据重置为当前端口（1:1 对齐 CMP DefaultHostService.migrateSharedEnvironment）
+// MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。
 func (s *StudioService) MigrateSharedHostEnvironment() error {
 	store := host.GetDefaultOwnershipStore()
 	err := store.MigrateLegacyEnvironment()
-	if s.eventBus != nil {
+	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         "env",
 			IntegrationState: "MIGRATED",

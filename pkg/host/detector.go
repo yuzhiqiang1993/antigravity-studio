@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -150,6 +151,8 @@ func (m *HostManager) GetProcessController() *ProcessController {
 // 一次 DetectAll 内的 4 个宿主探测与 language_server 账号探测共用同一份快照，
 // 避免每个分支各自 exec ps（单次 ps -A -ww 实测约 33ms）。
 type hostScan struct {
+	ctx        context.Context
+	err        error
 	pidsByType map[model.HostType][]int
 	processes  []ProcessSnapshot
 }
@@ -164,7 +167,11 @@ func (s *hostScan) pidsFor(hostType model.HostType) []int {
 
 // scanHosts 扫描一次进程表并按宿主类型归并 PID。
 func (m *HostManager) scanHosts() (*hostScan, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	return m.scanHostsContext(context.Background())
+}
+
+func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
 	scanProcesses := m.scanProcessesHook
@@ -175,8 +182,15 @@ func (m *HostManager) scanHosts() (*hostScan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
+	if snapshots == nil {
+		snapshots = []ProcessSnapshot{}
+	}
 	scan := &hostScan{
+		ctx:        parent,
 		pidsByType: make(map[model.HostType][]int, 4),
 		processes:  snapshots,
 	}
@@ -212,18 +226,44 @@ func (m *HostManager) InvalidateDetectCache() {
 }
 
 func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailedStatus {
-	m.detectMu.Lock()
+	results, err := m.detectAllContext(context.Background(), actualPort, fresh)
+	logProbeError("detect hosts", err)
+	return results
+}
+
+func (m *HostManager) DetectAllContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
+	return m.detectAllContext(ctx, actualPort, false)
+}
+
+func (m *HostManager) DetectAllFreshContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
+	return m.detectAllContext(ctx, actualPort, true)
+}
+
+func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fresh bool) ([]model.HostDetailedStatus, error) {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for !m.detectMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 	defer m.detectMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if !fresh && m.detectTTL > 0 {
 		if entry, ok := m.detectCache[actualPort]; ok && time.Since(entry.at) < m.detectTTL {
-			return append([]model.HostDetailedStatus(nil), entry.results...)
+			return append([]model.HostDetailedStatus(nil), entry.results...), nil
 		}
 	}
 
-	results := m.detectAllOnce(actualPort)
+	results, err := m.detectAllOnceContext(ctx, actualPort, parent)
 
-	if m.detectTTL > 0 {
+	if err == nil && m.detectTTL > 0 {
 		if m.detectCache == nil {
 			m.detectCache = make(map[int]detectCacheEntry, 2)
 		}
@@ -232,24 +272,33 @@ func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailed
 			at:      time.Now(),
 		}
 	}
-	return results
+	return results, err
 }
 
 // detectAllOnce 在单次进程表快照上完成 4 个宿主探测。
 func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
-	// 扫描失败时 scan 为 nil，各分支退回逐宿主 pgrep，保持既有降级行为。
-	scan, _ := m.scanHosts()
+	results, err := m.detectAllOnceContext(context.Background(), actualPort)
+	logProbeError("detect hosts", err)
+	return results
+}
+
+func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, versionParents ...context.Context) ([]model.HostDetailedStatus, error) {
+	scan, scanErr := m.scanHostsContext(ctx)
 
 	results := make([]model.HostDetailedStatus, 0, len(hostAdapters))
 	for i := range hostAdapters {
 		adapter := &hostAdapters[i]
 		if adapter.detectAll && adapter.detect != nil {
-			results = append(results, adapter.detect(m, actualPort, scan))
+			if scanErr != nil {
+				results = append(results, unavailableHostStatus(adapter.hostType, actualPort, scanErr))
+			} else {
+				results = append(results, adapter.detect(m, actualPort, scan))
+			}
 		}
 	}
 
 	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）
-	if m.versionChecker != nil && flag.Lookup("test.v") == nil {
+	if scanErr == nil && scan.err == nil && m.versionChecker != nil && flag.Lookup("test.v") == nil {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
 			key := string(r.Type)
@@ -258,21 +307,28 @@ func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
 			}
 			versions[key] = r.Version
 		}
+		versionParent := ctx
+		if len(versionParents) > 0 {
+			versionParent = versionParents[0]
+		}
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(versionParent, 10*time.Second)
 			defer cancel()
 			m.versionChecker.CheckAll(ctx, versions, false)
 		}()
 	}
 
-	return results
+	if scanErr != nil {
+		return results, scanErr
+	}
+	return results, errors.Join(scan.err, ctx.Err())
 }
 
-// DetectHost 探测指定宿主。为兼容既有调用方，错误会转换为 UNAVAILABLE 状态；
-// 需要区分未知宿主与不支持探测时使用 DetectHostChecked。
+// DetectHost 探测指定宿主；硬错误转换为 UNAVAILABLE，账号探测失败保留已确认的接管状态。
+// 需要取得原始错误时使用 DetectHostChecked。
 func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.HostDetailedStatus {
 	status, err := m.DetectHostChecked(hostType, actualPort)
-	if err != nil {
+	if err != nil && status.Type == "" {
 		return unavailableHostStatus(hostType, actualPort, err)
 	}
 	return status
@@ -280,16 +336,61 @@ func (m *HostManager) DetectHost(hostType model.HostType, actualPort int) model.
 
 // DetectHostChecked 探测已注册且支持检测的宿主。
 func (m *HostManager) DetectHostChecked(hostType model.HostType, actualPort int) (model.HostDetailedStatus, error) {
+	return m.DetectHostContext(context.Background(), hostType, actualPort)
+}
+
+func (m *HostManager) DetectHostContext(ctx context.Context, hostType model.HostType, actualPort int) (model.HostDetailedStatus, error) {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.detect == nil {
 		return model.HostDetailedStatus{}, unsupportedHostAction("detection", hostType, registered)
 	}
-	return adapter.detect(m, actualPort, nil), nil
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	scan, err := m.scanHostsContext(ctx)
+	if err != nil {
+		return unavailableHostStatus(hostType, actualPort, err), err
+	}
+	status := adapter.detect(m, actualPort, scan)
+	return status, errors.Join(scan.err, ctx.Err())
 }
 
+type hostAccountProbeError struct{ error }
+
+func (e *hostAccountProbeError) Unwrap() error { return e.error }
+
 // detectHostWithPIDs 在给定的进程快照上探测指定宿主。
-// scan 为 nil 时退回逐宿主进程扫描（兼容 DetectHost 单宿主调用与扫描失败降级）。
+// scan 为 nil 时执行一次 checked 扫描；扫描失败不降级为未运行。
 func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int, scan *hostScan) model.HostDetailedStatus {
+	ctx := context.Background()
+	if scan != nil && scan.ctx != nil {
+		ctx = scan.ctx
+	}
+	status, err := m.detectHostWithPIDsContext(ctx, hostType, actualPort, scan)
+	if err != nil {
+		var accountErr *hostAccountProbeError
+		if !errors.As(err, &accountErr) {
+			status.ConfigurationState = model.ConfigStateUnavailable
+			status.IntegrationState = model.IntegrationUnavailable
+			status.CanEnable, status.CanDisable, status.CanLaunch = false, false, false
+		}
+		status.Name += ": " + err.Error()
+		if scan != nil {
+			scan.err = errors.Join(scan.err, err)
+		} else {
+			logProbeError("detect host", err)
+		}
+	}
+	return status
+}
+
+func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType model.HostType, actualPort int, scan *hostScan) (model.HostDetailedStatus, error) {
+	if scan == nil {
+		var err error
+		scan, err = m.scanHostsContext(ctx)
+		if err != nil {
+			return unavailableHostStatus(hostType, actualPort, err), err
+		}
+	}
 	// 扩展宿主的运行态由 VS Code 编辑器进程承载，PID 口径与显示类型不同。
 	pidHostType := hostType
 	if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
@@ -302,7 +403,6 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		pids = m.findHostPIDs(pidHostType)
 	}
 
-	home, _ := os.UserHomeDir()
 	targetEndpoint := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 	status := model.HostDetailedStatus{
 		Type:             hostType,
@@ -315,40 +415,32 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		status.CustomPath = &cp
 	}
 	var configuredEndpoint string
+	installation, installErr := resolveHostInstallation(ctx, hostType, m.customPath(string(hostType)))
+	if installErr == nil {
+		status.IsInstalled = true
+		status.InstallPath = installation.Executable
+		if runtime.GOOS == "darwin" && hostType != model.HostTypeCLI {
+			status.InstallPath = installation.Root
+		}
+	} else if m.customPath(string(hostType)) != "" || !errors.Is(installErr, os.ErrNotExist) {
+		return status, installErr
+	}
 
 	switch hostType {
 	case model.HostTypeIDE:
 		status.Name = "Antigravity IDE"
-		candidates := []string{}
-		if custom := m.customPath("ide"); custom != "" {
-			candidates = append(candidates, custom)
-		}
-		candidates = append(candidates,
-			"/Applications/Antigravity IDE.app",
-			filepath.Join(home, "Applications/Antigravity IDE.app"),
-			"/Applications/Antigravity-IDE.app",
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Antigravity IDE/Antigravity IDE.exe"),
-		)
-		for _, p := range candidates {
-			if _, err := os.Stat(p); err == nil {
-				status.IsInstalled = true
-				status.InstallPath = p
-				break
-			}
-		}
+
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Antigravity IDE/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Antigravity IDE/User/settings.json")
-		}
+		settingsFile, _ := hostSettingsPath(model.HostTypeIDE)
 		store := GetDefaultOwnershipStore()
-		envReceipt, _ := store.ReadEnvironmentReceipt()
-		launchReceipt, _ := store.ReadLaunchReceipt()
-		ideReceipt, _ := store.ReadIdeReceipt()
+		envReceipt, envErr := store.ReadEnvironmentReceipt()
+		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		ideReceipt, ideErr := store.ReadIdeReceipt()
+		if err := errors.Join(envErr, launchErr, ideErr); err != nil {
+			return status, err
+		}
 		if (envReceipt != nil && envReceipt.IdeOwner) || (launchReceipt != nil && launchReceipt.IdeEndpoint != "") || ideReceipt != nil || checkProxyInSettings(settingsFile, actualPort) {
 			status.IntegrationState = "MANAGED"
 			if ideReceipt != nil && ideReceipt.ManagedEndpoint != "" {
@@ -365,23 +457,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 	case model.HostTypeExtension, model.HostTypeVSCode:
 		status.Type = model.HostTypeExtension
 		status.Name = "Antigravity for VS Code"
-		candidates := []string{}
-		if custom := m.customPath("extension"); custom != "" {
-			candidates = append(candidates, custom)
-		}
-		candidates = append(candidates,
-			"/Applications/Visual Studio Code.app",
-			filepath.Join(home, "Applications/Visual Studio Code.app"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Microsoft VS Code/Code.exe"),
-			"C:\\Program Files\\Microsoft VS Code\\Code.exe",
-		)
-		for _, p := range candidates {
-			if _, err := os.Stat(p); err == nil {
-				status.IsInstalled = true
-				status.InstallPath = p
-				break
-			}
-		}
+
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 
@@ -394,19 +470,15 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 			// 未安装插件时若安装了 VS Code，回退到主程序版本
 			status.Version = readInstalledAppVersion(status.InstallPath)
 		}
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Code/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Code/User/settings.json")
-		}
+		settingsFile, _ := hostSettingsPath(model.HostTypeExtension)
 		store := GetDefaultOwnershipStore()
-		if extReceipt, err := store.ReadExtensionReceipt(); err == nil && extReceipt != nil {
+		extReceipt, err := store.ReadExtensionReceipt()
+		if err != nil {
+			return status, err
+		}
+		if extReceipt != nil {
 			status.IntegrationState = "MANAGED"
 			configuredEndpoint = extReceipt.ManagedEndpoint
-		} else if data, err := os.ReadFile(store.extFile); err == nil && len(data) > 0 {
-			status.IntegrationState = "MANAGED"
-			configuredEndpoint = targetEndpoint
 		} else if checkProxyInSettings(settingsFile, actualPort) {
 			status.IntegrationState = "MANAGED"
 			configuredEndpoint = targetEndpoint
@@ -414,43 +486,21 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 
 	case model.HostTypeCLI:
 		status.Name = "Antigravity CLI"
-		candidates := []string{}
-		if custom := m.customPath("cli"); custom != "" {
-			candidates = append(candidates, custom)
-		}
-		candidates = append(candidates,
-			"/opt/homebrew/bin/agy",
-			"/usr/local/bin/agy",
-			filepath.Join(home, ".local/bin/agy"),
-			filepath.Join(home, ".cargo/bin/agy"),
-			filepath.Join(home, "bin/agy"),
-			filepath.Join(home, "go/bin/agy"),
-			filepath.Join(os.Getenv("USERPROFILE"), "bin/agy.exe"),
-		)
-		for _, p := range candidates {
-			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-				status.IsInstalled = true
-				status.InstallPath = p
-				break
-			}
-		}
-		if !status.IsInstalled {
-			if path, err := exec.LookPath("agy"); err == nil {
-				status.IsInstalled = true
-				status.InstallPath = path
-			}
-		}
+
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		if status.IsInstalled {
 			// 真实执行 `agy --version` 读取版本；读不到即留空（前端隐藏版本徽章）
-			status.Version = readCliVersion(status.InstallPath)
+			status.Version = readCliVersionContext(ctx, status.InstallPath)
 		}
-		cliCfg := filepath.Join(home, ".config/antigravity/cli-settings.json")
+
 		store := GetDefaultOwnershipStore()
-		envReceipt, _ := store.ReadEnvironmentReceipt()
-		launchReceipt, _ := store.ReadLaunchReceipt()
-		if (envReceipt != nil && envReceipt.CliOwner) || (launchReceipt != nil && launchReceipt.CliEndpoint != "") || IsCliLauncherInstalled() || checkProxyInCliSettings(cliCfg, actualPort) {
+		envReceipt, envErr := store.ReadEnvironmentReceipt()
+		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		if err := errors.Join(envErr, launchErr); err != nil {
+			return status, err
+		}
+		if (envReceipt != nil && envReceipt.CliOwner) || (launchReceipt != nil && launchReceipt.CliEndpoint != "") {
 			status.IntegrationState = "MANAGED"
 			if launchReceipt != nil && launchReceipt.CliEndpoint != "" {
 				configuredEndpoint = launchReceipt.CliEndpoint
@@ -463,31 +513,31 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 
 	case model.HostTypeApp:
 		status.Name = "Antigravity App"
-		candidates := []string{}
-		if custom := m.customPath("app"); custom != "" {
-			candidates = append(candidates, custom)
-		}
-		candidates = append(candidates,
-			"/Applications/Antigravity.app",
-			filepath.Join(home, "Applications/Antigravity.app"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Antigravity/Antigravity.exe"),
-		)
-		for _, p := range candidates {
-			if _, err := os.Stat(p); err == nil {
-				status.IsInstalled = true
-				status.InstallPath = p
-				break
-			}
-		}
+
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
 		// 检查 Antigravity App 是否安装了 Shim 或环境变量收据包含 AppOwner
-		shimMgr := GetDefaultShimManager()
+		shimInstalled := false
+		if installation.Root != "" {
+			bin, _ := appLanguageServerPaths(appLanguageServerRoot(installation), runtime.GOOS)
+			isShim := isLegacyWindowsShim
+			if runtime.GOOS == "darwin" {
+				isShim = isLegacyMacShim
+			}
+			marked, err := isShim(bin)
+			if err != nil && !os.IsNotExist(err) {
+				return status, err
+			}
+			shimInstalled = marked
+		}
 		store := GetDefaultOwnershipStore()
-		envReceipt, _ := store.ReadEnvironmentReceipt()
-		launchReceipt, _ := store.ReadLaunchReceipt()
-		if shimMgr.IsShimInstalled() || (envReceipt != nil && envReceipt.AppOwner) || (launchReceipt != nil && launchReceipt.AppEndpoint != "") {
+		envReceipt, envErr := store.ReadEnvironmentReceipt()
+		launchReceipt, launchErr := store.ReadLaunchReceipt()
+		if err := errors.Join(envErr, launchErr); err != nil {
+			return status, err
+		}
+		if shimInstalled || (envReceipt != nil && envReceipt.AppOwner) || (launchReceipt != nil && launchReceipt.AppEndpoint != "") {
 			status.IntegrationState = "MANAGED"
 			if launchReceipt != nil && launchReceipt.AppEndpoint != "" {
 				configuredEndpoint = launchReceipt.AppEndpoint
@@ -504,14 +554,17 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 	}
 
 	// 检查系统全局环境变量残留（如 launchctl / Windows 用户环境残留旧端口）
-	externalUrl := GetDefaultOwnershipStore().ReadExternalSystemUrl()
+	externalUrl, _, envErr := GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+	if envErr != nil {
+		return status, envErr
+	}
 	if externalUrl != "" && externalUrl != targetEndpoint {
 		status.ExternalEndpoint = &externalUrl
 	}
 
 	status.CanEnable = status.IsInstalled
 	status.CanDisable = status.IsInstalled && status.IntegrationState == "MANAGED"
-	status.CanLaunch = status.IsInstalled
+	status.CanLaunch = status.IsInstalled && status.InstallPath != "" && hostType != model.HostTypeCLI
 	switch {
 	case !status.IsInstalled:
 		status.ConfigurationState = model.ConfigStateUnavailable
@@ -528,7 +581,12 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
 	if status.IsRunning {
-		status.ActiveEmail = m.readHostActiveEmail(hostType, scan)
+		var err error
+		status.ActiveEmail, err = m.readHostActiveEmailContext(ctx, hostType, scan)
+		if err != nil {
+			status.ActiveEmail = nil
+			return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
+		}
 	}
 
 	// 附加上次检测到的最新版本与更新信息
@@ -545,7 +603,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		}
 	}
 
-	return status
+	return status, ctx.Err()
 }
 
 // readHostActiveEmail 从宿主自身凭据库读取当前登录账号邮箱。
@@ -553,11 +611,18 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 // 通过其 GetUserStatus 接口读取。读不到即返回 nil，绝不用池内主账号反推。
 // scan 非空时复用其进程表快照，避免重复执行 ps。
 func (m *HostManager) readHostActiveEmail(hostType model.HostType, scan *hostScan) *string {
+	email, err := m.readHostActiveEmailContext(context.Background(), hostType, scan)
+	logProbeError("read host account", err)
+	return email
+}
+
+func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostType model.HostType, scan *hostScan) (*string, error) {
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
+		var snapshots []ProcessSnapshot
 		if scan != nil {
-			return probeLanguageServerEmailFromSnapshot(hostType, scan.processes)
+			snapshots = scan.processes
 		}
-		return probeLanguageServerEmail(hostType)
+		return probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
 	}
 
 	probeHost := hostType
@@ -566,86 +631,111 @@ func (m *HostManager) readHostActiveEmail(hostType model.HostType, scan *hostSca
 	}
 	dbPath, err := ResolveStateDbPath(probeHost)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
 	profile, err := m.stateDbInjector.ReadProfile(ctx, dbPath)
 	if err != nil || profile == nil {
-		return nil
+		return nil, err
 	}
 	email := strings.TrimSpace(profile.Email)
 	if email == "" {
-		return nil
+		return nil, nil
 	}
-	return &email
+	return &email, nil
 }
 
 func (m *HostManager) findHostPIDs(hostType model.HostType) []int {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	hosts, err := m.probe.DetectHosts(ctx)
-	if err != nil {
-		// 回退到简单 pgrep
-		return findProcessPids(string(hostType))
-	}
-	var pids []int
-	for _, h := range hosts {
-		if h.Type == hostType && h.PID > 0 {
-			pids = append(pids, h.PID)
-		}
-	}
+	pids, err := m.FindHostPIDsContext(context.Background(), hostType)
+	logProbeError("find host processes", err)
 	return pids
+}
+
+func (m *HostManager) FindHostPIDsContext(ctx context.Context, hostType model.HostType) ([]int, error) {
+	scan, err := m.scanHostsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if hostType == model.HostTypeExtension {
+		hostType = model.HostTypeVSCode
+	}
+	return scan.pidsFor(hostType), nil
 }
 
 // InjectProxy 注入代理配置到对应宿主（严格按已注册能力路由）。
 func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
+	return m.InjectProxyContext(context.Background(), hostType, port)
+}
+
+func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.HostType, port int) error {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.inject == nil {
 		return unsupportedHostAction("proxy injection", hostType, registered)
 	}
-	if err := adapter.inject(m, port); err != nil {
-		return err
+	if adapter.hostType == model.HostTypeApp {
+		if err := GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app")); err != nil {
+			return err
+		}
 	}
-	// 接管状态已变化，丢弃探测缓存让界面立即回显。
-	m.InvalidateDetectCache()
-	return nil
+	// Failed delivery may still have changed receipts or some running instances.
+	defer m.InvalidateDetectCache()
+	return m.injectProxyByTypeContext(ctx, adapter.hostType, port)
 }
 
 func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error {
-	home, _ := os.UserHomeDir()
+	return m.injectProxyByTypeContext(context.Background(), hostType, port)
+}
+
+func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType model.HostType, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid proxy port %d", port)
+	}
+	var hasTarget bool
+	if hostType == model.HostTypeApp || hostType == model.HostTypeExtension || hostType == model.HostTypeIDE {
+		var err error
+		hasTarget, err = m.hasDeliveryTargetContext(ctx, hostType)
+		if err != nil {
+			return err
+		}
+	}
 	store := GetDefaultOwnershipStore()
 
 	switch hostType {
 	case model.HostTypeApp:
-		// 1:1 对齐 CMP：绝不侵入篡改 /Applications/Antigravity.app 包内二进制，彻底杜绝触发 macOS「隐私与安全」权限弹窗拦截
+		// 正常接管只使用启动收据与 RPC，不安装新的 shim。
 		// 1. 登记 Studio 专属启动集成收据，并清理可能遗留的全局 launchctl AppOwner 环境收据（与 CMP AppHostManager.enableDetailed 对齐）
 		if err := store.EnableLaunchIntegration(model.HostTypeApp, port); err != nil {
 			return err
 		}
-		_ = store.DisableEnvironment(model.HostTypeApp)
+		if err := store.DisableEnvironment(model.HostTypeApp); err != nil {
+			return err
+		}
 		// 2. 运行时 ConnectRPC 广播热注入（对运行中 App 实例秒级生效，无需重启且零权限依赖）
 		// 宿主正在运行时必须确认下发成功，否则会出现界面已接管、实际直连的不一致。
-		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, port, 10) == 0 {
-			_ = store.DisableLaunchIntegration(model.HostTypeApp)
-			return fmt.Errorf("Antigravity App 代理端点下发失败，请重启客户端后重试")
+		if err := m.applyEndpointIfTarget(ctx, hostType, port, hasTarget); err != nil {
+			// Keep recovery evidence: an RPC error does not prove that no instance changed.
+			return err
 		}
 		return nil
 
 	case model.HostTypeExtension, model.HostTypeVSCode:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Code/User/settings.json")
-		} else if runtime.GOOS == "darwin" {
-			settingsFile = filepath.Join(home, "Library/Application Support/Code/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, ".config/Code/User/settings.json")
+		settingsFile, err := hostSettingsPath(model.HostTypeExtension)
+		if err != nil {
+			return err
 		}
 		// 1:1 对齐 CMP ExtensionHostManager.enable：绝不篡改全局 http.proxy，仅登记收据并通过 ConnectRPC 热注入
 		// 严禁调用 EnableEnvironment (launchctl setenv)，避免全局环境变量污染导致 VS Code 官方 Google 登录认证与网络瘫痪！
@@ -653,71 +743,21 @@ func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error
 			return err
 		}
 		// 宿主正在运行时必须确认下发成功，否则会出现界面已接管、实际直连的不一致。
-		if m.hasDeliveryTarget(model.HostTypeExtension) && m.applyEndpoint(model.HostTypeExtension, port, 10) == 0 {
-			// 下发失败必须回滚收据，不能让状态声称已接管。
-			_ = store.DisableExtension(settingsFile)
-			return fmt.Errorf("VS Code 插件代理端点下发失败，请重启 VS Code 后重试")
+		if err := m.applyEndpointIfTarget(ctx, hostType, port, hasTarget); err != nil {
+			return err
 		}
 		return nil
 
-	case model.HostTypeCursor:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Cursor/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Cursor/User/settings.json")
-		}
-		return setProxyInSettings(settingsFile, fmt.Sprintf("http://127.0.0.1:%d", port))
-
-	case HostTypeWindsurf:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Windsurf/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Windsurf/User/settings.json")
-		}
-		return setProxyInSettings(settingsFile, fmt.Sprintf("http://127.0.0.1:%d", port))
-
-	case HostTypeTrae:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Trae/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Trae/User/settings.json")
-		}
-		return setProxyInSettings(settingsFile, fmt.Sprintf("http://127.0.0.1:%d", port))
-
 	case model.HostTypeCLI:
-		// CLI：写入启动器脚本并登记启动端点与环境收据，辅助写入 cli-settings.json
-		if _, err := InstallCliLauncher(port); err != nil {
-			return fmt.Errorf("安装 CLI 启动器脚本失败: %w", err)
-		}
-		cliCfgDir := filepath.Join(home, ".config", "antigravity")
-		_ = os.MkdirAll(cliCfgDir, 0755)
-		_ = os.WriteFile(filepath.Join(cliCfgDir, "cli-settings.json"), []byte(fmt.Sprintf(`{"proxy":"http://127.0.0.1:%d"}`, port)), 0644)
-		_ = store.EnableLaunchIntegration(model.HostTypeCLI, port)
-		return store.EnableEnvironment(model.HostTypeCLI, port)
+		// CMP uses only the launch receipt and launcher. cli-settings.json has no
+		// consumer in this integration; leave any existing user file untouched.
+		return enableCliLauncher(store, port, m.customPath("cli"))
 
 	case model.HostTypeIDE:
-		// 1:1 对齐 CMP IdeHostManager.enable：接管 settings.json (jetski.cloudCodeUrl) 并登记启动端点，通过 ConnectRPC 热注入生效
-		// 严禁调用 EnableEnvironment (launchctl setenv)，避免全局环境变量污染导致 IDE 内部 OAuth 认证和模型加载瘫痪！
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Antigravity IDE/User/settings.json")
-			if !fileExists(settingsFile) {
-				alt := filepath.Join(os.Getenv("APPDATA"), "Antigravity-IDE/User/settings.json")
-				if fileExists(alt) {
-					settingsFile = alt
-				}
-			}
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Antigravity IDE/User/settings.json")
-			if !fileExists(settingsFile) {
-				alt := filepath.Join(home, "Library/Application Support/Antigravity-IDE/User/settings.json")
-				if fileExists(alt) {
-					settingsFile = alt
-				}
-			}
+		// Settings, detection and account snapshots use the same canonical path.
+		settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+		if err != nil {
+			return err
 		}
 		if err := store.EnableIde(port, settingsFile); err != nil {
 			return err
@@ -727,10 +767,8 @@ func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error
 		}
 		// 运行时 ConnectRPC 广播热注入（对运行中 IDE 实例秒级生效）；
 		// 宿主正在运行时必须确认下发成功，settings.json 写入与运行时路由不能脱节。
-		if m.hasDeliveryTarget(model.HostTypeIDE) && m.applyEndpoint(model.HostTypeIDE, port, 10) == 0 {
-			_ = store.DisableIde(settingsFile)
-			_ = store.DisableLaunchIntegration(model.HostTypeIDE)
-			return fmt.Errorf("Antigravity IDE 代理端点下发失败，请重启 IDE 后重试")
+		if err := m.applyEndpointIfTarget(ctx, hostType, port, hasTarget); err != nil {
+			return err
 		}
 		return nil
 
@@ -745,23 +783,50 @@ func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error
 // Studio 或宿主任意一方重启后都必须重新下发，否则界面显示已接管、请求实际仍直连官方。
 // 仅在收据存在（用户主动开启过）时执行，不会把直连改回接管。
 func (m *HostManager) ReapplyActiveIntegrations(port int) {
-	store := GetDefaultOwnershipStore()
-	launch, _ := store.ReadLaunchReceipt()
-	ext, _ := store.ReadExtensionReceipt()
-	ide, _ := store.ReadIdeReceipt()
+	logProbeError("reapply host integrations", m.ReapplyActiveIntegrationsContext(context.Background(), port))
+}
 
+func activeIntegrationHosts() ([]model.HostType, error) {
+	store := GetDefaultOwnershipStore()
+	launch, launchErr := store.ReadLaunchReceipt()
+	ext, extErr := store.ReadExtensionReceipt()
+	ide, ideErr := store.ReadIdeReceipt()
+	if err := errors.Join(launchErr, extErr, ideErr); err != nil {
+		return nil, err
+	}
+	var hosts []model.HostType
 	if launch != nil && launch.AppEndpoint != "" {
-		_ = m.InjectProxy(model.HostTypeApp, port)
+		hosts = append(hosts, model.HostTypeApp)
 	}
 	if ext != nil && ext.ManagedEndpoint != "" {
-		_ = m.InjectProxy(model.HostTypeExtension, port)
+		hosts = append(hosts, model.HostTypeExtension)
 	}
 	if ide != nil && ide.ManagedEndpoint != "" {
-		_ = m.InjectProxy(model.HostTypeIDE, port)
+		hosts = append(hosts, model.HostTypeIDE)
 	}
 	if launch != nil && launch.CliEndpoint != "" {
-		_ = m.InjectProxy(model.HostTypeCLI, port)
+		hosts = append(hosts, model.HostTypeCLI)
 	}
+	return hosts, nil
+}
+
+func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port int) error {
+	hosts, err := activeIntegrationHosts()
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, hostType := range hosts {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		// Background reconciliation never migrates installation binaries.
+		if err := m.injectProxyByTypeContext(ctx, hostType, port); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	m.InvalidateDetectCache()
+	return errors.Join(failures...)
 }
 
 // isHostRunning 判断宿主进程当前是否在运行。
@@ -774,19 +839,36 @@ func (m *HostManager) isHostRunning(hostType model.HostType) bool {
 // 宿主进程存在不等于接管能生效：VS Code 开着但插件未激活、客户端正在启动，都会导致下发失败。
 // 只有“进程在跑且确实有可下发目标”才要求注入必成功，否则会把正常场景误判为失败。
 func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
-	if !m.isHostRunning(hostType) {
-		return false
-	}
-	candidates, err := m.connectRPCHandler.DiscoverLanguageServers(context.Background())
+	found, err := m.hasDeliveryTargetContext(context.Background(), hostType)
+	logProbeError("find endpoint delivery target", err)
+	return found
+}
+
+func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType model.HostType) (bool, error) {
+	scan, err := m.scanHostsContext(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
-	for _, c := range candidates {
-		if matchesCandidateHost(hostType, c.CommandLine) {
-			return true
+	for _, process := range scan.processes {
+		if process.PID > 0 && matchesLanguageServerHost(hostType, process) {
+			return true, nil
 		}
 	}
-	return false
+	return false, ctx.Err()
+}
+
+func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
+	if !hasTarget {
+		return ctx.Err()
+	}
+	count, err := m.applyEndpointContext(ctx, hostType, port, 10)
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return fmt.Errorf("%s 端点下发未确认，请重启宿主后重试", hostType)
+	}
+	return nil
 }
 
 // applyEndpoint 向指定宿主下发端点，并在其后台重试。
@@ -794,52 +876,76 @@ func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
 // 接管靠向运行中的 Language Server 广播 SetCloudCodeURL，服务启动有先后：
 // 宿主刚启动时可能暂时连不上，必须重试，否则会出现「界面显示已接管、实际仍直连」或反向的不一致。
 func (m *HostManager) applyEndpoint(hostType model.HostType, port int, attempts int) int {
+	count, err := m.applyEndpointContext(context.Background(), hostType, port, attempts)
+	logProbeError("apply host endpoint", err)
+	return count
+}
+
+func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.HostType, port int, attempts int) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	total := 0
+	var lastErr error
 	for i := 0; i < attempts; i++ {
-		count, _ := m.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), port, hostType)
-		if count > 0 {
-			return count
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		count, err := m.connectRPCHandler.BroadcastProxyURLForHost(ctx, port, hostType)
+		total += count
+		lastErr = err
+		if err == nil && total > 0 || err != nil && !retryableLSError(err) {
+			return total, err
 		}
 		if i < attempts-1 {
-			time.Sleep(300 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				return total, ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
 	}
-	return 0
+	return total, lastErr
 }
 
 // RebroadcastActiveIntegrations 只重新广播已有接管端点，不改写配置与收据。
 // 供宿主或运行中的 Language Server 重启后多次重试，返回成功下发的宿主数量。
 func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
-	store := GetDefaultOwnershipStore()
-	launch, _ := store.ReadLaunchReceipt()
-	ext, _ := store.ReadExtensionReceipt()
-	ide, _ := store.ReadIdeReceipt()
+	count, err := m.RebroadcastActiveIntegrationsContext(context.Background(), port)
+	logProbeError("rebroadcast host integrations", err)
+	return count
+}
 
+func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, port int) (int, error) {
+	hosts, err := activeIntegrationHosts()
+	if err != nil {
+		return 0, err
+	}
 	total := 0
-	broadcast := func(hostType model.HostType) {
-		total += m.applyEndpoint(hostType, port, 1)
+	var failures []error
+	for _, hostType := range hosts {
+		if err := ctx.Err(); err != nil {
+			return total, errors.Join(append(failures, err)...)
+		}
+		count, err := m.applyEndpointContext(ctx, hostType, port, 1)
+		total += count
+		if err != nil {
+			failures = append(failures, err)
+		}
 	}
-	if launch != nil && launch.AppEndpoint != "" {
-		broadcast(model.HostTypeApp)
-	}
-	if ext != nil && ext.ManagedEndpoint != "" {
-		broadcast(model.HostTypeExtension)
-	}
-	if ide != nil && ide.ManagedEndpoint != "" {
-		broadcast(model.HostTypeIDE)
-	}
-	if launch != nil && launch.CliEndpoint != "" {
-		broadcast(model.HostTypeCLI)
-	}
-	return total
+	return total, errors.Join(failures...)
 }
 
 // RestoreProxy 恢复宿主为直接连接（原子回滚收据与还原原始环境）
 func (m *HostManager) RestoreProxy(hostType model.HostType) error {
+	return m.RestoreProxyContext(context.Background(), hostType)
+}
+
+func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.HostType) error {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.restore == nil {
 		return unsupportedHostAction("proxy restore", hostType, registered)
 	}
-	if err := adapter.restore(m); err != nil {
+	if err := m.restoreProxyByTypeContext(ctx, adapter.hostType); err != nil {
 		return err
 	}
 	// 接管状态已变化，丢弃探测缓存让界面立即回显。
@@ -848,95 +954,77 @@ func (m *HostManager) RestoreProxy(hostType model.HostType) error {
 }
 
 func (m *HostManager) restoreProxyByType(hostType model.HostType) error {
-	home, _ := os.UserHomeDir()
+	return m.restoreProxyByTypeContext(context.Background(), hostType)
+}
+
+func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Keep recovery receipts intact when discovery or live endpoint reset fails.
+	if hostType == model.HostTypeApp || hostType == model.HostTypeExtension || hostType == model.HostTypeIDE {
+		hasTarget, err := m.hasDeliveryTargetContext(ctx, hostType)
+		if err != nil {
+			return err
+		}
+		if hostType == model.HostTypeApp {
+			if err := GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app")); err != nil {
+				return err
+			}
+		}
+		if err := m.applyEndpointIfTarget(ctx, hostType, 0, hasTarget); err != nil {
+			return err
+		}
+	}
 	store := GetDefaultOwnershipStore()
 
 	switch hostType {
 	case model.HostTypeApp:
-		_ = store.DisableLaunchIntegration(model.HostTypeApp)
-		_ = store.DisableEnvironment(model.HostTypeApp)
-		// 运行时 ConnectRPC 热重置为空以恢复直连；运行中的客户端必须确认接收，
-		// 否则会出现界面已还原、实际仍在走本地代理的不一致。
-		if m.hasDeliveryTarget(model.HostTypeApp) && m.applyEndpoint(model.HostTypeApp, 0, 10) == 0 {
-			return fmt.Errorf("Antigravity App 恢复直连未生效，请重启客户端后重试")
+		if err := store.DisableEnvironment(model.HostTypeApp); err != nil {
+			return err
 		}
-		return nil
+		return store.DisableLaunchIntegration(model.HostTypeApp)
 
 	case model.HostTypeExtension, model.HostTypeVSCode:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Code/User/settings.json")
-		} else if runtime.GOOS == "darwin" {
-			settingsFile = filepath.Join(home, "Library/Application Support/Code/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, ".config/Code/User/settings.json")
+		settingsFile, err := hostSettingsPath(model.HostTypeExtension)
+		if err != nil {
+			return err
 		}
-		_ = store.DisableExtension(settingsFile)
-		_ = store.DisableEnvironment(model.HostTypeExtension)
-		if m.hasDeliveryTarget(model.HostTypeExtension) && m.applyEndpoint(model.HostTypeExtension, 0, 10) == 0 {
-			return fmt.Errorf("VS Code 插件恢复直连未生效，请重启 VS Code 后重试")
+		if err := store.DisableExtension(settingsFile); err != nil {
+			return err
 		}
+		if err := store.DisableEnvironment(model.HostTypeExtension); err != nil {
+			return err
+		}
+
 		return nil
 
-	case model.HostTypeCursor:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Cursor/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Cursor/User/settings.json")
-		}
-		return removeProxyFromSettings(settingsFile)
-
-	case HostTypeWindsurf:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Windsurf/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Windsurf/User/settings.json")
-		}
-		return removeProxyFromSettings(settingsFile)
-
-	case HostTypeTrae:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Trae/User/settings.json")
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Trae/User/settings.json")
-		}
-		return removeProxyFromSettings(settingsFile)
-
 	case model.HostTypeCLI:
-		_ = UninstallCliLauncher()
-		_ = os.Remove(filepath.Join(home, ".config", "antigravity", "cli-settings.json"))
-		_ = store.DisableLaunchIntegration(model.HostTypeCLI)
-		return store.DisableEnvironment(model.HostTypeCLI)
+		if err := UninstallCliLauncher(); err != nil {
+			return err
+		}
+		if err := store.DisableEnvironment(model.HostTypeCLI); err != nil {
+			return err
+		}
+		return store.DisableLaunchIntegration(model.HostTypeCLI)
 
 	case model.HostTypeIDE:
-		var settingsFile string
-		if runtime.GOOS == "windows" {
-			settingsFile = filepath.Join(os.Getenv("APPDATA"), "Antigravity IDE/User/settings.json")
-			if !fileExists(settingsFile) {
-				alt := filepath.Join(os.Getenv("APPDATA"), "Antigravity-IDE/User/settings.json")
-				if fileExists(alt) {
-					settingsFile = alt
-				}
-			}
-		} else {
-			settingsFile = filepath.Join(home, "Library/Application Support/Antigravity IDE/User/settings.json")
-			if !fileExists(settingsFile) {
-				alt := filepath.Join(home, "Library/Application Support/Antigravity-IDE/User/settings.json")
-				if fileExists(alt) {
-					settingsFile = alt
-				}
-			}
+		settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+		if err != nil {
+			return err
 		}
-		_ = store.DisableIde(settingsFile)
-		_ = store.DisableLaunchIntegration(model.HostTypeIDE)
-		_ = store.DisableEnvironment(model.HostTypeIDE)
-		// 运行时 ConnectRPC 广播热重置（对运行中 IDE 实例秒级恢复直连）
-		if m.hasDeliveryTarget(model.HostTypeIDE) && m.applyEndpoint(model.HostTypeIDE, 0, 10) == 0 {
-			return fmt.Errorf("Antigravity IDE 恢复直连未生效，请重启 IDE 后重试")
+		if err := store.DisableIde(settingsFile); err != nil {
+			return err
 		}
+		if err := store.DisableLaunchIntegration(model.HostTypeIDE); err != nil {
+			return err
+		}
+		if err := store.DisableEnvironment(model.HostTypeIDE); err != nil {
+			return err
+		}
+
 		return nil
 
 	default:
@@ -954,7 +1042,7 @@ func findProcessPids(name string) []int {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return nil
 	}
-	out, err := exec.Command("pgrep", "-f", name).Output()
+	out, err := runProbeCommand(context.Background(), "pgrep", "-f", name)
 	if err != nil {
 		return nil
 	}
@@ -993,6 +1081,10 @@ var (
 // 解析失败或命令超时返回空串，由前端隐藏版本徽章；
 // 严禁回退硬编码版本（历史上曾固定为 1.3.3）。
 func readCliVersion(cliPath string) string {
+	return readCliVersionContext(context.Background(), cliPath)
+}
+
+func readCliVersionContext(ctx context.Context, cliPath string) string {
 	cliPath = strings.TrimSpace(cliPath)
 	if cliPath == "" {
 		return ""
@@ -1006,7 +1098,10 @@ func readCliVersion(cliPath string) string {
 	}
 	cliVersionMu.Unlock()
 
-	version := probeCliVersion(cliPath)
+	version := probeCliVersionContext(ctx, cliPath)
+	if ctx.Err() != nil {
+		return ""
+	}
 
 	cliVersionMu.Lock()
 	cliVersionCache[cliPath] = cliVersionEntry{version: version, at: time.Now()}
@@ -1016,10 +1111,20 @@ func readCliVersion(cliPath string) string {
 
 // probeCliVersion 执行 `<cli> --version` 并提取首个语义化版本号。
 func probeCliVersion(cliPath string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	return probeCliVersionContext(context.Background(), cliPath)
+}
+
+func probeCliVersionContext(parent context.Context, cliPath string) string {
+	// Batch entries require a shell; detection never executes their source through CMD.
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(cliPath), ".cmd") {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(parent, 1500*time.Millisecond)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, cliPath, "--version").CombinedOutput()
+	cmd := exec.CommandContext(ctx, cliPath, "--version")
+	cmd.WaitDelay = 100 * time.Millisecond
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
@@ -1039,6 +1144,15 @@ func readInstalledAppVersion(appPath string) string {
 		return ""
 	}
 
+	if fi, err := os.Stat(appPath); err == nil && !fi.IsDir() {
+		appPath = filepath.Dir(appPath)
+		for dir := appPath; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			if strings.HasSuffix(strings.ToLower(dir), ".app") {
+				appPath = dir
+				break
+			}
+		}
+	}
 	// 1. macOS Contents/Info.plist 优先
 	if ver := readMacAppVersion(appPath); ver != "" {
 		return ver
@@ -1047,7 +1161,11 @@ func readInstalledAppVersion(appPath string) string {
 	// 2. 解包 Electron 应用：resources/app/package.json
 	packageJsonCandidates := []string{
 		filepath.Join(appPath, "resources/app/package.json"),
+		filepath.Join(appPath, "_/resources/app/package.json"),
 		filepath.Join(appPath, "Contents/Resources/app/package.json"),
+	}
+	if filepath.Base(appPath) == "_" {
+		packageJsonCandidates = append(packageJsonCandidates, filepath.Join(filepath.Dir(appPath), "resources/app/package.json"))
 	}
 	for _, p := range packageJsonCandidates {
 		if data, err := os.ReadFile(p); err == nil {
@@ -1064,8 +1182,7 @@ func readInstalledAppVersion(appPath string) string {
 
 // readVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。
 //
-// 1:1 对齐 CMP ExtensionHostManager.kt：遍历 VS Code 扩展目录（.vscode/extensions、
-// .vscode-insiders/extensions、.vscode-oss/extensions 等），匹配 google.google-antigravity*
+// 遍历 VS Code Stable / Insiders 扩展目录及显式自定义路径，匹配 google.google-antigravity*
 // 目录并读取其 package.json 的 version 字段；缺失时从目录名中提取版本号。
 func readVsCodeExtensionVersion(customPath string) string {
 	home, err := os.UserHomeDir()
@@ -1082,15 +1199,12 @@ func readVsCodeExtensionVersion(customPath string) string {
 		candidateDirs = append(candidateDirs,
 			filepath.Join(home, ".vscode/extensions"),
 			filepath.Join(home, ".vscode-insiders/extensions"),
-			filepath.Join(home, ".vscode-oss/extensions"),
-			filepath.Join(home, ".cursor/extensions"),
 		)
 	}
 	if userProfile := os.Getenv("USERPROFILE"); userProfile != "" && userProfile != home {
 		candidateDirs = append(candidateDirs,
 			filepath.Join(userProfile, ".vscode/extensions"),
 			filepath.Join(userProfile, ".vscode-insiders/extensions"),
-			filepath.Join(userProfile, ".vscode-oss/extensions"),
 		)
 	}
 
@@ -1193,37 +1307,4 @@ func checkProxyInCliSettings(file string, port int) bool {
 	}
 	expected := fmt.Sprintf("127.0.0.1:%d", port)
 	return strings.Contains(string(data), expected)
-}
-
-func setProxyInSettings(file string, proxyURL string) error {
-	_ = os.MkdirAll(filepath.Dir(file), 0755)
-	cfg := make(map[string]any)
-	if data, err := os.ReadFile(file); err == nil {
-		_ = json.Unmarshal(data, &cfg)
-	}
-	cfg["http.proxy"] = proxyURL
-	cfg["antigravity.proxyEndpoint"] = proxyURL
-	newData, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(file, newData, 0644)
-}
-
-func removeProxyFromSettings(file string) error {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil
-	}
-	cfg := make(map[string]any)
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil
-	}
-	delete(cfg, "http.proxy")
-	delete(cfg, "antigravity.proxyEndpoint")
-	newData, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(file, newData, 0644)
 }

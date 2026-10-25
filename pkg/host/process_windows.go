@@ -4,38 +4,53 @@ package host
 
 import (
 	"context"
-	"os"
-	"os/exec"
+	"fmt"
 	"strconv"
-	"strings"
 )
 
 func sendGracefulSignal(ctx context.Context, pid int) error {
-	// Windows 没有原生 SIGTERM，taskkill 不带 /F 参数会发送 WM_CLOSE 消息给窗口或通知进程退出
-	cmd := exec.CommandContext(ctx, "taskkill", "/PID", strconv.Itoa(pid))
-	return cmd.Run()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+		return nil
+	}
+	_, err := runProbeCommand(ctx, "taskkill.exe", "/PID", strconv.Itoa(pid))
+	if err != nil && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited {
+		return fmt.Errorf("taskkill PID %d: %w", pid, err)
+	}
+	return nil
 }
 
 func forceKillProcessTree(ctx context.Context, pid int) error {
-	// Windows: taskkill /F /T 递归强杀整棵树
-	cmd := exec.CommandContext(ctx, "taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
-	return cmd.Run()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+		return nil
+	}
+	snapshots, err := NewProcessProbe().ScanProcesses(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm process tree before termination: %w", err)
+	}
+	pids := []int{pid}
+	seen := map[int]bool{pid: true}
+	for i := 0; i < len(pids); i++ {
+		for _, snapshot := range snapshots {
+			if snapshot.PPID == pids[i] && snapshot.PID > 0 && !seen[snapshot.PID] {
+				seen[snapshot.PID] = true
+				pids = append(pids, snapshot.PID)
+			}
+		}
+	}
+	_, err = runProbeCommand(ctx, "taskkill.exe", "/F", "/T", "/PID", strconv.Itoa(pid))
+	if err != nil && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited {
+		return fmt.Errorf("taskkill tree PID %d: %w", pid, err)
+	}
+	return waitHostProcessesExited(ctx, pids)
 }
 
 func checkPidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	// 在 Windows 上 os.FindProcess 始终返回非空 proc，需通过 tasklist 确认是否存活
-	cmd := exec.Command("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/FO", "CSV", "/NH")
-	out, err := cmd.Output()
-	if err != nil {
-		return proc.Signal(os.Signal(nil)) == nil
-	}
-	output := strings.TrimSpace(string(out))
-	return output != "" && !strings.Contains(output, "No tasks are running") && !strings.Contains(output, "INFO:")
+	// Unknown (including access denied) must never be interpreted as confirmed exit.
+	return pid > 0 && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited
 }
