@@ -117,9 +117,10 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     [activeSessions, recentLogs, language, isPrivacy]);
   const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, false);
 
-  const allDispatches = useMemo(() =>
-    buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy).reverse().slice(0, 20),
-    [activeSessions, recentLogs, language, isPrivacy]);
+  const allDispatches = useMemo(
+    () => [...candidates].reverse().slice(0, 20),
+    [candidates]
+  );
 
   const strategyFacets = useMemo(() => {
     const counts = new Map<string, number>();
