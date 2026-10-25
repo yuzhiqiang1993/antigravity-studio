@@ -664,6 +664,24 @@ func buildActivityWhere(
 	statusCode int,
 	filter *model.ActivityLogFilter,
 ) (string, []any) {
+	return buildActivityWhereInternal(search, modelID, statusCode, filter, true)
+}
+
+// buildActivityWhereWithoutStatus 构造不含状态过滤的 WHERE 子句（用于统计全量基数与异常数）。
+func buildActivityWhereWithoutStatus(
+	search, modelID string,
+	statusCode int,
+	filter *model.ActivityLogFilter,
+) (string, []any) {
+	return buildActivityWhereInternal(search, modelID, statusCode, filter, false)
+}
+
+func buildActivityWhereInternal(
+	search, modelID string,
+	statusCode int,
+	filter *model.ActivityLogFilter,
+	includeStatus bool,
+) (string, []any) {
 	whereClauses := []string{"1=1"}
 	var args []any
 
@@ -725,7 +743,7 @@ func buildActivityWhere(
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
-		if len(filter.Statuses) > 0 {
+		if includeStatus && len(filter.Statuses) > 0 {
 			var bands []string
 			for _, st := range filter.Statuses {
 				switch st {
@@ -787,8 +805,9 @@ func (s *ActivityStore) QueryLogsMulti(
 	offset := (page - 1) * pageSize
 
 	whereSQL, args := buildActivityWhere(search, modelID, statusCode, filter)
+	statsWhereSQL, statsArgs := buildActivityWhereWithoutStatus(search, modelID, statusCode, filter)
 
-	// 1. 统计筛选范围内（整库，非单页）的 6 大 KPI。
+	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI。
 	//    口径对齐 CMP `calculateActivityStatistics`：
 	//    - 首字/耗时/速率只取成功请求（2xx–3xx）；
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
@@ -816,11 +835,11 @@ func (s *ActivityStore) QueryLogsMulti(
 	                      coalesce(count(case when %s then 1 end), 0)
 	               FROM activity_logs%s`,
 		ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, e2eEligible,
-		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, whereSQL)
+		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, statsWhereSQL)
 	var total, failed int
 	var avgFirstToken, avgTps, avgE2E, avgDuration, cacheHitRate float64
 	var firstTokenSamples, tpsSamples, e2eSamples, durationSamples, cacheSamples int
-	if err := s.db.QueryRow(statsQuery, args...).Scan(
+	if err := s.db.QueryRow(statsQuery, statsArgs...).Scan(
 		&total, &failed,
 		&avgFirstToken, &firstTokenSamples,
 		&avgTps, &tpsSamples,
@@ -870,14 +889,22 @@ func (s *ActivityStore) QueryLogsMulti(
 		items = append(items, l)
 	}
 
-	totalPages := (total + pageSize - 1) / pageSize
+	filteredTotal := total
+	if filter != nil && len(filter.Statuses) > 0 {
+		countQuery := fmt.Sprintf("SELECT count(*) FROM activity_logs%s", whereSQL)
+		if err := s.db.QueryRow(countQuery, args...).Scan(&filteredTotal); err != nil {
+			return model.ActivityLogPage{}, err
+		}
+	}
+
+	totalPages := (filteredTotal + pageSize - 1) / pageSize
 	if totalPages < 1 {
 		totalPages = 1
 	}
 
 	return model.ActivityLogPage{
 		Items:      items,
-		Total:      total,
+		Total:      filteredTotal,
 		Page:       page,
 		PageSize:   pageSize,
 		TotalPages: totalPages,
