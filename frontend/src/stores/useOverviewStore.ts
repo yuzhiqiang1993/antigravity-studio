@@ -215,15 +215,22 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
           (targetType === 'cli' && h.type === 'cli') ||
           (targetType === 'ide' && h.type === 'ide');
         if (matches) {
-          const hasInstallChange =
-            typeof event.is_installed === 'boolean' && event.is_installed !== h.is_installed;
+          // 仅当事件明确包含权威安装状态证据时才允许改变 is_installed：
+          // 1. event.is_installed 为 true（确认已安装）
+          // 2. 原本就未安装
+          // 3. 携带明确的安装路径或版本证据
+          // 彻底防止轻量代理状态变更事件中的空默认值将原本已安装的宿主误置为未安装导致“下载 ↗”UI 闪现
+          const isInstallAuthoritative =
+            typeof event.is_installed === 'boolean' &&
+            (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
+          const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
+          const hasInstallChange = nextIsInstalled !== h.is_installed;
           if (hasInstallChange) {
             shouldFetchFull = true;
           }
           return {
             ...h,
-            is_installed:
-              typeof event.is_installed === 'boolean' ? event.is_installed : h.is_installed,
+            is_installed: nextIsInstalled,
             is_running:
               typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
             version: event.version || h.version,

@@ -342,7 +342,13 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     const container = containerRef.current;
     if (!container) return;
     const bounds = toStableLocalBounds(el, container);
-    setHostBounds((prev) => ({ ...prev, [hostType]: bounds }));
+    setHostBounds((prev) => {
+      const old = prev[hostType];
+      if (old && old.x === bounds.x && old.y === bounds.y && old.width === bounds.width && old.height === bounds.height) {
+        return prev;
+      }
+      return { ...prev, [hostType]: bounds };
+    });
   }, []);
 
   const handleHubPositioned = useCallback((el: HTMLElement) => {
@@ -350,7 +356,11 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     const container = containerRef.current;
     if (!container) return;
     const bounds = toStableLocalBounds(el, container);
-    setHubCenterBounds(bounds);
+    setHubCenterBounds((prev) =>
+      prev && prev.x === bounds.x && prev.y === bounds.y && prev.width === bounds.width && prev.height === bounds.height
+        ? prev
+        : bounds
+    );
   }, []);
 
   const handleTargetCardPositioned = useCallback((cardKey: string, el: HTMLElement) => {
@@ -358,7 +368,13 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     const container = containerRef.current;
     if (!container) return;
     const bounds = toStableLocalBounds(el, container);
-    setTargetCardBounds((prev) => ({ ...prev, [cardKey]: bounds }));
+    setTargetCardBounds((prev) => {
+      const old = prev[cardKey];
+      if (old && old.x === bounds.x && old.y === bounds.y && old.width === bounds.width && old.height === bounds.height) {
+        return prev;
+      }
+      return { ...prev, [cardKey]: bounds };
+    });
   }, []);
 
   const handleIdleAnchorPositioned = useCallback((el: HTMLElement) => {
@@ -366,7 +382,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     const container = containerRef.current;
     if (!container) return;
     const bounds = toStableLocalBounds(el, container);
-    setIdleAnchor({ x: bounds.x + 6, y: bounds.y + bounds.height / 2 });
+    const nextIdle = { x: bounds.x + 6, y: bounds.y + bounds.height / 2 };
+    setIdleAnchor((prev) => (prev && prev.x === nextIdle.x && prev.y === nextIdle.y ? prev : nextIdle));
   }, []);
 
   // 5. 稳定槽位分配器（1:1 对齐 CMP `TopologySlotAllocator`）
@@ -452,8 +469,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       items.sort((a, b) => a.slot - b.slot);
       const total = items.length;
       items.forEach((item, rank) => {
-        // 目标卡片通常 64~72px 高，留白 10px，等距均分
-        const offset = calculateEvenAnchorOffset(rank, total, b.height, 10);
+        // 目标卡片为固定 72px 高，留白 12px，等距均分
+        const offset = calculateEvenAnchorOffset(rank, total, b.height, 12);
         map.set(item.sess.requestId, offset);
       });
     });
@@ -785,6 +802,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
             sessionColors={sessionColorMap}
             activeRequestsByHost={activeRequestsByHost}
             onRequestHover={setHoveredRequestId}
+            onMotion={requestMotionSync}
           />
         </div>
 
