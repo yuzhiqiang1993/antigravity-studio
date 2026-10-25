@@ -418,14 +418,28 @@ func scanFullActivityLog(scanner interface{ Scan(dest ...any) error }) (model.Ac
 
 // ListRecent 获取最近日志（完整 45 列）
 func (s *ActivityStore) ListRecent(limit int) ([]model.ActivityLog, error) {
+	return s.listRecent(limit, false)
+}
+
+// ListRecentCompleted 获取最近已结束的调用，避免在途记录占满概览历史列表。
+func (s *ActivityStore) ListRecentCompleted(limit int) ([]model.ActivityLog, error) {
+	return s.listRecent(limit, true)
+}
+
+func (s *ActivityStore) listRecent(limit int, completedOnly bool) ([]model.ActivityLog, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	where := ""
+	if completedOnly {
+		where = "WHERE status_code != 0"
 	}
 	query := fmt.Sprintf(`
 		SELECT %s
 		FROM activity_logs
+		%s
 		ORDER BY timestamp DESC
-		LIMIT ?`, fullActivityLogColumns)
+		LIMIT ?`, fullActivityLogColumns, where)
 
 	rows, err := s.db.Query(query, limit)
 	if err != nil {

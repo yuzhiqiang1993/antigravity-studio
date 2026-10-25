@@ -24,8 +24,7 @@ export interface TopologyTickerBarProps {
   isGatewayRunning?: boolean;
   isDark?: boolean;
   isPrivacy?: boolean;
-  isCollapsed?: boolean;
-  onCollapseClick?: () => void;
+
   onViewAllLogs?: () => void;
 }
 
@@ -57,7 +56,7 @@ function TickerContentTransition({ itemKey, children }: { itemKey: string; child
 /** Live FIFO only: logs complete known requests, never initiate history playback. */
 export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   activeSessions = [], recentLogs = [], isGatewayRunning, isDark = false,
-  isPrivacy = false, isCollapsed = false, onCollapseClick, onViewAllLogs,
+  isPrivacy = false, onViewAllLogs,
 }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
@@ -69,7 +68,10 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     .map((session) => session.requestId)), [activeSessions]);
   const candidates = useMemo(() => buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy),
     [activeSessions, recentLogs, language, isPrivacy]);
-  const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, isCollapsed);
+  const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, false);
+  const recentDispatches = useMemo(() =>
+    buildTickerAttributions([], recentLogs, language, isPrivacy).reverse().slice(0, 5),
+    [recentLogs, language, isPrivacy]);
   // A retiring queue item may no longer be in the current input; apply privacy at render too.
   const display = (text: string) => isPrivacy
     ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
@@ -108,7 +110,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300';
   const handleToggle = () => {
     setIsListExpanded((prev) => !prev);
-    onCollapseClick?.();
+
   };
 
   const collapseButton = (
@@ -119,7 +121,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       interaction="click-toggle"
       active={isListExpanded}
       render={(events, icon) => (
-        <button type="button" {...events} onClick={handleToggle}
+        <button type="button" {...events} onClick={handleToggle} aria-expanded={isListExpanded}
           className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
           title={isListExpanded
             ? (en ? 'Collapse dispatch details' : '收起调度记录')
@@ -132,7 +134,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
   return (
     <div onMouseEnter={() => setIsHovered(true)} onMouseLeave={() => setIsHovered(false)}
-      aria-hidden={isCollapsed} inert={isCollapsed}
+
       className="w-full shrink-0 select-none border-t transition-colors duration-200"
       style={{
         boxSizing: 'border-box',
@@ -268,40 +270,38 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             <span className="text-right">{en ? 'Duration' : '耗时'}</span>
           </div>
 
-          {recentLogs && recentLogs.length > 0 ? (
+          {recentDispatches.length > 0 ? (
             <div className="divide-y divide-slate-100 dark:divide-slate-800/60 max-h-[260px] overflow-y-auto">
-              {recentLogs.slice(0, 5).map((log) => {
-                const date = new Date(log.timestamp);
-                const timeStr = !isNaN(date.getTime())
-                  ? date.toTimeString().split(' ')[0]
-                  : '--:--:--';
-                const isSuccess = log.status_code >= 200 && log.status_code < 300;
-                const rawAccount = (log as any).account_email;
-                const accountDisplay = rawAccount ? display(rawAccount) : '--';
-                const modelDisplay = (log as any).model_name || (log as any).model_id || 'gemini-3.8-flash-high';
-                const clientDisplay = (log as any).client || (log as any).source_host || 'VS Code';
-                const strategyDisplay = (log as any).strategy || '重置优先';
-                const duration = log.duration_ms ?? 0;
+              {recentDispatches.map((dispatch) => {
+                const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
+                const modelDisplay = readableModelName(
+                  dispatch.requestedModel || dispatch.runtimeModel,
+                  dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
+                  config,
+                );
+                const strategyDisplay = dispatch.official ? dispatch.strategyLabel : s.topologyTickerThirdPartyService;
+                const duration = dispatch.durationMs;
 
-                // 耗时与健康状态分级指示色
-                const durationDotColor = !isSuccess
+                const durationDotColor = dispatch.statusTone === 'error'
                   ? 'bg-rose-500'
-                  : duration < 5000
-                    ? 'bg-emerald-500'
-                    : duration < 15000
-                      ? 'bg-sky-500'
-                      : 'bg-amber-500';
+                  : dispatch.statusTone !== 'success'
+                    ? 'bg-slate-400'
+                    : duration < 5000
+                      ? 'bg-emerald-500'
+                      : duration < 15000
+                        ? 'bg-sky-500'
+                        : 'bg-amber-500';
 
                 return (
                   <div
-                    key={log.id}
+                    key={dispatch.id}
                     className="grid grid-cols-[72px_120px_minmax(160px,1.4fr)_100px_minmax(160px,1.2fr)_80px] items-center gap-3 py-2 text-[11px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded transition-colors px-1"
                   >
                     <span className="font-mono text-slate-400 dark:text-slate-500 text-[10.5px]">
-                      {timeStr}
+                      {dispatch.timeStr}
                     </span>
                     <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                      {clientDisplay}
+                      {dispatch.source}
                     </span>
                     <div className="min-w-0 truncate">
                       <span className="inline-block max-w-full font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 truncate shadow-2xs">
@@ -314,7 +314,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     <span className={`font-mono truncate text-[11px] ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400'}`}>
                       {accountDisplay}
                     </span>
-                    <span className="flex items-center justify-end gap-1.5 font-mono text-slate-700 dark:text-slate-200 text-[11px]">
+                    <span title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-slate-700 dark:text-slate-200 text-[11px]">
                       <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
                       <span className="tabular-nums font-medium">{formatDuration(duration)}</span>
                     </span>

@@ -1,12 +1,54 @@
 package store_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestRecentCompletedLogsExcludePendingBeforeLimit(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	writer, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, status := range []int{200, 500, 499} {
+		writer.Enqueue(&model.ActivityLog{
+			ID: fmt.Sprintf("completed-%d", i), Timestamp: int64(1000 + i), StatusCode: status,
+		}, nil)
+	}
+	for i := 0; i < 12; i++ {
+		writer.Enqueue(&model.ActivityLog{
+			ID: fmt.Sprintf("pending-%d", i), Timestamp: int64(2000 + i), StatusCode: 0,
+		}, nil)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	completed, err := reader.ListRecentCompleted(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(completed) != 2 || completed[0].ID != "completed-2" || completed[1].ID != "completed-1" {
+		t.Fatalf("recent completed logs = %+v, want latest two terminal records", completed)
+	}
+	recent, err := reader.ListRecent(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 10 || recent[0].ID != "pending-11" {
+		t.Fatalf("general recent query changed: %+v", recent)
+	}
+}
 
 func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())

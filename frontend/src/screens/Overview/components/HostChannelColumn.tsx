@@ -15,6 +15,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../types';
@@ -28,6 +29,12 @@ import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
+
+export function getCliInstallCommand(platform?: string): string | null {
+  return platform === 'darwin' || platform === 'linux'
+    ? 'curl -fsSL https://antigravity.google/install.sh | bash'
+    : null;
+}
 
 export function getHostMeta(hostKey: HostKey, s: any) {
   switch (hostKey) {
@@ -110,6 +117,18 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
 }) => {
   const { s } = useTranslation();
   const [showIdleExpanded, setShowIdleExpanded] = useState(false);
+  const isBusy = !!operatingHost;
+  const [cliInstallCommand, setCliInstallCommand] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    StudioApi.getAppInfo()
+      .then((info) => {
+        if (!cancelled) setCliInstallCommand(getCliInstallCommand(info?.platform));
+      })
+      .catch(() => {}); // 平台未知或读取失败时保留官网手动安装入口。
+    return () => { cancelled = true; };
+  }, []);
 
   // 映射 hostKey -> HostDetailedStatus
   const hostMap = React.useMemo(() => {
@@ -199,40 +218,51 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                       </div>
                     </div>
 
-                    <div className="shrink-0 flex items-center">
+                    <div className="shrink-0 flex items-center gap-1">
                       {isInstalled ? (
                         <button
                           type="button"
+                          disabled={isBusy}
                           onClick={() => onToggleProxy(key, false)}
-                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs"
+                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                           title="一键接入 Studio 调度拓扑"
                         >
                           <Link size={10} />
                           <span>接入</span>
                         </button>
-                      ) : key === 'cli' ? (
+                      ) : key === 'cli' && cliInstallCommand ? (
                         <button
                           type="button"
+                          title={s.hostCliInstallPosixHint}
                           onClick={() => {
-                            navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
-                            notify.success(s.hostCliInstallCommandCopied || '安装命令已复制');
+                            navigator.clipboard.writeText(cliInstallCommand);
+                            notify.success(s.hostCliInstallCommandCopied);
                           }}
                           className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
                         >
                           <Copy size={10} />
-                          <span>复制代码</span>
+                          <span>{s.hostCliInstallPosix}</span>
                         </button>
                       ) : (
                         <a
-                          href={meta.downloadUrl}
+                          href={key === 'cli' ? meta.officialUrl : meta.downloadUrl}
+                          title={key === 'cli' ? s.hostCliInstallManualHint : undefined}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
                         >
                           <Download size={10} />
-                          <span>下载 ↗</span>
+                          <span>{key === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
                       )}
+                      <HostCompactControls
+                        hostKey={key}
+                        isInstalled={isInstalled}
+                        isRunning={isRunning}
+                        isBusy={isBusy}
+                        onControlHost={onControlHost}
+                        onConfigurePath={onConfigurePath}
+                      />
                     </div>
                   </div>
                 );
@@ -245,11 +275,13 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
               key={key}
               hostKey={key}
               host={hostMap[key]}
+              cliInstallCommand={cliInstallCommand}
               activeCount={activeSessionCounts[key] ?? 0}
               actualPort={actualPort}
               isDark={isDark}
               isSelected={selectedHost === key}
               isLoading={operatingHost === key}
+              actionsDisabled={isBusy}
               isRefreshing={refreshingHost === key}
               onSelect={() => onSelectHost?.(key)}
               onToggleProxy={onToggleProxy}
@@ -336,36 +368,47 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                       {isInstalled ? (
                         <button
                           type="button"
+                          disabled={isBusy}
                           onClick={() => onToggleProxy(idleKey, false)}
-                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs"
+                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-semibold bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                           title="一键接入 Studio 调度拓扑"
                         >
                           <Link size={9} />
                           <span>接入</span>
                         </button>
-                      ) : idleKey === 'cli' ? (
+                      ) : idleKey === 'cli' && cliInstallCommand ? (
                         <button
                           type="button"
+                          title={s.hostCliInstallPosixHint}
                           onClick={() => {
-                            navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
-                            notify.success(s.hostCliInstallCommandCopied || '安装命令已复制');
+                            navigator.clipboard.writeText(cliInstallCommand);
+                            notify.success(s.hostCliInstallCommandCopied);
                           }}
                           className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 transition-all cursor-pointer"
                         >
                           <Copy size={9} />
-                          <span>复制</span>
+                          <span>{s.hostCliInstallPosix}</span>
                         </button>
                       ) : (
                         <a
-                          href={idleMeta.downloadUrl}
+                          href={idleKey === 'cli' ? idleMeta.officialUrl : idleMeta.downloadUrl}
+                          title={idleKey === 'cli' ? s.hostCliInstallManualHint : undefined}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
                         >
                           <Download size={9} />
-                          <span>下载 ↗</span>
+                          <span>{idleKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
                       )}
+                      <HostCompactControls
+                        hostKey={idleKey}
+                        isInstalled={isInstalled}
+                        isRunning={isRunning}
+                        isBusy={isBusy}
+                        onControlHost={onControlHost}
+                        onConfigurePath={onConfigurePath}
+                      />
                     </div>
                   </div>
                 );
@@ -378,14 +421,77 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   );
 };
 
+interface HostCompactControlsProps {
+  hostKey: HostKey;
+  isInstalled: boolean;
+  isRunning: boolean;
+  isBusy: boolean;
+  onControlHost: HostChannelColumnProps['onControlHost'];
+  onConfigurePath?: HostChannelColumnProps['onConfigurePath'];
+}
+
+const HostCompactControls: React.FC<HostCompactControlsProps> = ({
+  hostKey,
+  isInstalled,
+  isRunning,
+  isBusy,
+  onControlHost,
+  onConfigurePath,
+}) => {
+  const { s } = useTranslation();
+  const buttonClass = 'inline-flex items-center justify-center w-5 h-5 rounded text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+
+  return (
+    <>
+      {onConfigurePath && (
+        <button
+          type="button"
+          onClick={() => onConfigurePath(hostKey)}
+          className={buttonClass}
+          title={s.hostConfigurePath}
+          aria-label={s.hostConfigurePath}
+        >
+          <FolderSearch size={11} />
+        </button>
+      )}
+      {isInstalled && hostKey !== 'cli' && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => onControlHost(hostKey, isRunning ? 'restart' : 'launch')}
+          className={buttonClass}
+          title={isRunning ? s.hostRestart : s.hostLaunch}
+          aria-label={isRunning ? s.hostRestart : s.hostLaunch}
+        >
+          {isRunning ? <RotateCw size={11} /> : <Play size={11} />}
+        </button>
+      )}
+      {isInstalled && isRunning && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => onControlHost(hostKey, 'terminate')}
+          className={buttonClass}
+          title={s.hostQuitTooltip}
+          aria-label={s.hostQuitTooltip}
+        >
+          <Power size={11} />
+        </button>
+      )}
+    </>
+  );
+};
+
 interface HostChannelBayItemProps {
   hostKey: HostKey;
   host?: HostDetailedStatus;
+  cliInstallCommand: string | null;
   activeCount: number;
   actualPort: number;
   isDark: boolean;
   isSelected: boolean;
   isLoading: boolean;
+  actionsDisabled: boolean;
   isRefreshing: boolean;
   onSelect: () => void;
   onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
@@ -402,11 +508,13 @@ interface HostChannelBayItemProps {
 const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   hostKey,
   host,
+  cliInstallCommand,
   activeCount,
   actualPort,
   isDark,
   isSelected,
   isLoading,
+  actionsDisabled,
   isRefreshing,
   onSelect,
   onToggleProxy,
@@ -476,9 +584,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
   const handleCopyCliInstall = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
+    if (!cliInstallCommand) return;
+    navigator.clipboard.writeText(cliInstallCommand);
     setCopied(true);
-    notify.success(s.hostCliInstallCommandCopied || '安装命令已复制，在终端粘贴运行即可完成安装');
+    notify.success(s.hostCliInstallCommandCopied);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -633,24 +742,26 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           {!isInstalled ? (
             /* 未安装状态 */
             <>
-              {hostKey === 'cli' ? (
+              {hostKey === 'cli' && cliInstallCommand ? (
                 <button
                   type="button"
+                  title={s.hostCliInstallPosixHint}
                   onClick={handleCopyCliInstall}
                   className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                 >
                   <Copy size={11} />
-                  <span>复制代码</span>
+                  <span>{s.hostCliInstallPosix}</span>
                 </button>
               ) : (
                 <a
                   href={meta.officialUrl}
+                  title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                 >
                   <Download size={11} />
-                  <span>下载 ↗</span>
+                  <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                 </a>
               )}
 
@@ -672,8 +783,8 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               {needsUpdate ? (
                 <button
                   type="button"
-                  disabled={isLoading}
-                  onClick={() => onToggleProxy(hostKey, isConnected)}
+                  disabled={actionsDisabled}
+                  onClick={() => onToggleProxy(hostKey, false)}
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-all active:scale-95 shadow-2xs cursor-pointer"
                 >
                   <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
@@ -682,7 +793,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isLoading}
+                  disabled={actionsDisabled}
                   onClick={() => onToggleProxy(hostKey, isConnected)}
                   className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold transition-all active:scale-95 cursor-pointer ${
                     isConnected
@@ -712,7 +823,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-2xs shrink-0">
                   <button
                     type="button"
-                    disabled={isLoading}
+                    disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'restart')}
                     className="inline-flex items-center justify-center h-7 px-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer border-r border-slate-200 dark:border-slate-700"
                     title="重启此软件进程"
@@ -721,7 +832,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={isLoading}
+                    disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'terminate')}
                     className="inline-flex items-center justify-center h-7 px-2 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                     title="退出/强制关闭此软件进程"
@@ -732,13 +843,26 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isLoading}
+                  disabled={actionsDisabled}
                   onClick={() => onControlHost(hostKey, 'launch')}
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                   title="打开客户端"
                 >
                   <Play size={11} />
                   <span>打开</span>
+                </button>
+              )}
+
+              {hostKey === 'cli' && isRunning && (
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={() => onControlHost(hostKey, 'terminate')}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={s.hostQuitTooltip}
+                  aria-label={s.hostQuitTooltip}
+                >
+                  <Power size={11} />
                 </button>
               )}
 
@@ -760,7 +884,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   >
                     <button
                       type="button"
-                      disabled={isRefreshing || isLoading}
+                      disabled={isRefreshing || actionsDisabled}
                       onClick={() => onRefreshHost(hostKey)}
                       className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
                     >

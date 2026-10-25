@@ -3515,9 +3515,9 @@ func (s *StudioService) GetUsageMetrics() (map[string]any, error) {
 // 7. 调用日志与审计 (Activity Logs & Auditing)
 // =========================================================================
 
-// GetRecentLogs 获取最近调用日志
+// GetRecentLogs 获取概览最近已结束的调用日志；在途请求由会话事件提供。
 func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
-	return s.activityStore.ListRecent(limit)
+	return s.activityStore.ListRecentCompleted(limit)
 }
 
 // QueryLogs 条件分页查询调用日志

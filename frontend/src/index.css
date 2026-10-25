@@ -438,6 +438,29 @@ html.dark {
    Global Animation Keyframes
    ========================================================================== */
 
+/* 减弱动态时保留端点与活跃光晕，仅关闭装饰波纹和脉冲。 */
+.studio-topology-pin-ripple {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-topology-pin[data-motion-enabled="true"] > svg {
+    transition: transform 120ms ease;
+  }
+
+  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-ripple {
+    animation: studio-semi-ripple 2200ms cubic-bezier(0.16, 0.4, 0.2, 1) infinite;
+  }
+
+  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-ring {
+    animation: studio-breathing 1800ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-core {
+    animation: studio-semi-core-pulse 2200ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+}
+
 /* 呼吸聚能：拓扑端点 (1:1 对齐 CMP AppTokens.Motion.cardBreathing = 1800ms) */
 @keyframes studio-breathing {
   0%, 100% { transform: scale(1); opacity: 1; }

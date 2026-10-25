@@ -447,13 +447,9 @@ export const StudioApi = {
   },
 
   // Activity Logs & Payload Audit
+  // 概览只查询已结束的调用；失败交给 store 处理，不能用空列表覆盖已有记录。
   getRecentLogs: async (limit: number = 20): Promise<ActivityLog[]> => {
-    try {
-      return ((await StudioService.getRecentLogs(limit)) as unknown as ActivityLog[]) || [];
-    } catch (err) {
-      console.warn('[IPC] getRecentLogs fallback:', err);
-      return [];
-    }
+    return ((await StudioService.getRecentLogs(limit)) as unknown as ActivityLog[]) || [];
   },
 
   queryLogs: async (

@@ -45,7 +45,7 @@ export default function App() {
     useOverviewStore.getState().fetchSummary();
     useAccountStore.getState().fetchAccounts();
     useAccountStore.getState().fetchQuotas();
-    useOverviewStore.getState().fetchRecentLogs(10);
+    useOverviewStore.getState().fetchRecentLogs();
     useOverviewStore.getState().fetchHosts();
     useModelStore.getState().fetchConfig();
   }, []);
@@ -59,7 +59,6 @@ export default function App() {
 
   useEffect(() => {
     initTheme();
-    loadData();
 
     // Bind the MyGo 'topology_event' event channel（直接注入 Store，不触碰 App 局部渲染态）
     const cancelTopology = StudioEvents.onTopologyEvent((event) => {
@@ -69,6 +68,9 @@ export default function App() {
     // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染
     const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
       if (Array.isArray(sessions)) useOverviewStore.getState().setActiveSessions(sessions as any);
+    });
+    const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
+      useOverviewStore.getState().applyActivityLog(log);
     });
 
     const cancelQuota = StudioEvents.onQuotaUpdated((event) => {
@@ -114,10 +116,12 @@ export default function App() {
       StudioApi.getOverviewData().catch(() => {});
     };
     window.addEventListener('focus', handleWindowFocus);
+    loadData();
 
     return () => {
       cancelTopology();
       cancelActiveSessions();
+      cancelActivityLog();
       cancelQuota();
       cancelConfig();
       cancelAccountList();
@@ -154,6 +158,7 @@ export default function App() {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         useOverviewStore.getState().fetchSummary();
+        useOverviewStore.getState().fetchRecentLogs();
         startPolling();
       } else {
         stopPolling();
@@ -164,6 +169,7 @@ export default function App() {
     // 首次挂载已由 loadData 拉取全量数据，切回总览时才需要立即补一次快照。
     if (hasPolledRef.current) {
       useOverviewStore.getState().fetchSummary();
+      useOverviewStore.getState().fetchRecentLogs();
     }
     hasPolledRef.current = true;
     startPolling();
