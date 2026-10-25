@@ -25,10 +25,10 @@ import (
 const (
 	AppUniqueID           = "com.yuzhiqiang.antigravity.studio"
 	QuitWatchdogTimeoutMs = 2000
-	MinWindowWidth        = 1280
-	MinWindowHeight       = 720
-	DefaultWindowWidth    = 1280
-	DefaultWindowHeight   = 820 // DefaultWindowHeight   = 820
+	MinWindowWidth        = 1360
+	MinWindowHeight       = 760
+	DefaultWindowWidth    = 1400
+	DefaultWindowHeight   = 860
 )
 
 // 桌面架构与托盘生命周期契约：

@@ -12,11 +12,7 @@ import { dragRegionStyle } from "../../utils/windowControls";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
-import { HostCardItem } from "./components/HostCardItem";
-import { HostCardSkeleton } from "./components/HostCardSkeleton";
-import { AddHostDiscoveryCard } from "./components/AddHostDiscoveryCard";
 import { HostDiscoveryDialog } from "./components/HostDiscoveryDialog";
-import { HostOnboardingPanel } from "./components/HostOnboardingPanel";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
 import { EcosystemCockpitBanner } from "./components/EcosystemCockpitBanner";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
@@ -26,7 +22,6 @@ import { useThemeStore } from "../../stores/useThemeStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useTranslation } from "../../i18n";
 import type { HostKey } from "./types";
-import { resolveHostGridColumns } from "./hostGrid";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
@@ -38,8 +33,6 @@ interface OverviewScreenProps {
   config?: any;
   onRefresh?: () => void;
 }
-
-const SORTED_HOST_KEYS: HostKey[] = ["app", "extension", "cli", "ide"];
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   summary: propSummary,
@@ -55,7 +48,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
   const storeLatestEvent = useOverviewStore((st) => st.latestEvent);
   const storeActiveSessions = useOverviewStore((st) => st.activeSessions);
-  const hostsLoaded = useOverviewStore((st) => st.hostsLoaded);
   const storeConfig = useModelStore((st) => st.config);
 
   const config = propConfig ?? storeConfig;
@@ -78,9 +70,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
   const [isCockpitInstalled, setIsCockpitInstalled] = useState<boolean | null>(null);
-  const [revealedCardKeys, setRevealedCardKeys] = useState<Set<string>>(new Set());
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const [hostGridColumns, setHostGridColumns] = useState<1 | 2 | 3>(2);
   const [customPathDialogState, setCustomPathDialogState] = useState<{
     key: HostKey;
     title: string;
@@ -89,16 +79,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
-
-  useEffect(() => {
-    const element = contentRef.current;
-    if (!element) return undefined;
-    const updateColumns = () => setHostGridColumns(resolveHostGridColumns(element.clientWidth));
-    updateColumns();
-    const observer = new ResizeObserver(updateColumns);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   // 宿主映射表
   const hostMap = useMemo(() => {
@@ -112,27 +92,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     return map;
   }, [hosts]);
 
-  const installedHostKeys = useMemo(() => {
-    return SORTED_HOST_KEYS.filter((k) => Boolean(hostMap[k]?.is_installed));
-  }, [hostMap]);
-
   const isIdeInstalled = Boolean(hostMap["ide"]?.is_installed);
-
-  // 串行阶梯波浪入场动效：每隔 110ms 依次点亮一张卡片（1:1 对齐 CMP revealedCardKeys）
-  useEffect(() => {
-    if (installedHostKeys.length === 0) {
-      setRevealedCardKeys(new Set());
-      return;
-    }
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    installedHostKeys.forEach((key, index) => {
-      const timer = setTimeout(() => {
-        setRevealedCardKeys((prev) => new Set([...prev, key]));
-      }, index * 110);
-      timers.push(timer);
-    });
-    return () => timers.forEach(clearTimeout);
-  }, [installedHostKeys.join(",")]);
 
   // 探测 Cockpit 插件安装状态（仅在安装了 IDE 时按需探测）
   useEffect(() => {
@@ -265,15 +225,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  // 首次进入一律先展示骨架屏：只有探测结果返回后，才能判定「确实未安装」
-  const isInitialDetecting = !hostsLoaded;
-  // 1:1 对齐 CMP HostGridState：探测中 / 零宿主引导 / 宿主卡片三态
-  const hostGridState: "detecting" | "onboarding" | "hosts" = isInitialDetecting
-    ? "detecting"
-    : installedHostKeys.length === 0
-      ? "onboarding"
-      : "hosts";
-
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       {/* 顶部固定 Header 区域: 页面标题 (完全固定在顶部，不参与上下滚动，1:1 对齐 CMP OverviewScreen.kt) */}
@@ -287,9 +238,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         </div>
       </div>
 
-      {/* 主体内容滚动容器 (内部独立平滑滚动，下滑时卡片自然穿入吸顶标题下方，标题始终固定在视口顶端) */}
+      {/* 主体内容滚动容器 */}
       <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
-        {/* 核心调度拓扑区：结构化三列拓扑 + 网关中枢 + 调度情报栏 (1:1 对齐 CMP OverviewTopologySection) */}
+        {/* 核心调度拓扑大盘：左侧宿主接驳通道 + 中央网关中枢 + 右侧目标模型 + 底部调度信息 */}
         <OverviewTopologySection
           hosts={hosts}
           activeSessions={activeSessions as any}
@@ -301,6 +252,21 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           isTickerCollapsed={tickerCollapsed}
           onTickerCollapseChange={setTickerCollapsed}
           onCopyAddress={handleCopyAddress}
+          actualPort={port}
+          operatingHost={operatingHost}
+          refreshingHost={refreshingHost}
+          onToggleProxy={handleToggleProxy}
+          onControlHost={handleControlHost}
+          onRefreshHost={handleRefreshHost}
+          onConfigurePath={(k) => {
+            const currentCustomPath =
+              (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
+            setCustomPathDialogState({
+              key: k,
+              title: getHostMetaTitle(k),
+              path: currentCustomPath,
+            });
+          }}
         />
 
         {/* 外部环境变量冲突预警条 (1:1 对齐 CMP ExternalEnvironmentNoticeBanner) */}
@@ -313,69 +279,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           />
         ))}
 
-        {/* 下方宿主生态管理大卡片 (1/2/3 列响应式网格，1:1 对齐 CMP) */}
-        {/* 三态切换用 key 触发 180ms 淡入，对齐 CMP AnimatedContent */}
-        <div key={hostGridState} className="studio-fade-in">
-          {hostGridState === "detecting" ? (
-            <div
-              className="grid gap-5 auto-rows-fr"
-              style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
-            >
-              <HostCardSkeleton isDark={isDark} />
-              <HostCardSkeleton isDark={isDark} />
-              <HostCardSkeleton isDark={isDark} />
-              <HostCardSkeleton isDark={isDark} />
-            </div>
-          ) : hostGridState === "onboarding" ? (
-            <HostOnboardingPanel
-              onExploreAll={() => setShowDiscoveryDialog(true)}
-              onConfigurePath={() => {
-                setCustomPathDialogState({
-                  key: "app",
-                  title: getHostMetaTitle("app"),
-                  path: (config?.custom_host_paths as any)?.["app"] || "",
-                });
-              }}
-            />
-          ) : (
-            <div
-              className="grid gap-5 auto-rows-fr"
-              style={{ gridTemplateColumns: `repeat(${hostGridColumns}, minmax(0, 1fr))` }}
-            >
-              {installedHostKeys.map((key) => (
-                <HostCardItem
-                  key={key}
-                  hostKey={key}
-                  host={hostMap[key]}
-                  actualPort={port}
-                  isDark={isDark}
-                  isVisible={revealedCardKeys.has(key)}
-                  isLoading={operatingHost === key}
-                  isRefreshing={refreshingHost === key}
-                  onToggleProxy={handleToggleProxy}
-                  onControlHost={handleControlHost}
-                  onRefreshHost={handleRefreshHost}
-                  onConfigurePath={(k) => {
-                    const currentCustomPath =
-                      (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
-                    setCustomPathDialogState({
-                      key: k,
-                      title: getHostMetaTitle(k),
-                      path: currentCustomPath,
-                    });
-                  }}
-                />
-              ))}
-
-              {/* 若未装满 4 个已安装客户端，展示探索发现卡片 (1:1 对齐 CMP AddHostDiscoveryCard) */}
-              {installedHostKeys.length < 4 && (
-                <AddHostDiscoveryCard onClick={() => setShowDiscoveryDialog(true)} />
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 底部生态联动 Cockpit 横幅：安装了 IDE 且未安装 Cockpit 插件时温和浮现 (1:1 对齐 CMP EcosystemCockpitBanner) */}
+        {/* 底部生态联动 Cockpit 横幅：安装了 IDE 且未安装 Cockpit 插件时温和浮现 */}
         {isIdeInstalled && isCockpitInstalled === false && (
           <EcosystemCockpitBanner isDark={isDark} />
         )}

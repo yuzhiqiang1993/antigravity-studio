@@ -1,0 +1,518 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Download,
+  FolderSearch,
+  Copy,
+  Check,
+  RotateCw,
+  Power,
+  Play,
+  Link,
+  Unlink,
+  MoreHorizontal,
+  ExternalLink,
+} from 'lucide-react';
+import { useTranslation } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
+import type { HostDetailedStatus } from '../../../types';
+import type { HostKey } from '../types';
+import {
+  HOST_ICON_SRC,
+  HOST_DOWNLOAD_URL,
+  HOST_OFFICIAL_URL,
+  CLI_LAUNCH_COMMAND,
+} from '../types';
+import { hostBrandColor } from './hostTheme';
+
+export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
+
+export interface HostChannelColumnProps {
+  hosts: HostDetailedStatus[];
+  activeSessionCounts?: Record<string, number>;
+  actualPort: number;
+  isDark: boolean;
+  operatingHost?: string | null;
+  refreshingHost?: string | null;
+  selectedHost?: HostKey | null;
+  onSelectHost?: (key: HostKey) => void;
+  onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
+  onControlHost: (hostKey: HostKey, action: string) => void;
+  onRefreshHost: (hostKey: HostKey) => void;
+  onConfigurePath?: (hostKey: HostKey) => void;
+  onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
+  className?: string;
+}
+
+export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
+  hosts,
+  activeSessionCounts = {},
+  actualPort,
+  isDark,
+  operatingHost,
+  refreshingHost,
+  selectedHost,
+  onSelectHost,
+  onToggleProxy,
+  onControlHost,
+  onRefreshHost,
+  onConfigurePath,
+  onAnchorPositioned,
+  className,
+}) => {
+  // 映射 hostKey -> HostDetailedStatus
+  const hostMap = React.useMemo(() => {
+    const map: Record<string, HostDetailedStatus | undefined> = {};
+    (hosts ?? []).forEach((h) => {
+      const type = (h.type || '').toLowerCase();
+      if (type === 'app' || type === 'standalone_app' || type.includes('app')) map.app = h;
+      else if (type === 'extension' || type === 'vscode' || type.includes('extension')) map.extension = h;
+      else if (type === 'cli') map.cli = h;
+      else if (type === 'ide') map.ide = h;
+    });
+    return map;
+  }, [hosts]);
+
+  return (
+    <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>
+      {/* 4 路接驳通道 */}
+      <div className="grid gap-2">
+        {SORTED_HOST_KEYS.map((key) => (
+          <HostChannelBayItem
+            key={key}
+            hostKey={key}
+            host={hostMap[key]}
+            activeCount={activeSessionCounts[key] ?? 0}
+            actualPort={actualPort}
+            isDark={isDark}
+            isSelected={selectedHost === key}
+            isLoading={operatingHost === key}
+            isRefreshing={refreshingHost === key}
+            onSelect={() => onSelectHost?.(key)}
+            onToggleProxy={onToggleProxy}
+            onControlHost={onControlHost}
+            onRefreshHost={onRefreshHost}
+            onConfigurePath={onConfigurePath}
+            onAnchorPositioned={onAnchorPositioned}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+interface HostChannelBayItemProps {
+  hostKey: HostKey;
+  host?: HostDetailedStatus;
+  activeCount: number;
+  actualPort: number;
+  isDark: boolean;
+  isSelected: boolean;
+  isLoading: boolean;
+  isRefreshing: boolean;
+  onSelect: () => void;
+  onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
+  onControlHost: (hostKey: HostKey, action: string) => void;
+  onRefreshHost: (hostKey: HostKey) => void;
+  onConfigurePath?: (hostKey: HostKey) => void;
+  onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
+}
+
+const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
+  hostKey,
+  host,
+  activeCount,
+  actualPort,
+  isDark,
+  isSelected,
+  isLoading,
+  isRefreshing,
+  onSelect,
+  onToggleProxy,
+  onControlHost,
+  onRefreshHost,
+  onConfigurePath,
+  onAnchorPositioned,
+}) => {
+  const { s } = useTranslation();
+  const bayRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+
+  // 点击外部收起菜单
+  useEffect(() => {
+    if (!showMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMenu(false);
+      }
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => window.removeEventListener('mousedown', handleClickOutside);
+  }, [showMenu]);
+
+  // 物理端点几何位置回传：挂载与尺寸变化时回传自身 DOM 元素
+  useEffect(() => {
+    const el = bayRef.current;
+    if (!el) return undefined;
+    const report = () => onAnchorPositioned(hostKey, el);
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    window.addEventListener('resize', report);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [hostKey, onAnchorPositioned]);
+
+  const isInstalled = host?.is_installed ?? false;
+  const isRunning = host?.is_running ?? false;
+  const isConnected = isInstalled && host?.integration_state === 'MANAGED';
+  const needsUpdate = host?.configuration_state === 'NEEDS_UPDATE';
+  const version = host?.version || '';
+  const hasUpdate = host?.has_update ?? false;
+  const latestVersion = host?.latest_version || '';
+  const brand = hostBrandColor(hostKey, isDark);
+
+  const meta = (() => {
+    switch (hostKey) {
+      case 'app':
+        return {
+          title: 'Antigravity App',
+          downloadUrl: HOST_DOWNLOAD_URL.app,
+          officialUrl: HOST_OFFICIAL_URL.app,
+          desc: s.hostAppSubtitle || '官方桌面客户端 · 原生运行',
+          onboardingDesc: s.hostAppOnboardingShort || '安装后即可连入 Studio 调度',
+        };
+      case 'extension':
+        return {
+          title: 'VS Code',
+          downloadUrl: HOST_DOWNLOAD_URL.extension,
+          officialUrl: HOST_OFFICIAL_URL.extension,
+          desc: s.hostExtensionSubtitle || 'VS Code 插件 · 实时拦截',
+          onboardingDesc: s.hostExtensionOnboardingShort || '支持官方插件直接转发',
+        };
+      case 'cli':
+        return {
+          title: 'Antigravity CLI',
+          downloadUrl: HOST_DOWNLOAD_URL.cli,
+          officialUrl: HOST_OFFICIAL_URL.cli,
+          desc: s.hostCliSubtitle || '命令行终端工具 · 守护进程',
+          onboardingDesc: s.hostCliOnboardingShort || '终端里直接用的命令行版本',
+        };
+      case 'ide':
+      default:
+        return {
+          title: 'Antigravity IDE',
+          downloadUrl: HOST_DOWNLOAD_URL.ide,
+          officialUrl: HOST_OFFICIAL_URL.ide,
+          desc: s.hostIdeSubtitle || '官方定制 IDE · 深度集成',
+          onboardingDesc: s.hostIdeOnboardingShort || '官方独立 IDE 版本',
+        };
+    }
+  })();
+
+  const handleCopyCliLaunch = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const cmd =
+      actualPort > 0 && actualPort !== 8045
+        ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
+        : CLI_LAUNCH_COMMAND;
+    navigator.clipboard.writeText(cmd);
+    setCopied(true);
+    notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端直接粘贴运行即可');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyCliInstall = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText('curl -fsSL https://antigravity.google/install.sh | bash');
+    setCopied(true);
+    notify.success(s.hostCliInstallCommandCopied || '安装命令已复制，在终端粘贴运行即可完成安装');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div
+      ref={bayRef}
+      data-topo-host={hostKey}
+      onClick={onSelect}
+      className={`group relative rounded-xl border px-2.5 py-2 transition-all duration-150 select-none ${
+        !isInstalled
+          ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
+          : isSelected
+            ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,var(--md-sys-color-surface))] shadow-xs'
+            : isConnected
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,var(--md-sys-color-outline-variant))] bg-white dark:bg-slate-800/80 hover:border-[var(--md-sys-color-primary)]'
+              : 'border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-900/60 hover:border-slate-300'
+      }`}
+    >
+      {/* 1. 头部：图标 + 标题 + 运行状态 */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
+              !isInstalled ? 'opacity-60 grayscale border-dashed' : ''
+            }`}
+            style={{
+              backgroundColor: isDark ? `${brand}22` : `${brand}12`,
+              borderColor: `${brand}44`,
+            }}
+          >
+            <img src={HOST_ICON_SRC[hostKey]} alt="" className="w-4 h-4 object-contain" />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-nowrap">
+              <span className="text-[12px] xl:text-[12.5px] font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0">
+                {meta.title}
+              </span>
+              {version && (
+                <span className="font-mono text-[9.5px] text-slate-600 dark:text-slate-300 shrink-0">
+                  {version.startsWith('v') ? version : `v${version}`}
+                </span>
+              )}
+              {hasUpdate && latestVersion && (
+                <span className="text-[9px] text-amber-500 font-semibold shrink-0 whitespace-nowrap" title={`可更新至 v${latestVersion.replace(/^v/, '')}`}>
+                  ↑ v{latestVersion.replace(/^v/, '')}
+                </span>
+              )}
+            </div>
+            {/* 宽屏时展示富描述 */}
+            <div className="hidden xl:block text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+              {meta.desc}
+            </div>
+          </div>
+        </div>
+
+        {/* 右上角运行状态微标 */}
+        <div className="shrink-0 flex items-center">
+          {!isInstalled ? (
+            <span className="text-[9.5px] text-slate-600 dark:text-slate-300">
+              未安装
+            </span>
+          ) : hostKey === 'cli' ? (
+            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+              <span>就绪</span>
+            </span>
+          ) : isRunning ? (
+            <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>已运行</span>
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+              <span>未启动</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 2. 下部操作区：连接状态 + 核心操作 (连入/断开 + 重启/打开 + 退出电源 + 更多) */}
+      <div
+        className="mt-2.5 pt-2 border-t border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 左侧连接状态标签 (精简文案释放横向空间，杜绝换行与挤压) */}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          {!isInstalled ? (
+            <span className="text-slate-500 dark:text-slate-400 truncate text-[10px]">
+              {meta.onboardingDesc}
+            </span>
+          ) : isConnected ? (
+            <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
+              <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
+                已连入
+              </span>
+              {activeCount > 0 ? (
+                <span className="font-mono text-slate-500 dark:text-slate-400 text-[10px] shrink-0">
+                  ({activeCount} 会话)
+                </span>
+              ) : (
+                <span className="text-slate-400 dark:text-slate-500 text-[10px] shrink-0">
+                  · 待命
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap overflow-hidden text-ellipsis">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+              <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">官方直连</span>
+            </div>
+          )}
+        </div>
+
+        {/* 右侧动作按钮组 (代理主控 + 进程双联按键[重启|强杀直出] + 更多) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isInstalled ? (
+            /* 未安装状态 */
+            <>
+              {hostKey === 'cli' ? (
+                <button
+                  type="button"
+                  onClick={handleCopyCliInstall}
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Copy size={11} />
+                  <span>复制代码</span>
+                </button>
+              ) : (
+                <a
+                  href={meta.officialUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Download size={11} />
+                  <span>下载 ↗</span>
+                </a>
+              )}
+
+              {onConfigurePath && (
+                <button
+                  type="button"
+                  onClick={() => onConfigurePath(hostKey)}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="指定本地安装路径"
+                >
+                  <FolderSearch size={12} />
+                </button>
+              )}
+            </>
+          ) : (
+            /* 已安装状态 */
+            <>
+              {/* 1. 代理主控：连入 Studio / 断开 */}
+              {needsUpdate ? (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => onToggleProxy(hostKey, isConnected)}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-all active:scale-95 shadow-2xs cursor-pointer"
+                >
+                  <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
+                  <span>更新</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => onToggleProxy(hostKey, isConnected)}
+                  className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold transition-all active:scale-95 cursor-pointer ${
+                    isConnected
+                      ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400'
+                      : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 shadow-2xs'
+                  }`}
+                  title={isConnected ? '切断与 Studio 的连接，恢复为官方直连' : '连入 Studio 统一调度'}
+                >
+                  {isConnected ? <Unlink size={11} /> : <Link size={11} />}
+                  <span>{isConnected ? '断开' : '连入'}</span>
+                </button>
+              )}
+
+              {/* 2. 进程实体操作：CLI启动 / 运行中(双联组[重启|关机]) / 未启动(打开) */}
+              {hostKey === 'cli' ? (
+                <button
+                  type="button"
+                  onClick={handleCopyCliLaunch}
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-medium border border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] transition-colors cursor-pointer"
+                  title="复制终端启动命令"
+                >
+                  {copied ? <Check size={11} /> : <Copy size={11} />}
+                  <span>启动命令</span>
+                </button>
+              ) : isRunning ? (
+                /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
+                <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-2xs shrink-0">
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => onControlHost(hostKey, 'restart')}
+                    className="inline-flex items-center justify-center h-7 px-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer border-r border-slate-200 dark:border-slate-700"
+                    title="重启此软件进程"
+                  >
+                    <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => onControlHost(hostKey, 'terminate')}
+                    className="inline-flex items-center justify-center h-7 px-2 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                    title="退出/强制关闭此软件进程"
+                  >
+                    <Power size={11} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => onControlHost(hostKey, 'launch')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                  title="打开客户端"
+                >
+                  <Play size={11} />
+                  <span>打开</span>
+                </button>
+              )}
+
+              {/* 3. 辅助设置：更多菜单 [···] */}
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowMenu((prev) => !prev)}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="更多设置"
+                >
+                  <MoreHorizontal size={12} />
+                </button>
+
+                {showMenu && (
+                  <div
+                    className="absolute right-0 bottom-full mb-1.5 w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
+                    onClick={() => setShowMenu(false)}
+                  >
+                    <button
+                      type="button"
+                      disabled={isRefreshing || isLoading}
+                      onClick={() => onRefreshHost(hostKey)}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
+                    >
+                      <RotateCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
+                      <span>刷新状态</span>
+                    </button>
+
+                    {onConfigurePath && (
+                      <button
+                        type="button"
+                        onClick={() => onConfigurePath(hostKey)}
+                        className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
+                      >
+                        <FolderSearch size={12} />
+                        <span>指定路径</span>
+                      </button>
+                    )}
+
+                    <a
+                      href={meta.officialUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors"
+                    >
+                      <ExternalLink size={12} />
+                      <span>官方文档 ↗</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
