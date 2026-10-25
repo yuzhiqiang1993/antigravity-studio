@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +17,83 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
+
+func TestAppInstanceLock(t *testing.T) {
+	const helperDirEnv = "ANTIGRAVITY_INSTANCE_LOCK_TEST_DIR"
+	if dir := os.Getenv(helperDirEnv); dir != "" {
+		lock := &AppInstanceLock{}
+		if !lock.TryAcquire(filepath.Join(dir, "app.lock"), 0) {
+			t.Fatal("helper failed to acquire instance lock")
+		}
+		defer lock.Release()
+		if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitForTestFile(t, filepath.Join(dir, "release"))
+		return
+	}
+
+	for _, kill := range []bool{false, true} {
+		name := "normal release"
+		if kill {
+			name = "process killed"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "app.lock")
+			cmd := exec.Command(os.Args[0], "-test.run=^TestAppInstanceLock$")
+			cmd.Env = append(os.Environ(), helperDirEnv+"="+dir)
+			var output bytes.Buffer
+			cmd.Stdout = &output
+			cmd.Stderr = &output
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			finished := false
+			t.Cleanup(func() {
+				if !finished {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			})
+			waitForTestFile(t, filepath.Join(dir, "ready"))
+
+			lock := &AppInstanceLock{}
+			t.Cleanup(lock.Release)
+			if lock.TryAcquire(path, 0) || lock.IsLockHeld() {
+				t.Fatal("another process already holds the instance lock")
+			}
+			if kill {
+				if err := cmd.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := cmd.Wait()
+			finished = true
+			if !kill && err != nil {
+				t.Fatalf("helper failed: %v\n%s", err, output.String())
+			}
+			if !lock.TryAcquire(path, 1000) || !lock.IsLockHeld() {
+				t.Fatal("instance lock was not released after holder exited")
+			}
+			if !lock.TryAcquire(path, 0) {
+				t.Fatal("acquiring an already held instance lock must be idempotent")
+			}
+			contender := &AppInstanceLock{}
+			t.Cleanup(contender.Release)
+			if contender.TryAcquire(path, 0) {
+				t.Fatal("a separate handle must not acquire a held lock")
+			}
+			lock.Release()
+			lock.Release()
+			if lock.IsLockHeld() || !contender.TryAcquire(path, 0) {
+				t.Fatal("explicit release did not make the lock available")
+			}
+		})
+	}
+}
 
 func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 	t.Run("IDE settings are restored after takeover", func(t *testing.T) {
