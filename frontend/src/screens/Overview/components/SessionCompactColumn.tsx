@@ -234,10 +234,6 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const cableColor =
     (primaryRequestId ? (sessionColors?.get(primaryRequestId) ?? pinSnapshot.current.sessionColors?.get(primaryRequestId)) : undefined)
     ?? topologyColors.returnPipe;
-  const secondaryRequestId = card.requestIds[1];
-  const secondaryCableColor =
-    (secondaryRequestId ? (sessionColors?.get(secondaryRequestId) ?? pinSnapshot.current.sessionColors?.get(secondaryRequestId)) : undefined)
-    ?? cableColor;
 
   // 边框色：跟随左侧光缆连线的实际颜色（cableColor），实现全链路拓扑色彩贯通
   const borderColor = (() => {
@@ -279,7 +275,6 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   // 直连真理源：跑马灯仅在底层执行状态切实为 WORKING 且节点尚未进入淡出退场时点亮
   const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
   const deeperStreamerColor = deeperServingStreamerColor(cableColor, isDark);
-  const secondaryStreamerColor = deeperServingStreamerColor(secondaryCableColor, isDark);
 
   const displayAccount =
     isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
@@ -306,9 +301,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
         strokeWidth={1.6}
         glowWidth={4}
         beamRatio={0.34}
-        dualComet={card.requestIds.length > 1}
         primaryColor={deeperStreamerColor}
-        secondaryColor={secondaryStreamerColor}
         accentColor={`color-mix(in srgb, ${cableColor} ${isDark ? 55 : 85}%, transparent)`}
         className="rounded-[12px]"
       >
