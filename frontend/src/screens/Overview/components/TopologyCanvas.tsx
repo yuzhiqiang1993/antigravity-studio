@@ -228,8 +228,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         ...track,
         color: input.sessionColors.get(track.requestId) ?? hostTopologyColors(track.sourceHost, input.isDark).returnPipe,
       }));
-      const boundsByElement = new Map<HTMLElement, Bounds>();
+      let boundsByElement: Map<HTMLElement, Bounds> | undefined;
       const boundsOf = (element: HTMLElement) => {
+        if (!boundsByElement) boundsByElement = new Map<HTMLElement, Bounds>();
         let bounds = boundsByElement.get(element);
         if (!bounds) {
           bounds = toStableLocalBounds(element, section ?? canvas);
@@ -362,111 +363,108 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       // ========================================================
       // 3. 多会话端到端完整贯通光缆（宿主 -> 穿透中枢 -> 目标节点，绝不断裂）
       // ========================================================
-      for (const track of cableTracks) {
-        const alpha = track.exitAlpha;
-        if (alpha <= 0.02) continue;
+      const forwardFlyingRequests = new Set<string>();
+      for (const p of packets) {
+        if (p.isForward) forwardFlyingRequests.add(p.requestId);
+      }
 
-        const hp0 = track.from;
-        const hl = track.hubLeft;
-        const hr = track.hubRight;
-        const sp1 = track.to;
-        if (isZeroPoint(hp0) || isZeroPoint(sp1) || hp0.x >= sp1.x) continue;
-
-        // 统一双段绘制辅助闭包（左段：宿主 -> 中枢左端点；右段：中枢右端点 -> 目标卡片）
-        const traceDualCubic = (c: CanvasRenderingContext2D) => {
-          c.beginPath();
-          traceCubic(c, hp0, hl);
-          traceCubic(c, hr, sp1);
-        };
-
-        const baseColor = track.color;
-        const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== track.requestId;
-        const isHighlighted = input.highlightedRequestId === track.requestId;
-        const focusAlpha = isDimmed ? 0.16 : 1;
-        const isResponsePhase = track.phase === 'STREAMING_BACK' || track.phase === 'COMPLETED';
-        const isForwardFlying = packets.some((p) => p.requestId === track.requestId && p.isForward);
-        const isStreamingBack = track.phase === 'STREAMING_BACK';
-        const isThinking = isPhaseInFlight(track.phase) && !isForwardFlying && !isResponsePhase;
-
-
-        let pipeColor: string;
-        let glowColor: string;
-        if (!isPhaseInFlight(track.phase) && !isResponsePhase) {
-          pipeColor = withAlpha(baseColor, 0.38);
-          glowColor = 'rgba(0, 0, 0, 0)';
-        } else if (isForwardFlying) {
-          pipeColor = withAlpha(baseColor, input.isDark ? 0.92 : 0.82);
-          glowColor = withAlpha(baseColor, input.isDark ? 0.4 : 0.28);
-        } else if (isThinking) {
-          pipeColor = withAlpha(baseColor, input.isDark ? 0.68 : 0.62);
-          glowColor = withAlpha(baseColor, input.isDark ? 0.16 : 0.08);
-        } else if (isStreamingBack) {
-          pipeColor = withAlpha(lightenColor(baseColor, 0.16), input.isDark ? 0.88 : 0.78);
-          glowColor = withAlpha(baseColor, input.isDark ? 0.5 : 0.36);
-        } else {
-          pipeColor = withAlpha(lightenColor(baseColor, 0.1), input.isDark ? 0.7 : 0.6);
-          glowColor = withAlpha(baseColor, input.isDark ? 0.3 : 0.2);
-        }
-
-        // 绘制整条精致光缆（背景色描边隔离 + 纤细主管道 + 收敛微柔光）
-        const mainStrokeWidth = (isStreamingBack ? 1.8 : 1.6) * DP_TO_PX;
-        const glowWidth = (isHighlighted ? (input.isDark ? 6 : 5) : input.isDark ? 3.6 : 2.8) * DP_TO_PX;
-        const coreAlpha = isHighlighted
-          ? 0.55 * alpha * focusAlpha
-          : input.isDark && isStreamingBack
-            ? 0.3 * alpha * focusAlpha
-            : 0;
-
-        // 背景色描边：多线交叉时把下方光缆“断开”，让每条线保持清晰
+      if (cableTracks.length > 0) {
         ctx.save();
-        ctx.globalAlpha = alpha * focusAlpha * (input.isDark ? 0.62 : 0.78);
-        ctx.strokeStyle = input.isDark ? '#0B1220' : '#FFFFFF';
-        ctx.lineWidth = mainStrokeWidth + 3.4 * DP_TO_PX;
         ctx.lineCap = 'round';
-        traceDualCubic(ctx);
-        ctx.stroke();
-        ctx.restore();
+        for (const track of cableTracks) {
+          const alpha = track.exitAlpha;
+          if (alpha <= 0.02) continue;
 
-        if (!isTransparent(glowColor)) {
-          ctx.save();
-          ctx.globalAlpha = alpha * focusAlpha;
-          ctx.strokeStyle = glowColor;
-          ctx.lineWidth = glowWidth;
-          ctx.lineCap = 'round';
-          traceDualCubic(ctx);
-          ctx.stroke();
-          ctx.restore();
-        }
+          const hp0 = track.from;
+          const hl = track.hubLeft;
+          const hr = track.hubRight;
+          const sp1 = track.to;
+          if (isZeroPoint(hp0) || isZeroPoint(sp1) || hp0.x >= sp1.x) continue;
 
-        ctx.save();
-        ctx.globalAlpha = alpha * focusAlpha;
-        ctx.strokeStyle = pipeColor;
-        ctx.lineWidth = mainStrokeWidth;
-        ctx.lineCap = 'round';
-        traceDualCubic(ctx);
-        ctx.stroke();
-        ctx.restore();
+          const baseColor = track.color;
+          const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== track.requestId;
+          const isHighlighted = input.highlightedRequestId === track.requestId;
+          const focusAlpha = isDimmed ? 0.16 : 1;
+          const isResponsePhase = track.phase === 'STREAMING_BACK' || track.phase === 'COMPLETED';
+          const isForwardFlying = forwardFlyingRequests.has(track.requestId);
+          const isStreamingBack = track.phase === 'STREAMING_BACK';
+          const isThinking = isPhaseInFlight(track.phase) && !isForwardFlying && !isResponsePhase;
 
-        if (coreAlpha > 0) {
-          ctx.save();
-          ctx.globalAlpha = coreAlpha;
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 0.6 * DP_TO_PX;
-          ctx.lineCap = 'round';
-          traceDualCubic(ctx);
-          ctx.stroke();
-          ctx.restore();
-        }
+          let pipeColor: string;
+          let glowColor: string;
+          if (!isPhaseInFlight(track.phase) && !isResponsePhase) {
+            pipeColor = withAlpha(baseColor, 0.38);
+            glowColor = 'rgba(0, 0, 0, 0)';
+          } else if (isForwardFlying) {
+            pipeColor = withAlpha(baseColor, input.isDark ? 0.92 : 0.82);
+            glowColor = withAlpha(baseColor, input.isDark ? 0.4 : 0.28);
+          } else if (isThinking) {
+            pipeColor = withAlpha(baseColor, input.isDark ? 0.68 : 0.62);
+            glowColor = withAlpha(baseColor, input.isDark ? 0.16 : 0.08);
+          } else if (isStreamingBack) {
+            pipeColor = withAlpha(cachedLightenColor(baseColor, 0.16), input.isDark ? 0.88 : 0.78);
+            glowColor = withAlpha(baseColor, input.isDark ? 0.5 : 0.36);
+          } else {
+            pipeColor = withAlpha(cachedLightenColor(baseColor, 0.1), input.isDark ? 0.7 : 0.6);
+            glowColor = withAlpha(baseColor, input.isDark ? 0.3 : 0.2);
+          }
 
-        // Stable, subtle thinking endpoint, also visible with reduced motion.
-        if (isThinking) {
-          ctx.save();
-          ctx.fillStyle = withAlpha(baseColor, (input.isDark ? 0.3 : 0.24) * alpha * focusAlpha);
+          // 绘制整条精致光缆（背景色描边隔离 + 纤细主管道 + 收敛微柔光）
+          const mainStrokeWidth = (isStreamingBack ? 1.8 : 1.6) * DP_TO_PX;
+          const glowWidth = (isHighlighted ? (input.isDark ? 6 : 5) : input.isDark ? 3.6 : 2.8) * DP_TO_PX;
+          const coreAlpha = isHighlighted
+            ? 0.55 * alpha * focusAlpha
+            : input.isDark && isStreamingBack
+              ? 0.3 * alpha * focusAlpha
+              : 0;
+
+          // 背景色描边：多线交叉时把下方光缆“断开”，让每条线保持清晰
+          ctx.globalAlpha = alpha * focusAlpha * (input.isDark ? 0.62 : 0.78);
+          ctx.strokeStyle = input.isDark ? '#0B1220' : '#FFFFFF';
+          ctx.lineWidth = mainStrokeWidth + 3.4 * DP_TO_PX;
           ctx.beginPath();
-          ctx.arc(sp1.x, sp1.y, 2.5 * DP_TO_PX, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          traceCubic(ctx, hp0, hl);
+          traceCubic(ctx, hr, sp1);
+          ctx.stroke();
+
+          if (!isTransparent(glowColor)) {
+            ctx.globalAlpha = alpha * focusAlpha;
+            ctx.strokeStyle = glowColor;
+            ctx.lineWidth = glowWidth;
+            ctx.beginPath();
+            traceCubic(ctx, hp0, hl);
+            traceCubic(ctx, hr, sp1);
+            ctx.stroke();
+          }
+
+          ctx.globalAlpha = alpha * focusAlpha;
+          ctx.strokeStyle = pipeColor;
+          ctx.lineWidth = mainStrokeWidth;
+          ctx.beginPath();
+          traceCubic(ctx, hp0, hl);
+          traceCubic(ctx, hr, sp1);
+          ctx.stroke();
+
+          if (coreAlpha > 0) {
+            ctx.globalAlpha = coreAlpha;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 0.6 * DP_TO_PX;
+            ctx.beginPath();
+            traceCubic(ctx, hp0, hl);
+            traceCubic(ctx, hr, sp1);
+            ctx.stroke();
+          }
+
+          // Stable, subtle thinking endpoint, also visible with reduced motion.
+          if (isThinking) {
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = withAlpha(baseColor, (input.isDark ? 0.3 : 0.24) * alpha * focusAlpha);
+            ctx.beginPath();
+            ctx.arc(sp1.x, sp1.y, 2.5 * DP_TO_PX, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
+        ctx.restore();
       }
 
       // ========================================================
@@ -584,22 +582,28 @@ function cubicAt(points: [Point, Point, Point, Point], t: number): Point {
   };
 }
 
-/** 按像素弧长反查曲线坐标（等价于 CMP `PathMeasure.getPosition(distance)`） */
+/** 按像素弧长反查曲线坐标（二分查找 64 段 LUT，等价于 CMP `PathMeasure.getPosition(distance)`） */
 function positionAtDistance(path: CubicPath, distance: number): Point {
   const total = path.length;
   if (total <= 0) return path.points[0];
   const clamped = Math.max(0, Math.min(total, distance));
   const lut = path.lut;
-  for (let i = 1; i < lut.length; i += 1) {
-    if (lut[i].distance >= clamped) {
-      const prev = lut[i - 1];
-      const span = lut[i].distance - prev.distance;
-      const ratio = span <= 0 ? 0 : (clamped - prev.distance) / span;
-      const t = prev.t + (lut[i].t - prev.t) * ratio;
-      return cubicAt(path.points, t);
+  let low = 1;
+  let high = lut.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (lut[mid].distance < clamped) {
+      low = mid + 1;
+    } else {
+      high = mid;
     }
   }
-  return path.points[3];
+  const prev = lut[low - 1];
+  const curr = lut[low];
+  const span = curr.distance - prev.distance;
+  const ratio = span <= 0 ? 0 : (clamped - prev.distance) / span;
+  const t = prev.t + (curr.t - prev.t) * ratio;
+  return cubicAt(path.points, t);
 }
 
 interface CablePath {
@@ -690,6 +694,16 @@ function drawCometPacket(
 // =============================================================================
 
 const colorCache = new Map<string, { r: number; g: number; b: number } | null>();
+const lightenCache = new Map<string, string>();
+
+function cachedLightenColor(color: string, ratio: number): string {
+  const key = `${color}|${ratio}`;
+  const hit = lightenCache.get(key);
+  if (hit !== undefined) return hit;
+  const val = lightenColor(color, ratio);
+  lightenCache.set(key, val);
+  return val;
+}
 
 function parseColor(color: string): { r: number; g: number; b: number } | null {
   if (colorCache.has(color)) return colorCache.get(color) ?? null;

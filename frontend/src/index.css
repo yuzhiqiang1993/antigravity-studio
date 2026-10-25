@@ -388,7 +388,7 @@ html.dark {
 .studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-slice,
 .studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-core,
 .studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-glow {
-  animation-play-state: paused;
+  animation: none;
 }
 
 @keyframes studio-marquee-orbit {

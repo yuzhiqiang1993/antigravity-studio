@@ -432,6 +432,7 @@ function HubCenterVisual({
     const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let rafId = 0;
     let lastTime = performance.now();
+    let lastTentacleTime = 0;
     let lastPrimary = '';
     let cachedThemeRgb = parseHexColor(stateRef.current.primary);
     const lastTentacleTransforms: string[] = [];
@@ -454,8 +455,9 @@ function HubCenterVisual({
         state.idleAlpha === targetIdle &&
         Math.abs(targetHoverScale - state.hoverScale) < 0.0005 &&
         (blastElapsedCheck < 0 || blastElapsedCheck >= 650);
-      // 空闲稳态下呼吸与巡航周期长达 2.1s~6s，节流至 ~30fps 可省下一半 Canvas 绘制开销且视觉完全无损
-      if (isSteadyIdle && now - lastTime < 32) {
+      // 空闲稳态节流至 ~30fps；工作/过渡态限制最高 ~60fps，避免 120Hz 屏幕下双倍重绘
+      const minFrameInterval = isSteadyIdle ? 32 : 15;
+      if (now - lastTime < minFrameInterval) {
         rafId = requestAnimationFrame(render);
         return;
       }
@@ -598,17 +600,16 @@ function HubCenterVisual({
           ctx.stroke();
           ctx.restore();
 
-          // 彗星流光尾迹微粒
+          // 彗星流光尾迹微粒与主巡航微粒（共用单次 save/restore，消除循环内状态栈开销）
+          ctx.save();
           for (const spec of IDLE_TAIL_SPECS) {
             const tailRad = ((idleRotation + spec.degOffset) * Math.PI) / 180;
             const tx = cx + orbitRadius * Math.cos(tailRad);
             const ty = cy + orbitRadius * Math.sin(tailRad);
-            ctx.save();
             ctx.fillStyle = toRgba(themeRgb, spec.alphaFactor * iAlpha);
             ctx.beginPath();
             ctx.arc(tx, ty, spec.radiusDp, 0, Math.PI * 2);
             ctx.fill();
-            ctx.restore();
           }
 
           // 主巡航微粒（粒子外圈柔光 + 实心能量核）
@@ -617,7 +618,6 @@ function HubCenterVisual({
           const py = cy + orbitRadius * Math.sin(rad);
 
           // 粒子外圈柔光
-          ctx.save();
           ctx.fillStyle = toRgba(themeRgb, (0.35 + (state.isHovered ? 0.15 : 0)) * iAlpha);
           ctx.beginPath();
           ctx.arc(px, py, 3.5 + (state.isHovered ? 1 : 0), 0, Math.PI * 2);
@@ -651,18 +651,23 @@ function HubCenterVisual({
       }
 
       // 4. 主体不再整体心跳，四根触手错峰摆动；接合轴不位移，停工时沿用 400ms 归位。
-      // 仅当 transform 字符串实际变化时写入 SVG DOM，避免空闲时每帧触发 1024x1024 SVG mask 重光栅化。
-      tentacles?.forEach((element, index) => {
-        const { period, phase, angle } = HUB_TENTACLES[index];
-        const swing = allowMotion
-          ? Math.sin(now * Math.PI * 2 / period + phase) * angle * state.workingAlpha
-          : 0;
-        const nextTransform = `translate(540 0) skewY(${swing.toFixed(3)}) translate(-540 0)`;
-        if (lastTentacleTransforms[index] !== nextTransform) {
-          lastTentacleTransforms[index] = nextTransform;
-          element.setAttribute('transform', nextTransform);
-        }
-      });
+      // 触手周期长达 1.9s~2.4s 且最大摆角仅 6°~8°，按 ~30fps 与 0.1°（约 0.04px 亚像素）量化更新，
+      // 避免工作态每帧改写 SVG DOM 引发 1024x1024 mask 重光栅化。
+      if (state.workingAlpha === 0 || now - lastTentacleTime >= 32) {
+        lastTentacleTime = now;
+        tentacles?.forEach((element, index) => {
+          const { period, phase, angle } = HUB_TENTACLES[index];
+          const swing = allowMotion
+            ? Math.sin(now * Math.PI * 2 / period + phase) * angle * state.workingAlpha
+            : 0;
+          const quantized = Math.abs(swing) < 0.05 ? '0' : swing.toFixed(1);
+          const nextTransform = `translate(540 0) skewY(${quantized}) translate(-540 0)`;
+          if (lastTentacleTransforms[index] !== nextTransform) {
+            lastTentacleTransforms[index] = nextTransform;
+            element.setAttribute('transform', nextTransform);
+          }
+        });
+      }
       const finalScale = allowMotion ? state.hoverScale : 1;
 
       const iconElem = iconRef.current;

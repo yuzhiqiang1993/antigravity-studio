@@ -43,6 +43,7 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   style,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgCacheRef = useRef<{ key: string; node: React.ReactElement } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
   useLayoutEffect(() => {
@@ -68,23 +69,10 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   const sliceCount = 32;
   const sliceLength = beamLength / sliceCount;
 
-  return (
-    <div
-      ref={containerRef}
-      className={`studio-marquee ${className ?? ''}`}
-      data-marquee-enabled={enabled}
-      data-marquee-reduced-border={fallbackBorderOnReducedMotion}
-      style={{
-        ...style,
-        borderRadius: `${cornerRadius}px`,
-        '--marquee-primary': primaryColor,
-        '--marquee-secondary': dualComet ? secondaryColor : primaryColor,
-        '--marquee-radius': `${cornerRadius}px`,
-        '--marquee-stroke': `${strokeWidth}px`,
-      } as React.CSSProperties}
-    >
-      {/* Keep the same content tree for idle/working states: toggles must not remount cards. */}
-      {children}
+  const svgKey = `${enabled}|${size.width}|${size.height}|${cornerRadius}|${strokeWidth}|${glowWidth}|${primaryColor}|${accentColor}|${secondaryColor}|${dualComet}|${durationMs}|${beamRatio ?? ''}`;
+  let svgNode = svgCacheRef.current?.key === svgKey ? svgCacheRef.current.node : null;
+  if (!svgNode) {
+    svgNode = (
       <svg
         aria-hidden="true"
         className="studio-marquee-orbit"
@@ -145,6 +133,28 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
           );
         })}
       </svg>
+    );
+    svgCacheRef.current = { key: svgKey, node: svgNode };
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className={`studio-marquee ${className ?? ''}`}
+      data-marquee-enabled={enabled}
+      data-marquee-reduced-border={fallbackBorderOnReducedMotion}
+      style={{
+        ...style,
+        borderRadius: `${cornerRadius}px`,
+        '--marquee-primary': primaryColor,
+        '--marquee-secondary': dualComet ? secondaryColor : primaryColor,
+        '--marquee-radius': `${cornerRadius}px`,
+        '--marquee-stroke': `${strokeWidth}px`,
+      } as React.CSSProperties}
+    >
+      {/* Keep the same content tree for idle/working states: toggles must not remount cards. */}
+      {children}
+      {svgNode}
     </div>
   );
 };
