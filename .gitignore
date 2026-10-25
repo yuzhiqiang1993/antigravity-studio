@@ -8,6 +8,9 @@ frontend/.bindings-tmp*
 .agents/
 .ai-local/
 .workbuddy-ai/
+# Local-only docs, never pushed
+/docs/
+
 # Local handoff documents
 /HANDOFF.md
 /ALIGNMENT_PLAN.md
