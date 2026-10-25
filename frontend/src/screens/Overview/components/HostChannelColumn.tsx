@@ -170,6 +170,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const isInstalled = h?.is_installed ?? false;
                 const isRunning = h?.is_running ?? false;
                 const brand = hostBrandColor(key, isDark);
+                const version = h?.version;
+                const hasUpdate = Boolean(h?.has_update);
+                const latestVersion = h?.latest_version;
 
                 return (
                   <div
@@ -192,8 +195,21 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight flex items-center gap-1">
-                          <span>{meta.title}</span>
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight flex items-center gap-1.5 flex-nowrap">
+                          <span className="shrink-0">{meta.title}</span>
+                          {version && (
+                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 font-normal">
+                              {version.startsWith('v') ? version : `v${version}`}
+                            </span>
+                          )}
+                          {hasUpdate && latestVersion && (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                            >
+                              <span>↑ v{latestVersion.replace(/^v/, '')}</span>
+                            </span>
+                          )}
                           {isRunning && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
                           )}
@@ -282,7 +298,11 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
               <span className="truncate">接入其他工具</span>
-              {idleKeys.some((k) => hostMap[k]?.is_running) ? (
+              {idleKeys.some((k) => hostMap[k]?.has_update) ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                  <span>↑ 有新版本</span>
+                </span>
+              ) : idleKeys.some((k) => hostMap[k]?.is_running) ? (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0 animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   <span>有运行中工具</span>
@@ -310,6 +330,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const isInstalled = idleHost?.is_installed ?? false;
                 const isRunning = idleHost?.is_running ?? false;
                 const brand = hostBrandColor(idleKey, isDark);
+                const version = idleHost?.version;
+                const hasUpdate = Boolean(idleHost?.has_update);
+                const latestVersion = idleHost?.latest_version;
 
                 return (
                   <div
@@ -334,8 +357,21 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                         />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight flex items-center gap-1">
-                          <span>{idleMeta.title}</span>
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight flex items-center gap-1.5 flex-nowrap">
+                          <span className="shrink-0">{idleMeta.title}</span>
+                          {version && (
+                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 font-normal">
+                              {version.startsWith('v') ? version : `v${version}`}
+                            </span>
+                          )}
+                          {hasUpdate && latestVersion && (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}`}
+                            >
+                              <span>↑ v{latestVersion.replace(/^v/, '')}</span>
+                            </span>
+                          )}
                           {isRunning && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
                           )}
