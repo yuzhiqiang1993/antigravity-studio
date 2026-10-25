@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -67,8 +66,8 @@ func (l *AppInstanceLock) acquireOnceLocked(lockPath string) bool {
 		return false
 	}
 
-	// 尝试施加非阻塞排他锁 (LOCK_EX | LOCK_NB)
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	// 非阻塞内核锁，由各平台实现；进程退出时自动释放。
+	err = tryLockInstanceFile(f)
 	if err != nil {
 		_ = f.Close()
 		return false
@@ -102,7 +101,7 @@ func (l *AppInstanceLock) Release() {
 		return
 	}
 
-	_ = syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+	_ = unlockInstanceFile(l.file)
 	_ = l.file.Close()
 	l.file = nil
 	l.isHeld = false
