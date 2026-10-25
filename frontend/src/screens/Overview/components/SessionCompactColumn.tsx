@@ -81,7 +81,7 @@ export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
       {entries.length === 0 ? (
         <IdleSessionCard isDark={isDark} onIdleAnchorPositioned={onIdleAnchorPositioned} onMotion={onMotion} />
       ) : (
-        <div ref={listRef} className="flex w-full flex-col items-center justify-center gap-2" style={{ maxHeight: '100%' }}>
+        <div ref={listRef} className="flex w-full flex-col items-center justify-center gap-3" style={{ maxHeight: '100%' }}>
           {entries.map(({ key, item: card, removedAtMs }) => (
             <TargetCardItem
               key={key}
@@ -308,19 +308,23 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
         <div
           className="w-full rounded-[12px] border overflow-hidden"
           style={{
-            minHeight: 68,
+            // 固定卡片高度：两行内容（账号 + 模型）各自单行，杜绝长邮箱/长模型名撑高
+            // 导致相邻卡片挤在一起或端点均分出现上下偏斜
+            height: 72,
+            minHeight: 72,
+            boxSizing: 'border-box',
             backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 95%, transparent)',
             borderColor,
             borderWidth: 1.2,
             transition: 'border-color 300ms linear',
           }}
         >
-          <div className="flex w-full items-center px-3.5 py-2.5">
+          <div className="flex h-full w-full items-center px-3.5 py-2">
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               {/* 【上层：账号/邮箱（左） + 阶段状态标签（右上角）】 */}
-              <div className="flex w-full items-center justify-between">
+              <div className="flex h-5 w-full items-center justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                  <span className="truncate text-[14px] font-semibold leading-5" style={{ color: 'var(--md-sys-color-on-surface)' }}>
                     {displayAccount}
                   </span>
 
@@ -355,9 +359,9 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               </div>
 
               {/* 【下层：模型名称 + 5小时额度 + 耗时】 */}
-              <div className="flex w-full items-center justify-between">
+              <div className="flex h-5 w-full items-center justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate text-[12px] font-semibold" style={{ color: modelColor }}>
+                  <span className="truncate text-[12px] font-semibold leading-5" style={{ color: modelColor }}>
                     {clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel}
                   </span>
 
@@ -384,7 +388,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                   )}
                 </div>
 
-                <span className="ml-2 shrink-0 font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <span
+                  className="ml-2 shrink-0 font-mono text-[11px] font-medium tabular-nums text-right text-slate-600 dark:text-slate-300"
+                  style={{ minWidth: `${Math.max(5, Math.ceil(subInfoText.length / 4) * 4)}ch` }}
+                >
                   {subInfoText}
                 </span>
               </div>
