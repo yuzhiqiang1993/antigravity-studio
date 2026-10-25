@@ -366,7 +366,7 @@ export const zhCN = {
   hostCliInstallCommandCopied: "POSIX 安装命令已复制，请在 macOS / Linux 的 Bash 终端中运行（需要 curl）",
   hostCliInstallPosix: "复制 POSIX",
   hostCliInstallPosixHint: "复制 POSIX 安装命令，仅适用于 macOS / Linux，需要 Bash 和 curl",
-  hostCliInstallManual: "手动安装 ↗",
+  hostCliInstallManual: "安装",
   hostCliInstallManualHint: "前往官网查看当前平台的手动安装说明",
   hostStatusReady: "已就绪",
   hostStatusStopped: "未启动",
