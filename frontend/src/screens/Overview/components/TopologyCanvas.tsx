@@ -192,7 +192,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     });
 
     const draw = () => {
-      if (disposed) return;
+      if (disposed || document.hidden) return;
       const input = frameInputRef.current;
       // ResizeObserver handles layout changes; zoom/DPR changes need only a cheap comparison.
       if (pixelRatio !== (window.devicePixelRatio || 1)) resize();
@@ -238,11 +238,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         return bounds;
       };
       // Capture while live; removal may already have reflowed the retained cards.
-      if (section && (input.sessions !== attachmentInput?.sessions ||
+      if (section && (
         input.sessionHostAnchors !== attachmentInput?.sessionHostAnchors ||
         input.sessionAnchors !== attachmentInput?.sessionAnchors ||
         input.sessionHubLeftAnchors !== attachmentInput?.sessionHubLeftAnchors ||
-        input.hubRightAnchors !== attachmentInput?.hubRightAnchors)) {
+        input.hubRightAnchors !== attachmentInput?.hubRightAnchors ||
+        liveTracks.some((track) => !attachments.has(track.requestId))
+      )) {
         attachmentInput = input;
         const sessionsByRequest = new Map(input.sessions.map((session) => [session.requestId, session]));
         for (const track of liveTracks) {
@@ -607,11 +609,22 @@ interface CablePath {
   length: number;
 }
 
+const cablePathCache = new Map<string, CablePath>();
+
 function buildCablePath(track: Pick<CableTrack, 'from' | 'hubLeft' | 'hubRight' | 'to'>): CablePath {
+  const key = `${track.from.x},${track.from.y}|${track.hubLeft.x},${track.hubLeft.y}|${track.hubRight.x},${track.hubRight.y}|${track.to.x},${track.to.y}`;
+  const cached = cablePathCache.get(key);
+  if (cached) return cached;
   const left = buildCubicPath(track.from, track.hubLeft);
   const hub = buildCubicPath(track.hubLeft, track.hubRight);
   const right = buildCubicPath(track.hubRight, track.to);
-  return { left, hub, right, length: left.length + hub.length + right.length };
+  const path = { left, hub, right, length: left.length + hub.length + right.length };
+  if (cablePathCache.size >= 128) {
+    const oldestKey = cablePathCache.keys().next().value;
+    if (oldestKey !== undefined) cablePathCache.delete(oldestKey);
+  }
+  cablePathCache.set(key, path);
+  return path;
 }
 
 function positionOnCable(path: CablePath, distance: number): Point {

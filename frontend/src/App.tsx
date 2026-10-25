@@ -117,7 +117,7 @@ export default function App() {
       if (now - lastFocusTrigger < 800) return;
       lastFocusTrigger = now;
       StudioApi.syncHostAccounts().catch(() => {});
-      StudioApi.getOverviewData().catch(() => {});
+      useOverviewStore.getState().fetchOverviewData().catch(() => {});
       useOverviewStore.getState().fetchHosts(true).catch(() => {});
     };
     const handleVisibilityChange = () => {

@@ -187,6 +187,18 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     const container = containerRef.current;
     if (!container) return;
 
+    const sameBounds = (a?: Bounds | null, b?: Bounds | null) =>
+      Boolean(a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
+    const sameBoundsMap = (a: Record<string, Bounds>, b: Record<string, Bounds>) => {
+      const aKeys = Object.keys(a);
+      const bKeys = Object.keys(b);
+      if (aKeys.length !== bKeys.length) return false;
+      for (const k of aKeys) {
+        if (!sameBounds(a[k], b[k])) return false;
+      }
+      return true;
+    };
+
     // 1. 同步所有宿主卡片最新位置
     const nextHosts: Record<string, Bounds> = {};
     hostElementsMap.current.forEach((el, key) => {
@@ -194,7 +206,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         nextHosts[key] = toStableLocalBounds(el, container);
       }
     });
-    setHostBounds(nextHosts);
+    setHostBounds((prev) => (sameBoundsMap(prev, nextHosts) ? prev : nextHosts));
 
     // 2. 同步所有目标卡片最新位置
     const nextTargets: Record<string, Bounds> = {};
@@ -203,29 +215,33 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         nextTargets[key] = toStableLocalBounds(el, container);
       }
     });
-    setTargetCardBounds(nextTargets);
+    setTargetCardBounds((prev) => (sameBoundsMap(prev, nextTargets) ? prev : nextTargets));
 
     // 3. 同步中枢卡片最新位置
     if (hubElementRef.current?.isConnected) {
-      setHubCenterBounds(toStableLocalBounds(hubElementRef.current, container));
+      const nextHub = toStableLocalBounds(hubElementRef.current, container);
+      setHubCenterBounds((prev) => (sameBounds(prev, nextHub) ? prev : nextHub));
     }
 
     // 4. 同步待命静息卡片位置
     if (idleElementRef.current?.isConnected) {
       const b = toStableLocalBounds(idleElementRef.current, container);
-      setIdleAnchor({ x: b.x + 6, y: b.y + b.height / 2 });
+      const nextIdle = { x: b.x + 6, y: b.y + b.height / 2 };
+      setIdleAnchor((prev) => (prev && prev.x === nextIdle.x && prev.y === nextIdle.y ? prev : nextIdle));
     }
   }, []);
 
   // 当宿主列表改变（如开启了 VS Code 代理变成 2 个宿主）、目标卡片列表改变、或会话数改变时，
   // 必须在浏览器完成 DOM 布局（Flexbox 重新居中）后的下一帧全量重新测量所有卡片真实位置，
   // 彻底根除宿主卡片位移而端点留在原地的脱节 Bug！
+  const activeHostKeysSig = activeHostKeys.join(',');
+  const targetCardsSig = targetCards.map((c) => c.key).join('|');
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       syncAllBounds();
     });
     return () => cancelAnimationFrame(id);
-  }, [activeHostKeys, targetCards, normalizedSessions.length, syncAllBounds]);
+  }, [activeHostKeysSig, targetCardsSig, normalizedSessions.length, syncAllBounds]);
 
   // 卡片增删/让位动效期间的逐帧坐标追踪。
   // 卡片入场、退场与 FLIP 让位都用 transform 位移，transform 不会触发 ResizeObserver，

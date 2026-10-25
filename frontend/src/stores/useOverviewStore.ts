@@ -53,6 +53,40 @@ function mapSessionToTrack(s: any): ActiveSessionTrack {
   };
 }
 
+function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x: any = a[i];
+    const y: any = b[i];
+    if (
+      x.id !== y.id ||
+      x.request_id !== y.request_id ||
+      x.session_id !== y.session_id ||
+      x.sourceHost !== y.sourceHost ||
+      x.modelId !== y.modelId ||
+      x.accountEmail !== y.accountEmail ||
+      x.phase !== y.phase ||
+      x.flow_phase !== y.flow_phase ||
+      x.elapsed_seconds !== y.elapsed_seconds ||
+      x.tokens !== y.tokens ||
+      x.exit_alpha !== y.exit_alpha ||
+      x.is_retiring !== y.is_retiring ||
+      x.quota_badge_text !== y.quota_badge_text ||
+      x.isSubagent !== y.isSubagent
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hostsEqual(a: HostDetailedStatus[], b: HostDetailedStatus[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export interface OverviewState {
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
@@ -88,7 +122,9 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   fetchSummary: async () => {
     try {
       const summary = await StudioApi.getSummary();
-      set({ summary });
+      set((state) =>
+        JSON.stringify(state.summary) === JSON.stringify(summary) ? state : { summary }
+      );
       await get().fetchOverviewData();
     } catch (e) {
       console.error('[useOverviewStore] fetchSummary error:', e);
@@ -100,11 +136,21 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       const data = await StudioApi.getOverviewData();
       if (data) {
         if (data.hosts) {
-          set({ hosts: data.hosts as any, hostsLoaded: true });
+          const nextHosts = data.hosts as any;
+          set((state) =>
+            state.hostsLoaded && hostsEqual(state.hosts, nextHosts)
+              ? state
+              : { hosts: nextHosts, hostsLoaded: true }
+          );
         }
         const sessions = data.topology_sessions ?? data.active_sessions;
         if (Array.isArray(sessions)) {
-          set({ activeSessions: sessions.map(mapSessionToTrack) });
+          const nextSessions = sessions.map(mapSessionToTrack);
+          set((state) =>
+            activeSessionTracksEqual(state.activeSessions, nextSessions)
+              ? state
+              : { activeSessions: nextSessions }
+          );
         }
       }
     } catch (e) {
@@ -115,7 +161,11 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   fetchHosts: async (fresh: boolean = false) => {
     try {
       const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
-      set({ hosts, hostsLoaded: true });
+      set((state) =>
+        state.hostsLoaded && hostsEqual(state.hosts, hosts)
+          ? state
+          : { hosts, hostsLoaded: true }
+      );
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
       // 探测失败也要结束骨架屏，否则会永久停在加载态
@@ -238,17 +288,31 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   setLatestEvent: (event: any) => {
     if (!event) return;
     if (Array.isArray(event)) {
-      set({ activeSessions: event.map(mapSessionToTrack) });
+      const nextSessions = event.map(mapSessionToTrack);
+      set((state) =>
+        activeSessionTracksEqual(state.activeSessions, nextSessions)
+          ? state
+          : { activeSessions: nextSessions }
+      );
     } else if (event.sessions && Array.isArray(event.sessions)) {
-      set({
+      const nextSessions = event.sessions.map(mapSessionToTrack);
+      set((state) => ({
         latestEvent: event,
-        activeSessions: event.sessions.map(mapSessionToTrack),
-      });
+        activeSessions: activeSessionTracksEqual(state.activeSessions, nextSessions)
+          ? state.activeSessions
+          : nextSessions,
+      }));
     } else {
       set({ latestEvent: event });
     }
   },
 
-  setActiveSessions: (activeSessions) =>
-    set({ activeSessions: (activeSessions ?? []).map(mapSessionToTrack) }),
+  setActiveSessions: (activeSessions) => {
+    const nextSessions = (activeSessions ?? []).map(mapSessionToTrack);
+    set((state) =>
+      activeSessionTracksEqual(state.activeSessions, nextSessions)
+        ? state
+        : { activeSessions: nextSessions }
+    );
+  },
 }));

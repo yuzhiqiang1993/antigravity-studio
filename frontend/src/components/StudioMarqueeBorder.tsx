@@ -105,6 +105,7 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
           const headStyle = { '--marquee-start': `${headLength - phase}px` } as React.CSSProperties;
           return (
             <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round"
+              data-comet-active={comet === 0 || dualComet}
               style={{ color }} opacity={comet === 0 || dualComet ? 1 : 0}>
               {Array.from({ length: sliceCount }, (_, index) => {
                 const progress = (index + 1) / sliceCount;

@@ -429,17 +429,41 @@ function HubCenterVisual({
     if (!ctx) return undefined;
 
     const tentacles = markRef.current?.querySelectorAll<SVGGElement>('[data-hub-tentacle]');
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let rafId = 0;
     let lastTime = performance.now();
+    let lastPrimary = '';
+    let cachedThemeRgb = parseHexColor(stateRef.current.primary);
+    const lastTentacleTransforms: string[] = [];
+    let lastIconTransform = '';
 
     const render = (now: number) => {
-      const dt = Math.min(100, now - lastTime);
-      lastTime = now;
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const state = stateRef.current;
-
-      // 1. 平滑状态过渡（400ms 丝滑过渡，1:1 对齐 CMP animateFloatAsState tween 400ms）
       const targetWorking = state.isGatewayRunning && state.isWorking ? 1 : 0;
       const targetIdle = state.isGatewayRunning && !state.isWorking ? 1 : 0;
+      const targetHoverScale = state.isHovered ? 1.04 : 1.0;
+      const blastElapsedCheck = now - state.blastStartTime;
+      const isSteadyIdle =
+        state.workingAlpha === targetWorking &&
+        state.workingAlpha === 0 &&
+        state.idleAlpha === targetIdle &&
+        Math.abs(targetHoverScale - state.hoverScale) < 0.0005 &&
+        (blastElapsedCheck < 0 || blastElapsedCheck >= 650);
+      // 空闲稳态下呼吸与巡航周期长达 2.1s~6s，节流至 ~30fps 可省下一半 Canvas 绘制开销且视觉完全无损
+      if (isSteadyIdle && now - lastTime < 32) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+
+      const dt = Math.min(100, now - lastTime);
+      lastTime = now;
+
+      // 1. 平滑状态过渡（400ms 丝滑过渡，1:1 对齐 CMP animateFloatAsState tween 400ms）
       const alphaStep = dt / 400;
       if (state.workingAlpha < targetWorking) {
         state.workingAlpha = Math.min(targetWorking, state.workingAlpha + alphaStep);
@@ -453,7 +477,6 @@ function HubCenterVisual({
       }
 
       // 悬停缩放（1.0 -> 1.04）
-      const targetHoverScale = state.isHovered ? 1.04 : 1.0;
       state.hoverScale += (targetHoverScale - state.hoverScale) * Math.min(1, dt * 0.015);
 
       // DPR 适配
@@ -467,8 +490,12 @@ function HubCenterVisual({
 
       const cx = 40;
       const cy = 40;
-      const themeRgb = parseHexColor(state.primary);
-      const allowMotion = state.motionEnabled && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (state.primary !== lastPrimary) {
+        lastPrimary = state.primary;
+        cachedThemeRgb = parseHexColor(state.primary);
+      }
+      const themeRgb = cachedThemeRgb;
+      const allowMotion = state.motionEnabled && !(motionQuery?.matches ?? false);
 
       if (allowMotion) {
         // ========================================================
@@ -624,18 +651,27 @@ function HubCenterVisual({
       }
 
       // 4. 主体不再整体心跳，四根触手错峰摆动；接合轴不位移，停工时沿用 400ms 归位。
+      // 仅当 transform 字符串实际变化时写入 SVG DOM，避免空闲时每帧触发 1024x1024 SVG mask 重光栅化。
       tentacles?.forEach((element, index) => {
         const { period, phase, angle } = HUB_TENTACLES[index];
         const swing = allowMotion
           ? Math.sin(now * Math.PI * 2 / period + phase) * angle * state.workingAlpha
           : 0;
-        element.setAttribute('transform', `translate(540 0) skewY(${swing.toFixed(3)}) translate(-540 0)`);
+        const nextTransform = `translate(540 0) skewY(${swing.toFixed(3)}) translate(-540 0)`;
+        if (lastTentacleTransforms[index] !== nextTransform) {
+          lastTentacleTransforms[index] = nextTransform;
+          element.setAttribute('transform', nextTransform);
+        }
       });
       const finalScale = allowMotion ? state.hoverScale : 1;
 
       const iconElem = iconRef.current;
       if (iconElem) {
-        iconElem.style.transform = `scale(${finalScale.toFixed(4)})`;
+        const nextIconTransform = `scale(${finalScale.toFixed(4)})`;
+        if (lastIconTransform !== nextIconTransform) {
+          lastIconTransform = nextIconTransform;
+          iconElem.style.transform = nextIconTransform;
+        }
       }
 
       rafId = requestAnimationFrame(render);
