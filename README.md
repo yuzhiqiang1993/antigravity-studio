@@ -3,7 +3,7 @@
 简体中文 · [架构与扩展](docs/架构与扩展.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: macOS | Windows](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](#安装与下载)
+[平台状态：macOS / Windows、Linux 适配中](#平台支持边界与运行前提)
 [![Latest Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?color=green)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![QQ 群: 613214996](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5.svg?logo=tencentqq&logoColor=white)](#交流与反馈)
 
@@ -138,13 +138,23 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 
 ### 1. 下载安装包
 
-到 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下载适合自己系统的安装包：
+到 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 查看发布说明与实际资产。该渠道包含历史 CMP 版本，不能仅凭文件名中的 Windows/Linux 或版本号判断为当前 Go + MyGo 版；以下是当前打包格式，不表示对应平台已发布或已完成验收。
 
-| 系统平台 | 安装包 | 适合机型 |
+| 系统平台 | 当前打包格式 | 状态 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | `Antigravity-Studio-x.x.x-macos-arm64.dmg` | M1 / M2 / M3 / M4 等芯片的 Mac |
-| **macOS (Intel)** | `Antigravity-Studio-x.x.x-macos-x64.dmg` | Intel 处理器的 Mac |
-| **Windows (x64)** | `Antigravity-Studio-x.x.x-windows-x64.exe` | 64 位 Windows 10 / 11 |
+| **macOS (Apple Silicon / Intel)** | `.dmg` | 当前开发与回归基线；按发布说明选择架构 |
+| **Windows (x64)** | MyGo `Antigravity Studio Setup <版本> amd64.exe` 安装器 | 适配中，首批桌面验收目标为 Windows 11 x64 |
+| **Linux (x64)** | `.deb` / `.tar.gz` | 适配中，首批桌面验收目标为 Ubuntu 24.04 x64；手动安装 |
+
+#### 平台支持边界与运行前提
+
+- **当前 Windows/Linux 状态为“编译验证 + 适配中”，不是“原生验收已通过”。** 本轮改动已完成 Windows/Linux 的 amd64、arm64 交叉编译及测试代码编译；测试代码编译不代表在目标平台执行了测试。新增的 [原生平台 CI](.github/workflows/native-platform.yml) 尚未取得运行结果，不能用 workflow 文件存在代替测试通过。
+- CI 目标为 Windows Server 2022 x64 和 Ubuntu 24.04 x64，仅运行已审查的隔离安全测试及 Go 编译；Windows Server 不替代 Windows 11 桌面验收。arm64 暂只保留编译验证边界；其他 Windows 版本、Linux 发行版、Snap/Flatpak、WSL 和远程宿主不在本轮完整兼容承诺内。
+- **Windows：**桌面运行需要 Microsoft Edge WebView2 Runtime。托盘显示、关闭窗口后恢复、多屏/DPI、真实宿主接管和安装升级仍需交互桌面验证；启动 EXE 安装器不代表升级完成，也不承诺无交互原位替换。
+- **Ubuntu 24.04：**桌面运行需要 GTK 3（`libgtk-3-0t64`）和 WebKitGTK 4.1（`libwebkit2gtk-4.1-0`）。宿主动态端口探测需要 `lsof`；浏览器/文件夹打开通常需要 `xdg-open`，通知需要 `notify-send`。缺少工具时相应能力不可用，不能视为宿主未运行或操作成功。
+- **Linux 托盘：**MyGo 使用 Ayatana AppIndicator（`libayatana-appindicator3.so.1`，兼容 `libappindicator3.so.1`），还需要桌面环境实际提供托盘支持；GNOME 可能需要相应扩展。无托盘时的关闭/恢复行为、GNOME Wayland，以及补充的 X11/KDE 场景均待实机验收。应用不自动安装这些系统依赖。
+- **CMP → Go 单向迁移：**CMP 已退役，不支持切回或与 Go 共用数据并行运行。Go 保留历史收据读取，新增恢复信息直接写入现有收据，不为旧 CMP 增加双向兼容层。迁移前先退出 CMP，并备份应用数据；旧收据缺少恢复证据时保留记录并提示处理，不盲目覆盖宿主配置。迁移后不要再让旧 CMP 访问该数据目录，旧版可能删除不认识的收据。旧插件与 Go 并行切号的安全性也不能由 Go 自身测试推导。
+- **Linux 切号与更新：**本轮不接入 Secret Service/Keyring；依赖系统凭据后端的切号受限，必须在写入前拒绝，不能将文件/数据库配置成功当作系统凭据切换成功。更新采用受信下载、定位文件和手动安装，不提供通用自更新替换器，也不把运行 AppImage 当作安装成功。缺少可信签名元数据时保留手动发布页入口，不自动关闭验签。
 
 > **macOS 打开提示“已损坏”或“无法打开”？**
 > 这是系统拦截了未签名的开源软件。打开系统自带的「终端」，复制执行这条命令即可：
@@ -166,7 +176,7 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 
 ### 3. 从源码构建
 
-环境要求：Go 1.27.1、Bun 1.3+。桌面运行时使用 MyGo，不需要 JDK、Gradle 或 CGO。
+环境要求：Go **1.27.1**、Bun 1.3+。桌面运行时使用 MyGo，不需要 JDK、Gradle 或 CGO；这不代表桌面运行无需 WebView2 / GTK / WebKit 等系统运行库。
 
 ```bash
 # 安装根目录和前端依赖
@@ -175,9 +185,6 @@ bun install --cwd frontend
 
 # MyGo 桌面开发与热重载
 bunx mygo dev
-
-# 运行精简后的核心 Go 测试
-go test ./... -count=1 -timeout=180s
 
 # 校验前端纯逻辑及 Go/TypeScript RPC 绑定
 bun run --cwd frontend verify
@@ -188,7 +195,9 @@ bunx mygo build
 bunx mygo build -platform darwin/universal
 ```
 
-对外发布请用 `task release PLATFORM=darwin/arm64`（或直接跑 `scripts/release-build.sh darwin/arm64`）。
+`go build ./...` 只验证 Go 编译，不构建前端、验证桌面运行或生成可发布安装包；交叉编译同样不能替代目标平台测试。Windows/Linux 的关键安全测试白名单及临时工作目录、HOME/USERPROFILE/XDG 隔离配置见 [原生平台 CI](.github/workflows/native-platform.yml)，不要在真实账号环境直接执行未审查的全量宿主测试。
+
+混淆发布仅支持 **macOS/Linux POSIX 构建宿主**；不支持在原生 Windows 上运行当前 garble 编译器代理。对外发布请用 `task release PLATFORM=darwin/arm64`（或直接跑 `scripts/release-build.sh darwin/arm64`），目标平台仍须满足各自打包工具与验收门槛；Windows 安装器需要 NSIS，缺少真实 Setup 产物不能将裸 EXE 或构建退出码视为安装包成功。
 它会在 MyGo 打包流程里用 garble `-literals` 混淆 Go 代码，并对前端自研 JS chunk 做标识符混淆和 Base64 字符串数组编码。
 Go 的导出方法、反射或协议需要的名称仍可能保留；前端也保留属性名、模块导入及导出契约，混淆是增加分析成本，不是加密保密。
 React、GSAP 等 `vendor-*` chunk 跳过混淆，不启用控制流平坦化、反调试或属性重命名。
