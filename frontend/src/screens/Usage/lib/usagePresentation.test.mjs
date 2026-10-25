@@ -317,6 +317,30 @@ test('Usage effect cleanup/setup replay retains one in-flight slot and discards 
   assert.equal(h.state.stats.estimated_cost_usd, 12);
 });
 
+test('Usage preload warms cache and disconnect preserves cached view across tab switches', async (t) => {
+  const requests = [];
+  const controller = new UsageStatsController((q, force) =>
+    new Promise((resolve) => requests.push({ query: q, force, resolve })));
+  t.after(() => controller.dispose());
+  const q = query('today');
+  const preloading = controller.preload(q);
+  assert.equal(controller.isBusy(), true);
+  assert.equal(requests.length, 1);
+  requests[0].resolve(summary(88));
+  await preloading;
+  assert.equal(controller.isBusy(), false);
+  assert.equal(controller.getView().stats.estimated_cost_usd, 88);
+  assert.equal(controller.peek(usageQueryKey(q)).estimated_cost_usd, 88);
+
+  const views = [];
+  const listener = (view) => views.push(view);
+  controller.connect(listener);
+  assert.equal(views.at(-1).stats.estimated_cost_usd, 88);
+  controller.disconnect(listener);
+  assert.equal(controller.getView().stats.estimated_cost_usd, 88);
+  assert.equal(controller.peek(usageQueryKey(q)).estimated_cost_usd, 88);
+});
+
 test('Usage keys include full custom bounds, follow-now, sorted sources, model, local day and timezone boundaries', () => {
   const custom = { start_date: '2026-01-01', end_date: '2026-01-02', start_time: '01:00', end_time: '02:00', follow_now: false };
   const q = { ...query('custom', { sources: ['ide', 'cli'], model: 'a' }), custom };

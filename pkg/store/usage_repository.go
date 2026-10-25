@@ -24,6 +24,7 @@ type UsageDiskCacheFile struct {
 	Version       int               `json:"version"`
 	UpdatedAt     int64             `json:"updatedAt"`
 	Conversations []RawConversation `json:"conversations"`
+	ScannedMtimes map[string]int64  `json:"scannedMtimes,omitempty"`
 }
 
 type RawConversation struct {
@@ -58,8 +59,8 @@ type RawEntry struct {
 }
 
 type RawObservation struct {
-	RequestedModelID *string `json:"requested_model_id"`
-	RuntimeModelID   *string `json:"runtime_model_id"`
+	RequestedModelID *string `json:"requested_model_id,omitempty"`
+	RuntimeModelID   *string `json:"runtime_model_id,omitempty"`
 	ResponseModelID  *string `json:"response_model_id"`
 	DisplayName      *string `json:"display_name"`
 	CanonicalModelID *string `json:"canonical_model_id"`
@@ -100,6 +101,7 @@ type UsageRepository struct {
 	diskCacheFileInfo    os.FileInfo
 	diskCacheUpdatedAt   int64
 	diskCacheVersion     int
+	diskCacheMtimes      map[string]int64
 	cachedEntries        []ParsedEntry
 	cachedConvoCount     int
 	cacheLoadErr         error
@@ -134,6 +136,7 @@ func (r *UsageRepository) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cachedEntries = nil
+	r.diskCacheMtimes = nil
 	if r.roDB != nil {
 		err := r.roDB.Close()
 		r.roDB = nil
@@ -285,6 +288,17 @@ func firstUsageString(values ...*string) string {
 	return ""
 }
 
+func cloneUsageMtimes(src map[string]int64) map[string]int64 {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]int64, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
 func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
@@ -301,14 +315,13 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		r.cacheLoadErr = fmt.Errorf("stat usage cache: %w", err)
 		return nil, 0, 0
 	}
-	file, err := os.Open(path)
+	rawBytes, err := os.ReadFile(path)
 	if err != nil {
 		r.cacheLoadErr = err
 		return nil, 0, 0
 	}
-	defer file.Close()
 	var cache UsageDiskCacheFile
-	if err := json.NewDecoder(file).Decode(&cache); err != nil {
+	if err := json.Unmarshal(rawBytes, &cache); err != nil {
 		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
 		return nil, 0, 0
 	}
@@ -379,6 +392,11 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	}
 	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
 	r.diskCacheVersion = cache.Version
+	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
+		r.diskCacheMtimes = cloneUsageMtimes(cache.ScannedMtimes)
+	} else {
+		r.diskCacheMtimes = nil
+	}
 	r.diskCacheFileModTime, r.diskCacheFileSize, r.cacheLoadErr = fi.ModTime(), fi.Size(), nil
 	r.diskCacheFileInfo = fi
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
@@ -478,12 +496,17 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		entry.AppSource = normalizeSource(entry.AppSource)
 		entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite = input.Int64, output.Int64, cacheRead.Int64, cacheWrite.Int64
 		entry.Reasoning, entry.Unattributed, entry.TotalTokens = reasoning.Int64, unattributed.Int64, total.Int64
+		if related != nil && (metadataJSON == "" || !strings.Contains(metadataJSON, "response_id")) {
+			continue
+		}
 		var metadata struct {
 			ResponseID            string `json:"response_id"`
 			UsageComplete         bool   `json:"usage_complete"`
 			UsageSemanticsVersion int    `json:"usage_semantics_version"`
 		}
-		_ = json.Unmarshal([]byte(metadataJSON), &metadata)
+		if metadataJSON != "" {
+			_ = json.Unmarshal([]byte(metadataJSON), &metadata)
+		}
 		entry.ResponseID = metadata.ResponseID
 		if related != nil {
 			if key, ok := makeUsageRespKey(entry); !ok || !related[key] {

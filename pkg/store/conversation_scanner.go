@@ -118,14 +118,15 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 			path := filepath.Join(root.dir, entry.Name())
 			currentKeys[usageScanKey(source, id)] = true
 			currentPaths[path] = true
-			if _, err := entry.Info(); err != nil {
+			dbInfo, err := entry.Info()
+			if err != nil {
 				scanErrors = append(scanErrors, fmt.Errorf("stat conversation %q: %w", path, err))
 				completeSources[source] = false
 				completeDirs[root.dir] = false
 				continue
 			}
 			// 零字节目标保留到读取阶段，再结合旧用量和 WAL 判断是否为新占位。
-			targets = append(targets, targetItem{path, id, root.appSource, conversationChangeSignature(path)})
+			targets = append(targets, targetItem{path, id, root.appSource, conversationChangeSignatureWithInfo(path, dbInfo)})
 		}
 	}
 
@@ -142,25 +143,64 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		previousEntries = r.cachedEntries
 	}
 	cachedCount := r.cachedConvoCount
+	diskVersion := r.diskCacheVersion
+	diskMtimes := r.diskCacheMtimes
 	rebuildCache := cacheMissing && (previousEntries != nil || r.diskCacheFileInfo != nil)
 	r.mu.RUnlock()
 	if previousEntries == nil {
 		// A removed cache cannot back the old checkpoints after idle eviction.
 		r.scannedMtimes = nil
+	} else if !rebuildCache && r.scannedMtimes == nil && diskVersion == usageDiskCacheVersion && len(diskMtimes) > 0 {
+		r.scannedMtimes = cloneUsageMtimes(diskMtimes)
 	}
-	allUnchanged := !rebuildCache && previousEntries != nil && r.scannedMtimes != nil && len(r.scannedMtimes) == len(targets)
-	for _, target := range targets {
-		mtime, exists := r.scannedMtimes[target.path]
-		if !exists || mtime != target.modTime {
+	allUnchanged := !rebuildCache && previousEntries != nil && r.scannedMtimes != nil
+	var uncheckpointedTargets []targetItem
+	if allUnchanged {
+		matchedCheckpoints := 0
+		for _, target := range targets {
+			mtime, exists := r.scannedMtimes[target.path]
+			if exists && mtime == target.modTime {
+				matchedCheckpoints++
+				continue
+			}
+			if exists {
+				allUnchanged = false
+				break
+			}
+			uncheckpointedTargets = append(uncheckpointedTargets, target)
+		}
+		if matchedCheckpoints != len(r.scannedMtimes) {
 			allUnchanged = false
-			break
 		}
 	}
+	var previousKeys map[string]bool
+	if allUnchanged && len(uncheckpointedTargets) > 0 {
+		previousKeys = make(map[string]bool, cachedCount)
+	}
 	// 冷加载后失败目标可能尚无 mtime，但其旧条目仍需在完整发现确认删除时移除。
-	for _, entry := range previousEntries {
-		if completeSources[usageScanSource(entry.AppSource)] && !currentKeys[usageScanKey(entry.AppSource, entry.ConversationID)] {
-			allUnchanged = false
-			break
+	if allUnchanged {
+		for _, entry := range previousEntries {
+			key := usageScanKey(entry.AppSource, entry.ConversationID)
+			if previousKeys != nil {
+				previousKeys[key] = true
+			}
+			if completeSources[usageScanSource(entry.AppSource)] && !currentKeys[key] {
+				allUnchanged = false
+				break
+			}
+		}
+	}
+	if allUnchanged && len(uncheckpointedTargets) > 0 {
+		for _, target := range uncheckpointedTargets {
+			if previousKeys[usageScanKey(target.appSource, target.convoID)] {
+				allUnchanged = false
+				break
+			}
+			uninitialized, err := isUninitializedUsageConversation(target.path)
+			if err != nil || !uninitialized {
+				allUnchanged = false
+				break
+			}
 		}
 	}
 	if allUnchanged {
@@ -251,7 +291,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	allEntries := make([]ParsedEntry, 0)
+	allEntries := make([]ParsedEntry, 0, len(previousEntries)+64)
 	rawConvos := make([]RawConversation, 0, len(next))
 	var totalTokens int64
 	for _, key := range keys {
@@ -262,7 +302,12 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 			totalTokens += entry.TotalTokens
 		}
 	}
-	diskCache := UsageDiskCacheFile{Version: usageDiskCacheVersion, UpdatedAt: time.Now().UnixMilli(), Conversations: rawConvos}
+	diskCache := UsageDiskCacheFile{
+		Version:       usageDiskCacheVersion,
+		UpdatedAt:     time.Now().UnixMilli(),
+		Conversations: rawConvos,
+		ScannedMtimes: nextMtimes,
+	}
 	data, err := json.Marshal(diskCache)
 	if err != nil {
 		return 0, 0, fmt.Errorf("encode usage cache: %w", err)
@@ -301,6 +346,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	r.cachedConvoCount = len(rawConvos)
 	r.diskCacheUpdatedAt = diskCache.UpdatedAt
 	r.diskCacheVersion = usageDiskCacheVersion
+	r.diskCacheMtimes = cloneUsageMtimes(nextMtimes)
 	r.diskCacheFileModTime = fi.ModTime()
 	r.diskCacheFileSize = fi.Size()
 	r.diskCacheFileInfo = fi
@@ -344,33 +390,35 @@ func isUninitializedUsageConversation(databasePath string) (bool, error) {
 }
 
 func conversationChangeSignature(databasePath string) int64 {
-	paths := []string{databasePath, databasePath + "-wal", databasePath + "-shm"}
+	return conversationChangeSignatureWithInfo(databasePath, nil)
+}
+
+func conversationChangeSignatureWithInfo(databasePath string, dbInfo os.FileInfo) int64 {
 	id := strings.TrimSuffix(filepath.Base(databasePath), filepath.Ext(databasePath))
 	brainDir := filepath.Join(filepath.Dir(filepath.Dir(databasePath)), "brain", id, ".system_generated", "logs")
-	transcripts := []string{
-		filepath.Join(brainDir, "transcript.jsonl"),
-		filepath.Join(brainDir, "transcript_full.jsonl"),
-	}
-	for _, path := range transcripts {
-		if info, err := os.Stat(path); err == nil {
-			if info.Size() > 0 {
-				paths = append(paths, path)
-				break
-			}
-			if path == transcripts[1] {
-				paths = append(paths, path)
-			}
-		} else if path == transcripts[1] {
-			if _, firstErr := os.Stat(transcripts[0]); firstErr == nil {
-				paths = append(paths, transcripts[0])
-			}
+	transcript0 := filepath.Join(brainDir, "transcript.jsonl")
+	transcript1 := filepath.Join(brainDir, "transcript_full.jsonl")
+
+	var transcriptInfo os.FileInfo
+	hasTranscript := false
+	info0, err0 := os.Stat(transcript0)
+	if err0 == nil && info0.Size() > 0 {
+		transcriptInfo = info0
+		hasTranscript = true
+	} else {
+		if info1, err1 := os.Stat(transcript1); err1 == nil {
+			transcriptInfo = info1
+			hasTranscript = true
+		} else if err0 == nil {
+			transcriptInfo = info0
+			hasTranscript = true
 		}
 	}
 
 	signature := int64(17)
-	for _, path := range paths {
+	addInfo := func(info os.FileInfo, err error) {
 		modified, length := int64(0), int64(0)
-		if info, err := os.Stat(path); err == nil {
+		if err == nil && info != nil {
 			modified = info.ModTime().UnixMilli()
 			if info.Mode().IsRegular() {
 				length = info.Size()
@@ -378,12 +426,31 @@ func conversationChangeSignature(databasePath string) int64 {
 		}
 		signature = (signature*31+modified)*31 + length
 	}
+
+	if dbInfo != nil {
+		addInfo(dbInfo, nil)
+	} else {
+		info, err := os.Stat(databasePath)
+		addInfo(info, err)
+	}
+	walInfo, walErr := os.Stat(databasePath + "-wal")
+	addInfo(walInfo, walErr)
+	shmInfo, shmErr := os.Stat(databasePath + "-shm")
+	addInfo(shmInfo, shmErr)
+	if hasTranscript {
+		addInfo(transcriptInfo, nil)
+	}
 	return signature
 }
 
 func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 	first := entries[0]
-	conversation := RawConversation{ConversationID: first.ConversationID, Title: first.conversationTitle, AppSource: first.AppSource}
+	conversation := RawConversation{
+		ConversationID: first.ConversationID,
+		Title:          first.conversationTitle,
+		AppSource:      first.AppSource,
+		Entries:        make([]RawEntry, 0, len(entries)),
+	}
 	for _, entry := range entries {
 		modelID, displayName := entry.ModelID, entry.DisplayName
 		rawModelID := entry.RawModelID

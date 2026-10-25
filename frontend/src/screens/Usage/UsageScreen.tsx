@@ -22,7 +22,7 @@ import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePag
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
-import { UsageStatsController, emptyUsageView, usageQueryKey } from './lib/usageStatsController';
+import { UsageStatsController, usageQueryKey } from './lib/usageStatsController';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 /**
@@ -44,6 +44,21 @@ const SOURCE_OPTIONS = [
 ];
 
 const AUTO_REFRESH_INTERVALS = [0, 5, 10, 30, 60];
+
+const sharedUsageStatsController = new UsageStatsController((query, force) =>
+  force
+    ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
+    : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
+);
+
+export function preloadDefaultUsageStats(): void {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  void sharedUsageStatsController
+    .preload({ timeRange: 'today', custom: null, filter: null })
+    .finally(() => {
+      useUsageStore.getState().setLastFinishedAt(Date.now());
+    });
+}
 
 function formatAutoRefreshOption(sec: number, isEnglish: boolean, s: any): string {
   if (sec === 0) return (s as any).usageAutoRefreshOff || '停用';
@@ -68,12 +83,8 @@ export const UsageScreen: React.FC = () => {
   const [timeRange, setTimeRange] = useState<string>('today');
   const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
-  const [usageView, setUsageView] = useState(emptyUsageView);
-  const [statsController] = useState(() => new UsageStatsController((query, force) =>
-    force
-      ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
-      : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
-  ));
+  const statsController = sharedUsageStatsController;
+  const [usageView, setUsageView] = useState(() => statsController.getView());
   const isPageVisible = usePageVisibility();
 
   // 模型与来源筛选
@@ -168,7 +179,7 @@ export const UsageScreen: React.FC = () => {
 
   useEffect(() => {
     statsController.connect(setUsageView);
-    return () => statsController.dispose();
+    return () => statsController.disconnect(setUsageView);
   }, [statsController]);
 
   useEffect(() => {
@@ -188,7 +199,8 @@ export const UsageScreen: React.FC = () => {
     () => fetchStats(true),
     autoRefreshInterval * 1000,
     {
-      getLastFinishedAt: () => useUsageStore.getState().lastFinishedAt,
+      getLastFinishedAt: () =>
+        statsController.isBusy() ? Date.now() : useUsageStore.getState().lastFinishedAt,
       onPollFinished: (ts) => setLastFinishedAt(ts),
     }
   );
