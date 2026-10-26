@@ -54,7 +54,7 @@ func TestAccountDebugResponses(t *testing.T) {
 				if r.Header.Get("Authorization") != "Bearer "+debugTestAccount().Tokens.AccessToken {
 					t.Error("wrong account token")
 				}
-				if r.UserAgent() != network.CloudCodeUserAgent("", "") || r.Header.Get("Content-Type") != "application/json" {
+				if r.UserAgent() != network.FallbackCloudCodeUserAgent() || r.Header.Get("Content-Type") != "application/json" {
 					t.Error("missing upstream headers")
 				}
 				w.WriteHeader(tt.status)

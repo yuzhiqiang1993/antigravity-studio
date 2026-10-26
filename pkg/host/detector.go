@@ -1312,6 +1312,7 @@ func readInstalledAppVersion(appPath string) string {
 	// Read its product version so the fixed App UA is only needed when this fails.
 	asarCandidates := []string{
 		filepath.Join(appPath, "resources/app.asar"),
+		filepath.Join(appPath, "_/resources/app.asar"),
 		filepath.Join(appPath, "Contents/Resources/app.asar"),
 	}
 	for _, p := range asarCandidates {

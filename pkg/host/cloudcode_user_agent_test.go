@@ -2,9 +2,12 @@ package host
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -122,8 +125,8 @@ func TestCloudCodeUserAgentInstalledFallbacks(t *testing.T) {
 	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeIDE, executable}}); got != network.FallbackCloudCodeUserAgent() {
 		t.Fatalf("IDE version was used instead of the fixed App UA fallback: %q", got)
 	}
-	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeCLI, executable}}); got != network.FallbackCloudCodeUserAgent() {
-		t.Fatalf("CLI version was used instead of the fixed App UA fallback: %q", got)
+	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeCLI, missing}}); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("missing CLI did not fall back: %q", got)
 	}
 	if got := cloudCodeUserAgentForHosts(nil, nil); got != network.FallbackCloudCodeUserAgent() {
 		t.Fatalf("empty discovery UA = %q", got)
@@ -133,18 +136,132 @@ func TestCloudCodeUserAgentInstalledFallbacks(t *testing.T) {
 	if len(paths) == 0 || paths[0].hostType != model.HostTypeApp || paths[0].path != "/custom/app" {
 		t.Fatalf("custom App path was not prioritized: %#v", paths)
 	}
+	var cliPath string
+	for _, p := range paths {
+		if p.hostType == model.HostTypeCLI {
+			cliPath = p.path
+			break
+		}
+	}
+	if cliPath != "/custom/agy" {
+		t.Fatalf("custom CLI path was not prioritized: %q", cliPath)
+	}
 }
 
-func TestCloudCodeUserAgentIgnoresIDEAndCLIWithoutAppVersion(t *testing.T) {
+func TestCloudCodeUserAgentCLIVersionIsRealAndCached(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires POSIX")
+	}
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "agy")
+	marker := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\nprintf 'call\\n' >> '" + marker + "'\nprintf 'agy version 2.25.7\\n'\n"
+	if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths := []cloudCodeHostPath{{model.HostTypeCLI, cli}}
+	for range 3 {
+		if got := cloudCodeUserAgentForHosts(nil, paths); got != network.CloudCodeUserAgent("2.25.7", "") {
+			t.Fatalf("CLI UA = %q", got)
+		}
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "call\n" {
+		t.Fatalf("CLI was not cached: calls=%q err=%v", data, err)
+	}
+
+	failedCLI := filepath.Join(dir, "failed-agy")
+	if err := os.WriteFile(failedCLI, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeCLI, failedCLI}}); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("failed CLI did not fall back: %q", got)
+	}
+}
+
+func TestCloudCodeUserAgentIgnoresIDE(t *testing.T) {
 	dir := t.TempDir()
 	ide := filepath.Join(dir, "Antigravity IDE.app")
 	writeCloudCodeApp(t, ide, "1.109.2", false)
+	installed := []cloudCodeHostPath{{model.HostTypeIDE, ide}}
+	if got := cloudCodeUserAgentForHosts(nil, installed); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("IDE version was used instead of fixed 2.26.0 fallback: %q", got)
+	}
+}
+
+func TestCloudCodeUserAgentAppPrecedesCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires POSIX")
+	}
+	dir := t.TempDir()
+	app := filepath.Join(dir, "Antigravity.app")
+	writeCloudCodeApp(t, app, "2.25.0", false)
 	cli := filepath.Join(dir, "agy")
-	if err := os.WriteFile(cli, []byte("agy version 2.25.7\n"), 0o600); err != nil {
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf 'agy version 2.25.7\\n'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	installed := []cloudCodeHostPath{{model.HostTypeIDE, ide}, {model.HostTypeCLI, cli}}
-	if got := cloudCodeUserAgentForHosts(nil, installed); got != network.FallbackCloudCodeUserAgent() {
-		t.Fatalf("non-App version was used instead of fixed App UA fallback: %q", got)
+	installed := []cloudCodeHostPath{
+		{model.HostTypeApp, app},
+		{model.HostTypeCLI, cli},
+	}
+	if got := cloudCodeUserAgentForHosts(nil, installed); got != network.CloudCodeUserAgent("2.25.0", "hub") {
+		t.Fatalf("App did not precede CLI: %q", got)
+	}
+}
+
+func writeCloudCodeASAR(t *testing.T, root, version string) {
+	t.Helper()
+	pkgJSON := fmt.Sprintf(`{"name":"antigravity","version":"%s"}`, version)
+	headerJSON := fmt.Sprintf(`{"files":{"package.json":{"size":%d,"offset":"0"}}}`, len(pkgJSON))
+	headerLen := uint32(len(headerJSON))
+
+	buf := make([]byte, 16+len(headerJSON)+len(pkgJSON))
+	binary.LittleEndian.PutUint32(buf[0:4], 4)
+	binary.LittleEndian.PutUint32(buf[4:8], headerLen+8)
+	binary.LittleEndian.PutUint32(buf[8:12], headerLen+4)
+	binary.LittleEndian.PutUint32(buf[12:16], headerLen)
+
+	copy(buf[16:], []byte(headerJSON))
+	copy(buf[16+headerLen:], []byte(pkgJSON))
+
+	asarPath := filepath.Join(root, "resources/app.asar")
+	if err := os.MkdirAll(filepath.Dir(asarPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(asarPath, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloudCodeUserAgentWindowsASARAndRunningApp(t *testing.T) {
+	dir := t.TempDir()
+	appDir := filepath.Join(dir, "Programs", "Antigravity")
+	writeCloudCodeASAR(t, appDir, "2.25.0")
+	exePath := filepath.Join(appDir, "Antigravity.exe")
+	if err := os.WriteFile(exePath, []byte("fake-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Installed App version detection via ASAR
+	if got := cloudCodeInstalledAppVersion(appDir); got != "2.25.0" {
+		t.Fatalf("installed appDir ASAR version = %q, want 2.25.0", got)
+	}
+	if got := cloudCodeInstalledAppVersion(exePath); got != "2.25.0" {
+		t.Fatalf("installed exePath ASAR version = %q, want 2.25.0", got)
+	}
+
+	// 2. Windows running process with quoted CommandLine
+	p := ProcessSnapshot{
+		PID:         123,
+		Executable:  "Antigravity.exe",
+		CommandLine: `"` + exePath + `" --type=renderer`,
+	}
+	if got := cloudCodeRunningHostVersion([]ProcessSnapshot{p}, model.HostTypeApp); got != "2.25.0" {
+		t.Fatalf("running Windows App version = %q, want 2.25.0", got)
+	}
+
+	// 3. Overall UA for Windows running App
+	wantUA := network.CloudCodeUserAgent("2.25.0", "hub")
+	if got := cloudCodeUserAgentForHosts([]ProcessSnapshot{p}, nil); got != wantUA {
+		t.Fatalf("Windows running App UA = %q, want %q", got, wantUA)
 	}
 }

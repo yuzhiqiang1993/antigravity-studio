@@ -2,6 +2,7 @@ package host
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,8 +22,8 @@ type cloudCodeUserAgentCache struct {
 
 // CloudCodeUserAgent returns a UA based on the local official host, without
 // checking remote releases, probing accounts, or changing/launching any host.
-// The App is the sole UA source. A running App's version takes precedence over
-// its installed version; if neither can be read, use the fixed App UA fallback.
+// App and CLI versions take precedence (running App/CLI first, then installed);
+// if neither can be read, use the fixed 2.26.0 fallback. IDE is not used as a UA source.
 // Results (including failures) are cached for a minute; custom path changes are
 // observed on the next call. It is safe to pass this method as a request provider.
 func (m *HostManager) CloudCodeUserAgent() string {
@@ -63,6 +64,12 @@ func cloudCodeUserAgentForHosts(processes []ProcessSnapshot, installed []cloudCo
 	if version := cloudCodeInstalledHostVersion(installed, model.HostTypeApp); version != "" {
 		return cloudCodeHostUserAgent(version, model.HostTypeApp)
 	}
+	if version := cloudCodeRunningHostVersion(processes, model.HostTypeCLI); version != "" {
+		return cloudCodeHostUserAgent(version, model.HostTypeCLI)
+	}
+	if version := cloudCodeInstalledHostVersion(installed, model.HostTypeCLI); version != "" {
+		return cloudCodeHostUserAgent(version, model.HostTypeCLI)
+	}
 	return network.FallbackCloudCodeUserAgent()
 }
 
@@ -84,6 +91,24 @@ func cloudCodeRunningHostVersion(processes []ProcessSnapshot, hostType model.Hos
 			if detected, ok := ClassifyHost(ProcessSnapshot{Executable: name, CommandLine: name}); !ok || detected != hostType {
 				continue
 			}
+			if hostType == model.HostTypeCLI {
+				exe := commandExecutable(raw)
+				if exe == "" {
+					exe = process.Executable
+				}
+				exe = strings.Trim(strings.TrimSpace(exe), `"`)
+				if !filepath.IsAbs(exe) {
+					if lp, err := exec.LookPath(exe); err == nil {
+						exe = lp
+					}
+				}
+				if info, err := os.Stat(exe); err == nil && !info.IsDir() {
+					if version := readCliVersion(exe); version != "" {
+						return version
+					}
+				}
+				continue
+			}
 			if version := readInstalledAppVersion(root); version != "" {
 				return version
 			}
@@ -95,6 +120,14 @@ func cloudCodeRunningHostVersion(processes []ProcessSnapshot, hostType model.Hos
 func cloudCodeInstalledHostVersion(installed []cloudCodeHostPath, hostType model.HostType) string {
 	for _, candidate := range installed {
 		if candidate.hostType != hostType {
+			continue
+		}
+		if hostType == model.HostTypeCLI {
+			if info, err := os.Stat(candidate.path); err == nil && !info.IsDir() {
+				if version := readCliVersion(candidate.path); version != "" {
+					return version
+				}
+			}
 			continue
 		}
 		if version := cloudCodeInstalledAppVersion(candidate.path); version != "" {
@@ -148,8 +181,8 @@ func cloudCodeAppRoot(raw string) string {
 	return filepath.Dir(raw)
 }
 
-// These are the same App installation locations used by detector.go. Keep this
-// lookup read-only rather than invoking the full integration-state probe.
+// These are the same App and CLI installation locations used by detector.go. Keep
+// this lookup read-only rather than invoking the full integration-state probe.
 func cloudCodeInstalledHostPaths(custom map[string]string) []cloudCodeHostPath {
 	home, _ := os.UserHomeDir()
 	var paths []cloudCodeHostPath
@@ -165,6 +198,28 @@ func cloudCodeInstalledHostPaths(custom map[string]string) []cloudCodeHostPath {
 		"/Applications/Antigravity.app",
 		filepath.Join(home, "Applications/Antigravity.app"),
 		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Antigravity/Antigravity.exe"),
+		filepath.Join(os.Getenv("ProgramFiles"), "Antigravity/Antigravity.exe"),
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Antigravity/Antigravity.exe"),
 	)
+	add(model.HostTypeCLI,
+		"/opt/homebrew/bin/agy",
+		"/usr/local/bin/agy",
+		filepath.Join(home, ".local/bin/agy"),
+		filepath.Join(home, ".gemini/antigravity/bin/agy"),
+		filepath.Join(home, ".cargo/bin/agy"),
+		filepath.Join(home, "bin/agy"),
+		filepath.Join(home, "go/bin/agy"),
+		filepath.Join(os.Getenv("USERPROFILE"), "bin/agy.exe"),
+		filepath.Join(home, "bin/agy.exe"),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "agy/bin/agy.exe"),
+		filepath.Join(home, ".gemini/antigravity/bin/agy.exe"),
+		filepath.Join(home, ".gemini/bin/agy.exe"),
+	)
+	if path, err := exec.LookPath("agy"); err == nil {
+		paths = append(paths, cloudCodeHostPath{hostType: model.HostTypeCLI, path: path})
+	}
+	if path, err := exec.LookPath("agy.exe"); err == nil {
+		paths = append(paths, cloudCodeHostPath{hostType: model.HostTypeCLI, path: path})
+	}
 	return paths
 }
