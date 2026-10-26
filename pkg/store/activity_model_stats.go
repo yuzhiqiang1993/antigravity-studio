@@ -149,6 +149,10 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		}
 	}
 
+	if err := rows.Err(); err != nil {
+		return emptyOverview, fmt.Errorf("遍历模型延迟日志失败: %w", err)
+	}
+
 	statsList := make([]model.ModelLatencyStat, 0, len(buckets))
 	for _, b := range buckets {
 		var avgTtft int64
@@ -424,13 +428,17 @@ func (s *ActivityStore) GetUsageMetrics() (map[string]any, error) {
 		var modelID string
 		var count int64
 		var tokens int64
-		if err := rows.Scan(&modelID, &count, &tokens); err == nil {
-			modelStats = append(modelStats, map[string]any{
-				"model_id":     modelID,
-				"requests":     count,
-				"total_tokens": tokens,
-			})
+		if err := rows.Scan(&modelID, &count, &tokens); err != nil {
+			return nil, err
 		}
+		modelStats = append(modelStats, map[string]any{
+			"model_id":     modelID,
+			"requests":     count,
+			"total_tokens": tokens,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	// 统计按客户端分布
@@ -439,23 +447,26 @@ func (s *ActivityStore) GetUsageMetrics() (map[string]any, error) {
 		FROM activity_logs
 		GROUP BY client_source
 		ORDER BY count(*) DESC`)
-	if err == nil {
-		defer cRows.Close()
+	if err != nil {
+		return nil, err
 	}
+	defer cRows.Close()
 	var clientStats []map[string]any
-	if err == nil {
-		for cRows.Next() {
-			var client string
-			var count int64
-			var tokens int64
-			if err := cRows.Scan(&client, &count, &tokens); err == nil {
-				clientStats = append(clientStats, map[string]any{
-					"client":       client,
-					"requests":     count,
-					"total_tokens": tokens,
-				})
-			}
+	for cRows.Next() {
+		var client string
+		var count int64
+		var tokens int64
+		if err := cRows.Scan(&client, &count, &tokens); err != nil {
+			return nil, err
 		}
+		clientStats = append(clientStats, map[string]any{
+			"client":       client,
+			"requests":     count,
+			"total_tokens": tokens,
+		})
+	}
+	if err := cRows.Err(); err != nil {
+		return nil, err
 	}
 
 	return map[string]any{

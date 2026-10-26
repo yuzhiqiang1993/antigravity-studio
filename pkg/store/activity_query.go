@@ -85,6 +85,9 @@ func (s *ActivityStore) listRecent(limit int, completedOnly bool) ([]model.Activ
 		}
 		results = append(results, l)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return results, nil
 }
 
@@ -515,6 +518,9 @@ func (s *ActivityStore) QueryLogsMulti(
 		}
 		items = append(items, l)
 	}
+	if err := rows.Err(); err != nil {
+		return model.ActivityLogPage{}, err
+	}
 
 	filteredTotal := total
 	if filter != nil && len(filter.Statuses) > 0 {
@@ -543,9 +549,13 @@ func (s *ActivityStore) QueryLogsMulti(
 func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
-	_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&todayRequests)
+	if err = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&todayRequests); err != nil {
+		return
+	}
 	var avgMs float64
-	_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM (SELECT duration_ms FROM activity_logs WHERE duration_ms > 0 ORDER BY timestamp DESC LIMIT 50)`).Scan(&avgMs)
+	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM (SELECT duration_ms FROM activity_logs WHERE duration_ms > 0 ORDER BY timestamp DESC LIMIT 50)`).Scan(&avgMs); err != nil {
+		return
+	}
 	avgLatencySec = avgMs / 1000.0
 	return
 }
@@ -571,86 +581,59 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 		limit = 50
 	}
 	if s.db == nil {
-		return facets, nil
+		return facets, fmt.Errorf("数据库未初始化")
 	}
 
+	// 与查询过滤共用客户端和路由表达式，避免候选计数与筛选口径分离。
 	groupQueries := []struct {
 		column string
+		where  string
 		out    *[]model.ActivityFilterFacet
 	}{
-		{"path", &facets.Endpoints},
-		{"coalesce(compression_state, '')", &facets.CompressionStates},
+		{"path", " WHERE path IS NOT NULL AND path != ''", &facets.Endpoints},
+		{"coalesce(compression_state, '')", " WHERE coalesce(compression_state, '') != ''", &facets.CompressionStates},
+		{clientKindCaseSQL(), " WHERE client_source IS NOT NULL AND client_source != ''", &facets.Clients},
+		{activityRouteKeySQL(), "", &facets.Routes},
 	}
 	for _, q := range groupQueries {
 		rows, err := s.db.Query(
-			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs WHERE "+q.column+" IS NOT NULL AND "+q.column+" != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
+			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs"+q.where+" GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
 			limit,
 		)
 		if err != nil {
-			continue
+			return facets, fmt.Errorf("查询日志筛选项失败: %w", err)
 		}
 		for rows.Next() {
 			var f model.ActivityFilterFacet
-			if err := rows.Scan(&f.Key, &f.Count); err == nil {
-				*q.out = append(*q.out, f)
+			if err := rows.Scan(&f.Key, &f.Count); err != nil {
+				rows.Close()
+				return facets, fmt.Errorf("读取日志筛选项失败: %w", err)
 			}
+			*q.out = append(*q.out, f)
 		}
+		err = rows.Err()
 		rows.Close()
-	}
-
-	// 来源客户端：按归并 kind 聚合（1:1 对齐 CMP ActivityClientKind 六类归并）。
-	// 复用查询层同一 CASE 派生表达式，保证 facets 计数与 clients 过滤口径一致。
-	clientRows, err := s.db.Query(
-		"SELECT "+clientKindCaseSQL()+" AS k, count(*) AS c FROM activity_logs WHERE client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
-		limit,
-	)
-	if err == nil {
-		for clientRows.Next() {
-			var f model.ActivityFilterFacet
-			if err := clientRows.Scan(&f.Key, &f.Count); err == nil {
-				facets.Clients = append(facets.Clients, f)
-			}
+		if err != nil {
+			return facets, fmt.Errorf("遍历日志筛选项失败: %w", err)
 		}
-		clientRows.Close()
 	}
 
-	// 路由维度：按 CMP routeKey 归并为官方直连 / 未知服务商 / 服务商名。
-	routeRows, err := s.db.Query(
-		"SELECT "+activityRouteKeySQL()+" AS k, count(*) AS c FROM activity_logs GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
-		limit,
-	)
-	if err == nil {
-		for routeRows.Next() {
-			var f model.ActivityFilterFacet
-			if err := routeRows.Scan(&f.Key, &f.Count); err == nil {
-				facets.Routes = append(facets.Routes, f)
-			}
-		}
-		routeRows.Close()
-	}
-
-	// 状态码分档：成功（2xx–3xx）/ 失败（4xx–5xx）/ 在途 / 有重试
-	// （1:1 对齐 CMP ActivityStatusKind）。
-	statusRows, err := s.db.Query(`SELECT
+	// 状态码分档：成功（2xx–3xx）/ 失败（4xx–5xx）/ 在途 / 有重试。
+	var success, failed, pending, retried int64
+	if err := s.db.QueryRow(`SELECT
 		coalesce(sum(case when status_code >= 200 and status_code < 400 then 1 else 0 end), 0),
 		coalesce(sum(case when status_code >= 400 then 1 else 0 end), 0),
 		coalesce(sum(case when status_code = 0 or status_code is null then 1 else 0 end), 0),
 		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
-		FROM activity_logs`)
-	if err == nil {
-		if statusRows.Next() {
-			var success, failed, pending, retried int64
-			if err := statusRows.Scan(&success, &failed, &pending, &retried); err == nil {
-				facets.Statuses = append(facets.Statuses,
-					model.ActivityFilterFacet{Key: "success", Count: success},
-					model.ActivityFilterFacet{Key: "failed", Count: failed},
-					model.ActivityFilterFacet{Key: "pending", Count: pending},
-					model.ActivityFilterFacet{Key: "retried", Count: retried},
-				)
-			}
-		}
-		statusRows.Close()
+		FROM activity_logs`).Scan(&success, &failed, &pending, &retried); err != nil {
+		return facets, fmt.Errorf("查询日志状态计数失败: %w", err)
 	}
+	facets.Statuses = append(facets.Statuses,
+		model.ActivityFilterFacet{Key: "success", Count: success},
+		model.ActivityFilterFacet{Key: "failed", Count: failed},
+		model.ActivityFilterFacet{Key: "pending", Count: pending},
+		model.ActivityFilterFacet{Key: "retried", Count: retried},
+	)
 
 	return facets, nil
 }

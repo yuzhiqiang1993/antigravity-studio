@@ -806,11 +806,15 @@ func (s *AccountStore) CreateCustomTag(tag string) error {
 		}
 	}
 
-	newTags := append(s.customTags, tag)
-	s.customTags = newTags
+	oldTags := s.customTags
+	s.customTags = append(s.customTags, tag)
 	accounts := make([]model.AccountInfo, len(s.accounts))
 	copy(accounts, s.accounts)
-	return s.saveAccountsLocked(accounts)
+	if err := s.saveAccountsLocked(accounts); err != nil {
+		s.customTags = oldTags
+		return err
+	}
+	return nil
 }
 
 // RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号
@@ -840,6 +844,7 @@ func (s *AccountStore) RenameCustomTag(oldTag, newTag string) error {
 	if !found {
 		updatedTags = append(updatedTags, newTag)
 	}
+	oldTags := s.customTags
 	s.customTags = updatedTags
 
 	// 2. 级联更新账号中的标签
@@ -861,7 +866,11 @@ func (s *AccountStore) RenameCustomTag(oldTag, newTag string) error {
 		}
 	}
 
-	return s.saveAccountsLocked(accounts)
+	if err := s.saveAccountsLocked(accounts); err != nil {
+		s.customTags = oldTags
+		return err
+	}
+	return nil
 }
 
 // DeleteCustomTag 删除全局自定义标签并级联从所有账号中移除
@@ -881,6 +890,7 @@ func (s *AccountStore) DeleteCustomTag(tag string) error {
 			updatedTags = append(updatedTags, t)
 		}
 	}
+	oldTags := s.customTags
 	s.customTags = updatedTags
 
 	// 2. 级联从所有账号中移除该标签
@@ -896,7 +906,11 @@ func (s *AccountStore) DeleteCustomTag(tag string) error {
 		accounts[i].Tags = newAccTags
 	}
 
-	return s.saveAccountsLocked(accounts)
+	if err := s.saveAccountsLocked(accounts); err != nil {
+		s.customTags = oldTags
+		return err
+	}
+	return nil
 }
 
 // CleanInvalidAccounts 清理除当前激活账号外所有状态为 ERROR 或已过期的账号
