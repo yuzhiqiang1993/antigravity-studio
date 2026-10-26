@@ -1430,11 +1430,9 @@ export const StudioService = {
     return call("StudioService.DeleteSession", sessionID);
   },
   /**
-   * DeleteSessions 单次事务删除多个会话，并逐项清理物理目录与宿主索引。
-   *
-   * 会话可能落在三个物理根目录（App / IDE / CLI）中的任一一个，删除必须逐根落实：
-   * 会话库行 + conversations/<id>.db(+wal/shm)/.pb + brain/<id> + 删除墓碑，
-   * 否则 IDE/CLI 端的会话会“假删除”并在下次刷新时复活。
+   * DeleteSessions 逐项清理各物理根目录与宿主索引，返回本地确认删除的会话数。
+   * 文件、汇总库和墓碑不构成跨资源事务；部分失败返回已提交数量及错误，不回滚本地。
+   * 宿主同步仅为 best-effort；本地成功不代表所有宿主同步成功。
    */
   deleteSessions(sessionIDs: string[]): Promise<number> {
     return call("StudioService.DeleteSessions", sessionIDs);
