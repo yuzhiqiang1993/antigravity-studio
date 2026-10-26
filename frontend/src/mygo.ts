@@ -1779,10 +1779,6 @@ export const StudioService = {
   renameSession(sessionID: string, newTitle: string): Promise<void> {
     return call("StudioService.RenameSession", sessionID, newTitle);
   },
-  /** ResetToHostActive 清空全部接力代跑映射、断路器与冷却状态，恢复由主账号原生服务（1:1 对齐 CMP AccountPoolManager.resetToHostActive） */
-  resetToHostActive(): Promise<void> {
-    return call("StudioService.ResetToHostActive");
-  },
   /** RestartProxy 重启代理服务 */
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);

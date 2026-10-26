@@ -1005,14 +1005,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 const email = acc.profile?.email || acc.id;
                 copyTextToClipboard(email, '已复制邮箱地址');
               },
-              onResetToHost:
-                isServingThis && (isFailoverRelay || isExpiringRelay)
-                  ? async () => {
-                      await StudioApi.resetToHostActive();
-                      await refreshServingState();
-                      notify.success('已清空接力代跑映射，恢复主账号优先服务');
-                    }
-                  : null,
               onConfigureProxy: () => {
                 setAccountForProxy(acc);
                 setShowProxyModal(true);

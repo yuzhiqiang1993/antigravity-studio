@@ -336,14 +336,6 @@ export const StudioApi = {
     }
   },
 
-  resetToHostActive: async (): Promise<void> => {
-    try {
-      await StudioService.resetToHostActive();
-    } catch (err) {
-      console.warn('[IPC] resetToHostActive fallback:', err);
-    }
-  },
-
   cancelOAuthFlow: async (): Promise<void> => {
     try {
       await StudioService.cancelOAuthFlow();
