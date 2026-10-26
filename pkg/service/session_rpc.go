@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -33,27 +35,22 @@ type sessionCustomMeta struct {
 	IsSubagent bool
 }
 
-// readSessionCustomMeta 读取会话 brain 目录下的 custom-meta.json 增强元数据（置顶、自定义标题、工作区、宿主客户端及子代理标记）
-func (s *StudioService) readSessionCustomMeta(sessionID string) sessionCustomMeta {
-	brainRoots := []string{
-		filepath.Join(s.paths.SharedRuntimeDir(), "brain", sessionID),
-		filepath.Join(filepath.Dir(s.paths.SharedRuntimeDir()), "antigravity-ide", "brain", sessionID),
-		filepath.Join(filepath.Dir(s.paths.SharedRuntimeDir()), "antigravity-cli", "brain", sessionID),
-	}
-	for _, bDir := range brainRoots {
-		if custom, ok := readSessionCustomMetaFromBrainDir(bDir); ok {
-			return custom
+// readSessionCustomMeta 目标根优先，再按列表既有顺序回退；同时保留原始 JSON 供旧元数据迁移。
+func (s *StudioService) readSessionCustomMeta(sessionID string, root sessionRoot) (sessionCustomMeta, []byte) {
+	for _, candidate := range append([]sessionRoot{root}, s.sessionRoots()...) {
+		if custom, raw := readSessionCustomMetaFromBrainDir(filepath.Join(candidate.rootDir, "brain", sessionID)); raw != nil {
+			return custom, raw
 		}
 	}
-	return sessionCustomMeta{}
+	return sessionCustomMeta{}, nil
 }
 
 // readSessionCustomMetaFromBrainDir 读取指定 brain 目录下的 custom-meta.json。
-func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, bool) {
+func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) {
 	customMetaFile := filepath.Join(bDir, "custom-meta.json")
 	data, err := os.ReadFile(customMetaFile)
 	if err != nil || len(data) == 0 {
-		return sessionCustomMeta{}, false
+		return sessionCustomMeta{}, nil
 	}
 	var meta struct {
 		CustomTitle string `json:"customTitle"`
@@ -65,7 +62,7 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, bool) {
 		IsSubagent  bool   `json:"isSubagent"`
 	}
 	if json.Unmarshal(data, &meta) != nil {
-		return sessionCustomMeta{}, false
+		return sessionCustomMeta{}, nil
 	}
 	custom := sessionCustomMeta{
 		Workspace:  meta.Workspace,
@@ -79,32 +76,88 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, bool) {
 	} else if meta.Title != "" {
 		custom.Title = meta.Title
 	}
-	return custom, true
+	return custom, data
 }
 
 // updateSessionCustomMeta 原子更新会话 brain 目录下的 custom-meta.json
-func (s *StudioService) updateSessionCustomMeta(sessionID string, transform func(map[string]any)) {
-	brainDir := filepath.Join(s.paths.SharedRuntimeDir(), "brain", sessionID)
-	_ = os.MkdirAll(brainDir, 0755)
-	customMetaPath := filepath.Join(brainDir, "custom-meta.json")
-	dataMap := make(map[string]any)
-	if raw, err := os.ReadFile(customMetaPath); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &dataMap)
+func (s *StudioService) updateSessionCustomMeta(root sessionRoot, sessionID string, transform func(map[string]json.RawMessage) error) error {
+	if !session.IsValidSessionID(sessionID) {
+		return fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	transform(dataMap)
-	dataMap["updatedAt"] = time.Now().UnixMilli()
-	if bytes, err := json.MarshalIndent(dataMap, "", "  "); err == nil {
-		_ = os.WriteFile(customMetaPath, bytes, 0644)
+	customMetaPath := filepath.Join(root.rootDir, "brain", sessionID, "custom-meta.json")
+	if err := checkSessionWritePath(root.rootDir, customMetaPath); err != nil {
+		return err
 	}
+	dataMap := make(map[string]json.RawMessage)
+	raw, err := os.ReadFile(customMetaPath)
+	if os.IsNotExist(err) {
+		// 旧版固定写 App 根；只在目标缺失时继承当前生效的完整 JSON，不改旧文件。
+		_, raw = s.readSessionCustomMeta(sessionID, root)
+		if raw == nil {
+			raw = []byte("{}")
+		}
+	} else if err != nil {
+		return fmt.Errorf("读取会话元数据: %w", err)
+	}
+	if err := json.Unmarshal(raw, &dataMap); err != nil {
+		return fmt.Errorf("解析会话元数据 %s: %w", customMetaPath, err)
+	}
+	if dataMap == nil {
+		return fmt.Errorf("会话元数据必须为 JSON 对象: %s", customMetaPath)
+	}
+	if err := transform(dataMap); err != nil {
+		return err
+	}
+	dataMap["updatedAt"] = json.RawMessage(fmt.Sprintf("%d", time.Now().UnixMilli()))
+	data, err := json.MarshalIndent(dataMap, "", "  ")
+	if err != nil {
+		return fmt.Errorf("编码会话元数据: %w", err)
+	}
+	if err := store.WriteFileAtomically(customMetaPath, data, true); err != nil {
+		return fmt.Errorf("写入会话元数据: %w", err)
+	}
+	return nil
+}
+
+// 根目录由 sessionRoots 提供；不允许其下的符号链接将写入或删除引向外部。
+func checkSessionWritePath(rootDir, path string) error {
+	rel, err := filepath.Rel(rootDir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("会话路径超出数据目录: %s", path)
+	}
+	current := rootDir
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("会话写入路径不能为符号链接: %s", current)
+		}
+	}
+	return nil
 }
 
 // TogglePinSession 切换会话置顶状态
 func (s *StudioService) TogglePinSession(sessionID string) error {
-	s.updateSessionCustomMeta(sessionID, func(meta map[string]any) {
-		current, _ := meta["isPinned"].(bool)
-		meta["isPinned"] = !current
+	root, _, err := s.sessionMutationTarget(sessionID)
+	if err != nil {
+		return err
+	}
+	return s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
+		var current bool
+		if raw, ok := meta["isPinned"]; ok {
+			if err := json.Unmarshal(raw, &current); err != nil {
+				return fmt.Errorf("解析会话置顶状态: %w", err)
+			}
+		}
+		meta["isPinned"] = json.RawMessage(fmt.Sprintf("%t", !current))
+		return nil
 	})
-	return nil
 }
 
 // GetSessions 条件筛选并返回跨端会话列表
@@ -258,19 +311,13 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 
 // sessionRootFor 定位会话所在的物理根目录（App / IDE / CLI）。
 func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
-	for _, root := range s.sessionRoots() {
-		if dirExists(filepath.Join(root.rootDir, "brain", sessionID)) ||
-			fileExists(filepath.Join(root.rootDir, "conversations", sessionID+".db")) ||
-			fileExists(filepath.Join(root.rootDir, "conversations", sessionID+".pb")) {
-			return root, true
-		}
-	}
-	return sessionRoot{}, false
+	root, _, err := s.sessionMutationTarget(sessionID)
+	return root, err == nil
 }
 
 // sessionCurrentTitle 读取会话当前标题（自定义标题优先）。
 func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) string {
-	if custom := s.readSessionCustomMeta(sessionID); strings.TrimSpace(custom.Title) != "" {
+	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Title) != "" {
 		return strings.TrimSpace(custom.Title)
 	}
 	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
@@ -292,11 +339,11 @@ func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) 
 
 // sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。
 func (s *StudioService) sessionWorkspaceName(sessionID string, root sessionRoot) string {
+	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
+		return filepath.Base(custom.Workspace)
+	}
 	if workspace := session.ReadSessionDBWorkspace(filepath.Join(root.rootDir, "conversations", sessionID+".db")); workspace != "" {
 		return filepath.Base(workspace)
-	}
-	if custom := s.readSessionCustomMeta(sessionID); strings.TrimSpace(custom.Workspace) != "" {
-		return filepath.Base(custom.Workspace)
 	}
 	return ""
 }
@@ -395,113 +442,206 @@ func (s *StudioService) firstUsableAccount() *model.AccountInfo {
 
 // RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
 func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
-	dbPath := filepath.Join(s.paths.SharedRuntimeDir(), "conversation_summaries.db")
-	sourceType := model.SessionSourceCLI
-
-	if fi, err := os.Stat(dbPath); err == nil && !fi.IsDir() {
-		dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath)
-		db, err := sql.Open("sqlite", dsn)
-		if err != nil {
-			return err
-		}
-		defer db.Close()
-
-		var source string
-		if err := db.QueryRow("SELECT source FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&source); err == nil {
-			sourceType = sessionSourceTypeFromDB(source)
-		}
-
-		if _, err := db.Exec("UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
-			return err
-		}
+	root, sourceType, err := s.sessionMutationTarget(sessionID)
+	if err != nil {
+		return err
 	}
-
-	s.updateSessionCustomMeta(sessionID, func(meta map[string]any) {
-		meta["customTitle"] = newTitle
-	})
-
+	if err := s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
+		meta["customTitle"], _ = json.Marshal(newTitle)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
+		return fmt.Errorf("会话 %s 本地标题已提交，但汇总库更新失败: %w", sessionID, err)
+	}
 	s.syncHostSessionRename(sourceType, sessionID, newTitle)
 	return nil
 }
 
 // DeleteSession 从数据库与物理磁盘彻底删除会话，并清理各宿主索引。
 func (s *StudioService) DeleteSession(sessionID string) error {
+	if !session.IsValidSessionID(sessionID) {
+		return fmt.Errorf("无效会话 ID: %q", sessionID)
+	}
 	_, err := s.DeleteSessions([]string{sessionID})
 	return err
 }
 
-// DeleteSessions 单次事务删除多个会话，并逐项清理物理目录与宿主索引。
-//
-// 会话可能落在三个物理根目录（App / IDE / CLI）中的任一一个，删除必须逐根落实：
-// 会话库行 + conversations/<id>.db(+wal/shm)/.pb + brain/<id> + 删除墓碑，
-// 否则 IDE/CLI 端的会话会“假删除”并在下次刷新时复活。
+// DeleteSessions 逐项清理各物理根目录与宿主索引，返回本地确认删除的会话数。
+// 文件、汇总库和墓碑不构成跨资源事务；部分失败返回已提交数量及错误，不回滚本地。
+// 宿主同步仅为 best-effort；本地成功不代表所有宿主同步成功。
 func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	cleaned := validSessionIDs(sessionIDs)
 	if len(cleaned) == 0 {
 		return 0, nil
 	}
 
+	results := make(map[string]sessionDeleteResult, len(cleaned))
 	for _, root := range s.sessionRoots() {
-		if !dirExists(root.rootDir) {
+		local, rootErr := deleteSessionsFromRoot(root.rootDir, cleaned)
+		for _, id := range cleaned {
+			result := results[id]
+			result.found = result.found || local[id].found
+			if err := errors.Join(rootErr, local[id].err); err != nil {
+				result.err = errors.Join(result.err, fmt.Errorf("%s: %w", root.rootDir, err))
+			}
+			results[id] = result
+		}
+	}
+	deleted := 0
+	var failures []error
+	for _, id := range cleaned {
+		result := results[id]
+		if result.err != nil {
+			failures = append(failures, fmt.Errorf("会话 %s 本地删除未完成（可能已部分清理）: %w", id, result.err))
 			continue
 		}
-		deleteSessionsFromRoot(root.rootDir, cleaned)
-	}
-
-	for _, sessionID := range cleaned {
-		s.syncHostSessionDelete(sessionID)
-	}
-	return len(cleaned), nil
-}
-
-// deleteSessionsFromRoot 在指定根目录下彻底删除会话文件、库行并写入删除墓碑。
-func deleteSessionsFromRoot(rootDir string, sessionIDs []string) {
-	deleteSessionSummaryRows(rootDir, sessionIDs)
-
-	for _, sessionID := range sessionIDs {
-		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb"} {
-			_ = os.Remove(filepath.Join(rootDir, "conversations", sessionID+suffix))
+		if result.found {
+			deleted++
 		}
-		_ = os.RemoveAll(filepath.Join(rootDir, "brain", sessionID))
+		s.syncHostSessionDelete(id)
 	}
-
-	markSessionsDeleted(rootDir, sessionIDs)
+	if err := errors.Join(failures...); err != nil {
+		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
+	}
+	return deleted, nil
 }
 
-// deleteSessionSummaryRows 从根目录的 conversation_summaries.db 中移除会话行。
-func deleteSessionSummaryRows(rootDir string, sessionIDs []string) {
-	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
-	if !fileExists(dbPath) {
-		return
+type sessionDeleteResult struct {
+	found bool
+	err   error
+}
+
+// 每根只提交一次汇总库事务、一次墓碑；文件错误逐 ID 保留，不阻断其他会话。
+func deleteSessionsFromRoot(rootDir string, sessionIDs []string) (map[string]sessionDeleteResult, error) {
+	results := make(map[string]sessionDeleteResult, len(sessionIDs))
+	if _, err := os.Stat(rootDir); os.IsNotExist(err) {
+		return results, nil
+	} else if err != nil {
+		return results, err
 	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath))
+	for _, path := range []string{
+		filepath.Join(rootDir, "conversations"),
+		filepath.Join(rootDir, ".trash", "deleted_sessions.txt"),
+	} {
+		if err := checkSessionWritePath(rootDir, path); err != nil {
+			return results, err
+		}
+	}
+	db, err := openSessionSummary(rootDir)
 	if err != nil {
-		return
+		return results, fmt.Errorf("打开汇总库: %w", err)
+	}
+	if db != nil {
+		defer db.Close()
+		tx, err := db.Begin()
+		if err != nil {
+			return results, fmt.Errorf("开始汇总库事务: %w", err)
+		}
+		defer tx.Rollback()
+		for _, id := range sessionIDs {
+			result, err := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", id)
+			if err != nil {
+				return results, fmt.Errorf("删除汇总库行 %s: %w", id, err)
+			}
+			rows, err := result.RowsAffected()
+			if err != nil {
+				return results, err
+			}
+			results[id] = sessionDeleteResult{found: rows > 0}
+		}
+		if err := tx.Commit(); err != nil {
+			return results, fmt.Errorf("提交汇总库删除: %w", err)
+		}
+	}
+	var completed []string
+	for _, id := range sessionIDs {
+		result := results[id]
+		found, err := deleteSessionFiles(rootDir, id)
+		result.found, result.err = result.found || found, err
+		results[id] = result
+		if err == nil {
+			completed = append(completed, id)
+		}
+	}
+	if len(completed) > 0 {
+		if err := markSessionsDeleted(rootDir, completed); err != nil {
+			for _, id := range completed {
+				result := results[id]
+				result.err = fmt.Errorf("写入删除墓碑: %w", err)
+				results[id] = result
+			}
+		}
+	}
+	return results, nil
+}
+
+func deleteSessionFiles(rootDir, sessionID string) (bool, error) {
+	if err := checkSessionWritePath(rootDir, filepath.Join(rootDir, "brain", sessionID)); err != nil {
+		return false, err
+	}
+	found := false
+	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb"} {
+		if err := os.Remove(filepath.Join(rootDir, "conversations", sessionID+suffix)); err == nil {
+			found = true
+		} else if !os.IsNotExist(err) {
+			return found, fmt.Errorf("删除会话文件: %w", err)
+		}
+	}
+	brainDir := filepath.Join(rootDir, "brain", sessionID)
+	if _, err := os.Lstat(brainDir); err == nil {
+		found = true
+	} else if !os.IsNotExist(err) {
+		return found, err
+	}
+	if err := os.RemoveAll(brainDir); err != nil {
+		return found, fmt.Errorf("删除会话 brain: %w", err)
+	}
+	return found, nil
+}
+
+// 缺少汇总库是正常情况；已存在但不可读、损坏或执行失败必须向上传播。
+func openSessionSummary(rootDir string) (*sql.DB, error) {
+	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	if err := checkSessionWritePath(rootDir, dbPath); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath))
+}
+
+func execSessionSummary(rootDir, query string, args ...any) (int64, error) {
+	db, err := openSessionSummary(rootDir)
+	if err != nil || db == nil {
+		return 0, err
 	}
 	defer db.Close()
-
-	tx, err := db.Begin()
+	result, err := db.Exec(query, args...)
 	if err != nil {
-		return
+		return 0, err
 	}
-	for _, sessionID := range sessionIDs {
-		if _, err := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", sessionID); err != nil {
-			_ = tx.Rollback()
-			return
-		}
-	}
-	_ = tx.Commit()
+	return result.RowsAffected()
 }
 
 // markSessionsDeleted 写入删除墓碑（对齐 CMP markSessionsAsDeleted），
 // 防止宿主索引或 brain 目录残留导致会话在下次扫描时死灰复然。
-func markSessionsDeleted(rootDir string, sessionIDs []string) {
-	trashDir := filepath.Join(rootDir, ".trash")
-	if err := os.MkdirAll(trashDir, 0o755); err != nil {
-		return
+func markSessionsDeleted(rootDir string, sessionIDs []string) error {
+	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
+	raw, err := os.ReadFile(markerPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
 	}
-	markerPath := filepath.Join(trashDir, "deleted_sessions.txt")
-	existing := loadDeletedSessionIDs(rootDir)
+	existing := make(map[string]bool)
+	for _, line := range strings.Split(string(raw), "\n") {
+		if id := strings.TrimSpace(line); id != "" {
+			existing[id] = true
+		}
+	}
 
 	var builder strings.Builder
 	for id := range existing {
@@ -516,7 +656,7 @@ func markSessionsDeleted(rootDir string, sessionIDs []string) {
 		builder.WriteString(id)
 		builder.WriteString("\n")
 	}
-	_ = os.WriteFile(markerPath, []byte(builder.String()), 0o644)
+	return store.WriteFileAtomically(markerPath, []byte(builder.String()), true)
 }
 
 func validSessionIDs(sessionIDs []string) []string {
@@ -524,7 +664,7 @@ func validSessionIDs(sessionIDs []string) []string {
 	out := make([]string, 0, len(sessionIDs))
 	for _, raw := range sessionIDs {
 		id := strings.TrimSpace(raw)
-		if id == "" || filepath.Base(id) != id {
+		if !session.IsValidSessionID(id) {
 			continue
 		}
 		if _, exists := seen[id]; exists {
@@ -538,35 +678,20 @@ func validSessionIDs(sessionIDs []string) []string {
 
 // MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。
 func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
-	dbPath := filepath.Join(s.paths.SharedRuntimeDir(), "conversation_summaries.db")
-	sourceType := model.SessionSourceCLI
-
-	if fi, err := os.Stat(dbPath); err == nil && !fi.IsDir() {
-		dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath)
-		db, err := sql.Open("sqlite", dsn)
-		if err != nil {
-			return err
-		}
-		defer db.Close()
-
-		var source string
-		if err := db.QueryRow("SELECT source FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&source); err == nil {
-			sourceType = sessionSourceTypeFromDB(source)
-		}
-
-		workspaceURIs, err := json.Marshal([]string{newWorkspace})
-		if err != nil {
-			return err
-		}
-		if _, err := db.Exec("UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?", string(workspaceURIs), sessionID); err != nil {
-			return err
-		}
+	root, sourceType, err := s.sessionMutationTarget(sessionID)
+	if err != nil {
+		return err
 	}
-
-	s.updateSessionCustomMeta(sessionID, func(meta map[string]any) {
-		meta["workspacePath"] = newWorkspace
-	})
-
+	if err := s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
+		meta["workspacePath"], _ = json.Marshal(newWorkspace)
+		return nil
+	}); err != nil {
+		return err
+	}
+	workspaceURIs, _ := json.Marshal([]string{newWorkspace})
+	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?", string(workspaceURIs), sessionID); err != nil {
+		return fmt.Errorf("会话 %s 本地工作区已提交，但汇总库更新失败: %w", sessionID, err)
+	}
 	s.syncHostSessionWorkspace(sourceType, sessionID, newWorkspace)
 	return nil
 }
@@ -598,6 +723,8 @@ func sessionSourceTypeFromDB(source string) model.SessionSourceType {
 	}
 }
 
+// 宿主同步保持 best-effort：bool false 也可能表示无匹配项，不能据此判定 RPC 失败。
+// 本地成功不代表所有宿主同步成功；可观测的后台广播错误仅记录日志。
 func (s *StudioService) syncHostSessionRename(sourceType model.SessionSourceType, sessionID string, newTitle string) {
 	home, _ := os.UserHomeDir()
 	stateDB, _ := host.ResolveStateDbPath(model.HostTypeIDE)
@@ -607,9 +734,11 @@ func (s *StudioService) syncHostSessionRename(sourceType model.SessionSourceType
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
 		defer cancel()
-		_, _ = s.hostManager.GetConnectRPCHandler().BroadcastConversationAnnotations(ctx, sessionID, newTitle)
+		if _, err := s.hostManager.GetConnectRPCHandler().BroadcastConversationAnnotations(ctx, sessionID, newTitle); err != nil {
+			log.Printf("[Session] broadcast rename %s: %v", sessionID, err)
+		}
 	}()
 }
 
@@ -622,9 +751,11 @@ func (s *StudioService) syncHostSessionDelete(sessionID string) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
 		defer cancel()
-		_, _ = s.hostManager.GetConnectRPCHandler().BroadcastDeleteCascade(ctx, sessionID)
+		if _, err := s.hostManager.GetConnectRPCHandler().BroadcastDeleteCascade(ctx, sessionID); err != nil {
+			log.Printf("[Session] broadcast delete %s: %v", sessionID, err)
+		}
 	}()
 }
 
