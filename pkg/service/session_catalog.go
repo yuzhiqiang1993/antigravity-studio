@@ -29,15 +29,6 @@ const (
 	sessionDefaultTitlePrefix = "会话 "
 )
 
-// sessionStrictSubagentFilter 是否把「官方 subagents 元数据标记为子会话」的条目一并剔除。
-//
-// CMP 的子代理判定只认 pb 索引 Field 23 / 转录前 5 行特征 / custom-meta，
-// 因此会漏出那些「brain 下已有 subagents/<id>.json、但 pb 未置 Field 23」的子代理（本机 29 条）。
-// 默认 false = 1:1 复现 CMP 的计数（本机 197）；改为 true 则呈现真正的顶级会话（本机 168）。
-//
-// 仅作为对齐开关，运行时不会修改。
-var sessionStrictSubagentFilter = false
-
 // sessionRoot 会话物理存储根目录。
 type sessionRoot struct {
 	sourceType model.SessionSourceType
@@ -126,10 +117,7 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
 	candidates := s.collectSessionCandidates()
-	var subagents map[string]bool
-	if sessionStrictSubagentFilter {
-		subagents = s.subagentChildIndex()
-	}
+	subagents := s.subagentChildIndex()
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 	var root sessionRoot
 	var sourceType model.SessionSourceType
@@ -254,7 +242,8 @@ func (s *StudioService) resolveSessionCandidate(
 	}
 
 	custom, _ := s.readSessionCustomMeta(id, root)
-	if custom.IsSubagent || (sessionStrictSubagentFilter && subagents[id]) || (candidate.index != nil && candidate.index.IsSubagent) {
+	// 官方父会话元数据可先于摘要索引的子代理标记落盘，不能仅依赖索引或标题。
+	if custom.IsSubagent || subagents[id] || (candidate.index != nil && candidate.index.IsSubagent) {
 		return model.SessionItem{}, false, false
 	}
 	if hasTranscript && transcriptHasSubagentMarkerFile(transcriptPath) {
