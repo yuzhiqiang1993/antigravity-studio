@@ -27,6 +27,13 @@ import type {
 
 export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels';
 
+export function requireHostStatuses(value: unknown, method: string): HostDetailedStatus[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${method}: expected a non-empty host status array, received ${value === null ? 'null' : Array.isArray(value) ? '[]' : typeof value}`);
+  }
+  return value as HostDetailedStatus[];
+}
+
 /**
  * 会话查询过滤参数（snake_case，与 Go 端 `model.SessionFilter` 的 json tag 严格对齐）。
  */
@@ -577,23 +584,11 @@ export const StudioApi = {
   },
 
   // Host Environments & Proxy Controls
-  getHosts: async (): Promise<HostDetailedStatus[]> => {
-    try {
-      return ((await StudioService.getHosts()) as unknown as HostDetailedStatus[]) || [];
-    } catch (err) {
-      console.warn('[IPC] getHosts fallback:', err);
-      return [];
-    }
-  },
+  getHosts: async (): Promise<HostDetailedStatus[]> =>
+    requireHostStatuses(await StudioService.getHosts(), 'StudioService.GetHosts'),
 
-  refreshHosts: async (): Promise<HostDetailedStatus[]> => {
-    try {
-      return ((await StudioService.refreshHosts()) as unknown as HostDetailedStatus[]) || [];
-    } catch (err) {
-      console.warn('[IPC] refreshHosts fallback:', err);
-      return [];
-    }
-  },
+  refreshHosts: async (): Promise<HostDetailedStatus[]> =>
+    requireHostStatuses(await StudioService.refreshHosts(), 'StudioService.RefreshHosts'),
 
   checkHostVersions: async (force: boolean = false): Promise<HostDetailedStatus[]> => {
     try {
@@ -668,14 +663,7 @@ export const StudioApi = {
   },
 
   // Overview cockpit
-  getOverviewData: async () => {
-    try {
-      return (await StudioService.getOverviewData()) as any;
-    } catch (err) {
-      console.warn('[IPC] getOverviewData fallback:', err);
-      return null;
-    }
-  },
+  getOverviewData: async () => (await StudioService.getOverviewData()) as any,
 
   // Sessions Roaming
   getSessions: async (filter: SessionQueryFilter = {}): Promise<SessionItem[]> => {

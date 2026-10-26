@@ -6,12 +6,28 @@ import type {
   TopologyEvent,
   ActiveSessionTrack,
 } from '../types';
-import { StudioApi } from '../ipc/bindings';
+import { StudioApi, requireHostStatuses } from '../ipc/bindings';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 
 const RECENT_LOG_LIMIT = 20;
 let recentLogsRequest = 0;
+// Both snapshot endpoints write hosts; only the latest-started request may commit them.
+let hostsRequest = 0;
 const hostProxyOperations = new Set<string>();
+
+function hostProxyKey(hostType: string): string {
+  return hostType === 'standalone_app' ? 'app' : hostType === 'vscode' ? 'extension' : hostType;
+}
+
+function mergeHostSnapshot(hosts: HostDetailedStatus[], current: HostDetailedStatus[]): HostDetailedStatus[] {
+  return hosts.map((host) => {
+    const key = hostProxyKey(host.type);
+    if (!hostProxyOperations.has(key)) return host;
+    const previous = current.find((item) => hostProxyKey(item.type) === key);
+    // 探测仍更新其它字段，但不能覆盖正在操作的宿主的乐观接入状态。
+    return previous ? { ...host, integration_state: previous.integration_state } : host;
+  });
+}
 
 function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
   return [...new Map(logs.filter((log) => log.id && log.status_code !== 0)
@@ -90,8 +106,9 @@ function hostsEqual(a: HostDetailedStatus[], b: HostDetailedStatus[]): boolean {
 export interface OverviewState {
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
-  /** 首次宿主探测是否已有结果：区分「探测中」与「确实没有安装」 */
+  /** 首次宿主探测已结束（成功或失败）；安装态只能依据 hosts 中的记录。 */
   hostsLoaded: boolean;
+  hostsError: string | null;
   recentLogs: ActivityLog[];
   latestEvent: TopologyEvent | null;
   activeSessions: ActiveSessionTrack[];
@@ -99,7 +116,8 @@ export interface OverviewState {
 
   fetchSummary: () => Promise<void>;
   fetchOverviewData: () => Promise<void>;
-  fetchHosts: (fresh?: boolean) => Promise<void>;
+  /** Background-safe: resolves with the diagnostic error, or null on success. */
+  fetchHosts: (fresh?: boolean) => Promise<string | null>;
   fetchRecentLogs: () => Promise<void>;
   applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
@@ -114,6 +132,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   summary: null,
   hosts: [],
   hostsLoaded: false,
+  hostsError: null,
   recentLogs: [],
   latestEvent: null,
   activeSessions: [],
@@ -132,44 +151,54 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   fetchOverviewData: async () => {
+    const request = ++hostsRequest;
     try {
       const data = await StudioApi.getOverviewData();
-      if (data) {
-        if (data.hosts) {
-          const nextHosts = data.hosts as any;
-          set((state) =>
-            state.hostsLoaded && hostsEqual(state.hosts, nextHosts)
-              ? state
-              : { hosts: nextHosts, hostsLoaded: true }
-          );
-        }
-        const sessions = data.topology_sessions ?? data.active_sessions;
-        if (Array.isArray(sessions)) {
-          const nextSessions = sessions.map(mapSessionToTrack);
-          set((state) =>
-            activeSessionTracksEqual(state.activeSessions, nextSessions)
-              ? state
-              : { activeSessions: nextSessions }
-          );
-        }
+      if (!data) throw new Error('StudioService.GetOverviewData: no overview data returned');
+      // Session updates are independent of host freshness and host payload validation.
+      const sessions = data.topology_sessions ?? data.active_sessions;
+      if (Array.isArray(sessions)) {
+        const nextSessions = sessions.map(mapSessionToTrack);
+        set((state) =>
+          activeSessionTracksEqual(state.activeSessions, nextSessions)
+            ? state
+            : { activeSessions: nextSessions }
+        );
       }
+      if (request !== hostsRequest) return;
+      const hosts = requireHostStatuses(data.hosts, 'StudioService.GetOverviewData.hosts');
+      set((state) => {
+        const nextHosts = mergeHostSnapshot(hosts, state.hosts);
+        return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
+          ? state
+          : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
+      });
     } catch (e) {
       console.error('[useOverviewStore] fetchOverviewData error:', e);
+      if (request === hostsRequest) {
+        set({ hostsLoaded: true, hostsError: e instanceof Error ? e.message : String(e) });
+      }
     }
   },
 
   fetchHosts: async (fresh: boolean = false) => {
+    const request = ++hostsRequest;
     try {
       const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
-      set((state) =>
-        state.hostsLoaded && hostsEqual(state.hosts, hosts)
-          ? state
-          : { hosts, hostsLoaded: true }
-      );
+      if (request === hostsRequest) {
+        set((state) => {
+          const nextHosts = mergeHostSnapshot(hosts, state.hosts);
+          return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
+            ? state
+            : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
+        });
+      }
+      return null;
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
-      // 探测失败也要结束骨架屏，否则会永久停在加载态
-      set({ hostsLoaded: true });
+      const error = e instanceof Error ? e.message : String(e);
+      if (request === hostsRequest) set({ hostsLoaded: true, hostsError: error });
+      return error;
     }
   },
 
@@ -235,7 +264,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
               typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
             version: event.version || h.version,
             install_path: event.install_path || h.install_path,
-            integration_state: nextState,
+            integration_state: hostProxyOperations.has(hostProxyKey(h.type)) ? h.integration_state : nextState,
           };
         }
         return h;
@@ -247,7 +276,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   toggleHostProxy: async (hostType: string, enabled: boolean) => {
-    const key = hostType === 'standalone_app' ? 'app' : hostType === 'vscode' ? 'extension' : hostType;
+    const key = hostProxyKey(hostType);
     if (hostProxyOperations.has(key)) throw new Error('Host proxy operation already in progress');
     hostProxyOperations.add(key);
     const matchesHost = (host: HostDetailedStatus) =>
@@ -277,12 +306,9 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       }));
       throw err;
     } finally {
-      // 异步与后端真实探测状态保持最终一致性
-      try {
-        await get().fetchHosts();
-      } finally {
-        hostProxyOperations.delete(key);
-      }
+      hostProxyOperations.delete(key);
+      // 对账不阻塞操作结束；fetchHosts 内部捕获并记录探测错误。
+      void get().fetchHosts();
     }
   },
 

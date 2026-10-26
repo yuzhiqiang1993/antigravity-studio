@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../types';
 import {
@@ -127,6 +128,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   className,
 }) => {
   const { s } = useTranslation();
+  const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
+  const hostsError = useOverviewStore((state) => state.hostsError);
+  const missingHostStatus = hostsError || hostsLoaded ? s.commonUnknown : s.hostStatusChecking;
   const [showIdleExpanded, setShowIdleExpanded] = useState(false);
   const isBusy = !!operatingHost;
 
@@ -272,6 +276,11 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
 
   return (
     <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>
+      {hostsError && (
+        <div role="status" className="mb-2 text-xs text-[var(--md-sys-color-error)] break-words">
+          {s.hostStatusCheckFailed.replace('$error', () => hostsError)}
+        </div>
+      )}
       {/* 活跃接入通道机架列表 */}
       <div>
         {connectedKeys.length === 0 ? (
@@ -357,7 +366,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 官方直连' : '待命就绪'}
+                          {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? '已运行 · 官方直连' : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -382,7 +391,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                           <span>接入</span>
                         </button>
-                      ) : (
+                      ) : h ? (
                         <a
                           href={key === 'cli' ? meta.officialUrl : meta.downloadUrl}
                           title={key === 'cli' ? s.hostCliInstallManualHint : undefined}
@@ -393,7 +402,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           <Download size={10} />
                           <span>{key === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
-                      )}
+                      ) : null}
                       <HostCompactControls
                         hostKey={key}
                         isInstalled={isInstalled}
@@ -415,6 +424,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 key={key}
                 hostKey={key}
                 host={hostMap[key]}
+                missingHostStatus={missingHostStatus}
                 activeCount={activeSessionCounts[key] ?? 0}
                 actualPort={actualPort}
                 isDark={isDark}
@@ -539,7 +549,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9px] text-slate-400 truncate">
-                          {!isInstalled ? '未安装' : isRunning ? '已运行 · 官方直连' : '待命就绪'}
+                          {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? '已运行 · 官方直连' : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -564,7 +574,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                           <span>接入</span>
                         </button>
-                      ) : (
+                      ) : idleHost ? (
                         <a
                           href={idleKey === 'cli' ? idleMeta.officialUrl : idleMeta.downloadUrl}
                           title={idleKey === 'cli' ? s.hostCliInstallManualHint : undefined}
@@ -575,7 +585,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           <Download size={9} />
                           <span>{idleKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
-                      )}
+                      ) : null}
                       <HostCompactControls
                         hostKey={idleKey}
                         isInstalled={isInstalled}
@@ -660,6 +670,7 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
 interface HostChannelBayItemProps {
   hostKey: HostKey;
   host?: HostDetailedStatus;
+  missingHostStatus: string;
   activeCount: number;
   actualPort: number;
   isDark: boolean;
@@ -682,6 +693,7 @@ interface HostChannelBayItemProps {
 const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   hostKey,
   host,
+  missingHostStatus,
   activeCount,
   actualPort,
   isDark,
@@ -850,7 +862,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         <div className="shrink-0 flex items-center">
           {!isInstalled ? (
             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
-              未安装
+              {host ? s.hostStatusNotInstalled : missingHostStatus}
             </span>
           ) : hostKey === 'cli' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
@@ -880,7 +892,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           {!isInstalled ? (
             <span className="text-slate-500 dark:text-slate-400 truncate text-[10px]">
-              {meta.onboardingDesc}
+              {host ? meta.onboardingDesc : missingHostStatus}
             </span>
           ) : isConnected ? (
             <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
@@ -921,16 +933,18 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           {!isInstalled ? (
             /* 未安装状态 */
             <>
-              <a
-                href={meta.officialUrl}
-                title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-              >
-                <Download size={11} />
-                <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
-              </a>
+              {host && (
+                <a
+                  href={meta.officialUrl}
+                  title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Download size={11} />
+                  <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
+                </a>
+              )}
 
               {onConfigurePath && (
                 <button
