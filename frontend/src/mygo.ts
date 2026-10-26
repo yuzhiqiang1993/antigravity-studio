@@ -353,45 +353,6 @@ export interface ActivityLogPage {
   statistics: ActivityStatistics;
 }
 
-/** ModelLatencyStat 单模型耗时与生成速率统计（1:1 对齐前端 ModelLatencyStat 契约）。 */
-export interface ModelLatencyStat {
-  modelId: string;
-  displayName: string | null;
-  sampleCount: number;
-  averageFirstTokenMs: number;
-  minFirstTokenMs: number;
-  maxFirstTokenMs: number;
-  p50FirstTokenMs: number;
-  p95FirstTokenMs: number;
-  averageDurationMs: number;
-  minDurationMs: number;
-  maxDurationMs: number;
-  p50DurationMs: number;
-  p95DurationMs: number;
-  averageTps: number | null;
-  minTps: number | null;
-  maxTps: number | null;
-  p50Tps: number | null;
-  throughputSampleCount: number;
-  p95MaxChunkGapMs: number;
-  totalStallCount: number;
-  completedCount: number;
-  totalRequests: number;
-}
-
-/** ModelLatencyOverview 模型耗时与速度综合统计（覆盖当前筛选条件的整库全量历史）。 */
-export interface ModelLatencyOverview {
-  activeModelCount: number;
-  totalCompletedRequests: number;
-  overallAvgTtft: number | null;
-  overallAvgTps: number | null;
-  overallAvgDuration: number;
-  maxAvgTtft: number;
-  maxAvgTps: number;
-  maxAvgDuration: number;
-  models: ModelLatencyStat[];
-}
-
 /** ActivityPayload 映射 activity_payloads SQLite 表 */
 export interface ActivityPayload {
   log_id: string;
@@ -633,7 +594,7 @@ export interface HostDetailedStatus {
 export interface HostStatusEvent {
   host_type: string;
   name: string;
-  is_installed?: boolean;
+  is_installed: boolean;
   install_path?: string;
   version?: string;
   is_running: boolean;
@@ -731,6 +692,45 @@ export interface ModelIdentityResolution {
   confidence: IdentityConfidence;
 }
 
+/** ModelLatencyOverview 模型耗时与速度综合统计（覆盖当前筛选条件的整库全量历史）。 */
+export interface ModelLatencyOverview {
+  activeModelCount: number;
+  totalCompletedRequests: number;
+  overallAvgTtft: number | null;
+  overallAvgTps: number | null;
+  overallAvgDuration: number;
+  maxAvgTtft: number;
+  maxAvgTps: number;
+  maxAvgDuration: number;
+  models: ModelLatencyStat[];
+}
+
+/** ModelLatencyStat 单模型耗时与生成速率统计（1:1 对齐前端 ModelLatencyStat 契约）。 */
+export interface ModelLatencyStat {
+  modelId: string;
+  displayName: string | null;
+  sampleCount: number;
+  averageFirstTokenMs: number;
+  minFirstTokenMs: number;
+  maxFirstTokenMs: number;
+  p50FirstTokenMs: number;
+  p95FirstTokenMs: number;
+  averageDurationMs: number;
+  minDurationMs: number;
+  maxDurationMs: number;
+  p50DurationMs: number;
+  p95DurationMs: number;
+  averageTps: number | null;
+  minTps: number | null;
+  maxTps: number | null;
+  p50Tps: number | null;
+  throughputSampleCount: number;
+  p95MaxChunkGapMs: number;
+  totalStallCount: number;
+  completedCount: number;
+  totalRequests: number;
+}
+
 export interface ModelPreset {
   id: string;
   name: string;
@@ -793,6 +793,37 @@ export interface ModelTokenLimits {
   input_token_limit_source: string;
   output_token_limit?: number;
   output_token_limit_source: string;
+}
+
+/**
+ * NetworkCheck 是体检中的一个分层探测项。
+ * 用户可见文案由前端按 ID 本地化，这里只承载状态与证据。
+ */
+export interface NetworkCheck {
+  id: string;
+  /** Status 取 ok / warn / fail / skip。 */
+  status: string;
+  latency_ms: number;
+  /** Detail 是可核对的原始证据（错误摘要），不参与本地化。 */
+  detail?: string;
+}
+
+/**
+ * NetworkDiagnosis 是一次网络体检的结果。
+ *
+ * 判定在 后端完成，只返回命中的规则 ID：前端据此选择本地化结论与建议，
+ * 避免把中文文案写死在 Go 里，也避免前后端各维护一份。
+ */
+export interface NetworkDiagnosis {
+  /** Status 取 ok / warn / fail。 */
+  status: string;
+  /** Issue 是命中的规则 ID；为空表示未发现异常。 */
+  issue?: string;
+  /** Checks 是全部探测项，供「查看详情」展开。 */
+  checks: NetworkCheck[];
+  /** AIAdvice 是可选的模型润色建议，为空表示未启用或调用失败。 */
+  ai_advice?: string;
+  checked_at: number;
 }
 
 /** NetworkProxyEndpoint 系统/环境代理端点（对齐 CMP NetworkProxyEndpoint）。 */
@@ -922,28 +953,6 @@ export interface OutboundProxyTestResult {
   /** Warning 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。 */
   warning?: string;
   error?: string;
-}
-
-/** NetworkCheck 是网络体检中的一个分层探测项。 */
-export interface NetworkCheck {
-  id: string;
-  /** ok / warn / fail / skip */
-  status: string;
-  latency_ms: number;
-  /** 可核对的原始证据，不参与本地化。 */
-  detail?: string;
-}
-
-/** NetworkDiagnosis 是一次网络体检的结果；结论文案由前端按 issue 本地化。 */
-export interface NetworkDiagnosis {
-  /** ok / warn / fail */
-  status: string;
-  /** 命中的规则 ID，空表示未发现异常。 */
-  issue?: string;
-  checks: NetworkCheck[];
-  /** 可选的模型润色建议，空表示未启用或调用失败。 */
-  ai_advice?: string;
-  checked_at: number;
 }
 
 /** OverviewData 全景调度驾驶舱综合状态数据 DTO */
@@ -1116,6 +1125,7 @@ export interface RelayServingAssignment {
 
 /** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。 */
 export interface RuntimePerformanceSnapshot {
+  /** nil 表示未支持或采集失败；成功采集的零保留为 0，JSON 不省略字段。 */
   process_cpu_percent: number | null;
   normalized_cpu_percent: number | null;
   system_cpu_percent: number | null;
@@ -1209,8 +1219,13 @@ export interface UpdateCheckResult {
   latest_version: string;
   release_url: string;
   release_notes: string;
+  /**
+   * DownloadURL is empty without a matching asset and both signature sidecars.
+   * A non-empty value still requires signature/digest verification on download.
+   */
   download_url: string;
   published_at: string;
+  /** AssetName identifies a matching MyGo asset, even if signing metadata is absent. */
   asset_name?: string;
   asset_size?: number;
 }
@@ -1428,6 +1443,22 @@ export const StudioService = {
   deleteSingleModel(bindingID: string): Promise<void> {
     return call("StudioService.DeleteSingleModel", bindingID);
   },
+  /**
+   * DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
+   *
+   * 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
+   */
+  diagnoseNetwork(): Promise<NetworkDiagnosis> {
+    return call("StudioService.DiagnoseNetwork");
+  },
+  /**
+   * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
+   *
+   * 失败（未登录、网络不通、模型不支持）一律返回空串，前端保留规则文案。
+   */
+  explainNetworkDiagnosis(diag: NetworkDiagnosis): Promise<string> {
+    return call("StudioService.ExplainNetworkDiagnosis", diag);
+  },
   /** ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式（对齐 KMP 标准 JSON 数组格式） */
   exportAccounts(): Promise<string> {
     return call("StudioService.ExportAccounts");
@@ -1482,10 +1513,6 @@ export const StudioService = {
   getActivityLogs(query: ActivityLogFilter | null): Promise<ActivityLogPage | null> {
     return call("StudioService.GetActivityLogs", query);
   },
-  /** GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。 */
-  getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
-    return call("StudioService.GetModelLatencyStats", query);
-  },
   /**
    * GetAiTitleModelOptions 返回 AI 标题可选的模型。
    *
@@ -1535,13 +1562,13 @@ export const StudioService = {
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
   },
-  /** RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性） */
-  refreshHosts(): Promise<HostDetailedStatus[]> {
-    return call("StudioService.RefreshHosts");
-  },
   /** GetLogPayload 获取请求与响应详细数据 */
   getLogPayload(logID: string): Promise<ActivityPayload | null> {
     return call("StudioService.GetLogPayload", logID);
+  },
+  /** GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。 */
+  getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
+    return call("StudioService.GetModelLatencyStats", query);
   },
   /** GetModelPresets 获取受支持的全部 35 个服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt） */
   getModelPresets(): Promise<ModelPreset[]> {
@@ -1674,7 +1701,7 @@ export const StudioService = {
   importManualToken(token: string): Promise<AccountInfo | null> {
     return call("StudioService.ImportManualToken", token);
   },
-  /** InjectHostProxy 自动注入宿主代理配置并广播事件 */
+  /** InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
   injectHostProxy(hostType: string): Promise<void> {
     return call("StudioService.InjectHostProxy", hostType);
   },
@@ -1686,24 +1713,6 @@ export const StudioService = {
   inspectOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> {
     return call("StudioService.InspectOutboundProxy", cfg);
   },
-
-  /**
-   * DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
-   *
-   * 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
-   */
-  diagnoseNetwork(): Promise<NetworkDiagnosis> {
-    return call("StudioService.DiagnoseNetwork");
-  },
-
-  /**
-   * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
-   *
-   * 失败（未登录、网络不通、模型不支持）一律返回空串，前端保留规则文案。
-   */
-  explainNetworkDiagnosis(diag: NetworkDiagnosis): Promise<string> {
-    return call("StudioService.ExplainNetworkDiagnosis", diag);
-  },
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
@@ -1712,7 +1721,7 @@ export const StudioService = {
   isCockpitPluginInstalled(): Promise<boolean> {
     return call("StudioService.IsCockpitPluginInstalled");
   },
-  /** MigrateSharedHostEnvironment 清除外部残留环境变量并将环境收据重置为当前端口（1:1 对齐 CMP DefaultHostService.migrateSharedEnvironment） */
+  /** MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。 */
   migrateSharedHostEnvironment(): Promise<void> {
     return call("StudioService.MigrateSharedHostEnvironment");
   },
@@ -1752,6 +1761,10 @@ export const StudioService = {
   refreshAccountQuota(accountID: string): Promise<QuotaRefreshResult | null> {
     return call("StudioService.RefreshAccountQuota", accountID);
   },
+  /** RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性） */
+  refreshHosts(): Promise<HostDetailedStatus[]> {
+    return call("StudioService.RefreshHosts");
+  },
   /** RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。 */
   refreshQuotas(): Promise<Record<string, QuotaRefreshResult>> {
     return call("StudioService.RefreshQuotas");
@@ -1776,7 +1789,7 @@ export const StudioService = {
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);
   },
-  /** RestoreHostProxy 恢复宿主为直连并广播事件 */
+  /** RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
   restoreHostProxy(hostType: string): Promise<void> {
     return call("StudioService.RestoreHostProxy", hostType);
   },

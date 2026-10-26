@@ -2,13 +2,11 @@
 /**
  * 绑定一致性校验。
  *
- * `mygo generate` 有两个已知问题：
- *   1. 对已存在的 mygo.ts 可能只提示 "up to date" 而不补新方法；
- *   2. 重新生成时会覆盖手工补充的方法。
- * 结果是前端调用新 RPC 时报 `xxx is not a function`，且只在运行时暴露。
+ * mygo.ts 由 Go 契约生成，不应手工补充方法或修改类型。
+ * main.go 的 MYGO_GENERATE 分支仅注册服务与事件，避免生成被单实例锁拦截。
  *
  * 本脚本在 `bun run build` 前对比 Go 侧 StudioService 的导出方法与 mygo.ts 中的客户端方法，
- * 不一致时直接失败并给出可执行的修复提示。
+ * 防止漏生成导致运行时 `xxx is not a function`；此检查不替代字段和类型核对。
  */
 
 import { readFileSync } from 'node:fs';
@@ -69,9 +67,8 @@ function main() {
       const info = goMethods.get(name);
       console.error(`  - ${name}  (params: ${info.params || '无'})`);
     }
-    console.error('\n修复方式（二选一）：');
-    console.error('  a) 删除 frontend/src/mygo.ts 后运行 `mygo generate` 全量重建（会丢失手工补充的方法，需重补）');
-    console.error('  b) 在 mygo.ts 的 StudioService 对象中按现有格式手工补充上述方法');
+    console.error('\n修复方式：在仓库根目录运行 `task bindings` 重新生成并校验。');
+    console.error('  无需删除 mygo.ts 或退出运行中的应用；不要在生成文件中手工补方法。');
   }
   if (extra.length > 0) {
     console.error('\n前端存在 Go 侧已不存在的 RPC（可能是重命名或删除后的残留）：');

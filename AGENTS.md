@@ -52,7 +52,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   │   ├── screens/        # 总览、账号、模型、会话、用量、日志与设置
 │   │   ├── stores/         # 领域状态与异步操作
 │   │   ├── ipc/            # StudioApi / StudioEvents 适配层
-│   │   ├── mygo.ts         # MyGo 绑定；已有手工补充，重生成前须检查差异
+│   │   ├── mygo.ts         # MyGo 自动生成绑定；契约与注释在 Go 侧维护
 │   │   ├── types/          # 前端领域类型
 │   │   ├── i18n/           # 中英文文案
 │   │   └── theme/          # 主题令牌、调色板与应用逻辑
@@ -97,7 +97,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 4. **原子状态提交**：JSON 状态复用 `WriteFileAtomically`；配置通过 `ConfigStore.Update` 修改草稿，回调中不做网络请求或广播。先持久化成功，再发布内存状态和事件，不让落盘失败表现为更新成功。
 5. **复用账号网络策略**：认证、额度与代理请求复用 `network.Registry` 的账号客户端策略和连接池，不另建绕过账号出站配置的客户端；外部请求传递 `context.Context`。
 6. **保留安全边界**：网关是本地模型端点而非通用系统 HTTP 代理，默认端口为 `8321`；保留环回监听、Host / Origin 校验与防自环机制。更新下载与安装保留签名和摘要验证，网络失败不得自动降级为不验签。
-7. **IPC 同步维护**：修改 RPC / JSON 契约时同步检查 `pkg/service`、`frontend/src/mygo.ts`、`frontend/src/ipc` 和相关类型/调用方。`mygo generate` 可能漏补方法或覆盖手工内容，执行前检查已有改动，执行后审查差异并运行 `check:bindings`；该检查不能替代字段和类型核对。
+7. **IPC 同步维护**：修改 RPC / JSON 契约时同步检查 `pkg/service`、`frontend/src/mygo.ts`、`frontend/src/ipc` 和相关类型/调用方。`mygo.ts` 是生成文件，方法、类型和注释在 Go 侧维护，前端适配放在 `ipc`，不要手工补生成文件。`main.go` 的 `MYGO_GENERATE` 分支仅注册服务与事件，必须早于单实例锁、用户存储和后台任务初始化，因此生成无需退出运行中的应用。执行 `task bindings` 前检查已有改动，执行后审查差异；`check:bindings` 不能替代字段和类型核对。
 8. **前端沿用现有模式**：页面通过 `StudioApi` / `StudioEvents` 与后端通信，领域状态放入现有 store，优先细粒度 selector。订阅、定时器与动效必须清理；复用主题令牌、共用控件及中英文文案体系，避免在页面重复派生调度和额度规则。
 9. **路径与用户数据隔离**：路径统一由 `AppDataPaths` 解析，不硬编码开发机目录。应用配置与账号默认位于系统应用数据目录，活动日志库默认位于共享 `~/.gemini/antigravity`，不能假设所有数据都在 `RootDir`。调试与验证使用隔离目录，不改写真实账号、宿主配置或泄露 Token / API Key。
 10. **保护现有工作**：以当前工作树为准，保留用户未提交改动；只修改任务相关文件，不批量覆盖绑定、不顺手清理生成物，不擅自提交或发布。
@@ -123,7 +123,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 前端类型检查、构建与发布资源检查 | `task frontend:build` |
 | 前端现有逻辑验证与绑定检查 | `task frontend:verify` |
 | 仅检查 RPC 方法绑定一致性 | `bun run --cwd frontend check:bindings` |
-| 生成并检查绑定（先确认手工补充及工作树差异） | `task bindings` |
+| 生成并检查绑定（先确认工作树差异，无需退出应用） | `task bindings` |
 | 针对性后端验证（例：调度包） | `go test ./pkg/pool -count=1 -timeout=180s` |
 | 全量 Go 测试 | `task test` |
 | 并发核心包 race 检查 | `task test:race` |

@@ -75,6 +75,16 @@ func initFileLogging(rootDir string) {
 }
 
 func main() {
+	// 生成绑定只反射服务签名；必须在单实例锁、用户存储和后台任务初始化之前返回。
+	// 事件已由 service 包的 NewEvent 声明注册，无需构造业务服务。
+	if os.Getenv("MYGO_GENERATE") != "" {
+		mygo.Bind(&service.StudioService{})
+		if err := mygo.App.Run(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	// 0. 应用单实例排他文件锁（1:1 对齐 CMP AppInstanceLock）
 	paths := store.NewAppDataPaths()
 	initFileLogging(paths.RootDir())
