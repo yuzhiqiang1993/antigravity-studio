@@ -10,7 +10,6 @@ import {
   Check,
   TriangleAlert,
   CircleAlert,
-  Unlock,
   Pin,
   Braces,
 } from 'lucide-react';
@@ -1262,16 +1261,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
                   onClick={() => {
                     setMenuOpen(false);
                     actions.onConfigureProxy?.();
-                  }}
-                />
-              )}
-              {(isRealFailoverServing || isExpiringServing) && actions.onResetToHost && (
-                <StudioDropdownMenuItem
-                  text={s.accountsRelaySwitchToHost}
-                  leadingIcon={<Unlock size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onResetToHost?.();
                   }}
                 />
               )}

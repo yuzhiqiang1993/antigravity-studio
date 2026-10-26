@@ -36,18 +36,6 @@ func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID 
 	return s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID)
 }
 
-// ResetToHostActive 清空全部接力代跑映射、断路器与冷却状态，恢复由主账号原生服务（1:1 对齐 CMP AccountPoolManager.resetToHostActive）
-func (s *StudioService) ResetToHostActive() error {
-	if s.accountPool == nil {
-		return nil
-	}
-	s.accountPool.ResetToHostActive()
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
-	return nil
-}
-
 // GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
 // 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
 func (s *StudioService) GetActiveRelayAssignments() []model.RelayServingAssignment {

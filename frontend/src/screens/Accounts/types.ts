@@ -955,7 +955,6 @@ export interface AccountCardActions {
   onDelete: () => void;
   onTogglePin?: (() => void) | null;
   onCopyEmail?: () => void;
-  onResetToHost?: (() => void) | null;
   onConfigureProxy?: (() => void) | null;
   onNavigateToSession?: ((sessionId: string) => void) | null;
   onManageTags?: (() => void) | null;
