@@ -3897,45 +3897,23 @@ func (s *StudioService) StopHostWatcher() {
 	}
 }
 
-// InjectHostProxy 自动注入宿主代理配置并广播事件
+// InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
 func (s *StudioService) InjectHostProxy(hostType string) error {
+	start := time.Now()
 	port := s.proxyServer.GetActualPort()
+	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
-	log.Printf("[Host] inject host=%s port=%d err=%v", hostType, port, err)
-	if err == nil && s.eventBus != nil {
-		status := s.hostManager.DetectHost(model.HostType(hostType), port)
-		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         status.Type,
-			Name:             status.Name,
-			IsInstalled:      status.IsInstalled,
-			InstallPath:      status.InstallPath,
-			Version:          status.Version,
-			IsRunning:        status.IsRunning,
-			IntegrationState: "MANAGED",
-			Port:             port,
-		})
-	}
+	log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }
 
-// RestoreHostProxy 恢复宿主为直连并广播事件
+// RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
 func (s *StudioService) RestoreHostProxy(hostType string) error {
+	start := time.Now()
 	port := s.proxyServer.GetActualPort()
+	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
 	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType))
-	log.Printf("[Host] restore host=%s port=%d err=%v", hostType, port, err)
-	if err == nil && s.eventBus != nil {
-		status := s.hostManager.DetectHost(model.HostType(hostType), port)
-		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         status.Type,
-			Name:             status.Name,
-			IsInstalled:      status.IsInstalled,
-			InstallPath:      status.InstallPath,
-			Version:          status.Version,
-			IsRunning:        status.IsRunning,
-			IntegrationState: "DIRECT",
-			Port:             port,
-		})
-	}
+	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }
 

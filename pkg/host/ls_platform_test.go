@@ -257,6 +257,71 @@ func TestLSPlatformReadinessRetry(t *testing.T) {
 	}
 }
 
+func TestLSPlatformConfirmedDeliveryDoesNotRetryOrReprobeProtocol(t *testing.T) {
+	h := NewConnectRPCHandler()
+	scans, deliveries := 0, 0
+	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
+		scans++
+		return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`}}, nil
+	}
+	h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
+	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
+			if r.URL.Scheme != "https" {
+				t.Error("delivery discarded the confirmed HTTPS protocol")
+			}
+			deliveries++
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}
+	manager := &HostManager{connectRPCHandler: h}
+	for _, port := range []int{8321, 8321, 0, 0} {
+		if err := manager.applyEndpointIfTarget(context.Background(), model.HostTypeApp, port, true); err != nil {
+			t.Fatalf("same-target confirmation was treated as a missing delivery: %v", err)
+		}
+	}
+	if scans != 4 || deliveries != 2 {
+		t.Fatalf("confirmed delivery retried: scans=%d deliveries=%d", scans, deliveries)
+	}
+	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
+	if delivered, confirmed, err := h.broadcastProxyURLForHost(context.Background(), 0, model.HostTypeApp); err != nil || delivered != 0 || confirmed != 0 {
+		t.Fatalf("absent target was falsely acknowledged: %d %d %v", delivered, confirmed, err)
+	}
+}
+
+func TestLSPlatformProbeFailureRetainsCauseAndStopsOnTimeout(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		t.Run(fmt.Sprintf("timeout=%v", timeout), func(t *testing.T) {
+			h := NewConnectRPCHandler()
+			var scans atomic.Int32
+			h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
+				scans.Add(1)
+				return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=private-fixture-token`}}, nil
+			}
+			h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
+			h.httpClient = &http.Client{Timeout: 20 * time.Millisecond, Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+				if timeout {
+					<-r.Context().Done()
+					return nil, r.Context().Err()
+				}
+				return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})}
+			manager := &HostManager{connectRPCHandler: h}
+			_, err := manager.applyEndpointContext(context.Background(), model.HostTypeApp, 8321, 2)
+			if err == nil || !strings.Contains(err.Error(), "port=10011") || !strings.Contains(err.Error(), "Heartbeat") || strings.Contains(err.Error(), "private-fixture-token") {
+				t.Fatalf("probe error omitted diagnostics or exposed token: %v", err)
+			}
+			if timeout {
+				if !errors.Is(err, context.DeadlineExceeded) || scans.Load() != 1 {
+					t.Fatalf("timed-out endpoint was retried or lost cause: scans=%d err=%v", scans.Load(), err)
+				}
+			} else if !strings.Contains(err.Error(), "HTTP 403") {
+				t.Fatalf("HTTP failure reason was lost: %v", err)
+			}
+		})
+	}
+}
+
 func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeExtension, model.HostTypeIDE} {
 		for _, existing := range []bool{false, true} {

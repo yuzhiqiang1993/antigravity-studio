@@ -38,7 +38,7 @@ func newIsolatedHostAccountSync(t *testing.T) (*HostAccountSyncService, string) 
 func seedHostAccountSyncSnapshot(s *HostAccountSyncService, hosts ...model.HostDetailedStatus) {
 	s.hostManager.detectMu.Lock()
 	defer s.hostManager.detectMu.Unlock()
-	s.hostManager.detectCache = map[int]detectCacheEntry{0: {at: time.Now(), results: hosts}}
+	s.hostManager.detectCache = map[int]detectCacheEntry{0: {at: time.Now(), results: hosts, generation: s.hostManager.detectCacheGeneration.Load()}}
 }
 
 func writeHostAccountSyncCredential(t *testing.T, home, email string) {
