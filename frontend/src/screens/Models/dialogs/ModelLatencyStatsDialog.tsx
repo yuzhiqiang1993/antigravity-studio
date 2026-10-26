@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { Timer, Zap, Gauge, Clock, TimerOff, Loader2, Search, Check, ListFilter, Activity, Columns3, LayoutList, Layers } from 'lucide-react';
+import { Timer, Zap, Gauge, Clock, TimerOff, Loader2, Search, Check, ListFilter, Activity, Columns3, LayoutList, Layers, Trophy } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import type { ActivityFilterState } from '../../Activity/ActivityFilterDialog';
@@ -48,6 +48,9 @@ interface OverallSummary {
 /** 汇总指标（不含模型明细），用于按对比范围重算。 */
 type LatencyAggregates = Omit<OverallSummary, 'validStats'>;
 
+/** 弹窗视图：卡片列表 / 并排对比 / 最佳汇总。 */
+type LatencyViewMode = 'cards' | 'compare' | 'best';
+
 /**
  * 各模型耗时与速度统计弹窗（1:1 对齐 CMP `ModelLatencyStatsDialog.kt`）。
  *
@@ -71,7 +74,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
   const [excludedModels, setExcludedModels] = useState<Set<string>>(() => new Set());
   const [modelQuery, setModelQuery] = useState('');
   const [sortKey, setSortKey] = useState<ModelLatencySortKey>('requests');
-  const [viewMode, setViewMode] = useState<'cards' | 'compare'>('cards');
+  const [viewMode, setViewMode] = useState<LatencyViewMode>('cards');
   // 跨区域高亮：悬停 chip 或对比表某一列时，两边同步强调同一个模型。
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
 
@@ -211,35 +214,25 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
     });
   };
 
-  // 对比视图需要至少 2 个模型；不满足时自动回落到卡片视图。
+  // 对比视图需要至少 2 个模型、最佳视图需要至少 1 个；不满足时回落到卡片视图。
   const canCompare = visibleStats.length >= 2;
-  const effectiveView = viewMode === 'compare' && canCompare ? 'compare' : 'cards';
+  const canShowBest = visibleStats.length >= 1;
+  const effectiveView: LatencyViewMode =
+    viewMode === 'compare' && !canCompare
+      ? 'cards'
+      : viewMode === 'best' && !canShowBest
+        ? 'cards'
+        : viewMode;
 
   // 各指标在对比范围内表现最好的模型（首字/耗时取最小，速率取最大）。
-  const bestModelIds = useMemo(() => {
-    const pick = (
-      selector: (stat: ModelLatencyStat) => number | null,
-      prefer: 'min' | 'max',
-    ): string | null => {
-      let bestId: string | null = null;
-      let bestValue: number | null = null;
-      visibleStats.forEach((stat) => {
-        const value = selector(stat);
-        if (value === null || !Number.isFinite(value)) return;
-        if (bestValue === null || (prefer === 'min' ? value < bestValue : value > bestValue)) {
-          bestValue = value;
-          bestId = stat.modelId;
-        }
-      });
-      return bestId;
-    };
-
-    return {
-      ttft: pick((stat) => (stat.sampleCount > 0 ? stat.averageFirstTokenMs : null), 'min'),
-      tps: pick((stat) => stat.averageTps ?? null, 'max'),
-      duration: pick((stat) => (stat.averageDurationMs > 0 ? stat.averageDurationMs : null), 'min'),
-    };
-  }, [visibleStats]);
+  const bestModelIds = useMemo(
+    () => ({
+      ttft: pickBestStat(visibleStats, ttftBestValue, 'min')?.best.modelId ?? null,
+      tps: pickBestStat(visibleStats, tpsBestValue, 'max')?.best.modelId ?? null,
+      duration: pickBestStat(visibleStats, durationBestValue, 'min')?.best.modelId ?? null,
+    }),
+    [visibleStats],
+  );
 
   return (
     <StudioDialogScaffold
@@ -247,12 +240,18 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
       subtitle={s.activityModelLatencyDialogSubtitle}
       icon={<Timer size={18} />}
       maxWidth={800}
-      height={effectiveView === 'compare' ? 'min(700px, 88vh)' : 'min(760px, 90vh)'}
+      height={
+        effectiveView === 'compare'
+          ? 'min(700px, 88vh)'
+          : effectiveView === 'best'
+            ? 'min(720px, 88vh)'
+            : 'min(760px, 90vh)'
+      }
       maxHeight="min(760px, 90vh)"
       zIndex={9100}
       onDismiss={onDismiss}
       headerAccessory={
-        <StudioSegmented<'cards' | 'compare'>
+        <StudioSegmented<LatencyViewMode>
           size="xs"
           value={effectiveView}
           onChange={setViewMode}
@@ -268,6 +267,13 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
               icon: <Columns3 size={12} />,
               disabled: !canCompare,
               title: canCompare ? undefined : s.activityModelLatencyViewCompareHint,
+            },
+            {
+              value: 'best',
+              label: s.activityModelLatencyViewBest,
+              icon: <Trophy size={12} />,
+              disabled: !canShowBest,
+              title: canShowBest ? undefined : s.activityModelLatencyViewBestHint,
             },
           ]}
         />
@@ -460,6 +466,14 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
               >
                 {s.activityModelLatencyFilterSelectAll}
               </StudioButton>
+            </div>
+          ) : effectiveView === 'best' ? (
+            <div className="h-full overflow-y-auto pb-3">
+              <ModelBestHighlights
+                stats={visibleStats}
+                hoveredModelId={hoveredModelId}
+                onHoverModel={setHoveredModelId}
+              />
             </div>
           ) : effectiveView === 'compare' ? (
             <ModelComparisonTable
@@ -819,6 +833,227 @@ const MultiMetricModelCard: React.FC<{
           progressColor={durationColor}
         />
       </div>
+    </div>
+  );
+};
+
+/** 首字响应参与最优判定的取值（无样本或非正值不参与）。 */
+function ttftBestValue(stat: ModelLatencyStat): number | null {
+  return stat.sampleCount > 0 && stat.averageFirstTokenMs > 0 ? stat.averageFirstTokenMs : null;
+}
+
+/** 生成速率参与最优判定的取值。 */
+function tpsBestValue(stat: ModelLatencyStat): number | null {
+  return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
+    ? stat.averageTps
+    : null;
+}
+
+/** 会话总耗时参与最优判定的取值。 */
+function durationBestValue(stat: ModelLatencyStat): number | null {
+  return stat.averageDurationMs > 0 ? stat.averageDurationMs : null;
+}
+
+/** 在当前对比范围内选出指定指标的最优模型，并给出与次优的差值。 */
+function pickBestStat(
+  stats: ModelLatencyStat[],
+  select: (stat: ModelLatencyStat) => number | null,
+  prefer: 'min' | 'max',
+): { best: ModelLatencyStat; value: number; delta: number | null } | null {
+  const candidates = stats
+    .map((stat) => ({ stat, value: select(stat) }))
+    .filter(
+      (entry): entry is { stat: ModelLatencyStat; value: number } =>
+        entry.value !== null && Number.isFinite(entry.value),
+    )
+    .sort((a, b) => (prefer === 'min' ? a.value - b.value : b.value - a.value));
+
+  if (candidates.length === 0) return null;
+  return {
+    best: candidates[0].stat,
+    value: candidates[0].value,
+    delta: candidates.length > 1 ? Math.abs(candidates[1].value - candidates[0].value) : null,
+  };
+}
+
+/** 「最佳」视图的展示行。 */
+interface BestHighlightRow {
+  key: string;
+  icon: React.ReactNode;
+  label: string;
+  modelId: string;
+  modelName: string;
+  valueText: string;
+  valueColor: string;
+  footnote: string;
+  detailText: string;
+}
+
+/**
+ * 「最佳」视图：按指标列出当前对比范围内表现最好的模型。
+ *
+ * - 覆盖首字响应 / 生成速率 / 会话总耗时三个性能指标，调用次数属用量不做优劣标注；
+ * - 最优判定与对比表共用 `pickBestStat`（首字、耗时取最小，速率取最大）；
+ * - 领先幅度低于各指标的可感知阈值时标记为持平，不把毫秒级抖动当成优势。
+ */
+const ModelBestHighlights: React.FC<{
+  stats: ModelLatencyStat[];
+  hoveredModelId?: string | null;
+  onHoverModel?: (modelId: string | null) => void;
+}> = ({ stats, hoveredModelId = null, onHoverModel }) => {
+  const { s } = useTranslation();
+  const medianLabel = s.activityModelLatencyMedian;
+  const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
+  const subtleColor =
+    'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)';
+
+  const leadFootnote = (
+    delta: number | null,
+    threshold: number,
+    format: (value: number) => string,
+  ): string => {
+    if (delta === null) return s.activityModelLatencyBestSingle;
+    if (delta < threshold) return s.activityModelLatencyBestTie;
+    return fillTemplate(s.activityModelLatencyBestLead, { delta: format(delta) });
+  };
+
+  const rows: BestHighlightRow[] = [];
+  const ttft = pickBestStat(stats, ttftBestValue, 'min');
+  const tps = pickBestStat(stats, tpsBestValue, 'max');
+  const duration = pickBestStat(stats, durationBestValue, 'min');
+
+  if (ttft) {
+    rows.push({
+      key: 'ttft',
+      icon: <Zap size={13} />,
+      label: s.activityModelLatencyColAvgTtft,
+      modelId: ttft.best.modelId,
+      modelName: modelDisplayName(ttft.best),
+      valueText: formatLatencyDuration(ttft.value),
+      valueColor: ttftValueColor(ttft.best),
+      footnote: leadFootnote(ttft.delta, 50, formatLatencyDuration),
+      detailText: rangeFootnoteText(
+        ttft.best.minFirstTokenMs,
+        ttft.best.maxFirstTokenMs,
+        ttft.best.p50FirstTokenMs,
+        ttft.best.sampleCount > 0,
+        medianLabel,
+      ),
+    });
+  }
+
+  if (tps) {
+    rows.push({
+      key: 'tps',
+      icon: <Gauge size={13} />,
+      label: s.activityModelLatencyColAvgTps,
+      modelId: tps.best.modelId,
+      modelName: modelDisplayName(tps.best),
+      valueText: formatLatencyTps(tps.value),
+      valueColor: tpsValueColor(tps.best),
+      footnote: leadFootnote(tps.delta, 0.5, formatLatencyTps),
+      detailText: tpsFootnoteText(tps.best, medianLabel),
+    });
+  }
+
+  if (duration) {
+    rows.push({
+      key: 'duration',
+      icon: <Clock size={13} />,
+      label: s.activityModelLatencyColAvgDuration,
+      modelId: duration.best.modelId,
+      modelName: modelDisplayName(duration.best),
+      valueText: formatLatencyDuration(duration.value),
+      valueColor: durationValueColor(duration.best),
+      footnote: leadFootnote(duration.delta, 50, formatLatencyDuration),
+      detailText: rangeFootnoteText(
+        duration.best.minDurationMs,
+        duration.best.maxDurationMs,
+        duration.best.p50DurationMs,
+        duration.best.throughputSampleCount > 0 || duration.best.completedCount > 0,
+        medianLabel,
+      ),
+    });
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center py-12">
+        <span className="text-[12px]" style={{ color: mutedColor }}>
+          {s.activityModelLatencyEmpty}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {rows.map((row) => {
+        const isHovered = hoveredModelId === row.modelId;
+        return (
+          <div
+            key={row.key}
+            onMouseEnter={() => onHoverModel?.(row.modelId)}
+            onMouseLeave={() => onHoverModel?.(null)}
+            className="flex flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 transition-[border-color,box-shadow] duration-200 hover:shadow-sm"
+            style={{
+              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+              borderColor: isHovered
+                ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium"
+                style={{ color: mutedColor }}
+              >
+                <span
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${row.valueColor} 12%, transparent)`,
+                    color: row.valueColor,
+                  }}
+                >
+                  {row.icon}
+                </span>
+                <span className="truncate" title={row.label}>
+                  {row.label}
+                </span>
+              </span>
+              <BestBadge />
+            </div>
+
+            <div className="flex items-end justify-between gap-3">
+              <span
+                className="min-w-0 flex-1 truncate text-[14px] font-bold"
+                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                title={row.modelName}
+              >
+                {row.modelName}
+              </span>
+              <span
+                className="shrink-0 text-[18px] font-bold tabular-nums"
+                style={{ color: row.valueColor }}
+              >
+                {row.valueText}
+              </span>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 text-[10px]"
+              style={{ color: subtleColor }}
+            >
+              <span className="truncate" title={row.footnote}>
+                {row.footnote}
+              </span>
+              <span className="shrink-0 truncate" title={row.detailText}>
+                {row.detailText}
+              </span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };
