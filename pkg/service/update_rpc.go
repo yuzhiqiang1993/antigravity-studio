@@ -1,0 +1,222 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
+)
+
+// CheckForUpdate 检查是否有可用新版本。
+//
+// 拉取静态 release 元数据比对 SemVer；结果写回 last_check_update_timestamp 并广播事件。
+func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
+	if s.updateChecker == nil {
+		s.updateChecker = update.NewChecker()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	release, err := s.updateChecker.Check(ctx, model.AppVersion, "")
+	if err != nil {
+		return nil, err
+	}
+	cfg := s.configStore.Get()
+	if release != nil && cfg.IgnoredVersion != nil &&
+		strings.TrimSpace(*cfg.IgnoredVersion) == release.CleanVersion() {
+		release = nil
+	}
+	result := update.BuildResult(release, model.AppVersion)
+
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.LastCheckUpdateTimestamp = time.Now().UnixMilli()
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	s.updateRelease = release
+	s.updateAsset = update.ResolvePlatformAsset(release, runtime.GOOS, runtime.GOARCH)
+	if !result.HasUpdate {
+		s.updateArtifact = nil
+		s.updateDownloadState = model.UpdateDownloadState{Status: "idle"}
+	}
+	s.mu.Unlock()
+
+	if result.HasUpdate && s.eventBus != nil {
+		s.eventBus.EmitUpdateAvailable(model.UpdateInfo{
+			CurrentVersion: result.CurrentVersion,
+			LatestVersion:  result.LatestVersion,
+			ReleaseNotes:   result.ReleaseNotes,
+			DownloadURL:    result.DownloadURL,
+			HasUpdate:      true,
+		})
+	}
+	return result, nil
+}
+
+// GetUpdateDownloadState 返回当前下载状态快照。
+func (s *StudioService) GetUpdateDownloadState() model.UpdateDownloadState {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.updateDownloadState
+}
+
+// StartUpdateDownload 下载当前 release 的当前平台安装包。
+//
+// 后端只信任 CheckForUpdate 缓存的 release/asset；前端仅提供版本号用于复核，
+// 不允许直接传 URL，避免把安装器变成任意文件下载入口。
+func (s *StudioService) StartUpdateDownload(version string) error {
+	s.lifecycleMu.Lock()
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		return errors.New("服务已关闭")
+	}
+	s.mu.Lock()
+	if s.updateDownloader == nil {
+		s.updateDownloader = update.NewDownloader("")
+	}
+	release := s.updateRelease
+	asset := s.updateAsset
+	if s.updateCancel != nil {
+		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
+		return errors.New("更新包正在下载")
+	}
+	if release == nil || asset == nil {
+		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
+		return errors.New("未找到可下载的更新包，请先检查更新")
+	}
+	if strings.TrimSpace(version) != "" && release.CleanVersion() != strings.TrimSpace(strings.TrimPrefix(version, "v")) {
+		s.mu.Unlock()
+		s.lifecycleMu.Unlock()
+		return errors.New("更新版本已变化，请重新检查更新")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.updateCancel = cancel
+	s.updateDownloadState = model.UpdateDownloadState{Status: "downloading"}
+	s.updateWG.Add(1)
+	s.mu.Unlock()
+	s.lifecycleMu.Unlock()
+
+	go func() {
+		defer s.updateWG.Done()
+		defer cancel()
+		artifact, err := s.updateDownloader.Download(ctx, *asset, release.CleanVersion(), func(progress model.UpdateDownloadProgress) {
+			state := model.UpdateDownloadState{
+				Status: "downloading", BytesDownloaded: progress.BytesDownloaded,
+				TotalBytes: progress.TotalBytes, ProgressRatio: progress.ProgressRatio,
+				SpeedBytesPerSec: progress.SpeedBytesPerSec,
+			}
+			if progress.Done {
+				state.Status = "completed"
+				state.FilePath = progress.FilePath
+				state.FromCache = progress.FromCache
+				state.ProgressRatio = 1
+			}
+			s.setUpdateDownloadState(state)
+		})
+		if err != nil {
+			state := model.UpdateDownloadState{Status: "failed", Error: err.Error()}
+			if errors.Is(err, context.Canceled) {
+				state = model.UpdateDownloadState{Status: "idle"}
+			}
+			s.setUpdateDownloadState(state)
+		} else {
+			s.mu.Lock()
+			s.updateArtifact = artifact
+			s.updateDownloadState = model.UpdateDownloadState{
+				Status: "completed", BytesDownloaded: artifactSize(artifact.FilePath),
+				TotalBytes: artifactSize(artifact.FilePath), ProgressRatio: 1,
+				FilePath: artifact.FilePath,
+			}
+			s.mu.Unlock()
+			if s.eventBus != nil {
+				s.eventBus.EmitUpdateDownloadProgress(s.GetUpdateDownloadState())
+			}
+		}
+		s.mu.Lock()
+		s.updateCancel = nil
+		s.mu.Unlock()
+	}()
+	return nil
+}
+
+func artifactSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// CancelUpdateDownload 取消进行中的下载并回到 idle。
+func (s *StudioService) CancelUpdateDownload() {
+	s.mu.Lock()
+	cancel := s.updateCancel
+	s.updateCancel = nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.setUpdateDownloadState(model.UpdateDownloadState{Status: "idle"})
+}
+
+// InstallUpdate 启动已下载并校验过的安装包。
+func (s *StudioService) InstallUpdate() error {
+	s.mu.RLock()
+	artifact := s.updateArtifact
+	s.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return errors.New("更新包尚未下载完成")
+	}
+	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		return err
+	}
+	return update.LaunchInstaller(artifact.FilePath)
+}
+
+// QuitAfterUpdate 退出应用；安装器已在 InstallUpdate 中启动。
+func (s *StudioService) QuitAfterUpdate() {
+	s.QuitApp()
+}
+
+// ShowUpdateInFolder 在文件管理器中定位已下载的安装包。
+func (s *StudioService) ShowUpdateInFolder() error {
+	s.mu.RLock()
+	artifact := s.updateArtifact
+	s.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return errors.New("更新包尚未下载完成")
+	}
+	return s.RevealInFileManager(artifact.FilePath)
+}
+
+// IgnoreUpdateVersion 持久化用户忽略的版本。
+func (s *StudioService) IgnoreUpdateVersion(version string) error {
+	version = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V"))
+	if version == "" {
+		return errors.New("版本号不能为空")
+	}
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.IgnoredVersion = &version
+		return nil
+	})
+	return err
+}
+
+func (s *StudioService) setUpdateDownloadState(state model.UpdateDownloadState) {
+	s.mu.Lock()
+	s.updateDownloadState = state
+	s.mu.Unlock()
+	if s.eventBus != nil {
+		s.eventBus.EmitUpdateDownloadProgress(state)
+	}
+}

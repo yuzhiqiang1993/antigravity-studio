@@ -44,7 +44,7 @@ type sessionRoot struct {
 	rootDir    string
 }
 
-// sessionCustomMeta 已在 studio_service.go 定义。
+// sessionCustomMeta 定义在 session_rpc.go。
 
 // appSessionRow App 端 conversation_summaries.db 的兜底字段。
 type appSessionRow struct {

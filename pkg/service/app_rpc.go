@@ -1,0 +1,464 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"runtime/debug"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// SetMainWindow 设置关联的主窗口引用
+func (s *StudioService) SetMainWindow(win *mygo.Window) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mainWindow = win
+}
+
+// SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
+func (s *StudioService) SetWindowBackgroundColor(color string) error {
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	if win == nil {
+		return errors.New("main window is not initialized")
+	}
+	return win.SetBackgroundColor(color)
+}
+
+// SetApp 兼容桌面生命周期测试注入
+func (s *StudioService) SetApp(app any) {}
+
+// =========================================================================
+// 1. 系统与生命周期管理 (System & App Lifecycle)
+// =========================================================================
+
+// GetAppInfo 返回应用运行时元数据信息
+func (s *StudioService) GetAppInfo() model.AppInfo {
+	actualPort := 0
+	isRunning := false
+	if s.proxyServer != nil {
+		actualPort = s.proxyServer.GetActualPort()
+		isRunning = s.proxyServer.IsRunning()
+	}
+
+	return model.AppInfo{
+		Name:           "Antigravity Studio",
+		Version:        model.AppVersion,
+		BuildTime:      model.BuildTime,
+		GoVersion:      runtime.Version(),
+		Platform:       runtime.GOOS,
+		Architecture:   runtime.GOARCH,
+		DataDir:        s.paths.RootDir(),
+		RuntimeDir:     s.paths.SharedRuntimeDir(),
+		AppID:          "com.yuzhiqiang.antigravity.studio",
+		ProxyPort:      actualPort,
+		IsProxyRunning: isRunning,
+		RepoURL:        model.UpdateRepositoryURL,
+		ReleasesURL:    model.UpdateReleasesPageURL,
+		IssuesURL:      model.UpdateIssuesURL,
+	}
+}
+
+// OpenExternalURL 用系统默认浏览器打开外部链接。
+//
+// 仅放行 http/https，避免被当作任意命令执行入口。
+func (s *StudioService) OpenExternalURL(target string) error {
+	trimmed := strings.TrimSpace(target)
+	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
+		return fmt.Errorf("仅允许打开 http/https 链接: %s", trimmed)
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", trimmed).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", trimmed).Start()
+	default:
+		return exec.Command("xdg-open", trimmed).Start()
+	}
+}
+
+// ShowWindow 呼出并聚焦主窗口
+func (s *StudioService) ShowWindow() {
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	if win != nil {
+		win.Show()
+		win.Focus()
+	}
+	// 恢复前台 GC 口径（隐藏时被压到后台档位）
+	ApplyGCProfile(false)
+}
+
+// HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
+func (s *StudioService) HideWindow() {
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	if win != nil {
+		win.Hide()
+		ApplyGCProfile(true)
+		go func() {
+			runtime.GC()
+			debug.FreeOSMemory()
+		}()
+	}
+}
+
+var quitBeforeApplication func()
+
+// SetQuitHookForMain 由桌面主入口注入退出前置钩子。
+func SetQuitHookForMain(hook func()) {
+	quitBeforeApplication = hook
+}
+
+// QuitApp 退出应用（通过 MyGo App 退出循环）
+func (s *StudioService) QuitApp() {
+	if quitBeforeApplication != nil {
+		quitBeforeApplication()
+	}
+	mygo.App.Quit()
+}
+
+// TriggerGC 手动触发垃圾回收与 OS 内存释放，返回详细前后释放数据
+func (s *StudioService) TriggerGC() model.MemoryTrimStats {
+	var mBefore, mAfter runtime.MemStats
+	runtime.ReadMemStats(&mBefore)
+
+	runtime.GC()
+	debug.FreeOSMemory()
+
+	runtime.ReadMemStats(&mAfter)
+
+	freed := uint64(0)
+	if mBefore.Alloc > mAfter.Alloc {
+		freed = mBefore.Alloc - mAfter.Alloc
+	}
+
+	return model.MemoryTrimStats{
+		BeforeAllocBytes:  mBefore.Alloc,
+		AfterAllocBytes:   mAfter.Alloc,
+		FreedAllocBytes:   freed,
+		SysBytes:          mAfter.Sys,
+		HeapAllocBytes:    mAfter.HeapAlloc,
+		HeapSysBytes:      mAfter.HeapSys,
+		HeapReleasedBytes: mAfter.HeapReleased,
+		NumGC:             mAfter.NumGC,
+	}
+}
+
+// gatewayPort 返回当前网关端口的唯一权威口径。
+//
+// 优先级：真实监听端口 > 配置端口（go_proxy_port）> 内置默认端口。
+// Go 与 CMP 共用 8321 默认端口，方便沿用现有客户端端点完成版本切换。
+func (s *StudioService) gatewayPort() int {
+	if s.proxyServer != nil {
+		if port := s.proxyServer.GetActualPort(); port > 0 {
+			return port
+		}
+	}
+	if s.configStore != nil {
+		if port := s.configStore.Get().EffectiveGoProxyPort(); port > 0 {
+			return port
+		}
+	}
+	return model.DefaultGoProxyPort
+}
+
+// GetRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
+func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
+	return currentRuntimePerformanceSnapshot()
+}
+
+// =========================================================================
+// 2. 配置与偏好设置 (Configuration & Preferences)
+// =========================================================================
+
+// GetConfig 获取当前系统配置
+func (s *StudioService) GetConfig() model.AppConfig {
+	cfg := s.configStore.Get()
+	if s.accountStore != nil {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(
+			cfg.AccountPoolRelayConfig.ExcludedAccountIDs, s.accountStore.GetAccounts(),
+		)
+	}
+	return cfg
+}
+
+// GetAppConfig 规范别名
+func (s *StudioService) GetAppConfig() model.AppConfig {
+	return s.GetConfig()
+}
+
+func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (model.AppConfig, error) {
+	var accounts []model.AccountInfo
+	if s.accountStore != nil {
+		accounts = s.accountStore.GetAccounts()
+	}
+	s.pricingMu.Lock()
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		if err := mutator(cfg); err != nil {
+			return err
+		}
+		relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+		if err != nil {
+			return err
+		}
+		relay.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(relay.ExcludedAccountIDs, accounts)
+		cfg.AccountPoolRelayConfig = relay
+		return nil
+	}); err != nil {
+		s.pricingMu.Unlock()
+		return model.AppConfig{}, err
+	}
+	committed := s.configStore.Get()
+	s.pricingMu.Unlock()
+	if s.eventBus != nil {
+		s.eventBus.EmitConfigChanged(committed)
+	}
+	return committed, nil
+}
+
+var ErrConfigConflict = errors.New("configuration changed; reload before saving")
+
+// SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
+func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
+	relayChanged := false
+	previousOutbound := s.configStore.Get().OutboundProxy
+	if _, err := s.updateConfig(func(current *model.AppConfig) error {
+		if cfg.ConfigRevision != current.ConfigRevision {
+			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
+		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
+			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
+				return err
+			}
+		}
+		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
+		*current = cfg
+		return nil
+	}); err != nil {
+		return err
+	}
+	var pricingErr error
+	if s.proxyServer != nil {
+		_, pricingErr = s.pricingSnapshot()
+	}
+	if relayChanged {
+		s.applyRelayConfig()
+	}
+	if previousOutbound != s.configStore.Get().OutboundProxy && s.clientRegistry != nil {
+		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
+		s.clientRegistry.InvalidateGlobalPool()
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	s.pruneActivityLogsNow()
+	if pricingErr != nil {
+		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
+	}
+	return nil
+}
+
+// UpdateAppConfig 规范别名
+func (s *StudioService) UpdateAppConfig(cfg model.AppConfig) error {
+	return s.SaveConfig(cfg)
+}
+
+// SetActivityAutoScroll 持久化日志页自动滚动开关
+// （1:1 对齐 CMP DefaultActivityService.configureAutoScroll）。
+func (s *StudioService) SetActivityAutoScroll(enabled bool) error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.ActivityAutoScroll = enabled
+		return nil
+	})
+	return err
+}
+
+// UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。
+func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
+	if seconds < 0 {
+		return fmt.Errorf("session auto refresh interval must be non-negative")
+	}
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.SessionAutoRefreshSeconds = seconds
+		return nil
+	})
+	return err
+}
+
+// GetAiTitleModelOptions 返回 AI 标题可选的模型。
+//
+// 数据来自模型目录（与模型页同源）：只取用户当前启用、且能走官方 CloudCode 端点的
+// Gemini 模型。不在本地维护静态清单，模型页新增或禁用模型会直接反映到下拉里。
+func (s *StudioService) GetAiTitleModelOptions() []model.TitleModelOption {
+	if s.catalogProbe == nil {
+		return model.OfficialGeminiTitleFallbackOptions
+	}
+	// 与模型页同源：官方目录 → 主 Agent 筛选 → 分组 → 仅保留 Gemini
+	return model.DeriveTitleModelOptions(s.catalogProbe.Models())
+}
+
+// UpdateAiTitleModel 更新会话 AI 标题使用的模型（对齐 CMP updateAiTitleModel）。
+func (s *StudioService) UpdateAiTitleModel(modelID string) error {
+	trimmed := strings.TrimSpace(modelID)
+	if trimmed == "" {
+		return fmt.Errorf("标题模型不能为空")
+	}
+	// 只允许选择当前目录里可用的标题模型，避免写入失效或不可用的模型
+	available := false
+	for _, option := range s.GetAiTitleModelOptions() {
+		if option.ID == trimmed {
+			available = true
+			break
+		}
+	}
+	if !available {
+		return fmt.Errorf("模型 %s 当前不可用于标题生成", trimmed)
+	}
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.AITitleModel = trimmed
+		return nil
+	})
+	return err
+}
+
+// UpdateProxyPort 动态更新反向代理目标端口，热重启代理服务并广播事件
+func (s *StudioService) UpdateProxyPort(desiredPort int) (int, error) {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		// 只改 Go 版端口，避免踩踏 CMP 版的 proxy_port
+		cfg.GoProxyPort = desiredPort
+		return nil
+	}); err != nil {
+		return 0, fmt.Errorf("failed to save config: %w", err)
+	}
+
+	newPort, err := s.RestartProxy(desiredPort)
+	if s.eventBus != nil {
+		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
+			IsRunning: err == nil,
+			Port:      newPort,
+			Error: func() string {
+				if err != nil {
+					return err.Error()
+				}
+				return ""
+			}(),
+		})
+	}
+	return newPort, err
+}
+
+// UpdateLanguage 更新界面语言偏好
+func (s *StudioService) UpdateLanguage(lang string) error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.Language = lang
+		return nil
+	})
+	return err
+}
+
+// 两档均允许 1 秒到 24 小时，拒绝无效输入而不改写用户配置。
+func validateQuotaRefreshIntervals(activeSec, bgSec int) error {
+	const maxSeconds = 24 * 60 * 60
+	if activeSec < 1 || activeSec > maxSeconds {
+		return fmt.Errorf("quota active interval must be between 1 and %d seconds", maxSeconds)
+	}
+	if bgSec < 1 || bgSec > maxSeconds {
+		return fmt.Errorf("quota background interval must be between 1 and %d seconds", maxSeconds)
+	}
+	return nil
+}
+
+// UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
+func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
+	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
+		return err
+	}
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.QuotaAutoRefreshEnabled = enabled
+		cfg.QuotaActiveIntervalSeconds = activeSec
+		cfg.QuotaBackgroundIntervalSeconds = bgSec
+		return nil
+	}); err != nil {
+		return err
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	return nil
+}
+
+// UpdateTheme 更新外观模式与 M3 配色方案
+func (s *StudioService) UpdateTheme(theme string, palette string) error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		if theme != "" {
+			cfg.ThemeMode = theme
+		}
+		if palette != "" {
+			cfg.ThemePalette = palette
+		}
+		return nil
+	})
+	return err
+}
+
+// SetRelayConfig 更新调度池中继策略配置
+func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig) error {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig = config
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.applyRelayConfig()
+	return nil
+}
+
+func (s *StudioService) applyRelayConfig() {
+	if s.accountPool != nil {
+		s.accountPool.SetStrategy(s.configStore.Get().AccountPoolRelayConfig.Strategy)
+		s.accountPool.CheckAndRestoreHostRelay()
+	}
+	if s.eventBus != nil {
+		s.eventBus.EmitAccountPoolServingChanged()
+	}
+}
+
+// RevealInFileManager 在操作系统文件管理器中高亮定位文件或目录
+func (s *StudioService) RevealInFileManager(targetPath string) error {
+	if targetPath == "" {
+		targetPath = s.paths.SharedRuntimeDir()
+	}
+	if runtime.GOOS == "darwin" {
+		if _, err := os.Stat(targetPath); err == nil {
+			return exec.Command("open", "-R", targetPath).Start()
+		}
+		return exec.Command("open", targetPath).Start()
+	} else if runtime.GOOS == "windows" {
+		return exec.Command("explorer.exe", fmt.Sprintf("/select,%s", targetPath)).Start()
+	} else {
+		info, err := os.Stat(targetPath)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			targetPath = filepath.Dir(targetPath)
+		}
+		cmd := exec.Command("xdg-open", targetPath)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
+	}
+}

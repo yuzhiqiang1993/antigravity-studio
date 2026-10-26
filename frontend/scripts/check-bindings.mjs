@@ -9,12 +9,18 @@
  * 防止漏生成导致运行时 `xxx is not a function`；此检查不替代字段和类型核对。
  */
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const goFile = process.env.BINDINGS_GO_FILE || resolve(root, 'pkg/service/studio_service.go');
+const serviceDir = resolve(root, 'pkg/service');
+const goFiles = process.env.BINDINGS_GO_FILE
+  ? [process.env.BINDINGS_GO_FILE]
+  : readdirSync(serviceDir)
+      .filter((name) => name.endsWith('.go') && !name.endsWith('_test.go'))
+      .sort()
+      .map((name) => resolve(serviceDir, name));
 const tsFile = process.env.BINDINGS_TS_FILE || resolve(root, 'frontend/src/mygo.ts');
 
 function parseGoMethods(source) {
@@ -48,7 +54,7 @@ function toCamel(name) {
 }
 
 function main() {
-  const goMethods = parseGoMethods(readFileSync(goFile, 'utf8'));
+  const goMethods = parseGoMethods(goFiles.map((file) => readFileSync(file, 'utf8')).join('\n'));
   const tsMethods = parseTsMethods(readFileSync(tsFile, 'utf8'));
 
   const missing = [...goMethods.keys()].filter((name) => !tsMethods.has(toCamel(name))).sort();
