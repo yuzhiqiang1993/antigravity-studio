@@ -1335,6 +1335,111 @@ async function main() {
       }
     }
 
+    // ---------- 会话刷新：跨挂载缓存、共享在途请求、完成后计时 ----------
+    {
+      const { useSessionStore } = await loadModule('src/stores/useSessionStore.ts');
+      const { getSessionRefreshDelay } = await loadModule('src/screens/Sessions/autoRefresh.ts');
+      const previousState = useSessionStore.getState();
+      const originalGetSessions = StudioApi.getSessions;
+      const originalNow = Date.now;
+      const originalConsoleError = console.error;
+      let now = 1000;
+      let calls = 0;
+      let finish;
+      let rejectRead;
+      try {
+        Date.now = () => now;
+        StudioApi.getSessions = () => {
+          calls++;
+          return new Promise((resolve, reject) => { finish = resolve; rejectRead = reject; });
+        };
+        const state = () => useSessionStore.getState();
+        const pending = state().fetchSessions();
+        check('session concurrent callers share pending promise', state().fetchSessions() === pending, true);
+        await Promise.resolve();
+        check('session only one request while pending', [calls, state().loading, state().lastFinishedAt], [1, true, null]);
+        now = 5000;
+        const cachedSessions = [{ id: 'cached-session', title: 'Cached' }];
+        finish(cachedSessions);
+        await pending;
+        check('session completion publishes cache and timestamp',
+          [state().sessions === cachedSessions, state().loading, state().lastFinishedAt], [true, false, 5000]);
+        check('session remount waits only remaining interval', getSessionRefreshDelay(state().lastFinishedAt, 60, 15000), 50000);
+
+        // 手动刷新不受自动刷新关闭/未到期限制，完成后重置下一轮截止时间。
+        const manual = state().fetchSessions();
+        await Promise.resolve();
+        now = 20000;
+        finish(cachedSessions);
+        await manual;
+        check('session manual refresh makes another request', calls, 2);
+        check('session manual completion restarts interval', getSessionRefreshDelay(state().lastFinishedAt, 60, now), 60000);
+
+        // mutation 完成时旧读取尚未结束：等待旧结果，再合并补读，不依赖自动刷新。
+        const staleRead = state().fetchSessions();
+        await Promise.resolve();
+        const afterMutation = state().fetchSessionsAfterMutation();
+        let mutationRefreshFinished = false;
+        void afterMutation.then(() => { mutationRefreshFinished = true; });
+        check('concurrent mutation refreshes share queued read', state().fetchSessionsAfterMutation() === afterMutation, true);
+        check('ordinary refresh still joins old in-flight read', state().fetchSessions() === staleRead, true);
+        check('mutation refresh does not start parallel read', calls, 3);
+        finish(cachedSessions);
+        await staleRead;
+        await new Promise(setImmediate);
+        check('mutation refresh starts one read after old completion', [calls, mutationRefreshFinished, state().loading], [4, false, true]);
+
+        // 补读开始后又完成一次 mutation，不能复用已开始的补读，必须再读取一次。
+        const followUpRead = state().fetchSessions();
+        const laterMutation = state().fetchSessionsAfterMutation();
+        check('mutation during follow-up queues a distinct refresh', laterMutation !== afterMutation, true);
+        check('concurrent later mutations share next read', state().fetchSessionsAfterMutation() === laterMutation, true);
+        const renamedSessions = [{ ...cachedSessions[0], title: 'Renamed' }];
+        finish(renamedSessions);
+        await followUpRead;
+        await afterMutation;
+        await new Promise(setImmediate);
+        check('first mutation caller waits for fresh data', [mutationRefreshFinished, state().sessions === renamedSessions], [true, true]);
+        check('later mutation starts exactly one more read', [calls, state().loading], [5, true]);
+        const latestSessions = [];
+        now = 30000;
+        finish(latestSessions);
+        await laterMutation;
+        check('latest mutation result replaces stale data even with polling off',
+          [state().sessions === latestSessions, state().loading, getSessionRefreshDelay(state().lastFinishedAt, 0, now)], [true, false, null]);
+
+        const idleMutation = state().fetchSessionsAfterMutation();
+        await Promise.resolve();
+        check('mutation without in-flight read starts immediately', calls, 6);
+        finish(latestSessions);
+        await idleMutation;
+
+        const failingOldRead = state().fetchSessions();
+        await Promise.resolve();
+        const afterFailedRead = state().fetchSessionsAfterMutation();
+        console.error = () => {};
+        rejectRead(new Error('isolated old session read failure'));
+        await failingOldRead;
+        await new Promise(setImmediate);
+        check('failed old read does not block mutation follow-up', [calls, state().loading], [8, true]);
+        finish(latestSessions);
+        await afterFailedRead;
+
+        StudioApi.getSessions = async () => { throw new Error('isolated session failure'); };
+        now = 90000;
+        await state().fetchSessions();
+        check('session failure retains cache and finishes loading', [state().sessions === latestSessions, state().loading], [true, false]);
+        check('session failure waits full interval instead of tight retry', getSessionRefreshDelay(state().lastFinishedAt, 60, now), 60000);
+        check('session failure with auto refresh off does not retry', getSessionRefreshDelay(state().lastFinishedAt, 0, now), null);
+      } finally {
+        StudioApi.getSessions = originalGetSessions;
+        Date.now = originalNow;
+        console.error = originalConsoleError;
+        useSessionStore.setState(previousState);
+        useNotificationStore.getState().reset();
+      }
+    }
+
     let revisionedConfig = { config_revision: 4, theme_mode: 'light' };
     const conflictError = new Error('configuration changed; reload before saving');
     globalThis.mygo = {
@@ -1698,8 +1803,20 @@ async function main() {
     { selectedCount: 0, selectableCount: 0, allSelected: false, noneSelected: false });
   check('relay selection calculation does not mutate exclusions', [...selectionExclusions], ['excluded']);
 
-  // ---------- 会话自动刷新失败回滚 ----------
+  // ---------- 会话自动刷新时钟与失败回滚 ----------
   const autoRefresh = await loadModule('src/screens/Sessions/autoRefresh.ts');
+  for (const [name, last, interval, now, expected] of [
+    ['first visible load', null, 60, 10000, 0],
+    ['first load even when polling disabled', null, 0, 10000, 0],
+    ['return before due waits remaining time', 10000, 60, 25000, 45000],
+    ['return exactly due refreshes', 10000, 60, 70000, 0],
+    ['return overdue refreshes', 10000, 60, 90000, 0],
+    ['disabled polling never restores automatically', 10000, 0, 90000, null],
+    ['longer interval keeps original completion time', 10000, 120, 25000, 105000],
+    ['shorter interval may already be due', 10000, 10, 25000, 0],
+  ]) {
+    check('session refresh ' + name, autoRefresh.getSessionRefreshDelay(last, interval, now), expected);
+  }
   check(
     'session auto refresh keeps previous value on failure',
     autoRefresh.resolveAutoRefreshAfterSaveFailure(60, 10, false),
