@@ -32,6 +32,7 @@ import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSe
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { CustomHostPathDialog } from "./dialogs/CustomHostPathDialog";
+import { NetworkDiagnosisCard } from "./components/NetworkDiagnosisCard";
 import { SettingsCard, SettingRow } from "./components/SettingRow";
 import { StudioSegmented } from "../../components/StudioSegmented";
 import { useTabContentTransition } from "../../components/motion/gsapMotion";
@@ -265,6 +266,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* ── Tab 2: 网络代理 (Local Proxy Port & OutboundProxySettingsCard) ── */}
       {activeTab === "network" && (
         <div className="flex w-full flex-col gap-4">
+          {/* 网络体检：分层探测后给出唯一结论，放在代理配置之前 */}
+          <NetworkDiagnosisCard />
+
           {/* 本地代理端口配置卡片 */}
           <SettingsCard title={s.settingsLocalProxyTitle} icon={<Network size={18} />}>
             <SettingRow

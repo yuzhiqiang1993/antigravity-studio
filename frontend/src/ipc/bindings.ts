@@ -8,6 +8,7 @@ import type {
   UpdateCheckResult,
   UpdateDownloadState,
   OutboundProxyInspection,
+  NetworkDiagnosis,
   RuntimePerformanceSnapshot,
   AccountWakeProgress,
   AccountWakeRequest,
@@ -106,6 +107,21 @@ export const StudioApi = {
 
   inspectOutboundProxy: async (cfg: any): Promise<OutboundProxyInspection> => {
     return (await StudioService.inspectOutboundProxy(cfg)) as unknown as OutboundProxyInspection;
+  },
+
+  /** 网络体检：后端完成判定，前端按 issue 本地化文案。 */
+  diagnoseNetwork: async (): Promise<NetworkDiagnosis> => {
+    return (await StudioService.diagnoseNetwork()) as unknown as NetworkDiagnosis;
+  },
+
+  /** 可选的大模型润色建议；失败返回空串，不阻断体检结果展示。 */
+  explainNetworkDiagnosis: async (diag: NetworkDiagnosis): Promise<string> => {
+    try {
+      return (await StudioService.explainNetworkDiagnosis(diag)) || '';
+    } catch (err) {
+      console.warn('[IPC] explainNetworkDiagnosis fallback:', err);
+      return '';
+    }
   },
 
   startUpdateDownload: async (version: string): Promise<void> => {
