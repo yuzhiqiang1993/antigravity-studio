@@ -1,10 +1,12 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
 import type { AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
+import { useOverviewStore } from '../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
@@ -109,37 +111,38 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
 
-  // 6. 调度池配置
-  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>({
-    enabled: true,
-    strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
-    candidate_min_percent: DEFAULT_CANDIDATE_MIN_PERCENT,
-    rate_limit_cooldown_seconds: DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-    excluded_account_ids: [],
-  });
+  // 6. 已提交配置读取共享 store；排除列表内容未变时保持引用，避免重复查询候选账号。
+  const relayEnabled = useModelStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
+  const relayStrategy = useModelStore((state) => state.config?.account_pool_relay_config?.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
+  const candidateMinPercent = useModelStore((state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT);
+  const rateLimitCooldownSeconds = useModelStore((state) => state.config?.account_pool_relay_config?.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS);
+  const excludedAccountIds = useModelStore(useShallow((state) => state.config?.account_pool_relay_config?.excluded_account_ids ?? []));
+  const relayConfig = useMemo<AccountPoolRelayConfig>(() => ({
+    enabled: relayEnabled,
+    strategy: relayStrategy as AccountPoolRelayStrategy,
+    candidate_min_percent: candidateMinPercent,
+    rate_limit_cooldown_seconds: rateLimitCooldownSeconds,
+    excluded_account_ids: excludedAccountIds,
+  }), [relayEnabled, relayStrategy, candidateMinPercent, rateLimitCooldownSeconds, excludedAccountIds]);
 
   const relaySavePending = useRef(false);
   const [relaySaving, setRelaySaving] = useState(false);
 
   // 7. 配额自动刷新设置 (真实持久化状态)
-  const [quotaRefreshConfig, setQuotaRefreshConfig] = useState({
-    enabled: true,
-    activeIntervalSeconds: 60,
-    backgroundIntervalSeconds: 600,
-  });
+  const quotaAutoRefreshEnabled = useModelStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
+  const quotaActiveIntervalSeconds = useModelStore((state) => state.config?.quota_active_interval_seconds ?? 60);
+  const quotaBackgroundIntervalSeconds = useModelStore((state) => state.config?.quota_background_interval_seconds ?? 600);
 
   // 8. 宿主状态与在途会话（真实运行态）
-  const [hosts, setHosts] = useState<HostDetailedStatus[]>([]);
+  const hosts = useOverviewStore((state) => state.hosts);
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [hostActiveEmails, setHostActiveEmails] = useState<{ ide: string; app_cli: string }>({
     ide: '',
     app_cli: '',
   });
-  const [switchDefaults, setSwitchDefaults] = useState<{
-    target: string;
-    lastApplyToIde: boolean | null;
-    lastApplyToAppCli: boolean | null;
-  }>({ target: 'all', lastApplyToIde: null, lastApplyToAppCli: null });
+  const defaultSwitchTarget = useModelStore((state) => state.config?.default_switch_target ?? 'all');
+  const lastSwitchApplyToIde = useModelStore((state) => state.config?.last_switch_apply_to_ide ?? null);
+  const lastSwitchApplyToAppCli = useModelStore((state) => state.config?.last_switch_apply_to_app_cli ?? null);
 
   // 9. 弹窗状态
   const [showAddModal, setShowAddModal] = useState(false);
@@ -183,41 +186,16 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     }
   }, []);
 
-  // 从后端加载当前真实配置、宿主状态与活跃会话
+  // 配置由 App 全局初始化和订阅；本页同步宿主及原始在途会话。
   useEffect(() => {
     refreshServingState();
     const unlistenServing = StudioEvents.onAccountPoolServingChanged(() => {
       refreshServingState();
     });
-    StudioApi.getConfig()
-      .then((cfg: any) => {
-        if (cfg) {
-          if (cfg.account_pool_relay_config) {
-            setRelayConfig({
-              enabled: cfg.account_pool_relay_config.enabled ?? true,
-              strategy: cfg.account_pool_relay_config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY,
-              candidate_min_percent: cfg.account_pool_relay_config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
-              rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-              excluded_account_ids: cfg.account_pool_relay_config.excluded_account_ids ?? [],
-            });
-          }
-          setQuotaRefreshConfig({
-            enabled: cfg.quota_auto_refresh_enabled ?? true,
-            activeIntervalSeconds: cfg.quota_active_interval_seconds ?? 60,
-            backgroundIntervalSeconds: cfg.quota_background_interval_seconds ?? 600,
-          });
-          setSwitchDefaults({
-            target: cfg.default_switch_target ?? 'all',
-            lastApplyToIde: cfg.last_switch_apply_to_ide ?? null,
-            lastApplyToAppCli: cfg.last_switch_apply_to_app_cli ?? null,
-          });
-        }
-      })
-      .catch(() => {});
 
     const refreshHostsAndSessions = async () => {
+      void useOverviewStore.getState().fetchHosts();
       const data = await StudioApi.getOverviewData().catch(() => null);
-      if (data?.hosts) setHosts(data.hosts);
       if (data?.topology_sessions) setActiveSessions(data.topology_sessions);
       const activeEmails = await StudioApi.getHostActiveEmails().catch(() => null);
       if (activeEmails) setHostActiveEmails(activeEmails);
@@ -249,34 +227,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       });
     });
     const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
-      StudioApi.getHosts().then(setHosts).catch(() => {});
+      void useOverviewStore.getState().fetchHosts();
       StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {});
     });
     const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
       setHostActiveEmails(emails);
-    });
-
-    const unlistenConfig = StudioEvents.onConfigUpdated((cfg: any) => {
-      if (!cfg) return;
-      setQuotaRefreshConfig({
-        enabled: cfg.quota_auto_refresh_enabled ?? true,
-        activeIntervalSeconds: cfg.quota_active_interval_seconds ?? 60,
-        backgroundIntervalSeconds: cfg.quota_background_interval_seconds ?? 600,
-      });
-      setSwitchDefaults({
-        target: cfg.default_switch_target ?? 'all',
-        lastApplyToIde: cfg.last_switch_apply_to_ide ?? null,
-        lastApplyToAppCli: cfg.last_switch_apply_to_app_cli ?? null,
-      });
-      if (cfg.account_pool_relay_config) {
-        setRelayConfig({
-          enabled: cfg.account_pool_relay_config.enabled ?? true,
-          strategy: cfg.account_pool_relay_config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY,
-          candidate_min_percent: cfg.account_pool_relay_config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
-          rate_limit_cooldown_seconds: cfg.account_pool_relay_config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-          excluded_account_ids: cfg.account_pool_relay_config.excluded_account_ids ?? [],
-        });
-      }
     });
 
     const unlistenScreening = StudioEvents.onClaudeScreeningProgress((p: ClaudeScreeningProgress) => {
@@ -298,7 +253,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       if (typeof unlistenSessions === 'function') unlistenSessions();
       if (typeof unlistenHosts === 'function') unlistenHosts();
       if (typeof unlistenActiveEmails === 'function') unlistenActiveEmails();
-      if (typeof unlistenConfig === 'function') unlistenConfig();
       if (typeof unlistenScreening === 'function') unlistenScreening();
       if (typeof unlistenWake === 'function') unlistenWake();
     };
@@ -663,7 +617,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     setRelaySaving(true);
     try {
       await StudioApi.setRelayConfig(next);
-      setRelayConfig(next);
+      await useModelStore.getState().fetchConfig();
       notify.success(successMessage);
       // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
       void refreshServingState().catch((error) => {
@@ -775,9 +729,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           onAddAccountClick={() => setShowAddModal(true)}
           isRefreshingQuotas={isRefreshingAll}
           onRefreshAllQuotas={handleRefreshAllQuotas}
-          quotaAutoRefreshEnabled={quotaRefreshConfig.enabled}
-          quotaActiveIntervalSeconds={quotaRefreshConfig.activeIntervalSeconds}
-          quotaBackgroundIntervalSeconds={quotaRefreshConfig.backgroundIntervalSeconds}
+          quotaAutoRefreshEnabled={quotaAutoRefreshEnabled}
+          quotaActiveIntervalSeconds={quotaActiveIntervalSeconds}
+          quotaBackgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
           onOpenQuotaRefreshConfigDialog={() => setShowQuotaRefreshModal(true)}
           isPrivacyMode={isPrivacyMode}
           onTogglePrivacyMode={togglePrivacyMode}
@@ -1117,9 +1071,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           <AccountSwitchDialog
             targetAccount={accountToSwitch}
             tier={resolveAccountTier(quotas[accountToSwitch.id])}
-            defaultSwitchTarget={switchDefaults.target}
-            lastSwitchApplyToIde={switchDefaults.lastApplyToIde}
-            lastSwitchApplyToAppCli={switchDefaults.lastApplyToAppCli}
+            defaultSwitchTarget={defaultSwitchTarget}
+            lastSwitchApplyToIde={lastSwitchApplyToIde}
+            lastSwitchApplyToAppCli={lastSwitchApplyToAppCli}
             hosts={hosts}
             isIdeActive={isTargetIdeActive}
             isPrivacyMode={isPrivacyMode}
@@ -1134,13 +1088,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               setSwitchingAccountId(switchedAccountId);
               setShowSwitchModal(false);
               setAccountToSwitch(null);
-              if (payload.rememberChoice) {
-                setSwitchDefaults({
-                  target: 'remember_last',
-                  lastApplyToIde: payload.applyToIde,
-                  lastApplyToAppCli: payload.applyToAppCli,
-                });
-              }
               notify.info(
                 `${t('accountsSwitching' as never) || '正在将账号切换至目标宿主...'}: "${acc.profile?.email || acc.id}"`
               );
@@ -1179,7 +1126,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
-                  StudioApi.getHosts().then(setHosts).catch(() => {}),
+                  useOverviewStore.getState().fetchHosts(),
                   StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {}),
                   refreshServingState(),
                 ]);
@@ -1192,14 +1139,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 ) {
                   await StudioApi.syncOfficialModels().catch(() => {});
                 }
-                const freshConfig = await StudioApi.getConfig().catch(() => null);
-                if (freshConfig) {
-                  setSwitchDefaults({
-                    target: freshConfig.default_switch_target ?? 'all',
-                    lastApplyToIde: freshConfig.last_switch_apply_to_ide ?? null,
-                    lastApplyToAppCli: freshConfig.last_switch_apply_to_app_cli ?? null,
-                  });
-                }
+                await useModelStore.getState().fetchConfig();
                 onRefresh();
               } catch (err: any) {
                 const message = `${t('accountsHostSwitchFailed' as never) || '切号事务失败'}: ${err?.message || '未知错误'}`;
@@ -1207,7 +1147,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
-                  StudioApi.getHosts().then(setHosts).catch(() => {}),
+                  useOverviewStore.getState().fetchHosts(),
                   StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {}),
                   refreshServingState(),
                 ]);
@@ -1358,16 +1298,16 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         <QuotaRefreshConfigDialog
           open={showQuotaRefreshModal}
           onClose={() => setShowQuotaRefreshModal(false)}
-          enabled={quotaRefreshConfig.enabled}
-          activeIntervalSeconds={quotaRefreshConfig.activeIntervalSeconds}
-          backgroundIntervalSeconds={quotaRefreshConfig.backgroundIntervalSeconds}
+          enabled={quotaAutoRefreshEnabled}
+          activeIntervalSeconds={quotaActiveIntervalSeconds}
+          backgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
           onSave={async (cfg) => {
             await StudioApi.updateQuotaRefreshConfig(
               cfg.enabled,
               cfg.activeIntervalSeconds,
               cfg.backgroundIntervalSeconds
             );
-            setQuotaRefreshConfig(cfg);
+            await useModelStore.getState().fetchConfig();
             notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
           }}
           isDark={isDark}
