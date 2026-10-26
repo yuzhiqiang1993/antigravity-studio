@@ -28,6 +28,8 @@ export interface ProviderModelSelectionStepProps {
   protocol: ProviderProtocol;
   onConfigureReasoning: (modelId: string) => void;
   onUpdateModelConfig: (config: CatalogModelConfig) => void;
+  onUpdateModelTest: (modelId: string, state: Pick<CatalogModelConfig,
+    'isTesting' | 'isTestSuccess' | 'testStatusText' | 'testErrorMessage' | 'testStatusCode' | 'testLatencyMs'>) => void;
   onBatchUpdateModelConfigs: (configs: CatalogModelConfig[]) => void;
   onAddNewModel: (config: CatalogModelConfig) => void;
   /** 从列表中彻底移除一个模型（并取消选中） */
@@ -55,6 +57,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
   protocol,
   onConfigureReasoning,
   onUpdateModelConfig,
+  onUpdateModelTest,
   onBatchUpdateModelConfigs,
   onAddNewModel,
   onRemoveModel,
@@ -79,18 +82,16 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
 
   const selectedSet = useMemo(() => new Set(selectedModelIds), [selectedModelIds]);
 
-  const runModelTest = async (model: CatalogModelConfig) => {
-    onUpdateModelConfig({
-      ...model,
+  const runModelTest = async (modelId: string) => {
+    onUpdateModelTest(modelId, {
       isTesting: true,
       testStatusText: null,
       testErrorMessage: null,
       testStatusCode: null,
       testLatencyMs: null,
     });
-    const result = await onTestModel(model.id);
-    onUpdateModelConfig({
-      ...model,
+    const result = await onTestModel(modelId);
+    onUpdateModelTest(modelId, {
       isTesting: false,
       isTestSuccess: result.success,
       testStatusText: result.success ? `${result.latencyMs}ms` : s.providerTestFailed,
@@ -108,7 +109,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
 
     setBatchTest({ running: true, done: 0, total: targets.length });
     for (let index = 0; index < targets.length; index += 1) {
-      await runModelTest(targets[index]);
+      await runModelTest(targets[index].id);
       setBatchTest((prev) => ({ ...prev, done: index + 1 }));
     }
     setBatchTest({ running: false, done: 0, total: 0 });
@@ -453,7 +454,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               onConfigureReasoning={() => onConfigureReasoning(model.id)}
               onUpdateModelConfig={onUpdateModelConfig}
               onRemoveModel={() => onRemoveModel(model.id)}
-              onTestModel={() => runModelTest(model)}
+              onTestModel={() => runModelTest(model.id)}
             />
           ))}
         </div>

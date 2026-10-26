@@ -142,6 +142,9 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       try {
         const accounts = await StudioApi.getAccounts();
         set({ accounts });
+      } catch (error) {
+        // 读取失败保留已有账号，不把传输错误当作空快照。
+        console.error('[useAccountStore] fetchAccounts error:', error);
       } finally {
         set({ loading: false });
       }

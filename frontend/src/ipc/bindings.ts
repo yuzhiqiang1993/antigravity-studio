@@ -154,13 +154,8 @@ export const StudioApi = {
 
   // Accounts & Quotas
   getAccounts: async (): Promise<AccountInfo[]> => {
-    try {
-      const accs = await StudioService.getAccounts();
-      return (accs as unknown as AccountInfo[]) || [];
-    } catch (err) {
-      console.warn('[IPC] getAccounts fallback:', err);
-      return [];
-    }
+    const accs = await StudioService.getAccounts();
+    return (accs as unknown as AccountInfo[]) || [];
   },
 
   debugAccountAPI: async (accountId: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> => {
@@ -174,14 +169,8 @@ export const StudioApi = {
     return (quotas || {}) as unknown as Record<string, AccountQuotaSnapshot>;
   },
 
-  syncHostAccounts: async (): Promise<AccountInfo[]> => {
-    try {
-      return ((await StudioService.syncHostAccounts()) as unknown as AccountInfo[]) || [];
-    } catch (err) {
-      console.warn('[IPC] syncHostAccounts fallback:', err);
-      return [];
-    }
-  },
+  syncHostAccounts: async (): Promise<AccountInfo[]> =>
+    ((await StudioService.syncHostAccounts()) as unknown as AccountInfo[]) || [],
 
   getHostActiveEmails: async (): Promise<{ ide: string; app_cli: string }> => {
     try {
@@ -215,27 +204,15 @@ export const StudioApi = {
   },
 
   saveAccount: async (acc: AccountInfo): Promise<void> => {
-    try {
-      await StudioService.saveAccount(acc as any);
-    } catch (err) {
-      console.warn('[IPC] saveAccount fallback:', err);
-    }
+    await StudioService.saveAccount(acc as any);
   },
 
   deleteAccount: async (id: string): Promise<void> => {
-    try {
-      await StudioService.deleteAccount(id);
-    } catch (err) {
-      console.warn('[IPC] deleteAccount fallback:', err);
-    }
+    await StudioService.deleteAccount(id);
   },
 
   setPrimaryAccount: async (id: string): Promise<void> => {
-    try {
-      await StudioService.setPrimaryAccount(id);
-    } catch (err) {
-      console.warn('[IPC] setPrimaryAccount fallback:', err);
-    }
+    await StudioService.setPrimaryAccount(id);
   },
 
   refreshAccountQuota: (accountId: string): Promise<QuotaRefreshResult | null> =>
@@ -562,11 +539,7 @@ export const StudioApi = {
   },
 
   clearLogs: async (): Promise<void> => {
-    try {
-      await StudioService.clearLogs();
-    } catch (err) {
-      console.warn('[IPC] clearLogs fallback:', err);
-    }
+    await StudioService.clearLogs();
   },
 
   /** 活动日志库物理占用（db + wal + shm），返回字节数。 */
