@@ -149,7 +149,7 @@ async function main() {
   // ---------- Models 页 providerUtils ----------
   const prov = await loadModule('src/screens/Models/providerUtils.ts');
 
-  // ---------- Accounts displaySorter（1:1 对齐 AccountDisplaySorter.kt） ----------
+  // ---------- Accounts displaySorter ----------
   const accountsSorter = await loadModule('src/screens/Accounts/displaySorter.ts');
   const account = (id, email, overrides = {}) => ({
     id,
@@ -208,7 +208,7 @@ async function main() {
   const now = 1_800_000_000;
 
   check(
-    'sorter pool empty does not create rank30',
+    'sorter ordinary accounts follow email ascending order',
     calculateDisplayAccounts(
       [account('a', 'b@test.com'), account('b', 'a@test.com')],
       '',
@@ -218,7 +218,7 @@ async function main() {
       null,
       'GEMINI',
       now,
-      { isRelayEnabled: true, pinActive: true }
+      { pinActive: true }
     ).map((acc) => acc.id),
     ['b', 'a']
   );
@@ -235,7 +235,6 @@ async function main() {
       'GEMINI',
       now,
       {
-        isRelayEnabled: true,
         pinActive: false,
         currentlyActiveAccountIds: new Set(['b']),
       }
@@ -244,9 +243,9 @@ async function main() {
   );
 
   check(
-    'sorter top relay constrained by pool',
+    'sorter default ties fall back to id even in descending order',
     calculateDisplayAccounts(
-      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      [account('b', 'b@test.com'), account('a', 'a@test.com')],
       '',
       'DEFAULT',
       'DESC',
@@ -254,12 +253,7 @@ async function main() {
       null,
       'GEMINI',
       now,
-      {
-        isRelayEnabled: true,
-        pinActive: true,
-        topRelayAccounts: [account('b', 'b@test.com')],
-        poolAccountIds: new Set(['a']),
-      }
+      { pinActive: true }
     ).map((acc) => acc.id),
     ['a', 'b']
   );
@@ -279,7 +273,6 @@ async function main() {
       'GEMINI',
       now,
       {
-        isRelayEnabled: false,
         pinActive: true,
         candidateMinPercent: 5,
       }
@@ -307,7 +300,7 @@ async function main() {
         null,
         'GEMINI',
         now,
-        { isRelayEnabled: false, pinActive: true, candidateMinPercent: 5 }
+        { pinActive: true, candidateMinPercent: 5 }
       ).map((acc) => acc.id),
       ['near', 'far']
     );
@@ -330,11 +323,7 @@ async function main() {
       null,
       'CLAUDE',
       now,
-      {
-        isRelayEnabled: false,
-        pinActive: true,
-        topRelayAccounts: [],
-      }
+      { pinActive: true }
     ).map((acc) => acc.id),
     ['b', 'a']
   );
