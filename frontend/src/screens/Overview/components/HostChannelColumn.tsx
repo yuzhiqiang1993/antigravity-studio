@@ -29,7 +29,7 @@ import {
 import { DEFAULT_GATEWAY_PORT } from '../../../utils/gatewayPort';
 import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
-import { prefersReducedMotion } from '../../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
@@ -169,15 +169,18 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const drawerContentRef = useRef<HTMLDivElement | null>(null);
   const arrowIconRef = useRef<SVGSVGElement | null>(null);
-  const isDrawerFirstRender = useRef(true);
+  const previousDrawerExpanded = useRef(showIdleExpanded);
+  const reducedMotion = useReducedMotion();
 
   useLayoutEffect(() => {
     const el = drawerRef.current;
     const arrow = arrowIconRef.current;
     if (!el) return;
 
-    if (isDrawerFirstRender.current) {
-      isDrawerFirstRender.current = false;
+    const children = Array.from(drawerContentRef.current?.children ?? []);
+    const changed = previousDrawerExpanded.current !== showIdleExpanded;
+    previousDrawerExpanded.current = showIdleExpanded;
+    if (!changed || reducedMotion) {
       if (!showIdleExpanded) {
         gsap.set(el, { height: 0, autoAlpha: 0, display: 'none', overflow: 'hidden' });
         if (arrow) gsap.set(arrow, { rotation: 0 });
@@ -185,16 +188,15 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         gsap.set(el, { height: 'auto', autoAlpha: 1, display: 'block', overflow: 'visible' });
         if (arrow) gsap.set(arrow, { rotation: 180 });
       }
+      gsap.set(children, { y: 0, autoAlpha: 1 });
       return;
     }
-
-    const reduced = prefersReducedMotion();
 
     if (showIdleExpanded) {
       if (arrow) {
         gsap.to(arrow, {
           rotation: 180,
-          duration: reduced ? 0 : 0.28,
+          duration: 0.28,
           ease: 'power2.out',
           overwrite: 'auto',
         });
@@ -211,7 +213,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       gsap.to(el, {
         height: targetHeight,
         autoAlpha: 1,
-        duration: reduced ? 0 : 0.32,
+        duration: 0.32,
         ease: 'power3.out',
         overwrite: 'auto',
         onComplete: () => {
@@ -222,7 +224,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         },
       });
 
-      if (!reduced && drawerContentRef.current) {
+      if (drawerContentRef.current) {
         const children = Array.from(drawerContentRef.current.children);
         if (children.length > 0) {
           gsap.fromTo(
@@ -245,7 +247,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       if (arrow) {
         gsap.to(arrow, {
           rotation: 0,
-          duration: reduced ? 0 : 0.28,
+          duration: 0.28,
           ease: 'power2.out',
           overwrite: 'auto',
         });
@@ -261,7 +263,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         {
           height: 0,
           autoAlpha: 0,
-          duration: reduced ? 0 : 0.26,
+          duration: 0.26,
           ease: 'power3.inOut',
           overwrite: 'auto',
           onComplete: () => {
@@ -272,7 +274,11 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         }
       );
     }
-  }, [showIdleExpanded, onMotion]);
+    return () => {
+      gsap.killTweensOf([el, ...children, ...(arrow ? [arrow] : [])]);
+      gsap.set(children, { y: 0, autoAlpha: 1 });
+    };
+  }, [showIdleExpanded, onMotion, reducedMotion]);
 
   return (
     <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>

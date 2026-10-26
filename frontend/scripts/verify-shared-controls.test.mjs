@@ -31,6 +31,7 @@ function compileInitializer(file, name, context) {
 test('marquee heads and tails share a closed contour, clock and half-lap color separation', () => {
   const Marquee = compileInitializer('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
+    useReducedMotion: () => false,
     useRef: () => ({ current: null }), useLayoutEffect: () => {},
     useState: () => [{ width: 390, height: 450 }, () => {}],
   });
@@ -57,11 +58,52 @@ test('marquee heads and tails share a closed contour, clock and half-lap color s
   }
   const idle = Marquee({ enabled: false, children: 'preserved content' });
   assert.equal(idle.props.children[0], 'preserved content');
-  assert.equal(idle.props.children[1].props.style.opacity, 0);
+  assert.equal(idle.props.children[1], null);
 });
 
-function segmentedHarness(scale) {
+test('marquee reduced motion removes SVG and observers while preserving card content and static status', () => {
+  let reduced = false;
+  let cursor = 0;
+  let observing = false;
+  let cleanup;
+  const refs = [{ current: { clientWidth: 390, clientHeight: 450 } }, { current: null }];
+  const child = React.createElement('button', null, 'Account');
+  const Marquee = compileInitializer('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+    React, ...marqueeGeometry,
+    useReducedMotion: () => reduced,
+    useRef: () => refs[cursor++],
+    useState: () => [{ width: 390, height: 450 }, () => {}],
+    useLayoutEffect: (effect) => { cleanup?.(); cleanup = effect(); },
+    ResizeObserver: class {
+      observe() { observing = true; }
+      disconnect() { observing = false; }
+    },
+  });
+  const render = () => {
+    cursor = 0;
+    return Marquee({ enabled: true, fallbackBorderOnReducedMotion: true, children: child });
+  };
+  assert.ok(render().props.children[1]);
+  assert.equal(observing, true);
+  reduced = true;
+  const staticTree = render();
+  assert.equal(staticTree.props.children[0], child);
+  assert.equal(staticTree.props.children[1], null);
+  assert.equal(staticTree.props['data-marquee-enabled'], true);
+  assert.equal(staticTree.props['data-marquee-reduced'], true);
+  assert.equal(staticTree.props['data-marquee-reduced-border'], true);
+  assert.equal(observing, false);
+  reduced = false;
+  assert.ok(render().props.children[1]);
+  assert.equal(observing, true);
+  cleanup();
+  assert.equal(observing, false);
+});
+
+function segmentedHarness(scale, value = 'selected') {
   const calls = [];
+  let reducedMotion = true;
+  let kills = 0;
   const container = {
     clientLeft: 1, clientTop: 1, scrollLeft: 12, scrollTop: 5,
     getBoundingClientRect: () => ({ left: 100, top: 50 }),
@@ -81,15 +123,17 @@ function segmentedHarness(scale) {
     pillRef: { current: {} },
     buttonsRef: { current: new Map([['selected', target]]) },
     hasEverPositioned: { current: false },
-    value: 'selected',
+    value,
+    MOTION: { structural: { duration: 0.32, ease: 'power3.out' } },
     gsap: {
+      killTweensOf: () => kills++,
       getProperty: () => 1,
       set: (_pill, vars) => calls.push(vars),
       to: (_pill, vars) => calls.push(vars),
     },
-    prefersReducedMotion: () => true,
+    prefersReducedMotion: () => reducedMotion,
   });
-  return { sync, calls, target };
+  return { sync, calls, target, setReducedMotion: (value) => { reducedMotion = value; }, getKills: () => kills };
 }
 
 for (const scale of [0.96, 0.97, 1]) {
@@ -108,6 +152,51 @@ test('segmented skips hidden geometry and resynchronizes after layout changes', 
   Object.assign(target, { offsetLeft: 104, offsetWidth: 100 });
   sync(false);
   assert.deepEqual(calls, [{ x: 104, y: 4, width: 100, height: 28, autoAlpha: 1 }]);
+});
+
+test('segmented cancels an in-flight slide and settles on the selected geometry', () => {
+  const { sync, calls, target, setReducedMotion, getKills } = segmentedHarness(1);
+  sync(false);
+  setReducedMotion(false);
+  target.offsetLeft = 184;
+  sync(true);
+  assert.equal(calls.at(-1).duration, 0.32);
+  setReducedMotion(true);
+  sync(true);
+  assert.equal(getKills(), 3);
+  assert.deepEqual(calls.at(-1), { x: 184, y: 4, width: 80, height: 28, autoAlpha: 1 });
+});
+
+for (const value of [null, 'missing']) {
+  test(`segmented hides an ${value === null ? 'unselected' : 'unmatched'} indicator without a tween in reduced motion`, () => {
+    const { sync, calls, getKills } = segmentedHarness(1, value);
+    sync(true);
+    assert.equal(getKills(), 1);
+    assert.deepEqual(calls, [{ autoAlpha: 0 }]);
+  });
+}
+
+test('static animated icons keep business actions and active state without binding a player container', () => {
+  let activated = 0;
+  const AnimatedIcon = compileInitializer('StudioAnimatedIcon.tsx', 'StudioAnimatedIcon', {
+    React, UseAnimations: 'animation-player', useReducedMotion: () => true,
+  });
+  const props = {
+    animation: {}, fallback: 'checked', active: true, playing: true,
+    onActivate: () => activated++,
+    render: (events, icon) => React.createElement('button', events, icon),
+  };
+  const tree = AnimatedIcon(props);
+  assert.equal(tree.props.active, true);
+  assert.equal(tree.props.autoplay, false);
+  assert.equal(tree.props.loop, false);
+  const button = tree.props.render({ onClick: () => assert.fail('player event') }, { ref: () => {} });
+  button.props.onClick();
+  assert.equal(activated, 1);
+  assert.equal(button.props.children.props.children, 'checked');
+  assert.equal(button.props.children.props.ref, undefined);
+  const disabled = AnimatedIcon({ ...props, disabled: true });
+  assert.equal(disabled.props.render({}, {}).props.onClick, undefined);
 });
 
 const ToolButton = compileInitializer('../screens/Models/components/ModernToolButton.tsx', 'ModernToolButton', {

@@ -2,7 +2,8 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import gsap from 'gsap';
-import { MOTION, prefersReducedMotion } from './motion/gsapMotion';
+import { MOTION } from './motion/gsapMotion';
+import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
 
 export interface StudioSegmentedOption<T extends string | number | boolean = string> {
   value: T;
@@ -56,6 +57,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   role = 'tablist',
   'aria-label': ariaLabel,
 }: StudioSegmentedProps<T>) {
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -109,16 +111,20 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       const container = containerRef.current;
       const pill = pillRef.current;
       if (!container || !pill) return;
+      gsap.killTweensOf(pill);
+      const shouldAnimate = animate && !prefersReducedMotion();
 
       if (value === null || value === undefined) {
-        gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else gsap.set(pill, { autoAlpha: 0 });
         return;
       }
 
       const activeKey = String(value);
       const target = buttonsRef.current.get(activeKey);
       if (!target) {
-        gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else gsap.set(pill, { autoAlpha: 0 });
         return;
       }
 
@@ -140,7 +146,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
 
       const isHidden = gsap.getProperty(pill, 'autoAlpha') === 0;
 
-      if (!hasEverPositioned.current || isHidden || !animate || prefersReducedMotion()) {
+      if (!hasEverPositioned.current || isHidden || !shouldAnimate) {
         gsap.set(pill, vars);
         hasEverPositioned.current = true;
         return;
@@ -162,7 +168,13 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   useLayoutEffect(() => {
     syncPill(true);
     recordCurrentSizes();
+    const pill = pillRef.current;
+    return () => { if (pill) gsap.killTweensOf(pill); };
   }, [syncPill, optionsLayoutKey, recordCurrentSizes]);
+
+  useLayoutEffect(() => {
+    if (reducedMotion) syncPillRef.current(false);
+  }, [reducedMotion]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;

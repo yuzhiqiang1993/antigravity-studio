@@ -15,7 +15,7 @@ import { SessionMasterHeader } from './SessionMasterHeader';
 import { useTranslation } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
-import { prefersReducedMotion } from '../../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import gsap from 'gsap';
 import type {
   SessionFilter,
@@ -86,6 +86,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   onApplyCleanupAndSelectAll,
 }) => {
   const { t } = useTranslation();
+  const reducedMotion = useReducedMotion();
 
   const isSelectionMode = state.isSelectionMode;
   const isCustomRuleActive = state.currentFilter.cleanupRule.isCustomActive;
@@ -115,7 +116,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   const emptyIconRef = useRef<SVGSVGElement | null>(null);
   useLayoutEffect(() => {
     const icon = emptyIconRef.current;
-    if (!icon || prefersReducedMotion()) return;
+    if (!icon || reducedMotion) return;
     const tween = gsap.to(icon, {
       y: -6,
       duration: 2.6,
@@ -127,7 +128,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
       tween.kill();
       gsap.set(icon, { clearProps: 'transform' });
     };
-  }, [state.filteredSessions.length]);
+  }, [state.filteredSessions.length, reducedMotion]);
 
   const selectedSessions = useMemo(
     () => state.sessions.filter((s) => state.selectedSessionIds.has(s.id)),

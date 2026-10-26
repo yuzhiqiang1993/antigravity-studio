@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 // Run the actual geometry, flight engine and canvas with a deterministic clock.
 // The canvas double checks lifecycle/coordinates, not browser visual appearance.
-const code = ['TopologyMotionLifecycle.ts', 'TopologyFlightPackets.ts', 'TopologyCanvas.tsx'].map((name) => {
+const code = ['TopologyMotionLifecycle.ts', 'TopologyFlightPackets.ts', 'TopologyCanvas.tsx', 'StudioGatewayHub.tsx', 'TopologyCardMotion.ts'].map((name) => {
   const file = new URL(`../src/screens/Overview/components/${name}`, import.meta.url);
   const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const body = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node))
@@ -14,20 +14,39 @@ const code = ['TopologyMotionLifecycle.ts', 'TopologyFlightPackets.ts', 'Topolog
   return ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
 }).join('\n');
 
-function setup() {
+function setup(component = 'TopologyCanvas') {
   let now = 0;
-  let frame;
+  const frames = new Map();
+  let frameId = 0;
+  const visibilityListeners = new Set();
+  const document = {
+    documentElement: {}, hidden: false,
+    addEventListener(type, listener) { if (type === 'visibilitychange') visibilityListeners.add(listener); },
+    removeEventListener(type, listener) { if (type === 'visibilitychange') visibilityListeners.delete(listener); },
+  };
   const cleanups = [];
   const effects = [];
+  const effectDeps = [];
+  let effectIndex = 0;
+  const states = [];
+  let stateIndex = 0;
+  let tree;
+  const motionListeners = new Set();
+  let appReducedMotion = false;
+  let systemReducedMotion = false;
   const arcs = [];
   const strokes = [];
-  const stats = { clears: 0, paths: 0, curves: 0 };
+  const stats = { clears: 0, paths: 0, curves: 0, frames: 0 };
   const refs = [];
   let refIndex = 0;
   let mounted = false;
   let currentProps;
   let theme = '#0284C7';
-  const media = { matches: false };
+  const media = {
+    get matches() { return systemReducedMotion; },
+    set matches(value) { systemReducedMotion = value; motionListeners.forEach((fn) => fn()); },
+  };
+  const tentacles = Array.from({ length: 4 }, () => ({ setAttribute(key, value) { this[key] = value; } }));
   const observers = [];
   class Path2D {
     commands = [];
@@ -36,30 +55,69 @@ function setup() {
     bezierCurveTo(...args) { stats.curves++; this.commands.push(['bezierCurveTo', ...args]); }
   }
   const ctx = {
-    save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {},
+    save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, translate() {}, rotate() {},
     stroke(path) { strokes.push({ path, color: this.strokeStyle, width: this.lineWidth, dash: this.lineDashOffset }); },
     fill() {}, setLineDash() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
     clearRect() { stats.clears++; arcs.length = 0; strokes.length = 0; },
     arc(x, y, radius) { arcs.push({ x, y, radius }); },
   };
   const canvas = {
-    getContext: () => ctx, closest: () => null,
+    getContext: () => ctx, closest: () => null, style: {},
+    querySelectorAll: () => tentacles,
     getBoundingClientRect: () => ({ width: 800, height: 400 }),
   };
   const window = {
     devicePixelRatio: 1, matchMedia: () => media,
-    requestAnimationFrame(callback) { frame = callback; return 1; },
-    cancelAnimationFrame() { frame = undefined; }, addEventListener() {}, removeEventListener() {},
+    requestAnimationFrame(callback) { stats.frames++; frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame(id) { frames.delete(id); }, addEventListener() {}, removeEventListener() {},
   };
   const Observer = class {
     constructor(callback) { this.callback = callback; observers.push(this); }
     observe() {} disconnect() {}
   };
+  const tweens = new Set();
+  const targetsOf = (target) => Array.isArray(target) ? target : [target];
+  const gsap = {
+    set(target, values) { targetsOf(target).forEach((element) => Object.assign(element, values)); },
+    getProperty: (target, property) => target[property] ?? 0,
+    to(target, values) {
+      const tween = { targets: targetsOf(target), values, kill() { tweens.delete(this); values.onInterrupt?.(); } };
+      tweens.add(tween);
+      return tween;
+    },
+    fromTo(target, from, to) { this.set(target, from); return this.to(target, to); },
+    killTweensOf(target, property) {
+      for (const tween of tweens) {
+        if (tween.targets.some((element) => targetsOf(target).includes(element)) && (!property || property in tween.values)) tween.kill();
+      }
+    },
+  };
   const dependencies = {
-    React: { createElement: () => null },
+    React: { createElement: (type, props, ...children) => ({ type, props, children }) },
     useRef: (value) => refs[refIndex++] ??= { current: value === null ? canvas : value },
-    useEffect: (fn) => { if (!mounted) { effects.push(fn); cleanups.push(fn()); } },
-    window, document: { documentElement: {} },
+    useEffect: (fn, deps) => {
+      const index = effectIndex++;
+      if (!mounted || !deps || deps.some((dep, i) => dep !== effectDeps[index]?.[i])) {
+        cleanups[index]?.();
+        effects[index] = fn;
+        effectDeps[index] = deps;
+        cleanups[index] = fn();
+      }
+    },
+    gsap,
+    useReducedMotion: () => appReducedMotion || systemReducedMotion,
+    useId: () => 'hub',
+    useState: (value) => {
+      const index = stateIndex++;
+      if (!mounted) states[index] = value;
+      return [states[index], (next) => { states[index] = next; render(currentProps); }];
+    },
+    prefersReducedMotion: () => appReducedMotion || systemReducedMotion,
+    subscribeReducedMotion: (fn) => { motionListeners.add(fn); return () => motionListeners.delete(fn); },
+    requestAnimationFrame: window.requestAnimationFrame,
+    cancelAnimationFrame: window.cancelAnimationFrame,
+    window, document,
     getComputedStyle: () => ({ getPropertyValue: () => theme }),
     MutationObserver: Observer, ResizeObserver: Observer, Path2D,
     performance: { now: () => now }, Date: { now: () => now },
@@ -70,22 +128,42 @@ function setup() {
     hostTopologyColors: () => ({ returnPipe: '#0284C7' }),
     lightenColor: (color) => color,
   };
+  dependencies.useLayoutEffect = dependencies.useEffect;
   const api = new Function(...Object.keys(dependencies), `${code}\nreturn {
     TopologyFlightPackets, packetProgress, packetTravel, buildCablePath, positionOnCable, TopologyCanvas,
-    buildStrokePath, strokePathCache,
+    buildStrokePath, strokePathCache, HubCenterVisual,
+    CardMotion: ({ ref, options }) => useTopologyCardMotion(ref, options),
+    ListFlip: ({ ref, layoutKey }) => useTopologyListFlip(ref, layoutKey),
   };`)(...Object.values(dependencies));
   const render = (props) => {
     currentProps = props;
     refIndex = 0;
-    api.TopologyCanvas(props);
+    effectIndex = 0;
+    stateIndex = 0;
+    tree = api[component](props);
     mounted = true;
   };
   return {
-    ...api, arcs, strokes, stats, media, window,
+    ...api, arcs, strokes, stats, media, window, canvas, tentacles, tweens,
+    render,
     TopologyCanvas: render,
+    HubCenterVisual: render,
+    get pendingFrame() { return frames.size > 0; },
+    get pendingFrameCount() { return frames.size; },
+    setHidden(hidden) { document.hidden = hidden; visibilityListeners.forEach((fn) => fn()); },
+    hover(value) { tree.props[value ? 'onMouseEnter' : 'onMouseLeave'](); },
+    get subscriptions() { return motionListeners.size; },
+    setReducedMotion(value) { appReducedMotion = value; motionListeners.forEach((fn) => fn()); },
+    resize() { observers.forEach((observer) => observer.callback()); },
     rerender(patch) { render({ ...currentProps, ...patch }); },
     setTheme(color) { theme = color; observers[0].callback(); },
-    tick(ms) { now = ms; frame?.(); },
+    tick(ms) {
+      now = ms;
+      for (const [id, callback] of [...frames]) {
+        if (!frames.delete(id)) continue;
+        callback(now);
+      }
+    },
     replayEffects() {
       cleanups.forEach((fn) => fn?.());
       cleanups.length = 0;
@@ -276,12 +354,14 @@ test('idle dashes retain frame-by-frame motion; reduced motion paints only on in
   mountScene(api, { sessions: [], hostAnchors: [track.from], hubLeftAnchors: [track.hubLeft], hostTypes: ['extension'] });
   const path = api.strokes[0].path;
   const firstDash = api.strokes[0].dash;
+  const initialPaints = api.stats.clears;
   api.tick(16);
   api.tick(32);
-  assert.equal(api.stats.clears, 3);
+  assert.equal(api.stats.clears, initialPaints + 2);
   assert.equal(api.strokes[0].path, path);
   assert.notEqual(api.strokes[0].dash, firstDash);
   api.media.matches = true;
+  assert.equal(api.pendingFrame, false, 'reduced motion cancels the RAF, not just the paint');
   api.tick(48);
   const staticPaints = api.stats.clears;
   api.tick(64);
@@ -293,8 +373,9 @@ test('idle dashes retain frame-by-frame motion; reduced motion paints only on in
   assert.equal(api.stats.clears, staticPaints + 1);
   assert.equal(api.strokes[0].color, 'rgba(0, 255, 0, 0.34)');
   api.media.matches = false;
-  api.tick(112);
+  assert.equal(api.pendingFrame, true, 'normal motion restarts the RAF');
   assert.equal(api.stats.clears, staticPaints + 2);
+  api.tick(112);
   assert.notEqual(api.strokes[0].dash, 0);
   api.dispose();
 });
@@ -302,7 +383,8 @@ test('idle dashes retain frame-by-frame motion; reduced motion paints only on in
 test('reduced-motion paint skipping preserves reply scheduling and subsequent phase changes', () => {
   const api = setup();
   mountScene(api, { sessions: [session('a')], motionEnabled: false });
-  api.tick(1600); // No motion, but the next periodic reply must advance to 3200ms.
+  assert.equal(api.pendingFrame, false);
+  api.tick(1600); // No frames are run while paused; resuming consumes the missed reply cycle.
   api.rerender({ motionEnabled: true });
   api.tick(1700);
   assert.ok(!api.arcs.some((arc) => arc.radius === 3.8));
@@ -318,6 +400,188 @@ test('reduced-motion paint skipping preserves reply scheduling and subsequent ph
   api.tick(4832);
   assert.equal(api.stats.clears, settledPaints);
   api.dispose();
+});
+
+test('static canvas consumes live events and invalidations without resetting the flight baseline', () => {
+  const api = setup();
+  mountScene(api);
+  api.rerender({ sessions: [session('new', 'DISPATCHING')] });
+  assert.ok(api.arcs.some((arc) => arc.radius === 3.8));
+  api.setReducedMotion(true);
+  assert.equal(api.pendingFrame, false);
+  assert.ok(!api.arcs.some((arc) => arc.radius === 3.8));
+  const frames = api.stats.frames;
+  const paints = api.stats.clears;
+  api.tick(5000);
+  assert.equal(api.stats.frames, frames);
+  assert.equal(api.stats.clears, paints);
+  api.rerender({ sessions: [session('new', 'COMPLETED')], highlightedRequestId: 'new' });
+  assert.equal(api.stats.clears, paints + 1);
+  api.rerender({ sessionAnchors: [{ x: 710, y: 180 }] });
+  assert.deepEqual(api.strokes[0].path.commands.at(-1).slice(-2), [710, 180]);
+  api.setTheme('#00FF00');
+  api.window.devicePixelRatio = 2;
+  api.resize();
+  assert.equal(api.canvas.width, 1600);
+  assert.equal(api.pendingFrame, false);
+  assert.equal(api.stats.frames, frames);
+  api.setReducedMotion(false);
+  assert.equal(api.pendingFrame, true);
+  assert.ok(!api.arcs.some((arc) => arc.radius === 3.8), 'completed request is not replayed on resume');
+  api.rerender({ sessions: [session('new', 'COMPLETED'), session('fresh', 'DISPATCHING')],
+    sessionHostAnchors: [track.from, track.from], sessionAnchors: [track.to, track.to],
+    sessionHubLeftAnchors: [track.hubLeft, track.hubLeft], hubRightAnchors: [track.hubRight, track.hubRight] });
+  assert.ok(api.arcs.some((arc) => arc.radius === 3.8), 'genuinely new requests still fly');
+  api.dispose();
+  assert.equal(api.subscriptions, 0);
+  assert.equal(api.pendingFrame, false);
+});
+
+test('requests observed without anchors during reduced motion are not replayed after resume', () => {
+  const { TopologyFlightPackets } = setup();
+  const engine = new TopologyFlightPackets();
+  engine.initialize([], 0);
+  const sessions = [session('paused', 'COMPLETED')];
+  engine.update(sessions, [], [], [], [], [], 100, false);
+  assert.deepEqual(update(engine, sessions, 500, true), []);
+});
+
+test('hub stops RAF and settles SVG transforms immediately, then redraws static updates and resumes', () => {
+  const api = setup('HubCenterVisual');
+  const icon = { style: {} };
+  api.HubCenterVisual({ iconRef: { current: icon }, primary: '#0284C7', isDark: false,
+    isGatewayRunning: true, isWorking: true, totalRequestsToday: 1, motionEnabled: true });
+  api.tick(100);
+  assert.ok(api.tentacles.some((element) => !element.transform.includes('skewY(0)')));
+  api.hover(true);
+  api.tick(200);
+  assert.notEqual(icon.style.transform, 'scale(1.0000)');
+  api.setReducedMotion(true);
+  assert.equal(api.pendingFrame, false);
+  assert.ok(api.tentacles.every((element) => element.transform.includes('skewY(0)')));
+  assert.equal(icon.style.transform, 'scale(1.0000)');
+  assert.equal(api.arcs.length, 0, 'moving canvas decorations are cleared');
+  const frames = api.stats.frames;
+  const paints = api.stats.clears;
+  api.tick(300);
+  assert.equal(api.stats.clears, paints);
+  api.rerender({ totalRequestsToday: 2, isWorking: false, primary: '#00FF00' });
+  api.hover(false);
+  api.window.devicePixelRatio = 2;
+  api.resize();
+  assert.equal(api.canvas.width, 160);
+  assert.ok(api.stats.clears > paints);
+  assert.equal(api.stats.frames, frames);
+  assert.equal(api.pendingFrame, false);
+  api.media.matches = true;
+  api.setReducedMotion(false);
+  assert.equal(api.pendingFrame, false, 'system preference still disables motion');
+  api.media.matches = false;
+  assert.equal(api.pendingFrame, true);
+  api.tick(400);
+  assert.ok(api.arcs.length > 0);
+  api.dispose();
+  const finalPaints = api.stats.clears;
+  assert.equal(api.pendingFrame, false);
+  assert.equal(api.subscriptions, 0);
+  api.setReducedMotion(true);
+  api.resize();
+  api.tick(500);
+  assert.equal(api.stats.clears, finalPaints, 'late callbacks cannot repaint an unmounted hub');
+});
+
+test('hidden canvas consumes reduced-motion events before restoring visibility and motion', () => {
+  const api = setup();
+  mountScene(api);
+  api.setHidden(true);
+  api.setReducedMotion(true);
+  api.rerender({ sessions: [session('hidden', 'COMPLETED')] });
+  api.tick(100);
+  api.setReducedMotion(false);
+  assert.equal(api.pendingFrame, false);
+  api.setHidden(false);
+  assert.ok(!api.arcs.some((arc) => arc.radius === 3.8), 'hidden completed requests must not replay');
+  assert.equal(api.pendingFrameCount, 1);
+  api.replayEffects();
+  assert.equal(api.pendingFrameCount, 1, 'StrictMode leaves only one loop');
+  api.setReducedMotion(true);
+  api.rerender({});
+  api.resize();
+  assert.equal(api.pendingFrameCount, 0);
+  api.dispose();
+});
+
+test('hidden hub settles active transforms when reduced motion changes before visibility resumes', () => {
+  const api = setup('HubCenterVisual');
+  const icon = { style: {} };
+  api.HubCenterVisual({ iconRef: { current: icon }, primary: '#0284C7', isDark: false,
+    isGatewayRunning: true, isWorking: true, totalRequestsToday: 1, motionEnabled: true });
+  api.tick(100);
+  assert.ok(api.tentacles.some((element) => !element.transform.includes('skewY(0)')));
+  api.setHidden(true);
+  api.setReducedMotion(true);
+  assert.equal(api.pendingFrameCount, 0);
+  assert.ok(api.tentacles.every((element) => element.transform.includes('skewY(0)')));
+  api.setReducedMotion(false);
+  assert.equal(api.pendingFrameCount, 0);
+  api.setHidden(false);
+  assert.equal(api.pendingFrameCount, 1);
+  api.replayEffects();
+  assert.equal(api.pendingFrameCount, 1);
+  api.dispose();
+  assert.equal(api.pendingFrameCount, 0);
+});
+
+test('card motion live toggle cancels both tweens and settles alpha without replaying entry', () => {
+  const api = setup('CardMotion');
+  const element = {};
+  let motionRequests = 0;
+  api.render({ ref: { current: element }, options: { present: true, dataAlpha: 0.6, onMotion: () => motionRequests++ } });
+  assert.equal(api.tweens.size, 2);
+  assert.equal(element.y, 12);
+  api.setReducedMotion(true);
+  api.rerender({});
+  assert.equal(api.tweens.size, 0);
+  assert.equal(element.y, 0);
+  assert.equal(element.autoAlpha, 0.6);
+  assert.equal(motionRequests, 1);
+  api.setReducedMotion(false);
+  api.rerender({});
+  assert.equal(element.y, 0, 'entry displacement is not replayed');
+  assert.equal(motionRequests, 1);
+  api.dispose();
+  assert.equal(api.tweens.size, 0);
+});
+
+test('FLIP keeps in-progress movement across unrelated layout updates, but settles on reduced motion', () => {
+  const api = setup('ListFlip');
+  const child = { offsetTop: 10, dataset: { topoMotionKey: 'card' } };
+  const list = { offsetTop: 0, children: [child] };
+  const ref = { current: list };
+  api.render({ ref, layoutKey: 'first' });
+  child.offsetTop = 30;
+  api.rerender({ layoutKey: 'moved' });
+  assert.equal(api.tweens.size, 1);
+  assert.equal(child.y, -20);
+  api.rerender({ layoutKey: 'unchanged-position' });
+  assert.equal(api.tweens.size, 1, 'data updates must not freeze a partially shifted card');
+  api.setReducedMotion(true);
+  api.rerender({});
+  assert.equal(api.tweens.size, 0);
+  assert.equal(child.y, 0);
+  assert.equal(list.y, 0);
+  api.setReducedMotion(false);
+  api.rerender({});
+  assert.equal(api.tweens.size, 0);
+  child.offsetTop = 50;
+  api.rerender({ layoutKey: 'new-movement' });
+  assert.equal(api.tweens.size, 1);
+  ref.current = null; // Reduced presence can remove the entire retiring list in the same commit.
+  api.setReducedMotion(true);
+  api.rerender({ layoutKey: 'empty' });
+  assert.equal(api.tweens.size, 0, 'switching to the idle card cancels the detached list tween');
+  api.dispose();
+  assert.equal(api.tweens.size, 0);
 });
 
 test('canvas keeps rendering a retired request through its endpoint without cable alpha', () => {

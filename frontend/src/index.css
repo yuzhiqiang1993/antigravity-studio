@@ -408,17 +408,39 @@ html.dark {
 @media (prefers-reduced-motion: reduce) {
   .studio-model-status-pulse { animation: none; }
   .studio-marquee-orbit { display: none; }
-  .studio-marquee[data-marquee-enabled="true"][data-marquee-reduced-border="true"]::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    border: var(--marquee-stroke) solid var(--marquee-primary);
-    border-right-color: var(--marquee-secondary);
-    border-bottom-color: var(--marquee-secondary);
-    border-radius: var(--marquee-radius);
-  }
   [data-topo-card-key], [data-topo-host] { transition: none !important; }
+}
+
+.studio-marquee[data-marquee-enabled="true"][data-marquee-reduced="true"][data-marquee-reduced-border="true"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: var(--marquee-stroke) solid var(--marquee-primary);
+  border-right-color: var(--marquee-secondary);
+  border-bottom-color: var(--marquee-secondary);
+  border-radius: var(--marquee-radius);
+}
+
+/* 应用与系统偏好合并后覆盖所有 CSS 动效，包括 Tailwind、内联动画和 Portal。
+   不覆盖 transform/opacity 本身，保留开关位置、展开状态及静态状态提示。 */
+html[data-reduced-motion="true"],
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+  will-change: auto !important;
+}
+
+html[data-reduced-motion="true"] .studio-ticker-outgoing {
+  display: none;
+}
+
+html[data-reduced-motion="true"] .studio-progress-indeterminate {
+  width: 100%;
 }
 
 .studio-ticker-enter {

@@ -1,15 +1,6 @@
-import React, { useSyncExternalStore } from 'react';
+import React from 'react';
 import UseAnimations, { type Animation, type EventProps, type Interaction } from 'react-useanimations';
-import { useThemeStore } from '../stores/useThemeStore';
-
-const motionQuery = '(prefers-reduced-motion: reduce)';
-const systemReducedMotion = () =>
-  typeof window !== 'undefined' && window.matchMedia(motionQuery).matches;
-const subscribeMotion = (onChange: () => void) => {
-  const media = window.matchMedia(motionQuery);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
-};
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 interface StudioAnimatedIconProps {
   animation: Animation;
@@ -42,10 +33,8 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
   onActivate,
   render,
 }) => {
-  const appReducedMotion = useThemeStore((state) => state.reduceMotion);
-  const prefersReducedMotion = useSyncExternalStore(subscribeMotion, systemReducedMotion, () => false);
-
-  const staticIcon = appReducedMotion || prefersReducedMotion || (disabled && !playing);
+  const reducedMotion = useReducedMotion();
+  const staticIcon = reducedMotion || (disabled && !playing);
 
   // Keep the button's React tree stable so copying or toggling reduced motion preserves focus.
   // Scale the padded 32px artboards optically, without changing the button's icon slot.
@@ -60,7 +49,7 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
       loop={playing && !staticIcon}
       render={(events, iconProps) => render(
         staticIcon
-          ? {}
+          ? (disabled ? {} : { onClick: onActivate })
           : onActivate
             ? {
                 ...events,

@@ -13,6 +13,7 @@ import {
   type CableTrack,
 } from './TopologyFlightPackets';
 import { TopologyLinearPresence } from './TopologyMotionLifecycle';
+import { prefersReducedMotion, subscribeReducedMotion } from '../../../hooks/useReducedMotion';
 
 /** 6 级渐层彗星拖尾规格（1:1 对齐 CMP `COMET_TAIL_SPECS`） */
 const COMET_TAIL_SPECS: Array<{ offsetDp: number; radiusDp: number; alphaRatio: number }> = [
@@ -90,6 +91,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const flightPacketsRef = useRef(new TopologyFlightPackets());
+  const invalidateRef = useRef<(() => void) | null>(null);
 
   // 渲染输入快照：动画帧从 ref 读取，避免每帧重建闭包与触发 React 重渲染
   const frameInputRef = useRef({
@@ -172,7 +174,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     const epochOffsetMs = Date.now() - performance.now();
     // 在锚点测量之前记录已有请求；每次真实挂载及 StrictMode effect 重放都建立基线。
     flightPackets.initialize(frameInputRef.current.sessions, epochOffsetMs + performance.now());
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let animated = frameInputRef.current.motionEnabled && !prefersReducedMotion() && !document.hidden;
     let width = 0;
     let height = 0;
     let pixelRatio = 0;
@@ -200,18 +202,21 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       themePrimaryColor = getComputedStyle(themeRoot).getPropertyValue('--md-sys-color-primary').trim() || '#0284C7';
     };
     readTheme();
-    const themeObserver = new MutationObserver(readTheme);
+    const themeObserver = new MutationObserver(() => {
+      readTheme();
+      invalidate();
+    });
     themeObserver.observe(themeRoot, {
       attributes: true,
       attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
     });
 
     const draw = () => {
-      if (disposed || document.hidden) return;
+      if (disposed) return;
       const input = frameInputRef.current;
       // ResizeObserver handles layout changes; zoom/DPR changes need only a cheap comparison.
       if (pixelRatio !== (window.devicePixelRatio || 1)) resize();
-      const animate = input.motionEnabled && !motionQuery.matches;
+      const animate = animated;
 
       const nowMs = epochOffsetMs + performance.now();
       const passiveDashColor = withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
@@ -231,7 +236,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         nowMs,
         animate
       );
-      // 即使减弱动态也推进发球时钟，恢复时不改变下一次回复的时序；静止光缆无需重复处理。
+      // 静态模式仍消费数据变化，恢复动效不补播期间的请求/回复。
       if (!animate && !lastPaintAnimated && lastPaintInput === input && lastPaintTheme === themePrimaryColor) return;
       // 光球时钟每帧推进，光缆结构只随 React 输入变化；packets 不参与 topologyCableTracks 的派生。
       if (trackInput !== input) {
@@ -497,24 +502,44 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     };
 
     const loop = () => {
+      rafId = 0;
       if (disposed) return;
       draw();
-      rafId = window.requestAnimationFrame(loop);
+      if (animated) rafId = window.requestAnimationFrame(loop);
     };
+    const invalidate = () => {
+      if (disposed) return;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      // 隐藏期间也消费状态，但只按事件绘制静态帧，恢复可见性不补播历史请求。
+      const nextAnimated = frameInputRef.current.motionEnabled && !prefersReducedMotion() && !document.hidden;
+      if (!animated && nextAnimated) {
+        // 先静态消费暂停期间经过的回复周期，不重建真实请求基线。
+        draw();
+      }
+      animated = nextAnimated;
+      loop();
+    };
+    invalidateRef.current = invalidate;
+    const unsubscribeMotion = subscribeReducedMotion(invalidate);
 
     resize();
     loop();
 
     const onResize = () => {
       resize();
-      draw();
+      invalidate();
     };
-    const resizeObserver = new ResizeObserver(resize);
+    const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(canvas);
     window.addEventListener('resize', onResize);
+    document.addEventListener('visibilitychange', invalidate);
 
     return () => {
       disposed = true;
+      invalidateRef.current = null;
+      unsubscribeMotion();
+      document.removeEventListener('visibilitychange', invalidate);
       resizeObserver.disconnect();
       themeObserver.disconnect();
       window.removeEventListener('resize', onResize);
@@ -522,6 +547,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     };
     // One clock for this canvas lifetime; polling/phase changes only replace frame inputs.
   }, []);
+
+  // React 输入变化在静态模式下也必须主动绘制；不重建画布生命周期或 flight 基线。
+  useEffect(() => { invalidateRef.current?.(); });
 
   // 卸载时清空在途光球，避免跨页面残留
   useEffect(() => {

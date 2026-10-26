@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
 import gsap from 'gsap';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import {
   retainTopologyItems,
   TOPOLOGY_CARD_EXIT_MS,
@@ -18,20 +19,8 @@ const ALPHA_STEP_MS = 160;
 /** 通知外层「动画进行中」：调用方需在 durationMs 内逐帧重测锚点，光缆才能贴着卡片滑动。 */
 export type TopologyMotionScheduler = (durationMs: number) => void;
 
-/** 跟随系统「减少动态效果」偏好；所有拓扑动效都必须尊重该开关。 */
-export function useTopologyReducedMotion(): boolean {
-  const [reducedMotion, setReducedMotion] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-  useLayoutEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReducedMotion(query.matches);
-    query.addEventListener('change', update);
-    update();
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return reducedMotion;
-}
+/** 兼容拓扑调用方，统一合并应用设置与系统偏好。 */
+export const useTopologyReducedMotion = useReducedMotion;
 
 /** Retire by key, not array identity: polling updates data without extending exits. */
 export function useTopologyPresence<T>(items: T[], keyOf: (item: T) => string) {
@@ -90,57 +79,55 @@ export function useTopologyCardMotion<T extends HTMLElement>(
   const reducedMotion = useTopologyReducedMotion();
   const targetAlpha = present ? Math.max(0, Math.min(1, dataAlpha)) : 0;
   const appearedRef = useRef(false);
+  const movedInRef = useRef(false);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (reducedMotion) {
+    if (reducedMotion || movedInRef.current) {
+      movedInRef.current = true;
       gsap.set(element, { y: 0 });
       return;
     }
+    movedInRef.current = true;
     // fromTo 同步写入起始态：首帧不会闪出一张完整卡片。
-    gsap.fromTo(
+    const tween = gsap.fromTo(
       element,
       { y: ENTRY_OFFSET_PX },
       { y: 0, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out' }
     );
     onMotion?.(TOPOLOGY_FADE_IN_MS);
+    return () => { tween.kill(); };
   }, [ref, reducedMotion, onMotion]);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
 
+    if (reducedMotion) {
+      appearedRef.current = true;
+      gsap.set(element, { autoAlpha: targetAlpha });
+      return;
+    }
     if (!appearedRef.current) {
       appearedRef.current = true;
-      if (reducedMotion) {
-        gsap.set(element, { autoAlpha: targetAlpha });
-        return;
-      }
-      gsap.fromTo(
+      const tween = gsap.fromTo(
         element,
         { autoAlpha: 0 },
         { autoAlpha: targetAlpha, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out' }
       );
-      return;
+      return () => { tween.kill(); };
     }
 
-    gsap.to(element, {
+    const tween = gsap.to(element, {
       autoAlpha: targetAlpha,
       duration: (present ? ALPHA_STEP_MS : TOPOLOGY_CARD_EXIT_MS) / 1000,
       ease: present ? 'sine.out' : 'power2.in',
       overwrite: 'auto',
     });
     if (!present) onMotion?.(TOPOLOGY_CARD_EXIT_MS);
+    return () => { tween.kill(); };
   }, [ref, present, targetAlpha, reducedMotion, onMotion]);
-
-  // 卸载即清理：退场占位被回收时，残留补间不应继续写已脱离文档的元素。
-  useLayoutEffect(() => {
-    return () => {
-      const element = ref.current;
-      if (element) gsap.killTweensOf(element);
-    };
-  }, [ref]);
 }
 
 /**
@@ -162,10 +149,23 @@ export function useTopologyListFlip<T extends HTMLElement>(
   const positionsRef = useRef<Map<string, number>>(new Map());
   const elementRef = useRef<HTMLElement | null>(null);
   const listTopRef = useRef<number | null>(null);
+  const tweensRef = useRef(new Set<gsap.core.Tween>());
+
+  useLayoutEffect(() => {
+    const tweens = tweensRef.current;
+    return () => {
+      tweens.forEach((tween) => tween.kill());
+      tweens.clear();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    // 减少动态可能同时移除退场占位，让列表直接变为空态；先清理旧节点的补间。
+    if (reducedMotion || elementRef.current !== list) {
+      tweensRef.current.forEach((tween) => tween.kill());
+      tweensRef.current.clear();
+    }
 
     // 占位卡片与列表互斥渲染：节点换过一次就必须丢弃旧坐标，否则会从陈旧位置飞入。
     if (elementRef.current !== list) {
@@ -173,21 +173,31 @@ export function useTopologyListFlip<T extends HTMLElement>(
       positionsRef.current = new Map();
       listTopRef.current = null;
     }
+    if (!list) return;
 
+    const targets = [list, ...Array.from(list.children)] as HTMLElement[];
+    if (reducedMotion) {
+      gsap.killTweensOf(targets, 'y');
+      gsap.set(targets, { y: 0 });
+    }
     const currentY = (element: HTMLElement) => Number(gsap.getProperty(element, 'y')) || 0;
     let shifted = false;
+    const shift = (element: HTMLElement, delta: number) => {
+      const tween = gsap.fromTo(element, { y: currentY(element) + delta }, {
+        y: 0, duration: TOPOLOGY_LAYOUT_MS / 1000, ease: 'power3.out', overwrite: 'auto',
+        onComplete: () => { tweensRef.current.delete(tween); },
+        onInterrupt: () => { tweensRef.current.delete(tween); },
+      });
+      tweensRef.current.add(tween);
+      shifted = true;
+    };
 
     // 1. 整列重定心：卡片数量变化会改变列表总高，flex 居中会让整列瞬间跳半格。
     const listTop = list.offsetTop;
     const previousListTop = listTopRef.current;
     listTopRef.current = listTop;
     if (previousListTop !== null && Math.abs(previousListTop - listTop) >= 0.5 && !reducedMotion) {
-      gsap.fromTo(
-        list,
-        { y: currentY(list) + (previousListTop - listTop) },
-        { y: 0, duration: TOPOLOGY_LAYOUT_MS / 1000, ease: 'power3.out', overwrite: 'auto' }
-      );
-      shifted = true;
+      shift(list, previousListTop - listTop);
     }
 
     // 2. 兄弟卡片槽位让位/归位
@@ -204,12 +214,7 @@ export function useTopologyListFlip<T extends HTMLElement>(
       if (Math.abs(delta) < 0.5) continue;
       if (reducedMotion) continue;
       // 叠加当前位移，连续增删时接力补间也不会瞬移。
-      gsap.fromTo(
-        element,
-        { y: currentY(element) + delta },
-        { y: 0, duration: TOPOLOGY_LAYOUT_MS / 1000, ease: 'power3.out', overwrite: 'auto' }
-      );
-      shifted = true;
+      shift(element, delta);
     }
 
     positionsRef.current = next;
@@ -223,19 +228,23 @@ export function useTopologyAppear<T extends HTMLElement>(
   onMotion?: TopologyMotionScheduler
 ): void {
   const reducedMotion = useTopologyReducedMotion();
+  const appearedRef = useRef(false);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (reducedMotion) {
+    if (reducedMotion || appearedRef.current) {
+      appearedRef.current = true;
       gsap.set(element, { autoAlpha: 1 });
       return;
     }
-    gsap.fromTo(
+    appearedRef.current = true;
+    const tween = gsap.fromTo(
       element,
       { autoAlpha: 0 },
       { autoAlpha: 1, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power2.out' }
     );
     onMotion?.(TOPOLOGY_FADE_IN_MS);
+    return () => { tween.kill(); };
   }, [ref, reducedMotion, onMotion]);
 }

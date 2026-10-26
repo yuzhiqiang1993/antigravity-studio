@@ -1,19 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-  );
-  useLayoutEffect(() => {
-    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (!media) return;
-    const sync = () => setReduced(media.matches);
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
-  return reduced;
-}
+import { useReducedMotion } from './useReducedMotion';
 
 type GridOrder = { ids: string[]; key: string; resetKey: string };
 type PendingOrder = {

@@ -1,6 +1,7 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
+import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
 
 export type TooltipPosition = 'above' | 'below' | 'left' | 'right';
 
@@ -59,6 +60,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
   delay = 240,
   className,
 }) => {
+  const reducedMotion = useReducedMotion();
   const [coords, setCoords] = useState<{
     top: number;
     left: number;
@@ -142,11 +144,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
     const placement = coords?.placement ?? position;
     const motion = getPlacementMotionConfig(placement);
 
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (reduceMotion) {
+    if (prefersReducedMotion()) {
       gsap.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
       return;
     }
@@ -191,11 +189,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
       const placement = coords?.placement ?? position;
       const motion = getPlacementMotionConfig(placement);
 
-      const reduceMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (immediate || reduceMotion) {
+      if (immediate || prefersReducedMotion()) {
         activeTweenRef.current?.kill();
         gsap.set(tipEl, { autoAlpha: 0 });
         setMounted(false);
@@ -248,6 +242,22 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
     clearTimer();
     playExitAnimation(true);
   }, [clearTimer, playExitAnimation]);
+
+  // 偏好切换只完成当前过渡，不重新触发入场或恢复已取消的退场。
+  useLayoutEffect(() => {
+    if (!reducedMotion) return;
+    activeTweenRef.current?.kill();
+    activeTweenRef.current = null;
+    const tipEl = tooltipRef.current;
+    if (isLeavingRef.current) {
+      if (tipEl) gsap.set(tipEl, { autoAlpha: 0 });
+      setMounted(false);
+      setCoords(null);
+      isLeavingRef.current = false;
+    } else if (tipEl) {
+      gsap.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
+    }
+  }, [reducedMotion]);
 
   // 当 Portal 节点挂载或坐标就绪时，执行入场补间
   useEffect(() => {

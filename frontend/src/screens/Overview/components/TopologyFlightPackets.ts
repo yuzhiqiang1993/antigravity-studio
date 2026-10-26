@@ -163,7 +163,8 @@ export class TopologyFlightPackets {
       const hubLeft = hubLeftAnchors[index] ?? from;
       const hubRight = hubRightAnchors[index] ?? to;
       const validTrack = !(from.x === 0 && from.y === 0) && !(to.x === 0 && to.y === 0) && from.x < to.x;
-      if (!validTrack) return;
+      // 静态期间即使尚未测得锚点，也要消费请求事件，恢复动效不能补播历史。
+      if (!validTrack && animate) return;
 
       // 卡片移动时跟随同一个请求；请求替换或退场后保留最后一条完整轨迹直到抵达。
       this.flights = this.flights.map((flight) =>
@@ -226,7 +227,7 @@ export class TopologyFlightPackets {
     });
   }
 
-  /** 强制清空全部在途光球（用于动效关闭或组件卸载） */
+  /** 清空光球及请求基线，仅用于重新挂载或卸载；动效关闭通过 update(..., false) 消费事件。 */
   reset(): void {
     this.flights = [];
     this.requests.clear();

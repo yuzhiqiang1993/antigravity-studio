@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import gsap from 'gsap';
-import { MOTION, prefersReducedMotion } from './gsapMotion';
+import { MOTION } from './gsapMotion';
+import { prefersReducedMotion, subscribeReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface EnterOnMountOptions {
   /** 入场起始位移（px），负数从上方落下，正数从下方升起。 */
@@ -37,8 +38,17 @@ export function useEnterOnMount<T extends HTMLElement>(
       }
     );
 
-    return () => {
+    const finish = () => {
       tween.kill();
+      gsap.set(element, { clearProps: 'transform,opacity,visibility' });
+    };
+    const unsubscribe = subscribeReducedMotion(() => {
+      if (prefersReducedMotion()) finish();
+    });
+
+    return () => {
+      unsubscribe();
+      finish();
     };
   }, [ref, y, delay]);
 }
