@@ -927,6 +927,17 @@ async function main() {
         'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
         StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, t,
+        useModelStore: {
+          getState: () => ({
+            fetchConfig: async () => {
+              const lastWrite = writes.at(-1);
+              if (lastWrite?.[0]) {
+                published = lastWrite[0];
+                effects.push('publish');
+              }
+            },
+          }),
+        },
         setRelaySaving: (value) => { saving = value; },
         setRelayConfig: (value) => { published = value; effects.push('publish'); },
         refreshServingState: async () => { effects.push('refresh'); if (rejectRefresh) throw new Error('fake refresh failed'); },
