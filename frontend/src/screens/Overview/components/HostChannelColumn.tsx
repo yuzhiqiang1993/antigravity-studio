@@ -366,7 +366,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                          {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? '已运行 · 官方直连' : '待命就绪'}
+                          {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -549,7 +549,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9px] text-slate-400 truncate">
-                          {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? '已运行 · 官方直连' : '待命就绪'}
+                          {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -813,7 +813,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       {/* 1. 头部：图标 + 标题 + 运行状态 */}
       <div
         className="flex items-center justify-between gap-2"
-        title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : '就绪'}) · ${isRunning ? '已运行' : '未启动'} · ${hostKey === 'ide' ? 'IDE 独立凭据' : 'App/CLI 共享凭据'}`}
+        title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : '就绪'}) · ${isRunning ? (s.hostStatusRunning || '运行中') : (s.hostStatusStopped || '未启动')} · ${hostKey === 'ide' ? 'IDE 独立凭据' : 'App/CLI 共享凭据'}`}
       >
         <div className="flex items-center gap-2 min-w-0">
           <div
@@ -872,12 +872,12 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           ) : isRunning ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-500/25 shadow-2xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>已运行</span>
+              <span>{s.hostStatusRunning || '运行中'}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-              <span>未启动</span>
+              <span>{s.hostStatusStopped || '未启动'}</span>
             </span>
           )}
         </div>

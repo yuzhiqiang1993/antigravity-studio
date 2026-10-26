@@ -22,7 +22,7 @@ export const enUS = {
 
   appName: "Antigravity Studio",
   appSubtitle: "Account management, local proxy, and custom model tools for Antigravity",
-  navOverview: "Overview",
+  navOverview: "Hub",
   navAccounts: "Accounts",
   navModels: "Models",
   navActivity: "Activity",
@@ -518,7 +518,7 @@ export const enUS = {
   onboardingFinish: "Get Started",
   onboardingCompletedToast: "Quick start guide completed. Enjoy using Studio!",
   tourStep1Title: "Main Navigation",
-  tourStep1Desc: "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click the edge handle on the top right to collapse or expand anytime. Next, let's explore how each feature works.",
+  tourStep1Desc: "Studio's main navigation: access Hub, Accounts, Models, Sessions, Usage, and Logs from here. Click the edge handle on the top right to collapse or expand anytime. Next, let's explore how each feature works.",
   tourStep2Title: "Local Proxy Service",
   tourStep2Desc: "Studio runs a local proxy on your machine. This topology dashboard displays live request flows, client connections, active accounts, upstream models, and collapsible telemetry.",
   tourStep3Title: "Connect Developer Tools",

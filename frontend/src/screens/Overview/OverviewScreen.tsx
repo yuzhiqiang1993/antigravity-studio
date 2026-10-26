@@ -297,7 +297,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         style={dragRegionStyle}
       >
         <div className="flex items-center justify-between min-h-[36px]">
-          <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">概览</h1>
+          <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>
         </div>
       </div>
 
