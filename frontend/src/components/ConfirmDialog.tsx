@@ -88,12 +88,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </>
       }
     >
-      <p
-        className="text-sm leading-relaxed"
+      <div
+        className="text-sm leading-relaxed whitespace-pre-line break-words"
         style={{ color: 'var(--studio-text-secondary, #334155)' }}
       >
         {message}
-      </p>
+      </div>
     </StudioDialogScaffold>
   );
 };

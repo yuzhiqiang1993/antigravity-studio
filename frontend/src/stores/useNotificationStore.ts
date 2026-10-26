@@ -1,3 +1,4 @@
+import type React from 'react';
 import { create } from 'zustand';
 
 /**
@@ -15,8 +16,8 @@ export interface NoticeState {
  * 全局确认对话框状态（1:1 对齐 CMP `UiNotificationCenter.ConfirmDialogState`）
  */
 export interface ConfirmDialogState {
-  title: string;
-  message: string;
+  title: React.ReactNode;
+  message: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   isDestructive?: boolean;

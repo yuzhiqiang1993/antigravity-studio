@@ -1009,7 +1009,7 @@ export const enUS = {
   accountsExportSuccessNotice: "Exported $count credentials to $filename",
   accountsExportFailedNotice: "Failed to export file: $error",
   accountsSearchNoMatch: "No accounts found matching '$query'",
-  accountsDeleteConfirmMsg: "Are you sure you want to remove '$email'? Auto-refresh and monitoring will stop.",
+  accountsDeleteConfirmMsg: "Are you sure you want to remove $email?\n\nIt will no longer participate in scheduling, and quota monitoring will stop.",
   overviewRequestsUnit: "$count requests",
   overviewCustomUpstreamSummary: "$providerCount providers · $modelCount models",
   noticeSwitchResult: "Switch result: $summary",
