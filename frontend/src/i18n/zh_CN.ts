@@ -22,7 +22,7 @@ export const zhCN = {
 
   appName: "Antigravity Studio",
   appSubtitle: "Antigravity 账号管理、本地代理与自定义模型工具",
-  navOverview: "概览",
+  navOverview: "中枢",
   navAccounts: "账号",
   navModels: "模型",
   navActivity: "日志",
@@ -518,7 +518,7 @@ export const zhCN = {
   onboardingFinish: "开始使用 Studio",
   onboardingCompletedToast: "向导已完成，祝你使用愉快！",
   tourStep1Title: "全局功能入口",
-  tourStep1Desc: "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点击右上贴边手柄可随时收起或展开。接下来我们看看各项功能怎么用。",
+  tourStep1Desc: "这里是 Studio 的主导航：中枢、账号、模型、会话、用量与日志都从这里进入。点击右上贴边手柄可随时收起或展开。接下来我们看看各项功能怎么用。",
   tourStep2Title: "本地代理服务",
   tourStep2Desc: "Studio 默认在本地端口运行代理服务。顶部调度拓扑大盘实时呈现请求管线动效、各客户端连接状态、调度中枢与真实上游模型，下方快报栏可随时折叠。",
   tourStep3Title: "开发工具一键接入",
