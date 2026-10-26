@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -42,14 +43,17 @@ type QuotaResolverFunc func(accountID, accountEmail, modelName string) string
 
 // InFlightRegistry 线程安全的本地飞行中在途请求注册表（对齐 Kotlin RouteTopologyCoordinator.kt）
 type InFlightRegistry struct {
-	mu            sync.RWMutex
-	sessions      map[string]*activeEntry // key: requestID
-	bySessionID   map[string]string       // sessionID -> requestID
-	onBroadcast   func([]model.ActiveSessionNodeState)
-	quotaResolver QuotaResolverFunc
-	stopTicker    chan struct{}
-	tickerRunning bool
-	closed        bool
+	mu               sync.RWMutex
+	sessions         map[string]*activeEntry // key: requestID
+	bySessionID      map[string]string       // sessionID -> requestID
+	onBroadcast      func([]model.ActiveSessionNodeState)
+	lastBroadcast    []model.ActiveSessionNodeState
+	broadcasting     bool
+	broadcastPending bool
+	quotaResolver    QuotaResolverFunc
+	stopTicker       chan struct{}
+	tickerRunning    bool
+	closed           bool
 }
 
 // NewInFlightRegistry 创建在途请求注册表实例
@@ -66,11 +70,13 @@ func NewInFlightRegistry(onBroadcast ...func([]model.ActiveSessionNodeState)) *I
 	}
 }
 
-// SetBroadcaster 设置或替换广播回调（连接 active_sessions_event 通道）。
+// SetBroadcaster 设置或替换广播回调，并重置新接收方的去重缓存（连接 active_sessions_event 通道）。
 func (r *InFlightRegistry) SetBroadcaster(bc func([]model.ActiveSessionNodeState)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onBroadcast = bc
+	r.lastBroadcast = nil
+	r.broadcastPending = r.broadcasting
 }
 
 // SetQuotaResolver 注入动态配额解析器，使在途会话快照与账号配额更新保持实时强同步。
@@ -98,7 +104,7 @@ func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 	}
 	r.mu.Unlock()
 
-	// triggerBroadcast 会再次获取读锁；RWMutex 不支持重入，必须在释放写锁后调用。
+	// triggerBroadcast 会再次获取锁；RWMutex 不支持重入，必须在释放写锁后调用。
 	if changed {
 		r.triggerBroadcast()
 	}
@@ -469,6 +475,11 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 			return
 		case <-ticker.C:
 			r.mu.Lock()
+			// 已停止的旧 ticker 不得处理重新注册后启动的新一轮会话。
+			if r.closed || r.stopTicker != stop {
+				r.mu.Unlock()
+				return
+			}
 			if len(r.sessions) == 0 {
 				r.tickerRunning = false
 				r.stopTicker = nil
@@ -478,7 +489,7 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 			now := time.Now()
 			// 只有内容真正变化时才广播：
 			// 1) 整秒 elapsedSeconds 跳变；
-			// 2) 存在退场动画中的会话（需 60ms 步进渐变）；
+			// 2) 退场透明度跨越 60ms 档位；
 			// 3) 有会话被清理（数量变化）。
 			// 其余 tick 的 payload 与上一次完全相同，广播只会白烧 IPC 与前端渲染。
 			dirty := false
@@ -491,7 +502,6 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 						dirty = true
 					}
 				} else {
-					dirty = true
 					elapsed := now.Sub(e.completedAt)
 					if elapsed >= 300*time.Millisecond {
 						toDelete = append(toDelete, reqID)
@@ -501,7 +511,10 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 						if alpha < 0.2 {
 							alpha = 0.2
 						}
-						e.exitAlpha = alpha
+						if e.exitAlpha != alpha {
+							e.exitAlpha = alpha
+							dirty = true
+						}
 					}
 				}
 			}
@@ -524,24 +537,52 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 	}
 }
 
-func (r *InFlightRegistry) triggerBroadcast() {
-	r.mu.RLock()
-	bc := r.onBroadcast
-	if bc == nil {
-		r.mu.RUnlock()
-		return
-	}
-	snapshot := r.snapshotLocked(time.Now())
-	r.mu.RUnlock()
-
-	bc(snapshot)
+// BroadcastActiveSessions 让周期指标刷新与即时阶段通知共用同一有序、去重出口。
+func (r *InFlightRegistry) BroadcastActiveSessions() {
+	r.triggerBroadcast()
 }
 
-// Close 关闭在途注册表并停止全部后台定时器
+func (r *InFlightRegistry) triggerBroadcast() {
+	r.mu.Lock()
+	if r.broadcasting {
+		// 回调可重入 registry；不等待回调、不缓存可能过时的并发快照。
+		r.broadcastPending = true
+		r.mu.Unlock()
+		return
+	}
+	r.broadcasting = true
+	for {
+		bc := r.onBroadcast
+		if r.closed || bc == nil {
+			break
+		}
+		snapshot := r.snapshotLocked(time.Now())
+		// 空闲初态不推送；非空到空仍会发布一次，以清除前端残留节点。
+		if slices.Equal(snapshot, r.lastBroadcast) {
+			break
+		}
+		// 回调拥有 snapshot，不能让它改写用于下次比较的缓存。
+		r.lastBroadcast = slices.Clone(snapshot)
+		r.broadcastPending = false
+		r.mu.Unlock()
+		bc(snapshot)
+		r.mu.Lock()
+		if !r.broadcastPending {
+			break
+		}
+	}
+	r.broadcasting = false
+	r.broadcastPending = false
+	r.mu.Unlock()
+}
+
+// Close 关闭在途注册表并停止全部后台定时器。
+// 已进入的广播回调允许完成；不等待回调，以支持回调内重入 Close。
 func (r *InFlightRegistry) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+	r.lastBroadcast = nil
 	if r.tickerRunning && r.stopTicker != nil {
 		close(r.stopTicker)
 		r.stopTicker = nil

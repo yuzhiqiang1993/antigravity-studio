@@ -4,10 +4,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-// SessionBroadcaster 以固定频率广播在途会话快照。
+// SessionBroadcaster 以固定频率检查在途会话指标，与即时通知共用 registry 的去重出口。
 //
 // 中枢拓扑的请求/响应光球依赖实时阶段（DISPATCHING → THINKING → STREAMING_BACK）；
 // 仅靠 5s 汇总轮询会让光球错过发球窗口、阶段滞后。
@@ -25,6 +26,12 @@ type SessionBroadcaster struct {
 
 // NewSessionBroadcaster 创建广播器。
 func NewSessionBroadcaster(registry *proxy.InFlightRegistry, bus *EventBus) *SessionBroadcaster {
+	// 独立构造时也连接即时与周期出口，不依赖 StudioService 的装配顺序。
+	if registry != nil && bus != nil {
+		registry.SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
+			bus.Emit(EventTopology, sessions)
+		})
+	}
 	return &SessionBroadcaster{
 		registry: registry,
 		bus:      bus,
@@ -52,19 +59,13 @@ func (b *SessionBroadcaster) Start() {
 		defer close(done)
 		ticker := time.NewTicker(b.interval)
 		defer ticker.Stop()
-		lastCount := 0
+
 		for {
 			select {
 			case <-stop:
 				return
 			case <-ticker.C:
-				sessions := b.registry.GetActiveSessions()
-				// 空闲且上一轮也空闲时不广播，避免无意义的 IPC 唤醒
-				if len(sessions) == 0 && lastCount == 0 {
-					continue
-				}
-				lastCount = len(sessions)
-				b.bus.Emit(EventTopology, sessions)
+				b.registry.BroadcastActiveSessions()
 			}
 		}
 	}()

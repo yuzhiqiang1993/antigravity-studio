@@ -157,6 +157,17 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       offset: Point;
     }>>();
     let attachmentInput: typeof frameInputRef.current | undefined;
+    let trackInput: typeof frameInputRef.current | undefined;
+    let liveTracks: Array<CableTrack & { color: string }> = [];
+    const liveRequests = new Set<string>();
+    const cableRequests = new Set<string>();
+    const packetRequests = new Set<string>();
+    const forwardFlyingRequests = new Set<string>();
+    let lastPaintInput: typeof frameInputRef.current | undefined;
+    let lastPaintTracks: Array<CableTrack & { color: string }> = [];
+    let lastPaintTheme = '';
+    let lastPaintAnimated = false;
+    let hadPackets = false;
     // Keep epoch compatibility with startedAtMs without wall-clock adjustments jumping motion.
     const epochOffsetMs = Date.now() - performance.now();
     // 在锚点测量之前记录已有请求；每次真实挂载及 StrictMode effect 重放都建立基线。
@@ -167,6 +178,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     let pixelRatio = 0;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
+      if (width !== rect.width || height !== rect.height || pixelRatio !== (window.devicePixelRatio || 1)) {
+        lastPaintInput = undefined;
+      }
       width = rect.width;
       height = rect.height;
       pixelRatio = window.devicePixelRatio || 1;
@@ -175,6 +189,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       if (canvas.width !== bitmapWidth || canvas.height !== bitmapHeight) {
         canvas.width = bitmapWidth;
         canvas.height = bitmapHeight;
+        lastPaintInput = undefined;
       }
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     };
@@ -196,9 +211,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       const input = frameInputRef.current;
       // ResizeObserver handles layout changes; zoom/DPR changes need only a cheap comparison.
       if (pixelRatio !== (window.devicePixelRatio || 1)) resize();
-      ctx.clearRect(0, 0, width, height);
-
       const animate = input.motionEnabled && !motionQuery.matches;
+
       const nowMs = epochOffsetMs + performance.now();
       const passiveDashColor = withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
 
@@ -217,17 +231,25 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         nowMs,
         animate
       );
-      const liveTracks = topologyCableTracks(
-        input.sessions,
-        input.sessionHostAnchors,
-        input.sessionAnchors,
-        input.sessionHubLeftAnchors,
-        input.hubRightAnchors,
-        packets
-      ).map((track) => ({
-        ...track,
-        color: input.sessionColors.get(track.requestId) ?? hostTopologyColors(track.sourceHost, input.isDark).returnPipe,
-      }));
+      // 即使减弱动态也推进发球时钟，恢复时不改变下一次回复的时序；静止光缆无需重复处理。
+      if (!animate && !lastPaintAnimated && lastPaintInput === input && lastPaintTheme === themePrimaryColor) return;
+      // 光球时钟每帧推进，光缆结构只随 React 输入变化；packets 不参与 topologyCableTracks 的派生。
+      if (trackInput !== input) {
+        trackInput = input;
+        liveTracks = topologyCableTracks(
+          input.sessions,
+          input.sessionHostAnchors,
+          input.sessionAnchors,
+          input.sessionHubLeftAnchors,
+          input.hubRightAnchors,
+          packets
+        ).map((track) => ({
+          ...track,
+          color: input.sessionColors.get(track.requestId) ?? hostTopologyColors(track.sourceHost, input.isDark).returnPipe,
+        }));
+        liveRequests.clear();
+        for (const track of liveTracks) liveRequests.add(track.requestId);
+      }
       let boundsByElement: Map<HTMLElement, Bounds> | undefined;
       const boundsOf = (element: HTMLElement) => {
         if (!boundsByElement) boundsByElement = new Map<HTMLElement, Bounds>();
@@ -266,7 +288,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           }));
         }
       }
-      const liveRequests = new Set(liveTracks.map((track) => track.requestId));
+
       const cableTracks = cablePresence.update(
         liveTracks, (track) => track.requestId, (track) => track.exitAlpha, nowMs, animate
       ).map(({ item, alpha }) => {
@@ -283,21 +305,28 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         }
         return { ...item, exitAlpha: alpha };
       });
-      const tracksByRequest = new Map(cableTracks.map((track) => [track.requestId, track]));
-      const packetRequests = new Set(packets.map((packet) => packet.requestId));
+      cableRequests.clear();
+      packetRequests.clear();
+      forwardFlyingRequests.clear();
+      for (const packet of packets) {
+        packetRequests.add(packet.requestId);
+        if (packet.isForward) forwardFlyingRequests.add(packet.requestId);
+      }
       for (const track of cableTracks) {
+        cableRequests.add(track.requestId);
         if (packetRequests.has(track.requestId)) packetTracks.set(track.requestId, track);
       }
       for (const requestId of packetTracks.keys()) {
         if (!packetRequests.has(requestId)) packetTracks.delete(requestId);
       }
       for (const requestId of attachments.keys()) {
-        if (!tracksByRequest.has(requestId)) attachments.delete(requestId);
+        if (!cableRequests.has(requestId)) attachments.delete(requestId);
       }
 
       // ========================================================
       // 1. 底层待机占位虚线（按宿主独立判定：仅对无活跃会话的宿主常驻保留）
       // ========================================================
+      const passivePaths: Path2D[] = [];
       const hostCount = Math.min(input.hostAnchors.length, input.hubLeftAnchors.length);
       // 存在无法归属宿主的会话时，任何宿主都不能宣称自己「空闲」：
       // 宁可暂时不画虚线，也不要画一条与活跃光缆冲突的待机虚线。
@@ -320,18 +349,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         const p1 = input.hubLeftAnchors[i];
         if (isZeroPoint(p0) || isZeroPoint(p1) || p0.x >= p1.x) continue;
 
-        const dashColor = passiveDashColor;
-
-        ctx.save();
-        ctx.setLineDash(dashIntervals);
-        ctx.lineDashOffset = -dashPhase;
-        ctx.strokeStyle = dashColor;
-        ctx.lineWidth = 1.5 * DP_TO_PX;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        traceCubic(ctx, p0, p1);
-        ctx.stroke();
-        ctx.restore();
+        passivePaths.push(buildStrokePath(p0, p1));
       }
 
       // ========================================================
@@ -346,27 +364,34 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       ) {
         const p0 = input.hubRightAnchors[0];
         const p1 = input.idleSessionAnchor;
-        if (p0.x < p1.x) {
-          ctx.save();
-          ctx.setLineDash(dashIntervals);
-          ctx.lineDashOffset = -dashPhase;
-          ctx.strokeStyle = passiveDashColor;
-          ctx.lineWidth = 1.5 * DP_TO_PX;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          traceCubic(ctx, p0, p1);
-          ctx.stroke();
-          ctx.restore();
-        }
+        if (p0.x < p1.x) passivePaths.push(buildStrokePath(p0, p1));
+      }
+
+      // 空闲虚线、在途光球及光缆淡入/退场仍逐帧更新；真正静止时保留上次画面。
+      if (!(animate && passivePaths.length > 0) && packets.length === 0 && !hadPackets &&
+        lastPaintInput === input && lastPaintTheme === themePrimaryColor && lastPaintAnimated === animate &&
+        samePaintedTracks(lastPaintTracks, cableTracks)) return;
+      lastPaintInput = input;
+      lastPaintTheme = themePrimaryColor;
+      lastPaintAnimated = animate;
+      lastPaintTracks = cableTracks;
+      hadPackets = packets.length > 0;
+      ctx.clearRect(0, 0, width, height);
+
+      if (passivePaths.length > 0) {
+        ctx.save();
+        ctx.setLineDash(dashIntervals);
+        ctx.lineDashOffset = -dashPhase;
+        ctx.strokeStyle = passiveDashColor;
+        ctx.lineWidth = 1.5 * DP_TO_PX;
+        ctx.lineCap = 'round';
+        for (const path of passivePaths) ctx.stroke(path);
+        ctx.restore();
       }
 
       // ========================================================
       // 3. 多会话端到端完整贯通光缆（宿主 -> 穿透中枢 -> 目标节点，绝不断裂）
       // ========================================================
-      const forwardFlyingRequests = new Set<string>();
-      for (const p of packets) {
-        if (p.isForward) forwardFlyingRequests.add(p.requestId);
-      }
 
       if (cableTracks.length > 0) {
         ctx.save();
@@ -381,6 +406,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           const sp1 = track.to;
           if (isZeroPoint(hp0) || isZeroPoint(sp1) || hp0.x >= sp1.x) continue;
 
+          const strokePath = buildStrokePath(hp0, hl, hr, sp1);
           const baseColor = track.color;
           const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== track.requestId;
           const isHighlighted = input.highlightedRequestId === track.requestId;
@@ -422,37 +448,25 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           ctx.globalAlpha = alpha * focusAlpha * (input.isDark ? 0.62 : 0.78);
           ctx.strokeStyle = input.isDark ? '#0B1220' : '#FFFFFF';
           ctx.lineWidth = mainStrokeWidth + 3.4 * DP_TO_PX;
-          ctx.beginPath();
-          traceCubic(ctx, hp0, hl);
-          traceCubic(ctx, hr, sp1);
-          ctx.stroke();
+          ctx.stroke(strokePath);
 
           if (!isTransparent(glowColor)) {
             ctx.globalAlpha = alpha * focusAlpha;
             ctx.strokeStyle = glowColor;
             ctx.lineWidth = glowWidth;
-            ctx.beginPath();
-            traceCubic(ctx, hp0, hl);
-            traceCubic(ctx, hr, sp1);
-            ctx.stroke();
+            ctx.stroke(strokePath);
           }
 
           ctx.globalAlpha = alpha * focusAlpha;
           ctx.strokeStyle = pipeColor;
           ctx.lineWidth = mainStrokeWidth;
-          ctx.beginPath();
-          traceCubic(ctx, hp0, hl);
-          traceCubic(ctx, hr, sp1);
-          ctx.stroke();
+          ctx.stroke(strokePath);
 
           if (coreAlpha > 0) {
             ctx.globalAlpha = coreAlpha;
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 0.6 * DP_TO_PX;
-            ctx.beginPath();
-            traceCubic(ctx, hp0, hl);
-            traceCubic(ctx, hr, sp1);
-            ctx.stroke();
+            ctx.stroke(strokePath);
           }
 
           // Stable, subtle thinking endpoint, also visible with reduced motion.
@@ -528,6 +542,32 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 // =============================================================================
 // 绘制工具
 // =============================================================================
+
+function samePaintedTracks(previous: CableTrack[], next: CableTrack[]): boolean {
+  return previous.length === next.length && previous.every((track, index) => {
+    const other = next[index];
+    return track.requestId === other.requestId && track.phase === other.phase && track.exitAlpha === other.exitAlpha &&
+      track.from.x === other.from.x && track.from.y === other.from.y &&
+      track.hubLeft.x === other.hubLeft.x && track.hubLeft.y === other.hubLeft.y &&
+      track.hubRight.x === other.hubRight.x && track.hubRight.y === other.hubRight.y &&
+      track.to.x === other.to.x && track.to.y === other.to.y;
+  });
+}
+
+const strokePathCache = new Map<string, Path2D>();
+
+// 同一几何的底衬、辉光和主管道共用原生路径；布局动画产生的新坐标受容量上限约束。
+function buildStrokePath(from: Point, to: Point, secondFrom?: Point, secondTo?: Point): Path2D {
+  const key = `${from.x},${from.y}|${to.x},${to.y}|${secondFrom?.x},${secondFrom?.y}|${secondTo?.x},${secondTo?.y}`;
+  const cached = strokePathCache.get(key);
+  if (cached) return cached;
+  const path = new Path2D();
+  traceCubic(path, from, to);
+  if (secondFrom && secondTo) traceCubic(path, secondFrom, secondTo);
+  if (strokePathCache.size >= 128) strokePathCache.delete(strokePathCache.keys().next().value!);
+  strokePathCache.set(key, path);
+  return path;
+}
 
 interface CubicPath {
   points: [Point, Point, Point, Point];
@@ -638,7 +678,7 @@ function positionOnCable(path: CablePath, distance: number): Point {
 }
 
 /** 直接在 Canvas 上描出同一条 S 阶贝塞尔曲线（使用自适应 dx 控制点） */
-function traceCubic(ctx: CanvasRenderingContext2D, from: Point, to: Point): void {
+function traceCubic(ctx: CanvasRenderingContext2D | Path2D, from: Point, to: Point): void {
   const dx = calculateBezierControlDx(from, to);
   ctx.moveTo(from.x, from.y);
   ctx.bezierCurveTo(from.x + dx, from.y, to.x - dx, to.y, to.x, to.y);

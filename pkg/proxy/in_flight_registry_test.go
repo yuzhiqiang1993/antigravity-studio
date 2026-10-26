@@ -1,0 +1,165 @@
+package proxy
+
+import (
+	"net/http"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func TestInFlightBroadcastSerializesReentryAndConcurrentTriggers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewInFlightRegistry()
+		defer r.Close()
+		entered, release := make(chan struct{}), make(chan struct{})
+		var snapshots [][]model.ActiveSessionNodeState
+		var callbacks atomic.Int32
+		r.SetBroadcaster(func(snapshot []model.ActiveSessionNodeState) {
+			if callbacks.Add(1) != 1 {
+				t.Error("overlapping callbacks")
+			}
+			defer callbacks.Add(-1)
+			snapshots = append(snapshots, slices.Clone(snapshot))
+			// Neither reads nor synchronous publication may deadlock on callback reentry.
+			_ = r.GetActiveSessions()
+			r.BroadcastActiveSessions()
+			if len(snapshots) == 1 {
+				close(entered)
+				<-release
+			}
+			// Callback-owned payloads must not corrupt the deduplication cache.
+			snapshot[0].AccountEmail = "callback-mutated"
+		})
+		reqID := r.RegisterSession(nil, "session", "app", "test@example.invalid", "model", false)
+		<-entered
+		r.UpdatePhase(reqID, model.PhaseThinking, 0, 0)
+		r.UpdatePhase(reqID, model.PhaseStreamingBack, 12, 25)
+		r.SetQuotaBadge(reqID, "updated")
+		r.UpdateAttribution(reqID, "account", "test@example.invalid", true, model.SessionAttribution{RuntimeModelID: "resolved"})
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(r.BroadcastActiveSessions)
+		}
+		wg.Wait()
+		synctest.Wait()
+		if len(snapshots) != 1 {
+			t.Fatalf("published ahead of blocked callback: %d", len(snapshots))
+		}
+		close(release)
+		synctest.Wait()
+		if len(snapshots) != 2 {
+			t.Fatalf("expected initial and latest snapshots, got %d", len(snapshots))
+		}
+		if got := snapshots[1][0]; got.FlowPhase != model.PhaseStreamingBack || got.TokensPerSecond != 12 || got.RuntimeModelID != "resolved" {
+			t.Fatalf("lost latest state: %+v", got)
+		}
+		r.BroadcastActiveSessions()
+		synctest.Wait()
+		if len(snapshots) != 2 {
+			t.Fatal("duplicate snapshot after callback mutation/reentry")
+		}
+
+		// Stable request ordering makes repeated snapshots comparable even with multiple entries.
+		r.SetBroadcaster(nil)
+		r.RegisterSession(&http.Request{Header: http.Header{"X-Request-Id": {"a"}}}, "second", "cli", "", "model", false)
+		synctest.Wait()
+		want := r.GetActiveSessions()
+		for range 20 {
+			if got := r.GetActiveSessions(); len(got) != 2 || got[0].RequestID != "a" || !slices.Equal(got, want) {
+				t.Fatalf("unstable snapshot: %+v", got)
+			}
+		}
+		// Replacing the receiver must invalidate its cache; Close must also be reentrant.
+		calls := 0
+		r.SetBroadcaster(func([]model.ActiveSessionNodeState) {
+			calls++
+			r.SetBroadcaster(nil)
+			r.Close()
+			r.BroadcastActiveSessions()
+		})
+		r.BroadcastActiveSessions()
+		r.BroadcastActiveSessions()
+		if calls != 1 {
+			t.Fatalf("replacement/close callbacks = %d", calls)
+		}
+	})
+}
+
+func TestInFlightBroadcastRetirementStepsAndReappearance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var snapshots [][]model.ActiveSessionNodeState
+		events := make(chan []model.ActiveSessionNodeState, 16)
+		r := NewInFlightRegistry(func(snapshot []model.ActiveSessionNodeState) {
+			events <- snapshot
+		})
+		collect := func() {
+			synctest.Wait()
+			for len(events) > 0 {
+				snapshots = append(snapshots, <-events)
+			}
+		}
+		defer r.Close()
+		// An uncached badge also detects unnecessary snapshot construction on unchanged ticks.
+		var resolutions atomic.Int32
+		r.SetQuotaResolver(func(string, string, string) string {
+			resolutions.Add(1)
+			return ""
+		})
+		r.BroadcastActiveSessions()
+		if len(snapshots) != 0 {
+			t.Fatal("initial idle snapshot was broadcast")
+		}
+		req := &http.Request{Header: http.Header{"X-Request-Id": {"request"}}}
+		reqID := r.RegisterSession(req, "session", "app", "", "model", false)
+		collect()
+		r.CompleteSession(reqID, 10)
+		collect()
+		if len(snapshots) != 2 || !snapshots[1][0].IsRetiring || snapshots[1][0].ExitAlpha != 1 {
+			t.Fatalf("missing immediate retirement: %+v", snapshots)
+		}
+		for tick := 1; tick <= 10; tick++ {
+			before := resolutions.Load()
+			time.Sleep(30 * time.Millisecond)
+			collect()
+			if got, want := len(snapshots), 2+tick/2; got != want {
+				t.Fatalf("tick %d: broadcasts = %d, want %d", tick, got, want)
+			}
+			if tick%2 == 1 && resolutions.Load() != before {
+				t.Fatalf("unchanged retirement tick %d constructed a snapshot", tick)
+			}
+			last := snapshots[len(snapshots)-1]
+			if tick == 10 {
+				if last == nil || len(last) != 0 {
+					t.Fatalf("missing final non-nil empty snapshot: %+v", last)
+				}
+			} else {
+				want := max(0.2, 1-float64(tick/2)*0.2)
+				if len(last) != 1 || last[0].ExitAlpha != want {
+					t.Fatalf("tick %d: wrong retirement step: %+v", tick, last)
+				}
+			}
+			r.BroadcastActiveSessions()
+			collect()
+			if len(snapshots) != 2+tick/2 {
+				t.Fatalf("periodic path duplicated retirement tick %d", tick)
+			}
+		}
+		r.RegisterSession(req, "session", "app", "", "model", false)
+		collect()
+		if len(snapshots) != 8 || len(snapshots[7]) != 1 || snapshots[7][0].IsRetiring {
+			t.Fatalf("identical session did not reappear: %+v", snapshots)
+		}
+		r.Close()
+		time.Sleep(400 * time.Millisecond)
+		r.BroadcastActiveSessions()
+		collect()
+		if len(snapshots) != 8 {
+			t.Fatal("broadcast after close")
+		}
+	})
+}
