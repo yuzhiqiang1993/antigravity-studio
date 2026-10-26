@@ -275,10 +275,11 @@ export const SessionScreen: React.FC = () => {
     try {
       await StudioApi.renameSession(renameTargetSession.id, newTitle);
       notify.success(t('sessionsRenameSuccess' as never) || '会话标题已更新');
-      await loadSessions();
     } catch (err: any) {
       notify.error(err?.message || '重命名失败');
       throw err;
+    } finally {
+      await loadSessions();
     }
   };
 
@@ -294,10 +295,11 @@ export const SessionScreen: React.FC = () => {
           ? `已成功将 ${moveTargetSessions.length} 个会话迁移至目标工作区`
           : '工作区工程归属已迁移'
       );
-      await loadSessions();
     } catch (err: any) {
       notify.error(err?.message || '迁移工作区失败');
       throw err;
+    } finally {
+      await loadSessions();
     }
   };
 
@@ -323,9 +325,10 @@ export const SessionScreen: React.FC = () => {
           try {
             await StudioApi.deleteSession(session.id);
             notify.success(t('sessionsDeleteSuccess' as never) || '会话已物理删除');
-            await loadSessions();
           } catch (err: any) {
             notify.error(err?.message || '删除失败');
+          } finally {
+            await loadSessions();
           }
         },
       });
@@ -345,9 +348,10 @@ export const SessionScreen: React.FC = () => {
           const deleted = await StudioApi.deleteSessions(sessionIds);
           notify.success(`成功删除 ${deleted} 个会话`);
           setUiState((prev) => ({ ...prev, selectedSessionIds: new Set() }));
-          await loadSessions();
         } catch (err: any) {
           notify.error(err?.message || '批量删除失败');
+        } finally {
+          await loadSessions();
         }
       },
     });

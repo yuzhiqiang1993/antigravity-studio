@@ -120,6 +120,41 @@ func (s *StudioService) buildSessionCatalog() []model.SessionItem {
 	return items
 }
 
+// sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
+func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, model.SessionSourceType, error) {
+	if !session.IsValidSessionID(sessionID) {
+		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
+	}
+	candidates := s.collectSessionCandidates()
+	var subagents map[string]bool
+	if sessionStrictSubagentFilter {
+		subagents = s.subagentChildIndex()
+	}
+	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
+	var root sessionRoot
+	var sourceType model.SessionSourceType
+	found := false
+	for _, candidate := range candidates {
+		if candidate.id != sessionID {
+			continue
+		}
+		item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
+		if !ok {
+			continue
+		}
+		if physical {
+			return candidate.root, item.SourceType, nil
+		}
+		if !found {
+			root, sourceType, found = candidate.root, item.SourceType, true
+		}
+	}
+	if found {
+		return root, sourceType, nil
+	}
+	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
+}
+
 // collectSessionCandidates 按根目录收集候选会话 ID。
 //
 // 与 CMP 一致，三个物理根各自独立发现 ID，不跨根去重：某个 ID 可能同时
@@ -218,10 +253,7 @@ func (s *StudioService) resolveSessionCandidate(
 		return model.SessionItem{}, false, false
 	}
 
-	custom, hasCustom := readSessionCustomMetaFromBrainDir(brainDir)
-	if !hasCustom {
-		custom = s.readSessionCustomMeta(id)
-	}
+	custom, _ := s.readSessionCustomMeta(id, root)
 	if custom.IsSubagent || (sessionStrictSubagentFilter && subagents[id]) || (candidate.index != nil && candidate.index.IsSubagent) {
 		return model.SessionItem{}, false, false
 	}
