@@ -119,6 +119,46 @@ func TestCommitSwitchedAccountSaveFailureDoesNotPublish(t *testing.T) {
 	}
 }
 
+func TestCustomTagSaveFailureDoesNotPublish(t *testing.T) {
+	for _, operation := range []string{"create", "rename", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			s, _ := switchStoreFixture(t)
+			if err := s.SetCustomTags([]string{"keep"}); err != nil {
+				t.Fatal(err)
+			}
+			beforeAccounts, beforeTags := s.GetAccounts(), s.GetCustomTags()
+			accountPath := s.accountPath
+			s.accountPath = t.TempDir() // 目录不能替换为账号文件。
+			var err error
+			switch operation {
+			case "create":
+				err = s.CreateCustomTag("new")
+			case "rename":
+				err = s.RenameCustomTag("keep", "new")
+			case "delete":
+				err = s.DeleteCustomTag("keep")
+			}
+			if err == nil {
+				t.Fatal("expected account write failure")
+			}
+			if !reflect.DeepEqual(s.GetCustomTags(), beforeTags) || !reflect.DeepEqual(s.GetAccounts(), beforeAccounts) {
+				t.Fatal("failed tag operation changed in-memory state")
+			}
+			s.accountPath = accountPath
+			if err := s.SaveAccounts(s.GetAccounts()); err != nil {
+				t.Fatal(err)
+			}
+			reloaded, err := NewAccountStore(s.paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(reloaded.GetCustomTags(), beforeTags) || !reflect.DeepEqual(reloaded.GetAccounts(), beforeAccounts) {
+				t.Fatal("later save persisted a failed tag operation")
+			}
+		})
+	}
+}
+
 func TestCommitSwitchedAccountReportsCompensationFailure(t *testing.T) {
 	s, target := switchStoreFixture(t)
 	beforeAccounts, beforeID := s.GetAccounts(), s.GetActiveAccountID()

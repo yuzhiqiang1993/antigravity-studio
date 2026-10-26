@@ -61,6 +61,22 @@ func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 	return reader, now
 }
 
+func TestActivityQueriesReportClosedDatabase(t *testing.T) {
+	reader, _ := newFilterFixture(t)
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ActivityFilterFacets(50); err == nil {
+		t.Fatal("facets hid database failure")
+	}
+	if _, _, err := reader.GetTodayStats(); err == nil {
+		t.Fatal("today stats hid database failure")
+	}
+	if _, err := reader.GetUsageMetrics(); err == nil {
+		t.Fatal("usage metrics hid database failure")
+	}
+}
+
 func TestActivityFacetsUseCMPStatusAndRouteSemantics(t *testing.T) {
 	reader, _ := newFilterFixture(t)
 
