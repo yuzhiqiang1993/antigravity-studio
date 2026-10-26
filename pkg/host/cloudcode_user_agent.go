@@ -2,7 +2,6 @@ package host
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,8 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-// Keep process scans off the per-HTTP-request path. readCliVersion separately
-// caches both successful and failed CLI invocations for ten minutes.
+// Keep process scans off the per-HTTP-request path.
 const cloudCodeUserAgentTTL = time.Minute
 
 type cloudCodeUserAgentCache struct {
@@ -23,7 +21,8 @@ type cloudCodeUserAgentCache struct {
 
 // CloudCodeUserAgent returns a UA based on the local official host, without
 // checking remote releases, probing accounts, or changing/launching any host.
-// Running App/IDE versions take precedence over installed App/IDE/CLI versions.
+// The App is the sole UA source. A running App's version takes precedence over
+// its installed version; if neither can be read, use the fixed App UA fallback.
 // Results (including failures) are cached for a minute; custom path changes are
 // observed on the next call. It is safe to pass this method as a request provider.
 func (m *HostManager) CloudCodeUserAgent() string {
@@ -58,45 +57,51 @@ type cloudCodeHostPath struct {
 }
 
 func cloudCodeUserAgentForHosts(processes []ProcessSnapshot, installed []cloudCodeHostPath) string {
-	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE} {
-		for _, process := range processes {
-			if process.PID <= 0 {
+	if version := cloudCodeRunningHostVersion(processes, model.HostTypeApp); version != "" {
+		return cloudCodeHostUserAgent(version, model.HostTypeApp)
+	}
+	if version := cloudCodeInstalledHostVersion(installed, model.HostTypeApp); version != "" {
+		return cloudCodeHostUserAgent(version, model.HostTypeApp)
+	}
+	return network.FallbackCloudCodeUserAgent()
+}
+
+func cloudCodeRunningHostVersion(processes []ProcessSnapshot, hostType model.HostType) string {
+	for _, process := range processes {
+		if process.PID <= 0 {
+			continue
+		}
+		// Resolve the running binary's installation, not a different copy at
+		// the default/custom location. macOS command lines can contain spaces.
+		for _, raw := range []string{process.Executable, process.CommandLine} {
+			root := cloudCodeAppRoot(raw)
+			name := filepath.Base(process.Executable)
+			if strings.HasSuffix(strings.ToLower(root), ".app") {
+				name = filepath.Base(root)
+			}
+			// Classify the product name, not arbitrary parent directories
+			// (e.g. a path containing "Code" would otherwise look like VS Code).
+			if detected, ok := ClassifyHost(ProcessSnapshot{Executable: name, CommandLine: name}); !ok || detected != hostType {
 				continue
 			}
-			// Resolve the running binary's installation, not a different copy at
-			// the default/custom location. macOS command lines can contain spaces.
-			for _, raw := range []string{process.Executable, process.CommandLine} {
-				root := cloudCodeAppRoot(raw)
-				name := filepath.Base(process.Executable)
-				if strings.HasSuffix(strings.ToLower(root), ".app") {
-					name = filepath.Base(root)
-				}
-				// Classify the product name, not arbitrary parent directories
-				// (e.g. a path containing "Code" would otherwise look like VS Code).
-				if detected, ok := ClassifyHost(ProcessSnapshot{Executable: name, CommandLine: name}); !ok || detected != hostType {
-					continue
-				}
-				if version := readInstalledAppVersion(root); version != "" {
-					return cloudCodeHostUserAgent(version, hostType)
-				}
+			if version := readInstalledAppVersion(root); version != "" {
+				return version
 			}
 		}
 	}
+	return ""
+}
 
+func cloudCodeInstalledHostVersion(installed []cloudCodeHostPath, hostType model.HostType) string {
 	for _, candidate := range installed {
-		var version string
-		if candidate.hostType == model.HostTypeCLI {
-			if info, err := os.Stat(candidate.path); err == nil && !info.IsDir() {
-				version = readCliVersion(candidate.path)
-			}
-		} else {
-			version = cloudCodeInstalledAppVersion(candidate.path)
+		if candidate.hostType != hostType {
+			continue
 		}
-		if version != "" {
-			return cloudCodeHostUserAgent(version, candidate.hostType)
+		if version := cloudCodeInstalledAppVersion(candidate.path); version != "" {
+			return version
 		}
 	}
-	return network.CloudCodeUserAgent("", "")
+	return ""
 }
 
 func cloudCodeHostUserAgent(version string, hostType model.HostType) string {
@@ -143,8 +148,8 @@ func cloudCodeAppRoot(raw string) string {
 	return filepath.Dir(raw)
 }
 
-// These are the same local installation locations used by detector.go. Keep
-// this lookup read-only rather than invoking the full integration-state probe.
+// These are the same App installation locations used by detector.go. Keep this
+// lookup read-only rather than invoking the full integration-state probe.
 func cloudCodeInstalledHostPaths(custom map[string]string) []cloudCodeHostPath {
 	home, _ := os.UserHomeDir()
 	var paths []cloudCodeHostPath
@@ -161,23 +166,5 @@ func cloudCodeInstalledHostPaths(custom map[string]string) []cloudCodeHostPath {
 		filepath.Join(home, "Applications/Antigravity.app"),
 		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Antigravity/Antigravity.exe"),
 	)
-	add(model.HostTypeIDE,
-		"/Applications/Antigravity IDE.app",
-		filepath.Join(home, "Applications/Antigravity IDE.app"),
-		"/Applications/Antigravity-IDE.app",
-		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs/Antigravity IDE/Antigravity IDE.exe"),
-	)
-	add(model.HostTypeCLI,
-		"/opt/homebrew/bin/agy",
-		"/usr/local/bin/agy",
-		filepath.Join(home, ".local/bin/agy"),
-		filepath.Join(home, ".cargo/bin/agy"),
-		filepath.Join(home, "bin/agy"),
-		filepath.Join(home, "go/bin/agy"),
-		filepath.Join(os.Getenv("USERPROFILE"), "bin/agy.exe"),
-	)
-	if path, err := exec.LookPath("agy"); err == nil {
-		paths = append(paths, cloudCodeHostPath{hostType: model.HostTypeCLI, path: path})
-	}
 	return paths
 }

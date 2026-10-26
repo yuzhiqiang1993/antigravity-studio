@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -1306,7 +1307,79 @@ func readInstalledAppVersion(appPath string) string {
 			}
 		}
 	}
+
+	// Windows Electron installations commonly pack the App manifest in app.asar.
+	// Read its product version so the fixed App UA is only needed when this fails.
+	asarCandidates := []string{
+		filepath.Join(appPath, "resources/app.asar"),
+		filepath.Join(appPath, "Contents/Resources/app.asar"),
+	}
+	for _, p := range asarCandidates {
+		if version := readASARPackageVersion(p); version != "" {
+			return version
+		}
+	}
 	return ""
+}
+
+func readASARPackageVersion(asarPath string) string {
+	file, err := os.Open(asarPath)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil || info.Size() < 16 {
+		return ""
+	}
+	var prefix [16]byte
+	if _, err := file.ReadAt(prefix[:], 0); err != nil {
+		return ""
+	}
+	headerSize := int64(binary.LittleEndian.Uint32(prefix[12:16]))
+	const maxASARHeaderSize = 32 << 20
+	if headerSize <= 0 || headerSize > maxASARHeaderSize || 16+headerSize > info.Size() {
+		return ""
+	}
+
+	headerData := make([]byte, headerSize)
+	if _, err := file.ReadAt(headerData, 16); err != nil {
+		return ""
+	}
+	var header struct {
+		Files map[string]struct {
+			Size   int64  `json:"size"`
+			Offset string `json:"offset"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(headerData, &header); err != nil {
+		return ""
+	}
+	entry, ok := header.Files["package.json"]
+	if !ok || entry.Size <= 0 || entry.Size > 1<<20 {
+		return ""
+	}
+	offset, err := strconv.ParseInt(entry.Offset, 10, 64)
+	if err != nil || offset < 0 {
+		return ""
+	}
+	dataStart := 16 + headerSize
+	if offset > info.Size()-dataStart || entry.Size > info.Size()-dataStart-offset {
+		return ""
+	}
+	dataOffset := dataStart + offset
+	packageData := make([]byte, entry.Size)
+	if _, err := file.ReadAt(packageData, dataOffset); err != nil {
+		return ""
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(packageData, &pkg); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(pkg.Version)
 }
 
 // readVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。

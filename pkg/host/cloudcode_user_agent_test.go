@@ -5,8 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -51,7 +49,7 @@ func TestCloudCodeUserAgentUsesRunningInstallation(t *testing.T) {
 		want      string
 	}{
 		{"running app before running ide", []ProcessSnapshot{ideProcess, appProcess}, network.CloudCodeUserAgent("2.25.0", "hub")},
-		{"running ide before installed app", []ProcessSnapshot{ideProcess}, network.CloudCodeUserAgent("1.107.0", "")},
+		{"installed app before running ide", []ProcessSnapshot{ideProcess}, network.CloudCodeUserAgent("2.24.0", "hub")},
 		{"mac ps truncated executable", []ProcessSnapshot{{PID: 3, Executable: filepath.Join(dir, "External"), CommandLine: appProcess.Executable + " --type=renderer"}}, network.CloudCodeUserAgent("2.25.0", "hub")},
 		{"unreadable running version falls back", []ProcessSnapshot{{PID: 4, Executable: filepath.Join(dir, "Missing", "Antigravity.app/Contents/MacOS/Antigravity")}}, network.CloudCodeUserAgent("2.24.0", "hub")},
 		{"unrelated editor ignored", []ProcessSnapshot{{PID: 5, Executable: "/Applications/Cursor.app/Contents/MacOS/Cursor"}}, network.CloudCodeUserAgent("2.24.0", "hub")},
@@ -121,55 +119,32 @@ func TestCloudCodeUserAgentInstalledFallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(dir, "missing")
-	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeIDE, executable}}); got != network.CloudCodeUserAgent("1.109.2", "") {
-		t.Fatalf("installed executable-path fallback UA = %q", got)
+	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeIDE, executable}}); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("IDE version was used instead of the fixed App UA fallback: %q", got)
 	}
-	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeCLI, missing}}); got != network.CloudCodeUserAgent("", "") {
-		t.Fatalf("failed detection invented a version: %q", got)
+	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeApp, missing}, {model.HostTypeCLI, executable}}); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("CLI version was used instead of the fixed App UA fallback: %q", got)
 	}
-	if got := cloudCodeUserAgentForHosts(nil, nil); got != network.CloudCodeUserAgent("", "") {
+	if got := cloudCodeUserAgentForHosts(nil, nil); got != network.FallbackCloudCodeUserAgent() {
 		t.Fatalf("empty discovery UA = %q", got)
 	}
 
 	paths := cloudCodeInstalledHostPaths(map[string]string{"app": " /custom/app ", "ide": "/custom/ide", "cli": "/custom/agy"})
-	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeCLI} {
-		for _, path := range paths {
-			if path.hostType == hostType {
-				if !strings.HasPrefix(path.path, "/custom/") {
-					t.Errorf("first %s path is not custom: %q", hostType, path.path)
-				}
-				break
-			}
-		}
+	if len(paths) == 0 || paths[0].hostType != model.HostTypeApp || paths[0].path != "/custom/app" {
+		t.Fatalf("custom App path was not prioritized: %#v", paths)
 	}
 }
 
-func TestCloudCodeUserAgentCLIVersionIsRealAndCached(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell fixture requires POSIX")
-	}
+func TestCloudCodeUserAgentIgnoresIDEAndCLIWithoutAppVersion(t *testing.T) {
 	dir := t.TempDir()
+	ide := filepath.Join(dir, "Antigravity IDE.app")
+	writeCloudCodeApp(t, ide, "1.109.2", false)
 	cli := filepath.Join(dir, "agy")
-	marker := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\nprintf 'call\\n' >> '" + marker + "'\nprintf 'agy version 2.25.7\\n'\n"
-	if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(cli, []byte("agy version 2.25.7\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	paths := []cloudCodeHostPath{{model.HostTypeCLI, cli}}
-	for range 3 {
-		if got := cloudCodeUserAgentForHosts(nil, paths); got != network.CloudCodeUserAgent("2.25.7", "") {
-			t.Fatalf("CLI UA = %q", got)
-		}
-	}
-	if data, err := os.ReadFile(marker); err != nil || string(data) != "call\n" {
-		t.Fatalf("CLI was not cached: calls=%q err=%v", data, err)
-	}
-
-	failedCLI := filepath.Join(dir, "failed-agy")
-	if err := os.WriteFile(failedCLI, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if got := cloudCodeUserAgentForHosts(nil, []cloudCodeHostPath{{model.HostTypeCLI, failedCLI}}); got != network.CloudCodeUserAgent("", "") {
-		t.Fatalf("failed CLI invented a version: %q", got)
+	installed := []cloudCodeHostPath{{model.HostTypeIDE, ide}, {model.HostTypeCLI, cli}}
+	if got := cloudCodeUserAgentForHosts(nil, installed); got != network.FallbackCloudCodeUserAgent() {
+		t.Fatalf("non-App version was used instead of fixed App UA fallback: %q", got)
 	}
 }

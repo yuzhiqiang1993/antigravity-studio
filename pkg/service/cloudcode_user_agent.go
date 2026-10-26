@@ -9,7 +9,7 @@ import (
 func cloudCodeUserAgentProvider(manager *host.HostManager, config *store.ConfigStore) func() string {
 	return func() string {
 		if manager == nil {
-			return network.CloudCodeUserAgent("", "")
+			return network.FallbackCloudCodeUserAgent()
 		}
 		if config != nil {
 			manager.SetCustomPaths(config.Get().CustomHostPaths)
