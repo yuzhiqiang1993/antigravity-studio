@@ -205,6 +205,48 @@ function average(values: number[]): number {
   return Math.trunc(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
+/** 模型对比排序键：调用量 / 首字 / 速率 / 总耗时。 */
+export type ModelLatencySortKey = 'requests' | 'ttft' | 'tps' | 'duration';
+
+/**
+ * 按指定指标重排模型统计（用于对比场景）。
+ *
+ * 除调用量外均按“越优越靠前”排序（首字/耗时升序、速率降序）；
+ * 缺少有效样本的模型恒排最后，同分时回落到调用量降序。
+ */
+export function sortModelLatencyStats(
+  stats: ModelLatencyStat[],
+  key: ModelLatencySortKey,
+): ModelLatencyStat[] {
+  const score = (stat: ModelLatencyStat): number => {
+    switch (key) {
+      case 'requests':
+        return -stat.totalRequests;
+      case 'ttft':
+        return stat.sampleCount > 0 && stat.averageFirstTokenMs > 0
+          ? stat.averageFirstTokenMs
+          : Number.POSITIVE_INFINITY;
+      case 'tps':
+        return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
+          ? -stat.averageTps
+          : Number.POSITIVE_INFINITY;
+      case 'duration':
+        return stat.averageDurationMs > 0 ? stat.averageDurationMs : Number.POSITIVE_INFINITY;
+    }
+  };
+
+  return [...stats].sort((a, b) => {
+    const scoreA = score(a);
+    const scoreB = score(b);
+    if (scoreA !== scoreB) {
+      if (!Number.isFinite(scoreA)) return 1;
+      if (!Number.isFinite(scoreB)) return -1;
+      return scoreA - scoreB;
+    }
+    return b.totalRequests - a.totalRequests;
+  });
+}
+
 /** 延迟等级（1:1 对齐 CMP `LatencyTier`）。 */
 export type LatencyTier = 'FAST' | 'MODERATE' | 'SLOW';
 
