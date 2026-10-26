@@ -503,6 +503,24 @@ function highlightMatch(text: string, keyword: string): React.ReactNode {
   );
 }
 
+// 仅用于无筛选首页；筛选结果始终由后端判定。
+function upsertActivityLogs(page: ActivityLogPage, updates: Iterable<ActivityLog>, pageSize: number): ActivityLogPage {
+  const items = [...(page.items || [])];
+  let total = page.total;
+  for (const incoming of updates) {
+    const index = items.findIndex((item) => item.id === incoming.id);
+    if (index >= 0) {
+      // 查询也可能已读到终态，较早的 pending 增量不能将它覆盖回去。
+      if (items[index].status_code !== 0 && incoming.status_code === 0) continue;
+      items[index] = { ...items[index], ...incoming };
+    } else {
+      items.unshift(incoming);
+      total++;
+    }
+  }
+  return { ...page, items: items.slice(0, pageSize), total };
+}
+
 export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSettings }) => {
   const { t, s, language } = useTranslation();
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
@@ -512,8 +530,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
   const [selectedLog, setSelectedLog] = useState<ActivityLog | null>(null);
-  const [selectedPayload, setSelectedPayload] = useState<ActivityPayload | null>(null);
-  const [loadingPayload, setLoadingPayload] = useState(false);
+  const [payloadState, setPayloadState] = useState<{
+    logId: string;
+    payload: ActivityPayload | null;
+    loading: boolean;
+  } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   // 多维筛选（1:1 对齐 CMP ActivityLogFilter 六维度）
   const [filter, setFilter] = useState<ActivityFilterState>(EMPTY_FILTER);
@@ -524,26 +545,45 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const modelConfig = useModelStore((state) => state.config);
 
-  const handleSelectLog = async (log: ActivityLog) => {
-    setSelectedLog(log);
-    setSelectedPayload(null);
-    // 调试报文只在开发者模式下展示，关闭时不发起无意义的 IPC 查询。
-    if (!modelConfig?.developer_mode) {
-      setLoadingPayload(false);
+  const selectedLogId = selectedLog?.id;
+  const developerMode = Boolean(modelConfig?.developer_mode);
+  const selectedPayload = developerMode && selectedLogId && payloadState?.logId === selectedLogId
+    ? payloadState.payload : null;
+  const loadingPayload = Boolean(developerMode && selectedLogId &&
+    (payloadState?.logId !== selectedLogId || payloadState.loading));
+
+  useEffect(() => {
+    setPayloadState(null);
+    if (!selectedLogId || !developerMode) return;
+    let cancelled = false;
+    setPayloadState({ logId: selectedLogId, payload: null, loading: true });
+    void (async () => {
+      let payload: ActivityPayload | null = null;
+      try {
+        payload = await StudioApi.getLogPayload(selectedLogId);
+      } catch (err) {
+        console.warn('[ActivityScreen] failed to load payload:', err);
+      }
+      if (!cancelled) setPayloadState({ logId: selectedLogId, payload, loading: false });
+    })();
+    return () => { cancelled = true; };
+  }, [selectedLogId, developerMode]);
+
+  const canUpsert = currentPage === 1 && !debouncedSearch && !isFilterActive(filter);
+  const requestSequence = React.useRef(0);
+  const pendingQuery = React.useRef<{
+    updates: Map<string, ActivityLog>;
+    refresh: boolean;
+  } | null>(null);
+  const fetchLogs = useCallback(async () => {
+    // 同一查询在途时只记一次后续刷新，不让连续事件饿死初始加载。
+    if (pendingQuery.current) {
+      pendingQuery.current.refresh = true;
       return;
     }
-    setLoadingPayload(true);
-    try {
-      const p = await StudioApi.getLogPayload(log.id);
-      setSelectedPayload(p);
-    } catch (err) {
-      console.warn('[ActivityScreen] failed to load payload:', err);
-    } finally {
-      setLoadingPayload(false);
-    }
-  };
-
-  const fetchLogs = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    const pending = { updates: new Map<string, ActivityLog>(), refresh: false };
+    pendingQuery.current = pending;
     try {
       const res = await StudioApi.queryLogsFiltered({
         page: currentPage,
@@ -556,13 +596,21 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         compression_states: filter.compressionStates.length ? filter.compressionStates : undefined,
         only_ai_chat: filter.onlyAiChat || undefined,
       });
-      if (res) setPageData(res as any);
+      if (res && sequence === requestSequence.current) {
+        // 查询快照可能早于终态事件；重放在途增量，不能把终态退回 pending。
+        setPageData(canUpsert ? upsertActivityLogs(res, pending.updates.values(), pageSize) : res);
+      }
     } catch (err) {
       console.error('[ActivityScreen] failed to query logs:', err);
+    } finally {
+      if (sequence === requestSequence.current) {
+        pendingQuery.current = null;
+        if (pending.refresh) void fetchLogsRef.current();
+      }
     }
-  }, [currentPage, pageSize, debouncedSearch, filter]);
+  }, [currentPage, pageSize, debouncedSearch, filter, canUpsert]);
 
-  // 实时事件只负责即时 upsert；聚合指标与总数需要重新取一次，用短防抖合并突发写入。
+  // 聚合指标与筛选结果由后端刷新，用原有短防抖合并突发写入。
   const fetchLogsRef = React.useRef(fetchLogs);
   useEffect(() => {
     fetchLogsRef.current = fetchLogs;
@@ -587,7 +635,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   }, [debouncedSearch]);
 
   useEffect(() => {
-    fetchLogs();
+    void fetchLogs();
+    return () => {
+      requestSequence.current++;
+      pendingQuery.current = null;
+    };
   }, [fetchLogs]);
 
   const handleCopy = (text: string, e: React.MouseEvent) => {
@@ -608,13 +660,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       onConfirm: async () => {
         try {
           await StudioApi.clearLogs();
+          requestSequence.current++;
+          pendingQuery.current = null;
+          setPageData(null);
+          setLiveTick(0);
           notify.success(t('activityClearSuccess' as never) || '调用日志已清空');
           setSelectedLog(null);
-          setSelectedPayload(null);
+          setPayloadState(null);
           setFilter(EMPTY_FILTER);
           setSearchTerm('');
+          setDebouncedSearch('');
           setCurrentPage(1);
-          fetchLogs();
+          void fetchLogsRef.current();
         } catch (err: any) {
           notify.error(err?.message || '清空日志失败');
         }
@@ -666,33 +723,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     void StudioApi.setActivityAutoScroll(next);
   }, []);
 
-  // 实时日志链路（1:1 对齐 CMP ActivityRecorder → StateFlow 的实时发布）：
-  // 后端落库成功后广播 activity_log_recorded，前端按日志 id 在首页列表内 upsert
-  // （pending 半成品插顶展示，终态由同一 id 覆盖替换）。
+  // 无筛选首页即时 upsert；搜索、筛选和历史页只触发后端重查，不复制匹配规则。
   useEffect(() => {
-    const unsubscribe = StudioEvents.onActivityLogAppended((incoming: any) => {
+    const unsubscribe = StudioEvents.onActivityLogAppended((incoming) => {
       if (!incoming || !incoming.id) return;
-      setPageData((prev) => {
-        if (!prev) return prev;
-        const items = [...(prev.items || [])];
-        const idx = items.findIndex((l: any) => l.id === incoming.id);
-        if (idx >= 0) {
-          items[idx] = { ...items[idx], ...incoming };
-        } else {
-          // pending 或首页之外的实时记录：仅第 1 页插入，避免打乱用户翻阅历史的分页
-          if (currentPage === 1) {
-            items.unshift(incoming);
-            if (items.length > pageSize) items.length = pageSize;
-          } else {
-            return prev;
-          }
-        }
-        return { ...prev, items, total: Math.max(prev.total, prev.total + (idx >= 0 ? 0 : 1)) };
-      });
+      if (canUpsert) {
+        pendingQuery.current?.updates.set(incoming.id, incoming);
+        setPageData((prev) => prev ? upsertActivityLogs(prev, [incoming], pageSize) : prev);
+      }
       setLiveTick((tick) => tick + 1);
     });
     return () => unsubscribe();
-  }, [currentPage, pageSize]);
+  }, [canUpsert, pageSize]);
 
   // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶
   useEffect(() => {
@@ -918,7 +960,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           return (
             <div
               key={log.id}
-              onClick={() => handleSelectLog(log)}
+              onClick={() => setSelectedLog(log)}
               className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
                 isSelected
                   ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
@@ -1186,7 +1228,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onOpenNetworkSettings={onOpenNetworkSettings}
         onClose={() => {
           setSelectedLog(null);
-          setSelectedPayload(null);
+          setPayloadState(null);
         }}
       />
     </div>

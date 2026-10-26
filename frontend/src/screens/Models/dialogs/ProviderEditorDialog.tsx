@@ -734,6 +734,12 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 );
                 markDirty();
               }}
+              onUpdateModelTest={(modelId, state) => {
+                setFetchedModelConfigs((prev) =>
+                  prev.map((item) => (item.id === modelId ? { ...item, ...state } : item))
+                );
+                markDirty();
+              }}
               onBatchUpdateModelConfigs={(cfgs) => {
                 const map = new Map(cfgs.map((c) => [c.id, c]));
                 setFetchedModelConfigs((prev) =>
