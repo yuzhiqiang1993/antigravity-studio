@@ -1,0 +1,800 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
+	s.activeReqs.Add(1)
+	defer s.activeReqs.Add(-1)
+
+	start := time.Now()
+	bodyBytes, err := readRequestBody(r)
+	if err != nil {
+		http.Error(w, "无法读取请求体: "+err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	var reqMeta struct {
+		Model     string `json:"model"`
+		Stream    bool   `json:"stream"`
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(bodyBytes, &reqMeta)
+
+	modelID := reqMeta.Model
+	if modelID == "" {
+		modelID = extractExplicitModelID(bodyBytes, NormalizeProxyPath(r.URL.Path))
+	}
+	requestedModelID := modelID
+	if modelID == "" {
+		modelID = "gemini-2.5-pro"
+	}
+	isStream := reqMeta.Stream ||
+		strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
+
+	sessionID := reqMeta.SessionID
+	if sessionID == "" {
+		sessionID = ExtractSessionID(r, bodyBytes)
+	}
+
+	clientSource := DetectClientSource(r, sessionID)
+	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
+	parentSessionID := ""
+	if sessionID != "" {
+		parentSessionID = host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID)
+	}
+	if parentSessionID != "" {
+		isSubagent = true
+	}
+
+	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
+	compressionState := DetectContextCompressionState(bodyBytes)
+
+	dCtx := model.AccountDecisionContext{
+		ModelID:         modelID,
+		SessionID:       sessionID,
+		IsSubagent:      isSubagent,
+		ParentSessionID: parentSessionID,
+		ClientSource:    clientSource,
+		IsAuxiliaryTask: IsAuxiliaryTask(compressionState),
+	}
+	if hostAccount != nil {
+		dCtx.HostAccountEmail = hostAccount.Profile.Email
+		dCtx.HostAccountID = hostAccount.ID
+	}
+	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
+	var byokRoute *BYOKRoute
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		byokRoute, _ = ResolveBYOKRouteWithIntent(cfg, modelID, RequestWantsImageOutput(bodyBytes))
+	}
+	isBYOK := byokRoute != nil
+
+	var isRelayed bool
+	var routingStrategy model.AccountSelectionStrategy
+	var decisionReason string
+	accountEmail := ""
+	accountID := ""
+
+	if isBYOK {
+		// BYOK 没有选中 Google 账号，供应商归因在实际执行路由解析后单独发布。
+		accountID = ""
+		isRelayed = false
+	}
+	// This handler only executes BYOK routes. A missing route is not a Google
+	// account attempt and must not reserve a pool lease or create a binding.
+
+	attribution := model.SessionAttribution{
+		RequestedModelID: requestedModelID,
+		HostAccountEmail: dCtx.HostAccountEmail,
+		RoutingStrategy:  routingStrategy,
+		DecisionReason:   decisionReason,
+		IsRelayed:        isRelayed,
+	}
+	if isBYOK && byokRoute != nil {
+		if byokRoute.Variant != nil {
+			attribution.RuntimeModelID = byokRoute.Variant.RuntimeModelID
+		}
+		attribution.ProviderName = strings.TrimSpace(byokRoute.Provider.Name)
+		if byokRoute.Binding != nil {
+			attribution.UpstreamModelID = model.StripContextWindowSuffix(byokRoute.Binding.ProviderModelID)
+		}
+	} else {
+		if initialUpstreamModel := outgoingModelID(bodyBytes, r.URL.Path); initialUpstreamModel != "" {
+			attribution.UpstreamModelID = initialUpstreamModel
+		} else if modelID != "" {
+			attribution.UpstreamModelID = modelID
+		}
+	}
+	var reqID string
+	if s.inFlightRegistry != nil {
+		// 拓扑卡片展示可读模型名（含推理档位），而不是内部 variant/catalog ID
+		topologyLabel := modelID
+		if s.configStore != nil {
+			topologyLabel = ResolveTopologyModelLabel(s.configStore.Get(), modelID, bodyBytes)
+		}
+		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
+		if isBYOK {
+			s.inFlightRegistry.SetQuotaBadge(reqID, "BYOK")
+		} else if badge := s.resolveQuotaBadgeText(accountID, accountEmail, modelID); badge != "" {
+			s.inFlightRegistry.SetQuotaBadge(reqID, badge)
+		}
+		s.inFlightRegistry.UpdatePhase(reqID, model.PhaseThinking, 0, 0)
+	} else {
+		reqID = fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+	}
+
+	publishAttribution := func() {
+		if s.inFlightRegistry != nil {
+			s.inFlightRegistry.UpdateAttribution(reqID, accountID, accountEmail, !isBYOK, attribution)
+		}
+	}
+	var identity *model.ActivityModelIdentity
+	onResponseModel := func(modelID string) {
+		if attribution.ResponseModelID == "" {
+			attribution.ResponseModelID = modelID
+			if identity != nil {
+				identity.ResponseModelID = nonEmptyString(modelID)
+			}
+			publishAttribution()
+		}
+	}
+	var metrics *SSEMetrics
+	terminalPhase := model.PhaseFailed
+	defer func() {
+		if s.inFlightRegistry != nil {
+			tokens := int64(0)
+			if metrics != nil {
+				tokens = int64(metrics.TotalTokens)
+			}
+			publishAttribution()
+			s.inFlightRegistry.UpdatePhase(reqID, terminalPhase, 0, 0)
+			s.inFlightRegistry.CompleteSession(reqID, tokens)
+		}
+	}()
+
+	if s.onEvent != nil {
+		s.onEvent(model.TopologyEvent{
+			Type:        "request_start",
+			RequestID:   reqID,
+			ModelID:     modelID,
+			AccountID:   accountID,
+			AccountName: accountEmail,
+			Client:      clientSource,
+			IsRelayed:   isRelayed,
+		})
+	}
+
+	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
+	// （1:1 对齐 CMP ActivityRecorder.startActivity）
+	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, byokRoute)
+
+	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
+	var statusCode int
+	var upstreamErrorSource, upstreamErrorMessage *string
+	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, byokObservation{
+		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+			isBYOK = true
+			isRelayed, routingStrategy, decisionReason = false, "", ""
+			accountID, accountEmail = "", ""
+			attribution.RuntimeModelID = route.Variant.RuntimeModelID
+			if upstreamModelID != "" {
+				attribution.UpstreamModelID = upstreamModelID
+			} else if exec != nil && exec.TargetUpstreamModelID != "" {
+				attribution.UpstreamModelID = exec.TargetUpstreamModelID
+			}
+			attribution.ProviderName = strings.TrimSpace(route.Provider.Name)
+			attribution.RoutingStrategy, attribution.DecisionReason = "", ""
+			attribution.IsRelayed = false
+			identity = resolvedBYOKModelIdentity(route, exec, requestedModelID)
+			publishAttribution()
+		},
+		onResponseModel: onResponseModel,
+		onStatusCode: func(code int) {
+			attribution.StatusCode = code
+			publishAttribution()
+		},
+	})
+	attribution.StatusCode = statusCode
+	if r.Context().Err() == context.Canceled {
+		terminalPhase = model.PhaseCancelled
+	} else if statusCode < 400 {
+		if upstreamErrorSource == nil && (metrics == nil || !metrics.ResponseError) {
+			terminalPhase = model.PhaseCompleted
+		} else if upstreamErrorSource != nil && (*upstreamErrorSource == "UPSTREAM_TRANSPORT" || *upstreamErrorSource == "DOWNSTREAM_TRANSPORT") {
+			terminalPhase = model.PhaseInterrupted
+		}
+	}
+	duration := time.Since(start).Milliseconds()
+
+	if s.activityStore != nil {
+		// 切号原因类别：用于中枢调度条区分「429 限流冷却」与「额度告急」
+		// （对齐 CMP `DecisionCategory.FAILOVER_RATE_LIMIT / FAILOVER_EXHAUSTED` 的展示口径）
+		relayCategory := ""
+		if isRelayed {
+			relayCategory = s.classifyRelayCategory(dCtx.HostAccountEmail)
+		}
+
+		var extraMetaJSON *string
+		// Keep the executed upstream namespace. A canonical identity is not evidence
+		// that another provider's price applies; an unmatched upstream stays unpriced.
+		metaMap := s.activityUsageMetadata(attribution.UpstreamModelID, metrics, upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil, false)
+		if relayCategory != "" {
+			metaMap["relay_category"] = relayCategory
+		}
+		if decisionReason != "" {
+			metaMap["decision_reason"] = decisionReason
+		}
+		if len(metaMap) > 0 {
+			meta, _ := json.Marshal(metaMap)
+			mStr := string(meta)
+			extraMetaJSON = &mStr
+		}
+
+		var identityJSON *string
+		if identity != nil {
+			if raw, err := json.Marshal(identity); err == nil {
+				encoded := string(raw)
+				identityJSON = &encoded
+			}
+		}
+
+		finalLog := &model.ActivityLog{
+			ID:                    reqID,
+			Timestamp:             start.UnixMilli(),
+			Method:                r.Method,
+			Path:                  r.URL.Path,
+			StatusCode:            statusCode,
+			DurationMs:            duration,
+			ModelID:               &modelID,
+			ModelIdentityJSON:     identityJSON,
+			ClientSource:          &clientSource,
+			IsOfficialPassthrough: false,
+			RoutedAccountID:       &accountID,
+			RoutedAccountEmail:    &accountEmail,
+			IsRelayed:             isRelayed,
+			ExtraMetadataJSON:     extraMetaJSON,
+			IsSubagent:            isSubagent,
+		}
+		applyActivityMetrics(finalLog, metrics)
+		state := string(compressionState)
+		finalLog.CompressionState = &state
+
+		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
+		// 会话、调度策略、BYOK 供应商、流式性能细分与缓存 Token 维度
+		if sessionID != "" {
+			sid := sessionID
+			finalLog.SessionID = &sid
+		}
+		if routingStrategy != "" {
+			st := string(routingStrategy)
+			finalLog.RoutingStrategy = &st
+		}
+		if isBYOK {
+			provider := attribution.ProviderName
+			finalLog.ProviderName = nonEmptyString(provider)
+		}
+		if statusCode >= 400 || upstreamErrorSource != nil {
+			msg := fmt.Sprintf("上游返回状态码 %d", statusCode)
+			src := "UPSTREAM_RESPONSE"
+			if upstreamErrorMessage != nil {
+				msg = *upstreamErrorMessage
+			}
+			if upstreamErrorSource != nil {
+				src = *upstreamErrorSource
+			}
+			finalLog.ErrorMessage = &msg
+			finalLog.ErrorSource = &src
+		}
+		responseErrorSource, responseErrorMessage := "", ""
+		if metrics != nil && metrics.ResponseError {
+			responseErrorSource = "UPSTREAM_RESPONSE"
+			responseErrorMessage = "上游流返回错误事件"
+		}
+		applyTerminalActivityError(finalLog, r.Context().Err(), responseErrorSource, responseErrorMessage)
+
+		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
+		s.enqueueActivity(finalLog, payload)
+	}
+
+	if s.onEvent != nil {
+		s.onEvent(model.TopologyEvent{
+			Type:       "request_end",
+			RequestID:  reqID,
+			ModelID:    modelID,
+			DurationMs: duration,
+		})
+	}
+}
+
+type byokObservation struct {
+	onResolved      func(*BYOKRoute, *ResolvedExecution, string)
+	onResponseModel func(string)
+	onStatusCode    func(int)
+}
+
+func resolvedBYOKModelIdentity(route *BYOKRoute, exec *ResolvedExecution, requestedModelID string) *model.ActivityModelIdentity {
+	identity := &model.ActivityModelIdentity{
+		RequestedModelID: nonEmptyString(requestedModelID),
+		VariantID:        nonEmptyString(route.Variant.VariantID),
+		CatalogModelID:   nonEmptyString(route.Variant.CatalogModelID),
+		RuntimeModelID:   nonEmptyString(route.Variant.RuntimeModelID),
+		BindingID:        nonEmptyString(route.Binding.BindingID),
+		ProviderConfigID: nonEmptyString(route.Provider.ID),
+		ProviderModelID:  nonEmptyString(route.Binding.ProviderModelID),
+		ProviderVendor:   nonEmptyString(route.Binding.ProviderVendor),
+		CanonicalModelID: nonEmptyString(route.CanonicalModelID),
+		DisplayName:      nonEmptyString(route.DisplayName),
+	}
+	if exec != nil && exec.FinalReasoningLevel != nil {
+		level := *exec.FinalReasoningLevel
+		identity.ReasoningProfile = &model.ActivityReasoningProfile{Level: &level}
+	}
+	return identity
+}
+
+// forwardBYOK 执行真实的 BYOK 上游转发，返回上游状态码与流式性能指标。
+func (s *Server) forwardBYOK(
+	w http.ResponseWriter,
+	r *http.Request,
+	bodyBytes []byte,
+	requestedModelID string,
+	stream bool,
+	reqID string,
+	clientSource string,
+	errorSource **string,
+	errorMessage **string,
+	start time.Time,
+	observations ...byokObservation,
+) (int, *SSEMetrics) {
+	onResponseModel := func(modelID string) {
+		for _, observation := range observations {
+			if observation.onResponseModel != nil {
+				observation.onResponseModel(modelID)
+			}
+		}
+	}
+	markFailure := func(source string, err error) {
+		if err == nil {
+			return
+		}
+		message := err.Error()
+		if errorSource != nil {
+			*errorSource = &source
+		}
+		if errorMessage != nil {
+			*errorMessage = &message
+		}
+	}
+	cfg := s.configStore.Get()
+
+	// 请求体已在入参中给出：据此判断显式生图意图，
+	// 使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
+	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
+	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(bodyBytes))
+	if !ok {
+		markFailure("STUDIO_PROXY", fmt.Errorf("模型未配置可用的 Provider 路由: %s", requestedModelID))
+		http.Error(w, fmt.Sprintf("模型未配置可用的 Provider 路由: %s", requestedModelID), http.StatusNotFound)
+		return http.StatusNotFound, nil
+	}
+
+	upstreamURL, err := BuildUpstreamURL(route.Provider, route.ProviderModelID, stream)
+	if err != nil {
+		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", err)
+		markFailure("STUDIO_PROXY", err)
+		http.Error(w, "上游地址组装失败: "+err.Error(), http.StatusBadGateway)
+		return http.StatusBadGateway, nil
+	}
+
+	// 诊断收集器：记录有损改写（参数清洗 / 预算钳位），
+	// 最终按 ToolLossPolicy 门禁并在响应头回传
+	// （1:1 对齐 CMP ConversionDiagnosticCollector + X-Antigravity-Diagnostics）
+	diag := model.NewDiagnosticCollector()
+
+	// 解析完整执行参数：推理档位映射 + 参数覆盖 + 受保护 extra_body 剔除
+	// （1:1 对齐 Kotlin RouteResolver.buildResolvedRoute）
+	if route.Variant == nil || route.Binding == nil {
+		markFailure("STUDIO_PROXY", fmt.Errorf("路由上下文不完整，无法解析执行参数"))
+		http.Error(w, "路由上下文不完整，无法解析执行参数", http.StatusInternalServerError)
+		return http.StatusInternalServerError, nil
+	}
+	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverrides(bodyBytes))
+	if err != nil {
+		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, err)
+		markFailure("STUDIO_PROXY", err)
+		http.Error(w, "执行参数解析失败: "+err.Error(), http.StatusBadRequest)
+		return http.StatusBadRequest, nil
+	}
+
+	for _, observation := range observations {
+		if observation.onResolved != nil {
+			observation.onResolved(route, exec, exec.TargetUpstreamModelID)
+		}
+	}
+
+	// 输入 Token 本地预检：超出模型声明上限时直接以 400 拒绝，
+	// 避免上游返回难以归因的上下文超限错误
+	// （1:1 对齐 Kotlin RouteResolver.validateInputTokenBudget）
+	if budgetErr := ValidateInputTokenBudget(
+		route.Provider, *route.Binding, decodeJSONObject(bodyBytes), exec.ExtraBody,
+	); budgetErr != nil {
+		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, budgetErr)
+		markFailure("STUDIO_PROXY", budgetErr)
+		http.Error(w, budgetErr.Error(), http.StatusBadRequest)
+		return http.StatusBadRequest, nil
+	}
+
+	// 协议转换判定：上下游协议不同且已具备该方向实现时，走 Neutral 中转链路。
+	// （1:1 对齐 CMP ByokForwardHandler：入站归一 -> Provider 适配 -> 下游编码）
+	downstream := DetectDownstreamProtocol(r.URL.Path)
+	convertProtocol := NeedsConversion(downstream, route.Provider.Protocol) &&
+		CanConvert(downstream, route.Provider.Protocol)
+
+	var upstreamBody []byte
+	imageIntent := false
+	if convertProtocol {
+		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag, downstream)
+		if parseErr != nil {
+			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, parseErr)
+			markFailure("STUDIO_ADAPTER", parseErr)
+			status := http.StatusBadRequest
+			if json.Valid(bodyBytes) {
+				status = http.StatusUnprocessableEntity
+				diag.RecordError(model.DiagnosticUnsupportedInputContent, parseErr.Error(), route.Provider.Protocol)
+				emitDiagnostics(w, diag)
+			}
+			http.Error(w, "请求格式无法转换为上游协议: "+parseErr.Error(), status)
+			return status, nil
+		}
+		neutralReq.TargetModelID = exec.TargetUpstreamModelID
+		if neutralReq.TargetModelID == "" {
+			neutralReq.TargetModelID = route.ProviderModelID
+		}
+		neutralReq.Stream = stream
+
+		// 生图意图：改写为 OpenAI /images/generations（仅 OpenAI Chat Provider 支持）
+		if IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
+			if imageURL, urlErr := BuildOpenAIImageEndpoint(route.Provider); urlErr == nil {
+				upstreamURL = imageURL
+				imageIntent = true
+			}
+		}
+
+		if imageIntent {
+			upstreamBody, err = BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
+		} else {
+			upstreamBody, err = BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, diag)
+		}
+		if err != nil {
+			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, err)
+			markFailure("STUDIO_ADAPTER", err)
+			http.Error(w, "上游请求体构造失败: "+err.Error(), http.StatusBadGateway)
+			return http.StatusBadGateway, nil
+		}
+	} else {
+		// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
+		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
+
+		// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
+		upstreamBody = applyParamOverrides(upstreamBody, exec, diag)
+	}
+
+	// 工具/参数丢失门禁：出现 ERROR 级诊断（STRICT 下任意诊断）时以 422 拒绝
+	if policyErr := diag.CheckLossPolicy(model.ParseToolLossPolicy(
+		r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
+		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, policyErr)
+		markFailure("STUDIO_ADAPTER", policyErr)
+		http.Error(w, policyErr.Error(), http.StatusUnprocessableEntity)
+		return http.StatusUnprocessableEntity, nil
+	}
+
+	upstreamReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(upstreamBody))
+	if err != nil {
+		markFailure("STUDIO_PROXY", err)
+		http.Error(w, "无法创建上游请求: "+err.Error(), http.StatusInternalServerError)
+		return http.StatusInternalServerError, nil
+	}
+
+	// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
+	for k, vv := range r.Header {
+		for _, v := range vv {
+			upstreamReq.Header.Add(k, v)
+		}
+	}
+	upstreamReq.Header.Set("Content-Type", "application/json")
+	if stream {
+		upstreamReq.Header.Set("Accept", "text/event-stream")
+	}
+	// 逐跳头不向上游透传
+	upstreamReq.Header.Del("Host")
+	upstreamReq.Header.Del("Content-Length")
+	upstreamReq.Header.Del("Connection")
+	ApplyProviderAuth(upstreamReq.Header, route.Provider)
+
+	client := s.httpClient
+	if client == nil {
+		client = s.buildHttpClient()
+	}
+	for _, observation := range observations {
+		if observation.onResolved != nil {
+			observation.onResolved(route, exec, outgoingModelID(upstreamBody, upstreamReq.URL.Path))
+		}
+	}
+	upstreamResp, err := client.Do(upstreamReq)
+	if err != nil {
+		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, err)
+		source := "UPSTREAM_TRANSPORT"
+		statusCode := http.StatusBadGateway
+		message := "上游服务不可达: " + err.Error()
+		if r.Context().Err() == context.Canceled {
+			source = "REQUEST_CANCELLED"
+			statusCode = 499
+			message = "客户端取消了请求"
+		}
+		if errorSource != nil {
+			*errorSource = &source
+		}
+		if errorMessage != nil {
+			*errorMessage = &message
+		}
+		http.Error(w, message, statusCode)
+		return statusCode, nil
+	}
+	defer upstreamResp.Body.Close()
+	for _, observation := range observations {
+		if observation.onStatusCode != nil {
+			observation.onStatusCode(upstreamResp.StatusCode)
+		}
+	}
+	if headerModel := sniffModelFromHeaders(upstreamResp.Header); headerModel != "" {
+		for _, observation := range observations {
+			if observation.onResponseModel != nil {
+				observation.onResponseModel(headerModel)
+			}
+		}
+	}
+
+	// 上游错误可诊断：把响应体片段写入日志（同时保留给下游透传）
+	if upstreamResp.StatusCode >= 400 {
+		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
+			route.Provider.Name, exec.TargetUpstreamModelID, upstreamResp.StatusCode, truncateForLog(snippet, 800))
+		upstreamResp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(snippet), upstreamResp.Body))
+	}
+
+	// 回写上游响应头（剔除逐跳与长度相关头，避免流式截断）
+	for k, vv := range upstreamResp.Header {
+		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		for _, v := range vv {
+			w.Header().Add(k, v)
+		}
+	}
+
+	contentType := upstreamResp.Header.Get("Content-Type")
+	isStreaming := strings.Contains(contentType, "event-stream")
+
+	// 生图响应：解析 b64_json 后按下游协议编码为内联图片
+	if imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+		rawBody, readErr := io.ReadAll(upstreamResp.Body)
+		if readErr != nil {
+			markFailure("UPSTREAM_TRANSPORT", readErr)
+			emitDiagnostics(w, diag)
+			w.WriteHeader(upstreamResp.StatusCode)
+			return upstreamResp.StatusCode, nil
+		}
+		observeResponseModel(rawBody, onResponseModel)
+		chunks, decodeErr := DecodeOpenAIImageResponse(rawBody)
+		if decodeErr != nil {
+			markFailure("UPSTREAM_PROTOCOL", decodeErr)
+			log.Printf("[ProxyServer] 生图响应解析失败: %v", decodeErr)
+			w.Header().Set("Content-Type", "application/json")
+			emitDiagnostics(w, diag)
+			w.WriteHeader(upstreamResp.StatusCode)
+			_, _ = w.Write(rawBody)
+			return upstreamResp.StatusCode, nil
+		}
+		payload, metrics, encodeErr := EncodeNeutralNonStream(
+			chunks, downstream, IsCloudCodeEnvelope(r.URL.Path), requestedModelID)
+		metrics = observeNonStreamUsage(rawBody, metrics)
+		if encodeErr != nil {
+			markFailure("STUDIO_ADAPTER", encodeErr)
+			emitDiagnostics(w, diag)
+			w.WriteHeader(upstreamResp.StatusCode)
+			return upstreamResp.StatusCode, nil
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Del("Content-Length")
+		emitDiagnostics(w, diag)
+		w.WriteHeader(upstreamResp.StatusCode)
+		_, writeErr := w.Write(payload)
+		markFailure("DOWNSTREAM_TRANSPORT", writeErr)
+		return upstreamResp.StatusCode, metrics
+	}
+
+	// 协议转换回写：上游响应先解码为中立分片，再按客户端协议编码。
+	// 仅在上游 2xx 时转换；错误响应保持原样透传，便于客户端看到上游原始报错。
+	if convertProtocol && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+		cloudCode := IsCloudCodeEnvelope(r.URL.Path)
+		if isStreaming {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+			emitDiagnostics(w, diag)
+			w.WriteHeader(upstreamResp.StatusCode)
+
+			var recordedTTFT int64
+			usageObserver := NewStreamObserverWithStartTime(start, nil)
+			metrics, convertErr := ConvertStreamWithStart(
+				w,
+				io.TeeReader(upstreamResp.Body, usageObserver),
+				route.Provider.Protocol,
+				downstream,
+				cloudCode,
+				requestedModelID,
+				start,
+				func(tokens int, isFirst bool) {
+					elapsed := time.Since(start).Milliseconds()
+					if elapsed <= 0 {
+						elapsed = 1
+					}
+					if isFirst && recordedTTFT == 0 {
+						recordedTTFT = elapsed
+					}
+					if s.inFlightRegistry != nil {
+						s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
+					}
+					if isFirst && s.onEvent != nil {
+						s.onEvent(model.TopologyEvent{
+							Type:      "token_chunk",
+							RequestID: reqID,
+							ModelID:   requestedModelID,
+							Tokens:    tokens,
+						})
+					}
+				},
+				onResponseModel,
+			)
+			usageObserver.Finalize(time.Since(start).Milliseconds(), upstreamResp.StatusCode)
+			metrics = usageObserver.applyUsage(metrics, convertErr == nil)
+			if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
+				metrics.FirstTokenMs = recordedTTFT
+			}
+			if convertErr != nil {
+				log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, convertErr)
+				source := conversionFailureSource(convertErr)
+				if r.Context().Err() == context.Canceled {
+					source = "REQUEST_CANCELLED"
+				}
+				markFailure(source, convertErr)
+			}
+			return upstreamResp.StatusCode, metrics
+		}
+
+		rawBody, readErr := io.ReadAll(upstreamResp.Body)
+		if readErr != nil {
+			log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", route.VariantID, readErr)
+			source := "UPSTREAM_TRANSPORT"
+			if r.Context().Err() == context.Canceled {
+				source = "REQUEST_CANCELLED"
+			}
+			markFailure(source, readErr)
+			emitDiagnostics(w, diag)
+			http.Error(w, "读取上游响应失败", http.StatusBadGateway)
+			return http.StatusBadGateway, nil
+		}
+		converted, metrics, convertErr := ConvertNonStream(rawBody, route.Provider.Protocol, downstream, cloudCode, requestedModelID, onResponseModel)
+		metrics = observeNonStreamUsage(rawBody, metrics)
+		if convertErr != nil {
+			log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, convertErr)
+			markFailure(conversionFailureSource(convertErr), convertErr)
+			emitDiagnostics(w, diag)
+			http.Error(w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
+			metrics.ResponseError = true
+			metrics.UsageComplete = false
+			return http.StatusBadGateway, metrics
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Del("Content-Length")
+		emitDiagnostics(w, diag)
+		w.WriteHeader(upstreamResp.StatusCode)
+		_, writeErr := w.Write(converted)
+		markFailure("DOWNSTREAM_TRANSPORT", writeErr)
+		return upstreamResp.StatusCode, metrics
+	}
+
+	emitDiagnostics(w, diag)
+	w.WriteHeader(upstreamResp.StatusCode)
+
+	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
+	if isStreaming {
+		var recordedTTFT int64
+		metrics, streamErr := StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
+			elapsed := time.Since(start).Milliseconds()
+			if elapsed <= 0 {
+				elapsed = 1
+			}
+			if isFirst && recordedTTFT == 0 {
+				recordedTTFT = elapsed
+			}
+			if s.inFlightRegistry != nil {
+				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
+			}
+			if isFirst && s.onEvent != nil {
+				s.onEvent(model.TopologyEvent{
+					Type:      "token_chunk",
+					RequestID: reqID,
+					ModelID:   requestedModelID,
+					Tokens:    tokens,
+				})
+			}
+		}, onResponseModel)
+		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
+			metrics.FirstTokenMs = recordedTTFT
+		}
+		markFailure(responseBody.errorSource(streamErr), streamErr)
+		return upstreamResp.StatusCode, metrics
+	}
+
+	metrics, copyErr := copyResponseWithUsageObservation(w, responseBody, onResponseModel)
+	markFailure(responseBody.errorSource(copyErr), copyErr)
+	if metrics.ResponseError {
+		markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
+	}
+	return upstreamResp.StatusCode, metrics
+}
+
+// decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，
+// 由调用方按"放行"处理（与 CMP 的失败即放行语义一致）。
+func decodeJSONObject(body []byte) map[string]any {
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil
+	}
+	return root
+}
+
+// emitDiagnostics 把转换诊断写入响应头
+// （1:1 对齐 Kotlin ByokForwardHandler 的 X-Antigravity-Diagnostics 回写）。
+func emitDiagnostics(w http.ResponseWriter, diag *model.DiagnosticCollector) {
+	encoded := model.EncodeDiagnosticsHeader(diag.GetAll())
+	if encoded != "" {
+		w.Header().Set("X-Antigravity-Diagnostics", encoded)
+	}
+}
+
+// rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID。
+func rewriteModelField(body []byte, providerModelID string) []byte {
+	if providerModelID == "" {
+		return body
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return body
+	}
+	if _, ok := root["model"]; !ok {
+		return body
+	}
+	root["model"] = providerModelID
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}

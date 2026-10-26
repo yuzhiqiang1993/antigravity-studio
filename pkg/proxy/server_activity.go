@@ -1,0 +1,253 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
+// nil metrics 仍记录 TotalTokens=0；首 Token/文本未观测时保持 nil，其余指标保留零值。
+func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
+	totalTokens := 0
+	log.TotalTokens = &totalTokens
+	if metrics == nil {
+		return
+	}
+	totalTokens = metrics.TotalTokens
+	if metrics.FirstTokenMs > 0 {
+		log.FirstTokenMs = &metrics.FirstTokenMs
+	}
+	if metrics.FirstTextMs > 0 {
+		log.FirstTextMs = &metrics.FirstTextMs
+	}
+	log.LastTokenMs = &metrics.LastTokenMs
+	log.TokensPerSecond = &metrics.TokensPerSecond
+	log.GenerationDurationMs = &metrics.GenerationDurationMs
+	log.InputTokens = &metrics.InputTokens
+	log.OutputTokens = &metrics.OutputTokens
+	if metrics.ToolCallName != "" {
+		name := metrics.ToolCallName
+		log.ToolCallName = &name
+	}
+	log.CacheWriteTokens = &metrics.CacheWriteTokens
+	cacheRead := metrics.CacheReadTokens
+	log.CacheReadTokens = &cacheRead
+	reasoning := metrics.ReasoningTokens
+	log.ReasoningTokens = &reasoning
+	log.TimePerOutputTokenMs = metrics.TimePerOutputTokenMs
+	log.PerformanceOutputTokens = &metrics.PerformanceOutputTokens
+	log.FirstChunkPerformanceTokens = &metrics.FirstChunkPerformanceTokens
+	log.SpeedMetricsVersion = &metrics.SpeedMetricsVersion
+	log.SpeedUnmeasurableReason = metrics.SpeedUnmeasurableReason
+	log.MaxChunkGapMs = &metrics.MaxChunkGapMs
+	log.StallCount = metrics.StallCount
+	log.StallDurationMs = &metrics.StallDurationMs
+}
+
+// recordPendingActivity 在请求进入转发前即时投递一条半成品日志（status_code=0），
+// 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
+//
+// 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, byokRoute *BYOKRoute) {
+	if s.activityStore == nil {
+		return
+	}
+	if !s.activityPersistenceEnabled() {
+		return
+	}
+	pending := &model.ActivityLog{
+		ID:                    reqID,
+		Timestamp:             ts,
+		Method:                method,
+		Path:                  path,
+		StatusCode:            0, // 0 = 在途挂起
+		IsSubagent:            isSubagent,
+		IsOfficialPassthrough: isOfficial,
+	}
+	if modelID != "" {
+		m := modelID
+		pending.ModelID = &m
+	}
+	if clientSource != "" {
+		c := clientSource
+		pending.ClientSource = &c
+	}
+	if sessionID != "" {
+		sid := sessionID
+		pending.SessionID = &sid
+	}
+	if compressionState != "" {
+		state := string(compressionState)
+		pending.CompressionState = &state
+	}
+	if byokRoute != nil {
+		pending.ProviderName = nonEmptyString(strings.TrimSpace(byokRoute.Provider.Name))
+		if byokRoute.Variant != nil && byokRoute.Binding != nil {
+			identity, _ := json.Marshal(resolvedBYOKModelIdentity(byokRoute, nil, modelID))
+			pending.ModelIdentityJSON = nonEmptyString(string(identity))
+		}
+	}
+	metadata, _ := json.Marshal(s.activityUsageMetadata(modelID, nil, false, false))
+	encoded := string(metadata)
+	pending.ExtraMetadataJSON = &encoded
+	s.enqueueActivity(pending, nil)
+}
+
+// captureActivityPayload 按开发者模式决定是否采集请求/响应原文
+// （1:1 对齐 CMP `developerMode` 门控的 payload 落盘策略）。
+//
+// 体积上限与 CMP ActivityRecorder 一致：单侧 16KB，超出截断。
+func (s *Server) captureActivityPayload(enabled bool, request *http.Request, reqBody []byte, respHeaders map[string]string, respBody []byte) *model.ActivityPayload {
+	if !enabled || s.activityStore == nil {
+		return nil
+	}
+	const maxCapture = 16 * 1024
+	truncate := func(v []byte) string {
+		// 先截断再复制，避免异步日志继续引用完整报文。
+		return string(v[:min(len(v), maxCapture)])
+	}
+	reqHeaders := collectRequestHeaders(request)
+	payload := &model.ActivityPayload{}
+	if len(reqHeaders) > 0 {
+		if b, err := json.Marshal(reqHeaders); err == nil {
+			h := string(b)
+			payload.RequestHeadersJSON = &h
+		}
+	}
+	if len(reqBody) > 0 {
+		b := truncate(reqBody)
+		payload.RequestBody = &b
+	}
+	if len(respHeaders) > 0 {
+		if b, err := json.Marshal(respHeaders); err == nil {
+			h := string(b)
+			payload.ResponseHeadersJSON = &h
+		}
+	}
+	if len(respBody) > 0 {
+		b := truncate(respBody)
+		payload.ResponseBody = &b
+	}
+	if payload.RequestHeadersJSON == nil && payload.RequestBody == nil &&
+		payload.ResponseHeadersJSON == nil && payload.ResponseBody == nil {
+		return nil
+	}
+	return payload
+}
+
+// collectRequestHeaders 提取需要落库的请求头（过滤敏感与噪音头）。
+func collectRequestHeaders(r *http.Request) map[string]string {
+	headers := make(map[string]string)
+	for key, values := range r.Header {
+		if len(values) == 0 {
+			continue
+		}
+		lower := strings.ToLower(key)
+		if lower == "authorization" || lower == "cookie" || lower == "proxy-authorization" {
+			continue
+		}
+		headers[key] = values[0]
+	}
+	return headers
+}
+
+// developerModeEnabled 读取配置的开发者模式开关，控制请求/响应原文落库。
+func (s *Server) developerModeEnabled() bool {
+	if s.configStore == nil {
+		return false
+	}
+	return s.configStore.Get().DeveloperMode
+}
+
+// activityPersistenceEnabled 读取配置的活动日志持久化开关。
+// 关闭时仅保留内存事件流，不再写入 SQLite（1:1 对齐 CMP configurePersistence 门控）。
+func (s *Server) activityPersistenceEnabled() bool {
+	if s.configStore == nil {
+		return true
+	}
+	cfg := s.configStore.Get()
+	if !cfg.ActivityPersistenceEnabled {
+		return false
+	}
+	return true
+}
+
+// enqueueActivity 统一的日志落库入口：受持久化开关门控。
+func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.ActivityPayload) {
+	if s.activityStore == nil || log == nil {
+		return
+	}
+	if !s.activityPersistenceEnabled() {
+		return
+	}
+	s.activityStore.Enqueue(log, payload)
+}
+
+// activityUsageMetadata prices one observed attempt, never an aggregate across retries.
+func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
+	usageComplete := metrics != nil && metrics.UsageComplete && complete
+	metadata := map[string]any{
+		"usage_semantics_version": 1,
+		"usage_complete":          usageComplete,
+		"pricing_matched":         false,
+		"cost_lower_bound":        true,
+	}
+	if metrics == nil {
+		return metadata
+	}
+	if len(metrics.ToolCalls) > 0 {
+		metadata["tool_calls"] = metrics.ToolCalls
+	}
+	if id := safeResponseID(metrics.ResponseID); id != "" {
+		metadata["response_id"] = id
+	}
+	if catalog := s.GetPricingCatalog(); catalog != nil {
+		// All candidate lookups and the recorded revision must use one immutable snapshot.
+		snapshot := catalog.Snapshot()
+		metadata["pricing_revision"] = snapshot.Revision()
+		keys := []string{modelID}
+		if official {
+			keys = store.OfficialUsagePriceKeys(modelID)
+		}
+		var estimate store.PricingEstimate
+		for _, key := range keys {
+			estimate = snapshot.EstimateCost(key, int64(metrics.InputTokens), int64(metrics.OutputTokens),
+				int64(metrics.CacheReadTokens), int64(metrics.CacheWriteTokens), int64(metrics.ReasoningTokens))
+			if estimate.Matched {
+				break
+			}
+		}
+		metadata["pricing_matched"] = estimate.Matched
+		metadata["cost_lower_bound"] = !usageComplete || !estimate.Complete
+		if estimate.Matched {
+			metadata["pricing_key"] = estimate.Key
+			metadata["cost_usd"] = estimate.CostUSD
+			metadata["savings_usd"] = estimate.SavingsUSD
+		}
+	}
+	return metadata
+}
+
+// applyTerminalActivityError 不将 HTTP 200 当作响应体成功，也不覆盖已有真实错误。
+// 取消优先标识为 REQUEST_CANCELLED，仍保留已捕获的错误原文。
+func applyTerminalActivityError(log *model.ActivityLog, requestErr error, source, message string) {
+	if errors.Is(requestErr, context.Canceled) {
+		source = "REQUEST_CANCELLED"
+		log.ErrorSource = &source
+		if message == "" {
+			message = "客户端取消了请求"
+		}
+	}
+	if source != "" && (log.ErrorSource == nil || *log.ErrorSource == "") {
+		log.ErrorSource = &source
+	}
+	if message != "" && (log.ErrorMessage == nil || *log.ErrorMessage == "") {
+		log.ErrorMessage = &message
+	}
+}
