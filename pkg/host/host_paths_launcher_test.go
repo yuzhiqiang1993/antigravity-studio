@@ -161,6 +161,111 @@ func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestHostPathsDetectorCachesOnlyAccountFailures(t *testing.T) {
+	accountErr := &hostAccountProbeError{errors.New("fixture account unavailable")}
+	hardErr := errors.New("fixture configuration unreadable")
+	previousAdapters := hostAdapters
+	t.Cleanup(func() { hostAdapters = previousAdapters })
+	for _, tc := range []struct {
+		name  string
+		err   error
+		cache bool
+	}{
+		{"success", nil, true},
+		{"account failure", accountErr, true},
+		{"multiple account failures", errors.Join(accountErr, accountErr), true},
+		{"configuration failure", hardErr, false},
+		{"mixed failure", errors.Join(accountErr, hardErr), false},
+		{"overall timeout", context.DeadlineExceeded, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager := NewHostManager()
+			calls := 0
+			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
+				calls++
+				return []ProcessSnapshot{}, nil
+			}
+			hostAdapters = []hostAdapter{{
+				detectAll: true,
+				detect: func(_ *HostManager, _ int, scan *hostScan) model.HostDetailedStatus {
+					scan.err = tc.err
+					return model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true}
+				},
+			}}
+			for _, port := range []int{8321, 8321, 0} {
+				statuses, err := manager.DetectAllContext(context.Background(), port)
+				if (tc.err == nil && err != nil) || (tc.err != nil && !errors.Is(err, tc.err)) {
+					t.Fatalf("cached detection lost error: %v", err)
+				}
+				if len(statuses) != 1 || !statuses[0].IsInstalled {
+					t.Fatalf("cached detection lost installation: %+v", statuses)
+				}
+			}
+			wantCalls := 3
+			if tc.cache {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Fatalf("scans = %d, want %d", calls, wantCalls)
+			}
+			_, _ = manager.DetectAllFreshContext(context.Background(), 8321)
+			if calls != wantCalls+1 {
+				t.Fatal("manual refresh reused cache")
+			}
+			manager.InvalidateDetectCache()
+			_, _ = manager.DetectAllContext(context.Background(), 8321)
+			if calls != wantCalls+2 {
+				t.Fatal("invalidated cache was reused")
+			}
+		})
+	}
+}
+
+func TestHostPathsInvalidationDoesNotWaitForSlowScanOrCacheItsResult(t *testing.T) {
+	previousAdapters := hostAdapters
+	t.Cleanup(func() { hostAdapters = previousAdapters })
+	hostAdapters = []hostAdapter{{
+		detectAll: true,
+		detect: func(_ *HostManager, _ int, _ *hostScan) model.HostDetailedStatus {
+			return model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true}
+		},
+	}}
+	manager := NewHostManager()
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
+		close(entered)
+		<-release
+		return []ProcessSnapshot{}, nil
+	}
+	go func() {
+		defer close(done)
+		_, _ = manager.DetectAllContext(context.Background(), 8321)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		<-done
+	})
+	<-entered
+	invalidated := make(chan struct{})
+	go func() { manager.InvalidateDetectCache(); close(invalidated) }()
+	select {
+	case <-invalidated:
+	case <-time.After(time.Second):
+		t.Fatal("cache invalidation waited for a slow scan")
+	}
+	close(release)
+	<-done
+	manager.detectMu.Lock()
+	defer manager.detectMu.Unlock()
+	if manager.detectCacheGeneration.Load() != 1 || len(manager.detectCache) != 0 {
+		t.Fatal("in-flight scan repopulated the invalidated cache")
+	}
+}
+
 func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

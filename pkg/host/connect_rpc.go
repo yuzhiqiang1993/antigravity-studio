@@ -180,12 +180,21 @@ func (c *ConnectRPCHandler) ScrapeCsrfTokenFromHTML(ctx context.Context, protoco
 
 // ProbePortEndpoint 测试端口健康状态
 func (c *ConnectRPCHandler) ProbePortEndpoint(ctx context.Context, protocol string, port int, csrfToken string) bool {
+	return c.probePortEndpoint(ctx, protocol, port, csrfToken) == nil
+}
+
+func (c *ConnectRPCHandler) probePortEndpoint(ctx context.Context, protocol string, port int, csrfToken string) error {
+	var failures []error
 	methods := []string{"Heartbeat", "GetHeartbeat"}
 	for _, method := range methods {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		start := time.Now()
 		url := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", protocol, port, method)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 		if err != nil {
-			continue
+			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Connect-Protocol-Version", "1")
@@ -194,14 +203,18 @@ func (c *ConnectRPCHandler) ProbePortEndpoint(ctx context.Context, protocol stri
 			req.Header.Set("X-CSRF-Token", csrfToken)
 		}
 		resp, err := c.httpClient.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				return true
-			}
+		elapsed := time.Since(start).Round(time.Millisecond)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s port=%d %s after %s: %w", protocol, port, method, elapsed, err))
+			continue
 		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return nil
+		}
+		failures = append(failures, fmt.Errorf("%s port=%d %s after %s: HTTP %d", protocol, port, method, elapsed, resp.StatusCode))
 	}
-	return false
+	return errors.Join(failures...)
 }
 
 // Only endpoint readiness failures are retried; discovery/permission failures are not.
@@ -245,7 +258,11 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 		return nil, &lsEndpointNotReadyError{fmt.Errorf("no listening ports for pid %d", cand.PID)}
 	}
 
+	var failures []error
 	for _, port := range ports {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(append(failures, err)...)
+		}
 		token := cand.CSRFToken
 		if token == "" {
 			token = c.ScrapeCsrfTokenFromHTML(ctx, "https", port)
@@ -255,7 +272,7 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 		}
 
 		// 优先探测 https，随后 http（避免将仅支持 TLS 的端口误识别为 HTTP 400 失败）
-		if c.ProbePortEndpoint(ctx, "https", port, token) {
+		if err := c.probePortEndpoint(ctx, "https", port, token); err == nil {
 			return &ActiveLSEndpoint{
 				PID:            cand.PID,
 				Port:           port,
@@ -267,8 +284,10 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 				executablePath: cand.executablePath,
 				Timestamp:      time.Now(),
 			}, nil
+		} else {
+			failures = append(failures, err)
 		}
-		if c.ProbePortEndpoint(ctx, "http", port, token) {
+		if err := c.probePortEndpoint(ctx, "http", port, token); err == nil {
 			return &ActiveLSEndpoint{
 				PID:            cand.PID,
 				Port:           port,
@@ -280,17 +299,23 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 				executablePath: cand.executablePath,
 				Timestamp:      time.Now(),
 			}, nil
+		} else {
+			failures = append(failures, err)
 		}
 	}
 
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, errors.Join(append(failures, err)...)
 	}
-	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d", cand.PID)}
+	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d: %w", cand.PID, errors.Join(failures...))}
 }
 
 // ReloadProxyURL 实现 ConnectRPCHotReloader 契约：向指定 LSP 发送 SetCloudCodeURL
 func (c *ConnectRPCHandler) ReloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int) error {
+	return c.reloadProxyURL(ctx, lspPort, csrfToken, proxyPort, []string{"http", "https"})
+}
+
+func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int, protocols []string) error {
 	effectiveURL := DefaultCloudCodeEndpoint
 	if proxyPort > 0 {
 		effectiveURL = fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
@@ -305,10 +330,11 @@ func (c *ConnectRPCHandler) ReloadProxyURL(ctx context.Context, lspPort int, csr
 		return err
 	}
 
-	// 尝试向 http 和 https 端点发送
-	protocols := []string{"http", "https"}
 	var lastErr error
 	for _, proto := range protocols {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		targetURL := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SetCloudCodeURL", proto, lspPort)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 		if err != nil {
@@ -328,7 +354,7 @@ func (c *ConnectRPCHandler) ReloadProxyURL(ctx context.Context, lspPort int, csr
 			lastErr = err
 			continue
 		}
-		defer resp.Body.Close()
+		_ = resp.Body.Close()
 
 		if resp.StatusCode == http.StatusOK {
 			return nil
@@ -346,17 +372,23 @@ func (c *ConnectRPCHandler) BroadcastProxyURL(ctx context.Context, proxyPort int
 
 // BroadcastProxyURLForHost 按目标宿主类型定向广播 SetCloudCodeURL（targetHost 为空时广播全部）
 func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (int, error) {
+	delivered, _, err := c.broadcastProxyURLForHost(ctx, proxyPort, targetHost)
+	return delivered, err
+}
+
+// confirmed includes same-target deliveries already acknowledged within the throttle window.
+func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (delivered, confirmed int, err error) {
 	switch targetHost {
 	case "", model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode, model.HostTypeCLI:
 	default:
-		return 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
+		return 0, 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
 	}
 	candidates, err := c.DiscoverLanguageServers(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if len(candidates) == 0 {
-		return 0, nil
+		return 0, 0, nil
 	}
 
 	c.mu.Lock()
@@ -370,7 +402,7 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 	c.mu.Unlock()
 
 	var wg sync.WaitGroup
-	var successCount int
+	var successCount, confirmedCount int
 	var countMu sync.Mutex
 	var failures []error
 	recordFailure := func(err error) {
@@ -388,6 +420,9 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 		previous, injected := c.lastInjectedCandidate[cand.PID]
 		c.mu.RUnlock()
 		if injected && previous == cand && c.shouldSkipInjection(cand.PID, proxyPort, now) {
+			countMu.Lock()
+			confirmedCount++
+			countMu.Unlock()
 			continue
 		}
 
@@ -414,9 +449,10 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 			}
 
 			if ep != nil {
-				if err := c.ReloadProxyURL(ctx, ep.Port, ep.CSRFToken, proxyPort); err == nil {
+				if err := c.reloadProxyURL(ctx, ep.Port, ep.CSRFToken, proxyPort, []string{ep.Protocol}); err == nil {
 					countMu.Lock()
 					successCount++
+					confirmedCount++
 					countMu.Unlock()
 
 					c.mu.Lock()
@@ -432,7 +468,7 @@ func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyP
 	}
 
 	wg.Wait()
-	return successCount, errors.Join(append(failures, ctx.Err())...)
+	return successCount, confirmedCount, errors.Join(append(failures, ctx.Err())...)
 }
 
 // shouldSkipInjection 判定是否可以跳过本次广播。

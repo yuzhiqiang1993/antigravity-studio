@@ -409,7 +409,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 			return report, switchErr
 		}
 		if err := c.waitUntilRunningContext(ctx, model.HostTypeIDE); err != nil {
-			switchErr = fmt.Errorf("Antigravity IDE 启动后未确认运行状态: %w", err)
+			switchErr = fmt.Errorf("Antigravity IDE 启动后未检测到运行进程，切号已中止: %w", err)
 			report.OverallStatus = model.SwitchOverallError
 			errMsg := switchErr.Error()
 			report.ErrorMessage = &errMsg
@@ -429,7 +429,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 				return report, switchErr
 			}
 			if err := c.waitUntilRunningContext(ctx, model.HostTypeApp); err != nil {
-				switchErr = fmt.Errorf("Antigravity App 启动后未确认运行状态: %w", err)
+				switchErr = fmt.Errorf("Antigravity App 启动后未检测到运行进程，切号已中止: %w", err)
 				report.OverallStatus = model.SwitchOverallError
 				errMsg := switchErr.Error()
 				report.ErrorMessage = &errMsg
@@ -659,7 +659,7 @@ func buildVerificationError(report *model.AccountSwitchReport) string {
 		}
 	}
 	if len(parts) == 0 {
-		return "目标应用未确认账号切换结果"
+		return "未能在目标应用中确认账号切换结果"
 	}
 	return strings.Join(parts, "；")
 }

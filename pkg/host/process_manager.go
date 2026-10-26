@@ -66,7 +66,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 			return result, err
 		}
 		result.Success = true
-		result.Message = fmt.Sprintf("已发出宿主启动命令（尚未确认运行）: %s", hostType)
+		result.Message = fmt.Sprintf("%s 已启动", hostTypeLabel(hostType))
 
 	case "stop", "terminate":
 		err := p.terminateHostContext(ctx, hostType)
@@ -75,7 +75,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 			return result, err
 		}
 		result.Success = true
-		result.Message = fmt.Sprintf("已成功终止宿主: %s", hostType)
+		result.Message = fmt.Sprintf("%s 已关闭", hostTypeLabel(hostType))
 
 	case "restart":
 		if err := p.terminateHostContext(ctx, hostType); err != nil {
@@ -89,13 +89,29 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 		}
 
 		result.Success = true
-		result.Message = fmt.Sprintf("宿主已退出，已发出重新启动命令（尚未确认运行）: %s", hostType)
+		result.Message = fmt.Sprintf("%s 已重启", hostTypeLabel(hostType))
 
 	default:
 		return nil, fmt.Errorf("不支持的操作动作: %s", action)
 	}
 
 	return result, nil
+}
+
+// hostTypeLabel 返回提示文案中的宿主名称，不把 app / ide 这类内部标识直接抛给用户。
+func hostTypeLabel(hostType model.HostType) string {
+	switch hostType {
+	case model.HostTypeApp:
+		return "Antigravity App"
+	case model.HostTypeIDE:
+		return "Antigravity IDE"
+	case model.HostTypeCLI:
+		return "Antigravity CLI"
+	case model.HostTypeExtension, model.HostTypeVSCode:
+		return "VS Code"
+	default:
+		return string(hostType)
+	}
 }
 
 func (p *ProcessManager) launchHost(hostType model.HostType) error {

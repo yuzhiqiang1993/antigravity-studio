@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -32,12 +33,13 @@ type HostManager struct {
 	customPathsMu sync.RWMutex
 	customPaths   map[string]string
 
-	// detectMu 串行化宿主探测并保护 detectCache。
+	// detectMu 串行化宿主探测并保护缓存；版本号让配置切换无需等慢探测即可失效缓存。
 	// HostWatcher（3s）与前端 5s 心跳会高频触发探测，而单次完整探测需要
 	// 扫描进程表并为每个宿主解析安装/接管/账号状态，是后台最大的一处固定开销。
-	detectMu    sync.Mutex
-	detectCache map[int]detectCacheEntry
-	detectTTL   time.Duration
+	detectMu              sync.Mutex
+	detectCache           map[int]detectCacheEntry
+	detectCacheGeneration atomic.Uint64
+	detectTTL             time.Duration
 
 	cloudCodeUAMu    sync.Mutex
 	cloudCodeUACache cloudCodeUserAgentCache
@@ -50,8 +52,10 @@ type HostManager struct {
 // 端口参与 TargetEndpoint / ConfigurationState 计算，
 // 而 SyncHostAccounts 会用端口 0 探测，分桶避免两种口径互相驱逐。
 type detectCacheEntry struct {
-	results []model.HostDetailedStatus
-	at      time.Time
+	results    []model.HostDetailedStatus
+	at         time.Time
+	err        error
+	generation uint64
 }
 
 // defaultDetectCacheTTL 宿主探测结果缓存时长。
@@ -270,9 +274,7 @@ func (m *HostManager) DetectAllFresh(actualPort int) []model.HostDetailedStatus 
 // InvalidateDetectCache 丢弃宿主探测缓存。
 // 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
 func (m *HostManager) InvalidateDetectCache() {
-	m.detectMu.Lock()
-	m.detectCache = nil
-	m.detectMu.Unlock()
+	m.detectCacheGeneration.Add(1)
 }
 
 func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailedStatus {
@@ -305,14 +307,15 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 		return nil, err
 	}
 
+	generation := m.detectCacheGeneration.Load()
 	if !fresh && m.detectTTL > 0 {
-		if entry, ok := m.detectCache[actualPort]; ok && time.Since(entry.at) < m.detectTTL {
-			return append([]model.HostDetailedStatus(nil), entry.results...), nil
+		if entry, ok := m.detectCache[actualPort]; ok && entry.generation == generation && time.Since(entry.at) < m.detectTTL {
+			return append([]model.HostDetailedStatus(nil), entry.results...), entry.err
 		}
 		if actualPort == 0 {
 			for _, entry := range m.detectCache {
-				if time.Since(entry.at) < m.detectTTL {
-					return append([]model.HostDetailedStatus(nil), entry.results...), nil
+				if entry.generation == generation && time.Since(entry.at) < m.detectTTL {
+					return append([]model.HostDetailedStatus(nil), entry.results...), entry.err
 				}
 			}
 		}
@@ -320,15 +323,18 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 
 	results, err := m.detectAllOnceContext(ctx, actualPort, parent)
 
-	// 仅在无错误时缓存：失败结果不能冻结在 TTL 内，否则一次瞬时失败会掩盖恢复。
-	// CLI 版本另有 cliVersionCache，重复探测不会重复执行 `agy --version`。
-	if err == nil && m.detectTTL > 0 {
+	// 账号探测失败不否定已确认的安装/接管状态，短暂复用并保留原始错误，
+	// 避免轮询反复执行慢账号探测、占满 detectMu 后使其它查询超时。
+	// 进程、配置或整体取消等硬错误仍不缓存，以免掩盖恢复。
+	if generation == m.detectCacheGeneration.Load() && ctx.Err() == nil && onlyHostAccountProbeErrors(err) && m.detectTTL > 0 {
 		if m.detectCache == nil {
 			m.detectCache = make(map[int]detectCacheEntry, 2)
 		}
 		m.detectCache[actualPort] = detectCacheEntry{
-			results: append([]model.HostDetailedStatus(nil), results...),
-			at:      time.Now(),
+			results:    append([]model.HostDetailedStatus(nil), results...),
+			at:         time.Now(),
+			err:        err,
+			generation: generation,
 		}
 	}
 	return results, err
@@ -429,6 +435,24 @@ func (m *HostManager) DetectHostContext(ctx context.Context, hostType model.Host
 type hostAccountProbeError struct{ error }
 
 func (e *hostAccountProbeError) Unwrap() error { return e.error }
+
+func onlyHostAccountProbeErrors(err error) bool {
+	if err == nil {
+		return true
+	}
+	if _, ok := err.(*hostAccountProbeError); ok {
+		return true
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, cause := range joined.Unwrap() {
+			if !onlyHostAccountProbeErrors(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
 
 // detectHostWithPIDs 在给定的进程快照上探测指定宿主。
 // scan 为 nil 时执行一次 checked 扫描；扫描失败不降级为未运行。
@@ -965,7 +989,7 @@ func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.
 		return err
 	}
 	if count == 0 {
-		return fmt.Errorf("%s 端点下发未确认，请重启宿主后重试", hostType)
+		return fmt.Errorf("未能向 %s 下发代理端点，请重启该宿主后重试", hostTypeLabel(hostType))
 	}
 	return nil
 }
@@ -989,10 +1013,16 @@ func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.H
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		count, err := m.connectRPCHandler.BroadcastProxyURLForHost(ctx, port, hostType)
+		count, confirmed, err := m.connectRPCHandler.broadcastProxyURLForHost(ctx, port, hostType)
 		total += count
 		lastErr = err
-		if err == nil && total > 0 || err != nil && !retryableLSError(err) {
+		if err == nil && confirmed > 0 {
+			if total == 0 {
+				total = confirmed
+			}
+			return total, nil
+		}
+		if err != nil && !retryableLSError(err) {
 			return total, err
 		}
 		if i < attempts-1 {
