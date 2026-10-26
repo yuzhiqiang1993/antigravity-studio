@@ -69,6 +69,46 @@ func TestSessionCatalogDeleteLifecycle(t *testing.T) {
 	}
 }
 
+func TestSessionCatalogExcludesSubagentMetadata(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	root := filepath.Join(home, "runtime")
+	parentID, childID, nestedID, untitledID := "parent-session", "child-session", "nested-session", "untitled-session"
+	for _, id := range []string{parentID, childID, nestedID, untitledID} {
+		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical session")
+	}
+	writeSessionFixture(t, filepath.Join(root, "brain", parentID, ".system_generated", "subagents", childID+".json"), "{}")
+	writeSessionFixture(t, filepath.Join(root, "brain", childID, ".system_generated", "subagents", nestedID+".json"), "{}")
+	// 有标题的子代理也应排除；没有标题的普通会话仍然保留。
+	writeSessionFixture(t, filepath.Join(root, "brain", childID, "custom-meta.json"), `{"customTitle":"A meaningful child title"}`)
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+	}
+	items, err := svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("expected only top-level sessions: %+v, %v", items, err)
+	}
+	for _, item := range items {
+		if item.ID != parentID && item.ID != untitledID {
+			t.Fatalf("subagent leaked into catalog: %+v", item)
+		}
+		if _, _, err := svc.sessionMutationTarget(item.ID); err != nil {
+			t.Fatalf("top-level session not addressable: %v", err)
+		}
+	}
+	for _, id := range []string{childID, nestedID} {
+		if _, _, err := svc.sessionMutationTarget(id); err == nil {
+			t.Fatalf("hidden subagent remains a mutation target: %s", id)
+		}
+		if _, err := os.Stat(filepath.Join(root, "conversations", id+".pb")); err != nil {
+			t.Fatalf("filter must not delete subagent data: %v", err)
+		}
+	}
+}
+
 func TestSessionMutationPhysicalSource(t *testing.T) {
 	for _, source := range []model.SessionSourceType{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceCLI, model.SessionSourceVSCode} {
 		t.Run(source, func(t *testing.T) {
