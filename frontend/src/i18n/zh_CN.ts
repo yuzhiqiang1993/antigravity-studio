@@ -1009,7 +1009,7 @@ export const zhCN = {
   accountsExportSuccessNotice: "已成功导出 $count 个账号凭据至 $filename",
   accountsExportFailedNotice: "导出文件失败: $error",
   accountsSearchNoMatch: "未找到与「$query」匹配的账号",
-  accountsDeleteConfirmMsg: "确定要从 Studio 移除账号「$email」吗？移除后将停止自动刷新与配额监控。",
+  accountsDeleteConfirmMsg: "确定移除账号 $email 吗？\n\n移除后该账号将不再参与调度，同时停止配额刷新与监控。",
   overviewRequestsUnit: "$count 次",
   overviewCustomUpstreamSummary: "$providerCount 个服务商 · $modelCount 个模型",
   noticeSwitchResult: "账号切换结果：$summary",

@@ -82,7 +82,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const quotas = propQuotas ?? storeQuotas;
   const quotaRefreshFailures = useAccountStore((state) => state.quotaRefreshFailures);
   const availabilityNowSeconds = useQuotaResetClock(quotas);
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
   const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
   const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
 
@@ -565,9 +565,29 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 删除账号
   const handleDeleteAccount = (acc: AccountInfo) => {
+    const rawEmail = acc.profile?.email || acc.id;
+    const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+    const template =
+      t('accountsDeleteConfirmMsg') ||
+      (language === 'en-US'
+        ? 'Are you sure you want to remove $email?\n\nIt will no longer participate in scheduling, and quota monitoring will stop.'
+        : '确定移除账号 $email 吗？\n\n移除后该账号将不再参与调度，同时停止配额刷新与监控。');
+    const parts = template.split('$email');
+
     notify.confirm({
-      title: t('accountsDeleteConfirmTitle' as never) || '确认移除账号',
-      message: `${t('accountsDeleteConfirmMsg' as never) || '确定要从 Antigravity Studio 移除该账号吗？'}\n"${acc.profile?.email || acc.id}"`,
+      title: t('accountsDeleteConfirmTitle' as never) || '删除账号',
+      message: (
+        <>
+          {parts[0]}
+          <span
+            className="font-medium select-all"
+            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+          >
+            {email}
+          </span>
+          {parts[1] ?? ''}
+        </>
+      ),
       isDestructive: true,
       onConfirm: async () => {
         try {
