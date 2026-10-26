@@ -19,6 +19,12 @@ func CloudCodeUserAgent(version, subclient string) string {
 	return product + " (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + ")"
 }
 
+// FallbackCloudCodeUserAgent returns the fixed App UA used when no local host
+// version can be read.
+func FallbackCloudCodeUserAgent() string {
+	return CloudCodeUserAgent("2.26.0", "hub")
+}
+
 // Only accept a single product token, never header lines or comment delimiters.
 func cloudCodeUserAgentToken(value string) string {
 	fields := strings.Fields(value)
