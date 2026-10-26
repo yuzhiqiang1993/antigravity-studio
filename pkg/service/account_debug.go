@@ -33,7 +33,7 @@ func (s *StudioService) debugAccountAPI(accountID, endpoint string) (*model.Acco
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		fetcher := quota.NewFetcher(s.refreshAccountToken, s.clientRegistry, cloudCodeUserAgentProvider(s.hostManager, s.configStore))
+		fetcher := quota.NewFetcher(s.refreshAccountTokenContext, s.clientRegistry, cloudCodeUserAgentProvider(s.hostManager, s.configStore))
 		return fetcher.DebugAccountAPI(ctx, account, endpoint), nil
 	}
 	result.Error = "未找到指定 ID 的账号"

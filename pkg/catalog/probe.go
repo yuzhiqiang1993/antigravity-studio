@@ -229,8 +229,8 @@ type FetchOptions struct {
 	RefreshToken string
 	// ExpiryTimestamp 令牌过期时间（Unix 秒）
 	ExpiryTimestamp int64
-	// TokenRefresh 令牌续期回调，入参为 refreshToken，返回新的 accessToken
-	TokenRefresh func(refreshToken string) (string, error)
+	// TokenRefresh 令牌续期回调，沿用请求 context，返回新的 accessToken
+	TokenRefresh func(ctx context.Context, refreshToken string) (string, error)
 	// ExcludedModelIDs 需要剔除的模型 ID 集合
 	ExcludedModelIDs []string
 }
@@ -266,7 +266,10 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 	isExpired := opts.ExpiryTimestamp <= nowSec+60
 	if (strings.TrimSpace(token) == "" || isExpired) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
 		attemptedRefresh = true
-		newToken, err := opts.TokenRefresh(opts.RefreshToken)
+		newToken, err := opts.TokenRefresh(ctx, opts.RefreshToken)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		if err == nil && newToken != "" {
 			token = newToken
 			refreshedIn = true
@@ -289,7 +292,10 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		// 遇到 401 且未刷新过时，自动刷新一次重试
 		if isUnauthorized && !attemptedRefresh && opts.TokenRefresh != nil && opts.RefreshToken != "" {
 			attemptedRefresh = true
-			newToken, refreshErr := opts.TokenRefresh(opts.RefreshToken)
+			newToken, refreshErr := opts.TokenRefresh(ctx, opts.RefreshToken)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			if refreshErr == nil && newToken != "" {
 				token = newToken
 				refreshedIn = true

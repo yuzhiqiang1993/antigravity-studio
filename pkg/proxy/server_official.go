@@ -349,7 +349,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// 依次尝试，遇到 403 PERMISSION_DENIED 自动换下一个，避免宿主报「Error Loading Models」。
 	controlPlaneTokens := []string{}
 	if !isAiChat {
-		controlPlaneTokens = s.controlPlaneAuthTokens(incomingToken, account)
+		controlPlaneTokens = s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
 	}
 	controlPlaneAuthIndex := 0
 
@@ -522,7 +522,7 @@ retryLoop:
 		if !isAiChat && len(controlPlaneTokens) > 0 {
 			upstreamReq.Header.Set("Authorization", "Bearer "+controlPlaneTokens[controlPlaneAuthIndex])
 		} else {
-			overrideToken := s.resolveUpstreamBearerToken(finalAccount, hostAccount, incomingToken, isAiChat, finalRelayed, tokenRefreshed)
+			overrideToken := s.resolveUpstreamBearerToken(r.Context(), finalAccount, hostAccount, incomingToken, isAiChat, finalRelayed, tokenRefreshed)
 			if overrideToken != "" {
 				upstreamReq.Header.Set("Authorization", "Bearer "+overrideToken)
 			}
@@ -597,7 +597,7 @@ retryLoop:
 					cleanPath, controlPlaneAuthIndex+1, len(controlPlaneTokens))
 				continue
 			}
-			if refreshedAcc, ok := s.recoverFromUnauthorized(finalAccount, !isAiChat); ok {
+			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), finalAccount, !isAiChat); ok {
 				if isAiChat && relayEnabledForRequest {
 					// 刷新凭据不恢复调度资格；所有池策略都按最新状态重新准入。
 					// 若选择器不再选择原号，换号统一交给下方失败重选路径。
@@ -621,7 +621,7 @@ retryLoop:
 					tokenRefreshed = true
 					// 控制面重试必须使用刚刷新出的 Token；否则会继续拿旧候选反复 401。
 					if !isAiChat && controlPlaneAuthIndex < len(controlPlaneTokens) {
-						if refreshedToken := s.ensureAccountAccessToken(refreshedAcc, false); refreshedToken != "" {
+						if refreshedToken := s.ensureAccountAccessToken(r.Context(), refreshedAcc, false); refreshedToken != "" {
 							controlPlaneTokens[controlPlaneAuthIndex] = refreshedToken
 						}
 					}

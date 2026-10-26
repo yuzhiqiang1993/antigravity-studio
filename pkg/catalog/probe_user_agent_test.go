@@ -35,7 +35,7 @@ func TestProbeUserAgentProviderResolvedForEveryRequest(t *testing.T) {
 	}
 	_, err := probe.Fetch(context.Background(), FetchOptions{
 		AccessToken: "old", RefreshToken: "refresh", ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
-		TokenRefresh: func(string) (string, error) { return "new", nil },
+		TokenRefresh: func(context.Context, string) (string, error) { return "new", nil },
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,9 @@ package auth
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +47,55 @@ func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("refresh request outlived cancellation")
+	}
+}
+
+func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
+	for _, stage := range []string{"429", "network", "refresh"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", "https://screening.invalid")
+			previous := defaultHTTPClient
+			defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"fixture"}`))}, nil
+				}
+				cancel()
+				if stage == "network" {
+					return nil, req.Context().Err()
+				}
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})}
+			t.Cleanup(func() { defaultHTTPClient = previous })
+			commits := 0
+			s := NewClaudeScreeningService(ClaudeScreeningDeps{
+				UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
+				RefreshAccessToken: func(refreshCtx context.Context, _ string) (string, int64, error) {
+					if refreshCtx != ctx {
+						t.Fatal("refresh context was not propagated")
+					}
+					cancel()
+					return "", 0, refreshCtx.Err()
+				},
+			})
+			var probeErr error
+			s.deps.ScreenAccount = func(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds int, progress func(int, int, string)) error {
+				_, probeErr = s.testAccountClaude(ctx, acc, models, rounds, progress)
+				return probeErr
+			}
+			account := model.AccountInfo{ID: "fixture", Tokens: model.OAuthTokens{
+				AccessToken: "access", RefreshToken: "refresh", ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+			}}
+			if stage == "refresh" {
+				account.Tokens.AccessToken = ""
+			}
+			s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
+			s.screenOne(ctx, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+			if !errors.Is(probeErr, context.Canceled) || commits != 0 || s.GetProgress().States[account.ID].Status != ClaudeScreeningPending {
+				t.Fatalf("cancellation error=%v commits=%d state=%+v", probeErr, commits, s.GetProgress().States[account.ID])
+			}
+		})
 	}
 }
 

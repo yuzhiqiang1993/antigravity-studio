@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,7 +96,7 @@ type ClaudeScreeningDeps struct {
 	// UpdateTokens 回写刷新后的令牌。
 	UpdateTokens func(email string, tokens model.OAuthTokens) error
 	// RefreshAccessToken 令牌续期。
-	RefreshAccessToken func(refreshToken string) (string, int64, error)
+	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
 	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
 	ClientRegistry *network.Registry
 	// OnProgress 筛查进度与状态变动回调通知。
@@ -375,15 +376,20 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 		})
 	})
 
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+			st.Status = ClaudeScreeningPending
+			st.Message = "测试已中止"
+			return st
+		})
+		return
+	}
+
 	if err != nil {
 		var assigned model.ProviderStatus
 		// 四态判定：与 Kotlin 完全一致
-		var isRateLimited bool
-		if _, ok := err.(*RateLimitedError); ok {
-			isRateLimited = true
-		} else if strings.Contains(err.Error(), "429") {
-			isRateLimited = true
-		}
+		var rateLimitErr *RateLimitedError
+		isRateLimited := errors.As(err, &rateLimitErr) || strings.Contains(err.Error(), "429")
 		isNetworkOrServer := isNetworkOrServerError(err)
 
 		lastStep := s.currentAttemptOf(acc.ID)
@@ -524,7 +530,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 		if s.deps.RefreshAccessToken == nil {
 			return model.ProviderStatusUntested, fmt.Errorf("未注入令牌续期依赖")
 		}
-		newToken, expiry, err := s.deps.RefreshAccessToken(account.Tokens.RefreshToken)
+		newToken, expiry, err := s.deps.RefreshAccessToken(ctx, account.Tokens.RefreshToken)
 		if err != nil {
 			return model.ProviderStatusUntested, fmt.Errorf("Token 刷新失败: %w", err)
 		}
@@ -558,8 +564,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 			onProgress(step, total, msg)
 
 			if err := s.executeRound(ctx, account, m, round, token, projectID); err != nil {
-				detail := err.Error()
-				return model.ProviderStatusUntested, fmt.Errorf("%s 第 %d 轮测试失败 (%s)", m.DisplayName, round, detail)
+				return model.ProviderStatusUntested, fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
 			}
 			if step < total {
 				select {
@@ -576,7 +581,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 // executeRound 执行单轮发信（1:1 对齐 Kotlin ClaudeTestExecutor.executeRound）。
 func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model.AccountInfo, m ClaudeModelOption, round int, token, projectID string) error {
 	client := s.clientFor(&account)
-	var lastErr string
+	var lastErr error
 	rateLimitRetries := 0
 
 	endpoints := claudeEndpoints()
@@ -588,7 +593,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				}
 				status, body, err := s.postClaudeProbe(ctx, client, endpoint, candidateModel, token, projectID)
 				if err != nil {
-					lastErr = fmt.Sprintf("网络异常: %v", err)
+					lastErr = fmt.Errorf("网络异常: %w", err)
 					break
 				}
 				switch status {
@@ -596,7 +601,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					if isValidClaudeResponse(body) {
 						return nil
 					}
-					lastErr = "响应内容异常"
+					lastErr = fmt.Errorf("响应内容异常")
 				case http.StatusForbidden:
 					return fmt.Errorf("403 Forbidden: 无 Claude 访问权限")
 				case http.StatusTooManyRequests:
@@ -613,27 +618,27 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					}
 					return &RateLimitedError{Msg: fmt.Sprintf("429: 触发限流（已重试 %d 次仍受限）", claudeRateLimitRetries)}
 				case http.StatusNotFound:
-					if lastErr == "" || strings.HasPrefix(lastErr, "404") {
-						lastErr = fmt.Sprintf("404: 模型未就绪 (%s)", candidateModel)
+					if lastErr == nil || strings.HasPrefix(lastErr.Error(), "404") {
+						lastErr = fmt.Errorf("404: 模型未就绪 (%s)", candidateModel)
 					}
 				case http.StatusUnauthorized:
-					lastErr = "401: Token 失效"
+					lastErr = fmt.Errorf("401: Token 失效")
 				default:
-					lastErr = fmt.Sprintf("HTTP %d", status)
+					lastErr = fmt.Errorf("HTTP %d", status)
 				}
 				break
 			}
 		}
 		// 若显式配置了自定义环境变量端点且已产生错误，不再回退公网端点以避免向真实 Google 泄露测试/代理流量
-		if strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")) != "" && lastErr != "" {
+		if strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")) != "" && lastErr != nil {
 			break
 		}
 	}
 
-	if lastErr == "" {
-		lastErr = "发信未响应"
+	if lastErr == nil {
+		lastErr = fmt.Errorf("发信未响应")
 	}
-	return fmt.Errorf("%s", lastErr)
+	return lastErr
 }
 
 // postClaudeProbe 发送一次探针请求。
@@ -861,7 +866,7 @@ func isNetworkOrServerError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errorsIs(err, context.DeadlineExceeded) || errorsIs(err, context.Canceled) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
@@ -872,20 +877,6 @@ func isNetworkOrServerError(err error) bool {
 		if strings.Contains(msg, kw) {
 			return true
 		}
-	}
-	return false
-}
-
-func errorsIs(err, target error) bool {
-	for err != nil {
-		if err == target {
-			return true
-		}
-		unwrapper, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = unwrapper.Unwrap()
 	}
 	return false
 }

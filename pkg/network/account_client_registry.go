@@ -95,15 +95,16 @@ func (r *Registry) SetGatewayPortProvider(provider func() int) {
 	r.mu.Unlock()
 }
 
-// InvalidateGlobalPool 关闭全局连接池的空闲连接并重建 Transport。
+// InvalidateGlobalPool 替换全局客户端与 Transport，并关闭旧连接池的空闲连接。
 //
 // 出站代理目标变化后必须调用，否则旧 Transport 仍持有指向旧代理的空闲连接。
 func (r *Registry) InvalidateGlobalPool() {
 	r.mu.Lock()
 	old := r.globalTransport
 	r.globalTransport = r.buildGlobalTransport()
-	r.apiClient.Transport = r.globalTransport
-	r.gatewayClient.Transport = r.globalTransport
+	// 已交给调用方的客户端保持不变，避免与在途 Do 并发读写 Transport。
+	r.apiClient = &http.Client{Timeout: APITimeout, Transport: r.globalTransport}
+	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: r.globalTransport}
 	r.mu.Unlock()
 	if old != nil {
 		old.CloseIdleConnections()
@@ -158,21 +159,26 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 }
 
 // GlobalAPIClient 返回全局 apiClient 单例，供测试与需要显式走全局链路的调用方使用。
-func (r *Registry) GlobalAPIClient() *http.Client { return r.apiClient }
+func (r *Registry) GlobalAPIClient() *http.Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.apiClient
+}
 
 // GetAPIClient 返回账号短请求客户端。
 //
 // 1:1 对齐 Kotlin `AccountHttpClientRegistry.getApiClient`：
 // 账号未配置有效专属代理时直接返回全局单例。
 func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	cfg := accountProxyConfig(account)
 	if cfg == nil || !IsValidProxyConfig(*cfg) {
 		return r.apiClient
 	}
 	key := CacheKey(*cfg)
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if client, ok := r.apiClients[key]; ok {
 		return client
 	}
@@ -189,14 +195,15 @@ func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
 //
 // 1:1 对齐 Kotlin `AccountHttpClientRegistry.getGatewayClient`。
 func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	cfg := accountProxyConfig(account)
 	if cfg == nil || !IsValidProxyConfig(*cfg) {
 		return r.gatewayClient
 	}
 	key := CacheKey(*cfg)
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if client, ok := r.gatewayClients[key]; ok {
 		return client
 	}

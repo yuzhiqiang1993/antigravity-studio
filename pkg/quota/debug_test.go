@@ -148,7 +148,7 @@ func TestAccountDebug401Retry(t *testing.T) {
 				}
 				_, _ = io.WriteString(w, `{"cloudaicompanionProject":"real-project"}`)
 			})
-			fetcher := NewFetcher(func(refresh string) (string, error) {
+			fetcher := NewFetcher(func(_ context.Context, refresh string) (string, error) {
 				refreshes.Add(1)
 				if refresh != debugTestAccount().Tokens.RefreshToken {
 					t.Error("wrong refresh token")
@@ -176,7 +176,10 @@ func TestAccountDebugRefreshOnlyOnce(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, "still unauthorized")
 	})
-	fetcher := NewFetcher(func(string) (string, error) { refreshes.Add(1); return "renewed-access-token-secret", nil }, nil)
+	fetcher := NewFetcher(func(context.Context, string) (string, error) {
+		refreshes.Add(1)
+		return "renewed-access-token-secret", nil
+	}, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if refreshes.Load() != 1 || len(got.Attempts) != 2 || got.Error == "" {
 		t.Fatalf("unbounded retry: %+v", got)
@@ -186,6 +189,36 @@ func TestAccountDebugRefreshOnlyOnce(t *testing.T) {
 	got = fetcher.DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if refreshes.Load() != 2 || len(got.Attempts) != 1 || got.Error == "" {
 		t.Fatalf("preflight refresh retried again: %+v", got)
+	}
+}
+
+func TestQuotaRefreshCancellation(t *testing.T) {
+	for _, preflight := range []bool{true, false} {
+		t.Run(map[bool]string{true: "preflight", false: "401"}[preflight], func(t *testing.T) {
+			var requests atomic.Int32
+			debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusUnauthorized)
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fetcher := NewFetcher(func(refreshCtx context.Context, _ string) (string, error) {
+				if refreshCtx != ctx {
+					t.Fatal("refresh context was not propagated")
+				}
+				cancel()
+				return "", refreshCtx.Err()
+			}, nil)
+			account := debugTestAccount()
+			wantRequests := int32(1)
+			if preflight {
+				account.Tokens.AccessToken = ""
+				wantRequests = 0
+			}
+			if _, err := fetcher.FetchAccountQuotaContext(ctx, account); !errors.Is(err, context.Canceled) || requests.Load() != wantRequests {
+				t.Fatalf("error/requests = %v/%d, want cancellation/%d", err, requests.Load(), wantRequests)
+			}
+		})
 	}
 }
 
@@ -208,13 +241,13 @@ func TestAccountDebugTimeout(t *testing.T) {
 	t.Run("refresh", func(t *testing.T) {
 		var calls atomic.Int32
 		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(401) })
-		release := make(chan struct{})
-		finished := make(chan struct{})
-		fetcher := NewFetcher(func(string) (string, error) { defer close(finished); <-release; return "late-renewed-token", nil }, nil)
+		fetcher := NewFetcher(func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		}, nil)
 		start := time.Now()
 		got := fetcher.debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
-		close(release)
-		<-finished
+
 		if !strings.Contains(got.Error, "deadline exceeded") || len(got.Attempts) != 1 || time.Since(start) > time.Second || calls.Load() != 1 {
 			t.Fatalf("refresh timeout result: %+v", got)
 		}
@@ -279,7 +312,7 @@ func TestAccountDebugRedaction(t *testing.T) {
 
 func TestAccountDebugRefreshErrorRedaction(t *testing.T) {
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) })
-	fetcher := NewFetcher(func(string) (string, error) {
+	fetcher := NewFetcher(func(context.Context, string) (string, error) {
 		return "renewed-access-token-secret", errors.New(`known-refresh-token-secret Authorization: Bearer unknown-error-secret; {"access_token":"renewed-access-token-secret","refresh_token":"unknown-refresh-error-secret"}`)
 	}, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
@@ -343,7 +376,7 @@ func TestAccountDebugRenewedTokenRedaction(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"message":"renewed-access-token-secret known-access-token-secret"}`)
 	})
-	fetcher := NewFetcher(func(string) (string, error) { return "renewed-access-token-secret", nil }, nil)
+	fetcher := NewFetcher(func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	data, _ := json.Marshal(got)
 	if got.Error != "" || len(got.Attempts) != 2 || strings.Contains(string(data), "renewed-access-token-secret") || strings.Contains(string(data), "known-access-token-secret") {

@@ -202,8 +202,8 @@ func NewStudioServiceWithDependencies(
 			UpdateTokens: func(email string, tokens model.OAuthTokens) error {
 				return accountStore.UpdateTokens(email, tokens, "", "")
 			},
-			RefreshAccessToken: func(refreshToken string) (string, int64, error) {
-				return auth.GetDefaultOAuthManager().RefreshAccessToken(refreshToken)
+			RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
+				return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
 			},
 			ClientRegistry: clientRegistry,
 			OnProgress: func(progress auth.ClaudeScreeningProgress) {
@@ -231,11 +231,11 @@ func NewStudioServiceWithDependencies(
 
 	userAgentProvider := cloudCodeUserAgentProvider(hostManager, configStore)
 	var svc *StudioService
-	quotaFetcher := quota.NewFetcher(func(refreshToken string) (string, error) {
+	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		if svc != nil {
-			return svc.refreshAccountToken(refreshToken)
+			return svc.refreshAccountTokenContext(ctx, refreshToken)
 		}
-		accessToken, _, err := auth.GetDefaultOAuthManager().RefreshAccessToken(refreshToken)
+		accessToken, _, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
 		return accessToken, err
 	}, clientRegistry, userAgentProvider)
 
