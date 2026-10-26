@@ -782,7 +782,15 @@ html.dark .studio-segmented-pill {
 :focus-visible {
   outline: 2px solid var(--md-sys-color-primary, #0284C7);
   outline-offset: 2px;
-  border-radius: 6px;
+}
+
+/*
+ * 弹窗容器由脚手架在挂载时主动聚焦（tabIndex=-1），它不是键盘操作目标，不画焦点环。
+ * 这里必须写在全局规则之后：两者都未包进 @layer，靠选择器特异性与顺序取胜；
+ * 组件上的 outline-none 工具类位于 @layer utilities，压不住未分层的全局规则。
+ */
+[role="dialog"]:focus-visible {
+  outline: none;
 }
 
 /* 表单控件由组件自身的边框/光环表达焦点，避免叠加成双层描边 */
