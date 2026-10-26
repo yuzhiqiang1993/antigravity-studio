@@ -20,10 +20,26 @@ function setup() {
   const cleanups = [];
   const effects = [];
   const arcs = [];
+  const strokes = [];
+  const stats = { clears: 0, paths: 0, curves: 0 };
+  const refs = [];
+  let refIndex = 0;
+  let mounted = false;
+  let currentProps;
+  let theme = '#0284C7';
+  const media = { matches: false };
+  const observers = [];
+  class Path2D {
+    commands = [];
+    constructor() { stats.paths++; }
+    moveTo(...args) { this.commands.push(['moveTo', ...args]); }
+    bezierCurveTo(...args) { stats.curves++; this.commands.push(['bezierCurveTo', ...args]); }
+  }
   const ctx = {
     save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {},
-    stroke() {}, fill() {}, setLineDash() {},
-    clearRect() { arcs.length = 0; },
+    stroke(path) { strokes.push({ path, color: this.strokeStyle, width: this.lineWidth, dash: this.lineDashOffset }); },
+    fill() {}, setLineDash() {},
+    clearRect() { stats.clears++; arcs.length = 0; strokes.length = 0; },
     arc(x, y, radius) { arcs.push({ x, y, radius }); },
   };
   const canvas = {
@@ -31,31 +47,45 @@ function setup() {
     getBoundingClientRect: () => ({ width: 800, height: 400 }),
   };
   const window = {
-    devicePixelRatio: 1, matchMedia: () => ({ matches: false }),
+    devicePixelRatio: 1, matchMedia: () => media,
     requestAnimationFrame(callback) { frame = callback; return 1; },
-    cancelAnimationFrame() {}, addEventListener() {}, removeEventListener() {},
+    cancelAnimationFrame() { frame = undefined; }, addEventListener() {}, removeEventListener() {},
   };
-  const Observer = class { observe() {} disconnect() {} };
+  const Observer = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe() {} disconnect() {}
+  };
   const dependencies = {
     React: { createElement: () => null },
-    useRef: (value) => ({ current: value === null ? canvas : value }),
-    useEffect: (fn) => { effects.push(fn); cleanups.push(fn()); },
+    useRef: (value) => refs[refIndex++] ??= { current: value === null ? canvas : value },
+    useEffect: (fn) => { if (!mounted) { effects.push(fn); cleanups.push(fn()); } },
     window, document: { documentElement: {} },
-    getComputedStyle: () => ({ getPropertyValue: () => '#0284C7' }),
-    MutationObserver: Observer, ResizeObserver: Observer,
+    getComputedStyle: () => ({ getPropertyValue: () => theme }),
+    MutationObserver: Observer, ResizeObserver: Observer, Path2D,
     performance: { now: () => now }, Date: { now: () => now },
     ZERO_POINT: { x: 0, y: 0 },
     isZeroPoint: (point) => point.x === 0 && point.y === 0,
     isPhaseInFlight: (phase) => ['DISPATCHING', 'THINKING', 'STREAMING_BACK'].includes(phase),
+    normalizeHostKey: (host) => host,
     hostTopologyColors: () => ({ returnPipe: '#0284C7' }),
     lightenColor: (color) => color,
   };
   const api = new Function(...Object.keys(dependencies), `${code}\nreturn {
     TopologyFlightPackets, packetProgress, packetTravel, buildCablePath, positionOnCable, TopologyCanvas,
+    buildStrokePath, strokePathCache,
   };`)(...Object.values(dependencies));
+  const render = (props) => {
+    currentProps = props;
+    refIndex = 0;
+    api.TopologyCanvas(props);
+    mounted = true;
+  };
   return {
-    ...api, arcs,
-    tick(ms) { now = ms; frame(); },
+    ...api, arcs, strokes, stats, media, window,
+    TopologyCanvas: render,
+    rerender(patch) { render({ ...currentProps, ...patch }); },
+    setTheme(color) { theme = color; observers[0].callback(); },
+    tick(ms) { now = ms; frame?.(); },
     replayEffects() {
       cleanups.forEach((fn) => fn?.());
       cleanups.length = 0;
@@ -189,6 +219,107 @@ test('canvas re-entry and StrictMode effect replay do not launch historical ball
   }
 });
 
+function mountScene(api, overrides = {}) {
+  api.TopologyCanvas({
+    hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
+    sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
+    hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
+    sessions: [session('a', 'THINKING')], sessionSlotKeys: ['slot'],
+    idleSessionAnchor: null, isDark: false, sessionColors: new Map([['a', '#FF0000']]),
+    ...overrides,
+  });
+}
+
+test('native stroke paths keep the original curves, share geometry and bound layout-animation cache growth', () => {
+  const api = setup();
+  const path = api.buildStrokePath(track.from, track.hubLeft, track.hubRight, track.to);
+  assert.deepEqual(path.commands, [
+    ['moveTo', 10, 100], ['bezierCurveTo', 50, 100, 70, 100, 110, 100],
+    ['moveTo', 410, 100], ['bezierCurveTo', 490, 100, 530, 100, 610, 100],
+  ]);
+  assert.equal(api.buildStrokePath({ ...track.from }, track.hubLeft, track.hubRight, track.to), path);
+  assert.notEqual(api.buildStrokePath(track.from, track.hubLeft), path);
+  for (let i = 0; i < 200; i++) api.buildStrokePath({ x: i, y: 10 }, track.to);
+  assert.equal(api.strokePathCache.size, 128);
+});
+
+test('settled thinking cables stop repainting, but hover, geometry, theme and DPR still invalidate the frame', () => {
+  const api = setup();
+  mountScene(api);
+  api.tick(340);
+  const settledPaints = api.stats.clears;
+  const paths = api.stats.paths;
+  assert.ok(api.strokes.length > 1);
+  assert.ok(api.strokes.every((stroke) => stroke.path === api.strokes[0].path));
+  for (let i = 1; i <= 60; i++) api.tick(340 + i * 16);
+  assert.equal(api.stats.clears, settledPaints, 'no repeated clear/stroke for an unchanged thinking frame');
+  assert.equal(api.stats.paths, paths);
+  api.rerender({ highlightedRequestId: 'a' });
+  api.tick(1400);
+  assert.equal(api.stats.clears, settledPaints + 1);
+  api.rerender({ sessionAnchors: [{ x: 710, y: 180 }] });
+  api.tick(1416);
+  assert.equal(api.stats.paths, paths + 1);
+  assert.deepEqual(api.strokes[0].path.commands.at(-1).slice(-2), [710, 180]);
+  api.setTheme('#00FF00');
+  api.tick(1432);
+  api.window.devicePixelRatio = 2;
+  api.tick(1448);
+  assert.equal(api.stats.clears, settledPaints + 4);
+  api.dispose();
+  api.tick(1500);
+  assert.equal(api.stats.clears, settledPaints + 4, 'unmount cancels drawing');
+});
+
+test('idle dashes retain frame-by-frame motion; reduced motion paints only on invalidation', () => {
+  const api = setup();
+  mountScene(api, { sessions: [], hostAnchors: [track.from], hubLeftAnchors: [track.hubLeft], hostTypes: ['extension'] });
+  const path = api.strokes[0].path;
+  const firstDash = api.strokes[0].dash;
+  api.tick(16);
+  api.tick(32);
+  assert.equal(api.stats.clears, 3);
+  assert.equal(api.strokes[0].path, path);
+  assert.notEqual(api.strokes[0].dash, firstDash);
+  api.media.matches = true;
+  api.tick(48);
+  const staticPaints = api.stats.clears;
+  api.tick(64);
+  api.tick(80);
+  assert.equal(api.stats.clears, staticPaints);
+  assert.equal(Math.abs(api.strokes[0].dash), 0);
+  api.setTheme('#00FF00');
+  api.tick(96);
+  assert.equal(api.stats.clears, staticPaints + 1);
+  assert.equal(api.strokes[0].color, 'rgba(0, 255, 0, 0.34)');
+  api.media.matches = false;
+  api.tick(112);
+  assert.equal(api.stats.clears, staticPaints + 2);
+  assert.notEqual(api.strokes[0].dash, 0);
+  api.dispose();
+});
+
+test('reduced-motion paint skipping preserves reply scheduling and subsequent phase changes', () => {
+  const api = setup();
+  mountScene(api, { sessions: [session('a')], motionEnabled: false });
+  api.tick(1600); // No motion, but the next periodic reply must advance to 3200ms.
+  api.rerender({ motionEnabled: true });
+  api.tick(1700);
+  assert.ok(!api.arcs.some((arc) => arc.radius === 3.8));
+  api.tick(3200);
+  assert.ok(api.arcs.some((arc) => arc.radius === 3.8));
+  api.rerender({ sessions: [session('a', 'COMPLETED')] });
+  api.tick(3300);
+  assert.ok(api.arcs.some((arc) => arc.radius === 3.8), 'phase transition does not truncate a reply');
+  api.tick(4800);
+  api.tick(4816);
+  assert.ok(!api.arcs.some((arc) => arc.radius === 3.8), 'last packet is cleared once');
+  const settledPaints = api.stats.clears;
+  api.tick(4832);
+  assert.equal(api.stats.clears, settledPaints);
+  api.dispose();
+});
+
 test('canvas keeps rendering a retired request through its endpoint without cable alpha', () => {
   const api = setup();
   const sessions = [];
@@ -200,11 +331,11 @@ test('canvas keeps rendering a retired request through its endpoint without cabl
     sessionColors: new Map([['a', '#FF0000']]),
   });
   const head = () => api.arcs.find((arc) => arc.radius === 3.8);
-  sessions.push(session('a', 'DISPATCHING'));
+  api.rerender({ sessions: [session('a', 'DISPATCHING')] });
   api.tick(0);
   near(head().x, track.from.x, 0.001);
   api.tick(300);
-  sessions.length = 0;
+  api.rerender({ sessions: [] });
   api.tick(400);
   api.tick(800); // Cable retirement (260ms) has finished, but the packet has not.
   near(head().x, 330);
