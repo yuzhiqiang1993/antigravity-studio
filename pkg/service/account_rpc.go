@@ -774,6 +774,10 @@ func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefre
 //
 // 供 `SyncOfficialModels` 与代理链路的 401 自动续期复用。
 func (s *StudioService) refreshAccountToken(refreshToken string) (string, error) {
+	return s.refreshAccountTokenContext(s.operationContext(), refreshToken)
+}
+
+func (s *StudioService) refreshAccountTokenContext(ctx context.Context, refreshToken string) (string, error) {
 	var acc *model.AccountInfo
 	if s.accountStore != nil {
 		for _, a := range s.accountStore.GetAccounts() {
@@ -784,8 +788,12 @@ func (s *StudioService) refreshAccountToken(refreshToken string) (string, error)
 			}
 		}
 	}
-	accessToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessToken(refreshToken, acc, s.clientRegistry)
+	accessToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, s.clientRegistry)
 	if err != nil {
+		return "", err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 

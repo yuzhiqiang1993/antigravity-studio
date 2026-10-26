@@ -43,7 +43,7 @@ type Server struct {
 	listener                 net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
-	refreshAccessToken       func(string, *model.AccountInfo, *network.Registry) (string, int64, error)
+	refreshAccessToken       func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
 	actualPort               int
 	isRunning                atomic.Bool
 	onEvent                  func(event model.TopologyEvent) // 拓扑图事件回调
@@ -539,8 +539,8 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 }
 
 // ensureAccountAccessToken 确保账号持有未过期的有效 AccessToken；过期或为空时用 RefreshToken 自动续期。
-func (s *Server) ensureAccountAccessToken(acc *model.AccountInfo, forceRefresh bool) string {
-	if acc == nil {
+func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.AccountInfo, forceRefresh bool) string {
+	if ctx.Err() != nil || acc == nil {
 		return ""
 	}
 	access := strings.TrimSpace(acc.Tokens.AccessToken)
@@ -559,9 +559,12 @@ func (s *Server) ensureAccountAccessToken(acc *model.AccountInfo, forceRefresh b
 	var expiresAt int64
 	var err error
 	if s.refreshAccessToken != nil {
-		newToken, expiresAt, err = s.refreshAccessToken(refresh, acc, s.clientRegistry)
+		newToken, expiresAt, err = s.refreshAccessToken(ctx, refresh, acc, s.clientRegistry)
 	} else {
-		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessToken(refresh, acc, s.clientRegistry)
+		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refresh, acc, s.clientRegistry)
+	}
+	if ctx.Err() != nil {
+		return ""
 	}
 	if err != nil || strings.TrimSpace(newToken) == "" {
 		if !forceRefresh && !isPlaceholder && access != "" {
@@ -580,6 +583,7 @@ func (s *Server) ensureAccountAccessToken(acc *model.AccountInfo, forceRefresh b
 // resolveUpstreamBearerToken 解析发往官方上游的最终 Bearer Token。
 // 控制面请求（如 loadCodeAssist）在未强制刷新时优先保留宿主自带的合法 Token，防止被池内过期账号覆盖。
 func (s *Server) resolveUpstreamBearerToken(
+	ctx context.Context,
 	finalAccount *model.AccountInfo,
 	hostAccount *model.AccountInfo,
 	incomingToken string,
@@ -592,7 +596,7 @@ func (s *Server) resolveUpstreamBearerToken(
 		// （宿主 Token 未知时的兜底由 controlPlaneAuthTokens 的候选重试承担）
 		if hostAccount != nil && strings.TrimSpace(hostAccount.Tokens.AccessToken) == incomingToken &&
 			store.IsOAuthTokenExpired(hostAccount.Tokens) {
-			if refreshed := s.ensureAccountAccessToken(hostAccount, true); refreshed != "" {
+			if refreshed := s.ensureAccountAccessToken(ctx, hostAccount, true); refreshed != "" {
 				return refreshed
 			}
 		}
@@ -602,7 +606,7 @@ func (s *Server) resolveUpstreamBearerToken(
 		return incomingToken
 	}
 	if tokenRefreshed || isAiChat || isRelayed || incomingToken == "" {
-		if tok := s.ensureAccountAccessToken(finalAccount, false); tok != "" {
+		if tok := s.ensureAccountAccessToken(ctx, finalAccount, false); tok != "" {
 			return tok
 		}
 	}
@@ -610,13 +614,13 @@ func (s *Server) resolveUpstreamBearerToken(
 }
 
 // controlPlaneAuthTokens 返回控制面请求的鉴权候选（宿主 Token 优先，账号 Token 兜底）。
-func (s *Server) controlPlaneAuthTokens(incomingToken string, account *model.AccountInfo) []string {
+func (s *Server) controlPlaneAuthTokens(ctx context.Context, incomingToken string, account *model.AccountInfo) []string {
 	tokens := make([]string, 0, 2)
 	if t := strings.TrimSpace(incomingToken); t != "" {
 		tokens = append(tokens, t)
 	}
 	if account != nil {
-		if t := s.ensureAccountAccessToken(account, false); t != "" && !containsString(tokens, t) {
+		if t := s.ensureAccountAccessToken(ctx, account, false); t != "" && !containsString(tokens, t) {
 			tokens = append(tokens, t)
 		}
 	}
@@ -635,14 +639,14 @@ func containsString(values []string, target string) bool {
 
 // recoverFromUnauthorized 刷新 401 凭据；allowAlternate=false 时绝不遍历其它账号。
 // AI 池请求和单号直通由调用方分别执行选择器准入或保持同号。
-func (s *Server) recoverFromUnauthorized(current *model.AccountInfo, allowAlternate ...bool) (*model.AccountInfo, bool) {
+func (s *Server) recoverFromUnauthorized(ctx context.Context, current *model.AccountInfo, allowAlternate ...bool) (*model.AccountInfo, bool) {
 	if current != nil && strings.TrimSpace(current.Tokens.RefreshToken) != "" {
 		cp := *current
-		if tok := s.ensureAccountAccessToken(&cp, true); tok != "" {
+		if tok := s.ensureAccountAccessToken(ctx, &cp, true); tok != "" {
 			return &cp, true
 		}
 	}
-	if (len(allowAlternate) > 0 && !allowAlternate[0]) || s.accountStore == nil {
+	if ctx.Err() != nil || (len(allowAlternate) > 0 && !allowAlternate[0]) || s.accountStore == nil {
 		return nil, false
 	}
 	for _, acc := range s.accountStore.GetAccounts() {
@@ -653,7 +657,7 @@ func (s *Server) recoverFromUnauthorized(current *model.AccountInfo, allowAltern
 			continue
 		}
 		cp := acc
-		if tok := s.ensureAccountAccessToken(&cp, true); tok != "" {
+		if tok := s.ensureAccountAccessToken(ctx, &cp, true); tok != "" {
 			return &cp, true
 		}
 	}

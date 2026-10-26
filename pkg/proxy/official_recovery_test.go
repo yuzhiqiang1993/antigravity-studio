@@ -73,7 +73,7 @@ func newOfficialRecoverySandbox(t *testing.T, strategy model.AccountSelectionStr
 	return &Server{
 		configStore: config, accountStore: accounts,
 		accountPool: pool.NewAccountPool(accounts, pool.WithConfigStore(config)),
-		refreshAccessToken: func(string, *model.AccountInfo, *network.Registry) (string, int64, error) {
+		refreshAccessToken: func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error) {
 			return "", 0, errors.New("fixture refresh failure; OAuth must not be called")
 		},
 	}
@@ -617,7 +617,10 @@ func TestOfficialUnauthorizedPoolRecovery(t *testing.T) {
 				s.httpClient = upstream.Client()
 				s.httpClient.Timeout = 3 * time.Second
 				var refreshed []string
-				s.refreshAccessToken = func(_ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+					if _, ok := ctx.Deadline(); !ok {
+						t.Error("refresh lost request deadline")
+					}
 					refreshed = append(refreshed, account.ID)
 					if account.ID == "primary" {
 						return "", 0, errors.New("primary refresh failed")
@@ -664,7 +667,7 @@ func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 					attempts = append(attempts, r.Header.Get("Authorization"))
 					return transport.RoundTrip(r)
 				})}
-				s.refreshAccessToken = func(_ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(_ context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
 					if account.ID != "primary" {
 						t.Errorf("unexpected refresh of %s", account.ID)
 					}
@@ -844,7 +847,10 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 					return transport.RoundTrip(r)
 				})}
 				var refreshed []string
-				s.refreshAccessToken = func(_ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+					if _, ok := ctx.Deadline(); !ok {
+						t.Error("refresh lost request deadline")
+					}
 					refreshed = append(refreshed, account.ID)
 					if refreshOK || account.ID == "backup" {
 						return account.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil

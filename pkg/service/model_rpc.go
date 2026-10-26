@@ -838,7 +838,7 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 //   - 调用 `/v1internal:fetchAvailableModels` 拉取并解析官方模型；
 //   - 成功后广播事件，让前端刷新模型矩阵并持久化到本地磁盘快照缓存。
 func (s *StudioService) SyncOfficialModels() error {
-	return s.syncOfficialModels(context.Background())
+	return s.syncOfficialModels(s.operationContext())
 }
 
 func (s *StudioService) syncOfficialModels(ctx context.Context) error {
@@ -878,7 +878,7 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 		AccessToken:      active.Tokens.AccessToken,
 		RefreshToken:     active.Tokens.RefreshToken,
 		ExpiryTimestamp:  active.Tokens.ExpiryTimestamp,
-		TokenRefresh:     s.refreshAccountToken,
+		TokenRefresh:     s.refreshAccountTokenContext,
 		ExcludedModelIDs: excludedModelIDs,
 	})
 	if err != nil {

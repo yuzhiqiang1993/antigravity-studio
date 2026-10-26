@@ -61,7 +61,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		if f.tokenRefresh == nil || strings.TrimSpace(account.Tokens.RefreshToken) == "" {
 			return errors.New("账号无可用的 token 续期方式")
 		}
-		newToken, err := debugRefreshToken(ctx, f.tokenRefresh, account.Tokens.RefreshToken)
+		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
 		secrets = append(secrets, newToken)
 		if err != nil {
 			return fmt.Errorf("token 续期失败: %w", err)
@@ -137,33 +137,6 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = endpoint + " 失败: " + err.Error()
 	}
 	return result
-}
-
-// 旧续期回调不接受 context：只等待到整条调试链路截止，使用缓冲通道避免
-// 迟到的回调阻塞。底层续期仍由原 OAuth 客户端超时约束，可能在返回后完成 token 回写；
-// 不会因此启动后续调试请求或配额刷新。
-func debugRefreshToken(ctx context.Context, refresh TokenRefreshFunc, token string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	type reply struct {
-		token string
-		err   error
-	}
-	done := make(chan reply, 1)
-	go func() {
-		value, err := refresh(token)
-		done <- reply{value, err}
-	}()
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case value := <-done:
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		return value.token, value.err
-	}
 }
 
 func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, token, body string, provider ...func() string) (attempt model.AccountAPIDebugAttempt) {

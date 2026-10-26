@@ -1,8 +1,13 @@
 package network
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -32,6 +37,100 @@ func TestAccountClientsAreIsolatedByProxyConfig(t *testing.T) {
 	}
 	if got := registry.ActiveScopedTransportCount(); got != 2 {
 		t.Fatalf("scoped transport count = %d, want 2", got)
+	}
+}
+
+func TestInvalidateGlobalPoolPreservesInFlightClients(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		get     func(*Registry) *http.Client
+		timeout time.Duration
+	}{
+		{"global API", (*Registry).GlobalAPIClient, APITimeout},
+		{"account API fallback", func(r *Registry) *http.Client { return r.GetAPIClient(nil) }, APITimeout},
+		{"gateway fallback", func(r *Registry) *http.Client { return r.GetGatewayClient(nil) }, GatewayTimeout},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/stream" {
+					w.WriteHeader(http.StatusOK)
+					w.(http.Flusher).Flush()
+					select {
+					case <-release:
+					case <-req.Context().Done():
+						return
+					}
+				}
+				_, _ = io.WriteString(w, "complete")
+			}))
+			defer server.Close()
+
+			registry := NewRegistry()
+			registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+				return model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect}
+			})
+			defer func() { registry.GlobalAPIClient().CloseIdleConnections() }()
+			oldClient := test.get(registry)
+			oldTransport := oldClient.Transport
+			defer oldClient.CloseIdleConnections()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/stream", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := oldClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for range 50 {
+					registry.InvalidateGlobalPool()
+				}
+			}()
+			defer func() { <-done }()
+			for range 50 {
+				// 同时覆盖缓存旧客户端及重新获取客户端的调用方。
+				for _, client := range []*http.Client{oldClient, test.get(registry)} {
+					req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp, err := client.Do(req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, err = io.Copy(io.Discard, resp.Body)
+					resp.Body.Close()
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			<-done
+
+			newClient := test.get(registry)
+			if newClient == oldClient || newClient.Transport == oldTransport {
+				t.Fatal("invalidation must replace both client and transport")
+			}
+			if oldClient.Transport != oldTransport || oldClient.Timeout != test.timeout || newClient.Timeout != test.timeout {
+				t.Fatal("invalidation mutated the old client or changed the timeout")
+			}
+			if registry.GlobalAPIClient().Transport != registry.GetGatewayClient(nil).Transport {
+				t.Fatal("global API and gateway clients must share the replacement transport")
+			}
+			close(release)
+			body, err := io.ReadAll(response.Body)
+			if err != nil || string(body) != "complete" {
+				t.Fatalf("in-flight response = %q, err = %v", body, err)
+			}
+		})
 	}
 }
 

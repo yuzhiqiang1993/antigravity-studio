@@ -69,7 +69,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	account := s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
-	tokens := s.controlPlaneAuthTokens(incomingToken, account)
+	tokens := s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
 	if len(tokens) == 0 {
 		fallback("宿主未提供可用凭据")
 		return
@@ -229,7 +229,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		upstreamReq.Header.Set("Accept-Encoding", "identity")
 		upstreamReq.Header.Del("Content-Length")
 
-		token := s.resolveUpstreamBearerToken(catalogAccount, catalogAccount, "", false, false, tokenRefreshed)
+		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, "", false, false, tokenRefreshed)
 		if token == "" && incomingToken != "" {
 			token = incomingToken
 		}
@@ -254,7 +254,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		respBody = data
 
 		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(catalogAccount); ok {
+			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount); ok {
 				catalogAccount = refreshedAcc
 				tokenRefreshed = true
 				continue

@@ -89,7 +89,10 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 		AccessToken:     "expired",
 		RefreshToken:    "refresh",
 		ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
-		TokenRefresh: func(string) (string, error) {
+		TokenRefresh: func(refreshCtx context.Context, _ string) (string, error) {
+			if refreshCtx != ctx {
+				t.Error("refresh context was not propagated")
+			}
 			refreshCalls++
 			return "renewed", nil
 		},
@@ -112,7 +115,7 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 		AccessToken:     "expired",
 		RefreshToken:    "refresh",
 		ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
-		TokenRefresh: func(string) (string, error) {
+		TokenRefresh: func(context.Context, string) (string, error) {
 			refreshCalls++
 			return "still-invalid", nil
 		},
@@ -125,6 +128,38 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 	cancel()
 	if _, err := probe.Fetch(cancelled, FetchOptions{AccessToken: "token"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled Fetch error = %v", err)
+	}
+}
+
+func TestProbeRefreshCancellation(t *testing.T) {
+	for _, preflight := range []bool{true, false} {
+		t.Run(map[bool]string{true: "preflight", false: "401"}[preflight], func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			requests := 0
+			probe := NewProbeWithHTTPDoer(httpDoerFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				return probeResponse(http.StatusUnauthorized, `{}`), nil
+			}))
+			opts := FetchOptions{
+				AccessToken: "old", RefreshToken: "refresh", ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+				TokenRefresh: func(refreshCtx context.Context, _ string) (string, error) {
+					if refreshCtx != ctx {
+						t.Fatal("refresh context was not propagated")
+					}
+					cancel()
+					return "", refreshCtx.Err()
+				},
+			}
+			wantRequests := 1
+			if preflight {
+				opts.AccessToken = ""
+				wantRequests = 0
+			}
+			if _, err := probe.Fetch(ctx, opts); !errors.Is(err, context.Canceled) || requests != wantRequests {
+				t.Fatalf("error/requests = %v/%d, want cancellation/%d", err, requests, wantRequests)
+			}
+		})
 	}
 }
 

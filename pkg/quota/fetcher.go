@@ -38,8 +38,8 @@ const (
 	fetchTimeout = 30 * time.Second
 )
 
-// TokenRefreshFunc 令牌续期回调：入参为 refreshToken，返回新的 accessToken。
-type TokenRefreshFunc func(refreshToken string) (string, error)
+// TokenRefreshFunc 令牌续期回调：沿用请求 context，返回新的 accessToken。
+type TokenRefreshFunc func(ctx context.Context, refreshToken string) (string, error)
 
 // Fetcher 账号配额抓取器。
 type Fetcher struct {
@@ -128,7 +128,7 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	isExpired := expirySec > 0 && expirySec <= nowSec+60
 	if (strings.TrimSpace(token) == "" || isExpired) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
 		attemptedRefresh = true
-		if newToken, err := f.tokenRefresh(account.Tokens.RefreshToken); err == nil && newToken != "" {
+		if newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken); err == nil && newToken != "" {
 			token = newToken
 		}
 		if err := ctx.Err(); err != nil {
@@ -152,11 +152,12 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 		// 遇到 401 且尚未续期过时，续期后重试一次
 		if isUnauthorized && !attemptedRefresh && f.tokenRefresh != nil && account.Tokens.RefreshToken != "" {
 			attemptedRefresh = true
-			if newToken, refreshErr := f.tokenRefresh(account.Tokens.RefreshToken); refreshErr == nil && newToken != "" {
+			newToken, refreshErr := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if refreshErr == nil && newToken != "" {
 				token = newToken
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return nil, ctxErr
-				}
 				continue
 			}
 		}
