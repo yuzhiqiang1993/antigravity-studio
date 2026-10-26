@@ -355,7 +355,10 @@ export const UsageScreen: React.FC = () => {
                 >
                   <span className="flex items-center gap-1.5">
                     {autoRefreshInterval > 0 && (
-                      <RefreshCw size={12} className={`shrink-0 ${isLoading ? 'animate-spin text-sky-600' : ''}`} />
+                      <RefreshCw
+                        size={12}
+                        className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : ''}`}
+                      />
                     )}
                     <span>
                       {formatAutoRefreshOption(autoRefreshInterval, isEnglish, s)}
@@ -390,10 +393,26 @@ export const UsageScreen: React.FC = () => {
               <button
                 type="button"
                 aria-label={s.usageRefreshAction}
-                onClick={() => { void fetchStats(true); }}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer`}
+                onClick={() => {
+                  if (!isLoading) void fetchStats(true);
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border transition-all duration-150 hover:bg-black/5 dark:hover:bg-white/10 hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)] active:scale-95 cursor-pointer select-none"
+                style={{
+                  height: 32,
+                  width: 32,
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+                  borderColor: isLoading
+                    ? 'var(--md-sys-color-primary, #0284C7)'
+                    : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                  color: isLoading
+                    ? 'var(--md-sys-color-primary, #0284C7)'
+                    : 'var(--studio-icon-base, #334155)',
+                }}
               >
-                <RefreshCw size={14} className={isLoading ? 'animate-spin text-sky-600' : ''} />
+                <RefreshCw
+                  size={14}
+                  className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : ''}`}
+                />
               </button>
             </StudioTooltip>
           </div>
