@@ -11,7 +11,8 @@ const (
 // NetworkCheck 是体检中的一个分层探测项。
 // 用户可见文案由前端按 ID 本地化，这里只承载状态与证据。
 type NetworkCheck struct {
-	ID        string `json:"id"`
+	ID string `json:"id"`
+	// Status 取 ok / warn / fail / skip。
 	Status    string `json:"status"`
 	LatencyMs int64  `json:"latency_ms"`
 	// Detail 是可核对的原始证据（错误摘要），不参与本地化。
