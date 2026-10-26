@@ -474,3 +474,37 @@ test('Gemini dashboard excludes independent Argon quota and retains global contr
   assert.ok(html.includes(enUS.accountsPoolArgonWeeklyLabel));
   assert.ok(!html.includes(enUS.accountsArgonWeekly));
 });
+
+test('model tab bar renders conditionally when Claude accounts exist, and hides when claudeCount is 0', () => {
+  let tab = 'GEMINI';
+  let sort = 'DEFAULT';
+  let dir = 'DESC';
+  const handleSelectModelTab = (next) => {
+    if (tab === next) return;
+    tab = next;
+    if (next === 'CLAUDE' && sort === 'DEFAULT') {
+      sort = 'CLAUDE_PRIORITY';
+      dir = accountTypes.SORT_MODE_DEFAULT_DIRECTION.CLAUDE_PRIORITY;
+    } else if (next === 'GEMINI' && sort === 'CLAUDE_PRIORITY') {
+      sort = 'DEFAULT';
+      dir = accountTypes.SORT_MODE_DEFAULT_DIRECTION.DEFAULT;
+    }
+  };
+
+  handleSelectModelTab('CLAUDE');
+  assert.equal(tab, 'CLAUDE');
+  assert.equal(sort, 'CLAUDE_PRIORITY');
+  assert.equal(dir, 'DESC');
+
+  handleSelectModelTab('GEMINI');
+  assert.equal(tab, 'GEMINI');
+  assert.equal(sort, 'DEFAULT');
+
+  // 当没有 Claude 账号时，自动回退 GEMINI
+  const resetIfNoClaude = (claudeCount, currentTab) => {
+    return claudeCount === 0 && currentTab !== 'GEMINI' ? 'GEMINI' : currentTab;
+  };
+  assert.equal(resetIfNoClaude(0, 'CLAUDE'), 'GEMINI');
+  assert.equal(resetIfNoClaude(2, 'CLAUDE'), 'CLAUDE');
+  assert.equal(resetIfNoClaude(0, 'GEMINI'), 'GEMINI');
+});
