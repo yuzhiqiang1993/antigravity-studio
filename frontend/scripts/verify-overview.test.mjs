@@ -3,6 +3,9 @@ import { afterEach, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
+import { StudioService } from '../src/mygo.ts';
+import { useThemeStore } from '../src/stores/useThemeStore.ts';
+import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
@@ -10,9 +13,11 @@ import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 
 const originalApi = { ...StudioApi };
+const originalService = { ...StudioService };
 const initialState = useOverviewStore.getState();
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
+  Object.assign(StudioService, originalService);
   useOverviewStore.setState(initialState, true);
 });
 
@@ -27,6 +32,162 @@ const log = (id, patch = {}) => ({
   client_source: 'Antigravity CLI', routed_account_email: 'review@example.test',
   routing_strategy: 'STICKY_SESSION', is_official_passthrough: true,
   ...patch,
+});
+
+const installedHosts = ['app', 'extension', 'cli', 'ide'].map((type) => ({
+  type, is_installed: true, is_running: false, integration_state: 'DIRECT',
+}));
+
+function renderHosts(hosts, state = {}, language = 'zh-CN', props = {}) {
+  // React SSR reads Zustand's initial snapshots, not its current client state.
+  const overviewSnapshot = useOverviewStore.getInitialState();
+  const previousOverview = { ...overviewSnapshot };
+  const themeSnapshot = useThemeStore.getInitialState();
+  const previousLanguage = themeSnapshot.language;
+  Object.assign(overviewSnapshot, state);
+  themeSnapshot.language = language;
+  try {
+    return renderToStaticMarkup(React.createElement(HostChannelColumn, {
+      hosts, actualPort: 8321, isDark: false,
+      onToggleProxy() {}, onControlHost() {}, onRefreshHost() {}, onConfigurePath() {}, onAnchorPositioned() {},
+      ...props,
+    }));
+  } finally {
+    Object.assign(overviewSnapshot, previousOverview);
+    themeSnapshot.language = previousLanguage;
+  }
+}
+
+test('host APIs preserve RPC errors and reject missing or empty results, not confirmed uninstalled hosts', async () => {
+  const failure = new Error('mygo: runtime not found');
+  for (const method of ['getHosts', 'refreshHosts']) {
+    StudioService[method] = async () => { throw failure; };
+    await assert.rejects(StudioApi[method](), (error) => error === failure);
+    for (const value of [null, undefined, [], {}]) {
+      StudioService[method] = async () => value;
+      await assert.rejects(StudioApi[method](), /StudioService\..*: expected a non-empty host status array/);
+    }
+    const uninstalled = installedHosts.map((host) => ({ ...host, is_installed: false }));
+    StudioService[method] = async () => uninstalled;
+    assert.deepEqual(await StudioApi[method](), uninstalled);
+  }
+  StudioService.getOverviewData = async () => { throw failure; };
+  await assert.rejects(StudioApi.getOverviewData(), (error) => error === failure);
+});
+
+test('host failures resolve safely, retain successful hosts, and clear the diagnostic on recovery', async () => {
+  const store = useOverviewStore.getState();
+  StudioService.getHosts = async () => { throw new Error('bridge unavailable'); };
+  assert.equal(await store.fetchHosts(), 'bridge unavailable');
+  assert.deepEqual(useOverviewStore.getState().hosts, []);
+  assert.equal(useOverviewStore.getState().hostsLoaded, true);
+  assert.equal(useOverviewStore.getState().hostsError, 'bridge unavailable');
+
+  StudioService.getHosts = async () => installedHosts;
+  assert.equal(await store.fetchHosts(), null);
+  assert.equal(useOverviewStore.getState().hostsError, null);
+  for (const value of [null, []]) {
+    StudioService.refreshHosts = async () => value;
+    assert.match(await store.fetchHosts(true), /StudioService.RefreshHosts/);
+    assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
+    assert.equal(useOverviewStore.getState().hostsLoaded, true);
+  }
+  StudioService.refreshHosts = async () => installedHosts;
+  assert.equal(await store.fetchHosts(true), null);
+  assert.equal(useOverviewStore.getState().hostsError, null);
+});
+
+test('overview errors retain hosts and invalid host payloads do not block session updates', async () => {
+  useOverviewStore.setState({ hosts: installedHosts, hostsLoaded: true });
+  const store = useOverviewStore.getState();
+  for (const hosts of [null, undefined, []]) {
+    StudioService.getOverviewData = async () => ({ hosts, topology_sessions: [{ id: 'live', source_type: 'cli' }] });
+    await store.fetchOverviewData();
+    assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
+    assert.match(useOverviewStore.getState().hostsError, /GetOverviewData.hosts/);
+    assert.equal(useOverviewStore.getState().activeSessions[0].id, 'live');
+  }
+  StudioService.getOverviewData = async () => { throw new Error('overview bridge error'); };
+  await store.fetchOverviewData();
+  assert.equal(useOverviewStore.getState().hostsError, 'overview bridge error');
+  assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
+  StudioService.getOverviewData = async () => null;
+  await store.fetchOverviewData();
+  assert.match(useOverviewStore.getState().hostsError, /no overview data/);
+  StudioService.getOverviewData = async () => ({ hosts: installedHosts });
+  await store.fetchOverviewData();
+  assert.equal(useOverviewStore.getState().hostsError, null);
+});
+
+test('host writes share freshness across both endpoints without suppressing overview sessions', async () => {
+  const store = useOverviewStore.getState();
+  const oldOverview = deferred();
+  StudioApi.getOverviewData = () => oldOverview.promise;
+  StudioApi.refreshHosts = async () => installedHosts;
+  const pendingOverview = store.fetchOverviewData();
+  await store.fetchHosts(true);
+  oldOverview.resolve({ hosts: [{ type: 'app', is_installed: false }], topology_sessions: [{ id: 'still-live' }] });
+  await pendingOverview;
+  assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
+  assert.equal(useOverviewStore.getState().activeSessions[0].id, 'still-live');
+
+  const oldHosts = deferred();
+  StudioApi.getHosts = () => oldHosts.promise;
+  const pendingHosts = store.fetchHosts();
+  StudioApi.getOverviewData = async () => ({ hosts: installedHosts.map((host) => ({ ...host, version: 'new' })) });
+  await store.fetchOverviewData();
+  oldHosts.resolve([{ type: 'app', is_installed: false }]);
+  await pendingHosts;
+  assert.equal(useOverviewStore.getState().hosts[0].version, 'new');
+
+  const oldRefresh = deferred();
+  StudioApi.refreshHosts = () => oldRefresh.promise;
+  const pendingRefresh = store.fetchHosts(true);
+  StudioApi.getHosts = async () => { throw new Error('latest failure'); };
+  await store.fetchHosts();
+  oldRefresh.resolve(installedHosts);
+  await pendingRefresh;
+  assert.equal(useOverviewStore.getState().hostsError, 'latest failure');
+  assert.equal(useOverviewStore.getState().hosts[0].version, 'new');
+});
+
+test('stale failures cannot replace a newer successful host snapshot or its cleared error', async () => {
+  const store = useOverviewStore.getState();
+  for (const endpoint of ['hosts', 'overview']) {
+    const old = deferred();
+    StudioApi.getHosts = () => old.promise;
+    StudioApi.getOverviewData = () => old.promise;
+    const pending = endpoint === 'hosts' ? store.fetchHosts() : store.fetchOverviewData();
+    StudioApi.refreshHosts = async () => installedHosts;
+    await store.fetchHosts(true);
+    old.reject(new Error('obsolete failure'));
+    await pending;
+    assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
+    assert.equal(useOverviewStore.getState().hostsError, null);
+  }
+});
+
+test('missing host records show checking or unknown, never uninstalled or download actions', () => {
+  for (const props of [{}, { activeSessionCounts: { cli: 1 } }]) {
+    const initial = renderHosts([], {}, 'zh-CN', props);
+    assert.ok(initial.includes(L6_GLOBAL_ZH.hostStatusChecking));
+    assert.doesNotMatch(initial, /未安装|未检测到|下载|class="lucide lucide-download/);
+    assert.ok(!initial.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
+    const failed = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'zh-CN', props);
+    assert.match(failed, /role="status"/);
+    assert.match(failed, /检查宿主状态异常：bridge unavailable/);
+    assert.match(failed, /未知/);
+    assert.doesNotMatch(failed, /未安装|未检测到|下载|class="lucide lucide-download/);
+  }
+  const partial = renderHosts([installedHosts[0]], { hostsLoaded: true });
+  assert.match(partial, /未知/);
+  assert.doesNotMatch(partial, /未安装|未检测到|下载/);
+  const retained = renderHosts(installedHosts, { hostsLoaded: true, hostsError: 'bridge unavailable' });
+  assert.match(retained, /检查宿主状态异常：bridge unavailable/);
+  assert.match(retained, /待命就绪/);
+  assert.doesNotMatch(retained, /未安装|未检测到|下载/);
+  const english = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'en-US');
+  assert.ok(english.includes(L6_GLOBAL_EN.hostStatusCheckFailed.replace('$error', 'bridge unavailable')));
 });
 
 test('dispatch table uses captured identity, handles missing fields and masks accounts', () => {
@@ -114,17 +275,152 @@ test('proxy operations reject opposite in-flight toggles and only roll back thei
   ] });
   const error = new Error('restore failed');
   restore.reject(error);
-  await Promise.resolve();
+  assert.equal(await failed, error);
   const hosts = useOverviewStore.getState().hosts;
   assert.equal(hosts[0].integration_state, 'MANAGED');
   assert.equal(hosts[0].version, '2');
   assert.equal(hosts[1].integration_state, 'MANAGED');
-  await assert.rejects(store.toggleHostProxy('app', true), /already in progress/);
-  refresh.resolve(hosts);
-  assert.equal(await failed, error);
-  StudioApi.getHosts = async () => hosts;
+  // A failed RPC releases the lock even while its reconciliation is still pending.
   await store.toggleHostProxy('app', true);
   assert.deepEqual(calls, [['restore', 'app'], ['inject', 'app']]);
+  refresh.resolve(hosts);
+  await refresh.promise;
+});
+
+test('successful proxy RPCs finish before reconciliation and old snapshots preserve a new operation', async () => {
+  for (const [type, alias, enabled] of [['app', 'standalone_app', true], ['extension', 'vscode', false]]) {
+    const firstRpc = deferred();
+    const secondRpc = deferred();
+    const firstRefresh = deferred();
+    const secondRefresh = deferred();
+    const calls = [];
+    let refreshCalls = 0;
+    StudioApi.getHosts = () => (++refreshCalls === 1 ? firstRefresh.promise : secondRefresh.promise);
+    StudioApi.injectHostProxy = (key) => {
+      calls.push(['inject', key]);
+      return enabled ? firstRpc.promise : secondRpc.promise;
+    };
+    StudioApi.restoreHostProxy = (key) => {
+      calls.push(['restore', key]);
+      return enabled ? secondRpc.promise : firstRpc.promise;
+    };
+    const firstState = enabled ? 'MANAGED' : 'DIRECT';
+    const secondState = enabled ? 'DIRECT' : 'MANAGED';
+    const host = { type: alias, integration_state: secondState, version: '1' };
+    const ide = { type: 'ide', integration_state: 'DIRECT' };
+    useOverviewStore.setState({ hosts: [host, ide] });
+    const store = useOverviewStore.getState();
+    const first = store.toggleHostProxy(alias, enabled);
+    await assert.rejects(store.toggleHostProxy(type, !enabled), /already in progress/);
+    firstRpc.resolve();
+    await first;
+    assert.equal(refreshCalls, 1);
+    assert.equal(useOverviewStore.getState().hosts[0].integration_state, firstState);
+
+    // Start the opposite operation without waiting for the first reconciliation.
+    const second = store.toggleHostProxy(type, !enabled);
+    assert.deepEqual(calls, [[enabled ? 'inject' : 'restore', type], [enabled ? 'restore' : 'inject', type]]);
+    const snapshot = [{ ...host, integration_state: firstState, version: '2' }, { ...ide, integration_state: 'MANAGED' }];
+    firstRefresh.resolve(snapshot);
+    await firstRefresh.promise;
+    assert.equal(useOverviewStore.getState().hosts[0].integration_state, secondState);
+    assert.equal(useOverviewStore.getState().hosts[0].version, '2');
+    assert.equal(useOverviewStore.getState().hosts[1].integration_state, 'MANAGED');
+    await assert.rejects(store.toggleHostProxy(alias, enabled), /already in progress/);
+
+    secondRpc.resolve();
+    await second;
+    assert.equal(refreshCalls, 2);
+    const reconciled = snapshot.map((item) => item.type === alias ? { ...item, integration_state: secondState } : item);
+    secondRefresh.resolve(reconciled);
+    await secondRefresh.promise;
+    assert.deepEqual(useOverviewStore.getState().hosts, reconciled);
+  }
+});
+
+test('overview snapshots preserve in-flight proxy state while updating host details and sessions', async () => {
+  const overview = deferred();
+  const rpc = deferred();
+  const host = { type: 'vscode', integration_state: 'DIRECT', version: '1' };
+  useOverviewStore.setState({ hosts: [host] });
+  StudioApi.getOverviewData = () => overview.promise;
+  StudioApi.injectHostProxy = () => rpc.promise;
+  StudioApi.getHosts = async () => [{ ...host, integration_state: 'MANAGED', version: '2' }];
+  const store = useOverviewStore.getState();
+  const pendingOverview = store.fetchOverviewData();
+  const operation = store.toggleHostProxy('extension', true);
+  overview.resolve({ hosts: [{ ...host, version: '2' }], topology_sessions: [{ id: 'live' }] });
+  await pendingOverview;
+  assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'MANAGED');
+  assert.equal(useOverviewStore.getState().hosts[0].version, '2');
+  assert.equal(useOverviewStore.getState().activeSessions[0].id, 'live');
+  rpc.resolve();
+  await operation;
+});
+
+test('host events preserve in-flight proxy state, allow rollback, and apply normally after success', async () => {
+  for (const [type, alias, enabled] of [['app', 'standalone_app', true], ['extension', 'vscode', false]]) {
+    for (const fails of [false, true]) {
+      const rpc = deferred();
+      const refresh = deferred();
+      StudioApi.injectHostProxy = () => rpc.promise;
+      StudioApi.restoreHostProxy = () => rpc.promise;
+      StudioApi.getHosts = () => refresh.promise;
+      const previousState = enabled ? 'DIRECT' : 'MANAGED';
+      const optimisticState = enabled ? 'MANAGED' : 'DIRECT';
+      const host = {
+        type: alias, integration_state: previousState, is_installed: true,
+        is_running: false, version: '1', install_path: '/old',
+      };
+      useOverviewStore.setState({ hosts: [host, { type: 'ide', integration_state: 'DIRECT' }] });
+      const store = useOverviewStore.getState();
+      const operation = store.toggleHostProxy(alias, enabled).catch((error) => error);
+      const event = { host_type: type, integration_state: previousState, is_installed: false, is_running: true };
+      store.handleHostStatusChanged(event);
+      let updated = useOverviewStore.getState().hosts[0];
+      assert.equal(updated.integration_state, optimisticState);
+      assert.equal(updated.is_installed, true, 'empty install evidence cannot mark the host uninstalled');
+      assert.equal(updated.is_running, true);
+
+      store.handleHostStatusChanged({ ...event, version: '2', install_path: '/new' });
+      store.handleHostStatusChanged({ host_type: 'ide', integration_state: 'MANAGED' });
+      updated = useOverviewStore.getState().hosts[0];
+      assert.equal(updated.integration_state, optimisticState);
+      assert.equal(updated.is_installed, false, 'authoritative install changes still apply');
+      assert.equal(updated.version, '2');
+      assert.equal(updated.install_path, '/new');
+      assert.equal(useOverviewStore.getState().hosts[1].integration_state, 'MANAGED');
+
+      const failure = new Error('proxy RPC failed');
+      if (fails) rpc.reject(failure);
+      else rpc.resolve();
+      assert.equal(await operation, fails ? failure : undefined);
+      updated = useOverviewStore.getState().hosts[0];
+      assert.equal(updated.integration_state, fails ? previousState : optimisticState);
+      assert.equal(updated.is_installed, false);
+      assert.equal(updated.is_running, true);
+      assert.equal(updated.version, '2');
+      assert.equal(updated.install_path, '/new');
+      if (!fails) {
+        store.handleHostStatusChanged({ host_type: type, integration_state: previousState });
+        assert.equal(useOverviewStore.getState().hosts[0].integration_state, previousState);
+      }
+      refresh.resolve(useOverviewStore.getState().hosts);
+      await refresh.promise;
+    }
+  }
+});
+
+test('background reconciliation failures retain the RPC result and record a diagnostic', async () => {
+  const refresh = deferred();
+  StudioApi.injectHostProxy = async () => {};
+  StudioApi.getHosts = () => refresh.promise;
+  useOverviewStore.setState({ hosts: [{ type: 'app', integration_state: 'DIRECT' }] });
+  await useOverviewStore.getState().toggleHostProxy('app', true);
+  refresh.reject(new Error('background probe failed'));
+  await refresh.promise.catch(() => {});
+  assert.equal(useOverviewStore.getState().hostsError, 'background probe failed');
+  assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'MANAGED');
 });
 
 test('compact hosts retain path and process controls, and busy controls cannot reconnect', () => {
@@ -179,7 +475,7 @@ test('CLI install command is POSIX-only and unknown platform renders official ma
   // SSR has no backend platform yet: both the cold-start and active CLI card must fail closed.
   for (const activeSessionCounts of [{}, { cli: 1 }]) {
     const html = renderToStaticMarkup(React.createElement(HostChannelColumn, {
-      hosts: [], activeSessionCounts, actualPort: 8321, isDark: false,
+      hosts: [{ type: 'cli', is_installed: false }], activeSessionCounts, actualPort: 8321, isDark: false,
       onToggleProxy() {}, onControlHost() {}, onRefreshHost() {}, onAnchorPositioned() {},
     }));
     assert.ok(html.includes(`href="${HOST_OFFICIAL_URL.cli}"`));

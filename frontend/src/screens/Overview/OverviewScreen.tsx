@@ -168,14 +168,31 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     if (hostOperationInFlight.current) return;
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
+    const hostTitle = getHostMetaTitle(hostKey);
     try {
       const res = await StudioApi.controlHostProcess(hostKey, action);
-      if (res && res.message) {
-        notify.info(res.message);
+      if (res?.success) {
+        const template =
+          action === "restart"
+            ? s.hostRestartSuccess
+            : action === "terminate" || action === "stop"
+              ? s.hostStopSuccess
+              : s.hostLaunchSuccess;
+        notify.success(template.replace("$hostName", hostTitle));
+      } else if (res) {
+        notify.error(
+          s.hostActionFailed
+            .replace("$host", hostTitle)
+            .replace("$error", res.message || s.commonUnknownError)
+        );
       }
       await useOverviewStore.getState().fetchHosts();
     } catch (err: any) {
-      notify.error(`操作失败: ${err?.message || "未知错误"}`);
+      notify.error(
+        s.hostActionFailed
+          .replace("$host", hostTitle)
+          .replace("$error", err?.message || s.commonUnknownError)
+      );
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
@@ -239,10 +256,15 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const handleRefreshHost = async (hostKey: HostKey) => {
     setRefreshingHost(hostKey);
     try {
-      await useOverviewStore.getState().fetchHosts(true);
-      onRefresh();
-    } catch {
-      onRefresh();
+      const error = await useOverviewStore.getState().fetchHosts(true);
+      if (error !== null) {
+        notify.error(s.hostStatusCheckFailed.replace('$error', () => error));
+      } else {
+        onRefresh();
+      }
+    } catch (error) {
+      notify.error(s.hostStatusCheckFailed.replace('$error', () =>
+        error instanceof Error ? error.message : String(error)));
     } finally {
       setTimeout(() => setRefreshingHost(null), 600);
     }
