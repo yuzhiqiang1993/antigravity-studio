@@ -85,6 +85,30 @@ export const L5_ACTIVITY_ZH = {
   activityDetailPayloadDisabled: '该请求没有可用的持久化报文（可能已被保留期清理）',
   activityDetailUnidentifiedModel: '未标识模型',
   activityToolCount: '共 $count 个动作',
+
+  // 模型耗时弹窗：模型对比筛选
+  activityModelLatencyFilterSearch: '搜索模型',
+  activityModelLatencyFilterNoMatch: '无匹配模型',
+  activityModelLatencyFilterSelectAll: '全选',
+  activityModelLatencyFilterClear: '清空',
+  activityModelLatencyFilterEmpty: '未选择模型',
+  activityModelLatencyFilterEmptyDesc: '在上方模型列表中勾选要对比的模型',
+  activityModelLatencySortRequests: '调用量',
+  activityModelLatencySortTtft: '首字',
+  activityModelLatencySortTps: '速率',
+  activityModelLatencySortDuration: '耗时',
+  activityModelLatencySortRequestsTitle: '按调用次数从多到少排序',
+  activityModelLatencySortTtftTitle: '按首字均值从快到慢排序',
+  activityModelLatencySortTpsTitle: '按平均生成速率从高到低排序',
+  activityModelLatencySortDurationTitle: '按总耗时均值从短到长排序',
+
+  // 模型耗时弹窗：视图切换与对比表
+  activityModelLatencyViewCards: '卡片',
+  activityModelLatencyViewCompare: '对比',
+  activityModelLatencyViewCompareHint: '至少选择 2 个模型才能对比',
+  activityModelLatencyBest: '最佳',
+  activityModelLatencyColCalls: '调用次数',
+  activityModelLatencyCompletedOnly: '完成 $count',
 } as const;
 
 export const L5_ACTIVITY_EN = {
@@ -162,4 +186,28 @@ export const L5_ACTIVITY_EN = {
   activityDetailPayloadDisabled: 'No stored payload for this request (it may have been pruned by the retention window)',
   activityDetailUnidentifiedModel: 'Unidentified model',
   activityToolCount: '$count actions',
+
+  // Model latency dialog: comparison filter
+  activityModelLatencyFilterSearch: 'Search models',
+  activityModelLatencyFilterNoMatch: 'No matching models',
+  activityModelLatencyFilterSelectAll: 'Select all',
+  activityModelLatencyFilterClear: 'Clear',
+  activityModelLatencyFilterEmpty: 'No models selected',
+  activityModelLatencyFilterEmptyDesc: 'Pick the models to compare from the list above',
+  activityModelLatencySortRequests: 'Calls',
+  activityModelLatencySortTtft: 'TTFT',
+  activityModelLatencySortTps: 'TPS',
+  activityModelLatencySortDuration: 'Duration',
+  activityModelLatencySortRequestsTitle: 'Sort by call count, highest first',
+  activityModelLatencySortTtftTitle: 'Sort by average TTFT, fastest first',
+  activityModelLatencySortTpsTitle: 'Sort by average generation TPS, highest first',
+  activityModelLatencySortDurationTitle: 'Sort by average total duration, shortest first',
+
+  // Model latency dialog: view switch & comparison table
+  activityModelLatencyViewCards: 'Cards',
+  activityModelLatencyViewCompare: 'Compare',
+  activityModelLatencyViewCompareHint: 'Select at least 2 models to compare',
+  activityModelLatencyBest: 'Best',
+  activityModelLatencyColCalls: 'Calls',
+  activityModelLatencyCompletedOnly: '$count completed',
 } as const;
