@@ -56,6 +56,49 @@ func readSwitchTestRows(t *testing.T, db *sql.DB) map[string]any {
 	return values
 }
 
+func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
+	codec := &ProtobufCodec{}
+	valid := codec.CreateUnifiedStateEntry("userStatusSentinelKey", codec.CreateMinimalUserStatus("fixture@example.com", ""))
+	for _, tc := range []struct {
+		name      string
+		rows      map[string]any
+		noTable   bool
+		wantEmail string
+		wantError bool
+	}{
+		{name: "no account records"},
+		{name: "primary", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": valid}, wantEmail: "fixture@example.com"},
+		{name: "legacy fallback", rows: map[string]any{"antigravity.userStatus": valid}, wantEmail: "fixture@example.com"},
+		{name: "scan error must not fall back", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": nil, "antigravity.userStatus": valid}, wantError: true},
+		{name: "invalid payload", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": "!invalid"}, wantError: true},
+		{name: "missing table", noTable: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.vscdb")
+			db := openSwitchTestDatabase(t, path)
+			// sql.Open 是惰性的，先创建实际数据库文件供 ReadProfile 检查。
+			execSwitchTestSQL(t, db, "PRAGMA user_version = 1")
+			if !tc.noTable {
+				execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+			}
+			for key, value := range tc.rows {
+				execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", key, value)
+			}
+			profile, err := NewSQLiteStateDbInjector().ReadProfile(context.Background(), path)
+			if (err != nil) != tc.wantError {
+				t.Fatalf("ReadProfile error = %v, wantError = %v", err, tc.wantError)
+			}
+			if tc.wantEmail == "" {
+				if profile != nil {
+					t.Fatal("missing or invalid account returned a profile")
+				}
+			} else if profile == nil || profile.Email != tc.wantEmail {
+				t.Fatal("account record did not return the expected profile")
+			}
+		})
+	}
+}
+
 func TestSwitchStateDbRollbackWAL(t *testing.T) {
 	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeApp} {
 		for _, keepOpen := range []bool{false, true} {

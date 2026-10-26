@@ -450,7 +450,7 @@ func (s *stateDbCredentialSnapshot) restore(ctx context.Context) error {
 	return tx.Commit()
 }
 
-// ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息
+// ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息；账号记录不存在时返回 nil, nil。
 func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) (*model.AccountProfile, error) {
 	if _, err := os.Stat(dbPath); err != nil {
 		return nil, err
@@ -465,12 +465,17 @@ func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) 
 
 	var rawValue string
 	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.userStatus")
-	if err := row.Scan(&rawValue); err != nil {
-		// 备用 key
+	err = row.Scan(&rawValue)
+	if errors.Is(err, sql.ErrNoRows) {
+		// 仅在主 key 不存在时兼容旧 key，不能用备用记录掩盖真实读取失败。
 		row = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravity.userStatus")
-		if err := row.Scan(&rawValue); err != nil {
-			return nil, err
+		err = row.Scan(&rawValue)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
 		}
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return s.parseProfileFromUserStatusRaw(rawValue)
