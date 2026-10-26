@@ -1,9 +1,12 @@
 import { create } from 'zustand';
 import type { SessionItem } from '../types';
 import { StudioApi } from '../ipc/bindings';
+import { notify } from './useNotificationStore';
 
 export interface SessionState {
   sessions: SessionItem[];
+  loading: boolean;
+  lastFinishedAt: number | null;
   activeHostFilter: string;
   selectedWorkspace: string;
   searchQuery: string;
@@ -13,6 +16,7 @@ export interface SessionState {
   currentEditingSession: SessionItem | null;
 
   fetchSessions: () => Promise<void>;
+  fetchSessionsAfterMutation: () => Promise<void>;
   renameSession: (id: string, newTitle: string) => Promise<void>;
   generateAiTitles: (id: string, rejectedTitles?: string[]) => Promise<string[]>;
   deleteSession: (id: string) => Promise<void>;
@@ -24,8 +28,13 @@ export interface SessionState {
   setCurrentEditingSession: (session: SessionItem | null) => void;
 }
 
-export const useSessionStore = create<SessionState>()((set, _get) => ({
+let sessionsInFlight: Promise<void> | null = null;
+let sessionsAfterMutation: Promise<void> | null = null;
+
+export const useSessionStore = create<SessionState>()((set, get) => ({
   sessions: [],
+  loading: false,
+  lastFinishedAt: null,
   activeHostFilter: 'all',
   selectedWorkspace: 'all',
   searchQuery: '',
@@ -34,13 +43,33 @@ export const useSessionStore = create<SessionState>()((set, _get) => ({
   isRenameModalOpen: false,
   currentEditingSession: null,
 
-  fetchSessions: async () => {
-    try {
-      const list = await StudioApi.getSessions();
-      set({ sessions: list });
-    } catch (e) {
-      console.error('[useSessionStore] fetchSessions error:', e);
-    }
+  fetchSessions: () => {
+    if (sessionsInFlight) return sessionsInFlight;
+    sessionsInFlight = Promise.resolve()
+      .then(() => StudioApi.getSessions())
+      .then((sessions) => { set({ sessions }); })
+      .catch((err) => {
+        console.error('[useSessionStore] fetchSessions error:', err);
+        notify.error(err?.message || '获取会话列表失败');
+      })
+      .finally(() => {
+        sessionsInFlight = null;
+        // 失败也从完成时刻等待下一周期，避免过期状态触发紧循环重试。
+        set({ loading: false, lastFinishedAt: Date.now() });
+      });
+    set({ loading: true });
+    return sessionsInFlight;
+  },
+
+  fetchSessionsAfterMutation: () => {
+    if (sessionsAfterMutation) return sessionsAfterMutation;
+    if (!sessionsInFlight) return get().fetchSessions();
+    sessionsAfterMutation = sessionsInFlight.then(() => {
+      // 等待期间的 mutation 合并为一次补读；补读开始后发生的 mutation 必须再排一轮。
+      sessionsAfterMutation = null;
+      return get().fetchSessions();
+    });
+    return sessionsAfterMutation;
   },
 
   renameSession: async (id: string, newTitle: string) => {

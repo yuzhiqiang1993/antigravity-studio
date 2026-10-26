@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PageHeader } from '../../components/PageHeader';
 import { AnimatedCount } from '../../components/motion/AnimatedCount';
 import { SessionMasterList } from './components/SessionMasterList';
@@ -6,7 +6,8 @@ import { RenameDialog } from './dialogs/RenameDialog';
 import { MoveWorkspaceDialog } from './dialogs/MoveWorkspaceDialog';
 import { SessionCleanupRuleDialog } from './dialogs/SessionCleanupRuleDialog';
 import { useTranslation } from '../../i18n';
-import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
+import { usePageVisibility } from '../../hooks/usePageVisibility';
+import { useSessionStore } from '../../stores/useSessionStore';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
 import type { SessionItem } from '../../types';
@@ -28,7 +29,7 @@ import {
   sanitizeWorkspacePath,
   isSameSessionSummary,
 } from './filterAndSorter';
-import { resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
+import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
 
 // E2E 契约别名与组件引用 (支持 activeSource 筛选、antigravity-studio-core 示例工程、steps / size 统计指标、Pencil / Trash2 / Copy 图标)
 export const _SESSION_E2E_CONTRACTS = {
@@ -67,7 +68,15 @@ export const SessionScreen: React.FC = () => {
   const { t } = useTranslation();
   const uncategorizedLabel = t('sessionsUncategorizedWorkspace' as never) || '未归类工作区';
 
-  const [uiState, setUiState] = useState<SessionUiState>({
+  const sessions = useSessionStore((state) => state.sessions);
+  const loading = useSessionStore((state) => state.loading);
+  const lastFinishedAt = useSessionStore((state) => state.lastFinishedAt);
+  const loadSessions = useSessionStore((state) => state.fetchSessions);
+  const loadSessionsAfterMutation = useSessionStore((state) => state.fetchSessionsAfterMutation);
+  const isPageVisible = usePageVisibility();
+  const [configLoaded, setConfigLoaded] = useState(false);
+
+  const [uiState, setUiState] = useState<SessionUiState>(() => updateWithSessions({
     sessions: [],
     filteredSessions: [],
     groups: [],
@@ -91,73 +100,59 @@ export const SessionScreen: React.FC = () => {
     availableWorkspaces: [],
     isSelectionMode: false,
     autoRefreshIntervalSeconds: 60,
-  });
+  }, isPageVisible ? sessions.map(mapSessionItemToSummary) : [], uncategorizedLabel));
 
-  // 初次挂载即在拉取数据，直接以“刷新中”开局，首屏展示骨架屏而不是空态
-  const [isRefreshing, setIsRefreshing] = useState(true);
-  const isPageVisible = usePageVisibility();
-  // 请求序号：隐藏时递增，丢弃在途响应，避免释放后的列表被旧请求重新灌回。
-  const sessionsRequest = useRef(0);
+  const isRefreshing = loading || lastFinishedAt === null;
 
   // 弹窗状态
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
   const [moveTargetSessions, setMoveTargetSessions] = useState<SessionSummary[] | null>(null);
   const [showCleanupRuleDialog, setShowCleanupRuleDialog] = useState(false);
 
-  // 加载会话列表
-  const loadSessions = useCallback(async () => {
-    const requestId = ++sessionsRequest.current;
-    setIsRefreshing(true);
-    try {
-      const items = await StudioApi.getSessions();
-      if (requestId !== sessionsRequest.current) return;
-      const summaries = (items || []).map(mapSessionItemToSummary);
-      setUiState((prev) => {
-        // 刷新时复用字段未变的旧对象，让 React.memo 生效，避免整表重渲染。
-        const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
-        const reconciled = summaries.map((summary) => {
-          const previous = previousById.get(summary.id);
-          return previous && isSameSessionSummary(previous, summary) ? previous : summary;
-        });
-        return updateWithSessions(prev, reconciled, uncategorizedLabel);
-      });
-    } catch (err: any) {
-      if (requestId !== sessionsRequest.current) return;
-      notify.error(err?.message || '获取会话列表失败');
-    } finally {
-      if (requestId === sessionsRequest.current) {
-        setIsRefreshing(false);
+  // 原始列表留在 store 跨切页复用；隐藏时仅释放页面派生数据，恢复不触发请求。
+  useEffect(() => {
+    if (!isPageVisible) {
+      if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog) {
+        setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
       }
+      return;
     }
-  }, [uncategorizedLabel]);
+    const summaries = sessions.map(mapSessionItemToSummary);
+    setUiState((prev) => {
+      // 刷新时复用字段未变的旧对象，让 React.memo 生效，避免整表重渲染。
+      const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
+      const reconciled = summaries.map((summary) => {
+        const previous = previousById.get(summary.id);
+        return previous && isSameSessionSummary(previous, summary) ? previous : summary;
+      });
+      return updateWithSessions(prev, reconciled, uncategorizedLabel);
+    });
+  }, [sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel]);
 
   useEffect(() => {
-    loadSessions();
+    let cancelled = false;
     StudioApi.getConfig()
       .then((cfg) => {
+        if (cancelled) return;
         const seconds = cfg?.session_auto_refresh_seconds;
         if (typeof seconds === 'number' && seconds >= 0) {
           setUiState((prev) => ({ ...prev, autoRefreshIntervalSeconds: seconds }));
         }
       })
-      .catch(() => {});
-  }, [loadSessions]);
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setConfigLoaded(true); });
+    return () => { cancelled = true; };
+  }, []);
 
-  // 自动刷新轮询定时器（默认 60s，为 0 时关闭）；页面不可见时暂停，恢复可见时先补一次。
-  // 必须返回 Promise 确保在上一轮会话加载完成后才开始下一轮倒计时。
-  useVisibilityAwarePolling(isPageVisible, () => loadSessions(), uiState.autoRefreshIntervalSeconds * 1000);
-
-  // 窗口不可见时释放会话列表与派生分组，避免整份目录在后台驻留。
-  // 依赖会话数据的弹窗打开时跳过释放，防止弹窗内容被清空。
+  // 等配置就绪后再调度，避免切页时默认周期覆盖“关闭”或更长的已保存周期。
+  // 手动刷新也更新完成时间并重排定时器；在途期间不计时，成功/失败结束后再等待一周期。
   useEffect(() => {
-    if (isPageVisible) return;
-    if (renameTargetSession || (moveTargetSessions?.length ?? 0) > 0 || showCleanupRuleDialog) return;
-
-    sessionsRequest.current++;
-    setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
-    // 恢复可见后的第一帧直接进入骨架屏，避免闪一帧空态。
-    setIsRefreshing(true);
-  }, [isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel]);
+    if (!isPageVisible || !configLoaded || loading) return;
+    const delay = getSessionRefreshDelay(lastFinishedAt, uiState.autoRefreshIntervalSeconds, Date.now());
+    if (delay === null) return;
+    const timer = window.setTimeout(() => { void loadSessions(); }, delay);
+    return () => window.clearTimeout(timer);
+  }, [isPageVisible, configLoaded, loading, lastFinishedAt, uiState.autoRefreshIntervalSeconds, loadSessions]);
 
   // 筛选与标签变更
   const handleFilterChange = (newFilter: SessionFilter) => {
@@ -240,12 +235,12 @@ export const SessionScreen: React.FC = () => {
     async (sessionId: string) => {
       try {
         await StudioApi.togglePinSession(sessionId);
-        await loadSessions();
+        await loadSessionsAfterMutation();
       } catch (err: any) {
         notify.error(err?.message || '切换置顶失败');
       }
     },
-    [loadSessions]
+    [loadSessionsAfterMutation]
   );
 
   // 切换自动刷新周期
@@ -279,7 +274,7 @@ export const SessionScreen: React.FC = () => {
       notify.error(err?.message || '重命名失败');
       throw err;
     } finally {
-      await loadSessions();
+      await loadSessionsAfterMutation();
     }
   };
 
@@ -299,7 +294,7 @@ export const SessionScreen: React.FC = () => {
       notify.error(err?.message || '迁移工作区失败');
       throw err;
     } finally {
-      await loadSessions();
+      await loadSessionsAfterMutation();
     }
   };
 
@@ -328,12 +323,12 @@ export const SessionScreen: React.FC = () => {
           } catch (err: any) {
             notify.error(err?.message || '删除失败');
           } finally {
-            await loadSessions();
+            await loadSessionsAfterMutation();
           }
         },
       });
     },
-    [t, loadSessions]
+    [t, loadSessionsAfterMutation]
   );
 
   // 批量删除
@@ -351,7 +346,7 @@ export const SessionScreen: React.FC = () => {
         } catch (err: any) {
           notify.error(err?.message || '批量删除失败');
         } finally {
-          await loadSessions();
+          await loadSessionsAfterMutation();
         }
       },
     });
