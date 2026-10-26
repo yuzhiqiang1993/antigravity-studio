@@ -2712,6 +2712,44 @@ func environmentMap() map[string]string {
 	return out
 }
 
+// DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
+//
+// 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
+func (s *StudioService) DiagnoseNetwork() model.NetworkDiagnosis {
+	port := s.gatewayPort()
+	proxiesConfigured := false
+	if s.configStore != nil {
+		inspection := network.InspectOutboundProxy(s.configStore.Get().OutboundProxy, environmentMap(), port)
+		proxiesConfigured = len(inspection.EffectiveProxies) > 0
+	}
+	ctx, cancel := context.WithTimeout(s.operationContext(), 12*time.Second)
+	defer cancel()
+	return network.Diagnose(ctx, network.DiagnosisOptions{GatewayPort: port, ProxiesConfigured: proxiesConfigured})
+}
+
+// ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
+//
+// 失败（未登录、网络不通、模型不支持）一律返回空串，前端保留规则文案。
+func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) string {
+	if s.configStore == nil {
+		return ""
+	}
+	baseURL := s.localProxyBaseURL()
+	if baseURL == "" {
+		return ""
+	}
+	cfg := s.configStore.Get()
+	isZh := !strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
+	ctx, cancel := context.WithTimeout(s.operationContext(), 6*time.Second)
+	defer cancel()
+	advice, err := network.AdviseNetwork(ctx, baseURL, cfg.AITitleModel, diag, isZh)
+	if err != nil {
+		log.Printf("[Network] AI 建议生成失败: %v", err)
+		return ""
+	}
+	return advice
+}
+
 // SyncOfficialModels 从 Google 官方 CloudCode PA 端点真实拉取官方模型目录
 //
 // 1:1 对齐 Kotlin `ProviderModelDelegate.syncOfficialModels()`：

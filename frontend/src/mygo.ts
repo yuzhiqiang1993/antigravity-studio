@@ -924,6 +924,28 @@ export interface OutboundProxyTestResult {
   error?: string;
 }
 
+/** NetworkCheck 是网络体检中的一个分层探测项。 */
+export interface NetworkCheck {
+  id: string;
+  /** ok / warn / fail / skip */
+  status: string;
+  latency_ms: number;
+  /** 可核对的原始证据，不参与本地化。 */
+  detail?: string;
+}
+
+/** NetworkDiagnosis 是一次网络体检的结果；结论文案由前端按 issue 本地化。 */
+export interface NetworkDiagnosis {
+  /** ok / warn / fail */
+  status: string;
+  /** 命中的规则 ID，空表示未发现异常。 */
+  issue?: string;
+  checks: NetworkCheck[];
+  /** 可选的模型润色建议，空表示未启用或调用失败。 */
+  ai_advice?: string;
+  checked_at: number;
+}
+
 /** OverviewData 全景调度驾驶舱综合状态数据 DTO */
 export interface OverviewData {
   gateway_port: number;
@@ -1663,6 +1685,24 @@ export const StudioService = {
    */
   inspectOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> {
     return call("StudioService.InspectOutboundProxy", cfg);
+  },
+
+  /**
+   * DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
+   *
+   * 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
+   */
+  diagnoseNetwork(): Promise<NetworkDiagnosis> {
+    return call("StudioService.DiagnoseNetwork");
+  },
+
+  /**
+   * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
+   *
+   * 失败（未登录、网络不通、模型不支持）一律返回空串，前端保留规则文案。
+   */
+  explainNetworkDiagnosis(diag: NetworkDiagnosis): Promise<string> {
+    return call("StudioService.ExplainNetworkDiagnosis", diag);
   },
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
