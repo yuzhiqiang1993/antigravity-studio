@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { OverviewScreen } from './screens/Overview/OverviewScreen';
 import { AccountsScreen } from './screens/Accounts/AccountsScreen';
@@ -23,6 +23,7 @@ import { AppSnackbarHost } from './components/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useAppKeyboardShortcuts } from './hooks/useAppKeyboardShortcuts';
+import { useReducedMotion } from './hooks/useReducedMotion';
 import { useUpdateStore } from './stores/useUpdateStore';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
 
@@ -33,6 +34,13 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const reducedMotion = useReducedMotion();
+
+  // 放在 html 上，让 Portal 中的弹窗、菜单也使用同一动态偏好。
+  useLayoutEffect(() => {
+    document.documentElement.dataset.reducedMotion = String(reducedMotion);
+    return () => { delete document.documentElement.dataset.reducedMotion; };
+  }, [reducedMotion]);
 
   // Initialize Material 3 theme & color scheme
   const initTheme = useThemeStore((state) => state.initTheme);

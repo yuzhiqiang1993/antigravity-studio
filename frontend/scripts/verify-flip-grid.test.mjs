@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 // Execute the actual hooks with deterministic hook/DOM/WAAPI doubles. This is
 // lifecycle and coordinate regression coverage, not browser or visual validation.
-const js = ['useFlipGridAnimation.ts', 'useQuotaResetClock.ts'].map((name) => {
+const js = ['useReducedMotion.ts', 'useFlipGridAnimation.ts', 'useQuotaResetClock.ts'].map((name) => {
   const file = new URL(`../src/hooks/${name}`, import.meta.url);
   const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const code = source.statements.filter((node) => !ts.isImportDeclaration(node))
@@ -45,9 +45,20 @@ function harness(env, component, afterRender = () => {}) {
       if (!equal(slot.deps, deps)) Object.assign(slot, { create, deps, pending: true });
     },
   };
-  const api = new Function(...Object.keys(hooks), 'window', 'document', 'ResizeObserver', 'setTimeout', 'clearTimeout',
-    `${js}\nreturn {useCoalescedGridOrder, useFlipGridAnimation, useQuotaResetClock};`)(
-    ...Object.values(hooks), env.window, env.document, env.ResizeObserver,
+  const useSyncExternalStore = (subscribe, getSnapshot) => {
+    const [value, setValue] = hooks.useState(getSnapshot);
+    hooks.useLayoutEffect(() => {
+      const sync = () => setValue(getSnapshot());
+      const unsubscribe = subscribe(sync);
+      sync();
+      return unsubscribe;
+    }, [subscribe, getSnapshot]);
+    return value;
+  };
+  const api = new Function(...Object.keys(hooks), 'useSyncExternalStore', 'useThemeStore',
+    'window', 'document', 'ResizeObserver', 'setTimeout', 'clearTimeout',
+    `${js}\nreturn {useReducedMotion, useCoalescedGridOrder, useFlipGridAnimation, useQuotaResetClock};`)(
+    ...Object.values(hooks), useSyncExternalStore, env.themeStore, env.window, env.document, env.ResizeObserver,
     env.setTimeout ?? setTimeout, env.clearTimeout ?? clearTimeout,
   );
   function render(next) {
@@ -86,6 +97,8 @@ function harness(env, component, afterRender = () => {}) {
 }
 
 function environment() {
+  let theme = { reduceMotion: false };
+  const themeListeners = new Set();
   const mediaListeners = new Set();
   const resizeListeners = new Set();
   const focusListeners = new Set();
@@ -96,6 +109,18 @@ function environment() {
     addEventListener: (_type, listener) => mediaListeners.add(listener),
     removeEventListener: (_type, listener) => mediaListeners.delete(listener) };
   const env = {
+    themeStore: {
+      getState: () => theme,
+      subscribe: (listener) => {
+        themeListeners.add(listener);
+        return () => themeListeners.delete(listener);
+      },
+    },
+    appReduce(reduceMotion) {
+      const previous = theme;
+      theme = { reduceMotion };
+      [...themeListeners].forEach((fn) => fn(theme, previous));
+    },
     window: { matchMedia: () => media,
       addEventListener: (type, listener) => windowListeners[type].add(listener),
       removeEventListener: (type, listener) => windowListeners[type].delete(listener) },
@@ -128,6 +153,7 @@ function environment() {
       }
     },
     assertClean() {
+      assert.equal(themeListeners.size, 0);
       assert.equal(mediaListeners.size, 0);
       assert.equal(resizeListeners.size, 0);
       assert.equal(focusListeners.size, 0);
@@ -218,10 +244,10 @@ test('returning to committed order cancels a burst; reduced motion flushes pendi
   tick(500);
   assert.equal(idsOf(hook.output), 'abc');
   render('cba');
-  env.reduce(true);
+  env.appReduce(true);
   assert.equal(idsOf(hook.output), 'cba');
   assert.equal(idsOf(render('bac')), 'bac');
-  env.reduce(false);
+  env.appReduce(false);
   render('abc');
   tick(120);
   assert.equal(idsOf(hook.output), 'abc');
@@ -454,6 +480,27 @@ test('FLIP honors reduced motion on mount/change and clears animations/listeners
   assert.equal(grid.animations.length, count);
   grid.hook.unmount();
   assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
+  grid.env.assertClean();
+});
+
+test('app preference cancels running FLIP; either preference keeps it static until both are disabled', () => {
+  const grid = gridHarness();
+  grid.render('abc');
+  grid.render('bac');
+  assert.ok(grid.animations.length > 0);
+  grid.env.appReduce(true);
+  assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
+  const count = grid.animations.length;
+  grid.render('cba');
+  grid.env.reduce(true);
+  grid.env.appReduce(false);
+  grid.render('abc');
+  assert.equal(grid.animations.length, count, 'system preference still prevents motion');
+  grid.env.reduce(false);
+  assert.equal(grid.animations.length, count, 'restoring motion does not replay placement');
+  grid.render('bac');
+  assert.ok(grid.animations.length > count);
+  grid.hook.unmount();
   grid.env.assertClean();
 });
 

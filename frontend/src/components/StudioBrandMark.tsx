@@ -1,14 +1,5 @@
-import React, { useSyncExternalStore } from 'react';
-import { useThemeStore } from '../stores/useThemeStore';
-
-const motionQuery = '(prefers-reduced-motion: reduce)';
-const systemReducedMotion = () =>
-  typeof window !== 'undefined' && window.matchMedia(motionQuery).matches;
-const subscribeMotion = (onChange: () => void) => {
-  const media = window.matchMedia(motionQuery);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
-};
+import React from 'react';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 interface StudioBrandMarkProps {
   className?: string;
@@ -27,9 +18,8 @@ export const StudioBrandMark: React.FC<StudioBrandMarkProps> = ({
   ariaLabel = 'Antigravity Studio',
   animate = true,
 }) => {
-  const appReducedMotion = useThemeStore((state) => state.reduceMotion);
-  const prefersReducedMotion = useSyncExternalStore(subscribeMotion, systemReducedMotion, () => false);
-  const motionEnabled = animate && !appReducedMotion && !prefersReducedMotion;
+  const reducedMotion = useReducedMotion();
+  const motionEnabled = animate && !reducedMotion;
 
   return (
     <span

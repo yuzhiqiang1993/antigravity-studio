@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 /**
  * 环形配额仪表盘（1:1 对齐 CMP `animation/StudioCircularGauge.kt`）
@@ -6,7 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
  * - SVG 双环：底层轨道 + 前景进度弧；
  * - 从 12 点方向顺时针绘制；
  * - 百分比变化时以 400ms 缓动平滑过渡（对齐 CMP Spring 弹性动画）；
- * - 尊重 `prefers-reduced-motion`。
+ * - 尊重应用与系统的减少动态偏好。
  */
 export interface StudioCircularGaugeProps {
   /** 0~100 */
@@ -30,6 +31,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
   trackColor = 'var(--md-sys-color-surface-container-highest, #E2E8F0)',
   className,
 }) => {
+  const reducedMotion = useReducedMotion();
   const clamped = Math.min(Math.max(percentage, 0), 100);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -38,15 +40,13 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
 
   useEffect(() => {
     const target = circumference * (1 - clamped / 100);
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (reducedMotion) {
       setOffset(target);
       return;
     }
     const start = performance.now();
     const from = offset;
+    if (from === target) return;
     const duration = 400;
     const step = (now: number) => {
       const t = Math.min((now - start) / duration, 1);
@@ -60,7 +60,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clamped, circumference]);
+  }, [clamped, circumference, reducedMotion]);
 
   return (
     <svg
@@ -88,7 +88,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}
-        strokeDashoffset={offset}
+        strokeDashoffset={reducedMotion ? circumference * (1 - clamped / 100) : offset}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
         style={{ transition: 'stroke 200ms ease-out' }}
       />
@@ -100,11 +100,17 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
  * 平滑记忆数字动画（1:1 对齐 CMP `rememberAnimatedQuotaPercentage`）
  */
 export function useAnimatedQuotaPercentage(target: number, duration: number = 400): number {
+  const reducedMotion = useReducedMotion();
   const [val, setVal] = useState(target);
   const fromRef = useRef(target);
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (reducedMotion || duration <= 0) {
+      fromRef.current = target;
+      setVal(target);
+      return;
+    }
     if (fromRef.current === target) return;
     const start = performance.now();
     const from = fromRef.current;
@@ -113,7 +119,8 @@ export function useAnimatedQuotaPercentage(target: number, duration: number = 40
     const step = (now: number) => {
       const t = Math.min((now - start) / duration, 1);
       const eased = 1 - Math.pow(1 - t, 3);
-      setVal(Math.round(from + diff * eased));
+      fromRef.current = Math.round(from + diff * eased);
+      setVal(fromRef.current);
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step);
       } else {
@@ -125,7 +132,7 @@ export function useAnimatedQuotaPercentage(target: number, duration: number = 40
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [target, duration]);
+  }, [target, duration, reducedMotion]);
 
-  return val;
+  return reducedMotion ? target : val;
 }

@@ -22,7 +22,7 @@ import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 import { resolveSourceDisplayName } from '../types';
-import { prefersReducedMotion } from '../../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface CompactSessionCardProps {
   session: SessionSummary;
@@ -65,6 +65,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   showWorkspaceBadge = true,
 }) => {
   const { t, language } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
 
   const isZh = language !== 'en-US';
@@ -76,12 +77,13 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     const previous = previousUpdatedAt.current;
     previousUpdatedAt.current = session.updatedAtEpochMillis;
     const element = cardRef.current;
-    if (!element || session.updatedAtEpochMillis <= previous || prefersReducedMotion()) return;
+    if (!element || session.updatedAtEpochMillis <= previous || reducedMotion) return;
     element.classList.remove('studio-card-flash');
     // 强制一次样式重算，保证连续更新也能重新触发同一段动画
     void element.offsetWidth;
     element.classList.add('studio-card-flash');
-  }, [session.updatedAtEpochMillis]);
+    return () => element.classList.remove('studio-card-flash');
+  }, [session.updatedAtEpochMillis, reducedMotion]);
 
   const displayTitle = useMemo(
     () => cleanDisplayTitle(session.title, session.id, isZh),

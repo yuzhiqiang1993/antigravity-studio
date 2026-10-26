@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import { useThemeStore } from '../../../stores/useThemeStore';
+import { useReducedMotion, prefersReducedMotion, subscribeReducedMotion } from '../../../hooks/useReducedMotion';
 import { formatGroupedInt, splitLatencyText } from '../types';
 import { themePrimary } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
@@ -63,7 +63,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const iconRef = useRef<HTMLDivElement | null>(null);
   const [isAddressHovered, setIsAddressHovered] = useState(false);
   const isWorking = activeChannelsCount > 0 || activeSessionCount > 0;
-  const reduceMotion = useThemeStore((state) => state.reduceMotion);
+  const reduceMotion = useReducedMotion();
   const primary = themePrimary();
   const strategyName = useMemo(() => formatStrategyName(routingStrategyName, s), [routingStrategyName, s]);
   const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
@@ -386,6 +386,7 @@ function HubCenterVisual({
   contentDescription,
 }: HubCenterVisualProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const invalidateRef = useRef<(() => void) | null>(null);
   const markRef = useRef<SVGSVGElement | null>(null);
   const markId = useId();
   const [isHovered, setIsHovered] = useState(false);
@@ -401,7 +402,7 @@ function HubCenterVisual({
     workingAlpha: isGatewayRunning && isWorking ? 1 : 0,
     idleAlpha: isGatewayRunning && !isWorking ? 1 : 0,
     hoverScale: 1.0,
-    blastStartTime: 0,
+    blastStartTime: -Infinity,
   });
 
   // 更新瞬态输入
@@ -415,7 +416,7 @@ function HubCenterVisual({
   // 激波触发（当今日请求递增时触发 650ms 扩散，1:1 对齐 CMP LaunchedEffect）
   const previousRequests = useRef(totalRequestsToday);
   useEffect(() => {
-    if (totalRequestsToday > previousRequests.current && isGatewayRunning && motionEnabled) {
+    if (totalRequestsToday > previousRequests.current && isGatewayRunning && motionEnabled && !prefersReducedMotion()) {
       stateRef.current.blastStartTime = performance.now();
     }
     previousRequests.current = totalRequestsToday;
@@ -429,7 +430,7 @@ function HubCenterVisual({
     if (!ctx) return undefined;
 
     const tentacles = markRef.current?.querySelectorAll<SVGGElement>('[data-hub-tentacle]');
-    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let disposed = false;
     let rafId = 0;
     let lastTime = performance.now();
     let lastTentacleTime = 0;
@@ -438,13 +439,12 @@ function HubCenterVisual({
     const lastTentacleTransforms: string[] = [];
     let lastIconTransform = '';
 
-    const render = (now: number) => {
-      if (document.hidden) {
-        lastTime = now;
-        rafId = requestAnimationFrame(render);
-        return;
-      }
+    const render = (now: number, force = false) => {
+      rafId = 0;
+      if (disposed) return;
       const state = stateRef.current;
+      // 隐藏时仍落到静态最终态，避免偏好切换被跳过或恢复后重现旧激波。
+      const allowMotion = state.motionEnabled && !prefersReducedMotion() && !document.hidden;
       const targetWorking = state.isGatewayRunning && state.isWorking ? 1 : 0;
       const targetIdle = state.isGatewayRunning && !state.isWorking ? 1 : 0;
       const targetHoverScale = state.isHovered ? 1.04 : 1.0;
@@ -457,7 +457,7 @@ function HubCenterVisual({
         (blastElapsedCheck < 0 || blastElapsedCheck >= 650);
       // 空闲稳态节流至 ~30fps；工作/过渡态限制最高 ~60fps，避免 120Hz 屏幕下双倍重绘
       const minFrameInterval = isSteadyIdle ? 32 : 15;
-      if (now - lastTime < minFrameInterval) {
+      if (allowMotion && !force && now - lastTime < minFrameInterval) {
         rafId = requestAnimationFrame(render);
         return;
       }
@@ -466,7 +466,11 @@ function HubCenterVisual({
       lastTime = now;
 
       // 1. 平滑状态过渡（400ms 丝滑过渡，1:1 对齐 CMP animateFloatAsState tween 400ms）
-      const alphaStep = dt / 400;
+      const alphaStep = allowMotion ? dt / 400 : 1;
+      if (!allowMotion) {
+        state.hoverScale = 1;
+        state.blastStartTime = -Infinity;
+      }
       if (state.workingAlpha < targetWorking) {
         state.workingAlpha = Math.min(targetWorking, state.workingAlpha + alphaStep);
       } else if (state.workingAlpha > targetWorking) {
@@ -479,7 +483,7 @@ function HubCenterVisual({
       }
 
       // 悬停缩放（1.0 -> 1.04）
-      state.hoverScale += (targetHoverScale - state.hoverScale) * Math.min(1, dt * 0.015);
+      if (allowMotion) state.hoverScale += (targetHoverScale - state.hoverScale) * Math.min(1, dt * 0.015);
 
       // DPR 适配
       const dpr = window.devicePixelRatio || 1;
@@ -497,7 +501,6 @@ function HubCenterVisual({
         cachedThemeRgb = parseHexColor(state.primary);
       }
       const themeRgb = cachedThemeRgb;
-      const allowMotion = state.motionEnabled && !(motionQuery?.matches ?? false);
 
       if (allowMotion) {
         // ========================================================
@@ -653,7 +656,7 @@ function HubCenterVisual({
       // 4. 主体不再整体心跳，四根触手错峰摆动；接合轴不位移，停工时沿用 400ms 归位。
       // 触手周期长达 1.9s~2.4s 且最大摆角仅 6°~8°，按 ~30fps 与 0.1°（约 0.04px 亚像素）量化更新，
       // 避免工作态每帧改写 SVG DOM 引发 1024x1024 mask 重光栅化。
-      if (state.workingAlpha === 0 || now - lastTentacleTime >= 32) {
+      if (!allowMotion || state.workingAlpha === 0 || now - lastTentacleTime >= 32) {
         lastTentacleTime = now;
         tentacles?.forEach((element, index) => {
           const { period, phase, angle } = HUB_TENTACLES[index];
@@ -679,12 +682,39 @@ function HubCenterVisual({
         }
       }
 
-      rafId = requestAnimationFrame(render);
+      if (allowMotion) rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    const invalidate = () => {
+      if (disposed) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      render(performance.now(), true);
+    };
+    invalidateRef.current = invalidate;
+    const unsubscribeMotion = subscribeReducedMotion(invalidate);
+    const resizeObserver = new ResizeObserver(invalidate);
+    resizeObserver.observe(canvas);
+    const themeObserver = new MutationObserver(invalidate);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
+    });
+    window.addEventListener('resize', invalidate);
+    document.addEventListener('visibilitychange', invalidate);
+    invalidate();
+    return () => {
+      disposed = true;
+      invalidateRef.current = null;
+      unsubscribeMotion();
+      resizeObserver.disconnect();
+      themeObserver.disconnect();
+      window.removeEventListener('resize', invalidate);
+      document.removeEventListener('visibilitychange', invalidate);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [iconRef]);
+
+  useEffect(() => { invalidateRef.current?.(); });
 
   return (
     <div

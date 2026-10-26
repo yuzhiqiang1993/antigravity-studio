@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 /**
  * 用量统计页高性能骨架加载大盘。
@@ -23,11 +24,12 @@ export const ShimmerProvider: React.FC<{ children: React.ReactNode; durationMs?:
   children,
   durationMs = 1400,
 }) => {
+  const reducedMotion = useReducedMotion();
   const [phase, setPhase] = useState(0);
 
   useEffect(() => {
     // 尊重减少动态偏好：静止骨架，不跑动画
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+    if (reducedMotion) {
       setPhase(0.5);
       return;
     }
@@ -39,9 +41,9 @@ export const ShimmerProvider: React.FC<{ children: React.ReactNode; durationMs?:
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [durationMs]);
+  }, [durationMs, reducedMotion]);
 
-  const value = useMemo(() => ({ phase }), [phase]);
+  const value = useMemo(() => ({ phase: reducedMotion ? 0.5 : phase }), [phase, reducedMotion]);
   return <ShimmerContext.Provider value={value}>{children}</ShimmerContext.Provider>;
 };
 

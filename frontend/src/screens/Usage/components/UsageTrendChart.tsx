@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import type { DailyUsageBucket } from '../../../mygo';
 import { formatTokens, formatUsdAmount, formatUsageAxisLabel, formatCount } from '../lib/usageNumberFormatter';
 import { TooltipTokens } from '../lib/usageTokens';
@@ -54,6 +55,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
   timeRange = '7d',
 }) => {
   const { s, language } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const isEnglish = language === 'en-US';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -130,14 +132,15 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       return;
     }
 
-    // 尊重系统的减少动态偏好：直接落位
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+    // 尊重应用与系统的减少动态偏好：直接落位
+    if (reducedMotion) {
       setDisplayPoints(points);
       prevPointsRef.current = points;
       return;
     }
 
     const prev = prevPointsRef.current;
+    if (prev === points) return;
     if (prev.length === 0) {
       // 初次加载动画：从基线平滑升起
       const startY = PLOT_BOTTOM;
@@ -201,9 +204,9 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     return () => {
       if (animRef.current != null) cancelAnimationFrame(animRef.current);
     };
-  }, [points]);
+  }, [points, reducedMotion]);
 
-  const activePoints = displayPoints.length > 0 ? displayPoints : points;
+  const activePoints = !reducedMotion && displayPoints.length > 0 ? displayPoints : points;
 
   // 平滑曲线与填充区域闭环（单点时平滑铺展为水平基准线与填充矩形）
   const pathD = useMemo(() => {

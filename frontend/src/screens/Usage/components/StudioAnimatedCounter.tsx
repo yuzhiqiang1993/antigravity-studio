@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 /**
  * 数字滚动动画文本。
  *
  * 1:1 对齐 Kotlin `StudioAnimatedCounterText`：数值变化时以弹簧曲线过渡，
- * 尊重系统的减少动态偏好（reduce motion）时直接落位。
+ * 尊重应用与系统的减少动态偏好（reduce motion）时直接落位。
  */
 
 interface StudioAnimatedCounterProps {
@@ -13,9 +14,9 @@ interface StudioAnimatedCounterProps {
   className?: string;
 }
 
-const REDUCE_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({ value, format, className }) => {
+  const reducedMotion = useReducedMotion();
   const target = Number.isFinite(value) ? Math.max(0, value) : 0;
   const [display, setDisplay] = useState(target);
   const displayRef = useRef(target);
@@ -23,7 +24,7 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({ va
 
   useEffect(() => {
     // 尊重减少动态偏好：直接落位，不做补间
-    if (typeof window !== 'undefined' && window.matchMedia?.(REDUCE_MOTION_QUERY)?.matches) {
+    if (reducedMotion) {
       displayRef.current = target;
       setDisplay(target);
       return;
@@ -54,7 +55,7 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({ va
     return () => {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     };
-  }, [target]);
+  }, [target, reducedMotion]);
 
-  return <span className={className}>{format(Math.round(display))}</span>;
+  return <span className={className}>{format(Math.round(reducedMotion ? target : display))}</span>;
 };

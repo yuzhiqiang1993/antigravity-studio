@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import gsap from 'gsap';
+import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
+
+export { prefersReducedMotion } from '../../hooks/useReducedMotion';
 
 /**
  * 与 App 现有动效语言对齐的参数（见 index.css 的 navigationEnter / cardEnter / containerEnter）。
@@ -13,21 +16,16 @@ export const MOTION = {
   pop: { duration: 0.36, ease: 'back.out(1.8)' },
 } as const;
 
-/** 系统是否要求减弱动态效果。 */
-export function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 /**
  * 数字变化时的轻量弹跳。
  *
  * 只动 transform，收尾清掉内联样式，避免和 hover / 选中态这些 CSS 规则打架。
  */
-export function popElement(element: Element | null | undefined, scale = 1.16): void {
+export function popElement(element: Element | null | undefined, scale = 1.16): gsap.core.Tween | undefined {
   if (!element) return;
   if (prefersReducedMotion()) return;
-  gsap.fromTo(
+  return gsap.fromTo(
     element,
     { scale },
     {
@@ -50,6 +48,7 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
   activeKey: string,
   orderedKeys?: readonly string[]
 ): RefObject<T | null> {
+  const reducedMotion = useReducedMotion();
   const panelRef = useRef<T | null>(null);
   const prevKeyRef = useRef<string>(activeKey);
 
@@ -59,7 +58,7 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
     if (prevKey === activeKey) return;
 
     const el = panelRef.current;
-    if (!el || prefersReducedMotion()) return;
+    if (!el || reducedMotion) return;
 
     let direction = 1;
     if (orderedKeys && orderedKeys.length > 1) {
@@ -85,8 +84,9 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
 
     return () => {
       tween.kill();
+      gsap.set(el, { clearProps: 'transform,opacity,visibility' });
     };
-  }, [activeKey, orderedKeys]);
+  }, [activeKey, orderedKeys, reducedMotion]);
 
   return panelRef;
 }

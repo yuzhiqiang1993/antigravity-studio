@@ -5,7 +5,8 @@ import type { ActivityLog, ActivityPayload, TopologyEvent } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
 import { StudioApi } from '../../ipc/bindings';
-import { prefersReducedMotion, popElement } from '../../components/motion/gsapMotion';
+import { popElement } from '../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 import { isPhaseInFlight, maskOverviewEmail, type TopologySession } from './types';
 import { useTickerQueue } from './useTickerQueue';
@@ -34,25 +35,30 @@ export interface TopologyTickerBarProps {
 
 /** Only request changes animate; elapsed time and response metadata update in place. */
 function TickerContentTransition({ itemKey, children }: { itemKey: string; children: React.ReactNode }) {
+  const reducedMotion = useReducedMotion();
   const previous = useRef<{ key: string; content: React.ReactNode } | null>(null);
   const [outgoing, setOutgoing] = useState<typeof previous.current>(null);
   useLayoutEffect(() => {
+    if (reducedMotion) {
+      setOutgoing(null);
+      return;
+    }
     if (!previous.current || previous.current.key === itemKey) return;
     setOutgoing(previous.current);
     const timer = window.setTimeout(() => setOutgoing(null), 160);
     return () => window.clearTimeout(timer);
-  }, [itemKey]);
+  }, [itemKey, reducedMotion]);
   useLayoutEffect(() => {
     previous.current = { key: itemKey, content: children };
   });
   return (
     <div className="relative h-full min-h-0 overflow-hidden">
-      {outgoing && (
+      {!reducedMotion && outgoing && (
         <div key={`out-${outgoing.key}`} aria-hidden="true" inert className="studio-ticker-outgoing pointer-events-none absolute inset-0">
           {outgoing.content}
         </div>
       )}
-      <div key={itemKey} className="studio-ticker-enter h-full">{children}</div>
+      <div key={itemKey} className={reducedMotion ? 'h-full' : 'studio-ticker-enter h-full'}>{children}</div>
     </div>
   );
 }
@@ -63,6 +69,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   isPrivacy = false, isCollapsed = false, onCollapseClick, onViewAllLogs, onLayoutMotion,
 }) => {
   const { s, language } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const en = language === 'en-US';
   const config = useModelStore((state) => state.config);
   const [isHovered, setIsHovered] = useState(false);
@@ -77,6 +84,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const tableBodyRef = useRef<HTMLDivElement | null>(null);
   const errorBadgeRef = useRef<HTMLSpanElement | null>(null);
   const isFirstRender = useRef(true);
+  const previousTableExpanded = useRef(isTableExpanded);
 
   const logMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
@@ -199,26 +207,29 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
   // 1. GSAP 精准驱动表格折叠/展开箭头 180 度翻转动效
   useLayoutEffect(() => {
-    if (!tableArrowIconRef.current) return;
-    if (isFirstRender.current) {
-      gsap.set(tableArrowIconRef.current, { rotation: isTableExpanded ? 180 : 0 });
+    const arrow = tableArrowIconRef.current;
+    if (!arrow) return;
+    if (isFirstRender.current || reducedMotion) {
+      gsap.set(arrow, { rotation: isTableExpanded ? 180 : 0 });
       return;
     }
-    const reduced = prefersReducedMotion();
-    gsap.to(tableArrowIconRef.current, {
+    const tween = gsap.to(arrow, {
       rotation: isTableExpanded ? 180 : 0,
-      duration: reduced ? 0 : 0.28,
+      duration: 0.28,
       ease: 'power2.out',
       overwrite: 'auto',
     });
-  }, [isTableExpanded]);
+    return () => { tween.kill(); };
+  }, [isTableExpanded, reducedMotion]);
 
   // 2. GSAP 驱动表格内容高度从 0 到真实高度及透明度渐变手风琴动效
   useLayoutEffect(() => {
     const el = tableContentRef.current;
     if (!el) return;
 
-    if (isFirstRender.current) {
+    const changed = previousTableExpanded.current !== isTableExpanded;
+    previousTableExpanded.current = isTableExpanded;
+    if (isFirstRender.current || reducedMotion || !changed) {
       if (!isTableExpanded) {
         gsap.set(el, { height: 0, autoAlpha: 0, overflow: 'hidden', display: 'none' });
       } else {
@@ -226,8 +237,6 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       }
       return;
     }
-
-    const reduced = prefersReducedMotion();
 
     if (isTableExpanded) {
       el.style.display = 'block';
@@ -240,7 +249,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       gsap.to(el, {
         height: targetHeight,
         autoAlpha: 1,
-        duration: reduced ? 0 : 0.32,
+        duration: 0.32,
         ease: 'power3.out',
         overwrite: 'auto',
         onComplete: () => {
@@ -260,7 +269,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         {
           height: 0,
           autoAlpha: 0,
-          duration: reduced ? 0 : 0.25,
+          duration: 0.25,
           ease: 'power3.inOut',
           overwrite: 'auto',
           onComplete: () => {
@@ -273,15 +282,24 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         }
       );
     }
-  }, [isTableExpanded]);
+    return () => { gsap.killTweensOf(el); };
+  }, [isTableExpanded, reducedMotion]);
 
   // 3. 抽屉展开或过滤切换时，调度数据行交错（stagger）丝滑入场
+  const previousRowsKey = useRef('');
   useLayoutEffect(() => {
-    if (!isTableExpanded || !tableBodyRef.current || prefersReducedMotion()) return;
+    const key = `${isTableExpanded}:${filterMode}:${displayDispatches.length}`;
+    const changed = previousRowsKey.current !== key;
+    previousRowsKey.current = key;
+    if (!isTableExpanded || !tableBodyRef.current) return;
     const rows = tableBodyRef.current.querySelectorAll('.dispatch-table-row');
     if (rows.length === 0) return;
+    if (reducedMotion || !changed) {
+      gsap.set(rows, { autoAlpha: 1, y: 0 });
+      return;
+    }
 
-    gsap.fromTo(
+    const tween = gsap.fromTo(
       rows,
       { autoAlpha: 0, y: 6 },
       {
@@ -294,16 +312,23 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         clearProps: 'transform',
       }
     );
-  }, [filterMode, displayDispatches.length, isTableExpanded]);
+    return () => {
+      tween.kill();
+      gsap.set(rows, { autoAlpha: 1, y: 0 });
+    };
+  }, [filterMode, displayDispatches.length, isTableExpanded, reducedMotion]);
 
   // 4. 异常数量增加时的微弹跳动画
   const prevErrorCount = useRef(errorCount);
   useEffect(() => {
-    if (prevErrorCount.current !== errorCount && errorCount > 0) {
-      popElement(errorBadgeRef.current, 1.25);
+    const badge = errorBadgeRef.current;
+    if (reducedMotion && badge) gsap.set(badge, { scale: 1 });
+    if (!reducedMotion && prevErrorCount.current !== errorCount && errorCount > 0) {
+      popElement(badge, 1.25);
     }
     prevErrorCount.current = errorCount;
-  }, [errorCount]);
+    return () => { if (badge) gsap.killTweensOf(badge); };
+  }, [errorCount, reducedMotion]);
 
   useEffect(() => {
     isFirstRender.current = false;

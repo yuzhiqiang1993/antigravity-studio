@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import gsap from 'gsap';
-import { MOTION, prefersReducedMotion } from '../../../components/motion/gsapMotion';
+import { MOTION } from '../../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 /** 单次入场最多处理的条目数，避免一次给上百个节点开合成层。 */
 const MAX_REVEAL_ITEMS = 14;
@@ -23,6 +24,7 @@ export function useSessionListReveal(
   signature: string
 ): void {
   const lastSignature = useRef('');
+  const reducedMotion = useReducedMotion();
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -35,7 +37,7 @@ export function useSessionListReveal(
     lastSignature.current = signature;
     if (!isFirstReveal) return;
 
-    if (prefersReducedMotion()) return;
+    if (reducedMotion) return;
 
     const items = Array.from(container.children).filter(
       (child): child is HTMLElement => child instanceof HTMLElement
@@ -75,5 +77,5 @@ export function useSessionListReveal(
       tween.kill();
       gsap.set(targets, { clearProps: 'transform,opacity' });
     };
-  }, [containerRef, signature]);
+  }, [containerRef, signature, reducedMotion]);
 }

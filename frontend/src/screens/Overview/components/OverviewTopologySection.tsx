@@ -32,6 +32,7 @@ import { TopologyTickerBar } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useReducedMotion, prefersReducedMotion } from '../../../hooks/useReducedMotion';
 
 const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
 
@@ -83,6 +84,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   className,
 }) => {
   const { s } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostColumnRef = useRef<HTMLDivElement | null>(null);
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
@@ -252,6 +254,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
 
   const requestMotionSync = useCallback(
     (durationMs: number) => {
+      if (prefersReducedMotion()) {
+        syncAllBounds();
+        return;
+      }
       motionUntilRef.current = Math.max(motionUntilRef.current, performance.now() + durationMs);
       if (motionRafRef.current !== null) return;
       const step = () => {
@@ -267,10 +273,18 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     [syncAllBounds]
   );
 
-  useEffect(() => () => {
-    if (motionRafRef.current !== null) cancelAnimationFrame(motionRafRef.current);
-    motionRafRef.current = null;
-  }, []);
+  useEffect(() => {
+    if (reducedMotion) {
+      if (motionRafRef.current !== null) cancelAnimationFrame(motionRafRef.current);
+      motionRafRef.current = null;
+      motionUntilRef.current = 0;
+      syncAllBounds();
+    }
+    return () => {
+      if (motionRafRef.current !== null) cancelAnimationFrame(motionRafRef.current);
+      motionRafRef.current = null;
+    };
+  }, [reducedMotion, syncAllBounds]);
 
   // 核心：调度底栏折叠/展开动画平滑同步（360ms 逐帧高频追踪，1:1 对齐 CMP 动画联动态）
   useEffect(() => {
@@ -280,7 +294,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
 
     const tick = (nowMs: number) => {
       syncAllBounds();
-      if (nowMs - startMs < durationMs) {
+      if (!reducedMotion && nowMs - startMs < durationMs) {
         animId = requestAnimationFrame(tick);
       } else {
         syncAllBounds();
@@ -289,7 +303,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [isTickerCollapsed, syncAllBounds]);
+  }, [isTickerCollapsed, reducedMotion, syncAllBounds]);
 
   // 宿主抽屉改变左列高度时，大盘与卡片尺寸可能不变，仍需重测居中后的锚点。
   useEffect(() => {
@@ -774,7 +788,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           isDark={isDark}
           activeHostIndices={activeHostIndices}
           hostTypes={activeHostKeys}
-          motionEnabled={true}
+          motionEnabled={!reducedMotion}
           sessionColors={sessionColorMap}
           highlightedRequestId={normalizedSessions.some((session) => session.requestId === hoveredRequestId) ? hoveredRequestId : null}
         />
