@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
@@ -313,6 +313,29 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   useEffect(() => {
     if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) setTierFilter('ALL');
   }, [tierFilter, tierCounts]);
+
+  // 当账号池中没有 Claude 账号时，自动回到 Gemini 模型族，对齐老逻辑
+  useEffect(() => {
+    if (claudeCount === 0 && modelTab !== 'GEMINI') {
+      setModelTab('GEMINI');
+    }
+  }, [claudeCount, modelTab]);
+
+  // 切换模型族 Tab 并联动默认排序（对齐老逻辑）
+  const handleSelectModelTab = useCallback(
+    (tab: AccountModelTab) => {
+      if (modelTab === tab) return;
+      setModelTab(tab);
+      if (tab === 'CLAUDE' && sortMode === 'DEFAULT') {
+        setSortMode('CLAUDE_PRIORITY');
+        setSortDirection(SORT_MODE_DEFAULT_DIRECTION.CLAUDE_PRIORITY);
+      } else if (tab === 'GEMINI' && sortMode === 'CLAUDE_PRIORITY') {
+        setSortMode('DEFAULT');
+        setSortDirection(SORT_MODE_DEFAULT_DIRECTION.DEFAULT);
+      }
+    },
+    [modelTab, sortMode]
+  );
 
   const dashboardHostAccount = useMemo(
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
@@ -703,13 +726,26 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           data-app-region="drag"
           style={dragRegionStyle}
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <h1
               className="shrink-0 text-2xl font-bold tracking-tight"
               style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
             >
               {s.navAccounts || '账号'}
             </h1>
+
+            {/* 模型能力 Tab（仅当账号池中有支持 Claude 的账号时条件展示，合并置于左侧） */}
+            {claudeCount > 0 && (
+              <div className="shrink-0" style={noDragStyle}>
+                <AccountModelTabBar
+                  selectedTab={modelTab}
+                  onSelectTab={handleSelectModelTab}
+                  geminiCount={geminiCount}
+                  claudeCount={claudeCount}
+                  isDark={isDark}
+                />
+              </div>
+            )}
 
             {/* 订阅层级筛选条（点击只看该层级，再点回到全部） */}
             <div className="min-w-0" style={noDragStyle}>
@@ -719,17 +755,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 onChange={setTierFilter}
               />
             </div>
-          </div>
-
-          {/* 右侧：Gemini / Claude 分段切换卡片 (交互区域阻断拖拽拦截) */}
-          <div style={noDragStyle}>
-            <AccountModelTabBar
-              selectedTab={modelTab}
-              onSelectTab={setModelTab}
-              geminiCount={geminiCount}
-              claudeCount={claudeCount}
-              isDark={isDark}
-            />
           </div>
         </div>
 
