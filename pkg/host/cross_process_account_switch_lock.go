@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -127,13 +128,33 @@ func (l *CrossProcessAccountSwitchLock) LockFile() string {
 // 返回获取锁错误或原 block 错误；释放失败仅告警并由 LastReleaseError 暴露，
 // 避免把已提交的切号误报为未执行而触发回滚。下次同路径获取时按原 session 补偿。
 func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() error) error {
-	l.inProcess.Lock()
+	return l.WithLockContext(context.Background(), owner, block)
+}
+
+// WithLockContext 支持取消进程内及 guard 等待；取消后不再进入 block。
+// 已执行的 block 仍须自行响应上下文；心跳和释放跟随 block 生命周期，不因取消提前解锁。
+func (l *CrossProcessAccountSwitchLock) WithLockContext(ctx context.Context, owner string, block func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for !l.inProcess.TryLock() {
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 	defer l.inProcess.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	sessionID := uuid.NewString()
 	pid := int64(os.Getpid())
 
-	if err := l.acquire(owner, sessionID, pid); err != nil {
+	if err := l.acquireContext(ctx, owner, sessionID, pid); err != nil {
 		return err
 	}
 
@@ -148,6 +169,11 @@ func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() erro
 			case <-stop:
 				return
 			case <-ticker.C:
+				select {
+				case <-stop:
+					return
+				default:
+				}
 				l.updateHeartbeat(owner, sessionID, pid)
 			}
 		}
@@ -167,20 +193,33 @@ func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() erro
 		}
 	}()
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return block()
 }
 
 // acquire 排他创建锁文件（CREATE_NEW 语义）。
 func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int64) error {
+	return l.acquireContext(context.Background(), owner, sessionID, pid)
+}
+
+func (l *CrossProcessAccountSwitchLock) acquireContext(ctx context.Context, owner, sessionID string, pid int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(l.lockDir, 0o700); err != nil {
 		return fmt.Errorf("创建锁目录失败: %w", err)
 	}
 
-	guard, err := l.acquireGuard()
+	guard, err := l.acquireGuardContext(ctx)
 	if err != nil {
 		return &AccountSwitchLockException{Path: l.LockFile(), Err: err}
 	}
 	defer guard.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	file := l.LockFile()
 	key := l.completedSessionKey()
@@ -205,6 +244,9 @@ func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int
 	}
 
 	for attempt := 0; attempt < 3; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			if _, werr := f.Write(payloadBytes); werr != nil {
@@ -333,6 +375,13 @@ const (
 // guard 必须保持同一文件身份，关闭释放 OS 锁，但绝不删除/替换该文件。
 // 旧 CMP/插件不使用 guard；共享 JSON 兼容不等于跨版本的原子互斥保证。
 func (l *CrossProcessAccountSwitchLock) acquireGuard() (*os.File, error) {
+	return l.acquireGuardContext(context.Background())
+}
+
+func (l *CrossProcessAccountSwitchLock) acquireGuardContext(ctx context.Context) (*os.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(l.LockFile()+".guard", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
@@ -341,6 +390,10 @@ func (l *CrossProcessAccountSwitchLock) acquireGuard() (*os.File, error) {
 	// 超时保守失败，不删除 guard，也不绕过它修改 JSON 锁。
 	deadline := time.Now().Add(time.Second)
 	for {
+		if err := ctx.Err(); err != nil {
+			_ = f.Close()
+			return nil, err
+		}
 		locked, err := tryLockAccountSwitchGuard(f)
 		if err != nil {
 			_ = f.Close()
@@ -353,6 +406,13 @@ func (l *CrossProcessAccountSwitchLock) acquireGuard() (*os.File, error) {
 			_ = f.Close()
 			return nil, fmt.Errorf("等待切号锁文件操作超时: %s", f.Name())
 		}
-		time.Sleep(10 * time.Millisecond)
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			_ = f.Close()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
 }

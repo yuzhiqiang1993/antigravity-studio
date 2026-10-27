@@ -95,14 +95,32 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 	if err := c.accountStore.SaveAccount(previous); err != nil {
 		t.Fatal(err)
 	}
-	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+	c.switchLock = NewCrossProcessAccountSwitchLock(filepath.Join(home, "switch-lock"))
+	var phases []string
+	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, func(phase string) { phases = append(phases, phase) })
 	if err != nil {
 		t.Fatal(err)
+	}
+	lastStage, finalStages := byte('0'), 0
+	for _, phase := range phases {
+		if phase[0] < lastStage {
+			t.Fatalf("progress went backwards: %v", phases)
+		}
+		lastStage = phase[0]
+		if strings.HasPrefix(phase, "4/4") {
+			finalStages++
+		}
+	}
+	if lastStage != '4' || finalStages != 1 {
+		t.Fatalf("completion stage must be emitted once: %v", phases)
+	}
+	if report.ErrorMessage != nil || report.AppCli.Message != nil {
+		t.Fatalf("successful storage updates produced a warning: %+v", report)
 	}
 	if api.injections != 1 || !c.verifySharedCredentialToken(account) || c.accountStore.GetActiveAccountID() != account.ID {
 		t.Fatal("IDE request did not update shared credentials and Studio primary")
 	}
-	if report.OverallStatus != model.SwitchOverallWarning || report.IDE.Status == model.SwitchTargetConfirmed || report.AppCli.Status == model.SwitchTargetConfirmed {
+	if report.OverallStatus != model.SwitchOverallSuccess || report.IDE.Status == model.SwitchTargetConfirmed || report.AppCli.Status == model.SwitchTargetConfirmed {
 		t.Fatal("unobserved runtimes were reported as confirmed")
 	}
 	// 旧宿主进程的后续同步不得把 Studio 主账号切回去。
@@ -110,6 +128,18 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 	sync.importHostAccount(previous.Profile.Email, "", "", model.TierPro, true)
 	if c.accountStore.GetActiveAccountID() != account.ID {
 		t.Fatal("host observation replaced the chosen Studio primary")
+	}
+}
+
+func TestSwitchConfiguredHostRemainsUnconfirmedWarning(t *testing.T) {
+	home := credentialSandbox(t, &fakeSwitchCredentials{})
+	c, account := switchSafetyCoordinator(t, home)
+	path, _ := ResolveStateDbPath(model.HostTypeIDE)
+	db := openSwitchTestDatabase(t, path)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+	if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets["ide"].Status != model.SwitchTargetConfigured || report.ErrorMessage == nil || *report.ErrorMessage != "IDE：运行账号尚未确认" {
+		t.Fatalf("configured host was confirmed or successful storage items polluted summary: report=%+v err=%v", report, err)
 	}
 }
 
@@ -147,7 +177,7 @@ func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
 	}
 }
 
-func TestSwitchSnapshotFailureStopsBeforeWrites(t *testing.T) {
+func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
 	for _, cause := range []string{"system", "file", "unsupported"} {
 		t.Run(cause, func(t *testing.T) {
 			api := &fakeSwitchCredentials{}
@@ -163,24 +193,23 @@ func TestSwitchSnapshotFailureStopsBeforeWrites(t *testing.T) {
 			original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 			writeCredentialFixture(t, primary, original)
 			if cause == "file" {
-				if err := os.MkdirAll(filepath.Join(store.NewAppDataPaths().SharedRuntimeDir(), "active-account.json"), 0700); err != nil {
-					t.Fatal(err)
-				}
+				writeCredentialFixture(t, primary, []byte("broken JSON"))
 			}
 			c, account := switchSafetyCoordinator(t, home)
-			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, ApplyToIDE: true}, func(string) { t.Fatal("snapshot failure reached later stages") })
-			if err == nil || report.OverallStatus != model.SwitchOverallError {
-				t.Fatal("snapshot failure was not returned")
+			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+			if err != nil || report.OverallStatus != model.SwitchOverallWarning || c.accountStore.GetActiveAccountID() != account.ID {
+				t.Fatalf("local snapshot error aborted switch: report=%+v err=%v", report, err)
 			}
-			if cause == "unsupported" && !errors.Is(err, ErrSystemCredentialUnsupported) {
-				t.Fatal(err)
+			if cause == "file" {
+				got, _ := os.ReadFile(primary)
+				if string(got) != "broken JSON" || api.injections != 1 || report.Targets["shared_file"].Status != model.SwitchTargetFailed {
+					t.Fatal("broken shared file overwritten or blocked system write")
+				}
+			} else if !c.verifySharedCredentialToken(account) || report.Targets["system"].Status != model.SwitchTargetFailed || api.injections != 0 {
+				t.Fatal("system capture failure did not stay local")
 			}
-			got, err := os.ReadFile(primary)
-			if err != nil || !bytes.Equal(got, original) {
-				t.Fatal("snapshot failure modified credentials")
-			}
-			if api.injections != 0 || api.restores != 0 {
-				t.Fatal("snapshot failure attempted a system write or restore")
+			if api.restores != 0 {
+				t.Fatal("unattempted system item was restored")
 			}
 		})
 	}
@@ -201,11 +230,12 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	}
 	c, account := switchSafetyCoordinator(t, home)
 	report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true}, nil)
-	if err == nil || !strings.Contains(err.Error(), "partial injection failed") || !errors.Is(err, api.restoreErr) {
-		t.Fatalf("lost original/rollback error: %v", err)
+	if !errors.Is(err, context.Canceled) || report.OverallStatus != model.SwitchOverallWarning {
+		t.Fatalf("cancellation cause lost: %v", err)
 	}
-	if !errors.Is(err, ErrSwitchRollbackIncomplete) || !errors.Is(err, context.Canceled) {
-		t.Fatalf("rollback marker or cancellation cause lost: %v", err)
+	message := report.Targets["system"].Message
+	if message == nil || !strings.Contains(*message, "partial injection failed") || !strings.Contains(*message, api.restoreErr.Error()) {
+		t.Fatal("system item hid injection or local restoration failure")
 	}
 	if report.ErrorMessage == nil || !strings.Contains(*report.ErrorMessage, "回滚不完整") {
 		t.Fatal("report hid rollback error")
@@ -214,8 +244,11 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 		t.Fatal("failed write attempt was not restored")
 	}
 	got, _ := os.ReadFile(primary)
-	if !bytes.Equal(got, original) {
-		t.Fatal("earlier file writes were not rolled back")
+	if !c.verifySharedCredentialToken(account) {
+		t.Fatal("system failure rolled back the successful shared file")
+	}
+	if api.restoreContextErr != nil {
+		t.Fatal("local restore used a cancelled context")
 	}
 	got, _ = os.ReadFile(active)
 	if string(got) != "external change" {
@@ -223,30 +256,111 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	}
 }
 
-func TestSwitchFailedVerificationDoesNotCommit(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
+func TestSwitchAllWritesFailDoesNotCommit(t *testing.T) {
+	home := credentialSandbox(t, &fakeSwitchCredentials{captureErr: errors.New("capture denied")})
 	c, account := switchSafetyCoordinator(t, home)
+	writeCredentialFixture(t, primaryAppCliCredentialFile(home), []byte("broken JSON"))
 	beforeID := c.accountStore.GetActiveAccountID()
 	accountFile := store.NewAppDataPaths(filepath.Join(home, "accounts")).AccountsFile()
 	before, err := os.ReadFile(accountFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := "runtime still has old account"
-	report := &model.AccountSwitchReport{
-		IDE:    model.AccountSwitchTargetResult{Status: model.SwitchTargetConfigured},
-		AppCli: model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg},
+	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+	if err != nil || report.OverallStatus != model.SwitchOverallError || c.accountStore.GetActiveAccountID() != beforeID {
+		t.Fatalf("all-failed switch committed or returned a global item error: report=%+v err=%v", report, err)
 	}
-	snapshot := &SwitchOriginalState{}
-	if err := c.commitVerifiedSwitch(report, account, true, snapshot); err == nil || !strings.Contains(err.Error(), msg) {
-		t.Fatal("verification failure was ignored")
-	}
-	if snapshot.AccountWriteAttempted || c.accountStore.GetActiveAccountID() != beforeID {
-		t.Fatal("verification failure committed active account")
+	if report.Targets["ide"].Status != model.SwitchTargetNotAvailable || report.Targets["app"].Status != model.SwitchTargetNotAvailable {
+		t.Fatal("missing DB was counted as a successful write")
 	}
 	after, _ := os.ReadFile(accountFile)
 	if !bytes.Equal(before, after) {
-		t.Fatal("verification failure wrote account store")
+		t.Fatal("all-failed switch modified the account store")
+	}
+}
+
+func TestSwitchNativeDBFailureDoesNotUndoOtherTargets(t *testing.T) {
+	api := &fakeSwitchCredentials{injectErr: errors.New("system write denied")}
+	home := credentialSandbox(t, api)
+	c, account := switchSafetyCoordinator(t, home)
+	idePath, _ := ResolveStateDbPath(model.HostTypeIDE)
+	writeCredentialFixture(t, idePath, []byte("not a SQLite database"))
+	appPath, _ := ResolveStateDbPath(model.HostTypeApp)
+	db := openSwitchTestDatabase(t, appPath)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+	if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets["ide"].Status != model.SwitchTargetFailed || report.Targets["system"].Status != model.SwitchTargetFailed || report.Targets["app"].Status != model.SwitchTargetConfigured {
+		t.Fatalf("target failures were not independent: report=%+v err=%v", report, err)
+	}
+	if api.restores != 1 || api.restoreContextErr != nil || !c.verifySharedCredentialToken(account) || c.accountStore.GetActiveAccountID() != account.ID {
+		t.Fatal("system failure restored another target or blocked commit")
+	}
+	profile, err := NewSQLiteStateDbInjector().ReadProfile(context.Background(), appPath)
+	if err != nil || profile == nil || profile.Email != account.Profile.Email {
+		t.Fatal("IDE failure blocked App DB")
+	}
+	if got, _ := os.ReadFile(idePath); string(got) != "not a SQLite database" {
+		t.Fatal("bad DB forcibly overwritten")
+	}
+}
+
+func TestSwitchProtectedSharedFileDoesNotBlockNativeDB(t *testing.T) {
+	for _, kind := range []string{"readonly", "symlink", "null"} {
+		t.Run(kind, func(t *testing.T) {
+			api := &fakeSwitchCredentials{captureErr: errors.New("system capture denied")}
+			home := credentialSandbox(t, api)
+			c, account := switchSafetyCoordinator(t, home)
+			path := primaryAppCliCredentialFile(home)
+			original := []byte(`{"email":"old@example.com","access_token":"old"}`)
+			writeCredentialFixture(t, path, original)
+			switch kind {
+			case "readonly":
+				if err := os.Chmod(path, 0400); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+			case "symlink":
+				other := filepath.Join(home, "do-not-touch")
+				writeCredentialFixture(t, other, original)
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(other, path); err != nil {
+					t.Skip(err)
+				}
+			case "null":
+				original = []byte("null")
+				writeCredentialFixture(t, path, original)
+			}
+			idePath, _ := ResolveStateDbPath(model.HostTypeIDE)
+			db := openSwitchTestDatabase(t, idePath)
+			execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+			if err != nil || report.Targets["shared_file"].Status != model.SwitchTargetFailed || report.Targets["ide"].Status != model.SwitchTargetConfigured || report.OverallStatus != model.SwitchOverallWarning || c.accountStore.GetActiveAccountID() != account.ID {
+				t.Fatalf("protected shared file blocked native update: report=%+v err=%v", report, err)
+			}
+			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+				t.Fatal("protected file was changed")
+			}
+			appPath, _ := ResolveStateDbPath(model.HostTypeApp)
+			if _, err := os.Lstat(appPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("missing App DB was created")
+			}
+		})
+	}
+}
+
+func TestSwitchNativeDBTransactionRejectsUnverifiedWrite(t *testing.T) {
+	home := credentialSandbox(t, &fakeSwitchCredentials{})
+	c, account := switchSafetyCoordinator(t, home)
+	path, _ := ResolveStateDbPath(model.HostTypeIDE)
+	db := openSwitchTestDatabase(t, path)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	// 模拟外部触发器忽略 token 写入：只看到新邮箱不得算认证写入成功。
+	execSwitchTestSQL(t, db, "CREATE TRIGGER ignore_token BEFORE INSERT ON ItemTable WHEN NEW.key = 'antigravityUnifiedStateSync.oauthToken' BEGIN SELECT RAISE(IGNORE); END")
+	result, updated := c.updateSwitchStateDB(context.Background(), model.HostTypeIDE, account)
+	if updated || result.Status != model.SwitchTargetFailed || len(readSwitchTestRows(t, db)) != 0 {
+		t.Fatal("failed readback committed partial native credentials")
 	}
 }
 
@@ -286,11 +400,9 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			if filepath.Dir(resolveJetskiStandaloneTokenFile(home)) != filepath.Dir(primary) {
 				t.Fatal("projection uses a different directory")
 			}
-			snapshot, err := c.captureOriginalState(true, false)
-			if err != nil {
-				t.Fatalf("IDE-only snapshots must not depend on system backend: %v", err)
+			if result, written := c.updateSwitchStateDB(context.Background(), model.HostTypeIDE, account); written || result.Status != model.SwitchTargetNotAvailable {
+				t.Fatal("missing native DB should not depend on system backend or be created")
 			}
-			defer snapshot.clear()
 			idePath, err := ResolveStateDbPath(model.HostTypeIDE)
 			if err != nil || c.resolveIdeStateDbFile() != idePath {
 				t.Fatal("IDE path is not canonical")
@@ -313,8 +425,10 @@ func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 	if snapshot, err := captureFile(primary); err == nil || snapshot.OriginalBytes != nil {
 		t.Fatal("unreadable existing file became an empty snapshot")
 	}
-	if _, err := (&AccountSwitchCoordinator{}).captureOriginalState(false, true); err == nil {
-		t.Fatal("unreadable file did not abort transaction capture")
+	c := &AccountSwitchCoordinator{}
+	result, written := c.updateSwitchSharedFile(context.Background(), model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}})
+	if written || result.Status != model.SwitchTargetFailed {
+		t.Fatal("unreadable file was not rejected locally")
 	}
 }
 

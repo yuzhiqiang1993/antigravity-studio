@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -109,6 +110,134 @@ func TestCrossProcessAccountSwitchLock(t *testing.T) {
 	}
 	if _, err := os.Stat(lock.LockFile()); !os.IsNotExist(err) {
 		t.Fatalf("released lock file still exists: %v", err)
+	}
+}
+
+func TestCrossProcessAccountSwitchLockContextCanceled(t *testing.T) {
+	lock := NewCrossProcessAccountSwitchLock(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := lock.WithLockContext(ctx, "canceled", func() error {
+		t.Fatal("already canceled context executed block")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation error = %v", err)
+	}
+	if _, err := os.Stat(lock.LockFile() + ".guard"); !os.IsNotExist(err) {
+		t.Fatalf("already canceled call touched lock files: %v", err)
+	}
+	if err := lock.WithLock("next", func() error { return nil }); err != nil {
+		t.Fatalf("canceled call prevented reuse: %v", err)
+	}
+}
+
+func TestCrossProcessAccountSwitchLockContextWait(t *testing.T) {
+	for _, wait := range []string{"same-instance", "guard"} {
+		t.Run(wait, func(t *testing.T) {
+			lock := NewCrossProcessAccountSwitchLock(t.TempDir())
+			lock.heartbeatInterval = time.Hour
+			if wait == "same-instance" {
+				ready := make(chan struct{})
+				release := make(chan struct{})
+				done := make(chan error, 1)
+				go func() {
+					done <- lock.WithLock("holder", func() error {
+						close(ready)
+						<-release
+						return nil
+					})
+				}()
+				t.Cleanup(func() {
+					close(release)
+					select {
+					case err := <-done:
+						if err != nil {
+							t.Errorf("holder failed: %v", err)
+						}
+					case <-time.After(3 * time.Second):
+						t.Error("holder did not finish after release")
+					}
+				})
+				select {
+				case <-ready:
+				case err := <-done:
+					t.Fatalf("holder did not acquire: %v", err)
+				case <-time.After(3 * time.Second):
+					t.Fatal("holder did not start")
+				}
+			} else {
+				guard, err := lock.acquireGuard()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = guard.Close() })
+				writeAccountSwitchPayload(t, lock, lockPayload{PID: int64(os.Getpid()), Owner: "holder", SessionID: "holder"})
+			}
+			original := readAccountSwitchPayload(t, lock)
+			ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			err := lock.WithLockContext(ctx, "waiter", func() error {
+				t.Error("canceled waiter executed block")
+				return nil
+			})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("wait cancellation error = %v", err)
+			}
+			if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+				t.Fatalf("wait did not cancel promptly: %v", elapsed)
+			}
+			if got := readAccountSwitchPayload(t, lock); got != original {
+				t.Fatalf("canceled waiter changed live lock: %+v", got)
+			}
+			if _, ok := completedAccountSwitchSessions.Load(lock.completedSessionKey()); ok {
+				t.Fatal("canceled waiter registered live session as completed")
+			}
+		})
+	}
+}
+
+func TestCrossProcessAccountSwitchLockHeartbeatRelease(t *testing.T) {
+	blockErr := errors.New("block failed")
+	for _, result := range []error{nil, blockErr} {
+		name := "success"
+		if result != nil {
+			name = "block-error"
+		}
+		t.Run(name, func(t *testing.T) {
+			lock := NewCrossProcessAccountSwitchLock(t.TempDir())
+			lock.heartbeatInterval = 10 * time.Millisecond
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err := lock.WithLockContext(ctx, "holder", func() error {
+				original := readAccountSwitchPayload(t, lock)
+				// 取消不代表临界区已结束，不能停止续约或提前释放。
+				cancel()
+				deadline := time.Now().Add(time.Second)
+				for readAccountSwitchPayload(t, lock).LastHeartbeat <= original.LastHeartbeat {
+					if time.Now().After(deadline) {
+						t.Fatal("heartbeat did not renew while block was running")
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				return result
+			})
+			if err != result {
+				t.Fatalf("cleanup changed block result: got %v, want %v", err, result)
+			}
+			if err := lock.LastReleaseError(); err != nil {
+				t.Fatalf("normal heartbeat release failed: %v", err)
+			}
+			if _, err := os.Stat(lock.LockFile()); !os.IsNotExist(err) {
+				t.Fatalf("completed block left lock file: %v", err)
+			}
+			if err := lock.WithLock("next", func() error { return nil }); err != nil {
+				t.Fatalf("completed block prevented reuse: %v", err)
+			}
+			if _, ok := completedAccountSwitchSessions.Load(lock.completedSessionKey()); ok {
+				t.Fatal("normal release retained a completed session")
+			}
+		})
 	}
 }
 
@@ -309,15 +438,20 @@ func TestCrossProcessAccountSwitchLockReleaseTimeoutRecovery(t *testing.T) {
 		blockErr    error
 		reuse       bool
 		replacement bool
+		heartbeat   bool
 	}{
 		{name: "committed-new-instance"},
 		{name: "block-error-same-instance", blockErr: blockErr, reuse: true},
 		{name: "replacement-session", replacement: true},
+		{name: "heartbeat-in-flight", heartbeat: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			lock := NewCrossProcessAccountSwitchLock(dir)
 			lock.heartbeatInterval = time.Hour
+			if tc.heartbeat {
+				lock.heartbeatInterval = 5 * time.Millisecond
+			}
 			next := NewCrossProcessAccountSwitchLock(filepath.Join(dir, "."))
 			var guard *os.File
 			var original lockPayload
@@ -342,6 +476,11 @@ func TestCrossProcessAccountSwitchLockReleaseTimeoutRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _ = guard.Close() })
+				if tc.heartbeat {
+					original = readAccountSwitchPayload(t, lock)
+					// 让心跳进入被占用的 guard，退出仍须在有界等待后完成。
+					time.Sleep(30 * time.Millisecond)
+				}
 				return tc.blockErr
 			})
 			if err != tc.blockErr {

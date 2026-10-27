@@ -102,32 +102,47 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 }
 
 func TestNativeStateSyncPreservesUnrelatedEntriesAndSameAccountStatus(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.vscdb")
-	db := openSwitchTestDatabase(t, path)
-	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
-	codec := &ProtobufCodec{}
-	otherTopic, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("other-entry", []byte("keep-other-account-metadata")))
-	oauth, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", codec.CreateOAuthInfo("old", "old", 1, "", false)))
-	oauth = append(oauth, otherTopic...)
-	// Fixed-width unknown fields must survive byte-for-byte as well.
-	unknown := append(codec.EncodeTag(33, 5), []byte{1, 2, 3, 4}...)
-	oauth = append(oauth, unknown...)
-	status := codec.CreateUnifiedStateEntry("userStatusSentinelKey", append(codec.CreateMinimalUserStatus("same@example.com", "Original Name"), codec.EncodeStringField(38, "retain")...))
-	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.oauthToken", base64.StdEncoding.EncodeToString(oauth))
-	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.userStatus", status)
-	if err := NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, model.OAuthTokens{AccessToken: "new", RefreshToken: "new"}, "same@example.com"); err != nil {
-		t.Fatal(err)
-	}
-	rows := readSwitchTestRows(t, db)
-	if rows["antigravityUnifiedStateSync.userStatus"] != status {
-		t.Fatal("same-account native status was rebuilt and lost metadata")
-	}
-	updated, err := base64.StdEncoding.DecodeString(rows["antigravityUnifiedStateSync.oauthToken"].(string))
-	if err != nil || !bytes.Contains(updated, otherTopic) || !bytes.Contains(updated, unknown) {
-		t.Fatal("native sync discarded unrelated entries or unknown fields")
-	}
-	if len(rows) != 2 {
-		t.Fatal("native sync created historical alias keys")
+	for _, existingOnly := range []bool{false, true} {
+		name := "injector"
+		if existingOnly {
+			name = "switch existing DB"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.vscdb")
+			db := openSwitchTestDatabase(t, path)
+			execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+			codec := &ProtobufCodec{}
+			otherTopic, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("other-entry", []byte("keep-other-account-metadata")))
+			oauth, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", codec.CreateOAuthInfo("old", "old", 1, "", false)))
+			oauth = append(oauth, otherTopic...)
+			// Fixed-width unknown fields must survive byte-for-byte as well.
+			unknown := append(codec.EncodeTag(33, 5), []byte{1, 2, 3, 4}...)
+			oauth = append(oauth, unknown...)
+			status := codec.CreateUnifiedStateEntry("userStatusSentinelKey", append(codec.CreateMinimalUserStatus("same@example.com", "Original Name"), codec.EncodeStringField(38, "retain")...))
+			execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.oauthToken", base64.StdEncoding.EncodeToString(oauth))
+			execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.userStatus", status)
+			tokens := model.OAuthTokens{AccessToken: "new", RefreshToken: "new"}
+			var injectErr error
+			if existingOnly {
+				injectErr = NewSQLiteStateDbInjector().injectExistingOAuthCredentials(context.Background(), path, tokens, "same@example.com")
+			} else {
+				injectErr = NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, tokens, "same@example.com")
+			}
+			if injectErr != nil {
+				t.Fatal(injectErr)
+			}
+			rows := readSwitchTestRows(t, db)
+			if rows["antigravityUnifiedStateSync.userStatus"] != status {
+				t.Fatal("same-account native status was rebuilt and lost metadata")
+			}
+			updated, err := base64.StdEncoding.DecodeString(rows["antigravityUnifiedStateSync.oauthToken"].(string))
+			if err != nil || !bytes.Contains(updated, otherTopic) || !bytes.Contains(updated, unknown) {
+				t.Fatal("native sync discarded unrelated entries or unknown fields")
+			}
+			if len(rows) != 2 {
+				t.Fatal("native sync created historical alias keys")
+			}
+		})
 	}
 }
 
@@ -140,7 +155,7 @@ func TestSwitchStateDbRollbackWAL(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				home := credentialSandbox(t, &fakeSwitchCredentials{})
-				c, account := switchSafetyCoordinator(t, home)
+				_, account := switchSafetyCoordinator(t, home)
 				path, err := ResolveStateDbPath(hostType)
 				if err != nil {
 					t.Fatal(err)
@@ -168,32 +183,17 @@ func TestSwitchStateDbRollbackWAL(t *testing.T) {
 					t.Fatal("fixture must keep original credentials only in WAL")
 				}
 
-				snapshot, err := c.captureOriginalState(hostType == model.HostTypeIDE, hostType == model.HostTypeApp)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer snapshot.clear()
-				if len(snapshot.stateDatabases) != 1 {
-					t.Fatal("database credentials not captured separately")
-				}
-				for _, file := range snapshot.Files {
-					if file.Path == path {
-						t.Fatal("database must never enter whole-file rollback")
-					}
+				captured, err := captureStateDbCredentials(context.Background(), path)
+				if err != nil || captured == nil {
+					t.Fatalf("capture native credential keys: %v", err)
 				}
 				if !keepOpen {
 					if err := db.Close(); err != nil {
 						t.Fatal(err)
 					}
 				}
-				var result model.AccountSwitchTargetResult
-				if hostType == model.HostTypeIDE {
-					result = c.injectIdeCredentials(context.Background(), account, snapshot)
-				} else {
-					result = c.injectAppCliCredentials(context.Background(), account, snapshot)
-				}
-				if result.Status != model.SwitchTargetConfirmed && result.Status != model.SwitchTargetConfigured {
-					t.Fatalf("fixture injection failed: %+v", result)
+				if err := NewSQLiteStateDbInjector().injectExistingOAuthCredentials(context.Background(), path, account.Tokens, account.Profile.Email); err != nil {
+					t.Fatal(err)
 				}
 				if !keepOpen {
 					db = openSwitchTestDatabase(t, path)
@@ -205,7 +205,7 @@ func TestSwitchStateDbRollbackWAL(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := snapshot.Rollback(); err != nil {
+				if err := captured.restore(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 				if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, want) {
@@ -230,24 +230,19 @@ func TestSwitchStateDbRollbackFailureIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := &SwitchOriginalState{stateDatabases: []*stateDbCredentialSnapshot{captured}}
-	defer snapshot.clear()
-	if err := snapshot.beforeStateDbWrite(path); err != nil {
-		t.Fatal(err)
-	}
 	if err := NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, model.OAuthTokens{AccessToken: "fixture"}, "fixture@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	before := readSwitchTestRows(t, db)
 	execSwitchTestSQL(t, db, "CREATE TRIGGER deny_restore BEFORE UPDATE ON ItemTable WHEN NEW.key = 'antigravityUnifiedStateSync.oauthToken' BEGIN SELECT RAISE(ABORT, 'restore denied'); END")
-	if err := snapshot.Rollback(); err == nil || !strings.Contains(err.Error(), "restore denied") {
+	if err := captured.restore(context.Background()); err == nil || !strings.Contains(err.Error(), "restore denied") {
 		t.Fatalf("restore failure not propagated: %v", err)
 	}
 	if !reflect.DeepEqual(readSwitchTestRows(t, db), before) {
 		t.Fatal("failed restoration committed partial field changes")
 	}
 	execSwitchTestSQL(t, db, "DROP TRIGGER deny_restore")
-	if err := snapshot.Rollback(); err != nil {
+	if err := captured.restore(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, map[string]any{"antigravityUnifiedStateSync.oauthToken": original}) {
@@ -260,8 +255,11 @@ func TestStateDbCredentialSnapshotFailsClosed(t *testing.T) {
 	if snapshot, err := captureStateDbCredentials(context.Background(), path); err != nil || snapshot != nil {
 		t.Fatalf("absent database must not be created: %v", err)
 	}
+	if err := NewSQLiteStateDbInjector().injectExistingOAuthCredentials(context.Background(), path, model.OAuthTokens{AccessToken: "fixture"}, "fixture@example.com"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("existing-only injection did not reject missing DB: %v", err)
+	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("snapshot created absent database")
+		t.Fatal("snapshot or existing-only injection created absent database")
 	}
 	original := []byte("not a database")
 	if err := os.WriteFile(path, original, 0600); err != nil {

@@ -148,22 +148,26 @@ type AccountSwitchTargetResult struct {
 }
 
 type AccountSwitchReport struct {
-	TargetEmail    string                     `json:"targetEmail"`
-	AppliedAccount AccountInfo                `json:"appliedAccount"`
-	IDE            AccountSwitchTargetResult  `json:"ide"`
-	AppCli         AccountSwitchTargetResult  `json:"appCli"`
-	IDEWasRunning  bool                       `json:"ideWasRunning"`
-	AppWasRunning  bool                       `json:"appWasRunning"`
-	OverallStatus  AccountSwitchOverallStatus `json:"overallStatus"`
-	ErrorMessage   *string                    `json:"errorMessage,omitempty"`
+	// Targets 使用固定 key：shared_file、system、ide、app、cli、extension。
+	Targets               map[string]AccountSwitchTargetResult `json:"targets,omitempty"`
+	TargetEmail           string                               `json:"targetEmail"`
+	AppliedAccount        AccountInfo                          `json:"appliedAccount"`
+	IDE                   AccountSwitchTargetResult            `json:"ide"`
+	AppCli                AccountSwitchTargetResult            `json:"appCli"`
+	IDEWasRunning         bool                                 `json:"ideWasRunning"`
+	AppWasRunning         bool                                 `json:"appWasRunning"`
+	OverallStatus         AccountSwitchOverallStatus           `json:"overallStatus"`
+	PrimaryAccountUpdated bool                                 `json:"primaryAccountUpdated"`
+	ErrorMessage          *string                              `json:"errorMessage,omitempty"`
 }
 
 type AccountSwitchRequest struct {
 	TargetAccountID string `json:"targetAccountId"`
 	ApplyToIDE      bool   `json:"applyToIde"`
 	ApplyToAppCli   bool   `json:"applyToAppCli"`
-	RestartIDE      bool   `json:"restartIde"`
-	RestartApp      bool   `json:"restartApp"`
-	RestartVSCode   bool   `json:"restartVsCode"`
-	RememberChoice  bool   `json:"rememberChoice"`
+	// Restart* 表示确认框已告知用户将重启的运行宿主，不是可选的重启策略。
+	// 执行前会复查运行状态；未确认的运行宿主只提示手动重启，不阻断认证更新。
+	RestartIDE    bool `json:"restartIde"`
+	RestartApp    bool `json:"restartApp"`
+	RestartVSCode bool `json:"restartVsCode"`
 }

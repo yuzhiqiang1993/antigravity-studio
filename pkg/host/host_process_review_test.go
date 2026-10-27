@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -431,50 +432,71 @@ func (c *stoppedHostFixtureController) ForceKillTree(context.Context, int) error
 	return nil
 }
 
-func TestHostControlRejectsRemainingLanguageServer(t *testing.T) {
-	const app = `/Applications/Antigravity.app/Contents/MacOS/Antigravity`
-	main := ProcessSnapshot{PID: 2147483646, CommandLine: app, executablePath: app, startTime: 100}
-	ls := ProcessSnapshot{PID: 2147483645, CommandLine: `/opt/antigravity/resources/bin/language_server`, executablePath: `/opt/antigravity/resources/bin/language_server`, startTime: 200}
-	controller := &stoppedHostFixtureController{}
-	snapshots := []ProcessSnapshot{ls}
-	manager := &ProcessManager{
-		controller:    controller,
-		scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil },
-		verifyProcess: func(int) (processIdentity, error) { return processIdentity{path: app, start: 100}, nil },
-	}
-	for _, action := range []string{"stop", "restart"} {
-		result, err := manager.ControlHostProcess(model.HostTypeApp, action)
-		if err == nil || result.Success || controller.calls != 0 {
-			t.Fatalf("orphan LS accepted for %s: %+v %v", action, result, err)
+// removingHostFixtureController 模拟进程真实退出：收到信号后从快照中移除该 PID。
+type removingHostFixtureController struct {
+	processes *[]ProcessSnapshot
+	signaled  []int
+}
+
+func (c *removingHostFixtureController) GracefulTerminate(_ context.Context, pid int) error {
+	c.signaled = append(c.signaled, pid)
+	for i, process := range *c.processes {
+		if process.PID == pid {
+			*c.processes = append((*c.processes)[:i], (*c.processes)[i+1:]...)
+			break
 		}
 	}
-	scans := 0
-	manager.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
-		scans++
-		if scans == 1 {
-			return []ProcessSnapshot{main, ls}, nil
+	return nil
+}
+
+func (c *removingHostFixtureController) ForceKillTree(context.Context, int) error { return nil }
+
+func snapshotIdentity(processes *[]ProcessSnapshot) func(int) (processIdentity, error) {
+	return func(pid int) (processIdentity, error) {
+		for _, process := range *processes {
+			if process.PID == pid {
+				return processIdentity{path: process.executablePath, start: process.startTime}, nil
+			}
 		}
-		return []ProcessSnapshot{ls}, nil
+		return processIdentity{}, fmt.Errorf("PID %d is gone", pid)
 	}
-	result, err := manager.ControlHostProcess(model.HostTypeApp, "stop")
-	if err == nil || result.Success || controller.calls != 1 || scans != 2 {
-		t.Fatalf("remaining LS accepted after main exit: %+v %v calls=%d scans=%d", result, err, controller.calls, scans)
-	}
-	scans = 0
-	manager.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
-		scans++
-		if scans == 1 {
-			return []ProcessSnapshot{main, ls}, nil
+}
+
+// 关闭只针对指定宿主主进程：归属不明或残留的语言服务既不是目标，也不阻断关闭。
+func TestHostControlClosesOnlySelectedHost(t *testing.T) {
+	for _, host := range []struct {
+		typeName string
+		main     string
+		ls       string
+	}{
+		{string(model.HostTypeIDE), `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, `/Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --csrf_token=x`},
+		{string(model.HostTypeExtension), `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server --csrf_token=x`},
+	} {
+		for _, tt := range []struct {
+			name  string
+			extra ProcessSnapshot
+		}{
+			{"unowned hub", ProcessSnapshot{PID: 2147483621, PPID: 1, CommandLine: `/tmp/agy --hub --hub-port=58085`, executablePath: `/tmp/agy`, startTime: 300}},
+			{"owned language server", ProcessSnapshot{PID: 2147483621, PPID: 2147483620, CommandLine: host.ls, executablePath: strings.Split(host.ls, " ")[0], startTime: 300}},
+		} {
+			t.Run(host.typeName+"/"+tt.name, func(t *testing.T) {
+				main := ProcessSnapshot{PID: 2147483620, PPID: 1, CommandLine: host.main, executablePath: host.main, startTime: 100}
+				processes := []ProcessSnapshot{main, tt.extra}
+				controller := &removingHostFixtureController{processes: &processes}
+				manager := &ProcessManager{
+					controller:    controller,
+					scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return processes, nil },
+					verifyProcess: snapshotIdentity(&processes),
+				}
+				result, err := manager.ControlHostProcess(model.HostType(host.typeName), "stop")
+				if err != nil || !result.Success {
+					t.Fatalf("%s blocked host close: %+v %v", tt.name, result, err)
+				}
+				if !reflect.DeepEqual(controller.signaled, []int{main.PID}) {
+					t.Fatalf("signalled %v, want only PID %d", controller.signaled, main.PID)
+				}
+			})
 		}
-		return nil, nil
-	}
-	result, err = manager.ControlHostProcess(model.HostTypeApp, "stop")
-	if err != nil || !result.Success || controller.calls != 2 || scans != 2 {
-		t.Fatalf("fully exited host rejected: %+v %v calls=%d scans=%d", result, err, controller.calls, scans)
-	}
-	scans = 0
-	if stopped, err := manager.terminateHostWithResultContext(context.Background(), model.HostTypeApp); err != nil || !stopped {
-		t.Fatalf("terminated main process was not reported: %v %v", stopped, err)
 	}
 }
 
