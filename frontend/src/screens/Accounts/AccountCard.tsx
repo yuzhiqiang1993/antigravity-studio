@@ -189,24 +189,6 @@ const PillBadge: React.FC<{
   </div>
 );
 
-/** 宿主激活徽章 */
-const HostBadge: React.FC<{
-  label: string;
-  tooltip: string;
-  isDualActive: boolean;
-  isIdeActive: boolean;
-  isDark: boolean;
-}> = ({ label, tooltip, isDualActive, isIdeActive, isDark }) => {
-  const style = hostBadgeStyle(isDualActive, isIdeActive, isDark);
-  return (
-    <StudioTooltip text={tooltip} position="below">
-      <PillBadge style={style} dot isDark={isDark}>
-        {label}
-      </PillBadge>
-    </StudioTooltip>
-  );
-};
-
 /** 挂起（让位待命）徽章 */
 const SuspendedBadge: React.FC<{
   label: string;
@@ -819,7 +801,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const switchFeedback: AccountOperationFeedback | null = state.switchFeedback ?? null;
 
   const effectiveAppCliActive = isAppCliActive || isAppActive;
-  const isDualActive = isIdeActive && effectiveAppCliActive;
   const isAnyActive = isIdeActive || effectiveAppCliActive;
 
   const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
@@ -835,14 +816,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const boundSessions = state.boundSessions ?? [];
   const effectiveBoundCount = boundSessions.length > 0 ? boundSessions.length : (state.boundSessionCount ?? 0);
 
-  const activeHostLabel = isDualActive
-    ? t('accountsHostBadgeDual')
-    : isIdeActive
-      ? t('accountsHostBadgeIde')
-      : effectiveAppCliActive
-        ? t('accountsHostBadgeAppCli')
-        : null;
-
   // 订阅层级：以配额快照的付费计划 (paidTier) 为准；无快照时不显示徽章。
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
 
@@ -852,10 +825,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const proxy = account.proxyConfig;
   const hasRuntimeBadges =
-    activeHostLabel != null ||
+    effectiveHostSuspended ||
     (isServingNow && isEffectiveRoundRobin && isInPool) ||
     (isServingNow && isEffectiveSticky && effectiveBoundCount > 0) ||
-    (isRealFailoverServing && activeHostLabel == null) ||
+    (isRealFailoverServing && !isAnyActive) ||
     (isExpiringServing && !effectiveHostSuspended) ||
     isProxyValid(proxy) ||
     anomaly != null;
@@ -971,7 +944,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             <button
               type="button"
               onClick={() => actions.onCopyEmail?.()}
-              className="flex max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
             >
               <span
                 className="truncate text-[14px] font-semibold"
@@ -989,6 +962,20 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               )}
             </button>
           </StudioTooltip>
+          {isAnyActive && (
+            <StudioTooltip text={t('accountsHostTooltipCurrent')} position="below">
+              <span
+                className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
+                  color: 'var(--studio-status-on-success-container, #064E3B)',
+                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
+                }}
+              >
+                {t('accountsHostBadgeCurrent')}
+              </span>
+            </StudioTooltip>
+          )}
         </div>
 
         {!isAuthFailed && tier != null && tierStyle && (
@@ -1037,29 +1024,12 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         headerTrailing={
           hasRuntimeBadges ? (
             <>
-              {activeHostLabel != null && (
-                <>
-                  <HostBadge
-                    label={activeHostLabel}
-                    tooltip={
-                      isDualActive
-                        ? t('accountsHostTooltipAll')
-                        : isIdeActive
-                          ? t('accountsHostTooltipIde')
-                          : t('accountsHostTooltipAppCli')
-                    }
-                    isDualActive={isDualActive}
-                    isIdeActive={isIdeActive}
-                    isDark={isDark}
-                  />
-                  {effectiveHostSuspended && (
-                    <SuspendedBadge
-                      label={state.suspendedBadgeLabel ?? s.accountsBadgeSuspended}
-                      tooltip={state.suspendedTooltip ?? s.accountsBadgeSuspendedQuotaLow}
-                      isDark={isDark}
-                    />
-                  )}
-                </>
+              {effectiveHostSuspended && (
+                <SuspendedBadge
+                  label={state.suspendedBadgeLabel ?? s.accountsBadgeSuspended}
+                  tooltip={state.suspendedTooltip ?? s.accountsBadgeSuspendedQuotaLow}
+                  isDark={isDark}
+                />
               )}
               {isServingNow && isEffectiveRoundRobin && isInPool && (
                 <RoundRobinPoolBadge isDark={isDark} />
@@ -1072,7 +1042,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
                   onNavigateToSession={actions.onNavigateToSession}
                 />
               )}
-              {isRealFailoverServing && activeHostLabel == null ? (
+              {isRealFailoverServing && !isAnyActive ? (
                 <RelayServingBadge isDark={isDark} />
               ) : isExpiringServing && !effectiveHostSuspended ? (
                 <ExpiringServingBadge isDark={isDark} />
@@ -1177,7 +1147,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {(!isDualActive || switchFeedback != null) && (
+          {(!isAnyActive || switchFeedback != null) && (
             <CardActionButton
               icon={
                 switchFeedback ? (
