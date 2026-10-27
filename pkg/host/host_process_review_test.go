@@ -207,7 +207,7 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err == nil {
 					t.Fatalf("%s takeover accepted unknown", host)
 				}
-				if err := manager.restoreProxyByTypeContext(context.Background(), host); err == nil {
+				if err := manager.restoreProxyByTypeContext(context.Background(), host, 8321); err == nil {
 					t.Fatalf("%s restore accepted unknown", host)
 				}
 			}
@@ -334,7 +334,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
 				t.Fatal("takeover falsely reported success")
 			}
-			if err := manager.restoreProxyByTypeContext(context.Background(), hostType); err == nil {
+			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
 				t.Fatal("restore falsely reported success")
 			}
 			if _, err := manager.applyEndpointContext(context.Background(), hostType, 8321, 1); err == nil {

@@ -71,9 +71,7 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 	for _, operation := range []func(context.Context, model.HostType, int) error{
 		manager.InjectProxyContext,
-		func(ctx context.Context, host model.HostType, _ int) error {
-			return manager.RestoreProxyContext(ctx, host)
-		},
+		manager.RestoreProxyContext,
 	} {
 		// 缺少备份须在真实退出扫描和收据变更之前拒绝。
 		if err := operation(context.Background(), model.HostTypeApp, 8322); err == nil {

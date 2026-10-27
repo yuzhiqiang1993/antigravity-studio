@@ -48,7 +48,7 @@ func TestUnknownHubBlocksRelevantTakeoverAndRestore(t *testing.T) {
 			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
 				t.Fatalf("%s takeover succeeded", hostType)
 			}
-			if err := manager.restoreProxyByTypeContext(context.Background(), hostType); err == nil {
+			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
 				t.Fatalf("%s restore succeeded", hostType)
 			}
 		}

@@ -553,33 +553,61 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 func (s *HostOwnershipStore) DisableIde(settingsPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.disableIdeUnlocked(settingsPath)
+	return s.disableIdeUnlocked(settingsPath, 0)
 }
 
-func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string) error {
+// DisconnectIde 在恢复收据后清理仍指向本网关的残留；没有收据也不能把空操作当成断开成功。
+func (s *HostOwnershipStore) DisconnectIde(settingsPath string, proxyPort int) error {
+	if proxyPort < 1 || proxyPort > 65535 {
+		return fmt.Errorf("invalid proxy port")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.disableIdeUnlocked(settingsPath, proxyPort)
+}
+
+func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort int) error {
 	receipt, err := s.readIdeUnlocked()
-	if err != nil || receipt == nil {
+	if err != nil || (receipt == nil && proxyPort == 0) {
 		return err
 	}
-	if settingsPath != "" && settingsPath != receipt.SettingsPath {
-		return fmt.Errorf("IDE 恢复路径与收据不符")
+	if receipt != nil {
+		if settingsPath != "" && settingsPath != receipt.SettingsPath {
+			return fmt.Errorf("IDE 恢复路径与收据不符")
+		}
+		settingsPath = receipt.SettingsPath
+		if _, err := parseOwnershipSettings(receipt.OriginalContent); err != nil {
+			return err
+		}
 	}
-	content, err := os.ReadFile(receipt.SettingsPath)
+	content, err := os.ReadFile(settingsPath)
+	if os.IsNotExist(err) && receipt == nil {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	if _, err := parseOwnershipSettings(string(content)); err != nil {
 		return err
 	}
-	if _, err := parseOwnershipSettings(receipt.OriginalContent); err != nil {
-		return err
-	}
 	updated := restoreManagedJetskiEndpoint(string(content), receipt)
+	if proxyPort > 0 {
+		endpoint, ok := extractJetskiEndpoint(updated)
+		isGateway := endpoint == fmt.Sprintf("http://127.0.0.1:%d", proxyPort) ||
+			(receipt != nil && (endpoint == receipt.ManagedEndpoint ||
+				(receipt.PreviousManagedEndpoint != "" && endpoint == receipt.PreviousManagedEndpoint)))
+		if ok && isGateway {
+			updated, err = editOwnershipSetting(updated, IdeSettingKey, nil)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	if updated != string(content) {
 		if _, err := parseOwnershipSettings(updated); err != nil {
 			return err
 		}
-		if err := store.WriteFileAtomically(receipt.SettingsPath, []byte(updated), true); err != nil {
+		if err := store.WriteFileAtomically(settingsPath, []byte(updated), true); err != nil {
 			return err
 		}
 	}
@@ -604,7 +632,7 @@ func (s *HostOwnershipStore) RollbackAll() error {
 		launchErr = removeOwnershipReceipt(s.launchFile)
 	}
 	return errors.Join(envErr, launchErr,
-		s.disableExtensionUnlocked(""), s.disableIdeUnlocked(""), UninstallCliLauncher())
+		s.disableExtensionUnlocked(""), s.disableIdeUnlocked("", 0), UninstallCliLauncher())
 }
 
 // --------------------------------------------------------------------------

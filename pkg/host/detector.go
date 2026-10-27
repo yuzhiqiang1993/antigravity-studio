@@ -35,6 +35,9 @@ type HostManager struct {
 	customPathsMu sync.RWMutex
 	customPaths   map[string]string
 
+	// integrationMu 串行化接管意图读取、配置修改与运行时下发，防止旧的后台对账重新接管已断开的宿主。
+	integrationMu sync.Mutex
+
 	// detectMu 串行化宿主探测并保护缓存；版本号让配置切换无需等慢探测即可失效缓存。
 	// HostWatcher（3s）与前端 5s 心跳会高频触发探测，而单次完整探测需要
 	// 扫描进程表并为每个宿主解析安装/接管/账号状态，是后台最大的一处固定开销。
@@ -869,11 +872,31 @@ func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
 	return m.InjectProxyContext(context.Background(), hostType, port)
 }
 
+func (m *HostManager) lockIntegrationContext(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if m.integrationMu.TryLock() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.HostType, port int) error {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.inject == nil {
 		return unsupportedHostAction("proxy injection", hostType, registered)
 	}
+	if err := m.lockIntegrationContext(ctx); err != nil {
+		return err
+	}
+	defer m.integrationMu.Unlock()
 	if adapter.hostType == model.HostTypeApp {
 		if err := GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app")); err != nil {
 			return err
@@ -1004,6 +1027,10 @@ func activeIntegrationHosts() ([]model.HostType, error) {
 }
 
 func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port int) error {
+	if err := m.lockIntegrationContext(ctx); err != nil {
+		return err
+	}
+	defer m.integrationMu.Unlock()
 	hosts, err := activeIntegrationHosts()
 	if err != nil {
 		return err
@@ -1186,6 +1213,10 @@ func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
 }
 
 func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, port int) (int, error) {
+	if err := m.lockIntegrationContext(ctx); err != nil {
+		return 0, err
+	}
+	defer m.integrationMu.Unlock()
 	hosts, err := activeIntegrationHosts()
 	if err != nil {
 		return 0, err
@@ -1207,15 +1238,19 @@ func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, 
 
 // RestoreProxy 恢复宿主为直接连接（原子回滚收据与还原原始环境）
 func (m *HostManager) RestoreProxy(hostType model.HostType) error {
-	return m.RestoreProxyContext(context.Background(), hostType)
+	return m.RestoreProxyContext(context.Background(), hostType, 0)
 }
 
-func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.HostType) error {
+func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.restore == nil {
 		return unsupportedHostAction("proxy restore", hostType, registered)
 	}
-	if err := m.restoreProxyByTypeContext(ctx, adapter.hostType); err != nil {
+	if err := m.lockIntegrationContext(ctx); err != nil {
+		return err
+	}
+	defer m.integrationMu.Unlock()
+	if err := m.restoreProxyByTypeContext(ctx, adapter.hostType, proxyPort); err != nil {
 		return err
 	}
 	// 接管状态已变化，丢弃探测缓存让界面立即回显。
@@ -1224,10 +1259,10 @@ func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.Ho
 }
 
 func (m *HostManager) restoreProxyByType(hostType model.HostType) error {
-	return m.restoreProxyByTypeContext(context.Background(), hostType)
+	return m.restoreProxyByTypeContext(context.Background(), hostType, 0)
 }
 
-func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType) error {
+func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -1285,8 +1320,14 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 		if err != nil {
 			return err
 		}
-		if err := store.DisableIde(settingsFile); err != nil {
-			return err
+		var restoreErr error
+		if proxyPort > 0 {
+			restoreErr = store.DisconnectIde(settingsFile, proxyPort)
+		} else {
+			restoreErr = store.DisableIde(settingsFile)
+		}
+		if restoreErr != nil {
+			return restoreErr
 		}
 		if err := store.DisableLaunchIntegration(model.HostTypeIDE); err != nil {
 			return err
@@ -1639,8 +1680,8 @@ func checkProxyInSettings(file string, port int) bool {
 	if err != nil {
 		return false
 	}
-	expected := fmt.Sprintf("127.0.0.1:%d", port)
-	return strings.Contains(string(data), expected)
+	endpoint, ok := extractJetskiEndpoint(string(data))
+	return ok && port > 0 && port <= 65535 && endpoint == fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
 func checkProxyInCliSettings(file string, port int) bool {
