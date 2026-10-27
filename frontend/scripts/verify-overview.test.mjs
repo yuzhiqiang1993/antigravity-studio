@@ -452,7 +452,8 @@ test('compact hosts retain path and process controls, and busy controls cannot r
     assert.match(button, /disabled=""/, label);
   }
   const cli = render([{ ...direct, type: 'cli', integration_state: 'MANAGED' }]);
-  assert.match(cli, /aria-label="关闭"/);
+  // CLI 在终端里运行，Studio 只提供启动命令，不提供重启和关闭。
+  assert.doesNotMatch(cli, /aria-label="重启"|aria-label="关闭"/);
   assert.match(cli, /启动命令/);
 });
 
