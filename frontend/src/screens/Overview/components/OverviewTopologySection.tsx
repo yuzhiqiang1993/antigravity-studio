@@ -25,7 +25,7 @@ import {
 } from './TopologyAnchorGeometry';
 import { resolveSessionColorMap } from './sessionColors';
 import { TopologyCanvas } from './TopologyCanvas';
-import { HostChannelColumn } from './HostChannelColumn';
+import { HostChannelColumn, SORTED_HOST_KEYS } from './HostChannelColumn';
 import { StudioGatewayHub, type HubPinItem } from './StudioGatewayHub';
 import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar } from '../TopologyTickerBar';
@@ -33,8 +33,6 @@ import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useReducedMotion, prefersReducedMotion } from '../../../hooks/useReducedMotion';
-
-const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
 
 export interface OverviewTopologySectionProps {
   hosts: HostDetailedStatus[];
