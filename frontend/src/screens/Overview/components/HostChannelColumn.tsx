@@ -700,7 +700,7 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
           {isRunning ? <RotateCw size={11} /> : <Play size={11} />}
         </button>
       )}
-      {isInstalled && isRunning && (
+      {isInstalled && isRunning && hostKey !== 'cli' && (
         <button
           type="button"
           disabled={isBusy}
@@ -1108,19 +1108,6 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 >
                   <Play size={11} />
                   <span>打开</span>
-                </button>
-              )}
-
-              {hostKey === 'cli' && isRunning && (
-                <button
-                  type="button"
-                  disabled={actionsDisabled}
-                  onClick={() => onControlHost(hostKey, 'terminate')}
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title={s.hostQuitTooltip}
-                  aria-label={s.hostQuitTooltip}
-                >
-                  <Power size={11} />
                 </button>
               )}
 
