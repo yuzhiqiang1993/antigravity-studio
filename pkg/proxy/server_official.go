@@ -758,7 +758,13 @@ retryLoop:
 		IsGenerationPath(cleanPath) && strings.Contains(strings.ToLower(cleanPath), "stream")
 
 	var recordedTTFT int64
-	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
+	var errorCapture *officialErrorCapture
+	var upstreamBody io.Reader = upstreamResp.Body
+	if isAiChat && s.activityStore != nil && upstreamResp.StatusCode >= 400 {
+		errorCapture = &officialErrorCapture{reader: upstreamBody}
+		upstreamBody = errorCapture
+	}
+	responseBody := &responseTransportReader{Reader: upstreamBody}
 	if isStreaming {
 		metrics, responseErr = StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
 			elapsed := time.Since(start).Milliseconds()
@@ -841,6 +847,11 @@ retryLoop:
 		}
 		if upstreamResp.StatusCode >= 400 {
 			msg := fmt.Sprintf("上游返回状态码 %d", upstreamResp.StatusCode)
+			if errorCapture != nil && r.Context().Err() == nil {
+				if summary := errorCapture.message(); summary != "" {
+					msg = summary
+				}
+			}
 			finalLog.ErrorMessage = &msg
 			src := "UPSTREAM_RESPONSE"
 			finalLog.ErrorSource = &src

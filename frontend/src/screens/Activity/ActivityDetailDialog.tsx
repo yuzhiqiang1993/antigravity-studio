@@ -1091,7 +1091,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               <AlertTriangle className="h-3.5 w-3.5" />
               {isCancelled
                 ? label('activityRequestCancelled', '请求已取消')
-                : label('activityDetailErrorSection', '错误详情与服务端原始响应')}
+                : label('activityDetailErrorSection', '错误详情')}
             </span>
           }
           tone={errorTone}

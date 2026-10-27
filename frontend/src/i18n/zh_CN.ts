@@ -797,7 +797,7 @@ export const zhCN = {
   activityDetailReasoningTokens: "推理 (Thinking)",
   activityDetailCacheReadTokens: "缓存读取 (Read)",
   activityDetailUnattributedTokens: "未归因 (Unattributed)",
-  activityDetailErrorSection: "错误详情与服务端原始响应",
+  activityDetailErrorSection: "错误详情",
   activityDetailErrorSource: "错误来源",
   activityErrorSourceUpstreamResponse: "上游服务响应",
   activityErrorSourceUpstreamTransport: "上游网络传输",
