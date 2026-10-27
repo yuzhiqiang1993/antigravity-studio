@@ -355,6 +355,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               {version.startsWith('v') ? version : `v${version}`}
                             </span>
                           )}
+                          {isRunning && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
+                          )}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <span className="truncate">
+                            {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
+                          </span>
                           {hasUpdate && latestVersion && (
                             <a
                               href={updateUrl}
@@ -367,12 +375,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                             </a>
                           )}
-                          {isRunning && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
-                          )}
-                        </div>
-                        <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                          {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
                         </div>
                       </div>
                     </div>
@@ -538,6 +540,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               {version.startsWith('v') ? version : `v${version}`}
                             </span>
                           )}
+                          {isRunning && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
+                          )}
+                        </div>
+                        <div className="text-[9px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <span className="truncate">
+                            {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
+                          </span>
                           {hasUpdate && latestVersion && (
                             <a
                               href={updateUrl}
@@ -550,12 +560,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                             </a>
                           )}
-                          {isRunning && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
-                          )}
-                        </div>
-                        <div className="text-[9px] text-slate-400 truncate">
-                          {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
                         </div>
                       </div>
                     </div>
