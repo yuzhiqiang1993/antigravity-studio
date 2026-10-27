@@ -121,6 +121,8 @@ export interface AccountQuotaSnapshot {
 export type AccountSwitchOverallStatus = "SUCCESS" | "WARNING" | "ERROR";
 
 export interface AccountSwitchReport {
+  /** Targets 使用固定 key：shared_file、system、ide、app、cli、extension。 */
+  targets?: Record<string, AccountSwitchTargetResult>;
   targetEmail: string;
   appliedAccount: AccountInfo;
   ide: AccountSwitchTargetResult;
@@ -128,6 +130,7 @@ export interface AccountSwitchReport {
   ideWasRunning: boolean;
   appWasRunning: boolean;
   overallStatus: AccountSwitchOverallStatus;
+  primaryAccountUpdated: boolean;
   errorMessage?: string;
 }
 
@@ -135,10 +138,13 @@ export interface AccountSwitchRequest {
   targetAccountId: string;
   applyToIde: boolean;
   applyToAppCli: boolean;
+  /**
+   * Restart* 表示确认框已告知用户将重启的运行宿主，不是可选的重启策略。
+   * 执行前会复查运行状态；未确认的运行宿主只提示手动重启，不阻断认证更新。
+   */
   restartIde: boolean;
   restartApp: boolean;
   restartVsCode: boolean;
-  rememberChoice: boolean;
 }
 
 export interface AccountSwitchTargetResult {
@@ -407,7 +413,6 @@ export interface AppConfig {
   default_switch_target: string;
   last_switch_apply_to_ide: boolean | null;
   last_switch_apply_to_app_cli: boolean | null;
-  last_switch_restart_hosts?: Record<string, boolean>;
   language: string;
   theme_mode: string;
   reduce_motion: boolean;
@@ -1934,7 +1939,7 @@ export const StudioService = {
   submitOAuthCode(rawInput: string): Promise<AccountInfo | null> {
     return call("StudioService.SubmitOAuthCode", rawInput);
   },
-  /** SwitchAccount 执行宿主一键切号事务（带 4 阶段进度与回滚） */
+  /** SwitchAccount 逐项更新认证并处理宿主，单项失败不撤销其他已完成项。 */
   switchAccount(req: AccountSwitchRequest): Promise<AccountSwitchReport | null> {
     return call("StudioService.SwitchAccount", req);
   },

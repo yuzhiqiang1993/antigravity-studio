@@ -3,6 +3,7 @@ import { isMyGo } from 'mygo-runtime';
 import type {
   AppInfo,
   AccountAPIDebugResult,
+  AccountSwitchReport,
   ProviderModelCatalogResult,
   QuotaRefreshResult,
   UpdateCheckResult,
@@ -26,6 +27,8 @@ import type {
   SessionItem,
   SystemSummary,
 } from '../types';
+
+export type { AccountSwitchReport } from '../mygo';
 
 export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels';
 
@@ -291,8 +294,7 @@ export const StudioApi = {
     restartIde: boolean;
     restartApp: boolean;
     restartVsCode: boolean;
-    rememberChoice: boolean;
-  }): Promise<any> => {
+  }): Promise<AccountSwitchReport | null> => {
     try {
       return await StudioService.switchAccount(req);
     } catch (err) {

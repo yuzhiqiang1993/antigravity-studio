@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { UserCircle2, Copy, Check } from 'lucide-react';
+import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
 import type { AccountInfo, HostDetailedStatus } from '../../../types';
+
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioCheckbox } from '../StudioForm';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../types';
-
-type RestartHost = 'ide' | 'app' | 'extension';
 
 function tierLabel(tier: AccountTier): string {
   switch (tier) {
@@ -42,8 +40,8 @@ function tierBadgeStyle(tier: AccountTier, isDark: boolean) {
 export interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
   tier?: AccountTier | null;
-  savedRestartHosts?: Record<string, boolean> | null;
   hosts: HostDetailedStatus[];
+  onRefreshHosts: () => Promise<string | null>;
   isPrivacyMode: boolean;
   isSwitching: boolean;
   onConfirm: (payload: {
@@ -52,7 +50,6 @@ export interface AccountSwitchDialogProps {
     restartIde: boolean;
     restartApp: boolean;
     restartVsCode: boolean;
-    rememberChoice: boolean;
   }) => void;
   onDismiss: () => void;
   isDark: boolean;
@@ -61,8 +58,8 @@ export interface AccountSwitchDialogProps {
 export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
   tier = null,
-  savedRestartHosts,
   hosts,
+  onRefreshHosts,
   isPrivacyMode,
   isSwitching,
   onConfirm,
@@ -75,22 +72,21 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   const extension = hosts.find((host) => host.type === 'extension' || host.type === 'vscode');
   const cli = hosts.find((host) => host.type === 'cli');
 
-  const [restartHosts, setRestartHosts] = useState<Record<RestartHost, boolean>>({
-    ide: savedRestartHosts?.ide ?? false,
-    app: savedRestartHosts?.app ?? false,
-    extension: savedRestartHosts?.extension ?? false,
-  });
-  const [rememberChoice, setRememberChoice] = useState(savedRestartHosts != null);
   const [emailCopied, setEmailCopied] = useState(false);
+  const [isCheckingHosts, setIsCheckingHosts] = useState(true);
+  const [hostCheckFailed, setHostCheckFailed] = useState(false);
+  const [hostCheckAttempt, setHostCheckAttempt] = useState(0);
 
   useEffect(() => {
-    setRestartHosts({
-      ide: savedRestartHosts?.ide ?? false,
-      app: savedRestartHosts?.app ?? false,
-      extension: savedRestartHosts?.extension ?? false,
-    });
-    setRememberChoice(savedRestartHosts != null);
-  }, [targetAccount.id, savedRestartHosts]);
+    let disposed = false;
+    setIsCheckingHosts(true);
+    setHostCheckFailed(false);
+    onRefreshHosts().then(
+      (error) => { if (!disposed) setHostCheckFailed(error !== null); },
+      () => { if (!disposed) setHostCheckFailed(true); },
+    ).finally(() => { if (!disposed) setIsCheckingHosts(false); });
+    return () => { disposed = true; };
+  }, [onRefreshHosts, hostCheckAttempt]);
 
   useEffect(() => {
     if (!emailCopied) return;
@@ -103,7 +99,8 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
     { key: 'app' as const, title: 'Antigravity App', running: app?.is_running === true },
     { key: 'extension' as const, title: 'VS Code', running: extension?.is_running === true },
   ].filter((host) => host.running);
-  const hasRestartSelection = runningHosts.some((host) => restartHosts[host.key]);
+  const hasRunningClients = runningHosts.length > 0;
+  const canConfirm = !isSwitching && !isCheckingHosts;
   const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
   const tierStyle = tier ? tierBadgeStyle(tier, isDark) : null;
 
@@ -115,16 +112,10 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
       onDismiss={onDismiss}
       disableBackdropClose={isSwitching}
       disableEscapeKey={isSwitching}
-      actionsClassName="justify-between"
+      actionsClassName="justify-end"
       contentClassName="flex flex-col gap-3.5"
       actions={
         <>
-          <StudioCheckbox
-            checked={rememberChoice}
-            onCheckedChange={setRememberChoice}
-            enabled={!isSwitching}
-            label={t('accountsSwitchRememberChoice')}
-          />
           <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
@@ -137,20 +128,19 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
             </button>
             <button
               type="button"
-              disabled={isSwitching}
+              disabled={!canConfirm}
               onClick={() => onConfirm({
-                applyToIde: ide?.is_installed === true || ide?.is_running === true,
+                applyToIde: true,
                 applyToAppCli: true,
-                restartIde: restartHosts.ide && ide?.is_running === true,
-                restartApp: restartHosts.app && app?.is_running === true,
-                restartVsCode: restartHosts.extension && extension?.is_running === true,
-                rememberChoice,
+                restartIde: ide?.is_running === true,
+                restartApp: app?.is_running === true,
+                restartVsCode: extension?.is_running === true,
               })}
               className="flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }}
             >
               {isSwitching && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
-              {isSwitching ? t('accountsSwitching') : hasRestartSelection ? t('accountsSwitchConfirmRestart') : t('accountsSwitchConfirm')}
+              {isSwitching ? t('accountsSwitching') : hasRunningClients ? t('accountsSwitchConfirmRestart') : t('accountsSwitchConfirm')}
             </button>
           </div>
         </>
@@ -195,38 +185,51 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t('accountsSwitchRestartTitle')}</span>
-          {runningHosts.length > 0 && (
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchSaveWork')}</span>
-          )}
-        </div>
-        {runningHosts.map((host) => (
-          <div
-            key={host.key}
-            className="rounded-[10px] border transition-colors"
-            style={{
-              borderColor: restartHosts[host.key] ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-outline-variant)',
-              backgroundColor: restartHosts[host.key] ? 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)' : 'transparent',
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t(!isCheckingHosts && !hostCheckFailed && hasRunningClients ? 'accountsSwitchRestartTitle' : 'accountsSwitchHostStatusTitle')}</span>
+          <button
+            type="button"
+            disabled={isSwitching || isCheckingHosts}
+            onClick={() => {
+              setIsCheckingHosts(true);
+              setHostCheckAttempt((attempt) => attempt + 1);
             }}
+            className="rounded px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
+            style={{ color: 'var(--md-sys-color-primary)' }}
           >
-            <StudioCheckbox
-              id={`switch-restart-${host.key}`}
-              checked={restartHosts[host.key]}
-              onCheckedChange={(checked) => setRestartHosts((previous) => ({ ...previous, [host.key]: checked }))}
-              enabled={!isSwitching}
-              className="flex w-full gap-3 px-3 py-3"
-              label={<span className="text-[14px] font-medium">{host.title}</span>}
-            />
-          </div>
-        ))}
-        {cli?.is_running && (
-          <div className="flex items-center justify-between gap-3 rounded-[10px] border px-3 py-3" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
-            <span className="text-[14px] font-medium" style={{ color: 'var(--md-sys-color-on-surface)' }}>Antigravity CLI</span>
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchCliRestartManually')}</span>
-          </div>
-        )}
-        {runningHosts.length === 0 && !cli?.is_running && (
-          <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
+            {t('accountsSwitchRefreshHosts')}
+          </button>
+        </div>
+        {isCheckingHosts ? (
+          <p role="status" className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchCheckingHosts')}</p>
+        ) : (
+          <>
+            {hostCheckFailed && (
+              <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchHostCheckFailed')}</p>
+            )}
+            {hasRunningClients ? (
+              <>
+                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchAutoRestartNotice')}</p>
+                <ul className="flex flex-col gap-2">
+                  {runningHosts.map((host) => (
+                    <li key={host.key} className="flex items-center justify-between gap-3 rounded-[10px] border px-3 py-3" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
+                      <span className="text-[14px] font-medium">{host.title}</span>
+                      <RotateCw size={16} aria-hidden="true" style={{ color: 'var(--md-sys-color-primary)' }} />
+                    </li>
+                  ))}
+                </ul>
+                {extension?.is_running && (
+                  <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>
+                )}
+              </>
+            ) : !hostCheckFailed && !cli?.is_running && (
+              <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
+            )}
+            {cli?.is_running && (
+              <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>
+                {t('accountsSwitchCliManualRestart')}
+              </p>
+            )}
+          </>
         )}
       </div>
     </StudioDialogScaffold>
