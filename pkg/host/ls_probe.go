@@ -34,6 +34,10 @@ type lsPortIdentity struct {
 	HostType       model.HostType
 	CommandLine    string
 	executablePath string
+	ancestryOwner  model.HostType
+	ancestryKey    string
+	startTime      uint64
+	cacheUnsafe    bool
 }
 
 type lsCachedPort struct {
@@ -97,7 +101,9 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 					continue
 				}
 				confirmed = true
-				lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
+				if !c.identity.cacheUnsafe {
+					lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
+				}
 				if email != "" {
 					return &email, nil
 				}
@@ -153,7 +159,7 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 	})
 	var result []lsCandidate
 	var failures []error
-	for _, snapshot := range snapshots {
+	for _, snapshot := range resolveProcessAncestry(snapshots) {
 		if err := ctx.Err(); err != nil {
 			return result, errors.Join(append(failures, err)...)
 		}
@@ -166,39 +172,49 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 			continue
 		}
 		owner, _ := languageServerHost(snapshot)
-		identity := lsPortIdentity{PID: snapshot.PID, HostType: owner, CommandLine: snapshot.CommandLine, executablePath: snapshot.executablePath}
-		var ports []int
-		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && port > 0 && port <= 65535 {
-			ports = append(ports, port)
-		}
-		if cached, ok := lsPortCache.Load(identity); ok {
-			ports = appendUniquePort(ports, cached.(lsCachedPort).Port)
-			if len(ports) > 0 {
-				result = append(result, lsCandidate{
-					PID:       snapshot.PID,
-					CSRFToken: token,
-					Ports:     ports,
-					identity:  identity,
-					findPorts: findPorts,
-				})
-				continue
-			}
-		}
-		// 命令行端口可能是 0；Windows 与 RPC 共用 netstat/PID 校验。
+		identity := lsPortIdentity{PID: snapshot.PID, HostType: owner, CommandLine: snapshot.CommandLine, executablePath: snapshot.executablePath, ancestryOwner: snapshot.ancestryOwner, ancestryKey: snapshot.ancestryKey, startTime: snapshot.startTime, cacheUnsafe: snapshot.startTimeUnverified || (snapshot.ancestryOwner != "" && snapshot.ancestryKey == "")}
+		// Both cached and command-line ports are hints only. A port can be
+		// reassigned while the original process is still alive.
 		discovered, err := findPorts(ctx, snapshot.PID)
 		if err != nil {
+			lsPortCache.Delete(identity)
 			failures = append(failures, err)
+			continue
+		}
+		var ports []int
+		if cached, ok := lsPortCache.Load(identity); ok && !identity.cacheUnsafe {
+			port := cached.(lsCachedPort).Port
+			if containsPort(discovered, port) {
+				ports = appendUniquePort(ports, port)
+			} else {
+				lsPortCache.Delete(identity)
+			}
+		}
+		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && containsPort(discovered, port) {
+			ports = appendUniquePort(ports, port)
 		}
 		for _, port := range discovered {
 			ports = appendUniquePort(ports, port)
 		}
 		if len(ports) > 0 {
 			result = append(result, lsCandidate{PID: snapshot.PID, CSRFToken: token, Ports: ports, identity: identity})
-		} else if err == nil {
+		} else {
 			failures = append(failures, fmt.Errorf("LS user status port unavailable for PID %d", snapshot.PID))
 		}
 	}
 	return result, errors.Join(failures...)
+}
+
+func containsPort(ports []int, port int) bool {
+	if port <= 0 || port > 65535 {
+		return false
+	}
+	for _, existing := range ports {
+		if existing == port {
+			return true
+		}
+	}
+	return false
 }
 
 func appendUniquePort(ports []int, port int) []int {

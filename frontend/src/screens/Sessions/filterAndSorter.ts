@@ -6,6 +6,7 @@
  */
 import {
   UNCATEGORIZED_WORKSPACE_KEY,
+  getSessionSources,
   type SessionCleanupRule,
   type SessionFilter,
   type SessionGroup,
@@ -114,34 +115,36 @@ export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
   };
 
   for (const s of sessions) {
-    switch (s.sourceType) {
-      case 'IDE':
-        counts.ideCount++;
-        break;
-      case 'STANDALONE_APP':
-        counts.appCount++;
-        break;
-      case 'CLI':
-        counts.cliCount++;
-        break;
-      case 'VSCODE':
-        counts.vscodeCount++;
-        break;
-      case 'INTELLIJ_IDEA':
-        counts.intellijCount++;
-        break;
-      case 'ANDROID_STUDIO':
-        counts.androidStudioCount++;
-        break;
-      case 'XCODE':
-        counts.xcodeCount++;
-        break;
-      case 'JETBRAINS':
-        counts.jetbrainsCount++;
-        break;
-      case 'ZED':
-        counts.zedCount++;
-        break;
+    for (const source of new Set(getSessionSources(s))) {
+      switch (source) {
+        case 'IDE':
+          counts.ideCount++;
+          break;
+        case 'STANDALONE_APP':
+          counts.appCount++;
+          break;
+        case 'CLI':
+          counts.cliCount++;
+          break;
+        case 'VSCODE':
+          counts.vscodeCount++;
+          break;
+        case 'INTELLIJ_IDEA':
+          counts.intellijCount++;
+          break;
+        case 'ANDROID_STUDIO':
+          counts.androidStudioCount++;
+          break;
+        case 'XCODE':
+          counts.xcodeCount++;
+          break;
+        case 'JETBRAINS':
+          counts.jetbrainsCount++;
+          break;
+        case 'ZED':
+          counts.zedCount++;
+          break;
+      }
     }
   }
 
@@ -194,7 +197,7 @@ export function applyFilterAndSort(
 
   const filtered = sessions.filter((session) => {
     // 1. 来源分栏过滤
-    if (activeSource !== null && session.sourceType !== activeSource) return false;
+    if (activeSource !== null && !getSessionSources(session).includes(activeSource)) return false;
 
     // 2. 指定工作区过滤
     if (cleanFilterWs !== null) {
@@ -465,7 +468,15 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.workspacePath === next.workspacePath &&
     previous.workspaceName === next.workspaceName &&
     previous.sourceType === next.sourceType &&
+    previous.sourceInferred === next.sourceInferred &&
+    previous.sourceDetectionIncomplete === next.sourceDetectionIncomplete &&
+    previous.sourceUnknown === next.sourceUnknown &&
+    JSON.stringify(previous.sourceHosts) === JSON.stringify(next.sourceHosts) &&
+    JSON.stringify(previous.sourceInferredHosts) === JSON.stringify(next.sourceInferredHosts) &&
+    JSON.stringify(previous.workspacePaths) === JSON.stringify(next.workspacePaths) &&
     previous.hostDetail === next.hostDetail &&
+    previous.directoryPath === next.directoryPath &&
+    previous.isSubagent === next.isSubagent &&
     previous.isAbnormal === next.isAbnormal &&
     previous.isEmpty === next.isEmpty &&
     previous.isPinned === next.isPinned

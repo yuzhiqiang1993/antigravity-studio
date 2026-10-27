@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -24,12 +25,29 @@ type ProcessSnapshot struct {
 	Executable  string
 	CommandLine string
 	// Exact /proc executable or argv[0], before command-line boundaries are flattened.
-	executablePath string
+	executablePath       string
+	ancestryOwner        model.HostType
+	ancestryPossible     uint8
+	ancestryKey          string
+	ancestryConflict     bool
+	startTime            uint64
+	startTimeCoarse      bool
+	startTimeUnverified  bool
+	executableUnverified bool
 }
 
 // ProcessProbe 跨平台进程探针实现
+type processIdentity struct {
+	ppid  int
+	start uint64
+	path  string
+}
+
 type ProcessProbe struct {
-	runCommand probeCommandRunner
+	runCommand       probeCommandRunner
+	darwinTable      func() (map[int]processIdentity, error)
+	darwinIdentity   func(int) (processIdentity, error)
+	darwinCandidates []string
 }
 
 func (p *ProcessProbe) run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -63,6 +81,11 @@ func (p *ProcessProbe) ScanProcesses(ctx context.Context) ([]ProcessSnapshot, er
 }
 
 func (p *ProcessProbe) scanProcessesDarwin(ctx context.Context) ([]ProcessSnapshot, error) {
+	table := p.darwinTable
+	if table == nil {
+		table = darwinProcessTable
+	}
+	before, _ := table()
 	out, err := p.run(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,args=")
 	if err != nil {
 		return nil, fmt.Errorf("ps command failed: %w", err)
@@ -88,13 +111,76 @@ func (p *ProcessProbe) scanProcessesDarwin(ctx context.Context) ([]ProcessSnapsh
 		args = strings.TrimSpace(args[len(fields[1]):])
 		comm := commandExecutable(args)
 		snapshots = append(snapshots, ProcessSnapshot{
-			PID:         pid,
-			PPID:        ppid,
-			Executable:  comm,
-			CommandLine: args,
+			PID: pid, PPID: ppid, Executable: comm, CommandLine: args,
+			startTimeUnverified: true, executableUnverified: true,
 		})
 	}
-	return snapshots, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	identity := p.darwinIdentity
+	if identity == nil {
+		identity = darwinProcessIdentity
+	}
+	enrichDarwinProcesses(snapshots, before, identity, p.darwinCandidates)
+	return snapshots, nil
+}
+
+func commandMatchesExecutable(command, executable string) bool {
+	if executable == "" {
+		return false
+	}
+	command = strings.TrimSpace(command)
+	return commandExecutable(command) == executable || command == executable ||
+		strings.HasPrefix(command, executable+" ") || strings.HasPrefix(command, executable+"\t")
+}
+
+// Only inspect candidate processes and their ancestors; verify they did not change
+// between the kernel table captured before ps and the subsequent path lookup.
+func enrichDarwinProcesses(snapshots []ProcessSnapshot, before map[int]processIdentity, lookup func(int) (processIdentity, error), candidates []string) {
+	byPID := make(map[int]int, len(snapshots))
+	for i, s := range snapshots {
+		byPID[s.PID] = i
+	}
+	selected := make(map[int]bool)
+	for _, s := range snapshots {
+		if !isLanguageServerProcess(s) {
+			if _, ok := ClassifyHost(s); !ok {
+				matched := false
+				for _, executable := range candidates {
+					if commandMatchesExecutable(s.CommandLine, executable) {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+			}
+		}
+		for pid := s.PID; pid > 1 && !selected[pid]; {
+			index, ok := byPID[pid]
+			if !ok {
+				break
+			}
+			selected[pid] = true
+			pid = snapshots[index].PPID
+		}
+	}
+	for pid := range selected {
+		index := byPID[pid]
+		s := &snapshots[index]
+		previous, ok := before[pid]
+		if !ok || previous.start == 0 || previous.ppid != s.PPID {
+			continue
+		}
+		current, err := lookup(pid)
+		if err != nil || current.start != previous.start || current.ppid != previous.ppid || current.path == "" {
+			continue
+		}
+		s.startTime, s.startTimeUnverified = current.start, false
+		s.executablePath, s.executableUnverified = current.path, false
+	}
 }
 
 func (p *ProcessProbe) scanProcessesLinux(ctx context.Context) ([]ProcessSnapshot, error) {
@@ -118,8 +204,11 @@ func (p *ProcessProbe) scanProcessesLinuxAt(ctx context.Context, procRoot string
 					continue
 				}
 				processDir := filepath.Join(procRoot, name)
+				beforeStat, _ := os.ReadFile(filepath.Join(processDir, "stat"))
+				beforePPID, beforeStart := linuxStatIdentity(beforeStat)
 				cmdlineBytes, _ := os.ReadFile(filepath.Join(processDir, "cmdline"))
 				executable, err := os.Readlink(filepath.Join(processDir, "exe"))
+				executableUnverified := err != nil
 				if err != nil {
 					executable, _, _ = strings.Cut(string(cmdlineBytes), "\x00")
 				}
@@ -130,6 +219,7 @@ func (p *ProcessProbe) scanProcessesLinuxAt(ctx context.Context, procRoot string
 				statStr := string(statBytes)
 				comm := ""
 				ppid := 0
+				var startTime uint64
 				if lIdx := strings.Index(statStr, "("); lIdx != -1 {
 					if rIdx := strings.LastIndex(statStr, ")"); rIdx != -1 && rIdx > lIdx {
 						comm = statStr[lIdx+1 : rIdx]
@@ -137,7 +227,14 @@ func (p *ProcessProbe) scanProcessesLinuxAt(ctx context.Context, procRoot string
 						if len(rest) >= 2 {
 							ppid, _ = strconv.Atoi(rest[1])
 						}
+						if len(rest) > 19 {
+							startTime, _ = strconv.ParseUint(rest[19], 10, 64)
+						}
 					}
+				}
+				stable := startTime != 0 && beforeStart == startTime && beforePPID == ppid
+				if !stable {
+					executableUnverified = true
 				}
 				if comm == "" && cmdline != "" {
 					comm = strings.Fields(cmdline)[0]
@@ -145,11 +242,15 @@ func (p *ProcessProbe) scanProcessesLinuxAt(ctx context.Context, procRoot string
 
 				if comm != "" || cmdline != "" {
 					snapshots = append(snapshots, ProcessSnapshot{
-						PID:            pid,
-						PPID:           ppid,
-						Executable:     comm,
-						CommandLine:    cmdline,
-						executablePath: executable,
+						PID:                  pid,
+						PPID:                 ppid,
+						Executable:           comm,
+						CommandLine:          cmdline,
+						executablePath:       executable,
+						startTime:            startTime,
+						startTimeCoarse:      true,
+						startTimeUnverified:  !stable,
+						executableUnverified: executableUnverified,
 					})
 				}
 			}
@@ -163,9 +264,31 @@ func (p *ProcessProbe) scanProcessesLinuxAt(ctx context.Context, procRoot string
 	return p.scanProcessesGeneric(ctx)
 }
 
+func linuxStatIdentity(data []byte) (int, uint64) {
+	end := strings.LastIndexByte(string(data), ')')
+	if end < 0 {
+		return 0, 0
+	}
+	fields := strings.Fields(string(data[end+1:]))
+	if len(fields) <= 19 {
+		return 0, 0
+	}
+	ppid, _ := strconv.Atoi(fields[1])
+	start, _ := strconv.ParseUint(fields[19], 10, 64)
+	return ppid, start
+}
+
+// CIM exposes creation times at microsecond precision; native FILETIME has 100 ns precision.
+func windowsProcessStartTime(nanoseconds int64) uint64 {
+	if nanoseconds <= 0 {
+		return 0
+	}
+	return uint64(nanoseconds / int64(time.Microsecond) * int64(time.Microsecond))
+}
+
 func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnapshot, error) {
 	// 执行 PowerShell 获取完整命令行与父进程 PID
-	psScript := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.CommandLine)\" }"
+	psScript := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-CimInstance Win32_Process | ForEach-Object { $started = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } else { '' }; \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$started`t$($_.ExecutablePath)`t$($_.CommandLine)\" }"
 	out, err := p.run(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
 	if err != nil {
 		// tasklist 没有路径和命令行，不能据此确认宿主归属或安全终止进程。
@@ -175,11 +298,11 @@ func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnaps
 	var snapshots []ProcessSnapshot
 	scanner := bufio.NewScanner(bytes.NewReader(out))
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+		line := strings.TrimSuffix(scanner.Text(), "\r")
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		parts := strings.SplitN(line, "\t", 4)
+		parts := strings.SplitN(line, "\t", 6)
 		if len(parts) < 3 {
 			continue
 		}
@@ -190,22 +313,37 @@ func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnaps
 		}
 		name := strings.TrimSpace(parts[2])
 		cmdLine := ""
+		var startTime uint64
+		var executablePath string
 		if len(parts) >= 4 {
-			cmdLine = strings.TrimSpace(parts[3])
+			if started, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(parts[3])); err == nil {
+				startTime = windowsProcessStartTime(started.UnixNano())
+			}
+		}
+		if len(parts) >= 5 {
+			executablePath = strings.TrimSpace(parts[4])
+		}
+		if len(parts) >= 6 {
+			cmdLine = strings.TrimSpace(parts[5])
 		}
 		if cmdLine == "" {
-			// CIM 对其他用户/权限受限进程可能省略命令行，不能用裸名称冒充归属证据。
-			lowerName := strings.ToLower(name)
-			if strings.Contains(lowerName, "antigravity") || strings.HasPrefix(lowerName, "language_server") || lowerName == "agy.exe" || isVsCodeMainProcess(ProcessSnapshot{Executable: name}) {
-				return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
+			s := ProcessSnapshot{Executable: name, executablePath: executablePath}
+			if !isLanguageServerProcess(s) {
+				if host, ok := ClassifyHost(s); ok && host != model.HostTypeExtension {
+					return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
+				}
 			}
-			continue
+			// Keep unknown processes as ancestry evidence, not as product identity.
 		}
 		snapshots = append(snapshots, ProcessSnapshot{
-			PID:         pid,
-			PPID:        ppid,
-			Executable:  name,
-			CommandLine: cmdLine,
+			PID:                  pid,
+			PPID:                 ppid,
+			Executable:           name,
+			CommandLine:          cmdLine,
+			startTime:            startTime,
+			startTimeUnverified:  startTime == 0,
+			executablePath:       executablePath,
+			executableUnverified: executablePath == "",
 		})
 	}
 	return snapshots, scanner.Err()
@@ -227,10 +365,11 @@ func (p *ProcessProbe) scanProcessesGeneric(ctx context.Context) ([]ProcessSnaps
 			if err1 == nil && err2 == nil && pid > 0 {
 				args := strings.Join(fields[7:], " ")
 				snapshots = append(snapshots, ProcessSnapshot{
-					PID:         pid,
-					PPID:        ppid,
-					Executable:  fields[7],
-					CommandLine: args,
+					PID:                 pid,
+					PPID:                ppid,
+					Executable:          fields[7],
+					CommandLine:         args,
+					startTimeUnverified: true,
 				})
 			}
 		}
@@ -285,7 +424,7 @@ func (p *ProcessProbe) DetectHosts(ctx context.Context) ([]model.HostInfo, error
 	var results []model.HostInfo
 	myPid := os.Getpid()
 
-	for _, s := range snapshots {
+	for _, s := range resolveProcessAncestry(snapshots) {
 		if s.PID == myPid {
 			continue
 		}

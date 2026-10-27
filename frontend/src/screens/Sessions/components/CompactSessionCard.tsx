@@ -21,7 +21,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
-import { resolveSourceDisplayName } from '../types';
+import { getSessionSources, isSessionSourceInferred, resolveSourceDisplayName } from '../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface CompactSessionCardProps {
@@ -135,54 +135,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // 渲染不同宿主来源专属胶囊
-  const sourceLabel = resolveSourceDisplayName(session.sourceType, session.hostDetail);
-  const renderSourceBadge = () => {
-    switch (session.sourceType) {
-      case 'VSCODE':
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <Code2 size={11} />
-            <span>{sourceLabel}</span>
-          </div>
-        );
-      case 'STANDALONE_APP':
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <Sparkles size={11} />
-            <span>{sourceLabel}</span>
-          </div>
-        );
-      case 'IDE':
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <Laptop size={11} />
-            <span>{sourceLabel}</span>
-          </div>
-        );
-      case 'CLI':
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <Terminal size={11} />
-            <span>{sourceLabel}</span>
-          </div>
-        );
-      case 'INTELLIJ_IDEA':
-      case 'JETBRAINS':
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <Terminal size={11} />
-            <span>{sourceLabel}</span>
-          </div>
-        );
-      default:
-        return (
-          <div className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
-            <span>{sourceLabel}</span>
-          </div>
-        );
-    }
-  };
+  const sources = getSessionSources(session);
 
   return (
     <div
@@ -334,7 +287,26 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
           )}
 
           {/* 宿主来源微胶囊 */}
-          {renderSourceBadge()}
+          {sources.map((source) => {
+            const Icon = source === 'VSCODE' ? Code2 : source === 'STANDALONE_APP' ? Sparkles : source === 'IDE' ? Laptop : source === 'CLI' || source === 'INTELLIJ_IDEA' || source === 'JETBRAINS' ? Terminal : null;
+            const label = resolveSourceDisplayName(source, session.sourceType === source ? session.hostDetail : undefined);
+            return (
+              <div key={source} className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
+                {Icon && <Icon size={11} />}
+                <span>{isSessionSourceInferred(session, source) ? t('sessionsSourceInferred' as never, { host: label }) : label}</span>
+              </div>
+            );
+          })}
+          {(session.sourceUnknown || sources.length === 0) && (
+            <div className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
+              {t('sessionsSourceUnknown' as never)}
+            </div>
+          )}
+          {session.sourceDetectionIncomplete && (
+            <div className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
+              {t('sessionsSourceIncompleteBadge' as never)}
+            </div>
+          )}
 
           {/* 上次刷新相对时间 */}
           <div className="flex items-center gap-1 text-xs text-[var(--studio-text-muted,#64748B)]">

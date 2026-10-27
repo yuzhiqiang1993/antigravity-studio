@@ -3,7 +3,9 @@ package service
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,9 +74,18 @@ func (s *StudioService) sessionRoots() []sessionRoot {
 
 // buildSessionCatalog 汇总三端会话，返回未经查询条件过滤的完整目录。
 func (s *StudioService) buildSessionCatalog() []model.SessionItem {
-	candidates := s.collectSessionCandidates()
+	items, _ := s.buildSessionCatalogWithStatus()
+	return items
+}
+
+// buildSessionCatalogWithStatus 保留同一次来源扫描的完整性状态，即使没有候选会话。
+func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bool) {
+	references := s.collectSessionReferences()
+	candidates, catalogIncomplete := s.collectSessionCandidatesWithStatus(references)
+	subagents, subagentIncomplete := s.sessionCandidateSubagentsWithStatus(candidates)
+	references.incomplete = references.incomplete || catalogIncomplete || subagentIncomplete
 	if len(candidates) == 0 {
-		return nil
+		return nil, references.incomplete
 	}
 
 	tokensBySession := map[string]int64{}
@@ -84,16 +95,31 @@ func (s *StudioService) buildSessionCatalog() []model.SessionItem {
 		}
 	}
 
-	subagents := s.subagentChildIndex()
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 
 	items := make([]model.SessionItem, 0, len(candidates))
 	physicalRank := make(map[string]bool, len(candidates))
+	inferred := make(map[string]map[string]bool, len(candidates))
+	fallbackRoot := make(map[string]string, len(candidates))
 	indexOf := make(map[string]int, len(candidates))
 	for _, candidate := range candidates {
+		if _, err := resolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
+			references.incomplete = true
+		}
 		item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, tokensBySession)
 		if !ok {
 			continue
+		}
+		custom, _ := s.readSessionCustomMeta(candidate.id, candidate.root)
+		if source := declaredSessionSource(custom.HostClient); source != "" {
+			references.add(item.ID, source)
+		}
+		if physical {
+			if inferred[item.ID] == nil {
+				inferred[item.ID] = make(map[string]bool)
+			}
+			// Physical roots are hints; legacy source_type may contain a weak UUID fingerprint.
+			inferred[item.ID][candidate.root.sourceType] = true
 		}
 		// 同一 ID 可能在多个根目录同时被索引（如 App 索引里残留的 CLI 记录），
 		// 只有真正持有物理会话文件的根才应宣称归属，否则会让来源分面整体偏移。
@@ -105,10 +131,29 @@ func (s *StudioService) buildSessionCatalog() []model.SessionItem {
 			continue
 		}
 		indexOf[item.ID] = len(items)
+		fallbackRoot[item.ID] = candidate.root.sourceType
 		physicalRank[item.ID] = physical
 		items = append(items, item)
 	}
-	return items
+	for i := range items {
+		item := &items[i]
+		if !physicalRank[item.ID] {
+			inferred[item.ID] = map[string]bool{fallbackRoot[item.ID]: true}
+		}
+		item.SourceHosts = []string{}
+		item.SourceInferredHosts = []string{}
+		for _, source := range []string{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceCLI, model.SessionSourceVSCode} {
+			if references.byID[item.ID][source] {
+				item.SourceHosts = append(item.SourceHosts, source)
+			} else if inferred[item.ID][source] && (source != model.SessionSourceStandaloneApp || len(references.byID[item.ID]) == 0) {
+				item.SourceHosts = append(item.SourceHosts, source)
+				item.SourceInferredHosts = append(item.SourceInferredHosts, source)
+			}
+		}
+		item.SourceInferred = len(item.SourceInferredHosts) > 0
+		item.SourceDetectionIncomplete = references.incomplete
+	}
+	return items, references.incomplete
 }
 
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
@@ -116,29 +161,35 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	candidates := s.collectSessionCandidates()
-	subagents := s.subagentChildIndex()
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
-	var root sessionRoot
-	var sourceType model.SessionSourceType
-	found := false
-	for _, candidate := range candidates {
-		if candidate.id != sessionID {
-			continue
+	findTarget := func(candidates []sessionCandidate) (sessionRoot, model.SessionSourceType, bool) {
+		subagents := s.sessionCandidateSubagents(candidates)
+		var root sessionRoot
+		var sourceType model.SessionSourceType
+		found := false
+		for _, candidate := range candidates {
+			if candidate.id != sessionID {
+				continue
+			}
+			item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
+			if !ok {
+				continue
+			}
+			if physical {
+				return candidate.root, item.SourceType, true
+			}
+			if !found {
+				root, sourceType, found = candidate.root, item.SourceType, true
+			}
 		}
-		item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
-		if !ok {
-			continue
-		}
-		if physical {
-			return candidate.root, item.SourceType, nil
-		}
-		if !found {
-			root, sourceType, found = candidate.root, item.SourceType, true
-		}
+		return root, sourceType, found
 	}
-	if found {
-		return root, sourceType, nil
+	// Existing targets are resolved before reading new display references.
+	if root, source, found := findTarget(s.collectSessionCandidates()); found {
+		return root, source, nil
+	}
+	if root, source, found := findTarget(s.collectSessionCandidatesWithReferences(s.collectSessionReferences())); found {
+		return root, source, nil
 	}
 	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 }
@@ -148,17 +199,39 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 // 与 CMP 一致，三个物理根各自独立发现 ID，不跨根去重：某个 ID 可能同时
 // 出现在 App 索引与 CLI 历史中，归属由“谁真正持有物理文件”在解析阶段裁定。
 func (s *StudioService) collectSessionCandidates() []sessionCandidate {
+	return s.collectSessionCandidatesWithReferences(sessionReferences{})
+}
+
+func (s *StudioService) collectSessionCandidatesWithReferences(references sessionReferences) []sessionCandidate {
+	candidates, _ := s.collectSessionCandidatesWithStatus(references)
+	return candidates
+}
+
+func (s *StudioService) collectSessionCandidatesWithStatus(references sessionReferences) ([]sessionCandidate, bool) {
 	var candidates []sessionCandidate
+	incomplete := false
 	dup := make(map[string]bool)
 
 	for _, root := range s.sessionRoots() {
-		if fi, err := os.Stat(root.rootDir); err != nil || !fi.IsDir() {
+		fi, err := os.Stat(root.rootDir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !fi.IsDir() {
+			incomplete = true
+			continue
+		}
+		if _, err := os.ReadDir(root.rootDir); err != nil {
+			incomplete = true
 			continue
 		}
 
 		var index map[string]session.AgyHubSummaryItem
 		if root.sourceType == model.SessionSourceStandaloneApp {
-			index = session.DecodeAgyHubSummaries(filepath.Join(root.rootDir, "agyhub_summaries_proto.pb"))
+			index, err = session.DecodeAgyHubSummariesWithStatus(filepath.Join(root.rootDir, "agyhub_summaries_proto.pb"))
+			if err != nil {
+				incomplete = true
+			}
 		}
 		var cliHistory map[string]session.CliConversation
 		if root.sourceType == model.SessionSourceCLI {
@@ -166,7 +239,10 @@ func (s *StudioService) collectSessionCandidates() []sessionCandidate {
 		}
 		var rows map[string]appSessionRow
 		if root.sourceType == model.SessionSourceStandaloneApp {
-			rows = s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db"))
+			rows, err = s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db"))
+			if err != nil {
+				incomplete = true
+			}
 		}
 
 		deleted := loadDeletedSessionIDs(root.rootDir)
@@ -177,14 +253,18 @@ func (s *StudioService) collectSessionCandidates() []sessionCandidate {
 		for id := range cliHistory {
 			ids = append(ids, id)
 		}
-		ids = append(ids, listConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))...)
+		physicalIDs, err := listConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			incomplete = true
+		}
+		ids = append(ids, physicalIDs...)
 
 		for _, id := range ids {
 			if id == "" || deleted[id] || !session.IsValidSessionID(id) {
 				continue
 			}
 			// 同一根目录内（索引 + 文件）只保留一条候选。
-			rootKey := root.sourceType + ":" + id
+			rootKey := root.rootDir + "\x00" + id
 			if dup[rootKey] {
 				continue
 			}
@@ -211,7 +291,30 @@ func (s *StudioService) collectSessionCandidates() []sessionCandidate {
 			candidates = append(candidates, candidate)
 		}
 	}
-	return candidates
+	// Append newly discovered transcript-only candidates after all legacy candidates,
+	// so additional display evidence cannot redirect an existing mutation target.
+	for _, root := range s.sessionRoots() {
+		deleted := loadDeletedSessionIDs(root.rootDir)
+		for id := range references.byID {
+			rootKey := root.rootDir + "\x00" + id
+			if dup[rootKey] || deleted[id] {
+				continue
+			}
+			if !fileExists(filepath.Join(root.rootDir, "conversations", id+".db")) &&
+				!fileExists(filepath.Join(root.rootDir, "conversations", id+".pb")) {
+				transcript, err := resolveTranscriptPathWithStatus(filepath.Join(root.rootDir, "brain", id))
+				if err != nil {
+					incomplete = true
+				}
+				if transcript == "" {
+					continue
+				}
+			}
+			dup[rootKey] = true
+			candidates = append(candidates, sessionCandidate{id: id, root: root})
+		}
+	}
+	return candidates, incomplete
 }
 
 // resolveSessionCandidate 将候选会话解析为主列表条目；返回 false 表示应被丢弃。
@@ -420,6 +523,22 @@ func sessionSourceCompatible(declared, physical model.SessionSourceType) bool {
 	}
 }
 
+// declaredSessionSource accepts known host declarations, not the legacy parser's
+// default-to-IDE fallback for unrecognized strings.
+func declaredSessionSource(raw string) model.SessionSourceType {
+	normalized := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(raw))), "_")
+	normalized = strings.ReplaceAll(normalized, "-", "_")
+	switch normalized {
+	case "standalone_app", "standalone", "app", "antigravity", "antigravity_2.0", "antigravity2.0", "antigravity_2", "antigravity2", "antigravity_2_0", "antigravity_app", "antigravityapp", "agyhub", "agy_hub", "hub",
+		"cli", "antigravity_cli", "antigravitycli", "agy", "terminal", "cortex_trajectory_source_cli",
+		"vscode", "vs_code", "visual_studio_code", "visual_studio", "visualstudio", "extension", "vscode_extension", "code",
+		"ide", "antigravity_ide", "antigravityide", "cockpit", "cockpit_plugin", "plugin", "cortex_trajectory_source_ide":
+		return sessionSourceTypeFromDB(normalized)
+	default:
+		return ""
+	}
+}
+
 // sessionSourceTypeFromClientMeta 解析 custom-meta 中的宿主声明。
 func sessionSourceTypeFromClientMeta(raw string) model.SessionSourceType {
 	normalized := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(raw))), "_")
@@ -458,33 +577,44 @@ func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 }
 
 // loadAppSessionRows 读取 App 端 conversation_summaries.db 作为解析兜底。
-func (s *StudioService) loadAppSessionRows(dbPath string) map[string]appSessionRow {
+func (s *StudioService) loadAppSessionRows(dbPath string) (map[string]appSessionRow, error) {
 	rows := make(map[string]appSessionRow)
-	if !fileExists(dbPath) {
-		return rows
+	info, err := os.Stat(dbPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return rows, nil
 	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbPath))
 	if err != nil {
-		return rows
+		return rows, err
+	}
+	if !info.Mode().IsRegular() {
+		return rows, fmt.Errorf("invalid App summary database")
+	}
+	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return rows, err
 	}
 	defer db.Close()
 
 	result, err := db.Query(`SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris, source
 	                         FROM conversation_summaries`)
 	if err != nil {
-		return rows
+		return rows, err
 	}
 	defer result.Close()
 
+	invalid := false
 	for result.Next() {
-		var id, title, preview, lastMod, urisJSON, source string
-		var stepCount int
+		var id string
+		var title, preview, lastMod, urisJSON, source sql.NullString
+		var stepCount sql.NullInt64
 		if err := result.Scan(&id, &title, &preview, &stepCount, &lastMod, &urisJSON, &source); err != nil {
+			invalid = true
 			continue
 		}
-		row := appSessionRow{title: title, preview: preview, source: source, stepCount: stepCount, lastModTime: lastMod}
+		row := appSessionRow{title: title.String, preview: preview.String, source: source.String, stepCount: int(stepCount.Int64), lastModTime: lastMod.String}
 		var uris []string
-		if json.Unmarshal([]byte(urisJSON), &uris) == nil {
+		if json.Unmarshal([]byte(urisJSON.String), &uris) == nil {
 			for _, uri := range uris {
 				if cleaned := sanitizeSessionWorkspace(uri); cleaned != "" {
 					row.workspaces = append(row.workspaces, cleaned)
@@ -493,16 +623,36 @@ func (s *StudioService) loadAppSessionRows(dbPath string) map[string]appSessionR
 		}
 		rows[id] = row
 	}
-	return rows
+	if err := result.Err(); err != nil {
+		return rows, err
+	}
+	if invalid {
+		return rows, fmt.Errorf("invalid App summary row")
+	}
+	return rows, nil
 }
 
-// subagentChildIndex 预扫描三端 brain 目录下的 subagents 元数据，O(1) 判定子代理。
-func (s *StudioService) subagentChildIndex() map[string]bool {
+func (s *StudioService) sessionCandidateSubagents(candidates []sessionCandidate) map[string]bool {
+	children, _ := s.sessionCandidateSubagentsWithStatus(candidates)
+	return children
+}
+
+// sessionCandidateSubagentsWithStatus 预扫描各根的子代理元数据。
+func (s *StudioService) sessionCandidateSubagentsWithStatus(candidates []sessionCandidate) (map[string]bool, bool) {
 	children := make(map[string]bool)
+	incomplete := false
+	for _, candidate := range candidates {
+		if candidate.index != nil && candidate.index.IsSubagent {
+			children[candidate.id] = true
+		}
+	}
 	for _, root := range s.sessionRoots() {
 		brainDir := filepath.Join(root.rootDir, "brain")
 		entries, err := os.ReadDir(brainDir)
 		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				incomplete = true
+			}
 			continue
 		}
 		for _, entry := range entries {
@@ -512,6 +662,9 @@ func (s *StudioService) subagentChildIndex() map[string]bool {
 			subagentDir := filepath.Join(brainDir, entry.Name(), ".system_generated", "subagents")
 			files, err := os.ReadDir(subagentDir)
 			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					incomplete = true
+				}
 				continue
 			}
 			for _, file := range files {
@@ -522,14 +675,14 @@ func (s *StudioService) subagentChildIndex() map[string]bool {
 			}
 		}
 	}
-	return children
+	return children, incomplete
 }
 
 // listConversationSessionIDs 列出 conversations 目录下的会话 ID（.db / .pb）。
-func listConversationSessionIDs(conversationsDir string) []string {
+func listConversationSessionIDs(conversationsDir string) ([]string, error) {
 	entries, err := os.ReadDir(conversationsDir)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -542,7 +695,7 @@ func listConversationSessionIDs(conversationsDir string) []string {
 		}
 		ids = append(ids, strings.TrimSuffix(name, filepath.Ext(name)))
 	}
-	return ids
+	return ids, nil
 }
 
 // loadDeletedSessionIDs 读取根目录下的删除墓碑清单（对齐 CMP loadDeletedSessionIds）。
@@ -562,14 +715,27 @@ func loadDeletedSessionIDs(rootDir string) map[string]bool {
 
 // resolveTranscriptPath 优先 transcript.jsonl，缺失或为空时回退 transcript_full.jsonl。
 func resolveTranscriptPath(brainDir string) string {
+	path, _ := resolveTranscriptPathWithStatus(brainDir)
+	return path
+}
+
+func resolveTranscriptPathWithStatus(brainDir string) (string, error) {
 	logsDir := filepath.Join(brainDir, ".system_generated", "logs")
+	var statErr error
 	for _, name := range []string{"transcript.jsonl", "transcript_full.jsonl"} {
 		path := filepath.Join(logsDir, name)
-		if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Size() > 0 {
-			return path
+		info, err := os.Stat(path)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				statErr = errors.Join(statErr, err)
+			}
+			continue
+		}
+		if !info.IsDir() && info.Size() > 0 {
+			return path, statErr
 		}
 	}
-	return ""
+	return "", statErr
 }
 
 // transcriptHasSubagentMarkerFile 检查转录前 5 行是否带有子代理特征。

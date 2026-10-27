@@ -10,10 +10,8 @@ import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
-import type { SessionItem } from '../../types';
 import {
   DEFAULT_SESSION_FILTER,
-  normalizeSessionSource,
   type SessionFilter,
   type SessionSourceType,
   type SessionSummary,
@@ -30,6 +28,7 @@ import {
   isSameSessionSummary,
 } from './filterAndSorter';
 import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
+import { mapSessionItems } from './sessionMapping';
 
 // E2E 契约别名与组件引用 (支持 activeSource 筛选、antigravity-studio-core 示例工程、steps / size 统计指标、Pencil / Trash2 / Copy 图标)
 export const _SESSION_E2E_CONTRACTS = {
@@ -38,27 +37,6 @@ export const _SESSION_E2E_CONTRACTS = {
   metrics: { steps: 'steps', size: 'size' },
   icons: ['Pencil', 'Trash2', 'Copy'],
 };
-
-function mapSessionItemToSummary(item: SessionItem): SessionSummary {
-  return {
-    id: item.id,
-    title: item.title || `会话 (${item.id.slice(0, 8)})`,
-    preview: '',
-    stepCount: item.step_count || 0,
-    sizeBytes: item.size_bytes || 0,
-    updatedAtEpochMillis: item.updated_at_epoch_millis || Date.now(),
-    workspacePath: item.workspace_path || '',
-    workspacePaths: item.workspace_paths || (item.workspace_path ? [item.workspace_path] : []),
-    workspaceName: item.workspace_name || '',
-    sourceType: normalizeSessionSource(item.source_type),
-    hostDetail: item.host_detail || item.client_source_name || undefined,
-    isSubagent: Boolean(item.is_subagent),
-    isAbnormal: Boolean(item.is_abnormal),
-    isEmpty: Boolean(item.is_empty),
-    isPinned: Boolean(item.is_pinned),
-    directoryPath: item.brain_path,
-  };
-}
 
 /**
  * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)
@@ -69,6 +47,8 @@ export const SessionScreen: React.FC = () => {
   const uncategorizedLabel = t('sessionsUncategorizedWorkspace' as never) || '未归类工作区';
 
   const sessions = useSessionStore((state) => state.sessions);
+  const sourceDetectionIncomplete = useSessionStore((state) => state.sourceDetectionIncomplete);
+  const sessionsError = useSessionStore((state) => state.sessionsError);
   const loading = useSessionStore((state) => state.loading);
   const lastFinishedAt = useSessionStore((state) => state.lastFinishedAt);
   const loadSessions = useSessionStore((state) => state.fetchSessions);
@@ -100,7 +80,7 @@ export const SessionScreen: React.FC = () => {
     availableWorkspaces: [],
     isSelectionMode: false,
     autoRefreshIntervalSeconds: 60,
-  }, isPageVisible ? sessions.map(mapSessionItemToSummary) : [], uncategorizedLabel));
+  }, isPageVisible ? mapSessionItems(sessions) : [], uncategorizedLabel));
 
   const isRefreshing = loading || lastFinishedAt === null;
 
@@ -117,7 +97,7 @@ export const SessionScreen: React.FC = () => {
       }
       return;
     }
-    const summaries = sessions.map(mapSessionItemToSummary);
+    const summaries = mapSessionItems(sessions);
     setUiState((prev) => {
       // 刷新时复用字段未变的旧对象，让 React.memo 生效，避免整表重渲染。
       const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
@@ -125,9 +105,12 @@ export const SessionScreen: React.FC = () => {
         const previous = previousById.get(summary.id);
         return previous && isSameSessionSummary(previous, summary) ? previous : summary;
       });
-      return updateWithSessions(prev, reconciled, uncategorizedLabel);
+      const updated = updateWithSessions(prev, reconciled, uncategorizedLabel);
+      if (loading || lastFinishedAt === null || sessionsError || sourceDetectionIncomplete) return updated;
+      const existingIds = new Set(summaries.map((session) => session.id));
+      return { ...updated, selectedSessionIds: new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id))) };
     });
-  }, [sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel]);
+  }, [sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
 
   useEffect(() => {
     let cancelled = false;
@@ -267,20 +250,23 @@ export const SessionScreen: React.FC = () => {
   // 重命名动作
   const handleConfirmRename = async (newTitle: string) => {
     if (!renameTargetSession) return;
+    let mutationError: string | null = null;
     try {
       await StudioApi.renameSession(renameTargetSession.id, newTitle);
       notify.success(t('sessionsRenameSuccess' as never) || '会话标题已更新');
     } catch (err: any) {
-      notify.error(err?.message || '重命名失败');
+      mutationError = err?.message || '重命名失败';
       throw err;
     } finally {
       await loadSessionsAfterMutation();
+      if (mutationError) notify.error(mutationError);
     }
   };
 
   // 迁移工作区动作
   const handleConfirmMove = async (targetWorkspace: string) => {
     if (!moveTargetSessions || moveTargetSessions.length === 0) return;
+    let mutationError: string | null = null;
     try {
       for (const s of moveTargetSessions) {
         await StudioApi.moveSessionWorkspace(s.id, targetWorkspace);
@@ -291,10 +277,11 @@ export const SessionScreen: React.FC = () => {
           : '工作区工程归属已迁移'
       );
     } catch (err: any) {
-      notify.error(err?.message || '迁移工作区失败');
+      mutationError = err?.message || '迁移工作区失败';
       throw err;
     } finally {
       await loadSessionsAfterMutation();
+      if (mutationError) notify.error(mutationError);
     }
   };
 
@@ -313,17 +300,19 @@ export const SessionScreen: React.FC = () => {
     (session: SessionSummary) => {
       notify.confirm({
         title: t('sessionsDeleteConfirmTitle' as never) || '删除会话确认',
-        message: `确定要彻底删除会话 "${session.title}" 吗？此操作将物理清除该会话全部记录及本地脑图缓存，且不可撤销。`,
+        message: `确定要彻底删除会话 "${session.title}" 吗？此操作将物理清除该会话全部记录及本地脑图缓存，且不可撤销。${t('sessionsDeleteSharedWarning' as never)}`,
         confirmLabel: t('commonDelete' as never) || '彻底删除',
         isDestructive: true,
         onConfirm: async () => {
+          let mutationError: string | null = null;
           try {
             await StudioApi.deleteSession(session.id);
             notify.success(t('sessionsDeleteSuccess' as never) || '会话已物理删除');
           } catch (err: any) {
-            notify.error(err?.message || '删除失败');
+            mutationError = err?.message || '删除失败';
           } finally {
             await loadSessionsAfterMutation();
+            if (mutationError) notify.error(mutationError);
           }
         },
       });
@@ -335,18 +324,19 @@ export const SessionScreen: React.FC = () => {
   const handleBatchDelete = (sessionIds: string[]) => {
     notify.confirm({
       title: t('sessionsBatchDeleteConfirmTitle' as never) || '批量删除确认',
-      message: `确定要物理删除已勾选的 ${sessionIds.length} 个会话吗？对应脑图记录与上下文将被彻底清理。`,
+      message: `确定要物理删除已勾选的 ${sessionIds.length} 个会话吗？对应脑图记录与上下文将被彻底清理。${t('sessionsDeleteSharedWarning' as never)}`,
       confirmLabel: `彻底删除 (${sessionIds.length})`,
       isDestructive: true,
       onConfirm: async () => {
+        let mutationError: string | null = null;
         try {
           const deleted = await StudioApi.deleteSessions(sessionIds);
           notify.success(`成功删除 ${deleted} 个会话`);
-          setUiState((prev) => ({ ...prev, selectedSessionIds: new Set() }));
         } catch (err: any) {
-          notify.error(err?.message || '批量删除失败');
+          mutationError = err?.message || '批量删除失败';
         } finally {
           await loadSessionsAfterMutation();
+          if (mutationError) notify.error(mutationError);
         }
       },
     });
@@ -386,6 +376,8 @@ export const SessionScreen: React.FC = () => {
       <div className="flex-1 overflow-hidden">
         <SessionMasterList
           state={uiState}
+          sourceDetectionIncomplete={sourceDetectionIncomplete}
+          sessionsError={sessionsError}
           countBadge={countBadge}
           workspaceSessionCounts={workspaceSessionCounts}
           isRefreshing={isRefreshing}

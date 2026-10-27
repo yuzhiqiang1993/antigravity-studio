@@ -1147,6 +1147,15 @@ export interface RuntimePerformanceSnapshot {
   num_gc: number;
 }
 
+/**
+ * SessionCatalogResult 携带会话列表和本次来源检测的完整性状态。
+ * Items 始终为数组，来源检测不完整不代表会话列表为空或读取失败。
+ */
+export interface SessionCatalogResult {
+  items: SessionItem[];
+  source_detection_incomplete: boolean;
+}
+
 /** SessionFilter 会话查询与过滤参数 */
 export interface SessionFilter {
   query: string;
@@ -1164,6 +1173,13 @@ export interface SessionItem {
   id: string;
   title: string;
   source_type: string;
+  /** SourceHosts is the filterable union of explicit references and inferred hosts. */
+  source_hosts: string[];
+  /** SourceInferredHosts is a subset of SourceHosts lacking an explicit reference. */
+  source_inferred_hosts: string[];
+  /** SourceInferred conservatively marks the entire row for older clients. */
+  source_inferred: boolean;
+  source_detection_incomplete: boolean;
   client_source_name?: string;
   workspace_path: string;
   workspace_name: string;
@@ -1425,14 +1441,13 @@ export const StudioService = {
   deleteProviderConfig(providerID: string): Promise<void> {
     return call("StudioService.DeleteProviderConfig", providerID);
   },
-  /** DeleteSession 从数据库与物理磁盘彻底删除会话，并清理各宿主索引。 */
+  /** DeleteSession 删除会话所属物理根中的数据，并定向清理宿主索引。 */
   deleteSession(sessionID: string): Promise<void> {
     return call("StudioService.DeleteSession", sessionID);
   },
   /**
-   * DeleteSessions 逐项清理各物理根目录与宿主索引，返回本地确认删除的会话数。
-   * 文件、汇总库和墓碑不构成跨资源事务；部分失败返回已提交数量及错误，不回滚本地。
-   * 宿主同步仅为 best-effort；本地成功不代表所有宿主同步成功。
+   * DeleteSessions 在变更前检查整批歧义，仅清理各会话所属的物理根。
+   * 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
    */
   deleteSessions(sessionIDs: string[]): Promise<number> {
     return call("StudioService.DeleteSessions", sessionIDs);
@@ -1636,6 +1651,10 @@ export const StudioService = {
    */
   getSessions(filter: SessionFilter): Promise<SessionItem[]> {
     return call("StudioService.GetSessions", filter);
+  },
+  /** GetSessionsWithStatus 返回筛选结果及同一次来源扫描的完整性状态。 */
+  getSessionsWithStatus(filter: SessionFilter): Promise<SessionCatalogResult> {
+    return call("StudioService.GetSessionsWithStatus", filter);
   },
   /** GetSummary 获取系统汇总指标字典 */
   getSummary(): Promise<Record<string, unknown>> {

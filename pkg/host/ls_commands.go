@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -41,7 +42,9 @@ func discoverListeningPorts(ctx context.Context, goos string, pid int, run probe
 	var err error
 	switch goos {
 	case "darwin", "linux":
-		out, err = run(ctx, "lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pidStr)
+		// Inspect all listeners so a shared/reused IPv4 endpoint is not
+		// mistaken for an exclusive listener of the requested process.
+		out, err = run(ctx, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN")
 		// lsof 用 exit 1 + 空输出表示无匹配；带 stderr 的失败仍须报告。
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(exitErr.Stderr) == 0 && len(out) == 0 {
@@ -55,26 +58,57 @@ func discoverListeningPorts(ctx context.Context, goos string, pid int, run probe
 	if err != nil {
 		return nil, fmt.Errorf("discover TCP listeners for PID %d on %s (requires %s): %w", pid, goos, portDiscoveryTool(goos), err)
 	}
-	var ports []int
-	seen := make(map[int]bool)
+	type ownership struct{ target, other bool }
+	owners := make(map[int]ownership)
+	var order []int
 	for _, line := range strings.Split(string(out), "\n") {
-		var portString string
+		fields := strings.Fields(line)
+		var address, owner, family string
 		if goos == "windows" {
-			m := winNetstatPortRegex.FindStringSubmatch(line)
-			if len(m) < 3 || m[2] != pidStr {
+			if len(fields) != 5 || !strings.EqualFold(fields[0], "TCP") || !strings.EqualFold(fields[3], "LISTENING") {
 				continue
 			}
-			portString = m[1]
+			address, owner = fields[1], fields[4]
 		} else {
-			m := listenPortRegex.FindStringSubmatch(line)
-			if len(m) < 2 {
+			if len(fields) < 9 || fields[len(fields)-3] != "TCP" || fields[len(fields)-1] != "(LISTEN)" {
 				continue
 			}
-			portString = m[1]
+			address, owner, family = fields[len(fields)-2], fields[1], fields[4]
+		}
+		if _, err := strconv.Atoi(owner); err != nil || owner == "0" {
+			continue
+		}
+		host, portString, err := net.SplitHostPort(address)
+		if err != nil {
+			continue
 		}
 		port, err := strconv.Atoi(portString)
-		if err == nil && port > 0 && port <= 65535 && !seen[port] {
-			seen[port] = true
+		if err != nil || port <= 0 || port > 65535 {
+			continue
+		}
+		ipv4 := (goos == "windows" || family == "IPv4") && (host == "127.0.0.1" || host == "0.0.0.0" || (goos != "windows" && host == "*"))
+		// An IPv6 wildcard may also accept IPv4; its v6-only setting is not
+		// reported here. It is never positive evidence, but can be a conflict.
+		ip := net.ParseIP(host)
+		mappedIPv4 := strings.Contains(host, ":") && ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv4zero))
+		ipv6Wildcard := (goos == "windows" || family == "IPv6") && (host == "::" || mappedIPv4 || (goos != "windows" && host == "*" && family == "IPv6"))
+		if !ipv4 && !ipv6Wildcard {
+			continue
+		}
+		entry := owners[port]
+		if owner == pidStr && ipv4 {
+			if !entry.target {
+				order = append(order, port)
+			}
+			entry.target = true
+		} else if owner != pidStr {
+			entry.other = true
+		}
+		owners[port] = entry
+	}
+	var ports []int
+	for _, port := range order {
+		if !owners[port].other {
 			ports = append(ports, port)
 		}
 	}

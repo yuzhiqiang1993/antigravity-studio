@@ -18,11 +18,13 @@ import (
 
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
-	probe         *ProcessProbe
-	controller    HostProcessController
-	customPathsMu sync.RWMutex
-	customPaths   map[string]string
-	scanProcesses func(context.Context) ([]ProcessSnapshot, error)
+	probe               *ProcessProbe
+	controller          HostProcessController
+	customPathsMu       sync.RWMutex
+	customPaths         map[string]string
+	scanProcesses       func(context.Context) ([]ProcessSnapshot, error)
+	verifyProcess       func(int) (processIdentity, error)
+	resolveInstallation func(context.Context, model.HostType, string) (hostInstallation, error)
 }
 
 var DefaultProcessManager = &ProcessManager{
@@ -118,13 +120,24 @@ func (p *ProcessManager) launchHost(hostType model.HostType) error {
 	return p.launchHostContext(context.Background(), hostType)
 }
 
+func (p *ProcessManager) customHostPath(hostType model.HostType) string {
+	p.customPathsMu.RLock()
+	defer p.customPathsMu.RUnlock()
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	custom := strings.TrimSpace(p.customPaths[string(hostType)])
+	if custom == "" && hostType == model.HostTypeExtension {
+		custom = strings.TrimSpace(p.customPaths[string(model.HostTypeVSCode)])
+	}
+	return custom
+}
+
 func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.HostType) error {
 	if hostType == model.HostTypeCLI {
 		return fmt.Errorf("CLI must be launched from a terminal using agy-studio or agy")
 	}
-	p.customPathsMu.RLock()
-	customPath := strings.TrimSpace(p.customPaths[string(hostType)])
-	p.customPathsMu.RUnlock()
+	customPath := p.customHostPath(hostType)
 	installation, err := resolveHostInstallation(ctx, hostType, customPath)
 	if err != nil {
 		return fmt.Errorf("resolve %s installation: %w", hostType, err)
@@ -176,14 +189,19 @@ func (p *ProcessManager) terminateHost(hostType model.HostType) error {
 }
 
 func (p *ProcessManager) terminateHostContext(parent context.Context, hostType model.HostType) error {
+	_, err := p.terminateHostWithResultContext(parent, hostType)
+	return err
+}
+
+func (p *ProcessManager) terminateHostWithResultContext(parent context.Context, hostType model.HostType) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	pids, err := p.findHostPidsContext(ctx, hostType)
+	processes, err := p.findHostProcessesContext(ctx, hostType)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(pids) == 0 {
-		return nil
+	if len(processes) == 0 {
+		return false, nil
 	}
 
 	controller := p.controller
@@ -192,17 +210,42 @@ func (p *ProcessManager) terminateHostContext(parent context.Context, hostType m
 	}
 
 	var failures []error
-	for _, pid := range pids {
+	var pids []int
+	for _, process := range processes {
+		pid := process.PID
+		if err := p.verifyControlProcess(process); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		pids = append(pids, pid)
 		if err := controller.GracefulTerminate(ctx, pid); err != nil {
+			if ctx.Err() != nil {
+				failures = append(failures, errors.Join(err, ctx.Err()))
+				continue
+			}
+			if verifyErr := p.verifyControlProcess(process); verifyErr != nil {
+				failures = append(failures, errors.Join(err, verifyErr))
+				continue
+			}
 			if killErr := controller.ForceKillTree(ctx, pid); killErr != nil {
 				failures = append(failures, errors.Join(err, killErr))
 			}
 		}
 	}
 	if err := errors.Join(failures...); err != nil {
-		return err
+		return false, err
 	}
-	return waitHostProcessesExited(ctx, pids)
+	if err := waitHostProcessesExited(ctx, pids); err != nil {
+		return false, err
+	}
+	remaining, err := p.findHostProcessesContext(ctx, hostType)
+	if err != nil {
+		return false, err
+	}
+	if len(remaining) > 0 {
+		return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), remaining[0].PID)
+	}
+	return true, nil
 }
 
 func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
@@ -212,15 +255,75 @@ func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
 }
 
 func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
+	processes, err := p.findHostProcessesContext(parent, hostType)
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, process := range processes {
+		pids = append(pids, process.PID)
+	}
+	return pids, nil
+}
+
+func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
+	verify := p.verifyProcess
+	if verify == nil {
+		verify = trackerProcessIdentity
+	}
+	identity, err := verify(s.PID)
+	if err != nil {
+		return fmt.Errorf("无法确认进程 PID %d 的身份: %w", s.PID, err)
+	}
+	pathsMatch := identity.path == s.executablePath
+	if runtime.GOOS == "windows" {
+		pathsMatch = strings.EqualFold(strings.ReplaceAll(identity.path, `\`, "/"), strings.ReplaceAll(s.executablePath, `\`, "/"))
+	}
+	if identity.start != s.startTime || !pathsMatch {
+		return fmt.Errorf("进程 PID %d 身份已改变，拒绝终止", s.PID)
+	}
+	return nil
+}
+
+func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	custom := p.customHostPath(hostType)
+	var resolvedExecutable string
+	var configuredCandidates []string
+	if custom != "" || hostType == model.HostTypeCLI || runtime.GOOS == "linux" {
+		resolve := p.resolveInstallation
+		if resolve == nil {
+			resolve = resolveHostInstallation
+		}
+		installation, err := resolve(ctx, hostType, custom)
+		if err != nil {
+			if custom != "" || !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("resolve %s control installation: %w", hostType, err)
+			}
+		} else {
+			resolvedExecutable, err = filepath.EvalSymlinks(installation.Executable)
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s control executable: %w", hostType, err)
+			}
+			configuredCandidates = []string{custom, installation.Executable, resolvedExecutable}
+		}
+	}
 	probe := p.probe
 	if probe == nil {
 		probe = NewProcessProbe()
 	}
 	scan := p.scanProcesses
 	if scan == nil {
+		if runtime.GOOS == "darwin" && len(configuredCandidates) > 0 {
+			copy := *probe
+			copy.darwinCandidates = configuredCandidates
+			probe = &copy
+		}
 		scan = probe.ScanProcesses
 	}
 	snapshots, err := scan(ctx)
@@ -230,34 +333,187 @@ func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType mo
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
+	var cliCandidates []string
+	if hostType == model.HostTypeCLI {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		cliCandidates = hostInstallationCandidates(runtime.GOOS, home, hostType, os.Getenv, exec.LookPath)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	selfPid := os.Getpid()
-	var pids []int
-	for _, s := range snapshots {
-		if s.PID == selfPid {
-			continue
+	var processes []ProcessSnapshot
+	var languageServerPID int
+	configuredEditors := make(map[model.HostType]string)
+	for _, editor := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
+		if editorCustom := p.customHostPath(editor); editorCustom != "" {
+			if installation, err := normalizeHostInstallation(editorCustom, runtime.GOOS, editor); err == nil {
+				if executable, err := filepath.EvalSymlinks(installation.Executable); err == nil {
+					configuredEditors[editor] = executable
+				}
+			}
 		}
-		// 严格排除自身 Studio 进程（防止杀掉 Studio 自身）
-		cmdLower := strings.ToLower(s.CommandLine)
-		if strings.Contains(cmdLower, "antigravity-studio") || strings.Contains(cmdLower, "antigravity studio") {
-			continue
+	}
+	for _, s := range resolveProcessAncestry(snapshots, configuredEditors) {
+		// An argv-only path can identify a possible target, but cannot authorize
+		// a signal without the independently verified executable and start time.
+		candidate := s
+		var argvExecutable string
+		if s.executablePath == "" || s.executableUnverified {
+			argvExecutable = commandExecutable(s.CommandLine)
 		}
-
-		// Extension 的“关闭/重启”目标是 VS Code 主进程，而不是 agy/language_server。
-		// VS Code Helper 会带 --type=，crashpad 是崩溃上报子进程，均不应作为控制目标。
-		if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
-			if isVsCodeMainProcess(s) {
-				pids = append(pids, s.PID)
+		if candidate.executablePath == "" {
+			candidate.executablePath = argvExecutable
+		}
+		candidate.executableUnverified = false
+		configured := sameControlPath(candidate.executablePath, resolvedExecutable) || sameControlPath(argvExecutable, resolvedExecutable)
+		if !configured && argvExecutable != "" && resolvedExecutable != "" {
+			if real, err := filepath.EvalSymlinks(argvExecutable); err == nil {
+				configured = sameControlPath(real, resolvedExecutable)
+			}
+		}
+		if resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
+			sameControlPath(s.Executable, filepath.Base(resolvedExecutable)) {
+			return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+		}
+		// Do not infer the process from paths in workspace arguments.
+		if s.PID == selfPid || isStudioProcess(processExecutable(s)) {
+			if configured {
+				return nil, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID)
 			}
 			continue
 		}
 
-		classified, ok := ClassifyHost(s)
-		if ok && classified == hostType {
-			pids = append(pids, s.PID)
+		if uncertainLanguageServerTarget(s, hostType) {
+			return nil, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，拒绝终止 %s", s.PID, hostTypeLabel(hostType))
+		}
+		// A language server is not an independent termination target, but it
+		// must not be mistaken for an already stopped host.
+		if hostType != model.HostTypeCLI && isLanguageServerProcess(s) {
+			if owner, known := languageServerHost(s); known && owner == hostType {
+				languageServerPID = s.PID
+			} else if configured {
+				return nil, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID)
+			}
+			continue
+		}
+		if hostType != model.HostTypeCLI && hasCommandFlag(s.CommandLine, "--type") {
+			continue
+		}
+		matches := configured
+		switch hostType {
+		case model.HostTypeIDE, model.HostTypeExtension:
+			matches = matches || trustedEditorMain(candidate) == hostType
+		case model.HostTypeApp, model.HostTypeCLI:
+			matches = matches || trustedDefaultControlPath(candidate, hostType)
+		}
+		if !matches && argvExecutable != "" {
+			candidate.executablePath = argvExecutable
+			matches = trustedEditorMain(candidate) == hostType || trustedDefaultControlPath(candidate, hostType)
+		}
+		// argv[0] is a candidate hint only, including when the verified image
+		// differs (for example, a launcher or a spoofed process name).
+		cliArgv := ""
+		if hostType == model.HostTypeCLI {
+			cliArgv = commandExecutable(s.CommandLine)
+		}
+		candidatePath := sameControlPath(cliArgv, resolvedExecutable) || sameControlPath(cliArgv, custom)
+		for _, executable := range cliCandidates {
+			if sameControlPath(s.executablePath, executable) || sameControlPath(cliArgv, executable) {
+				candidatePath = true
+				break
+			}
+		}
+		if hostType == model.HostTypeCLI && (isLanguageServerProcess(s) || hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port")) {
+			owner, known := languageServerHost(s)
+			if known && owner != model.HostTypeCLI {
+				continue
+			}
+			if !known {
+				if matches || candidatePath {
+					return nil, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID)
+				}
+				continue
+			}
+		}
+		if hostType == model.HostTypeCLI && (matches || candidatePath) && strings.TrimSpace(s.CommandLine) == "" {
+			return nil, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID)
+		}
+		if !matches {
+			if candidatePath {
+				return nil, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID)
+			}
+			if s.executableUnverified {
+				for _, executable := range configuredCandidates {
+					if commandMatchesExecutable(s.CommandLine, executable) {
+						return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+					}
+				}
+			}
+			continue
+		}
+		if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
+			return nil, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID)
+		}
+		processes = append(processes, s)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(processes) == 0 && languageServerPID > 0 {
+		return nil, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), languageServerPID)
+	}
+	return processes, nil
+}
+
+func sameControlPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func trustedDefaultControlPath(s ProcessSnapshot, hostType model.HostType) bool {
+	if hostType == model.HostTypeApp {
+		return trustedAppMain(s)
+	}
+	if hostType != model.HostTypeCLI {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	name := "agy"
+	if runtime.GOOS == "windows" {
+		name = "agy.exe"
+	}
+	// Generic PATH/bin directories do not prove that a same-named binary is
+	// the configured CLI installation. Only product-specific layouts qualify.
+	candidates := []string{
+		filepath.Join(home, ".gemini", "bin", name),
+		filepath.Join(home, ".gemini", "antigravity", "bin", name),
+		filepath.Join(home, ".antigravity", "bin", name),
+	}
+	if runtime.GOOS == "windows" {
+		local := os.Getenv("LOCALAPPDATA")
+		if local == "" {
+			local = filepath.Join(home, "AppData", "Local")
+		}
+		candidates = append(candidates, filepath.Join(local, "agy", "bin", name))
+	}
+	for _, candidate := range candidates {
+		if sameControlPath(s.executablePath, candidate) {
+			return true
 		}
 	}
-	return pids, nil
+	return false
 }
 
 func hostLaunchCommand(executable, endpoint string, inherited []string) *exec.Cmd {
@@ -305,8 +561,7 @@ func waitHostProcessesExited(ctx context.Context, pids []int) error {
 // VS Code 的 Helper（--type=gpu-process/renderer/utility/extensionHost 等）
 // 和 chrome_crashpad_handler 共享同一 .app 路径，但不应单独作为关闭/重启目标。
 func isVsCodeMainProcess(s ProcessSnapshot) bool {
-	cmdLower := strings.ToLower(s.CommandLine)
-	if strings.Contains(cmdLower, "--type=") || strings.Contains(cmdLower, "crashpad") {
+	if hasCommandFlag(s.CommandLine, "--type") {
 		return false
 	}
 

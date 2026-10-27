@@ -36,14 +36,17 @@ func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
 	return s.getHostsContext(s.operationContext(), fresh)
 }
 
+func (s *StudioService) syncHostCustomPaths() {
+	if s.hostManager != nil && s.configStore != nil {
+		s.hostManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
+	}
+}
+
 func (s *StudioService) getHostsContext(ctx context.Context, fresh bool) []model.HostDetailedStatus {
 	if s.hostManager == nil {
 		return nil
 	}
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		s.hostManager.SetCustomPaths(cfg.CustomHostPaths)
-	}
+	s.syncHostCustomPaths()
 	port := s.gatewayPort()
 	var hosts []model.HostDetailedStatus
 	var err error
@@ -216,6 +219,7 @@ func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 	if s.hostManager == nil || s.proxyServer == nil {
 		return
 	}
+	s.syncHostCustomPaths()
 	port := s.gatewayPort()
 	if err := s.hostManager.ReapplyActiveIntegrationsContext(ctx, port); err != nil && ctx.Err() == nil {
 		log.Printf("[Host] reapply integrations: %v", err)
@@ -236,6 +240,7 @@ func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 }
 
 func (s *StudioService) rebroadcastHostIntegrations(ctx context.Context, port int) int {
+	s.syncHostCustomPaths()
 	count, err := s.hostManager.RebroadcastActiveIntegrationsContext(ctx, port)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[Host] rebroadcast integrations: %v", err)
@@ -283,6 +288,7 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 	start := time.Now()
 	port := s.proxyServer.GetActualPort()
 	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
+	s.syncHostCustomPaths()
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
 	log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
@@ -293,6 +299,7 @@ func (s *StudioService) RestoreHostProxy(hostType string) error {
 	start := time.Now()
 	port := s.proxyServer.GetActualPort()
 	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
+	s.syncHostCustomPaths()
 	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType))
 	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err

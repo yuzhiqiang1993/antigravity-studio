@@ -42,11 +42,15 @@ func NewAccountSwitchCoordinator(accountStore *store.AccountStore, registries ..
 	if len(registries) > 0 {
 		registry = registries[0]
 	}
+	hostManager := NewHostManager()
+	DefaultProcessManager.customPathsMu.RLock()
+	hostManager.SetCustomPaths(DefaultProcessManager.customPaths)
+	DefaultProcessManager.customPathsMu.RUnlock()
 	return &AccountSwitchCoordinator{
 		clientRegistry: registry,
 		accountStore:   accountStore,
 		processManager: DefaultProcessManager,
-		hostManager:    NewHostManager(),
+		hostManager:    hostManager,
 		switchLock:     NewCrossProcessAccountSwitchLock(""),
 	}
 }
@@ -326,34 +330,38 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 	}
 	report.IDEWasRunning, report.AppWasRunning = ideWasRunning, appWasRunning
 
-	// 阶段 3：如果勾选了重启且正在运行，先终止宿主
+	// 阶段 3：勾选重启时始终确认宿主已退出，不能漏掉孤立语言服务。
 	if onProgress != nil {
 		onProgress("2/4 正在协调宿主生命周期...")
 	}
-	if req.ApplyToIDE && req.RestartIDE && ideWasRunning {
-		if err := c.processManager.terminateHostContext(ctx, model.HostTypeIDE); err != nil {
+	if req.ApplyToIDE && req.RestartIDE {
+		stopped, err := c.processManager.terminateHostWithResultContext(ctx, model.HostTypeIDE)
+		if err != nil {
 			switchErr = fmt.Errorf("Antigravity IDE 退出失败，已取消切号: %w", err)
 			report.OverallStatus = model.SwitchOverallError
 			errMsg := switchErr.Error()
 			report.ErrorMessage = &errMsg
 			return report, switchErr
 		}
+		ideWasRunning = ideWasRunning || stopped
+		report.IDEWasRunning = ideWasRunning
 	}
 	if req.ApplyToAppCli && req.RestartApp {
-		if appWasRunning {
-			if err := c.processManager.terminateHostContext(ctx, model.HostTypeApp); err != nil {
-				switchErr = fmt.Errorf("Antigravity App 退出失败，已取消切号: %w", err)
-				report.OverallStatus = model.SwitchOverallError
-				errMsg := switchErr.Error()
-				report.ErrorMessage = &errMsg
-				return report, switchErr
-			}
+		stopped, err := c.processManager.terminateHostWithResultContext(ctx, model.HostTypeApp)
+		if err != nil {
+			switchErr = fmt.Errorf("Antigravity App 退出失败，已取消切号: %w", err)
+			report.OverallStatus = model.SwitchOverallError
+			errMsg := switchErr.Error()
+			report.ErrorMessage = &errMsg
+			return report, switchErr
 		}
-		if vsCodeWasRunning {
-			if err := c.processManager.terminateHostContext(ctx, model.HostTypeExtension); err != nil {
-				return report, fmt.Errorf("VS Code/扩展退出失败，已取消切号: %w", err)
-			}
+		appWasRunning = appWasRunning || stopped
+		report.AppWasRunning = appWasRunning
+		stopped, err = c.processManager.terminateHostWithResultContext(ctx, model.HostTypeExtension)
+		if err != nil {
+			return report, fmt.Errorf("VS Code/扩展退出失败，已取消切号: %w", err)
 		}
+		vsCodeWasRunning = vsCodeWasRunning || stopped
 	}
 
 	// 阶段 4：物理凭据写入事务

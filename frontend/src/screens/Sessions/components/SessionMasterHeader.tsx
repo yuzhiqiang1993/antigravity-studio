@@ -55,6 +55,7 @@ const AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
 
 interface SessionMasterHeaderProps {
   state: SessionUiState;
+  sourceDetectionIncomplete: boolean;
   workspaceSessionCounts?: Record<string, number>;
   onFilterChange: (filter: SessionFilter) => void;
   onSourceTabChange: (source: SessionSourceType | null) => void;
@@ -74,6 +75,7 @@ interface SessionMasterHeaderProps {
  */
 export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   state,
+  sourceDetectionIncomplete,
   workspaceSessionCounts = {},
   onFilterChange,
   onSourceTabChange,
@@ -125,11 +127,11 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   // 可见分面集合（计数为 0 的来源不占位），滑动胶囊与按钮共用同一份顺序
   const visibleSourceTabs = useMemo(
     () =>
-      SOURCE_TABS.filter((source) => source === null || sourceCountOf(source) > 0).map((source) => ({
+      SOURCE_TABS.filter((source) => source === null || source === state.activeSourceTab || sourceCountOf(source) > 0).map((source) => ({
         source,
         count: sourceCountOf(source),
       })),
-    [sourceCountOf]
+    [sourceCountOf, state.activeSourceTab]
   );
 
   // 规范工程当前选中状态
@@ -538,7 +540,13 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
             count,
           }))}
         />
+
       </div>
+      {(sourceDetectionIncomplete || state.sessions.some((session) => session.sourceDetectionIncomplete)) && (
+        <div role="status" className="px-4 pb-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          {t('sessionsSourceIncompleteNotice' as never)}
+        </div>
+      )}
     </StudioGlassSurface>
   );
 };

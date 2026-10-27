@@ -14,34 +14,21 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-const (
-	portCacheTTL = 120 * time.Second
-	pidCacheTTL  = 300 * time.Second
-)
-
-type hostPortInfo struct {
-	clientName string
-	pid        string
-	timestamp  time.Time
-}
-
-// PortHostTracker 本地 TCP 端口与发起端真实进程反查追踪器（1:1 对齐 CMP PortHostTracker.kt）
+// PortHostTracker 本地 TCP 端口与发起端真实进程反查追踪器。
 type PortHostTracker struct {
-	mu           sync.RWMutex
-	portCache    map[int]hostPortInfo
-	pidInfoCache map[string]struct {
-		clientName string
-		timestamp  time.Time
-	}
+	scanProcesses func(context.Context) ([]ProcessSnapshot, error)
+	verifyProcess func(int) (processIdentity, error)
+	mu            sync.Mutex
+	pidCache      map[int]portProcessCache
 }
 
-var defaultPortHostTracker = &PortHostTracker{
-	portCache: make(map[int]hostPortInfo),
-	pidInfoCache: make(map[string]struct {
-		clientName string
-		timestamp  time.Time
-	}),
+type portProcessCache struct {
+	client  string
+	chain   []ProcessSnapshot
+	expires time.Time
 }
+
+var defaultPortHostTracker = &PortHostTracker{}
 
 func GetDefaultPortHostTracker() *PortHostTracker {
 	return defaultPortHostTracker
@@ -53,30 +40,9 @@ func (t *PortHostTracker) ResolveClient(remotePort int, proxyPort int) string {
 		return ""
 	}
 
-	now := time.Now()
-
-	// 1. 优先内存快查询（0ms）
-	t.mu.RLock()
-	if info, ok := t.portCache[remotePort]; ok && now.Sub(info.timestamp) < portCacheTTL {
-		t.mu.RUnlock()
-		return info.clientName
-	}
-	t.mu.RUnlock()
-
-	// 2. 查操作系统连接表反查发起进程
-	clientName, pid := t.scanPortOwner(remotePort, proxyPort)
-	if clientName != "" {
-		t.mu.Lock()
-		t.portCache[remotePort] = hostPortInfo{
-			clientName: clientName,
-			pid:        pid,
-			timestamp:  now,
-		}
-		t.mu.Unlock()
-		return clientName
-	}
-
-	return ""
+	// 临时端口和 PID 都会复用，不能仅按数字缓存宿主归属。
+	clientName, _ := t.scanPortOwner(remotePort, proxyPort)
+	return clientName
 }
 
 func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, string) {
@@ -121,24 +87,20 @@ func parseLsofPortOwner(out string, remotePort int, selfPID string, classify fun
 		return "", ""
 	}
 	clientPortToken := fmt.Sprintf(":%d->", remotePort)
-	fallbackPortToken := fmt.Sprintf(":%d", remotePort)
-
-	for _, matchToken := range []string{clientPortToken, fallbackPortToken} {
-		for _, line := range strings.Split(out, "\n") {
-			if !strings.Contains(line, matchToken) {
-				continue
-			}
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			pid := fields[1]
-			if pid == "" || pid == "PID" || pid == selfPID {
-				continue
-			}
-			if client := classify(pid); client != "" {
-				return client, pid
-			}
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(line, clientPortToken) {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		pid := fields[1]
+		if pid == "" || pid == "PID" || pid == selfPID {
+			continue
+		}
+		if client := classify(pid); client != "" {
+			return client, pid
 		}
 	}
 	return "", ""
@@ -174,121 +136,150 @@ func parseNetstatPortOwner(out string, remotePort int, selfPID string, classify 
 }
 
 func (t *PortHostTracker) classifyPID(pid string) string {
-	if pid == "" || pid == "0" {
+	id, err := strconv.Atoi(pid)
+	if err != nil || id <= 0 {
 		return ""
 	}
-
 	now := time.Now()
-	t.mu.RLock()
-	if info, ok := t.pidInfoCache[pid]; ok && now.Sub(info.timestamp) < pidCacheTTL {
-		t.mu.RUnlock()
-		return info.clientName
+	t.mu.Lock()
+	entry, cached := t.pidCache[id]
+	t.mu.Unlock()
+	if cached && now.Before(entry.expires) && t.validateProcessChain(entry.chain) {
+		return entry.client
 	}
-	t.mu.RUnlock()
-
-	// 查命令行
-	fullCmd := ""
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-		defer cancel()
-		out, _ := exec.CommandContext(ctx, "ps", "-p", pid, "-o", "command=").Output()
-		fullCmd = strings.TrimSpace(string(out))
-	} else if runtime.GOOS == "windows" {
-		ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-		defer cancel()
-		out, _ := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command",
-			fmt.Sprintf("(Get-Process -Id %s).Path", pid)).Output()
-		fullCmd = strings.TrimSpace(string(out))
+	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	defer cancel()
+	scan := t.scanProcesses
+	if scan == nil {
+		scan = NewProcessProbe().ScanProcesses
 	}
-
-	client := ClassifyProcessCommand(fullCmd)
-	if client != "" {
-		t.mu.Lock()
-		t.pidInfoCache[pid] = struct {
-			clientName string
-			timestamp  time.Time
-		}{
-			clientName: client,
-			timestamp:  now,
+	snapshots, err := scan(ctx)
+	if err != nil {
+		return ""
+	}
+	resolved := resolveProcessAncestry(snapshots)
+	for _, snapshot := range resolved {
+		if snapshot.PID != id {
+			continue
 		}
-		t.mu.Unlock()
+		client := classifyProcessSnapshot(snapshot)
+		chain := cacheableProcessChain(id, snapshots)
+		if client != "" && len(chain) > 0 {
+			if !t.validateProcessChain(chain) {
+				return ""
+			}
+			t.mu.Lock()
+			if t.pidCache == nil {
+				t.pidCache = make(map[int]portProcessCache)
+			}
+			if len(t.pidCache) >= 256 {
+				for key, value := range t.pidCache {
+					if !now.Before(value.expires) {
+						delete(t.pidCache, key)
+					}
+				}
+			}
+			if len(t.pidCache) < 256 {
+				t.pidCache[id] = portProcessCache{client: client, chain: chain, expires: now.Add(30 * time.Second)}
+			}
+			t.mu.Unlock()
+		}
+		return client
 	}
-	return client
+	return ""
 }
 
-// ClassifyProcessCommand 核心特征匹配器：基于进程启动命令行与路径判定宿主身份（1:1 对齐 CMP PortHostTracker.classifyProcess）
+func cacheableProcessChain(pid int, snapshots []ProcessSnapshot) []ProcessSnapshot {
+	byPID := make(map[int]ProcessSnapshot, len(snapshots))
+	duplicates := make(map[int]bool)
+	for _, s := range snapshots {
+		if _, ok := byPID[s.PID]; ok {
+			duplicates[s.PID] = true
+		}
+		byPID[s.PID] = s
+	}
+	seen := make(map[int]bool)
+	var chain []ProcessSnapshot
+	ownerFound := false
+	for pid > 1 {
+		s, ok := byPID[pid]
+		if !ok {
+			if ownerFound {
+				return append(chain, ProcessSnapshot{PID: pid})
+			}
+			return nil
+		}
+		if duplicates[pid] || seen[pid] || s.startTime == 0 || s.startTimeUnverified || s.executableUnverified || s.executablePath == "" {
+			return nil
+		}
+		seen[pid] = true
+		ownerFound = ownerFound || trustedEditorMain(s) != ""
+		chain = append(chain, ProcessSnapshot{PID: s.PID, PPID: s.PPID, startTime: s.startTime, executablePath: s.executablePath})
+		if len(chain) > 64 {
+			return nil
+		}
+		if s.PPID <= 0 {
+			if ownerFound {
+				return chain
+			}
+			return nil
+		}
+		pid = s.PPID
+	}
+	return chain
+}
+
+func (t *PortHostTracker) validateProcessChain(chain []ProcessSnapshot) bool {
+	verify := t.verifyProcess
+	if verify == nil {
+		verify = trackerProcessIdentity
+	}
+	for _, s := range chain {
+		identity, err := verify(s.PID)
+		if s.startTime == 0 && s.executablePath == "" {
+			// If the previously absent ancestor becomes visible, rescan it for conflicts.
+			if err == nil {
+				return false
+			}
+			continue
+		}
+		if err != nil || identity.ppid != s.PPID || identity.start != s.startTime {
+			return false
+		}
+		if runtime.GOOS == "windows" {
+			if !strings.EqualFold(identity.path, s.executablePath) {
+				return false
+			}
+		} else if identity.path != s.executablePath {
+			return false
+		}
+	}
+	return len(chain) > 0
+}
+
+// ClassifyProcessCommand cannot infer ownership from a command without its parent chain.
 func ClassifyProcessCommand(commandLine string) string {
-	trimmed := strings.TrimSpace(commandLine)
-	if trimmed == "" {
-		return ""
-	}
-	snapshot := ProcessSnapshot{CommandLine: trimmed}
-	if isStudioProcess(processExecutable(snapshot)) {
-		return ""
-	}
-	if hostType, ok := languageServerHost(snapshot); ok {
+	return classifyProcessSnapshot(ProcessSnapshot{CommandLine: strings.TrimSpace(commandLine)})
+}
+
+func classifyProcessSnapshot(snapshot ProcessSnapshot) string {
+	if hostType, ok := ClassifyHost(snapshot); ok {
 		switch hostType {
-		case model.HostTypeExtension, model.HostTypeVSCode:
+		case model.HostTypeExtension:
 			return "VS Code"
+		case model.HostTypeVSCode:
+			if trustedEditorMain(snapshot) == model.HostTypeExtension {
+				return "VS Code"
+			}
 		case model.HostTypeIDE:
-			return "Antigravity IDE"
+			if isLanguageServerProcess(snapshot) || trustedEditorMain(snapshot) == model.HostTypeIDE {
+				return "Antigravity IDE"
+			}
 		case model.HostTypeApp:
 			return "Antigravity App"
 		case model.HostTypeCLI:
 			return "Antigravity CLI"
 		}
 	}
-
-	lowerCmd := strings.ToLower(trimmed)
-
-	switch {
-	// 1. VS Code 扩展 (带有 --hub / --hub-port、google.google-antigravity，或运行在 Code 进程树下)
-	case hasCommandFlag(lowerCmd, "--hub") ||
-		hasCommandFlag(lowerCmd, "--hub-port") ||
-		strings.Contains(lowerCmd, "--hub-port") ||
-		strings.Contains(lowerCmd, "google.google-antigravity") ||
-		strings.Contains(lowerCmd, "code.exe") ||
-		strings.Contains(lowerCmd, "code helper") ||
-		strings.Contains(lowerCmd, "visual studio code"):
-		return "VS Code"
-
-	// 2. Antigravity IDE (魔改版独立 IDE)
-	case strings.Contains(lowerCmd, "antigravity ide") ||
-		strings.Contains(lowerCmd, "antigravity-ide") ||
-		strings.Contains(lowerCmd, "--app_data_dir antigravity-ide") ||
-		strings.Contains(lowerCmd, "--subclient_type ide"):
-		return "Antigravity IDE"
-
-	// 3. Antigravity App (独立桌面端)
-	case strings.Contains(lowerCmd, "antigravity.app") ||
-		strings.Contains(lowerCmd, "antigravity app") ||
-		strings.HasSuffix(lowerCmd, "antigravity.exe"):
-		return "Antigravity App"
-
-	// 4. JetBrains
-	case strings.Contains(lowerCmd, "intellij") ||
-		strings.Contains(lowerCmd, "idea") ||
-		strings.Contains(lowerCmd, "pycharm") ||
-		strings.Contains(lowerCmd, "webstorm"):
-		return "JetBrains"
-
-	// 5. Zed
-	case strings.Contains(lowerCmd, "zed"):
-		return "Zed"
-
-	// 6. Xcode
-	case strings.Contains(lowerCmd, "xcode"):
-		return "Xcode"
-
-	// 7. CLI
-	case strings.Contains(lowerCmd, "/bin/agy") || strings.HasSuffix(lowerCmd, "agy.exe") || strings.HasSuffix(lowerCmd, "agy"):
-		return "Antigravity CLI"
-
-	// 8. 官方 language_server 默认保底
-	case strings.Contains(lowerCmd, "language_server"):
-		return "Antigravity App"
-
-	default:
-		return ""
-	}
+	return ""
 }

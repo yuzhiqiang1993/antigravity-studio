@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'bun:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StudioApi } from '../src/ipc/bindings.ts';
+import { StudioService } from '../src/mygo.ts';
+import { useThemeStore } from '../src/stores/useThemeStore.ts';
+import { useSessionStore } from '../src/stores/useSessionStore.ts';
+import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
+import { SessionMasterList } from '../src/screens/Sessions/components/SessionMasterList.tsx';
+import { mapSessionItems } from '../src/screens/Sessions/sessionMapping.ts';
+import { DEFAULT_SESSION_FILTER } from '../src/screens/Sessions/types.ts';
+
+const originalService = { ...StudioService };
+afterEach(() => Object.assign(StudioService, originalService));
+
+test('status RPC uses generated method, validates results and preserves errors', async () => {
+  const result = { items: [], source_detection_incomplete: true };
+  let payload;
+  StudioService.getSessionsWithStatus = async (filter) => { payload = filter; return result; };
+  assert.equal(await StudioApi.getSessionsWithStatus({ query: 'test', source_type: 'ide' }), result);
+  assert.deepEqual(payload, { query: 'test', source_type: 'ide', selected_workspace: undefined, group_by_path: false, sort_order: 'recent' });
+  for (const value of [null, { items: [], source_detection_incomplete: 'false' }]) {
+    StudioService.getSessionsWithStatus = async () => value;
+    await assert.rejects(StudioApi.getSessionsWithStatus(), /invalid response/);
+  }
+  const failure = new Error('RPC unavailable');
+  StudioService.getSessionsWithStatus = async () => { throw failure; };
+  await assert.rejects(StudioApi.getSessionsWithStatus(), (error) => error === failure);
+  StudioService.getSessions = async () => [{ id: 'legacy' }];
+  assert.deepEqual(await StudioApi.getSessions(), [{ id: 'legacy' }]);
+});
+
+function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError = null, options = {}) {
+  const { filteredSessions = sessions, isRefreshing = false, query = '' } = options;
+  const theme = useThemeStore.getInitialState();
+  const previousLanguage = theme.language;
+  theme.language = language;
+  const state = {
+    sessions, filteredSessions, groups: [], activeSourceTab: null,
+    currentFilter: { ...DEFAULT_SESSION_FILTER, query }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
+    expandedGroupKeys: new Set(), ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
+    intellijCount: 0, androidStudioCount: 0, xcodeCount: 0, jetbrainsCount: 0, zedCount: 0,
+    generatingTitleSessionIds: new Set(), suggestedTitles: {}, titleSuggestionErrors: {},
+    availableWorkspaces: [], isSelectionMode: false, autoRefreshIntervalSeconds: 60,
+  };
+  try {
+    return renderToStaticMarkup(React.createElement(SessionMasterList, {
+      state, sourceDetectionIncomplete: incomplete, sessionsError, countBadge: '0', isRefreshing,
+      onFilterChange() {}, onSourceTabChange() {}, onRefresh() {}, onToggleBatchMode() {},
+      onToggleAllGroups() {}, onToggleGroupExpanded() {}, onToggleSelectGroup() {},
+      onToggleSelectSession() {}, onSelectAllVisible() {}, onClearSelection() {},
+      onRename() {}, onMove() {}, onBatchMove() {}, onReveal() {}, onDelete() {},
+      onBatchDelete() {}, onOpenCleanupRuleDialog() {},
+    }));
+  } finally {
+    theme.language = previousLanguage;
+  }
+}
+
+test('empty incomplete catalog displays a warning instead of asserting there is no history', () => {
+  const zh = renderList(true);
+  assert.match(zh, /宿主引用检测不完整/);
+  assert.match(zh, /暂无法确认是否有会话/);
+  assert.doesNotMatch(zh, /暂无会话历史/);
+  const en = renderList(true, 'en-US');
+  assert.match(en, /Host reference detection is incomplete/);
+  assert.match(en, /session history cannot be confirmed/);
+  assert.doesNotMatch(renderList(false), /宿主引用检测不完整/);
+});
+
+test('failed empty catalog is not presented as confirmed empty', () => {
+  const html = renderList(false, 'zh-CN', [], 'RPC unavailable');
+  assert.match(html, /会话列表读取失败/);
+  assert.match(html, /RPC unavailable/);
+  assert.doesNotMatch(html, /暂无会话历史/);
+});
+
+test('cached sessions show a persistent failure warning until a successful refresh', async () => {
+  const previousState = useSessionStore.getState();
+  const previousNotificationState = useNotificationStore.getState();
+  const originalConsoleError = console.error;
+  const cachedItems = [{ id: 'cached-session', title: 'Cached session', source_type: 'ide' }];
+  const freshItems = [{ id: 'fresh-session', title: 'Fresh session', source_type: 'ide' }];
+  try {
+    console.error = () => {};
+    useSessionStore.setState({ sessions: [], sessionsError: null, sourceDetectionIncomplete: false, loading: false, lastFinishedAt: null });
+    StudioService.getSessionsWithStatus = async () => ({ items: cachedItems, source_detection_incomplete: true });
+    await useSessionStore.getState().fetchSessions();
+
+    StudioService.getSessionsWithStatus = async () => { throw new Error('RPC unavailable'); };
+    await useSessionStore.getState().fetchSessions();
+    const failed = useSessionStore.getState();
+    assert.equal(failed.sessions, cachedItems);
+    assert.equal(failed.sessionsError, 'RPC unavailable');
+    const summaries = mapSessionItems(failed.sessions);
+    const zh = renderList(failed.sourceDetectionIncomplete, 'zh-CN', summaries, failed.sessionsError);
+    assert.match(zh, /会话列表读取失败.*当前数据可能已过期/);
+    assert.match(zh, /Cached session/);
+    assert.match(zh, /宿主引用检测不完整/);
+    const en = renderList(failed.sourceDetectionIncomplete, 'en-US', summaries, failed.sessionsError);
+    assert.match(en, /Failed to load sessions.*current data may be out of date/);
+    const filtered = renderList(false, 'zh-CN', summaries, failed.sessionsError, { filteredSessions: [], query: 'missing' });
+    assert.match(filtered, /会话列表读取失败.*当前数据可能已过期/);
+    assert.match(filtered, /未找到匹配的会话记录/);
+
+    let finishRefresh;
+    StudioService.getSessionsWithStatus = () => new Promise((resolve) => { finishRefresh = resolve; });
+    const refresh = useSessionStore.getState().fetchSessions();
+    await Promise.resolve();
+    const refreshing = useSessionStore.getState();
+    assert.equal(refreshing.loading, true);
+    assert.match(renderList(false, 'zh-CN', summaries, refreshing.sessionsError, { isRefreshing: refreshing.loading }), /当前数据可能已过期/);
+    finishRefresh({ items: freshItems, source_detection_incomplete: false });
+    await refresh;
+    const recovered = useSessionStore.getState();
+    assert.equal(recovered.sessionsError, null);
+    const html = renderList(false, 'zh-CN', mapSessionItems(recovered.sessions), recovered.sessionsError);
+    assert.match(html, /Fresh session/);
+    assert.doesNotMatch(html, /会话列表读取失败|当前数据可能已过期/);
+  } finally {
+    console.error = originalConsoleError;
+    useSessionStore.setState(previousState);
+    useNotificationStore.getState().reset();
+    useNotificationStore.setState(previousNotificationState);
+  }
+});

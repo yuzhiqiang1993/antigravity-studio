@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -37,6 +39,40 @@ func (p *switchDeniedController) ForceKillTree(ctx context.Context, _ int) error
 		return ctx.Err()
 	}
 	return p.err
+}
+
+func TestSwitchCoordinatorUsesCustomHostPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	name := "Renamed App"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	executable := filepath.Join(home, name)
+	pathFixture(t, executable, []byte("fixture, never executed"), 0700)
+	actual, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	DefaultProcessManager.customPathsMu.RLock()
+	previous := make(map[string]string, len(DefaultProcessManager.customPaths))
+	for key, value := range DefaultProcessManager.customPaths {
+		previous[key] = value
+	}
+	DefaultProcessManager.customPathsMu.RUnlock()
+	t.Cleanup(func() { DefaultProcessManager.SetCustomPaths(previous) })
+	DefaultProcessManager.SetCustomPaths(map[string]string{model.HostTypeApp: executable})
+	coordinator := NewAccountSwitchCoordinator(nil)
+	coordinator.hostManager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
+		return []ProcessSnapshot{{PID: 42, CommandLine: `"` + executable + `"`, executablePath: actual, startTime: 100}}, nil
+	}
+	if got := coordinator.hostManager.customPath(model.HostTypeApp); got != executable {
+		t.Fatalf("custom path not propagated: %q", got)
+	}
+	if running, err := coordinator.isHostRunningContext(context.Background(), model.HostTypeApp); err != nil || !running {
+		t.Fatalf("custom process not detected: %v %v", running, err)
+	}
 }
 
 func TestSwitchContextScanFailureStopsWrites(t *testing.T) {
@@ -88,15 +124,21 @@ func TestSwitchContextExtensionTerminationFailure(t *testing.T) {
 				controller.cancel = cancel
 				expected = context.Canceled
 			}
-			processes := []ProcessSnapshot{{PID: 987654, CommandLine: "/fixture/Code.exe"}}
+			processes := []ProcessSnapshot{{PID: 987654, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 100}}
 			c.hostManager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }
-			c.processManager = &ProcessManager{controller: controller, scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }}
+			c.processManager = &ProcessManager{controller: controller, scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }, verifyProcess: func(int) (processIdentity, error) {
+				return processIdentity{start: 100, path: processes[0].executablePath}, nil
+			}}
 			report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, nil)
 			if !errors.Is(err, expected) || report.OverallStatus != model.SwitchOverallError {
 				t.Fatalf("termination failure not returned: %v", err)
 			}
-			if controller.calls != 2 {
-				t.Fatalf("expected one graceful/force attempt for editor aliases, got %d", controller.calls)
+			wantCalls := 2
+			if cancelled {
+				wantCalls = 1
+			}
+			if controller.calls != wantCalls {
+				t.Fatalf("expected %d termination attempts, got %d", wantCalls, controller.calls)
 			}
 			for _, value := range controller.values {
 				if value != "request" {
@@ -107,6 +149,77 @@ func TestSwitchContextExtensionTerminationFailure(t *testing.T) {
 				t.Fatal("termination failure reached credentials")
 			}
 		})
+	}
+}
+
+func TestSwitchContextResidualLanguageServerStopsBeforeWrites(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		process ProcessSnapshot
+		req     model.AccountSwitchRequest
+	}{
+		{"unresolved IDE hub", ProcessSnapshot{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub`, executablePath: `/tmp/agy`, startTime: 200}, model.AccountSwitchRequest{ApplyToIDE: true, RestartIDE: true}},
+		{"VS Code extension", ProcessSnapshot{PID: 30, PPID: 1, CommandLine: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, executablePath: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, startTime: 200}, model.AccountSwitchRequest{ApplyToAppCli: true, RestartApp: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &fakeSwitchCredentials{}
+			home := credentialSandbox(t, api)
+			c, account := switchSafetyCoordinator(t, home)
+			scan := func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{tt.process}, nil }
+			c.hostManager.scanProcessesHook = scan
+			controller := &switchDeniedController{err: errors.New("fixture must not be signalled")}
+			c.processManager = &ProcessManager{controller: controller, scanProcesses: scan}
+			tt.req.TargetAccountID = account.ID
+			report, err := c.ExecuteSwitchContext(context.Background(), tt.req, func(phase string) {
+				if strings.HasPrefix(phase, "3/4") {
+					t.Fatal("orphan language server reached credential writes")
+				}
+			})
+			if err == nil || report.OverallStatus != model.SwitchOverallError || controller.calls != 0 || api.injections != 0 {
+				t.Fatalf("orphan language server accepted: report=%+v err=%v signals=%d writes=%d", report, err, controller.calls, api.injections)
+			}
+		})
+	}
+}
+
+func TestSwitchContextCountsStoppedCustomHost(t *testing.T) {
+	api := &fakeSwitchCredentials{}
+	home := credentialSandbox(t, api)
+	c, account := switchSafetyCoordinator(t, home)
+	name := "custom-app"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	executable := filepath.Join(home, name)
+	pathFixture(t, executable, []byte("fixture, never executed"), 0700)
+	resolved, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable = resolved
+	controller := &switchDeniedController{}
+	scans := 0
+	c.processManager = &ProcessManager{
+		controller: controller,
+		scanProcesses: func(context.Context) ([]ProcessSnapshot, error) {
+			scans++
+			if scans == 1 {
+				return []ProcessSnapshot{{PID: 2147483646, CommandLine: `"` + executable + `"`, executablePath: executable, startTime: 100}}, nil
+			}
+			return nil, nil
+		},
+		verifyProcess: func(int) (processIdentity, error) { return processIdentity{path: executable, start: 100}, nil },
+	}
+	c.processManager.SetCustomPaths(map[string]string{model.HostTypeApp: executable})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, func(phase string) {
+		if strings.HasPrefix(phase, "3/4") {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || !report.AppWasRunning || controller.calls != 1 || api.injections != 0 {
+		t.Fatalf("stopped custom host lost: report=%+v err=%v signals=%d writes=%d", report, err, controller.calls, api.injections)
 	}
 }
 

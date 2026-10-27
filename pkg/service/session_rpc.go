@@ -142,9 +142,250 @@ func checkSessionWritePath(rootDir, path string) error {
 	return nil
 }
 
+// Unknown declarations must not be mistaken for an absent hostClient.
+const unknownSessionHostClient = "unknown-host-client"
+
+// 删除需要完整的引用检查；其他写操作仍按物理根定位。
+func (s *StudioService) checkSessionAmbiguity(ids []string, requireComplete bool) (map[string]sessionRoot, sessionReferences, error) {
+	refs := s.collectSessionReferences()
+	if requireComplete && refs.incomplete {
+		return nil, refs, fmt.Errorf("会话宿主引用检查不完整，已拒绝删除")
+	}
+	for _, id := range ids {
+		for _, root := range s.sessionRoots() {
+			path := filepath.Join(root.rootDir, "brain", id, "custom-meta.json")
+			if err := checkSessionWritePath(root.rootDir, path); err != nil {
+				return nil, refs, fmt.Errorf("检查会话元数据 %s: %w", path, err)
+			}
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil || !info.Mode().IsRegular() {
+				return nil, refs, fmt.Errorf("检查会话元数据 %s: 不是可读取的普通文件: %v", path, err)
+			}
+			raw, err := os.ReadFile(path)
+			var meta map[string]json.RawMessage
+			if err != nil || json.Unmarshal(raw, &meta) != nil || meta == nil {
+				return nil, refs, fmt.Errorf("读取或解析会话元数据失败: %s: %v", path, err)
+			}
+			if value, ok := meta["hostClient"]; ok {
+				var client string
+				if err := json.Unmarshal(value, &client); err != nil {
+					return nil, refs, fmt.Errorf("解析会话宿主声明 %s: %w", path, err)
+				}
+				if source := declaredSessionSource(client); source != "" {
+					refs.add(id, source)
+				} else if strings.TrimSpace(client) != "" || strings.TrimSpace(string(value)) == "null" {
+					refs.add(id, unknownSessionHostClient)
+				}
+			}
+		}
+		if len(refs.byID[id]) > 1 {
+			return nil, refs, fmt.Errorf("会话 %s 存在多个宿主引用或声明，归属有歧义", id)
+		}
+	}
+	physical := make(map[string]os.FileInfo, len(ids))
+	roots := make(map[string]sessionRoot, len(ids))
+	for _, root := range s.sessionRoots() {
+		info, err := os.Stat(root.rootDir)
+		if errors.Is(err, os.ErrNotExist) {
+			if requireComplete {
+				if _, linkErr := os.Lstat(root.rootDir); linkErr == nil || !errors.Is(linkErr, os.ErrNotExist) {
+					return nil, refs, fmt.Errorf("检查会话物理根 %s: %w", root.rootDir, errors.Join(err, linkErr))
+				}
+			}
+			continue
+		}
+		if err != nil {
+			return nil, refs, fmt.Errorf("检查会话物理根 %s: %w", root.rootDir, err)
+		}
+		var deleted map[string]bool
+		if requireComplete {
+			for _, dir := range []string{"conversations", "brain"} {
+				if err := checkSessionWritePath(root.rootDir, filepath.Join(root.rootDir, dir)); err != nil {
+					return nil, refs, fmt.Errorf("检查会话物理目录: %w", err)
+				}
+			}
+			marker := filepath.Join(root.rootDir, ".trash", "deleted_sessions.txt")
+			if err := checkSessionWritePath(root.rootDir, marker); err != nil {
+				return nil, refs, fmt.Errorf("检查会话墓碑: %w", err)
+			}
+			info, err := os.Lstat(marker)
+			if err != nil && !os.IsNotExist(err) {
+				return nil, refs, fmt.Errorf("检查会话墓碑: %w", err)
+			}
+			if err == nil {
+				if !info.Mode().IsRegular() {
+					return nil, refs, fmt.Errorf("会话墓碑不是普通文件: %s", marker)
+				}
+				raw, err := os.ReadFile(marker)
+				if err != nil {
+					return nil, refs, fmt.Errorf("读取会话墓碑: %w", err)
+				}
+				deleted = make(map[string]bool)
+				for _, line := range strings.Split(string(raw), "\n") {
+					if id := strings.TrimSpace(line); id != "" {
+						deleted[id] = true
+					}
+				}
+			}
+		}
+		for _, id := range ids {
+			if deleted[id] {
+				continue
+			}
+			found := false
+			for _, suffix := range []string{".db", ".pb"} {
+				path := filepath.Join(root.rootDir, "conversations", id+suffix)
+				entry, err := os.Lstat(path)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return nil, refs, fmt.Errorf("检查会话物理文件 %s: %w", path, err)
+				}
+				if entry.Mode()&os.ModeSymlink != 0 {
+					return nil, refs, fmt.Errorf("会话物理文件不能为符号链接: %s", path)
+				}
+				if !entry.IsDir() {
+					if err := checkExactSessionEntry(path); err != nil {
+						return nil, refs, err
+					}
+					found = true
+				}
+			}
+			brain := filepath.Join(root.rootDir, "brain", id)
+			entry, err := os.Lstat(brain)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, refs, fmt.Errorf("检查会话 brain %s: %w", brain, err)
+			}
+			if err == nil {
+				if entry.Mode()&os.ModeSymlink != 0 {
+					return nil, refs, fmt.Errorf("会话 brain 不能为符号链接: %s", brain)
+				}
+				if entry.IsDir() {
+					if err := checkExactSessionEntry(brain); err != nil {
+						return nil, refs, err
+					}
+					transcript, err := resolveTranscriptPathWithStatus(brain)
+					if err != nil {
+						return nil, refs, fmt.Errorf("检查会话转录 %s: %w", brain, err)
+					}
+					found = found || transcript != ""
+				}
+			}
+			if !found {
+				continue
+			}
+			if previous := physical[id]; previous != nil {
+				if !os.SameFile(previous, info) {
+					return nil, refs, fmt.Errorf("会话 %s 在多个物理根目录存在，归属有歧义", id)
+				}
+				continue
+			}
+			physical[id] = info
+			roots[id] = root
+		}
+	}
+	return roots, refs, nil
+}
+
+func checkExactSessionEntry(path string) error {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == filepath.Base(path) {
+			return nil
+		}
+	}
+	return fmt.Errorf("会话路径的实际名称与请求大小写不一致: %s", path)
+}
+
+func (s *StudioService) safeSessionMutationTarget(id string) (sessionRoot, *host.ScopedSessionIndex, model.HostType, error) {
+	if !session.IsValidSessionID(id) {
+		return sessionRoot{}, nil, "", fmt.Errorf("无效会话 ID: %q", id)
+	}
+	physical, refs, err := s.checkSessionAmbiguity([]string{id}, false)
+	if err != nil {
+		return sessionRoot{}, nil, "", err
+	}
+	root, _, err := s.sessionMutationTarget(id)
+	if err != nil {
+		return root, nil, "", err
+	}
+	if target, ok := physical[id]; ok && filepath.Clean(target.rootDir) != filepath.Clean(root.rootDir) {
+		return sessionRoot{}, nil, "", fmt.Errorf("会话 %s 的候选与物理根不一致", id)
+	}
+	structured := s.collectSessionReferences()
+	sharedIDE := root.sourceType == model.SessionSourceStandaloneApp && !structured.incomplete &&
+		len(structured.byID[id]) == 1 && structured.byID[id][model.SessionSourceIDE] &&
+		len(refs.byID[id]) == 1 && refs.byID[id][model.SessionSourceIDE]
+	for source := range refs.byID[id] {
+		if source != unknownSessionHostClient && !sessionSourceCompatible(source, root.sourceType) && !(sharedIDE && source == model.SessionSourceIDE) {
+			return sessionRoot{}, nil, "", fmt.Errorf("会话 %s 的宿主证据 %s 与物理根 %s 不兼容", id, source, root.sourceType)
+		}
+	}
+	target := confirmedSessionRenameHost(id, refs, structured)
+	if target == "" {
+		if matched, _ := confirmedAppSummaryReference(root, id, physical, refs, structured); matched {
+			target = model.HostTypeApp
+		}
+	}
+	if sharedIDE {
+		scope, err := s.sharedIDESessionScope(id)
+		if err != nil {
+			return sessionRoot{}, nil, "", err
+		}
+		return root, scope, target, nil
+	}
+	return root, nil, target, nil
+}
+
+// The shared App index is only a notification reference when both scans have
+// no competing host evidence and a matching physical target exists.
+func confirmedAppSummaryReference(root sessionRoot, id string, physical map[string]sessionRoot, refs, structured sessionReferences) (bool, error) {
+	actual, ok := physical[id]
+	if root.sourceType != model.SessionSourceStandaloneApp || !ok || actual.sourceType != model.SessionSourceStandaloneApp || filepath.Clean(actual.rootDir) != filepath.Clean(root.rootDir) ||
+		refs.incomplete || structured.incomplete || len(refs.byID[id]) != 0 || len(structured.byID[id]) != 0 {
+		return false, nil
+	}
+	scope, err := sessionIndexScope(root)
+	if err != nil {
+		return false, err
+	}
+	return host.HasScopedAppSessionSummary(scope, id)
+}
+
+// An incomplete or changed reference scan cannot establish a unique notification target.
+func confirmedSessionRenameHost(id string, refs, structured sessionReferences) model.HostType {
+	if refs.incomplete || structured.incomplete || len(refs.byID[id]) != 1 {
+		return ""
+	}
+	for source := range structured.byID[id] {
+		if !refs.byID[id][source] {
+			return ""
+		}
+	}
+	switch {
+	case refs.byID[id][model.SessionSourceStandaloneApp]:
+		return model.HostTypeApp
+	case refs.byID[id][model.SessionSourceIDE]:
+		return model.HostTypeIDE
+	case refs.byID[id][model.SessionSourceVSCode]:
+		return model.HostTypeExtension
+	case refs.byID[id][model.SessionSourceCLI]:
+		return model.HostTypeCLI
+	default:
+		return ""
+	}
+}
+
 // TogglePinSession 切换会话置顶状态
 func (s *StudioService) TogglePinSession(sessionID string) error {
-	root, _, err := s.sessionMutationTarget(sessionID)
+	root, _, _, err := s.safeSessionMutationTarget(sessionID)
 	if err != nil {
 		return err
 	}
@@ -164,13 +405,32 @@ func (s *StudioService) TogglePinSession(sessionID string) error {
 //
 // 数据底座对齐 CMP：三端物理根目录独立扫描后合并，已剔除子代理、删除墓碑与幽灵行。
 func (s *StudioService) GetSessions(filter model.SessionFilter) ([]model.SessionItem, error) {
-	items := s.buildSessionCatalog()
+	return filterSessions(s.buildSessionCatalog(), filter), nil
+}
 
+// GetSessionsWithStatus 返回筛选结果及同一次来源扫描的完整性状态。
+func (s *StudioService) GetSessionsWithStatus(filter model.SessionFilter) (model.SessionCatalogResult, error) {
+	items, incomplete := s.buildSessionCatalogWithStatus()
+	filtered := filterSessions(items, filter)
+	if filtered == nil {
+		filtered = []model.SessionItem{}
+	}
+	return model.SessionCatalogResult{Items: filtered, SourceDetectionIncomplete: incomplete}, nil
+}
+
+func filterSessions(items []model.SessionItem, filter model.SessionFilter) []model.SessionItem {
 	var filtered []model.SessionItem
 	qLower := strings.ToLower(strings.TrimSpace(filter.Query))
 	for _, it := range items {
 		if filter.SourceType != nil && *filter.SourceType != "" && *filter.SourceType != "all" {
-			if it.SourceType != *filter.SourceType {
+			matched := false
+			for _, source := range it.SourceHosts {
+				if source == *filter.SourceType {
+					matched = true
+					break
+				}
+			}
+			if !matched {
 				continue
 			}
 		}
@@ -215,7 +475,7 @@ func (s *StudioService) GetSessions(filter model.SessionFilter) ([]model.Session
 		})
 	}
 
-	return filtered, nil
+	return filtered
 }
 
 // GenerateSessionTitles 根据会话内容自动生成候选标题。
@@ -442,7 +702,7 @@ func (s *StudioService) firstUsableAccount() *model.AccountInfo {
 
 // RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
 func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
-	root, sourceType, err := s.sessionMutationTarget(sessionID)
+	root, ideScope, target, err := s.safeSessionMutationTarget(sessionID)
 	if err != nil {
 		return err
 	}
@@ -455,11 +715,13 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
 		return fmt.Errorf("会话 %s 本地标题已提交，但汇总库更新失败: %w", sessionID, err)
 	}
-	s.syncHostSessionRename(sourceType, sessionID, newTitle)
+	if err := s.syncHostSessionRename(root, ideScope, target, sessionID, newTitle); err != nil {
+		return fmt.Errorf("会话 %s 本地标题已提交，但宿主索引更新失败: %w", sessionID, err)
+	}
 	return nil
 }
 
-// DeleteSession 从数据库与物理磁盘彻底删除会话，并清理各宿主索引。
+// DeleteSession 删除会话所属物理根中的数据，并定向清理宿主索引。
 func (s *StudioService) DeleteSession(sessionID string) error {
 	if !session.IsValidSessionID(sessionID) {
 		return fmt.Errorf("无效会话 ID: %q", sessionID)
@@ -468,19 +730,134 @@ func (s *StudioService) DeleteSession(sessionID string) error {
 	return err
 }
 
-// DeleteSessions 逐项清理各物理根目录与宿主索引，返回本地确认删除的会话数。
-// 文件、汇总库和墓碑不构成跨资源事务；部分失败返回已提交数量及错误，不回滚本地。
-// 宿主同步仅为 best-effort；本地成功不代表所有宿主同步成功。
+// DeleteSessions 在变更前检查整批歧义，仅清理各会话所属的物理根。
+// 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
 func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	cleaned := validSessionIDs(sessionIDs)
 	if len(cleaned) == 0 {
+		if len(sessionIDs) > 0 {
+			return 0, fmt.Errorf("没有有效的会话 ID，未删除")
+		}
 		return 0, nil
 	}
 
+	structured := s.collectSessionReferences()
+	if structured.incomplete {
+		return 0, fmt.Errorf("会话宿主引用检查不完整，已拒绝删除")
+	}
+	physical, refs, err := s.checkSessionAmbiguity(cleaned, true)
+	if err != nil {
+		return 0, err
+	}
+	ideReferences := make(map[string]bool, len(cleaned))
+	for _, id := range cleaned {
+		ideReferences[id] = len(structured.byID[id]) == 1 && structured.byID[id][model.SessionSourceIDE]
+	}
+	candidates, incomplete := s.collectSessionCandidatesWithStatus(refs)
+	if incomplete {
+		return 0, fmt.Errorf("会话候选检查不完整，已拒绝删除")
+	}
+	subagents, subagentIncomplete := s.sessionCandidateSubagentsWithStatus(candidates)
+	if subagentIncomplete {
+		return 0, fmt.Errorf("会话子代理检查不完整，已拒绝删除")
+	}
+	wanted := make(map[string]bool, len(cleaned))
+	for _, id := range cleaned {
+		wanted[id] = true
+	}
+	type deleteTarget struct {
+		root     sessionRoot
+		physical bool
+		host     model.HostType
+		ideScope *host.ScopedSessionIndex
+	}
+	targets := make(map[string]deleteTarget, len(cleaned))
+	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
+	for _, candidate := range candidates {
+		if !wanted[candidate.id] {
+			continue
+		}
+		if _, err := resolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
+			return 0, fmt.Errorf("会话 %s 候选检查不完整: %w", candidate.id, err)
+		}
+		_, hasPhysical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
+		if !ok {
+			continue
+		}
+		previous, exists := targets[candidate.id]
+		if !exists || (hasPhysical && !previous.physical) {
+			targets[candidate.id] = deleteTarget{root: candidate.root, physical: hasPhysical}
+		}
+	}
+	byRoot := make(map[sessionRoot][]string)
+	var failures []error
+	var sharedIDEIDs []string
+	for _, id := range cleaned {
+		target, ok := targets[id]
+		if !ok {
+			return 0, fmt.Errorf("会话 %s 无可确定的列表目标，已拒绝整批删除", id)
+		}
+		if root, ok := physical[id]; ok && filepath.Clean(root.rootDir) != filepath.Clean(target.root.rootDir) {
+			return 0, fmt.Errorf("会话 %s 的列表候选与物理根不一致，已拒绝整批删除", id)
+		}
+		sharedIDE := target.root.sourceType == model.SessionSourceStandaloneApp && ideReferences[id] &&
+			len(refs.byID[id]) == 1 && refs.byID[id][model.SessionSourceIDE]
+		for source := range refs.byID[id] {
+			if source != unknownSessionHostClient && !sessionSourceCompatible(source, target.root.sourceType) && !(sharedIDE && source == model.SessionSourceIDE) {
+				return 0, fmt.Errorf("会话 %s 的宿主证据 %s 与物理根 %s 不兼容，已拒绝删除", id, source, target.root.sourceType)
+			}
+		}
+		if sharedIDE {
+			target.ideScope, err = s.sharedIDESessionScope(id)
+			if err != nil {
+				return 0, err
+			}
+			target.host = model.HostTypeIDE
+			sharedIDEIDs = append(sharedIDEIDs, id)
+		} else {
+			target.host = confirmedSessionDeleteHost(target.root, id, refs.byID[id])
+			if target.host != confirmedSessionRenameHost(id, refs, structured) {
+				target.host = ""
+			}
+			if target.host == "" {
+				matched, matchErr := confirmedAppSummaryReference(target.root, id, physical, refs, structured)
+				if matchErr != nil && s.hostManager != nil {
+					return 0, fmt.Errorf("会话 %s 删除通知目标未确认，检查 App 摘要失败，已拒绝整批删除: %w", id, matchErr)
+				}
+				if matched {
+					target.host = model.HostTypeApp
+				}
+			}
+		}
+		if s.hostManager != nil && target.host == "" {
+			return 0, fmt.Errorf("会话 %s 删除通知目标未确认或证据冲突，已拒绝整批删除", id)
+		}
+		targets[id] = target
+		byRoot[target.root] = append(byRoot[target.root], id)
+	}
+	if len(sharedIDEIDs) > 0 {
+		// IDE 索引会被清理；即使另一份物理副本已有墓碑，也不能把它当成同一会话。
+		_, currentRefs, err := s.checkSessionAmbiguity(sharedIDEIDs, false)
+		if err != nil {
+			return 0, fmt.Errorf("检查共享 IDE 会话副本: %w", err)
+		}
+		if currentRefs.incomplete {
+			return 0, fmt.Errorf("共享 IDE 会话宿主引用检查不完整，已拒绝删除")
+		}
+		currentStructured := s.collectSessionReferences()
+		if currentStructured.incomplete {
+			return 0, fmt.Errorf("共享 IDE 会话宿主引用检查不完整，已拒绝删除")
+		}
+		for _, id := range sharedIDEIDs {
+			if len(currentRefs.byID[id]) != 1 || !currentRefs.byID[id][model.SessionSourceIDE] || len(currentStructured.byID[id]) != 1 || !currentStructured.byID[id][model.SessionSourceIDE] {
+				return 0, fmt.Errorf("会话 %s 的 IDE 引用已变化，已拒绝删除", id)
+			}
+		}
+	}
 	results := make(map[string]sessionDeleteResult, len(cleaned))
-	for _, root := range s.sessionRoots() {
-		local, rootErr := deleteSessionsFromRoot(root.rootDir, cleaned)
-		for _, id := range cleaned {
+	for root, ids := range byRoot {
+		local, rootErr := deleteSessionsFromRoot(root.rootDir, ids)
+		for _, id := range ids {
 			result := results[id]
 			result.found = result.found || local[id].found
 			if err := errors.Join(rootErr, local[id].err); err != nil {
@@ -490,7 +867,6 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 	}
 	deleted := 0
-	var failures []error
 	for _, id := range cleaned {
 		result := results[id]
 		if result.err != nil {
@@ -499,8 +875,12 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 		if result.found {
 			deleted++
+			if err := s.syncHostSessionDelete(targets[id].root, id, targets[id].host, targets[id].ideScope); err != nil {
+				failures = append(failures, fmt.Errorf("会话 %s 本地已删除，但宿主同步未完成: %w", id, err))
+			}
+		} else if _, ok := targets[id]; ok {
+			failures = append(failures, fmt.Errorf("会话 %s 未发现可删除的本地数据", id))
 		}
-		s.syncHostSessionDelete(id)
 	}
 	if err := errors.Join(failures...); err != nil {
 		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
@@ -678,7 +1058,7 @@ func validSessionIDs(sessionIDs []string) []string {
 
 // MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。
 func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
-	root, sourceType, err := s.sessionMutationTarget(sessionID)
+	root, ideScope, _, err := s.safeSessionMutationTarget(sessionID)
 	if err != nil {
 		return err
 	}
@@ -692,7 +1072,9 @@ func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace stri
 	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?", string(workspaceURIs), sessionID); err != nil {
 		return fmt.Errorf("会话 %s 本地工作区已提交，但汇总库更新失败: %w", sessionID, err)
 	}
-	s.syncHostSessionWorkspace(sourceType, sessionID, newWorkspace)
+	if err := s.syncHostSessionWorkspace(root, ideScope, sessionID, newWorkspace); err != nil {
+		return fmt.Errorf("会话 %s 本地工作区已提交，但宿主索引更新失败: %w", sessionID, err)
+	}
 	return nil
 }
 
@@ -723,46 +1105,140 @@ func sessionSourceTypeFromDB(source string) model.SessionSourceType {
 	}
 }
 
-// 宿主同步保持 best-effort：bool false 也可能表示无匹配项，不能据此判定 RPC 失败。
-// 本地成功不代表所有宿主同步成功；可观测的后台广播错误仅记录日志。
-func (s *StudioService) syncHostSessionRename(sourceType model.SessionSourceType, sessionID string, newTitle string) {
-	home, _ := os.UserHomeDir()
-	stateDB, _ := host.ResolveStateDbPath(model.HostTypeIDE)
-	host.SyncHostSessionRename(sourceType, sessionID, newTitle, home, stateDB)
-
-	if s.hostManager == nil {
-		return
+func sessionIndexScope(root sessionRoot) (host.ScopedSessionIndex, error) {
+	rootDir, err := filepath.Abs(root.rootDir)
+	if err != nil {
+		return host.ScopedSessionIndex{}, err
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
-		defer cancel()
-		if _, err := s.hostManager.GetConnectRPCHandler().BroadcastConversationAnnotations(ctx, sessionID, newTitle); err != nil {
-			log.Printf("[Session] broadcast rename %s: %v", sessionID, err)
-		}
-	}()
+	scope := host.ScopedSessionIndex{Source: root.sourceType, RootDir: filepath.Clean(rootDir)}
+	if root.sourceType == model.SessionSourceIDE {
+		scope.IDEStateDB, err = host.ResolveStateDbPath(model.HostTypeIDE)
+	}
+	return scope, err
 }
 
-func (s *StudioService) syncHostSessionDelete(sessionID string) {
-	home, _ := os.UserHomeDir()
-	stateDB, _ := host.ResolveStateDbPath(model.HostTypeIDE)
-	host.PurgeHostSession(sessionID, home, stateDB)
-
-	if s.hostManager == nil {
-		return
+func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, target model.HostType, sessionID string, newTitle string) error {
+	scope, err := sessionIndexScope(root)
+	if err != nil {
+		return err
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
-		defer cancel()
-		if _, err := s.hostManager.GetConnectRPCHandler().BroadcastDeleteCascade(ctx, sessionID); err != nil {
-			log.Printf("[Session] broadcast delete %s: %v", sessionID, err)
-		}
-	}()
+	_, indexErr := host.RenameScopedSessionIndex(scope, sessionID, newTitle)
+	if ideScope != nil {
+		_, err := host.RenameScopedSessionIndex(*ideScope, sessionID, newTitle)
+		indexErr = errors.Join(indexErr, err)
+	}
+	if indexErr != nil {
+		return indexErr
+	}
+	if s.hostManager != nil && target != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+			defer cancel()
+			if _, err := s.hostManager.GetConnectRPCHandler().BroadcastConversationAnnotationsForHost(ctx, sessionID, newTitle, target); err != nil {
+				log.Printf("[Session] broadcast rename %s to %s: %v", sessionID, target, err)
+			}
+		}()
+	}
+	return nil
 }
 
-func (s *StudioService) syncHostSessionWorkspace(sourceType model.SessionSourceType, sessionID string, newWorkspace string) {
-	home, _ := os.UserHomeDir()
-	stateDB, _ := host.ResolveStateDbPath(model.HostTypeIDE)
-	host.SyncHostSessionWorkspace(sourceType, sessionID, newWorkspace, home, stateDB)
+func (s *StudioService) syncHostSessionDelete(root sessionRoot, sessionID string, target model.HostType, ideScope *host.ScopedSessionIndex) error {
+	if s.hostManager != nil && target == "" {
+		return fmt.Errorf("删除通知目标未确认或证据冲突，已跳过实时删除通知")
+	}
+	scope, indexErr := sessionIndexScope(root)
+	if indexErr == nil {
+		_, indexErr = host.DeleteScopedSessionIndex(scope, sessionID)
+	}
+	if indexErr != nil {
+		indexErr = fmt.Errorf("宿主索引更新失败: %w", indexErr)
+	}
+	if ideScope != nil {
+		if _, err := host.DeleteScopedSessionIndex(*ideScope, sessionID); err != nil {
+			indexErr = errors.Join(indexErr, fmt.Errorf("IDE 宿主索引更新失败: %w", err))
+		}
+	}
+	if s.hostManager == nil {
+		return indexErr
+	}
+	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+	defer cancel()
+	if delivered, err := s.hostManager.GetConnectRPCHandler().BroadcastDeleteCascadeForHost(ctx, sessionID, target); err != nil {
+		return errors.Join(indexErr, fmt.Errorf("实时删除通知尽力发送未完成，%d 个端点确认成功: %w", delivered, err))
+	}
+	return indexErr
+}
+
+func (s *StudioService) sharedIDESessionScope(id string) (*host.ScopedSessionIndex, error) {
+	var result *host.ScopedSessionIndex
+	for _, root := range s.sessionRoots() {
+		if root.sourceType != model.SessionSourceIDE {
+			continue
+		}
+		if result != nil {
+			return nil, fmt.Errorf("会话 %s 存在多个 IDE 索引目录，归属有歧义", id)
+		}
+		scope, err := sessionIndexScope(root)
+		if err != nil {
+			return nil, fmt.Errorf("解析 IDE 会话索引: %w", err)
+		}
+		result = &scope
+	}
+	if result == nil {
+		return nil, fmt.Errorf("会话 %s 缺少 IDE 索引目录", id)
+	}
+	return result, nil
+}
+
+// A reference or explicit metadata is evidence; the shared App root alone is not.
+func confirmedSessionDeleteHost(root sessionRoot, sessionID string, references map[string]bool) model.HostType {
+	var source model.SessionSourceType
+	for _, candidate := range []model.SessionSourceType{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceVSCode, model.SessionSourceCLI} {
+		if references[candidate] {
+			if source != "" {
+				return ""
+			}
+			source = candidate
+		}
+	}
+	custom, _ := readSessionCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID))
+	declared := declaredSessionSource(custom.HostClient)
+	if strings.TrimSpace(custom.HostClient) != "" && declared == "" {
+		return ""
+	}
+	if source != "" && declared != "" && source != declared {
+		return ""
+	}
+	if source == "" {
+		source = declared
+	}
+	if !sessionSourceCompatible(source, root.sourceType) {
+		return ""
+	}
+	switch source {
+	case model.SessionSourceStandaloneApp:
+		return model.HostTypeApp
+	case model.SessionSourceIDE:
+		return model.HostTypeIDE
+	case model.SessionSourceVSCode:
+		return model.HostTypeExtension
+	case model.SessionSourceCLI:
+		return model.HostTypeCLI
+	}
+	return ""
+}
+
+func (s *StudioService) syncHostSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newWorkspace string) error {
+	scope, err := sessionIndexScope(root)
+	if err != nil {
+		return err
+	}
+	_, indexErr := host.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace)
+	if ideScope != nil {
+		_, err := host.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace)
+		indexErr = errors.Join(indexErr, err)
+	}
+	return indexErr
 }
 
 // sessionPhysicalSize 统计会话物理占用，口径对齐 CMP SessionDataSource：

@@ -1,9 +1,13 @@
 package session
 
 import (
+	"encoding/base64"
+	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -33,41 +37,136 @@ var (
 	agyHubTimeFields  = []int{3, 10, 7}
 )
 
-// DecodeAgyHubSummaries 解析 App 端会话汇总索引；文件缺失或损坏时返回空集合。
+// DecodeAgyHubSummaries 解析 App 端会话汇总索引；无法读取时保留已解析的条目。
 func DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
+	result, _ := DecodeAgyHubSummariesWithStatus(file)
+	return result
+}
+
+// DecodeAgyHubSummariesWithStatus 区分不存在的索引和读取或解析失败。
+func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem, error) {
 	result := make(map[string]AgyHubSummaryItem)
 	if strings.TrimSpace(file) == "" {
-		return result
+		return result, fmt.Errorf("empty summary path")
 	}
 	fi, err := os.Stat(file)
-	if err != nil || fi.IsDir() || fi.Size() <= 0 || fi.Size() > agyHubMaxFileBytes {
-		return result
+	if os.IsNotExist(err) {
+		return result, nil
 	}
-	raw, err := os.ReadFile(file)
 	if err != nil {
-		return result
+		return result, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > agyHubMaxFileBytes {
+		return result, fmt.Errorf("invalid or oversized App summary")
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return result, err
+	}
+	defer f.Close()
+	fi, err = f.Stat()
+	if err != nil {
+		return result, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > agyHubMaxFileBytes {
+		return result, fmt.Errorf("invalid or oversized App summary")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, agyHubMaxFileBytes+1))
+	if err != nil {
+		return result, err
+	}
+	if len(raw) > agyHubMaxFileBytes {
+		return result, fmt.Errorf("oversized App summary")
 	}
 	return decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
 }
 
-func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSummaryItem {
-	result := make(map[string]AgyHubSummaryItem)
-	for _, field := range readProtoFields(raw) {
-		if field.wire != 2 || field.bytes == nil {
+// DecodeTrajectorySummaryIDs uses the same top-level map entries as the host's
+// trajectory summary rewriter, without treating UUIDs in other fields as IDs.
+func DecodeTrajectorySummaryIDs(encoded string) ([]string, error) {
+	cleaned := strings.Trim(strings.TrimSpace(encoded), "\"")
+	cleaned = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, cleaned)
+	if cleaned == "" {
+		return nil, fmt.Errorf("empty trajectory summary")
+	}
+	var raw []byte
+	var err error
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		raw, err = encoding.DecodeString(cleaned)
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	fields, valid := readProtoFieldsWithStatus(raw)
+	var ids []string
+	for _, field := range fields {
+		if field.number != 1 {
 			continue
 		}
-		entryFields := readProtoFields(field.bytes)
+		if field.wire != 2 {
+			valid = false
+			continue
+		}
+		entry, ok := readProtoFieldsWithStatus(field.bytes)
+		valid = valid && ok
+		idField := findProtoField(entry, 1, 2)
+		if idField == nil {
+			valid = false
+			continue
+		}
+		if id := strings.TrimSpace(string(idField.bytes)); IsValidSessionID(id) {
+			ids = append(ids, id)
+		}
+	}
+	if !valid {
+		return ids, fmt.Errorf("invalid trajectory summary protobuf")
+	}
+	return ids, nil
+}
+
+func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSummaryItem, error) {
+	result := make(map[string]AgyHubSummaryItem)
+	valid := true
+	readFields := func(raw []byte) []protoField {
+		fields, ok := readProtoFieldsWithStatus(raw)
+		valid = valid && ok
+		return fields
+	}
+	for _, field := range readFields(raw) {
+		if field.wire != 2 {
+			if field.number == 1 {
+				valid = false
+			}
+			continue
+		}
+		entryFields, entryValid := readProtoFieldsWithStatus(field.bytes)
 		idField := findProtoField(entryFields, 1, 2)
 		summaryField := findProtoField(entryFields, 2, 2)
-		if idField == nil || summaryField == nil || summaryField.bytes == nil {
+		if field.number != 1 && (idField == nil || summaryField == nil) {
+			continue
+		}
+		valid = valid && entryValid
+		if idField == nil || summaryField == nil {
+			valid = false
 			continue
 		}
 		id := strings.TrimSpace(string(idField.bytes))
 		if id == "" {
+			if field.number == 1 {
+				valid = false
+			}
 			continue
 		}
 
-		sumFields := readProtoFields(summaryField.bytes)
+		sumFields := readFields(summaryField.bytes)
 		var item AgyHubSummaryItem
 		item.ID = id
 		if f := findProtoField(sumFields, 1, 2); f != nil {
@@ -85,7 +184,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSum
 			}
 			switch sf.number {
 			case 9:
-				for _, sub := range readProtoFields(sf.bytes) {
+				for _, sub := range readFields(sf.bytes) {
 					if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
 						continue
 					}
@@ -94,7 +193,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSum
 					}
 				}
 			case 17:
-				for _, f17 := range readProtoFields(sf.bytes) {
+				for _, f17 := range readFields(sf.bytes) {
 					if f17.wire != 2 || f17.bytes == nil {
 						continue
 					}
@@ -104,7 +203,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSum
 							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
 						}
 					case 1:
-						for _, sub := range readProtoFields(f17.bytes) {
+						for _, sub := range readFields(f17.bytes) {
 							if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
 								continue
 							}
@@ -146,7 +245,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSum
 			if tf == nil || tf.bytes == nil {
 				continue
 			}
-			tfFields := readProtoFields(tf.bytes)
+			tfFields := readFields(tf.bytes)
 			sec := uint64(0)
 			nano := uint64(0)
 			if f := findProtoField(tfFields, 1, 0); f != nil {
@@ -167,7 +266,10 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) map[string]AgyHubSum
 
 		result[id] = item
 	}
-	return result
+	if !valid {
+		return result, fmt.Errorf("invalid App summary protobuf")
+	}
+	return result, nil
 }
 
 // SanitizeUTF8 丢弃非法 UTF-8 字节。
@@ -232,12 +334,17 @@ type protoField struct {
 }
 
 func readProtoFields(buffer []byte) []protoField {
+	fields, _ := readProtoFieldsWithStatus(buffer)
+	return fields
+}
+
+func readProtoFieldsWithStatus(buffer []byte) ([]protoField, bool) {
 	var fields []protoField
 	offset := 0
 	for offset < len(buffer) {
 		tag, next, ok := readProtoVarint(buffer, offset)
-		if !ok {
-			return fields
+		if !ok || tag>>3 == 0 || tag>>3 > (1<<29)-1 {
+			return fields, false
 		}
 		offset = next
 		field := protoField{number: int(tag >> 3), wire: int(tag & 0x7)}
@@ -245,37 +352,34 @@ func readProtoFields(buffer []byte) []protoField {
 		case 0:
 			value, nextOffset, ok := readProtoVarint(buffer, offset)
 			if !ok {
-				return fields
+				return fields, false
 			}
 			field.varint = value
 			offset = nextOffset
 		case 1:
 			if offset+8 > len(buffer) {
-				return fields
+				return fields, false
 			}
 			offset += 8
 		case 2:
 			length, nextOffset, ok := readProtoVarint(buffer, offset)
-			if !ok {
-				return fields
+			if !ok || length > uint64(len(buffer)-nextOffset) {
+				return fields, false
 			}
 			end := nextOffset + int(length)
-			if end > len(buffer) || end < nextOffset {
-				return fields
-			}
 			field.bytes = buffer[nextOffset:end]
 			offset = end
 		case 5:
 			if offset+4 > len(buffer) {
-				return fields
+				return fields, false
 			}
 			offset += 4
 		default:
-			return fields
+			return fields, false
 		}
 		fields = append(fields, field)
 	}
-	return fields
+	return fields, true
 }
 
 func readProtoVarint(buffer []byte, offset int) (uint64, int, bool) {
@@ -285,6 +389,9 @@ func readProtoVarint(buffer []byte, offset int) (uint64, int, bool) {
 	for pos < len(buffer) {
 		b := buffer[pos]
 		pos++
+		if shift == 63 && b > 1 {
+			return 0, pos, false
+		}
 		result |= uint64(b&0x7F) << shift
 		if b&0x80 == 0 {
 			return result, pos, true

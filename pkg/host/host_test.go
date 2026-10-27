@@ -66,7 +66,7 @@ func TestVSCodeRunningProcessIdentity(t *testing.T) {
 	controller := &ProcessManager{scanProcesses: scan}
 	for _, running := range []bool{false, true} {
 		if running {
-			snapshots = append(snapshots, ProcessSnapshot{PID: 900003, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`})
+			snapshots = append(snapshots, ProcessSnapshot{PID: 900003, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 100})
 		}
 		status, err := manager.scanHostsContext(context.Background())
 		if err != nil {
@@ -356,7 +356,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			"agy       64289 yuzhiqiang  403u  IPv4 0x2476d41820c679dc      0t0  TCP 127.0.0.1:63512->127.0.0.1:8321 (ESTABLISHED)\n"
 		cmds := map[string]string{
 			"39243": "/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio",
-			"64289": "/Users/test/.gemini/bin/agy --hub --hub-port=50473 --app_data_dir=antigravity",
+			"64289": "/Users/test/.vscode/extensions/google.google-antigravity-1.0/bin/agy --hub --hub-port=50473 --app_data_dir=antigravity",
 		}
 		client, pid := parseLsofPortOwner(lsofOut, 63512, "39243", func(p string) string {
 			return ClassifyProcessCommand(cmds[p])

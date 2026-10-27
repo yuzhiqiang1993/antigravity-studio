@@ -33,12 +33,12 @@ func TestLSPlatformOwnership(t *testing.T) {
 		{"mac ide", `/Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --csrf_token=x`, model.HostTypeIDE},
 		{"windows embedded ide", `C:\Users\测试\custom\extensions\antigravity\bin\language_server_windows_x64.exe`, model.HostTypeIDE},
 		{"linux embedded ide", `/opt/custom/extensions/antigravity/bin/language_server_linux_x64 --csrf_token=x`, model.HostTypeIDE},
-		{"ide data flag", `/usr/bin/language_server --app_data_dir="antigravity-ide"`, model.HostTypeIDE},
-		{"ide subclient", `/usr/bin/language_server --subclient_type=ide`, model.HostTypeIDE},
+		{"ide data flag alone", `/usr/bin/language_server --app_data_dir="antigravity-ide"`, ""},
+		{"ide subclient alone", `/usr/bin/language_server --subclient_type=ide`, ""},
 		{"windows extension", `"C:\Users\测试 用户\.vscode\extensions\google.google-antigravity-1.0\bin\language_server.exe" --csrf_token=x`, model.HostTypeExtension},
 		{"linux extension", `/home/test/.vscode/extensions/google.google-antigravity-1.0/bin/language_server --csrf_token=x`, model.HostTypeExtension},
-		{"CMP agy hub", `/Users/test/.gemini/bin/agy --hub --hub-port=58085 --app_data_dir=antigravity`, model.HostTypeExtension},
-		{"windows agy hub", `"C:\Users\test\.gemini\bin\agy.exe" --hub --app_data_dir antigravity`, model.HostTypeExtension},
+		{"shared agy hub unknown", `/Users/test/.gemini/bin/agy --hub --hub-port=58085 --app_data_dir=antigravity`, ""},
+		{"windows shared agy hub unknown", `"C:\Users\test\.gemini\bin\agy.exe" --hub --app_data_dir antigravity`, ""},
 		{"CLI backend", `/home/test/.local/bin/agy --app_data_dir antigravity`, model.HostTypeCLI},
 		{"windows CLI backend", `"C:\Users\test\.gemini\bin\agy.exe" --app_data_dir=antigravity`, model.HostTypeCLI},
 		{"unknown", `/tmp/language_server --csrf_token=x`, ""},
@@ -48,6 +48,7 @@ func TestLSPlatformOwnership(t *testing.T) {
 		{"flag prefix ignored", `/tmp/language_server --subclient_type_extra=ide`, ""},
 		{"conflicting ownership", `/opt/antigravity/resources/bin/language_server --subclient_type=ide`, ""},
 		{"studio", `/opt/antigravity-studio/antigravity/resources/bin/language_server --csrf_token=x`, ""},
+		{"studio substring is not studio", `/opt/antigravity-studio-core/antigravity/resources/bin/language_server --csrf_token=x`, model.HostTypeApp},
 		{"agy substring", `/tmp/not-agy --hub --app_data_dir=antigravity`, ""},
 		{"interpreter argument", `node /opt/antigravity/resources/bin/language_server --csrf_token=x`, ""},
 		{"absolute interpreter argument", `/usr/bin/node /opt/antigravity/resources/bin/language_server --csrf_token=x`, ""},
@@ -117,13 +118,18 @@ func TestLSPlatformLinuxExecutableBoundaries(t *testing.T) {
 				t.Skip("symlink fixture requires Windows developer mode")
 			}
 			root := t.TempDir()
-			executable := filepath.Join(root, "My Apps", "antigravity")
+			name := "antigravity"
+			if runtime.GOOS == "windows" {
+				name += ".exe"
+			}
+			executable := filepath.Join(root, "My Apps", name)
+			pathFixture(t, executable, []byte("fixture, never executed"), 0700)
 			argv0 := executable
 			if source == "exe" {
 				argv0 = "unrelated-argv0"
 			}
 			pathFixture(t, filepath.Join(root, "42", "cmdline"), []byte(argv0+"\x00--workspace\x00/other/antigravity-ide\x00"), 0600)
-			pathFixture(t, filepath.Join(root, "42", "stat"), []byte("42 (antigravity) S 1"), 0600)
+			pathFixture(t, filepath.Join(root, "42", "stat"), []byte("42 (antigravity) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100"), 0600)
 			if source == "exe" {
 				if err := os.Symlink(executable, filepath.Join(root, "42", "exe")); err != nil {
 					t.Fatal(err)
@@ -141,8 +147,14 @@ func TestLSPlatformLinuxExecutableBoundaries(t *testing.T) {
 				t.Fatalf("wrong process identity: %s %v", host, ok)
 			}
 			manager := &ProcessManager{scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }}
-			if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeApp); err != nil || !reflect.DeepEqual(pids, []int{42}) {
-				t.Fatalf("stop would overlook GUI: %v %v", pids, err)
+			manager.SetCustomPaths(map[string]string{string(model.HostTypeApp): executable})
+			pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeApp)
+			if source == "argv0" {
+				if err == nil || len(pids) != 0 {
+					t.Fatal("argv-only process was accepted for termination")
+				}
+			} else if err != nil || !reflect.DeepEqual(pids, []int{42}) {
+				t.Fatalf("verified executable not found: %v %v", pids, err)
 			}
 		})
 	}
@@ -177,7 +189,7 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeApp); err != nil || n != 1 || deliveries != 1 {
 		t.Fatalf("confirmed executable was not delivered: %d %v deliveries=%d", n, err, deliveries)
 	}
-	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeApp); err != nil || n != 1 || resolutions != 2 {
+	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeApp); err != nil || n != 1 || resolutions != 3 {
 		t.Fatalf("same executable failed to reuse endpoint: %d %v resolutions=%d", n, err, resolutions)
 	}
 	// 相同 PID/argv 被另一安装复用，必须失效端点、节流和邮箱端口缓存。
@@ -186,12 +198,12 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 	if err != nil || len(candidates) != 1 || !reflect.DeepEqual(candidates[0].Ports, []int{50400}) {
 		t.Fatalf("email cache crossed executable identity: %+v %v", candidates, err)
 	}
-	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeApp); err != nil || n != 1 || resolutions != 4 {
+	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeApp); err != nil || n != 1 || resolutions != 5 {
 		t.Fatalf("changed executable borrowed cached endpoint: %d %v resolutions=%d", n, err, resolutions)
 	}
 	snapshots[0].executablePath = "/tmp/language_server"
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8323, model.HostTypeApp); err != nil || n != 0 || deliveries != 3 {
-		t.Fatalf("unknown executable borrowed confirmed ownership: %d %v deliveries=%d", n, err, deliveries)
+		t.Fatalf("unrelated executable was targeted: %d %v deliveries=%d", n, err, deliveries)
 	}
 }
 
@@ -409,7 +421,7 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 		{PID: 22, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=ide`},
 		{PID: 33, CommandLine: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server --csrf_token=extension`},
 		{PID: 44, CommandLine: `/home/test/.gemini/bin/agy --app_data_dir=antigravity --csrf_token=cli`},
-		{PID: 55, CommandLine: `/tmp/language_server --csrf_token=unknown`},
+		{PID: 55, CommandLine: `/tmp/unrelated --csrf_token=unknown`},
 	}
 	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 	var resolutions atomic.Int32
@@ -439,7 +451,7 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 	if n, err := h.BroadcastProxyURL(context.Background(), 8321); n != 0 || err != nil {
 		t.Fatalf("same identity not throttled: %d %v", n, err)
 	}
-	if n, err := h.BroadcastProxyURL(context.Background(), 8322); n != 4 || err != nil || resolutions.Load() != 4 {
+	if n, err := h.BroadcastProxyURL(context.Background(), 8322); n != 4 || err != nil || resolutions.Load() != 12 {
 		t.Fatalf("warm cache broadcast=%d err=%v resolutions=%d", n, err, resolutions.Load())
 	}
 	candidates, err := h.DiscoverLanguageServers(context.Background())
@@ -454,14 +466,14 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 	}
 	// PID 被另一宿主复用，必须同时绕过旧端点缓存和注入节流。
 	snapshots = []ProcessSnapshot{{PID: 11, CommandLine: `/custom/extensions/antigravity/bin/language_server --csrf_token=new-ide`}}
-	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeIDE); n != 1 || err != nil || resolutions.Load() != 5 {
+	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8322, model.HostTypeIDE); n != 1 || err != nil || resolutions.Load() != 17 {
 		t.Fatalf("reused PID: %d %v resolutions=%d", n, err, resolutions.Load())
 	}
 	if deliveries[len(deliveries)-1] != "new-ide" || h.endpointCache[11].HostType != model.HostTypeIDE {
 		t.Fatal("reused PID borrowed App endpoint")
 	}
 	snapshots = []ProcessSnapshot{{PID: 11, CommandLine: `/tmp/language_server --csrf_token=unknown`}}
-	if n, err := h.BroadcastProxyURL(context.Background(), 8323); n != 0 || err != nil || resolutions.Load() != 5 {
+	if n, err := h.BroadcastProxyURL(context.Background(), 8323); n != 0 || err != nil || resolutions.Load() != 17 {
 		t.Fatal("unknown process received cached broadcast")
 	}
 }
@@ -480,13 +492,13 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 	}
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: `"C:\Programs\Antigravity\resources\bin\language_server.exe" --csrf_token=app --https_server_port=0`}
 	cs, err := languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, find)
-	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200, 50203}) {
+	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200}) {
 		t.Fatalf("Windows dynamic ports=%v err=%v", cs, err)
 	}
 	lsPortCache.Store(cs[0].identity, lsCachedPort{Port: 60000, Timestamp: time.Now()})
 	snapshot.CommandLine = `/custom/extensions/antigravity/bin/language_server --csrf_token=ide`
 	cs, err = languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, find)
-	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200, 50203}) {
+	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200}) {
 		t.Fatal("email cache crossed host identity")
 	}
 	missing := &exec.Error{Name: "lsof", Err: exec.ErrNotFound}
@@ -503,11 +515,11 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 	if n, err := h.BroadcastProxyURL(context.Background(), 8321); n != 0 || !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("broadcast concealed probe error: %d %v", n, err)
 	}
-	// 无 lsof 时命令行显式端口可受控后备，仍携带发现错误供上层诊断。
+	// 无法校验监听进程时，命令行端口也不能用于发送令牌。
 	snapshot.CommandLine += " --https_server_port=50400"
 	cs, err = languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, findMissing)
-	if len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50400}) || !errors.Is(err, exec.ErrNotFound) {
-		t.Fatalf("explicit port fallback=%v %v", cs, err)
+	if len(cs) != 0 || !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("unverified explicit port accepted=%v %v", cs, err)
 	}
 }
 
@@ -636,10 +648,16 @@ func TestLSPlatformEmailFailurePropagation(t *testing.T) {
 func TestLSPlatformProcessScanFixtures(t *testing.T) {
 	p := &ProcessProbe{runCommand: func(_ context.Context, name string, _ ...string) ([]byte, error) {
 		if name == "powershell.exe" {
-			return []byte("42\t1\tlanguage_server.exe\t\"C:\\Program Files\\Antigravity\\resources\\bin\\language_server.exe\" --csrf_token=x\r\n"), nil
+			return []byte("42\t1\tlanguage_server.exe\t2026-10-26T10:00:01Z\tC:\\Program Files\\Antigravity\\resources\\bin\\language_server.exe\t\"C:\\Program Files\\Antigravity\\resources\\bin\\language_server.exe\" --csrf_token=x\r\n"), nil
 		}
 		return []byte("42 1 /Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --csrf_token=x\n"), nil
 	}}
+	p.darwinTable = func() (map[int]processIdentity, error) {
+		return map[int]processIdentity{42: {ppid: 1, start: 100}}, nil
+	}
+	p.darwinIdentity = func(int) (processIdentity, error) {
+		return processIdentity{ppid: 1, start: 100, path: "/Applications/Antigravity IDE.app/Contents/Resources/bin/language_server"}, nil
+	}
 	windows, err := p.scanProcessesWindows(context.Background())
 	if err != nil || len(windows) != 1 {
 		t.Fatalf("Windows scan=%v %v", windows, err)
@@ -663,7 +681,7 @@ func TestLSPlatformProcessScanFixtures(t *testing.T) {
 	if _, err := p.scanProcessesWindows(context.Background()); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("scan failure lost: %v", err)
 	}
-	for _, name := range []string{"language_server.exe", "Code.exe", "Code - Insiders.exe"} {
+	for _, name := range []string{"Code.exe", "Code - Insiders.exe"} {
 		p.runCommand = func(context.Context, string, ...string) ([]byte, error) {
 			return []byte("42\t1\t" + name + "\t\r\n"), nil
 		}
@@ -671,13 +689,31 @@ func TestLSPlatformProcessScanFixtures(t *testing.T) {
 			t.Fatalf("missing %s command line treated as a complete process scan", name)
 		}
 	}
-	for _, name := range []string{"notepad.exe", "VSCodium.exe", "Cursor.exe", "Windsurf.exe", "Trae.exe"} {
+	for _, name := range []string{"language_server.exe", "language_server_backup.exe", "notepad.exe", "VSCodium.exe", "Cursor.exe", "Windsurf.exe", "Trae.exe"} {
 		p.runCommand = func(context.Context, string, ...string) ([]byte, error) {
 			return []byte("42\t1\t" + name + "\t\r\n"), nil
 		}
-		if snapshots, err := p.scanProcessesWindows(context.Background()); err != nil || len(snapshots) != 0 {
-			t.Fatalf("unrelated inaccessible process %s blocked discovery: %v %v", name, snapshots, err)
+		snapshots, err := p.scanProcessesWindows(context.Background())
+		if err != nil || len(snapshots) != 1 || snapshots[0].Executable != name || !snapshots[0].executableUnverified {
+			t.Fatalf("inaccessible process %s lost from snapshot: %v %v", name, snapshots, err)
 		}
+		if owner, ok := ClassifyHost(snapshots[0]); ok {
+			t.Fatalf("inaccessible process %s classified as %s", name, owner)
+		}
+	}
+	p.runCommand = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("42\t1\tlanguage_server.exe\t2026-10-26T10:00:01Z\tC:\\Antigravity\\resources\\bin\\language_server.exe\t\r\n" +
+			"43\t1\tlanguage_server.exe\t2026-10-26T10:00:01Z\tC:\\Other\\language_server.exe\t\r\n"), nil
+	}
+	snapshots, err := p.scanProcessesWindows(context.Background())
+	if err != nil || len(snapshots) != 2 {
+		t.Fatalf("language servers without command lines lost: %v %v", snapshots, err)
+	}
+	if owner, ok := languageServerHost(snapshots[0]); !ok || owner != model.HostTypeApp {
+		t.Fatalf("known executable owner=%q %v", owner, ok)
+	}
+	if owner, ok := languageServerHost(snapshots[1]); ok || uncertainLanguageServerTarget(snapshots[1], model.HostTypeApp) {
+		t.Fatalf("generic executable treated as product: %q %v", owner, ok)
 	}
 }
 

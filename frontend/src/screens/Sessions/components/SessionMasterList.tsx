@@ -27,6 +27,8 @@ import type {
 
 interface SessionMasterListProps {
   state: SessionUiState;
+  sourceDetectionIncomplete: boolean;
+  sessionsError: string | null;
   countBadge: string;
   workspaceSessionCounts?: Record<string, number>;
   isRefreshing: boolean;
@@ -62,6 +64,8 @@ interface SessionMasterListProps {
  */
 export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   state,
+  sourceDetectionIncomplete,
+  sessionsError,
   workspaceSessionCounts = {},
   isRefreshing,
   onFilterChange,
@@ -154,6 +158,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
       {/* 1. 顶栏控制台（磨砂玻璃卡片） */}
       <SessionMasterHeader
         state={state}
+        sourceDetectionIncomplete={sourceDetectionIncomplete}
         workspaceSessionCounts={workspaceSessionCounts}
         onFilterChange={onFilterChange}
         onSourceTabChange={onSourceTabChange}
@@ -164,6 +169,12 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
         onOpenCleanupRuleDialog={onOpenCleanupRuleDialog}
         isRefreshing={isRefreshing}
       />
+
+      {sessionsError && state.sessions.length > 0 && (
+        <div role="alert" className="rounded-xl border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] px-4 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
+          {t('sessionsLoadFailedStaleNotice' as never)}
+        </div>
+      )}
 
       {/* 2. 批量多选浮动操作栏（仅在批量模式下平滑展开） */}
       {isSelectionMode && (
@@ -300,12 +311,20 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
           <div className="flex h-64 flex-col items-center justify-center gap-2.5 text-center text-[var(--studio-text-muted,#64748B)]">
             <Inbox ref={emptyIconRef} size={42} strokeWidth={1.5} className="opacity-60" />
             <div className="text-sm font-semibold text-[var(--studio-text-primary,#0F172A)]">
-              {state.currentFilter.query || state.activeSourceTab || state.currentFilter.selectedWorkspace
+              {sessionsError && state.sessions.length === 0
+                ? t('sessionsLoadFailed' as never)
+                : sourceDetectionIncomplete && state.sessions.length === 0
+                ? t('sessionsSourceIncompleteEmpty' as never)
+                : state.currentFilter.query || state.activeSourceTab || state.currentFilter.selectedWorkspace
                 ? t('sessionsNoMatchingSessions' as never) || '未找到匹配的会话记录'
                 : t('sessionsNoSessions' as never) || '暂无会话历史'}
             </div>
             <p className="max-w-md text-xs text-[var(--studio-text-muted,#94A3B8)]">
-              {t('sessionsSearchNoResultsDesc' as never) || '请尝试更换关键词，或重置筛选条件重新检索'}
+              {sessionsError && state.sessions.length === 0
+                ? sessionsError
+                : sourceDetectionIncomplete && state.sessions.length === 0
+                ? t('sessionsSourceIncompleteNotice' as never)
+                : t('sessionsSearchNoResultsDesc' as never) || '请尝试更换关键词，或重置筛选条件重新检索'}
             </p>
           </div>
         ) : state.currentFilter.groupByPath ? (
