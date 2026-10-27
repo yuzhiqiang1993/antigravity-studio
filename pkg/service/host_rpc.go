@@ -297,10 +297,10 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 // RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
 func (s *StudioService) RestoreHostProxy(hostType string) error {
 	start := time.Now()
-	port := s.proxyServer.GetActualPort()
+	port := s.gatewayPort()
 	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
 	s.syncHostCustomPaths()
-	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType))
+	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType), port)
 	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }

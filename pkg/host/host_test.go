@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -163,11 +167,259 @@ func TestAppInstanceLock(t *testing.T) {
 	}
 }
 
+func TestCheckProxyInSettings(t *testing.T) {
+	for _, tt := range []struct {
+		name, content string
+		want          bool
+	}{
+		{"top-level endpoint", `{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"}`, true},
+		{"escaped endpoint", `{"jetski.cloudCodeUrl":"http://127.0.0.\u0031:8321"}`, true},
+		{"formatted endpoint", "{\n  \"jetski.cloudCodeUrl\": \"http://127.0.0.1:8321\"\n}", true},
+		{"unsupported JSONC comments and trailing comma", "{\n// IDE endpoint\n\"jetski.cloudCodeUrl\": /* managed */ \"http://127.0.0.1:8321\",\n}", false},
+		{"unrelated field", `{"http.proxy":"http://127.0.0.1:8321"}`, false},
+		{"comment only", "{\n// \"jetski.cloudCodeUrl\": \"http://127.0.0.1:8321\"\n}", false},
+		{"nested key", `{"nested":{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"}}`, false},
+		{"port prefix", `{"jetski.cloudCodeUrl":"http://127.0.0.1:83210"}`, false},
+		{"different scheme", `{"jetski.cloudCodeUrl":"https://127.0.0.1:8321"}`, false},
+		{"endpoint suffix", `{"jetski.cloudCodeUrl":"http://127.0.0.1:8321/path"}`, false},
+		{"null endpoint", `{"jetski.cloudCodeUrl":null}`, false},
+		{"array instead of object", `[{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"}]`, false},
+		{"invalid JSONC missing comma", `{"jetski.cloudCodeUrl":"http://127.0.0.1:8321" "other":true}`, false},
+		{"invalid JSONC unterminated comment", `{"jetski.cloudCodeUrl":"http://127.0.0.1:8321" /* unfinished`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settingsFile := filepath.Join(t.TempDir(), "settings.json")
+			writeOwnershipTestFile(t, settingsFile, tt.content)
+			if got := checkProxyInSettings(settingsFile, 8321); got != tt.want {
+				t.Fatalf("checkProxyInSettings = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHostRestoreIDEGatewaySettings(t *testing.T) {
+	for _, tt := range []struct {
+		name, endpoint string
+		withReceipt    bool
+	}{
+		{"gateway without receipt", "http://127.0.0.1:8321", false},
+		{"gateway already in receipt original content", "http://127.0.0.1:8321", true},
+		{"original empty endpoint", "", true},
+		{"original external endpoint", "https://custom.example.test", true},
+		{"original other local port", "http://127.0.0.1:8322", true},
+		{"external endpoint", "https://custom.example.test", false},
+		{"another local port", "http://127.0.0.1:8322", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "ANTIGRAVITY_STUDIO_HOME"} {
+				t.Setenv(key, home)
+			}
+			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
+			ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+			previous := GetDefaultOwnershipStore()
+			SetDefaultOwnershipStoreForTest(ownership)
+			t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+			fakeOwnershipEnvironment(t, "", false)
+			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(settingsFile), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			original := `{"editor.fontSize":14,"http.proxy":"http://127.0.0.1:8321","nested":{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"},"jetski.cloudCodeUrl":"` + tt.endpoint + `"}`
+			writeOwnershipTestFile(t, settingsFile, original)
+			if tt.withReceipt {
+				if err := ownership.EnableIde(8321, settingsFile); err != nil {
+					t.Fatal(err)
+				}
+			}
+			receipt, err := ownership.ReadIdeReceipt()
+			if err != nil || (receipt != nil) != tt.withReceipt {
+				t.Fatalf("unexpected initial IDE receipt: %+v, %v", receipt, err)
+			}
+			if tt.withReceipt && receipt.OriginalContent != original {
+				t.Fatalf("fixture lost original gateway settings: %q", receipt.OriginalContent)
+			}
+			isGateway := tt.endpoint == "http://127.0.0.1:8321"
+			if got, wantManaged := checkProxyInSettings(settingsFile, 8321), tt.withReceipt || isGateway; got != wantManaged {
+				t.Fatalf("initial managed endpoint = %v, want %v", got, wantManaged)
+			}
+
+			manager := NewHostManager()
+			emptyScan := func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
+			manager.scanProcessesHook = emptyScan
+			manager.connectRPCHandler.scanProcesses = emptyScan
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			var want map[string]any
+			if err := json.Unmarshal([]byte(original), &want); err != nil {
+				t.Fatal(err)
+			}
+			if isGateway {
+				delete(want, "jetski.cloudCodeUrl")
+			}
+			for attempt := 1; attempt <= 2; attempt++ {
+				if err := manager.RestoreProxyContext(ctx, model.HostTypeIDE, 8321); err != nil {
+					t.Fatalf("restore attempt %d: %v", attempt, err)
+				}
+				var got map[string]any
+				if err := json.Unmarshal([]byte(readOwnershipTestFile(t, settingsFile)), &got); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("restore attempt %d changed unrelated settings or kept the gateway: got %#v, want %#v", attempt, got, want)
+				}
+				if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
+					t.Fatalf("restore attempt %d left an IDE receipt: %+v, %v", attempt, receipt, err)
+				}
+				status, err := manager.DetectHostContext(ctx, model.HostTypeIDE, 8321)
+				if err != nil || status.IntegrationState != model.IntegrationDirect {
+					t.Fatalf("restore attempt %d did not leave IDE direct: %+v, %v", attempt, status, err)
+				}
+			}
+		})
+	}
+}
+
+func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
+	for _, operation := range []string{"reapply", "rebroadcast"} {
+		t.Run(operation, func(t *testing.T) {
+			home := t.TempDir()
+			for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "ANTIGRAVITY_STUDIO_HOME"} {
+				t.Setenv(key, home)
+			}
+			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
+			ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+			previous := GetDefaultOwnershipStore()
+			SetDefaultOwnershipStoreForTest(ownership)
+			t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+			env := fakeOwnershipEnvironment(t, "", false)
+			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(settingsFile), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			original := `{"http.proxy":"http://127.0.0.1:8321"}`
+			writeOwnershipTestFile(t, settingsFile, original)
+			if err := ownership.EnableIde(8321, settingsFile); err != nil {
+				t.Fatal(err)
+			}
+			if err := ownership.EnableLaunchIntegration(model.HostTypeIDE, 8321); err != nil {
+				t.Fatal(err)
+			}
+			if err := ownership.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			entered, release := make(chan struct{}), make(chan struct{})
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			var wg sync.WaitGroup
+			defer func() { cancel(); unblock(); wg.Wait() }()
+			var scans atomic.Int32
+			scan := func(ctx context.Context) ([]ProcessSnapshot, error) {
+				if scans.Add(1) == 1 {
+					close(entered)
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`}}, nil
+			}
+			manager := NewHostManager()
+			manager.scanProcessesHook = scan
+			h := manager.connectRPCHandler
+			h.scanProcesses = scan
+			h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
+			var endpoint atomic.Value
+			endpoint.Store("http://127.0.0.1:8321")
+			h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
+					var payload struct {
+						URL string `json:"url"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						return nil, err
+					}
+					endpoint.Store(payload.URL)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})}
+			backgroundDone := make(chan error, 1)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if operation == "reapply" {
+					backgroundDone <- manager.ReapplyActiveIntegrationsContext(ctx, 8321)
+				} else {
+					_, err := manager.RebroadcastActiveIntegrationsContext(ctx, 8321)
+					backgroundDone <- err
+				}
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("background reconciliation did not enter scanning")
+			}
+
+			// The blocked scan holds the whole integration operation, not just a store call.
+			waiting, stopWaiting := context.WithTimeout(ctx, 50*time.Millisecond)
+			err = manager.RestoreProxyContext(waiting, model.HostTypeIDE, 8321)
+			stopWaiting()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("restore must cancel while waiting for reconciliation: %v", err)
+			}
+			if got := scans.Load(); got != 1 {
+				t.Errorf("restore scanned before acquiring the integration lock: scans=%d", got)
+			}
+			restoreDone := make(chan error, 1)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				restoreDone <- manager.RestoreProxyContext(ctx, model.HostTypeIDE, 8321)
+			}()
+			unblock()
+			for _, done := range []<-chan error{backgroundDone, restoreDone} {
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal("reconciliation/restore did not finish")
+				}
+			}
+			if got := endpoint.Load(); got != DefaultCloudCodeEndpoint {
+				t.Errorf("reconciliation reconnected the restored IDE: %v", got)
+			}
+			if got := readOwnershipTestFile(t, settingsFile); got != original || checkProxyInSettings(settingsFile, 8321) {
+				t.Errorf("restored IDE must be direct without losing unrelated settings: %s", got)
+			}
+			if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
+				t.Errorf("IDE receipt survived restore: %+v, %v", receipt, err)
+			}
+			if receipt, err := ownership.ReadLaunchReceipt(); err != nil || receipt != nil {
+				t.Errorf("launch receipt survived restore: %+v, %v", receipt, err)
+			}
+			if receipt, err := ownership.ReadEnvironmentReceipt(); err != nil || receipt != nil || env.exists {
+				t.Errorf("environment ownership survived restore: %+v, %v, exists=%v", receipt, err, env.exists)
+			}
+		})
+	}
+}
+
 func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 	t.Run("IDE settings are restored after takeover", func(t *testing.T) {
 		dir := t.TempDir()
 		settingsFile := filepath.Join(dir, "settings.json")
-		original := "{\n  \"editor.fontSize\": 14,\n  \"http.proxy\": \"http://127.0.0.1:7890\"\n}\n"
+		original := "{\n  \"editor.fontSize\": 14,\n  \"http.proxy\": \"http://127.0.0.1:8321\"\n}\n"
 		if err := os.WriteFile(settingsFile, []byte(original), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -181,8 +433,11 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(managed), `"jetski.cloudCodeUrl": "http://127.0.0.1:8321"`) ||
-			!strings.Contains(string(managed), `"http.proxy": "http://127.0.0.1:7890"`) {
+			!strings.Contains(string(managed), `"http.proxy": "http://127.0.0.1:8321"`) {
 			t.Fatalf("takeover did not preserve user settings:\n%s", managed)
+		}
+		if !checkProxyInSettings(settingsFile, 8321) {
+			t.Fatal("managed IDE endpoint was not detected")
 		}
 
 		if err := ownership.DisableIde(settingsFile); err != nil {
@@ -194,6 +449,9 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		}
 		if string(restored) != original {
 			t.Fatalf("settings were not restored exactly:\nwant %q\n got %q", original, restored)
+		}
+		if checkProxyInSettings(settingsFile, 8321) {
+			t.Fatal("unrelated gateway address kept the restored IDE managed")
 		}
 		if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
 			t.Fatalf("restore must remove ownership receipt: receipt=%+v err=%v", receipt, err)
