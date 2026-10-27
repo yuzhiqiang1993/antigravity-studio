@@ -7,6 +7,9 @@ export const enUS = {
   accountsSupportsOpus55: "Supports Opus 5.5",
 
   accountsGlobalScheduling: "Account pool scheduling",
+  accountsDispatchLabel: "Global dispatch",
+  accountsDispatchOn: "On",
+  accountsDispatchOff: "Off",
   accountsModelUsing: "In use",
   accountsModelAvailable: "Available",
   accountsModelExhausted: "Quota exhausted",
