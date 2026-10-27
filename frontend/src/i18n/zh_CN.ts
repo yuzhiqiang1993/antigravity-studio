@@ -7,6 +7,9 @@ export const zhCN = {
   accountsSupportsOpus55: "支持 Opus 5.5",
 
   accountsGlobalScheduling: "账号池调度",
+  accountsDispatchLabel: "全局调度",
+  accountsDispatchOn: "已开启",
+  accountsDispatchOff: "已关闭",
   accountsModelUsing: "使用中",
   accountsModelAvailable: "可用",
   accountsModelExhausted: "额度耗尽",
