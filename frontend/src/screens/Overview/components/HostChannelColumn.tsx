@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Plus,
   ChevronDown,
+  Loader2,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
@@ -133,6 +134,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   const missingHostStatus = hostsError || hostsLoaded ? s.commonUnknown : s.hostStatusChecking;
   const [showIdleExpanded, setShowIdleExpanded] = useState(false);
   const isBusy = !!operatingHost;
+  const isDetecting = !hostsLoaded || Boolean(refreshingHost);
 
   // 映射 hostKey -> HostDetailedStatus
   const hostMap = React.useMemo(() => {
@@ -292,7 +294,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         {connectedKeys.length === 0 ? (
           /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
           <div
-            className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs"
+            className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs relative overflow-hidden"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5">
@@ -300,20 +302,33 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                   接入本地开发工具
                 </span>
+                {isDetecting && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-200/80 dark:border-sky-800/80 animate-pulse">
+                    <Loader2 size={8} className="animate-spin text-sky-500" />
+                    <span>检测中</span>
+                  </span>
+                )}
               </div>
               <button
                 type="button"
+                disabled={isDetecting}
                 onClick={() => onRefreshHost('cli')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 title="重新检测本地开发工具安装状态"
               >
                 <RotateCw
                   size={10}
-                  className={refreshingHost ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
+                  className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
                 />
-                <span>检测</span>
+                <span>{isDetecting ? '检测中…' : '检测'}</span>
               </button>
             </div>
+
+            {isDetecting && (
+              <div className="relative -mt-2 mb-2 h-0.5 w-full overflow-hidden bg-sky-100/60 dark:bg-sky-950/40 rounded-full">
+                <div className="h-full bg-gradient-to-r from-transparent via-[var(--studio-text-accent,#0284c7)] to-transparent w-full animate-pulse" />
+              </div>
+            )}
 
             <div className="flex flex-col gap-1.5">
               {SORTED_HOST_KEYS.map((key) => {
@@ -326,6 +341,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const hasUpdate = Boolean(h?.has_update);
                 const latestVersion = h?.latest_version;
                 const updateUrl = h?.version_update_url || meta.officialUrl;
+                const isChecking = !h && missingHostStatus === s.hostStatusChecking;
 
                 return (
                   <div
@@ -360,10 +376,17 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9.5px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
-                          <span className="truncate">
-                            {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
-                          </span>
-                          {hasUpdate && latestVersion && (
+                          {isChecking ? (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] text-sky-600 dark:text-sky-400 font-medium">
+                              <Loader2 size={9} className="animate-spin shrink-0 text-sky-500" />
+                              <span>{s.hostStatusChecking || '探测中...'}</span>
+                            </span>
+                          ) : (
+                            <span className="truncate">
+                              {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
+                            </span>
+                          )}
+                          {hasUpdate && latestVersion && !isChecking && (
                             <a
                               href={updateUrl}
                               target="_blank"
@@ -399,7 +422,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                           <span>接入</span>
                         </button>
-                      ) : h ? (
+                      ) : h && !isChecking ? (
                         <a
                           href={key === 'cli' ? meta.officialUrl : meta.downloadUrl}
                           title={key === 'cli' ? s.hostCliInstallManualHint : undefined}
@@ -410,6 +433,10 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           <Download size={10} />
                           <span>{key === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
+                      ) : isChecking ? (
+                        <div className="h-6 w-11 rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center">
+                          <span className="w-5 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
+                        </div>
                       ) : null}
                       <HostCompactControls
                         hostKey={key}
@@ -509,6 +536,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 const hasUpdate = Boolean(idleHost?.has_update);
                 const latestVersion = idleHost?.latest_version;
                 const updateUrl = idleHost?.version_update_url || idleMeta.officialUrl;
+                const isIdleChecking = !idleHost && missingHostStatus === s.hostStatusChecking;
 
                 return (
                   <div
@@ -545,10 +573,17 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                         </div>
                         <div className="text-[9px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
-                          <span className="truncate">
-                            {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
-                          </span>
-                          {hasUpdate && latestVersion && (
+                          {isIdleChecking ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] text-sky-600 dark:text-sky-400 font-medium">
+                              <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
+                              <span>{s.hostStatusChecking || '探测中...'}</span>
+                            </span>
+                          ) : (
+                            <span className="truncate">
+                              {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
+                            </span>
+                          )}
+                          {hasUpdate && latestVersion && !isIdleChecking && (
                             <a
                               href={updateUrl}
                               target="_blank"
@@ -584,7 +619,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           )}
                           <span>接入</span>
                         </button>
-                      ) : idleHost ? (
+                      ) : idleHost && !isIdleChecking ? (
                         <a
                           href={idleKey === 'cli' ? idleMeta.officialUrl : idleMeta.downloadUrl}
                           title={idleKey === 'cli' ? s.hostCliInstallManualHint : undefined}
@@ -595,6 +630,10 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           <Download size={9} />
                           <span>{idleKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
                         </a>
+                      ) : isIdleChecking ? (
+                        <div className="h-5 w-10 rounded bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center">
+                          <span className="w-4 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
+                        </div>
                       ) : null}
                       <HostCompactControls
                         hostKey={idleKey}
@@ -871,8 +910,15 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         {/* 右上角运行状态微标 (胶囊化规范) */}
         <div className="shrink-0 flex items-center">
           {!isInstalled ? (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
-              {host ? s.hostStatusNotInstalled : missingHostStatus}
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
+              {!host && missingHostStatus === s.hostStatusChecking ? (
+                <>
+                  <Loader2 size={8} className="animate-spin text-sky-500" />
+                  <span>{s.hostStatusChecking || '探测中...'}</span>
+                </>
+              ) : (
+                host ? s.hostStatusNotInstalled : missingHostStatus
+              )}
             </span>
           ) : hostKey === 'cli' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
@@ -902,7 +948,14 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           {!isInstalled ? (
             <span className="text-slate-500 dark:text-slate-400 truncate text-[10px]">
-              {host ? meta.onboardingDesc : missingHostStatus}
+              {!host && missingHostStatus === s.hostStatusChecking ? (
+                <span className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 font-medium">
+                  <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
+                  <span>{s.hostStatusChecking || '探测中...'}</span>
+                </span>
+              ) : (
+                host ? meta.onboardingDesc : missingHostStatus
+              )}
             </span>
           ) : isConnected ? (
             <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
