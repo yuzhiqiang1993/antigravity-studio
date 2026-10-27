@@ -157,6 +157,9 @@ func (c *AccountSwitchCoordinator) observeHostAccount(hostType model.HostType) H
 			}
 			cancel()
 		}
+		if obs.ConfiguredEmail == "" {
+			obs.ConfiguredEmail = c.readAppCliConfiguredEmail()
+		}
 	default:
 		if email := c.readAppCliConfiguredEmail(); email != "" {
 			obs.ConfiguredEmail = email
@@ -249,29 +252,29 @@ func ideSwitchResult(
 	}
 
 	if strings.EqualFold(obs.RuntimeEmail, targetEmail) {
-		return result(model.SwitchTargetConfirmed, actualEmail, "IDE 运行态已确认目标账号")
+		return result(model.SwitchTargetConfirmed, actualEmail, "已确认 IDE 使用目标账号")
 	}
 	if isUnavailable {
-		return result(model.SwitchTargetNotAvailable, actualEmail, "IDE 未安装或尚未初始化账号数据库")
+		return result(model.SwitchTargetNotAvailable, actualEmail, "未检测到 IDE，或 IDE 尚未保存账号信息")
 	}
 
 	configured := strings.EqualFold(obs.ConfiguredEmail, targetEmail)
 	if wasRunning && !restartRequested {
 		if configured {
-			return result(model.SwitchTargetPendingRestart, actualEmail, "IDE 账号数据库已配置，重启后加载目标账号")
+			return result(model.SwitchTargetPendingRestart, actualEmail, "登录信息已更新，请重启 IDE 后检查面板中的账号")
 		}
-		return result(model.SwitchTargetFailed, actualEmail, "IDE 正在运行且账号数据库未写入目标账号")
+		return result(model.SwitchTargetFailed, actualEmail, "IDE 正在运行，但保存的账号信息与目标账号不一致")
 	}
 	if restartRequested && !isRunning {
-		return result(model.SwitchTargetFailed, actualEmail, "IDE 未进入或未保持运行状态")
+		return result(model.SwitchTargetFailed, actualEmail, "IDE 未能启动，或启动后已退出")
 	}
 	if obs.RuntimeEmail != "" {
-		return result(model.SwitchTargetFailed, obs.RuntimeEmail, "IDE 运行态仍为其他账号")
+		return result(model.SwitchTargetFailed, obs.RuntimeEmail, "IDE 仍在使用其他账号")
 	}
 	if configured {
-		return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "IDE 账号数据库已配置，运行态尚未确认")
+		return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "登录信息已更新，尚未确认 IDE 面板中的账号")
 	}
-	return result(model.SwitchTargetFailed, actualEmail, "IDE 未确认目标账号")
+	return result(model.SwitchTargetFailed, actualEmail, "尚未确认 IDE 使用目标账号")
 }
 
 // appCliSwitchResult App & CLI 切号状态矩阵（对齐 AccountSwitchVerificationPolicy.appCliResult）。
@@ -307,27 +310,27 @@ func appCliSwitchResult(
 	}
 
 	if !credentialsMatchTarget {
-		return result(model.SwitchTargetFailed, actualEmail, "App & CLI 共享凭据文件未确认目标账号")
+		return result(model.SwitchTargetFailed, actualEmail, "保存的登录信息与目标账号不一致")
 	}
 	if strings.EqualFold(obs.RuntimeEmail, targetEmail) {
-		return result(model.SwitchTargetConfirmed, obs.RuntimeEmail, "App & CLI 共享凭据已写入，App 运行态已确认")
+		return result(model.SwitchTargetConfigured, obs.RuntimeEmail, "登录信息已更新，已确认 App 使用目标账号；其他应用的账号尚未确认")
 	}
 	if wasRunning && !restartRequested {
-		return result(model.SwitchTargetPendingRestart, actualEmail, "App & CLI 共享凭据已写入，App 重启后加载目标账号")
+		return result(model.SwitchTargetPendingRestart, actualEmail, "登录信息已更新，请检查应用中的账号；仍是旧账号时重启该应用")
 	}
 	if isUnavailable {
-		return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "CLI 共享凭据已配置；未安装 App，无法进行运行态确认")
+		return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "登录信息已更新。未检测到 App，其他应用的账号尚未确认")
 	}
 	if restartRequested && wasRunning && !isRunning {
-		return result(model.SwitchTargetFailed, actualEmail, "App & CLI 共享凭据已写入，但 App 未能保持运行")
+		return result(model.SwitchTargetFailed, actualEmail, "登录信息已更新，但 App 未能启动或启动后已退出")
 	}
 	if obs.RuntimeEmail != "" {
-		return result(model.SwitchTargetFailed, obs.RuntimeEmail, "App 运行态仍为其他账号")
+		return result(model.SwitchTargetFailed, obs.RuntimeEmail, "App 仍在使用其他账号")
 	}
 	if !wasRunning && !isRunning {
-		return result(model.SwitchTargetConfirmed, obs.ConfiguredEmail, "App & CLI 共享凭据已配置并生效")
+		return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "登录信息已更新，应用尚未启动，请打开后检查账号")
 	}
-	return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "App & CLI 共享凭据已配置，App 运行态尚未确认")
+	return result(model.SwitchTargetConfigured, obs.ConfiguredEmail, "登录信息已更新，尚未确认各应用中的账号")
 }
 
 // isHostInstalled 判定宿主是否已安装。

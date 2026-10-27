@@ -7,32 +7,14 @@ import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../types';
 
-/** 默认切换目标（1:1 对齐 CMP `DefaultSwitchTarget`） */
-export type DefaultSwitchTarget = 'ALL' | 'IDE_ONLY' | 'APP_CLI_ONLY' | 'REMEMBER_LAST';
-
-function fromValue(value?: string | null): DefaultSwitchTarget {
-  switch ((value || '').trim().toUpperCase()) {
-    case 'IDE_ONLY':
-      return 'IDE_ONLY';
-    case 'APP_CLI_ONLY':
-      return 'APP_CLI_ONLY';
-    case 'REMEMBER_LAST':
-      return 'REMEMBER_LAST';
-    default:
-      return 'ALL';
-  }
-}
+type RestartHost = 'ide' | 'app' | 'extension';
 
 function tierLabel(tier: AccountTier): string {
   switch (tier) {
-    case 'ULTRA':
-      return 'Ultra';
-    case 'PRO':
-      return 'Pro';
-    case 'ENTERPRISE':
-      return 'Enterprise';
-    default:
-      return 'Free';
+    case 'ULTRA': return 'Ultra';
+    case 'PRO': return 'Pro';
+    case 'ENTERPRISE': return 'Enterprise';
+    default: return 'Free';
   }
 }
 
@@ -57,97 +39,11 @@ function tierBadgeStyle(tier: AccountTier, isDark: boolean) {
   }
 }
 
-/** 宿主应用选择交互卡片（1:1 对齐 CMP `HostOptionCard`） */
-const HostOptionCard: React.FC<{
-  title: string;
-  statusText: string;
-  statusColor: string;
-  checked: boolean;
-  enabled: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  isDark: boolean;
-}> = ({ title, statusText, statusColor, checked, enabled, onCheckedChange, isDark }) => {
-  const cardBg = !enabled
-    ? `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 20%, transparent)`
-    : checked
-      ? `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 12 : 6}%, transparent)`
-      : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 25 : 35}%, transparent)`;
-
-  const borderColor = !enabled
-    ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 20%, transparent)'
-    : checked
-      ? `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 55 : 65}%, transparent)`
-      : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 30 : 45}%, transparent)`;
-
-  return (
-    <div
-      role={enabled ? 'button' : undefined}
-      onClick={() => {
-        if (enabled) onCheckedChange(!checked);
-      }}
-      className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5 transition-colors ${
-        enabled ? 'cursor-pointer' : 'cursor-not-allowed'
-      }`}
-      style={{ backgroundColor: cardBg, borderColor }}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <StudioCheckbox
-          checked={checked && enabled}
-          onCheckedChange={onCheckedChange}
-          enabled={enabled}
-        />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span
-            className="truncate text-[14px] font-semibold"
-            style={{
-              color: enabled
-                ? checked
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : 'var(--md-sys-color-on-surface, #0F172A)'
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 55%, transparent)',
-            }}
-          >
-            {title}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: statusColor }}
-            />
-            <span
-              className="text-[12px]"
-              style={{
-                color: `color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) ${
-                  enabled ? 100 : 60
-                }%, transparent)`,
-              }}
-            >
-              {statusText}
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/**
- * 账号切换与宿主确认弹窗
- * （1:1 对齐 CMP `dialogs/AccountSwitchDialog.kt`，maxWidth 500~560）
- *
- * 智能自适应：仅安装 IDE / 仅安装 App / 仅安装 CLI / 均未安装 等场景；
- * 支持开箱默认全勾选、弹窗即时「记住选择」与设置页持久化配置。
- */
 export interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
-  /** 目标账号的订阅层级（由配额快照解析）；为 null 时不显示徽章 */
   tier?: AccountTier | null;
-  /** 当前配置（用于读取 defaultSwitchTarget / lastSwitchApplyTo*） */
-  defaultSwitchTarget?: string | null;
-  lastSwitchApplyToIde?: boolean | null;
-  lastSwitchApplyToAppCli?: boolean | null;
+  savedRestartHosts?: Record<string, boolean> | null;
   hosts: HostDetailedStatus[];
-  isIdeActive: boolean;
   isPrivacyMode: boolean;
   isSwitching: boolean;
   onConfirm: (payload: {
@@ -155,6 +51,7 @@ export interface AccountSwitchDialogProps {
     applyToAppCli: boolean;
     restartIde: boolean;
     restartApp: boolean;
+    restartVsCode: boolean;
     rememberChoice: boolean;
   }) => void;
   onDismiss: () => void;
@@ -164,9 +61,7 @@ export interface AccountSwitchDialogProps {
 export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
   tier = null,
-  defaultSwitchTarget,
-  lastSwitchApplyToIde,
-  lastSwitchApplyToAppCli,
+  savedRestartHosts,
   hosts,
   isPrivacyMode,
   isSwitching,
@@ -175,110 +70,42 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   isDark,
 }) => {
   const { t } = useTranslation();
+  const ide = hosts.find((host) => host.type === 'ide');
+  const app = hosts.find((host) => host.type === 'app');
+  const extension = hosts.find((host) => host.type === 'extension' || host.type === 'vscode');
+  const cli = hosts.find((host) => host.type === 'cli');
 
-  const hostOf = (type: string) => hosts.find((h) => h.type === type);
-  const ide = hostOf('ide');
-  const app = hostOf('app');
-  const cli = hostOf('cli');
-  const extension = hostOf('extension');
-
-  const isIdeInstalled = ide?.is_installed ?? false;
-  const isAppInstalled = app?.is_installed ?? false;
-  const isCliInstalled = cli?.is_installed ?? false;
-  const isExtensionInstalled = extension?.is_installed ?? false;
-  const isIdeRunning = ide?.is_running ?? false;
-  const isAppRunning = app?.is_running ?? false;
-  const isExtensionRunning = extension?.is_running ?? false;
-
-  const defaultTarget = fromValue(defaultSwitchTarget);
-
-  const initialApplyToIde = (() => {
-    switch (defaultTarget) {
-      case 'ALL':
-      case 'IDE_ONLY':
-        return isIdeInstalled;
-      case 'APP_CLI_ONLY':
-        return false;
-      case 'REMEMBER_LAST':
-        return (lastSwitchApplyToIde ?? true) && isIdeInstalled;
-      default:
-        return isIdeInstalled;
-    }
-  })();
-
-  const initialApplyToAppCli = (() => {
-    switch (defaultTarget) {
-      case 'ALL':
-        return true;
-      case 'IDE_ONLY':
-        return !isIdeInstalled;
-      case 'APP_CLI_ONLY':
-        return true;
-      case 'REMEMBER_LAST':
-        return lastSwitchApplyToAppCli ?? true;
-      default:
-        return true;
-    }
-  })();
-
-  const [applyToIde, setApplyToIde] = useState(initialApplyToIde);
-  const [applyToAppCli, setApplyToAppCli] = useState(initialApplyToAppCli);
-  const [rememberChoice, setRememberChoice] = useState(defaultTarget === 'REMEMBER_LAST');
+  const [restartHosts, setRestartHosts] = useState<Record<RestartHost, boolean>>({
+    ide: savedRestartHosts?.ide ?? false,
+    app: savedRestartHosts?.app ?? false,
+    extension: savedRestartHosts?.extension ?? false,
+  });
+  const [rememberChoice, setRememberChoice] = useState(savedRestartHosts != null);
   const [emailCopied, setEmailCopied] = useState(false);
 
   useEffect(() => {
-    setApplyToIde(initialApplyToIde);
-    setApplyToAppCli(initialApplyToAppCli);
-    setRememberChoice(defaultTarget === 'REMEMBER_LAST');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetAccount.id]);
-
-  const hasRunningTarget =
-    (applyToIde && isIdeRunning) || (applyToAppCli && (isAppRunning || isExtensionRunning));
-  const [autoRestartRunningHosts, setAutoRestartRunningHosts] = useState(true);
+    setRestartHosts({
+      ide: savedRestartHosts?.ide ?? false,
+      app: savedRestartHosts?.app ?? false,
+      extension: savedRestartHosts?.extension ?? false,
+    });
+    setRememberChoice(savedRestartHosts != null);
+  }, [targetAccount.id, savedRestartHosts]);
 
   useEffect(() => {
-    setAutoRestartRunningHosts(true);
-  }, [targetAccount.id, hasRunningTarget]);
+    if (!emailCopied) return;
+    const timer = window.setTimeout(() => setEmailCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [emailCopied]);
 
+  const runningHosts = [
+    { key: 'ide' as const, title: 'Antigravity IDE', running: ide?.is_running === true },
+    { key: 'app' as const, title: 'Antigravity App', running: app?.is_running === true },
+    { key: 'extension' as const, title: 'VS Code', running: extension?.is_running === true },
+  ].filter((host) => host.running);
+  const hasRestartSelection = runningHosts.some((host) => restartHosts[host.key]);
   const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
   const tierStyle = tier ? tierBadgeStyle(tier, isDark) : null;
-
-  // 共享卡片标题（根据安装组合自适应）
-  const sharedCardTitle = (() => {
-    if (isAppInstalled && isCliInstalled && isExtensionInstalled)
-      return t('accountsSwitchTargetAllShared');
-    if (isAppInstalled && isCliInstalled) return t('accountsSwitchTargetAppCli');
-    if (isCliInstalled && isExtensionInstalled) return t('accountsSwitchSharedTitleCliExtension');
-    if (isAppInstalled) return t('hostAppTitle');
-    if (isCliInstalled) return t('accountsSwitchSharedTitleCli');
-    if (isExtensionInstalled) return t('accountsSwitchSharedTitleExtension');
-    return t('accountsSwitchSharedTitleSystem');
-  })();
-
-  const sharedCardStatusText = (() => {
-    if (isAppRunning && isExtensionRunning) return t('accountsSwitchStatusAppAndExtensionRunning');
-    if (isAppRunning) return t('accountsSwitchStatusAppRunning');
-    if (isExtensionRunning) return t('accountsSwitchStatusExtensionRunning');
-    if (isAppInstalled) return t('accountsSwitchStatusAppStopped');
-    if (isCliInstalled) return t('accountsSwitchStatusCliOnly');
-    return t('accountsSwitchStatusNone');
-  })();
-
-  const sharedCardStatusColor =
-    isAppRunning || isExtensionRunning
-      ? 'var(--studio-status-success, #047857)'
-      : isAppInstalled || isCliInstalled || isExtensionInstalled
-        ? 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)';
-
-  const canConfirm = (applyToIde || applyToAppCli) && !isSwitching;
-
-  const confirmButtonText = isSwitching
-    ? t('accountsSwitching')
-    : hasRunningTarget && autoRestartRunningHosts
-      ? t('accountsSwitchConfirmRestart')
-      : t('accountsSwitchConfirm');
 
   return (
     <StudioDialogScaffold
@@ -292,234 +119,116 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
       contentClassName="flex flex-col gap-3.5"
       actions={
         <>
-          <button
-            type="button"
-            disabled={isSwitching}
-            onClick={() => setRememberChoice((v) => !v)}
-            className={`flex min-w-0 items-center gap-1.5 rounded-md px-0.5 py-0.5 transition-colors ${
-              isSwitching ? 'cursor-not-allowed' : 'cursor-pointer'
-            }`}
-          >
-            <StudioCheckbox
-              checked={rememberChoice}
-              onCheckedChange={setRememberChoice}
-              enabled={!isSwitching}
-            />
-            <span
-              className="truncate text-[12px] font-medium"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-            >
-              {t('accountsSwitchRememberChoice')}
-            </span>
-          </button>
-
+          <StudioCheckbox
+            checked={rememberChoice}
+            onCheckedChange={setRememberChoice}
+            enabled={!isSwitching}
+            label={t('accountsSwitchRememberChoice')}
+          />
           <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               disabled={isSwitching}
               onClick={onDismiss}
-              className={`h-9 rounded-lg border px-3.5 text-[12px] font-semibold transition-colors ${
-                isSwitching ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-              style={{
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-                color: 'var(--md-sys-color-on-surface, #0F172A)',
-              }}
+              className="h-9 rounded-lg border px-3.5 text-[12px] font-semibold transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface)' }}
             >
               {t('commonCancel')}
             </button>
-
             <button
               type="button"
-              disabled={!canConfirm}
-              onClick={() => {
-                const shouldRestartIde = applyToIde && isIdeRunning && autoRestartRunningHosts;
-                const shouldRestartApp =
-                  applyToAppCli && (isAppRunning || isExtensionRunning) && autoRestartRunningHosts;
-                onConfirm({
-                  applyToIde,
-                  applyToAppCli,
-                  restartIde: shouldRestartIde,
-                  restartApp: shouldRestartApp,
-                  rememberChoice,
-                });
-              }}
-              className={`flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-all ${
-                canConfirm ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed'
-              }`}
-              style={{
-                backgroundColor: isSwitching
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : canConfirm
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--md-sys-color-surface-variant, #F1F5F9)',
-                color: isSwitching
-                  ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-                  : canConfirm
-                    ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-                    : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 38%, transparent)',
-              }}
+              disabled={isSwitching}
+              onClick={() => onConfirm({
+                applyToIde: ide?.is_installed === true || ide?.is_running === true,
+                applyToAppCli: true,
+                restartIde: restartHosts.ide && ide?.is_running === true,
+                restartApp: restartHosts.app && app?.is_running === true,
+                restartVsCode: restartHosts.extension && extension?.is_running === true,
+                rememberChoice,
+              })}
+              className="flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ backgroundColor: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }}
             >
-              {isSwitching && (
-                <span
-                  className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-t-transparent"
-                  style={{ borderColor: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
-                />
-              )}
-              {confirmButtonText}
+              {isSwitching && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+              {isSwitching ? t('accountsSwitching') : hasRestartSelection ? t('accountsSwitchConfirmRestart') : t('accountsSwitchConfirm')}
             </button>
           </div>
         </>
       }
     >
-      {/* 目标账号信息卡片 */}
+      <div
+        className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
+        style={{
+          backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 35 : 45}%, transparent)`,
+          borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 30 : 45}%, transparent)`,
+        }}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--md-sys-color-primary-container)' }}>
+            <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
+          </span>
+          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(targetAccount.profile?.email || '');
+                  setEmailCopied(true);
+                } catch {
+                  // 剪贴板不可用不影响切号。
+                }
+              }}
+              className="flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{displayEmail}</span>
+              {emailCopied && <Check size={12} style={{ color: 'var(--studio-status-success)' }} />}
+              <Copy size={12} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
+            </button>
+          </StudioTooltip>
+        </div>
+        {tier != null && tierStyle && (
+          <span className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold" style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}>
+            {tierLabel(tier)}
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t('accountsSwitchRestartTitle')}</span>
+          {runningHosts.length > 0 && (
+            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchSaveWork')}</span>
+          )}
+        </div>
+        {runningHosts.map((host) => (
           <div
-            className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
+            key={host.key}
+            className="rounded-[10px] border transition-colors"
             style={{
-              backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
-                isDark ? 35 : 45
-              }%, transparent)`,
-              borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${
-                isDark ? 30 : 45
-              }%, transparent)`,
+              borderColor: restartHosts[host.key] ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-outline-variant)',
+              backgroundColor: restartHosts[host.key] ? 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)' : 'transparent',
             }}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-                }}
-              >
-                <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-              </span>
-              <StudioTooltip text={t('accountsEmailTooltip', { email: targetAccount.profile?.email || '' })}>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(targetAccount.profile?.email || '');
-                      setEmailCopied(true);
-                      window.setTimeout(() => setEmailCopied(false), 2000);
-                    } catch {
-                      // 忽略剪贴板不可用
-                    }
-                  }}
-                  className="flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <span
-                    className="truncate text-[14px] font-semibold"
-                    style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                  >
-                    {displayEmail}
-                  </span>
-                  {emailCopied && (
-                    <Check size={12} style={{ color: 'var(--studio-status-success, #047857)' }} />
-                  )}
-                  <Copy
-                    size={12}
-                    style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 60%, transparent)' }}
-                  />
-                </button>
-              </StudioTooltip>
-            </div>
-
-            {tier !== null && tier !== undefined && tierStyle && (
-              <span
-                className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold"
-                style={{
-                  backgroundColor: tierStyle.bg,
-                  color: tierStyle.text,
-                  borderColor: tierStyle.border,
-                }}
-              >
-                {tierLabel(tier)}
-              </span>
-            )}
-          </div>
-
-          {/* 选择目标应用 */}
-          <div className="flex flex-col gap-2">
-            <span
-              className="text-[12px] font-semibold"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-            >
-              {t('accountsSwitchSelectTargetTitle')}
-            </span>
-
-            {/* 1. IDE 选项 */}
-            <HostOptionCard
-              title={t('accountsSwitchTargetIde')}
-              statusText={
-                !isIdeInstalled
-                  ? t('accountsSwitchStatusIdeNotInstalled')
-                  : isIdeRunning
-                    ? t('accountsSwitchStatusIdeRunning')
-                    : t('accountsSwitchStatusIdeStopped')
-              }
-              statusColor={
-                !isIdeInstalled
-                  ? 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)'
-                  : isIdeRunning
-                    ? 'var(--studio-status-success, #047857)'
-                    : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)'
-              }
-              checked={applyToIde && isIdeInstalled}
-              enabled={isIdeInstalled && !isSwitching}
-              onCheckedChange={setApplyToIde}
-              isDark={isDark}
-            />
-
-            {/* 2. App & CLI / 扩展共享凭据选项 */}
-            <HostOptionCard
-              title={sharedCardTitle}
-              statusText={sharedCardStatusText}
-              statusColor={sharedCardStatusColor}
-              checked={applyToAppCli}
+            <StudioCheckbox
+              id={`switch-restart-${host.key}`}
+              checked={restartHosts[host.key]}
+              onCheckedChange={(checked) => setRestartHosts((previous) => ({ ...previous, [host.key]: checked }))}
               enabled={!isSwitching}
-              onCheckedChange={setApplyToAppCli}
-              isDark={isDark}
+              className="flex w-full gap-3 px-3 py-3"
+              label={<span className="text-[14px] font-medium">{host.title}</span>}
             />
-
-            {/* 3. 运行中宿主的自动重启选项 */}
-            {hasRunningTarget && (
-              <div
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5"
-                style={{
-                  backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
-                    isDark ? 12 : 8
-                  }%, transparent)`,
-                  borderColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
-                    isDark ? 35 : 25
-                  }%, transparent)`,
-                }}
-                onClick={() => {
-                  if (!isSwitching) setAutoRestartRunningHosts((v) => !v);
-                }}
-              >
-                <StudioCheckbox
-                  checked={autoRestartRunningHosts}
-                  onCheckedChange={setAutoRestartRunningHosts}
-                  enabled={!isSwitching}
-                />
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span
-                    className="text-[12px] font-semibold"
-                    style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                  >
-                    {t('accountsSwitchAutoRestartTitle')}
-                  </span>
-                  <span
-                    className="text-[10px]"
-                    style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-                  >
-                    {t('accountsSwitchAutoRestartSubtitle')}
-                  </span>
-                </div>
-              </div>
-            )}
           </div>
+        ))}
+        {cli?.is_running && (
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border px-3 py-3" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
+            <span className="text-[14px] font-medium" style={{ color: 'var(--md-sys-color-on-surface)' }}>Antigravity CLI</span>
+            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchCliRestartManually')}</span>
+          </div>
+        )}
+        {runningHosts.length === 0 && !cli?.is_running && (
+          <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
+        )}
+      </div>
     </StudioDialogScaffold>
   );
 };

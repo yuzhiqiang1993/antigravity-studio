@@ -164,5 +164,6 @@ type AccountSwitchRequest struct {
 	ApplyToAppCli   bool   `json:"applyToAppCli"`
 	RestartIDE      bool   `json:"restartIde"`
 	RestartApp      bool   `json:"restartApp"`
+	RestartVSCode   bool   `json:"restartVsCode"`
 	RememberChoice  bool   `json:"rememberChoice"`
 }
