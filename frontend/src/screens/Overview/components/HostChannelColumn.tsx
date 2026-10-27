@@ -33,7 +33,7 @@ import { TopologyPin } from './TopologyPin';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 
-export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
+export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'ide', 'cli'];
 
 export function getCliInstallCommand(platform?: string): string | null {
   return platform === 'darwin' || platform === 'linux'
