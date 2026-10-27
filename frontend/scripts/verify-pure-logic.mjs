@@ -1340,7 +1340,7 @@ async function main() {
       const { useSessionStore } = await loadModule('src/stores/useSessionStore.ts');
       const { getSessionRefreshDelay } = await loadModule('src/screens/Sessions/autoRefresh.ts');
       const previousState = useSessionStore.getState();
-      const originalGetSessions = StudioApi.getSessions;
+      const originalGetSessions = StudioApi.getSessionsWithStatus;
       const originalNow = Date.now;
       const originalConsoleError = console.error;
       let now = 1000;
@@ -1349,9 +1349,12 @@ async function main() {
       let rejectRead;
       try {
         Date.now = () => now;
-        StudioApi.getSessions = () => {
+        StudioApi.getSessionsWithStatus = () => {
           calls++;
-          return new Promise((resolve, reject) => { finish = resolve; rejectRead = reject; });
+          return new Promise((resolve, reject) => {
+            finish = (items, incomplete = false) => resolve({ items, source_detection_incomplete: incomplete });
+            rejectRead = reject;
+          });
         };
         const state = () => useSessionStore.getState();
         const pending = state().fetchSessions();
@@ -1360,10 +1363,10 @@ async function main() {
         check('session only one request while pending', [calls, state().loading, state().lastFinishedAt], [1, true, null]);
         now = 5000;
         const cachedSessions = [{ id: 'cached-session', title: 'Cached' }];
-        finish(cachedSessions);
+        finish(cachedSessions, true);
         await pending;
-        check('session completion publishes cache and timestamp',
-          [state().sessions === cachedSessions, state().loading, state().lastFinishedAt], [true, false, 5000]);
+        check('session completion publishes cache, detection status and timestamp',
+          [state().sessions === cachedSessions, state().sourceDetectionIncomplete, state().loading, state().lastFinishedAt], [true, true, false, 5000]);
         check('session remount waits only remaining interval', getSessionRefreshDelay(state().lastFinishedAt, 60, 15000), 50000);
 
         // 手动刷新不受自动刷新关闭/未到期限制，完成后重置下一轮截止时间。
@@ -1373,6 +1376,7 @@ async function main() {
         finish(cachedSessions);
         await manual;
         check('session manual refresh makes another request', calls, 2);
+        check('complete refresh clears detection warning', state().sourceDetectionIncomplete, false);
         check('session manual completion restarts interval', getSessionRefreshDelay(state().lastFinishedAt, 60, now), 60000);
 
         // mutation 完成时旧读取尚未结束：等待旧结果，再合并补读，不依赖自动刷新。
@@ -1403,15 +1407,15 @@ async function main() {
         check('later mutation starts exactly one more read', [calls, state().loading], [5, true]);
         const latestSessions = [];
         now = 30000;
-        finish(latestSessions);
+        finish(latestSessions, true);
         await laterMutation;
-        check('latest mutation result replaces stale data even with polling off',
-          [state().sessions === latestSessions, state().loading, getSessionRefreshDelay(state().lastFinishedAt, 0, now)], [true, false, null]);
+        check('empty mutation result preserves incomplete status even with polling off',
+          [state().sessions === latestSessions, state().sourceDetectionIncomplete, state().loading, getSessionRefreshDelay(state().lastFinishedAt, 0, now)], [true, true, false, null]);
 
         const idleMutation = state().fetchSessionsAfterMutation();
         await Promise.resolve();
         check('mutation without in-flight read starts immediately', calls, 6);
-        finish(latestSessions);
+        finish(latestSessions, true);
         await idleMutation;
 
         const failingOldRead = state().fetchSessions();
@@ -1422,17 +1426,20 @@ async function main() {
         await failingOldRead;
         await new Promise(setImmediate);
         check('failed old read does not block mutation follow-up', [calls, state().loading], [8, true]);
-        finish(latestSessions);
+        finish(latestSessions, true);
         await afterFailedRead;
 
-        StudioApi.getSessions = async () => { throw new Error('isolated session failure'); };
+        StudioApi.getSessionsWithStatus = async () => { throw new Error('isolated session failure'); };
         now = 90000;
         await state().fetchSessions();
-        check('session failure retains cache and finishes loading', [state().sessions === latestSessions, state().loading], [true, false]);
+        check('session failure retains cache and detection status', [state().sessions === latestSessions, state().sourceDetectionIncomplete, state().loading, state().sessionsError], [true, true, false, 'isolated session failure']);
         check('session failure waits full interval instead of tight retry', getSessionRefreshDelay(state().lastFinishedAt, 60, now), 60000);
         check('session failure with auto refresh off does not retry', getSessionRefreshDelay(state().lastFinishedAt, 0, now), null);
+        StudioApi.getSessionsWithStatus = async () => ({ items: [], source_detection_incomplete: false });
+        await state().fetchSessions();
+        check('successful session read clears error and incomplete status', [state().sessionsError, state().sourceDetectionIncomplete], [null, false]);
       } finally {
-        StudioApi.getSessions = originalGetSessions;
+        StudioApi.getSessionsWithStatus = originalGetSessions;
         Date.now = originalNow;
         console.error = originalConsoleError;
         useSessionStore.setState(previousState);
@@ -1518,8 +1525,57 @@ async function main() {
     true
   );
 
+  // ---------- 多宿主引用、旧载荷及刷新复用 ----------
+  const { mapSessionItemToSummary, mapSessionItems } = await loadModule('src/screens/Sessions/sessionMapping.ts');
+  const { computeSourceCounts, applyFilterAndSort, isSameSessionSummary } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
+  const { DEFAULT_SESSION_FILTER, isSessionSourceInferred } = await loadModule('src/screens/Sessions/types.ts');
+  const payload = { id: 'multi', title: 'Multi', source_type: 'ide', updated_at_epoch_millis: 1 };
+  const multi = mapSessionItemToSummary({ ...payload, source_hosts: ['vscode', 'ide', 'cli', 'ide'] });
+  check('multi-host list is deduplicated and ordered', multi.sourceHosts, ['IDE', 'CLI', 'VSCODE']);
+  check('new hosts take priority over legacy source', multi.sourceType, null);
+  check('each referenced host counts once', [computeSourceCounts([multi]).ideCount, computeSourceCounts([multi]).cliCount, computeSourceCounts([multi]).vscodeCount], [1, 1, 1]);
+  check('same session matches multiple host tabs', ['IDE', 'CLI', 'VSCODE', 'STANDALONE_APP'].map((host) => applyFilterAndSort([multi], host, DEFAULT_SESSION_FILTER).length), [1, 1, 1, 0]);
+  const unknown = mapSessionItemToSummary({ ...payload, source_hosts: [] });
+  check('empty new hosts do not fall back to legacy IDE', [unknown.sourceHosts, unknown.sourceUnknown], [[], true]);
+  const unsupported = mapSessionItemToSummary({ ...payload, source_hosts: ['ide', 'cursor', '__proto__'] });
+  check('unrecognized new hosts remain unknown', [unsupported.sourceHosts, unsupported.sourceUnknown], [['IDE'], true]);
+  const inferred = mapSessionItemToSummary({ ...payload, source_hosts: ['cli'], source_inferred: true, source_detection_incomplete: true });
+  check('inferred and incomplete flags preserved', [inferred.sourceInferred, inferred.sourceDetectionIncomplete], [true, true]);
+  check('legacy boolean marks each host as inferred', isSessionSourceInferred(inferred, 'CLI'), true);
+  const mixed = mapSessionItemToSummary({ ...payload, source_hosts: ['ide', 'vscode', 'standalone_app'], source_inferred_hosts: ['standalone_app'], source_inferred: true });
+  check('per-host inference overrides the legacy boolean', mixed.sourceHosts.map((host) => [host, isSessionSourceInferred(mixed, host)]), [['STANDALONE_APP', true], ['IDE', false], ['VSCODE', false]]);
+  check('inferred App is included in filtering and counts', [applyFilterAndSort([mixed], 'STANDALONE_APP', DEFAULT_SESSION_FILTER).length, computeSourceCounts([mixed]).appCount], [1, 1]);
+  const separate = mapSessionItemToSummary({ ...payload, source_hosts: ['ide'], source_inferred_hosts: ['standalone_app', 'standalone_app'] });
+  check('inferred-only hosts join the references once', [separate.sourceHosts, separate.sourceInferredHosts], [['STANDALONE_APP', 'IDE'], ['STANDALONE_APP']]);
+  check('explicit empty per-host inference overrides legacy boolean', isSessionSourceInferred(mapSessionItemToSummary({ ...payload, source_hosts: ['ide'], source_inferred_hosts: [], source_inferred: true }), 'IDE'), false);
+  check('unknown inferred host is not mislabeled', mapSessionItemToSummary({ ...payload, source_inferred_hosts: ['cursor'] }).sourceUnknown, true);
+  check('legacy summaries without inferred host list use the boolean', isSessionSourceInferred(mkCleanupSession({ sourceInferred: true }), 'IDE'), true);
+  check('flags without hosts do not fall back to legacy IDE', mapSessionItemToSummary({ ...payload, source_inferred: true }).sourceHosts, []);
+  const legacy = mapSessionItemToSummary({ ...payload, source_type: 'extension', host_detail: 'VS Code Insiders' });
+  check('legacy alias and label preserved', [legacy.sourceHosts, legacy.hostDetail], [['VSCODE'], 'VS Code Insiders']);
+  check('unrecognized legacy source is unknown, not IDE', mapSessionItemToSummary({ ...payload, source_type: 'unknown' }).sourceHosts, []);
+  check('prototype keys are not legacy sources', mapSessionItemToSummary({ ...payload, source_type: '__proto__' }).sourceHosts, []);
+  const merged = mapSessionItems([{ ...payload, source_hosts: ['ide'] }, { ...payload, source_hosts: ['cli'], source_detection_incomplete: true }]);
+  check('duplicate IDs share one row with all references', [merged.length, merged[0].sourceHosts, merged[0].sourceDetectionIncomplete], [1, ['IDE', 'CLI'], true]);
+  const mixedDuplicates = mapSessionItems([
+    { ...payload, source_hosts: ['standalone_app'], source_inferred: true },
+    { ...payload, source_hosts: ['ide', 'standalone_app'], source_inferred_hosts: ['standalone_app'] },
+    { ...payload, source_hosts: ['ide'], source_inferred: true },
+  ]);
+  check('duplicate rows preserve per-host certainty', [mixedDuplicates.length, mixedDuplicates[0].sourceInferredHosts], [1, ['STANDALONE_APP']]);
+  const confirmedDuplicate = mapSessionItems([
+    { ...payload, source_hosts: ['standalone_app'], source_inferred: true },
+    { ...payload, source_hosts: ['standalone_app'], source_inferred_hosts: [] },
+  ]);
+  check('confirmed evidence wins over inferred duplicate', isSessionSourceInferred(confirmedDuplicate[0], 'STANDALONE_APP'), false);
+  check('changed hosts invalidate reuse', isSameSessionSummary(multi, { ...multi, sourceHosts: ['IDE'] }), false);
+  check('changed inference invalidates reuse', isSameSessionSummary(multi, { ...multi, sourceInferred: true }), false);
+  check('per-host inference change invalidates reuse', isSameSessionSummary(mixed, { ...mixed, sourceInferredHosts: [] }), false);
+  check('unchanged inferred host arrays reuse objects', isSameSessionSummary(mixed, { ...mixed, sourceInferredHosts: [...mixed.sourceInferredHosts] }), true);
+  check('changed incomplete status invalidates reuse', isSameSessionSummary(multi, { ...multi, sourceDetectionIncomplete: true }), false);
+  check('unchanged host arrays reuse objects', isSameSessionSummary(multi, { ...multi, sourceHosts: [...multi.sourceHosts] }), true);
+
   // ---------- 刷新时的会话复用判定 ----------
-  const { isSameSessionSummary } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
   const reuseBase = mkCleanupSession();
   check('same summary is reused', isSameSessionSummary(reuseBase, { ...reuseBase }), true);
   check('title change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, title: 'x' }), false);

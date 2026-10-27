@@ -19,9 +19,7 @@ import (
 )
 
 var (
-	listenPortRegex     = regexp.MustCompile(`:(\d+)\s+\(LISTEN\)`)
-	htmlCsrfRegex       = regexp.MustCompile(`["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']`)
-	winNetstatPortRegex = regexp.MustCompile(`(?i)^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$`)
+	htmlCsrfRegex = regexp.MustCompile(`["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']`)
 )
 
 const (
@@ -33,6 +31,8 @@ const (
 // ActiveLSEndpoint 活跃的语言服务端点
 type ActiveLSEndpoint struct {
 	executablePath string
+	ancestryKey    string
+	startTime      uint64
 	PID            int
 	Port           int
 	Protocol       string
@@ -46,6 +46,10 @@ type ActiveLSEndpoint struct {
 // LSCandidate 语言服务候选进程
 type LSCandidate struct {
 	executablePath string
+	ancestryOwner  model.HostType
+	ancestryKey    string
+	startTime      uint64
+	cacheUnsafe    bool
 	PID            int
 	CSRFToken      string
 	AppDataDir     string
@@ -71,6 +75,7 @@ type ConnectRPCHandler struct {
 	lastInjectedCandidate map[int]LSCandidate
 	scanProcesses         func(context.Context) ([]ProcessSnapshot, error)
 	findListeningPorts    func(context.Context, int) ([]int, error)
+	configuredEditors     func() map[model.HostType]string
 }
 
 func NewConnectRPCHandler() *ConnectRPCHandler {
@@ -91,6 +96,10 @@ func NewConnectRPCHandler() *ConnectRPCHandler {
 
 // DiscoverLanguageServers 扫描运行中的语言服务进程
 func (c *ConnectRPCHandler) DiscoverLanguageServers(ctx context.Context) ([]LSCandidate, error) {
+	return c.discoverLanguageServers(ctx, "")
+}
+
+func (c *ConnectRPCHandler) discoverLanguageServers(ctx context.Context, targetHost model.HostType) ([]LSCandidate, error) {
 	scan := c.scanProcesses
 	if scan == nil {
 		scan = NewProcessProbe().ScanProcesses
@@ -100,8 +109,15 @@ func (c *ConnectRPCHandler) DiscoverLanguageServers(ctx context.Context) ([]LSCa
 		return nil, err
 	}
 
+	var configured map[model.HostType]string
+	if c.configuredEditors != nil {
+		configured = c.configuredEditors()
+	}
 	var candidates []LSCandidate
-	for _, s := range snapshots {
+	for _, s := range resolveProcessAncestry(snapshots, configured) {
+		if targetHost != "" && uncertainLanguageServerTarget(s, targetHost) {
+			return nil, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，无法安全下发到 %s", s.PID, hostTypeLabel(targetHost))
+		}
 		cmd := s.CommandLine
 		hostType, known := languageServerHost(s)
 		if known && s.PID > 0 {
@@ -117,6 +133,10 @@ func (c *ConnectRPCHandler) DiscoverLanguageServers(ctx context.Context) ([]LSCa
 				HostType:       hostType,
 				CommandLine:    cmd,
 				executablePath: s.executablePath,
+				ancestryOwner:  s.ancestryOwner,
+				ancestryKey:    s.ancestryKey,
+				startTime:      s.startTime,
+				cacheUnsafe:    s.startTimeUnverified || (s.ancestryOwner != "" && s.ancestryKey == ""),
 			})
 		}
 	}
@@ -246,7 +266,7 @@ func retryableLSError(err error) bool {
 
 // ResolveActiveEndpoint 解析候选语言服务的健康端点
 func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCandidate) (*ActiveLSEndpoint, error) {
-	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath})
+	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath, ancestryOwner: cand.ancestryOwner})
 	if !known || owner != cand.HostType {
 		return nil, fmt.Errorf("unconfirmed language server ownership for PID %d", cand.PID)
 	}
@@ -282,6 +302,8 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 				HostType:       cand.HostType,
 				CommandLine:    cand.CommandLine,
 				executablePath: cand.executablePath,
+				ancestryKey:    cand.ancestryKey,
+				startTime:      cand.startTime,
 				Timestamp:      time.Now(),
 			}, nil
 		} else {
@@ -297,6 +319,8 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 				HostType:       cand.HostType,
 				CommandLine:    cand.CommandLine,
 				executablePath: cand.executablePath,
+				ancestryKey:    cand.ancestryKey,
+				startTime:      cand.startTime,
 				Timestamp:      time.Now(),
 			}, nil
 		} else {
@@ -383,7 +407,7 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 	default:
 		return 0, 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
 	}
-	candidates, err := c.DiscoverLanguageServers(ctx)
+	candidates, err := c.discoverLanguageServers(ctx, targetHost)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -413,29 +437,27 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 
 	for _, cand := range candidates {
 		cand := cand
-		if targetHost != "" && !matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath}) {
+		if targetHost != "" && !matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath, ancestryOwner: cand.ancestryOwner}) {
 			continue
 		}
-		c.mu.RLock()
-		previous, injected := c.lastInjectedCandidate[cand.PID]
-		c.mu.RUnlock()
-		if injected && previous == cand && c.shouldSkipInjection(cand.PID, proxyPort, now) {
-			countMu.Lock()
-			confirmedCount++
-			countMu.Unlock()
-			continue
-		}
-
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var ep *ActiveLSEndpoint
-			c.mu.RLock()
-			cached, ok := c.endpointCache[cand.PID]
-			c.mu.RUnlock()
-
-			if ok && endpointMatchesCandidate(cached, cand, now) {
-				ep = &cached
+			ep, err := c.verifiedCachedEndpoint(ctx, cand, now)
+			if err != nil {
+				recordFailure(err)
+				return
+			}
+			if ep != nil {
+				c.mu.RLock()
+				previous, injected := c.lastInjectedCandidate[cand.PID]
+				c.mu.RUnlock()
+				if injected && previous == cand && c.shouldSkipInjection(cand.PID, proxyPort, now) {
+					countMu.Lock()
+					confirmedCount++
+					countMu.Unlock()
+					return
+				}
 			} else {
 				resolved, err := c.ResolveActiveEndpoint(ctx, cand)
 				if err == nil {
@@ -679,20 +701,49 @@ func (c *ConnectRPCHandler) pruneEndpointCache(now time.Time) {
 }
 
 func endpointMatchesCandidate(endpoint ActiveLSEndpoint, cand LSCandidate, now time.Time) bool {
-	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath})
-	return known && owner == cand.HostType && endpoint.HostType == cand.HostType &&
+	owner, known := languageServerHost(ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath, ancestryOwner: cand.ancestryOwner})
+	return !cand.cacheUnsafe && known && owner == cand.HostType && endpoint.HostType == cand.HostType &&
+		endpoint.ancestryKey == cand.ancestryKey && endpoint.startTime == cand.startTime &&
 		endpoint.PID == cand.PID && endpoint.AppDataDir == cand.AppDataDir &&
 		endpoint.CommandLine == cand.CommandLine && endpoint.executablePath == cand.executablePath &&
 		(cand.CSRFToken == "" || endpoint.CSRFToken == cand.CSRFToken) &&
 		now.Sub(endpoint.Timestamp) < EndpointCacheTTL
 }
 
-func (c *ConnectRPCHandler) resolveSessionEndpoint(ctx context.Context, cand LSCandidate, now time.Time) *ActiveLSEndpoint {
+// Cached ports may be reassigned without changing the process identity.
+func (c *ConnectRPCHandler) verifiedCachedEndpoint(ctx context.Context, cand LSCandidate, now time.Time) (*ActiveLSEndpoint, error) {
 	c.mu.RLock()
 	cached, ok := c.endpointCache[cand.PID]
 	c.mu.RUnlock()
-	if ok && endpointMatchesCandidate(cached, cand, now) {
-		return &cached
+	if !ok || !endpointMatchesCandidate(cached, cand, now) {
+		return nil, nil
+	}
+	ports, err := c.FindListeningPortsContext(ctx, cand.PID)
+	if err != nil {
+		return nil, err
+	}
+	if containsPort(ports, cached.Port) {
+		return &cached, nil
+	}
+	c.mu.Lock()
+	if current, ok := c.endpointCache[cand.PID]; ok && current == cached {
+		delete(c.endpointCache, cand.PID)
+		delete(c.lastInjected, cand.PID)
+		delete(c.lastInjectedPort, cand.PID)
+		delete(c.lastInjectedCandidate, cand.PID)
+	}
+	c.mu.Unlock()
+	return nil, nil
+}
+
+func (c *ConnectRPCHandler) resolveSessionEndpoint(ctx context.Context, cand LSCandidate, now time.Time) *ActiveLSEndpoint {
+	cached, err := c.verifiedCachedEndpoint(ctx, cand, now)
+	if err != nil {
+		logProbeError("host session RPC listener validation failed", err)
+		return nil
+	}
+	if cached != nil {
+		return cached
 	}
 
 	resolved, err := c.ResolveActiveEndpoint(ctx, cand)

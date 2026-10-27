@@ -64,8 +64,8 @@ func TestSessionCatalogDeleteLifecycle(t *testing.T) {
 		t.Fatalf("deleted session returned to catalog: %+v, %v", sessions, err)
 	}
 	deleted, err = svc.DeleteSessions([]string{sessionID, "missing-session"})
-	if err != nil || deleted != 0 {
-		t.Fatalf("absent sessions counted as deleted: %d, %v", deleted, err)
+	if err == nil || deleted != 0 || !strings.Contains(err.Error(), "无可确定的列表目标") {
+		t.Fatalf("absent sessions must not be reported as deleted: %d, %v", deleted, err)
 	}
 }
 
@@ -102,6 +102,9 @@ func TestSessionCatalogExcludesSubagentMetadata(t *testing.T) {
 	for _, id := range []string{childID, nestedID} {
 		if _, _, err := svc.sessionMutationTarget(id); err == nil {
 			t.Fatalf("hidden subagent remains a mutation target: %s", id)
+		}
+		if err := svc.DeleteSession(id); err == nil || !strings.Contains(err.Error(), "无可确定的列表目标") {
+			t.Fatalf("hidden subagent accepted for deletion: %s, %v", id, err)
 		}
 		if _, err := os.Stat(filepath.Join(root, "conversations", id+".pb")); err != nil {
 			t.Fatalf("filter must not delete subagent data: %v", err)
@@ -241,10 +244,14 @@ func TestSessionMutationRejectsBrokenMetadata(t *testing.T) {
 				func() error { return svc.TogglePinSession(id) },
 				func() error { return svc.RenameSession(id, "new") },
 				func() error { return svc.MoveSessionWorkspace(id, "/new") },
+				func() error { return svc.DeleteSession(id) },
 			} {
 				if err := mutate(); err == nil || strings.Contains(err.Error(), "已提交") {
 					t.Fatalf("metadata failure not propagated: %v", err)
 				}
+			}
+			if _, err := os.Stat(filepath.Join(root, "conversations", id+".db")); err != nil {
+				t.Fatalf("invalid metadata allowed local deletion: %v", err)
 			}
 			if broken == "invalid-json" || broken == "null" {
 				raw, _ := os.ReadFile(path)
@@ -283,8 +290,8 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer db.Close()
-				if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT);
-					INSERT INTO conversation_summaries VALUES (?), (?)`, goodID, badID); err != nil {
+				if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT);
+					INSERT INTO conversation_summaries (conversation_id) VALUES (?), (?)`, goodID, badID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -304,6 +311,19 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 			}
 			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 			count, err := svc.DeleteSessions([]string{badID, goodID, goodID, "..", "../escape"})
+			if failure == "tombstone" || failure == "database" {
+				wantError := "墓碑"
+				if failure == "database" {
+					wantError = "候选检查不完整"
+				}
+				if count != 0 || err == nil || !strings.Contains(err.Error(), wantError) {
+					t.Fatalf("invalid %s not rejected before deletion: %d, %v", failure, count, err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "conversations", goodID+".db")); err != nil {
+					t.Fatalf("invalid %s allowed deletion: %v", failure, err)
+				}
+				return
+			}
 			if count != wantCount || err == nil || !strings.Contains(err.Error(), "本地删除未完成") || !strings.Contains(err.Error(), fmt.Sprintf("本地确认成功 %d/2", wantCount)) {
 				t.Fatalf("DeleteSessions = %d, %v", count, err)
 			}

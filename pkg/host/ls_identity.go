@@ -1,6 +1,7 @@
 package host
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -89,7 +90,7 @@ func isLanguageServerProcess(s ProcessSnapshot) bool {
 // antigravity 数据目录可由 App/CLI/扩展共享，不能单独证明归属。
 func languageServerHost(s ProcessSnapshot) (model.HostType, bool) {
 	executable := processExecutable(s)
-	if isStudioProcess(executable) || !isLanguageServerProcess(s) {
+	if s.executableUnverified || isStudioProcess(executable) || !isLanguageServerProcess(s) {
 		return "", false
 	}
 	name := path.Base(executable)
@@ -103,17 +104,21 @@ func languageServerHost(s ProcessSnapshot) (model.HostType, bool) {
 		root = strings.TrimSuffix(strings.TrimSuffix(root, "/contents"), "/_")
 		product = strings.TrimSuffix(path.Base(root), ".app")
 	}
-	ide := embeddedIDE || product == "antigravity ide" || product == "antigravity-ide" || product == "antigravity_ide" ||
-		dataDir == "antigravity-ide" || subclient == "ide"
+	isAgy := name == "agy" || name == "agy.exe"
+	ide := embeddedIDE || product == "antigravity ide" || product == "antigravity-ide" || product == "antigravity_ide"
 	app := product == "antigravity" || product == "antigravity app"
 	extensionDir := path.Dir(binDir)
 	extension := path.Base(binDir) == "bin" && path.Base(path.Dir(extensionDir)) == "extensions" &&
 		antigravityExtensionDirPattern.MatchString(path.Base(extensionDir))
-	// CMP 已确认 agy --hub 是扩展后端，而非 CLI 独占的进程。
-	isAgy := name == "agy" || name == "agy.exe"
-	if isAgy && (hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port")) {
-		extension = true
+	// Generic language_server binaries need product-specific installation
+	// evidence; neither an editor ancestor nor a generic flag proves it.
+	if !isAgy {
+		if !ide && !app && !extension {
+			return "", false
+		}
+		ide = ide || dataDir == "antigravity-ide" || subclient == "ide"
 	}
+
 	// IDE 的内置 extensions/antigravity/bin 位于同名产品目录下，优先视作 IDE。
 	if embeddedIDE {
 		app = false
@@ -129,18 +134,229 @@ func languageServerHost(s ProcessSnapshot) (model.HostType, bool) {
 			owner = host
 		}
 	}
+	if s.ancestryConflict {
+		return "", false
+	}
+	if s.ancestryOwner != "" {
+		if owner != "" && owner != s.ancestryOwner {
+			return "", false
+		}
+		return s.ancestryOwner, true
+	}
 	if owner != "" {
 		return owner, true
 	}
-	if isAgy {
+	if isAgy && !hasCommandFlag(s.CommandLine, "--hub") && !hasCommandFlag(s.CommandLine, "--hub-port") {
 		return model.HostTypeCLI, true
 	}
 	return "", false
 }
 
+func ancestryHostBit(hostType model.HostType) uint8 {
+	switch hostType {
+	case model.HostTypeApp:
+		return 1
+	case model.HostTypeIDE:
+		return 2
+	case model.HostTypeExtension, model.HostTypeVSCode:
+		return 4
+	case model.HostTypeCLI:
+		return 8
+	default:
+		return 0
+	}
+}
+
+func uncertainLanguageServerTarget(process ProcessSnapshot, hostType model.HostType) bool {
+	if process.PID <= 0 || !isLanguageServerProcess(process) {
+		return false
+	}
+	if _, known := languageServerHost(process); known {
+		return false
+	}
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	name := path.Base(processExecutable(process))
+	sharedHub := (name == "agy" || name == "agy.exe") && (hasCommandFlag(process.CommandLine, "--hub") || hasCommandFlag(process.CommandLine, "--hub-port"))
+	possible := process
+	possible.ancestryOwner, possible.ancestryConflict, possible.executableUnverified = "", false, false
+	// An unverified executable path is only a reason to block a relevant
+	// operation, never enough to establish ownership or authorize delivery.
+	if languageServerNamePattern.MatchString(name) {
+		if possible.executablePath == "" {
+			possible.executablePath = commandExecutable(possible.CommandLine)
+		}
+		possible.CommandLine = possible.executablePath
+	}
+	pathOwner, pathKnown := languageServerHost(possible)
+	if (process.executableUnverified && process.ancestryPossible&ancestryHostBit(hostType) != 0) || (pathKnown && pathOwner == hostType) {
+		return true
+	}
+	if languageServerNamePattern.MatchString(name) && !pathKnown {
+		return false
+	}
+	if sharedHub {
+		return hostType == model.HostTypeIDE || hostType == model.HostTypeExtension
+	}
+	return false
+}
+
+// resolveProcessAncestry uses only a single process table; missing or ambiguous links
+// cannot establish ownership. Explicit executable layouts still stand on their own.
+func resolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model.HostType]string) []ProcessSnapshot {
+	byPID := make(map[int]ProcessSnapshot, len(snapshots))
+	duplicates := make(map[int]bool)
+	for _, s := range snapshots {
+		if _, exists := byPID[s.PID]; exists {
+			duplicates[s.PID] = true
+		}
+		byPID[s.PID] = s
+	}
+	result := append([]ProcessSnapshot(nil), snapshots...)
+	for i := range result {
+		s := &result[i]
+		s.ancestryOwner, s.ancestryPossible, s.ancestryKey, s.ancestryConflict = "", 0, "", false
+		if !isLanguageServerProcess(*s) {
+			continue
+		}
+		seen := map[int]bool{s.PID: true}
+		pid := s.PPID
+		child := *s
+		var owner model.HostType
+		var evidence strings.Builder
+		cacheable := s.startTime != 0 && !s.startTimeUnverified && !s.executableUnverified && s.executablePath != ""
+		fmt.Fprintf(&evidence, "%d:%d:%d:%q;", s.PID, s.PPID, s.startTime, s.executablePath)
+		complete := !duplicates[s.PID] && !s.startTimeUnverified
+		if duplicates[s.PID] {
+			s.ancestryConflict = true
+		}
+		for complete && pid > 1 {
+			parent, ok := byPID[pid]
+			if !ok || parent.startTimeUnverified {
+				complete = owner != ""
+				break
+			}
+			// Linux start times are clock ticks; current PPID is kernel-maintained
+			// and both /proc identities were sampled consistently around argv/exe.
+			equalCoarse := parent.startTime == child.startTime && child.startTimeCoarse && parent.startTimeCoarse && !child.executableUnverified && !parent.executableUnverified
+			if duplicates[pid] || seen[pid] || (child.startTime != 0 && parent.startTime != 0 && (parent.startTime > child.startTime || (parent.startTime == child.startTime && !equalCoarse))) {
+				complete = false
+				break
+			}
+			seen[pid] = true
+			cacheable = cacheable && parent.startTime != 0 && !parent.startTimeUnverified && !parent.executableUnverified && parent.executablePath != ""
+			fmt.Fprintf(&evidence, "%d:%d:%d:%q;", parent.PID, parent.PPID, parent.startTime, parent.executablePath)
+			host := trustedEditorMain(parent)
+			if !parent.executableUnverified && parent.executablePath != "" && !isStudioProcess(processExecutable(parent)) && !hasCommandFlag(parent.CommandLine, "--type") {
+				for _, paths := range configured {
+					for configuredHost, executable := range paths {
+						if (configuredHost == model.HostTypeIDE || configuredHost == model.HostTypeExtension) && sameControlPath(parent.executablePath, executable) {
+							if host != "" && host != configuredHost {
+								s.ancestryConflict = true
+							}
+							s.ancestryPossible |= ancestryHostBit(configuredHost)
+							host = configuredHost
+						}
+					}
+				}
+			}
+			if host == "" && trustedAppMain(parent) {
+				host = model.HostTypeApp
+			}
+			if host != "" {
+				s.ancestryPossible |= ancestryHostBit(host)
+				if owner != "" && owner != host {
+					s.ancestryConflict = true
+				}
+				owner = host
+			}
+			if parent.PPID <= 0 {
+				complete = owner != ""
+				break
+			}
+			child = parent
+			pid = parent.PPID
+		}
+		if complete {
+			s.ancestryOwner = owner
+			if owner != "" && cacheable {
+				s.ancestryKey = evidence.String()
+			}
+		} else if owner != "" {
+			// Partial ancestry may not override, or validate, explicit evidence.
+			s.ancestryConflict = true
+		}
+	}
+	return result
+}
+
+func trustedAppMain(s ProcessSnapshot) bool {
+	if s.executableUnverified || s.executablePath == "" || hasCommandFlag(s.CommandLine, "--type") {
+		return false
+	}
+	executable := processExecutable(s)
+	if !strings.HasPrefix(executable, "/") && !(len(executable) > 2 && executable[1:3] == ":/") {
+		return false
+	}
+	for _, suffix := range []string{
+		"/antigravity.app/contents/macos/antigravity", "/antigravity.app/contents/macos/electron",
+		"/antigravity app.app/contents/macos/antigravity app", "/antigravity app.app/contents/macos/antigravity", "/antigravity app.app/contents/macos/electron",
+		"/antigravity/antigravity.exe", "/antigravity/_/antigravity.exe",
+	} {
+		if strings.HasSuffix(executable, suffix) {
+			return true
+		}
+	}
+	return executable == "/opt/antigravity/antigravity" || executable == "/usr/share/antigravity/antigravity"
+}
+
+func trustedEditorMain(s ProcessSnapshot) model.HostType {
+	if s.executableUnverified || s.executablePath == "" {
+		return ""
+	}
+	executable := processExecutable(s)
+	if !strings.HasPrefix(executable, "/") && !(len(executable) > 2 && executable[1:3] == ":/") {
+		return ""
+	}
+	if hasCommandFlag(s.CommandLine, "--type") {
+		return ""
+	}
+	name := path.Base(executable)
+	installDir := path.Dir(executable)
+	if path.Base(installDir) == "_" {
+		installDir = path.Dir(installDir)
+	}
+	if strings.HasSuffix(executable, "/antigravity ide.app/contents/macos/antigravity ide") ||
+		strings.HasSuffix(executable, "/antigravity ide.app/contents/macos/antigravity-ide") ||
+		strings.HasSuffix(executable, "/antigravity ide.app/contents/macos/electron") ||
+		strings.HasSuffix(executable, "/antigravity-ide.app/contents/macos/antigravity-ide") ||
+		strings.HasSuffix(executable, "/antigravity-ide.app/contents/macos/antigravity ide") ||
+		strings.HasSuffix(executable, "/antigravity-ide.app/contents/macos/electron") ||
+		((name == "antigravity ide.exe" || name == "antigravity-ide.exe") && (path.Base(installDir) == "antigravity ide" || path.Base(installDir) == "antigravity-ide")) ||
+		(name == "antigravity-ide" && path.Base(path.Dir(executable)) == "antigravity-ide") {
+		return model.HostTypeIDE
+	}
+	if isVsCodeMainProcess(s) && (strings.HasSuffix(executable, "/visual studio code.app/contents/macos/electron") ||
+		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/electron") ||
+		strings.HasSuffix(executable, "/visual studio code.app/contents/macos/code") ||
+		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/code - insiders") ||
+		((name == "code.exe" || name == "code-insiders.exe" || name == "code - insiders.exe") && (path.Base(installDir) == "microsoft vs code" || path.Base(installDir) == "microsoft vs code insiders")) ||
+		((name == "code" || name == "code-insiders") && (path.Dir(executable) == "/usr/share/code" || path.Dir(executable) == "/usr/share/code-insiders" || path.Dir(executable) == "/opt/visual studio code"))) {
+		return model.HostTypeExtension
+	}
+	return ""
+}
+
 func isStudioProcess(executable string) bool {
-	return strings.Contains(executable, "antigravity-studio") ||
-		strings.Contains(executable, "antigravity studio") || strings.Contains(executable, "antigravity_studio")
+	for _, component := range strings.Split(executable, "/") {
+		name := strings.TrimSuffix(strings.TrimSuffix(component, ".app"), ".exe")
+		switch name {
+		case "antigravity-studio", "antigravity studio", "antigravity_studio":
+			return true
+		}
+	}
+	return false
 }
 
 var (

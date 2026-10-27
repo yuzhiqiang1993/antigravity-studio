@@ -576,8 +576,18 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 	}
 	controller := &launcherFailController{}
 	manager.controller = controller
+	fixtureName := "antigravity"
+	if runtime.GOOS == "windows" {
+		fixtureName += ".exe"
+	}
+	fixtureExecutable := filepath.Join(t.TempDir(), fixtureName)
+	pathFixture(t, fixtureExecutable, []byte("fixture, never executed"), 0700)
+	manager.SetCustomPaths(map[string]string{string(model.HostTypeApp): fixtureExecutable})
 	manager.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
-		return []ProcessSnapshot{{PID: 12345, Executable: "/fixture/antigravity", CommandLine: "/fixture/antigravity"}}, nil
+		return []ProcessSnapshot{{PID: 12345, Executable: fixtureExecutable, CommandLine: fixtureExecutable, executablePath: fixtureExecutable, startTime: 100}}, nil
+	}
+	manager.verifyProcess = func(int) (processIdentity, error) {
+		return processIdentity{start: 100, path: fixtureExecutable}, nil
 	}
 	result, err = manager.ControlHostProcess(model.HostTypeApp, "restart")
 	if err == nil || result.Success || controller.calls != 2 || !strings.Contains(err.Error(), "kill denied") {

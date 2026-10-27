@@ -10,6 +10,7 @@ import type {
   OutboundProxyInspection,
   NetworkDiagnosis,
   RuntimePerformanceSnapshot,
+  SessionCatalogResult,
   AccountWakeProgress,
   AccountWakeRequest,
 } from '../mygo';
@@ -45,6 +46,8 @@ export interface SessionQueryFilter {
   group_by_path?: boolean;
   sort_order?: string;
 }
+
+export type SessionsWithStatus = SessionCatalogResult;
 
 /**
  * 强类型 MyGo IPC 客户端适配层 (StudioApi)
@@ -661,6 +664,21 @@ export const StudioApi = {
       console.warn('[IPC] getSessions fallback:', err);
       return [];
     }
+  },
+
+  getSessionsWithStatus: async (filter: SessionQueryFilter = {}): Promise<SessionsWithStatus> => {
+    const payload = {
+      query: filter.query ?? '',
+      source_type: filter.source_type ?? undefined,
+      selected_workspace: filter.selected_workspace ?? undefined,
+      group_by_path: filter.group_by_path ?? false,
+      sort_order: filter.sort_order ?? 'recent',
+    };
+    const result = await StudioService.getSessionsWithStatus(payload);
+    if (!result || !Array.isArray(result.items) || typeof result.source_detection_incomplete !== 'boolean') {
+      throw new Error('StudioService.GetSessionsWithStatus: invalid response');
+    }
+    return result;
   },
 
   generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []) => {

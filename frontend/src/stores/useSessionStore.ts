@@ -5,6 +5,8 @@ import { notify } from './useNotificationStore';
 
 export interface SessionState {
   sessions: SessionItem[];
+  sourceDetectionIncomplete: boolean;
+  sessionsError: string | null;
   loading: boolean;
   lastFinishedAt: number | null;
   activeHostFilter: string;
@@ -33,6 +35,8 @@ let sessionsAfterMutation: Promise<void> | null = null;
 
 export const useSessionStore = create<SessionState>()((set, get) => ({
   sessions: [],
+  sourceDetectionIncomplete: false,
+  sessionsError: null,
   loading: false,
   lastFinishedAt: null,
   activeHostFilter: 'all',
@@ -46,11 +50,15 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   fetchSessions: () => {
     if (sessionsInFlight) return sessionsInFlight;
     sessionsInFlight = Promise.resolve()
-      .then(() => StudioApi.getSessions())
-      .then((sessions) => { set({ sessions }); })
+      .then(() => StudioApi.getSessionsWithStatus())
+      .then(({ items, source_detection_incomplete }) => {
+        set({ sessions: items, sourceDetectionIncomplete: source_detection_incomplete, sessionsError: null });
+      })
       .catch((err) => {
         console.error('[useSessionStore] fetchSessions error:', err);
-        notify.error(err?.message || '获取会话列表失败');
+        const message = err?.message || '获取会话列表失败';
+        set({ sessionsError: message });
+        notify.error(message);
       })
       .finally(() => {
         sessionsInFlight = null;

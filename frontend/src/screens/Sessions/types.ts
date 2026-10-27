@@ -36,7 +36,12 @@ export interface SessionSummary {
   workspacePaths: string[];
   /** 工作区展示名 */
   workspaceName: string;
-  sourceType: SessionSourceType;
+  sourceType: SessionSourceType | null;
+  sourceHosts?: SessionSourceType[];
+  sourceInferredHosts?: SessionSourceType[];
+  sourceInferred?: boolean;
+  sourceDetectionIncomplete?: boolean;
+  sourceUnknown?: boolean;
   /** 宿主细节名（如 Cursor、VS Code Insiders），优先于来源类型品牌名展示 */
   hostDetail?: string;
   /** 是否为子代理会话（子代理会话不进主列表） */
@@ -237,8 +242,9 @@ const GENERIC_SOURCE_KEYS = new Set([
  * 后端一旦换成小写枚举，前端所有按 `'IDE' | 'VSCODE'` 比较的计数与徽章都会落空，
  * 因此入口处统一归一，容忍大小写、连字符与历史别名。
  */
-export function normalizeSessionSource(raw?: string | null): SessionSourceType {
-  return SOURCE_KEY_TO_TYPE[sourceKey(raw ?? '')] ?? 'IDE';
+export function normalizeSessionSource(raw?: string | null): SessionSourceType | null {
+  const key = sourceKey(raw ?? '');
+  return Object.prototype.hasOwnProperty.call(SOURCE_KEY_TO_TYPE, key) ? SOURCE_KEY_TO_TYPE[key] : null;
 }
 
 /** 后端 source_type 别名 → CMP 枚举（对齐 CMP `SessionSourceType.fromStringOrNull`）。 */
@@ -300,6 +306,15 @@ const SOURCE_KEY_TO_TYPE: Record<string, SessionSourceType> = {
   cockpit: 'IDE',
   cortex_trajectory_source_ide: 'IDE',
 };
+
+/** 新载荷只接受约定的四种宿主；旧载荷保留原有别名及展示细节。 */
+export function getSessionSources(session: SessionSummary): SessionSourceType[] {
+  return session.sourceHosts ?? (session.sourceType ? [session.sourceType] : []);
+}
+
+export function isSessionSourceInferred(session: SessionSummary, source: SessionSourceType): boolean {
+  return session.sourceInferredHosts?.includes(source) ?? Boolean(session.sourceInferred);
+}
 
 /**
  * 解析来源徽章展示名（对齐 CMP `displayName(hostDetail)`）：

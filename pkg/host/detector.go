@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -66,7 +67,7 @@ type detectCacheEntry struct {
 const defaultDetectCacheTTL = 5 * time.Second
 
 func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersionInfo)) *HostManager {
-	return &HostManager{
+	m := &HostManager{
 		probe:             NewProcessProbe(),
 		connectRPCHandler: NewConnectRPCHandler(),
 		stateDbInjector:   NewSQLiteStateDbInjector(),
@@ -76,6 +77,8 @@ func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersi
 		customPaths:       make(map[string]string),
 		detectTTL:         defaultDetectCacheTTL,
 	}
+	m.connectRPCHandler.configuredEditors = m.configuredEditorExecutables
+	return m
 }
 
 // GetVersionChecker 获取宿主版本检测器实例
@@ -105,6 +108,25 @@ func (m *HostManager) SetCustomPaths(paths map[string]string) {
 	if changed {
 		m.InvalidateDetectCache()
 	}
+
+}
+
+func (m *HostManager) configuredEditorExecutables() map[model.HostType]string {
+	configured := make(map[model.HostType]string)
+	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
+		custom := m.customPath(string(hostType))
+		if custom == "" && hostType == model.HostTypeExtension {
+			custom = m.customPath(string(model.HostTypeVSCode))
+		}
+		if custom != "" {
+			if installation, err := normalizeHostInstallation(custom, runtime.GOOS, hostType); err == nil {
+				if executable, err := filepath.EvalSymlinks(installation.Executable); err == nil {
+					configured[hostType] = executable
+				}
+			}
+		}
+	}
+	return configured
 }
 
 // customPathsEqual 判断两份自定义路径是否等价（nil 与空 map 视为相同）。
@@ -229,9 +251,42 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
+	m.customPathsMu.RLock()
+	paths := make(map[string]string, len(m.customPaths))
+	for key, value := range m.customPaths {
+		paths[key] = value
+	}
+	m.customPathsMu.RUnlock()
+	configured := make(map[model.HostType]string)
+	var candidates []string
+	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI} {
+		custom := strings.TrimSpace(paths[string(hostType)])
+		if custom == "" && hostType == model.HostTypeExtension {
+			custom = strings.TrimSpace(paths[string(model.HostTypeVSCode)])
+		}
+		if custom == "" {
+			continue
+		}
+		installation, err := normalizeHostInstallation(custom, runtime.GOOS, hostType)
+		if err != nil {
+			continue
+		}
+		executable, err := filepath.EvalSymlinks(installation.Executable)
+		if err != nil {
+			continue
+		}
+		configured[hostType] = executable
+		candidates = append(candidates, custom, installation.Executable, executable)
+	}
 	scanProcesses := m.scanProcessesHook
 	if scanProcesses == nil {
-		scanProcesses = m.probe.ScanProcesses
+		probe := m.probe
+		if runtime.GOOS == "darwin" && len(candidates) > 0 {
+			copy := *probe
+			copy.darwinCandidates = candidates
+			probe = &copy
+		}
+		scanProcesses = probe.ScanProcesses
 	}
 	snapshots, err := scanProcesses(ctx)
 	if err != nil {
@@ -244,6 +299,7 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	if snapshots == nil {
 		snapshots = []ProcessSnapshot{}
 	}
+	snapshots = resolveProcessAncestry(snapshots, configured)
 	scan := &hostScan{
 		ctx:        parent,
 		pidsByType: make(map[model.HostType][]int, 4),
@@ -253,7 +309,23 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 		if snapshot.PID <= 0 {
 			continue
 		}
-		if hostType, ok := ClassifyHost(snapshot); ok {
+		hostType, ok := ClassifyHost(snapshot)
+		if !ok && snapshot.PID != os.Getpid() && !snapshot.executableUnverified && !snapshot.startTimeUnverified && snapshot.startTime != 0 &&
+			!isStudioProcess(processExecutable(snapshot)) && !isLanguageServerProcess(snapshot) && !hasCommandFlag(snapshot.CommandLine, "--type") {
+			for host, executable := range configured {
+				if sameControlPath(snapshot.executablePath, executable) {
+					if ok {
+						ok = false
+						break
+					}
+					hostType, ok = host, true
+				}
+			}
+			if hostType == model.HostTypeExtension {
+				hostType = model.HostTypeVSCode
+			}
+		}
+		if ok {
 			scan.pidsByType[hostType] = append(scan.pidsByType[hostType], snapshot.PID)
 		}
 	}
@@ -973,17 +1045,80 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 		}
 		return false, err
 	}
-	for _, process := range scan.processes {
-		if process.PID > 0 && matchesLanguageServerHost(hostType, process) {
-			return true, nil
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	var customExecutable string
+	var customLSTargetDirs []string
+	if hostType == model.HostTypeApp || hostType == model.HostTypeIDE {
+		if custom := m.customPath(string(hostType)); custom != "" {
+			installation, err := normalizeHostInstallation(custom, runtime.GOOS, hostType)
+			if err != nil {
+				return false, fmt.Errorf("无法确认 %s 自定义安装路径: %w", hostTypeLabel(hostType), err)
+			}
+			customExecutable, err = filepath.EvalSymlinks(installation.Executable)
+			if err != nil {
+				return false, fmt.Errorf("无法确认 %s 自定义可执行文件: %w", hostTypeLabel(hostType), err)
+			}
+			root := installation.Root
+			if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(root), ".app") {
+				customLSTargetDirs = append(customLSTargetDirs, filepath.Join(root, "Contents", "Resources", "bin"))
+			} else {
+				customLSTargetDirs = append(customLSTargetDirs, filepath.Join(root, "resources", "bin"))
+				if runtime.GOOS == "windows" {
+					customLSTargetDirs = append(customLSTargetDirs, filepath.Join(root, "_", "resources", "bin"))
+				}
+			}
 		}
 	}
-	return false, ctx.Err()
+	found := false
+	for _, process := range scan.processes {
+		if process.PID <= 0 {
+			continue
+		}
+		if customExecutable != "" && process.executableUnverified && process.executablePath == "" && strings.TrimSpace(process.CommandLine) == "" &&
+			sameControlPath(process.Executable, filepath.Base(customExecutable)) {
+			return false, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件", hostTypeLabel(hostType), process.PID)
+		}
+		if !isLanguageServerProcess(process) {
+			continue
+		}
+		owner, known := languageServerHost(process)
+		if languageServerNamePattern.MatchString(path.Base(processExecutable(process))) && (!known || owner != hostType) {
+			executable := process.executablePath
+			if executable == "" {
+				executable = commandExecutable(process.CommandLine)
+			}
+			for _, dir := range customLSTargetDirs {
+				if sameControlPath(filepath.Dir(executable), dir) {
+					return false, fmt.Errorf("无法确认自定义 %s 安装中的语言服务 PID %d 的归属", hostTypeLabel(hostType), process.PID)
+				}
+			}
+		}
+		if !known {
+			if uncertainLanguageServerTarget(process, hostType) {
+				return false, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，无法安全接管或恢复 %s；请检查进程权限或重启该宿主", process.PID, hostTypeLabel(hostType))
+			}
+			continue
+		}
+		if owner == hostType {
+			found = true
+		}
+	}
+	return found, ctx.Err()
 }
 
 func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
 	if !hasTarget {
-		return ctx.Err()
+		// A language server may have appeared while integration state was written.
+		var err error
+		hasTarget, err = m.hasDeliveryTargetContext(ctx, hostType)
+		if err != nil {
+			return err
+		}
+		if !hasTarget {
+			return ctx.Err()
+		}
 	}
 	count, err := m.applyEndpointContext(ctx, hostType, port, 10)
 	if err != nil {
@@ -1008,6 +1143,11 @@ func (m *HostManager) applyEndpoint(hostType model.HostType, port int, attempts 
 func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.HostType, port int, attempts int) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if (hostType == model.HostTypeApp || hostType == model.HostTypeIDE) && m.customPath(string(hostType)) != "" {
+		if _, err := m.hasDeliveryTargetContext(ctx, hostType); err != nil {
+			return 0, err
+		}
+	}
 	total := 0
 	var lastErr error
 	for i := 0; i < attempts; i++ {
