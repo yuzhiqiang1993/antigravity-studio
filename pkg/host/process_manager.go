@@ -16,6 +16,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// errSwitchProcessUncertain 只标记切号扫描跳过的候选；扫描失败仍是硬控制错误。
+var errSwitchProcessUncertain = errors.New("切号扫描跳过无法安全控制的进程")
+
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
 	probe               *ProcessProbe
@@ -25,6 +28,7 @@ type ProcessManager struct {
 	scanProcesses       func(context.Context) ([]ProcessSnapshot, error)
 	verifyProcess       func(int) (processIdentity, error)
 	resolveInstallation func(context.Context, model.HostType, string) (hostInstallation, error)
+	launchHostHook      func(context.Context, model.HostType) error
 }
 
 var DefaultProcessManager = &ProcessManager{
@@ -134,6 +138,12 @@ func (p *ProcessManager) customHostPath(hostType model.HostType) string {
 }
 
 func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.HostType) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p.launchHostHook != nil {
+		return p.launchHostHook(ctx, hostType)
+	}
 	if hostType == model.HostTypeCLI {
 		return fmt.Errorf("CLI must be launched from a terminal using agy-studio or agy")
 	}
@@ -194,11 +204,21 @@ func (p *ProcessManager) terminateHostContext(parent context.Context, hostType m
 }
 
 func (p *ProcessManager) terminateHostWithResultContext(parent context.Context, hostType model.HostType) (bool, error) {
+	return p.terminateHostProcessesContext(parent, hostType, false)
+}
+
+// 切号专用：只控制已核验的主进程，未知进程和孤立语言服务只提示手动处理。
+// 手动控制仍使用严格扫描，不跳过归属不明的相关进程。
+func (p *ProcessManager) terminateSwitchHostContext(parent context.Context, hostType model.HostType) (bool, error) {
+	return p.terminateHostProcessesContext(parent, hostType, true)
+}
+
+func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, hostType model.HostType, switchOnly bool) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	processes, err := p.findHostProcessesContext(ctx, hostType)
-	if err != nil {
-		return false, err
+	processes, scanErr := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
+	if scanErr != nil && (!switchOnly || len(processes) == 0) {
+		return false, scanErr
 	}
 	if len(processes) == 0 {
 		return false, nil
@@ -238,14 +258,14 @@ func (p *ProcessManager) terminateHostWithResultContext(parent context.Context, 
 	if err := waitHostProcessesExited(ctx, pids); err != nil {
 		return false, err
 	}
-	remaining, err := p.findHostProcessesContext(ctx, hostType)
-	if err != nil {
-		return false, err
+	remaining, err := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
+	if err != nil && (!switchOnly || !errors.Is(err, errSwitchProcessUncertain)) {
+		return false, errors.Join(scanErr, err)
 	}
 	if len(remaining) > 0 {
 		return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), remaining[0].PID)
 	}
-	return true, nil
+	return true, errors.Join(scanErr, err)
 }
 
 func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
@@ -286,6 +306,14 @@ func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
 }
 
 func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
+	return p.findControlHostProcessesContext(parent, hostType, false)
+}
+
+func (p *ProcessManager) findSwitchHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
+	return p.findControlHostProcessesContext(parent, hostType, true)
+}
+
+func (p *ProcessManager) findControlHostProcessesContext(parent context.Context, hostType model.HostType, switchOnly bool) ([]ProcessSnapshot, error) {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
@@ -357,6 +385,8 @@ func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostTy
 			}
 		}
 	}
+	var warnings []error
+processLoop:
 	for _, s := range resolveProcessAncestry(snapshots, configuredEditors) {
 		// An argv-only path can identify a possible target, but cannot authorize
 		// a signal without the independently verified executable and start time.
@@ -377,18 +407,36 @@ func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostTy
 		}
 		if resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
 			sameControlPath(s.Executable, filepath.Base(resolvedExecutable)) {
-			return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+			if !switchOnly {
+				return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+			}
+			warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
+			continue processLoop
 		}
 		// Do not infer the process from paths in workspace arguments.
 		if s.PID == selfPid || isStudioProcess(processExecutable(s)) {
 			if configured {
-				return nil, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID)
+				if !switchOnly {
+					return nil, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID)
+				}
+				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID))
+				continue processLoop
 			}
 			continue
 		}
 
+		if switchOnly && hostType == model.HostTypeCLI && isLanguageServerProcess(s) {
+			if _, known := languageServerHost(s); !known {
+				warnings = append(warnings, fmt.Errorf("语言服务进程 PID %d 的 CLI 归属未知，未终止，请在终端手动重新启动 CLI", s.PID))
+				continue processLoop
+			}
+		}
 		if uncertainLanguageServerTarget(s, hostType) {
-			return nil, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，拒绝终止 %s", s.PID, hostTypeLabel(hostType))
+			// 归属不明的语言服务不是终止目标，也不阻断指定宿主的关闭。
+			if switchOnly {
+				warnings = append(warnings, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(hostType)))
+			}
+			continue processLoop
 		}
 		// A language server is not an independent termination target, but it
 		// must not be mistaken for an already stopped host.
@@ -396,7 +444,11 @@ func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostTy
 			if owner, known := languageServerHost(s); known && owner == hostType {
 				languageServerPID = s.PID
 			} else if configured {
-				return nil, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID)
+				if !switchOnly {
+					return nil, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID)
+				}
+				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID))
+				continue processLoop
 			}
 			continue
 		}
@@ -434,37 +486,60 @@ func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostTy
 			}
 			if !known {
 				if matches || candidatePath {
-					return nil, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID)
+					if !switchOnly {
+						return nil, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID)
+					}
+					warnings = append(warnings, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID))
+					continue processLoop
 				}
 				continue
 			}
 		}
 		if hostType == model.HostTypeCLI && (matches || candidatePath) && strings.TrimSpace(s.CommandLine) == "" {
-			return nil, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID)
+			if !switchOnly {
+				return nil, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID)
+			}
+			warnings = append(warnings, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID))
+			continue processLoop
 		}
 		if !matches {
 			if candidatePath {
-				return nil, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID)
+				if !switchOnly {
+					return nil, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID)
+				}
+				warnings = append(warnings, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID))
+				continue processLoop
 			}
 			if s.executableUnverified {
 				for _, executable := range configuredCandidates {
 					if commandMatchesExecutable(s.CommandLine, executable) {
-						return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+						if !switchOnly {
+							return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
+						}
+						warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
+						continue processLoop
 					}
 				}
 			}
 			continue
 		}
 		if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
-			return nil, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID)
+			if !switchOnly {
+				return nil, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID)
+			}
+			warnings = append(warnings, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID))
+			continue processLoop
 		}
 		processes = append(processes, s)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(processes) == 0 && languageServerPID > 0 {
-		return nil, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), languageServerPID)
+	if switchOnly && len(processes) == 0 && languageServerPID > 0 {
+		warnings = append(warnings, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), languageServerPID))
+	}
+	if len(warnings) > 0 {
+		return processes, fmt.Errorf("%w: %w", errSwitchProcessUncertain, errors.Join(warnings...))
 	}
 	return processes, nil
 }

@@ -657,7 +657,7 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 	return accounts
 }
 
-// SwitchAccount 执行宿主一键切号事务（带 4 阶段进度与回滚）
+// SwitchAccount 逐项更新认证并处理宿主，单项失败不撤销其他已完成项。
 func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error) {
 	s.lifecycleMu.Lock()
 	if s.closed {
@@ -668,7 +668,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		s.lifecycleCtx, s.lifecycleCancel = context.WithCancel(context.Background())
 	}
 	ctx := s.lifecycleCtx
-	// Close must wait for credential rollback before releasing the application's lock.
+	// Close waits for in-flight updates and any item-local recovery before releasing the app lock.
 	s.backgroundWG.Add(1)
 	s.lifecycleMu.Unlock()
 	defer s.backgroundWG.Done()
@@ -690,21 +690,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 			}
 		})
 	}()
-	if err == nil && s.configStore != nil && (req.RememberChoice || s.configStore.Get().LastSwitchRestartHosts != nil) {
-		if saveErr := s.configStore.Update(func(cfg *model.AppConfig) error {
-			cfg.LastSwitchRestartHosts = nil
-			if req.RememberChoice {
-				cfg.LastSwitchRestartHosts = map[string]bool{
-					"ide": req.RestartIDE, "app": req.RestartApp, "extension": req.RestartVSCode,
-				}
-			}
-			return nil
-		}); saveErr != nil && report != nil {
-			report.OverallStatus = model.SwitchOverallWarning
-			message := "登录信息已更新，但未能记住重启选择。下次切换时请重新勾选。"
-			report.ErrorMessage = &message
-		}
-	}
+
 	if err == nil && s.hostAccountSync != nil {
 		if syncErr := s.hostAccountSync.SyncContext(ctx); syncErr != nil {
 			log.Printf("[Host] sync after switch: %v", syncErr)
@@ -727,28 +713,30 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 
 // notifySwitchResult 在开启桌面通知时汇报切号结果。
 //
-// 对齐 CMP `AccountDelegate` 的通知语义：仅成功/失败两个终态各推一条系统通知，
-// 明细交给事件流与前端 toast，避免重复打扰。
+// 只显示简短结果，文件和进程细节不进入桌面通知。
 func (s *StudioService) notifySwitchResult(report *model.AccountSwitchReport, err error) {
 	if err != nil {
-		s.notifyDesktop("账号切换失败: " + err.Error())
+		s.notifyDesktop("账号切换失败，请重试")
 		return
 	}
 	if report == nil {
 		return
 	}
-	switch report.OverallStatus {
-	case model.SwitchOverallSuccess:
-		s.notifyDesktop("已确认应用使用新账号，Studio 主账号已更新")
-	case model.SwitchOverallError:
-		message := "账号切换失败"
-		if report.ErrorMessage != nil && strings.TrimSpace(*report.ErrorMessage) != "" {
-			message += ": " + *report.ErrorMessage
-		}
-		s.notifyDesktop(message)
-	case model.SwitchOverallWarning:
-		s.notifyDesktop("登录信息和 Studio 主账号已更新，请打开相关应用确认账号")
+	if report.OverallStatus == model.SwitchOverallError {
+		s.notifyDesktop("账号切换失败，请重试")
+		return
 	}
+	if !report.PrimaryAccountUpdated {
+		s.notifyDesktop("切号未完成，部分登录信息已更新，请重试")
+		return
+	}
+	for _, target := range report.Targets {
+		if target.Status == model.SwitchTargetFailed {
+			s.notifyDesktop("账号已切换，部分应用更新未完成。启动或重启后请确认账号")
+			return
+		}
+	}
+	s.notifyDesktop("账号已切换，启动或重启应用后生效")
 }
 
 // GetQuotas 获取所有账号配额快照

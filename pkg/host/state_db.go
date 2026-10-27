@@ -276,6 +276,34 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 		return fmt.Errorf("failed to create directory for state.vscdb: %w", err)
 	}
 
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("failed to open state.vscdb: %w", err)
+	}
+	defer db.Close()
+
+	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;"); err != nil {
+		return err
+	}
+	return s.injectOAuthCredentials(ctx, db, tokens, email)
+}
+
+// injectExistingOAuthCredentials 不创建缺失数据库，不改变文件权限或接受软链接。
+func (s *SQLiteStateDbInjector) injectExistingOAuthCredentials(ctx context.Context, dbPath string, tokens model.OAuthTokens, email string) error {
+	if err := checkSwitchWritableFile(dbPath); err != nil {
+		return err
+	}
+	db, err := openExistingStateDb(dbPath, "rw")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return s.injectOAuthCredentials(ctx, db, tokens, email)
+}
+
+// 两种打开方式共用编码、合并、写入及回读校验；所有认证键在同一事务提交。
+func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *sql.DB, tokens model.OAuthTokens, email string) error {
 	idToken := ""
 	if tokens.IDToken != nil {
 		idToken = *tokens.IDToken
@@ -302,25 +330,14 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	// 3. 只更新当前版本的原生 USS 键，不增写历史别名。
 	entries := stateDbCredentialEntries(oauthTopic, userStatusTopic)
 
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return fmt.Errorf("failed to open state.vscdb: %w", err)
-	}
-	defer db.Close()
-
-	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;"); err != nil {
-		return err
-	}
-	if _, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT);"); err != nil {
-		return fmt.Errorf("failed to ensure ItemTable: %w", err)
-	}
-
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT)"); err != nil {
+		return fmt.Errorf("failed to ensure ItemTable: %w", err)
+	}
 
 	stmt, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?);")
 	if err != nil {
@@ -343,6 +360,7 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	}
 	for k, v := range entries {
 		if k == "antigravityUnifiedStateSync.userStatus" && keepStatus {
+			entries[k] = previousStatus
 			continue
 		}
 		var previous string
@@ -360,8 +378,19 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 				return fmt.Errorf("无法安全更新原生状态: %w", err)
 			}
 		}
+		entries[k] = v
 		if _, err := stmt.ExecContext(ctx, k, v); err != nil {
 			return fmt.Errorf("failed to insert key %s: %w", k, err)
+		}
+	}
+
+	for key, expected := range entries {
+		var actual string
+		if err := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", key).Scan(&actual); err != nil {
+			return fmt.Errorf("原生认证回读失败: %w", err)
+		}
+		if actual != expected {
+			return fmt.Errorf("原生认证回读校验失败: %s", key)
 		}
 	}
 
@@ -474,9 +503,8 @@ func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]str
 }
 
 type stateDbCredentialSnapshot struct {
-	path           string
-	values         map[string]any // 缺失键不在 map 内；nil 是 SQL NULL，不是缺失。
-	writeAttempted bool
+	path   string
+	values map[string]any // 缺失键不在 map 内；nil 是 SQL NULL，不是缺失。
 }
 
 func openExistingStateDb(path, mode string) (*sql.DB, error) {
