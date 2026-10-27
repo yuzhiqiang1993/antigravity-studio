@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -75,7 +77,7 @@ func switchSafetyCoordinator(t *testing.T, home string) (*AccountSwitchCoordinat
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := model.AccountInfo{ID: "target", Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "target-token"}}
+	account := model.AccountInfo{ID: "target", Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "target-token", ExpiryTimestamp: time.Now().Add(time.Hour).UnixMilli()}}
 	if err := accounts.SaveAccount(account); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +85,66 @@ func switchSafetyCoordinator(t *testing.T, home string) (*AccountSwitchCoordinat
 	hosts := NewHostManager()
 	hosts.scanProcessesHook = emptyScan
 	return &AccountSwitchCoordinator{accountStore: accounts, processManager: &ProcessManager{scanProcesses: emptyScan}, hostManager: hosts}, account
+}
+
+func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
+	api := &fakeSwitchCredentials{}
+	home := credentialSandbox(t, api)
+	c, account := switchSafetyCoordinator(t, home)
+	previous := model.AccountInfo{ID: "previous", Profile: model.AccountProfile{Email: "previous@example.com"}, Tokens: model.OAuthTokens{AccessToken: "previous-token"}, IsActive: true}
+	if err := c.accountStore.SaveAccount(previous); err != nil {
+		t.Fatal(err)
+	}
+	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.injections != 1 || !c.verifySharedCredentialToken(account) || c.accountStore.GetActiveAccountID() != account.ID {
+		t.Fatal("IDE request did not update shared credentials and Studio primary")
+	}
+	if report.OverallStatus != model.SwitchOverallWarning || report.IDE.Status == model.SwitchTargetConfirmed || report.AppCli.Status == model.SwitchTargetConfirmed {
+		t.Fatal("unobserved runtimes were reported as confirmed")
+	}
+	// 旧宿主进程的后续同步不得把 Studio 主账号切回去。
+	sync := NewHostAccountSyncService(c.accountStore, nil, nil)
+	sync.importHostAccount(previous.Profile.Email, "", "", model.TierPro, true)
+	if c.accountStore.GetActiveAccountID() != account.ID {
+		t.Fatal("host observation replaced the chosen Studio primary")
+	}
+}
+
+func TestSwitchRejectsPlaceholderAndExpiredCredentials(t *testing.T) {
+	for _, placeholder := range []bool{false, true} {
+		t.Run(fmt.Sprint(placeholder), func(t *testing.T) {
+			api := &fakeSwitchCredentials{}
+			home := credentialSandbox(t, api)
+			c, account := switchSafetyCoordinator(t, home)
+			if placeholder {
+				account.Tokens.AccessToken = "host:observation-only"
+			} else {
+				account.Tokens.ExpiryTimestamp = time.Now().Add(-time.Hour).UnixMilli()
+			}
+			if err := c.accountStore.SaveAccount(account); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil); err == nil || api.injections != 0 {
+				t.Fatal("invalid credential reached shared storage")
+			}
+		})
+	}
+}
+
+func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
+	home := credentialSandbox(t, &fakeSwitchCredentials{})
+	path := resolveJetskiStandaloneTokenFile(home)
+	writeCredentialFixture(t, path, []byte(`{"token":{"refresh_token":"unattributed"}}`))
+	if token := findAvailableRefreshToken("target@example.com"); token != "" {
+		t.Fatal("unattributed token was attached to a host account")
+	}
+	writeCredentialFixture(t, path, []byte(`{"email":"target@example.com","token":{"refresh_token":"matching"}}`))
+	if token := findAvailableRefreshToken("target@example.com"); token != "matching" {
+		t.Fatal("matching credential was not recovered")
+	}
 }
 
 func TestSwitchSnapshotFailureStopsBeforeWrites(t *testing.T) {
@@ -101,7 +163,7 @@ func TestSwitchSnapshotFailureStopsBeforeWrites(t *testing.T) {
 			original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 			writeCredentialFixture(t, primary, original)
 			if cause == "file" {
-				if err := os.MkdirAll(resolveJetskiStandaloneTokenFile(home), 0700); err != nil {
+				if err := os.MkdirAll(filepath.Join(store.NewAppDataPaths().SharedRuntimeDir(), "active-account.json"), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -192,18 +254,23 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 	for _, env := range []string{"", "GEMINI_DATA_DIR", "ANTIGRAVITY_DATA_DIR"} {
 		t.Run(env, func(t *testing.T) {
 			home := credentialSandbox(t, &NoOpCredentialStore{})
-			primary := filepath.Join(home, ".gemini", "oauth_creds.json")
+			primary := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
 			if env != "" {
 				dir := filepath.Join(home, "custom")
 				t.Setenv(env, dir)
-				primary = filepath.Join(dir, "oauth_credentials.json")
+				primary = filepath.Join(dir, "jetski-standalone-oauth-token")
 				if env == "ANTIGRAVITY_DATA_DIR" {
 					t.Setenv("GEMINI_DATA_DIR", filepath.Join(home, "ignored"))
 				}
 			}
+			unrelated := filepath.Join(home, ".gemini", "oauth_creds.json")
+			writeCredentialFixture(t, unrelated, []byte("unrelated-cli-credential"))
 			account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}}
 			if err := syncAppCliCredentialFiles(home, account); err != nil {
 				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(unrelated); err != nil || string(data) != "unrelated-cli-credential" {
+				t.Fatal("Antigravity switch touched generic CLI credentials")
 			}
 			if primaryAppCliCredentialFile(home) != primary {
 				t.Fatal("incorrect primary path")
@@ -275,7 +342,7 @@ func TestCredentialFileSnapshotFailureAndAttemptedRollback(t *testing.T) {
 	if err := os.Mkdir(badFile, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncAppCliCredentialFiles(home, model.AccountInfo{}); err == nil {
+	if _, err := captureFile(badFile); err == nil {
 		t.Fatal("non-regular credential snapshot accepted")
 	}
 	got, _ := os.ReadFile(primary)

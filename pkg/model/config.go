@@ -38,6 +38,7 @@ type AppConfig struct {
 	DefaultSwitchTarget             string                             `json:"default_switch_target"`
 	LastSwitchApplyToIDE            *bool                              `json:"last_switch_apply_to_ide"`
 	LastSwitchApplyToAppCLI         *bool                              `json:"last_switch_apply_to_app_cli"`
+	LastSwitchRestartHosts          map[string]bool                    `json:"last_switch_restart_hosts,omitempty"`
 	Language                        string                             `json:"language"`
 	ThemeMode                       string                             `json:"theme_mode"`
 	ReduceMotion                    bool                               `json:"reduce_motion"`

@@ -137,6 +137,7 @@ export interface AccountSwitchRequest {
   applyToAppCli: boolean;
   restartIde: boolean;
   restartApp: boolean;
+  restartVsCode: boolean;
   rememberChoice: boolean;
 }
 
@@ -406,6 +407,7 @@ export interface AppConfig {
   default_switch_target: string;
   last_switch_apply_to_ide: boolean | null;
   last_switch_apply_to_app_cli: boolean | null;
+  last_switch_restart_hosts?: Record<string, boolean>;
   language: string;
   theme_mode: string;
   reduce_motion: boolean;

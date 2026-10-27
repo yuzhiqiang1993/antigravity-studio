@@ -290,6 +290,7 @@ export const StudioApi = {
     applyToAppCli: boolean;
     restartIde: boolean;
     restartApp: boolean;
+    restartVsCode: boolean;
     rememberChoice: boolean;
   }): Promise<any> => {
     try {

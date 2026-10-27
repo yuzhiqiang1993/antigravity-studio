@@ -678,7 +678,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.hostAccountSync != nil {
-			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli, req.ApplyToIDE); err != nil {
+			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
 				return nil, err
 			}
 			defer func() { s.hostAccountSync.EndSwitch(switchErr) }()
@@ -690,6 +690,21 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 			}
 		})
 	}()
+	if err == nil && s.configStore != nil && (req.RememberChoice || s.configStore.Get().LastSwitchRestartHosts != nil) {
+		if saveErr := s.configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.LastSwitchRestartHosts = nil
+			if req.RememberChoice {
+				cfg.LastSwitchRestartHosts = map[string]bool{
+					"ide": req.RestartIDE, "app": req.RestartApp, "extension": req.RestartVSCode,
+				}
+			}
+			return nil
+		}); saveErr != nil && report != nil {
+			report.OverallStatus = model.SwitchOverallWarning
+			message := "登录信息已更新，但未能记住重启选择。下次切换时请重新勾选。"
+			report.ErrorMessage = &message
+		}
+	}
 	if err == nil && s.hostAccountSync != nil {
 		if syncErr := s.hostAccountSync.SyncContext(ctx); syncErr != nil {
 			log.Printf("[Host] sync after switch: %v", syncErr)
@@ -722,13 +737,9 @@ func (s *StudioService) notifySwitchResult(report *model.AccountSwitchReport, er
 	if report == nil {
 		return
 	}
-	target := strings.TrimSpace(report.TargetEmail)
-	if target == "" {
-		target = report.AppliedAccount.Profile.Email
-	}
 	switch report.OverallStatus {
 	case model.SwitchOverallSuccess:
-		s.notifyDesktop("已切换到 " + target)
+		s.notifyDesktop("已确认应用使用新账号，Studio 主账号已更新")
 	case model.SwitchOverallError:
 		message := "账号切换失败"
 		if report.ErrorMessage != nil && strings.TrimSpace(*report.ErrorMessage) != "" {
@@ -736,10 +747,7 @@ func (s *StudioService) notifySwitchResult(report *model.AccountSwitchReport, er
 		}
 		s.notifyDesktop(message)
 	case model.SwitchOverallWarning:
-		if target == "" {
-			target = "目标账号"
-		}
-		s.notifyDesktop("账号切换部分完成: " + target)
+		s.notifyDesktop("登录信息和 Studio 主账号已更新，请打开相关应用确认账号")
 	}
 }
 

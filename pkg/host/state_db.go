@@ -299,7 +299,7 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	userStatusPayload := s.codec.CreateMinimalUserStatus(email, "")
 	userStatusTopic := s.codec.CreateUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
 
-	// 3. 构建待写入的所有键值对（全量对齐新旧版 Antigravity IDE 与 VS Code 状态键）
+	// 3. 只更新当前版本的原生 USS 键，不增写历史别名。
 	entries := stateDbCredentialEntries(oauthTopic, userStatusTopic)
 
 	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
@@ -328,7 +328,38 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	}
 	defer stmt.Close()
 
+	var previousStatus string
+	statusErr := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", "antigravityUnifiedStateSync.userStatus").Scan(&previousStatus)
+	if statusErr != nil && !errors.Is(statusErr, sql.ErrNoRows) {
+		return fmt.Errorf("读取原生账号状态失败: %w", statusErr)
+	}
+	keepStatus := false
+	if previousStatus != "" {
+		profile, err := s.parseProfileFromUserStatusRaw(previousStatus)
+		if err != nil {
+			return fmt.Errorf("无法安全更新原生账号状态: %w", err)
+		}
+		keepStatus = profile != nil && strings.EqualFold(profile.Email, email)
+	}
 	for k, v := range entries {
+		if k == "antigravityUnifiedStateSync.userStatus" && keepStatus {
+			continue
+		}
+		var previous string
+		readErr := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", k).Scan(&previous)
+		if readErr != nil && !errors.Is(readErr, sql.ErrNoRows) {
+			return fmt.Errorf("读取原生状态失败: %w", readErr)
+		}
+		if previous != "" {
+			sentinel, payload := "oauthTokenInfoSentinelKey", oauthPayload
+			if k == "antigravityUnifiedStateSync.userStatus" {
+				sentinel, payload = "userStatusSentinelKey", userStatusPayload
+			}
+			v, err = s.replaceUnifiedEntry(previous, sentinel, payload)
+			if err != nil {
+				return fmt.Errorf("无法安全更新原生状态: %w", err)
+			}
+		}
 		if _, err := stmt.ExecContext(ctx, k, v); err != nil {
 			return fmt.Errorf("failed to insert key %s: %w", k, err)
 		}
@@ -337,20 +368,108 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	return tx.Commit()
 }
 
-// 注入与快照共用键集合，新增兼容键时不能漏掉恢复范围。
+// rewriteProtoBytes 只替换指定的 bytes 字段，其他字段按原始字节保留。
+func rewriteProtoBytes(data []byte, number int, replace func([]byte) ([]byte, error)) ([]byte, error) {
+	codec := &ProtobufCodec{}
+	var out []byte
+	for offset := 0; offset < len(data); {
+		start := offset
+		tag, next, err := codec.DecodeVarint(data, offset)
+		if err != nil || tag>>3 == 0 {
+			return nil, fmt.Errorf("invalid protobuf field")
+		}
+		offset = next
+		switch tag & 7 {
+		case 0:
+			_, offset, err = codec.DecodeVarint(data, offset)
+		case 1:
+			offset += 8
+		case 2:
+			var size uint64
+			size, offset, err = codec.DecodeVarint(data, offset)
+			if err != nil || size > uint64(len(data)-offset) {
+				return nil, fmt.Errorf("invalid protobuf length")
+			}
+			end := offset + int(size)
+			if int(tag>>3) == number {
+				value, replaceErr := replace(data[offset:end])
+				if replaceErr != nil {
+					return nil, replaceErr
+				}
+				out = append(out, codec.EncodeLengthDelimited(number, value)...)
+				offset = end
+				continue
+			}
+			offset = end
+		case 5:
+			offset += 4
+		default:
+			return nil, fmt.Errorf("unsupported protobuf wire type")
+		}
+		if err != nil || offset > len(data) {
+			return nil, fmt.Errorf("truncated protobuf field")
+		}
+		out = append(out, data[start:offset]...)
+	}
+	return out, nil
+}
+
+func (s *SQLiteStateDbInjector) replaceUnifiedEntry(raw, sentinel string, payload []byte) (string, error) {
+	data, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return "", err
+	}
+	found := false
+	updated, err := rewriteProtoBytes(data, 1, func(entry []byte) ([]byte, error) {
+		fields, err := s.codec.ReadFields(entry)
+		if err != nil {
+			return nil, err
+		}
+		matches := false
+		for _, field := range fields {
+			if field.FieldNumber == 1 && field.WireType == 2 && string(field.BytesValue) == sentinel {
+				matches = true
+			}
+		}
+		if !matches {
+			return entry, nil
+		}
+		found = true
+		// Entry/row metadata and all other topic entries remain unchanged.
+		rowFound := false
+		updatedEntry, err := rewriteProtoBytes(entry, 2, func(row []byte) ([]byte, error) {
+			rowFound = true
+			valueFound := false
+			updatedRow, err := rewriteProtoBytes(row, 1, func([]byte) ([]byte, error) {
+				valueFound = true
+				return []byte(base64.StdEncoding.EncodeToString(payload)), nil
+			})
+			if err == nil && !valueFound {
+				updatedRow = append(updatedRow, s.codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(payload))...)
+			}
+			return updatedRow, err
+		})
+		if err == nil && !rowFound {
+			row := s.codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(payload))
+			updatedEntry = append(updatedEntry, s.codec.EncodeLengthDelimited(2, row)...)
+		}
+		return updatedEntry, err
+	})
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		entry, _ := base64.StdEncoding.DecodeString(s.codec.CreateUnifiedStateEntry(sentinel, payload))
+		updated = append(updated, entry...)
+	}
+	return base64.StdEncoding.EncodeToString(updated), nil
+}
+
+// 注入与快照共用当前版本的键集合。
 func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]string {
 	return map[string]string{
-		"antigravityUnifiedStateSync.oauthToken":        oauthTopic,
-		"antigravityUnifiedStateSync.oauthTokenInfo":    oauthTopic,
-		"antigravityUnifiedStateSync.userStatus":        userStatusTopic,
-		"antigravityIdeUnifiedStateSync.oauthToken":     oauthTopic,
-		"antigravityIdeUnifiedStateSync.oauthTokenInfo": oauthTopic,
-		"antigravityIdeUnifiedStateSync.userStatus":     userStatusTopic,
-		"antigravity.oauthToken":                        oauthTopic,
-		"antigravity.userStatus":                        userStatusTopic,
-		"antigravityIde.oauthToken":                     oauthTopic,
-		"antigravityIde.userStatus":                     userStatusTopic,
-		"antigravityOnboarding":                         "true",
+		"antigravityUnifiedStateSync.oauthToken": oauthTopic,
+		"antigravityUnifiedStateSync.userStatus": userStatusTopic,
 	}
 }
 
@@ -467,12 +586,7 @@ func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) 
 	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.userStatus")
 	err = row.Scan(&rawValue)
 	if errors.Is(err, sql.ErrNoRows) {
-		// 仅在主 key 不存在时兼容旧 key，不能用备用记录掩盖真实读取失败。
-		row = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravity.userStatus")
-		err = row.Scan(&rawValue)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
@@ -493,11 +607,17 @@ func (s *SQLiteStateDbInjector) parseProfileFromUserStatusRaw(raw string) (*mode
 	}
 
 	for _, f1 := range l1Fields {
-		if f1.BytesValue == nil {
+		if f1.FieldNumber != 1 || f1.BytesValue == nil {
 			continue
 		}
 		l2Fields, _ := s.codec.ReadFields(f1.BytesValue)
+		if !hasUnifiedEntryKey(l2Fields, "userStatusSentinelKey") {
+			continue
+		}
 		for _, f2 := range l2Fields {
+			if f2.FieldNumber != 2 {
+				continue
+			}
 			if f2.BytesValue == nil {
 				continue
 			}
@@ -535,6 +655,15 @@ func (s *SQLiteStateDbInjector) parseProfileFromUserStatusRaw(raw string) (*mode
 		}
 	}
 	return nil, errors.New("no valid profile found in userStatus payload")
+}
+
+func hasUnifiedEntryKey(fields []ProtoField, key string) bool {
+	for _, field := range fields {
+		if field.FieldNumber == 1 && field.WireType == 2 && string(field.BytesValue) == key {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizeAccountTier 将宿主原始档位文本归一化为 Studio 账号档位。
@@ -583,10 +712,7 @@ func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath s
 	var rawValue string
 	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.oauthToken")
 	if err := row.Scan(&rawValue); err != nil {
-		row = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravity.oauthToken")
-		if err := row.Scan(&rawValue); err != nil {
-			return nil, 0, err
-		}
+		return nil, 0, err
 	}
 
 	topBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawValue))
@@ -600,11 +726,17 @@ func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath s
 	}
 
 	for _, f1 := range l1Fields {
-		if f1.BytesValue == nil {
+		if f1.FieldNumber != 1 || f1.BytesValue == nil {
 			continue
 		}
 		l2Fields, _ := s.codec.ReadFields(f1.BytesValue)
+		if !hasUnifiedEntryKey(l2Fields, "oauthTokenInfoSentinelKey") {
+			continue
+		}
 		for _, f2 := range l2Fields {
+			if f2.FieldNumber != 2 {
+				continue
+			}
 			if f2.BytesValue == nil {
 				continue
 			}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,14 +299,6 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-
-	// 历史版本把毫秒写进 IDE OAuthTokenInfo.expiry（秒），会导致 IDE 永不刷新 Token。
-	// 扫描成功后再自愈，避免失败探测引发凭据写入；仍按 10 分钟降频。
-	if shouldCheckLegacyCredentialRepair() {
-		if repaired, err := RepairLegacyIdeCredentialExpiry(ctx); err == nil && repaired {
-			log.Printf("[HostAccountSync] 已修复 IDE 凭据过期时间单位（毫秒 → 秒）")
-		}
 	}
 
 	ideEvidence := detectIdeEvidence(ctx, hosts)
@@ -630,7 +621,8 @@ func (s *HostAccountSyncService) importHostAccount(
 			ExpiryTimestamp: expiryTimestamp,
 			TokenType:       "Bearer",
 		},
-		IsActive: isActive,
+		// 宿主观察不能覆盖用户主动选择的 Studio 主账号。
+		IsActive: existing != nil && existing.IsActive,
 		Status:   model.AccountStatusActive,
 	}
 	if err := s.accountStore.ImportAuthenticatedAccount(incoming); err == nil && needsQuotaRefresh && refreshToken != "" && s.onQuotaRefresh != nil {
@@ -719,7 +711,7 @@ func findAvailableRefreshToken(email string) string {
 			if refresh == "" && tokenObj != nil {
 				refresh = stringField(tokenObj, "refresh_token")
 			}
-			if refresh != "" && (fileEmail == "" || strings.EqualFold(fileEmail, target)) {
+			if refresh != "" && fileEmail != "" && strings.EqualFold(fileEmail, target) {
 				return refresh
 			}
 		}

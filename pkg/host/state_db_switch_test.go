@@ -1,8 +1,10 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -68,7 +70,7 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 	}{
 		{name: "no account records"},
 		{name: "primary", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": valid}, wantEmail: "fixture@example.com"},
-		{name: "legacy fallback", rows: map[string]any{"antigravity.userStatus": valid}, wantEmail: "fixture@example.com"},
+		{name: "legacy record ignored", rows: map[string]any{"antigravity.userStatus": valid}},
 		{name: "scan error must not fall back", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": nil, "antigravity.userStatus": valid}, wantError: true},
 		{name: "invalid payload", rows: map[string]any{"antigravityUnifiedStateSync.userStatus": "!invalid"}, wantError: true},
 		{name: "missing table", noTable: true, wantError: true},
@@ -99,6 +101,36 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 	}
 }
 
+func TestNativeStateSyncPreservesUnrelatedEntriesAndSameAccountStatus(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.vscdb")
+	db := openSwitchTestDatabase(t, path)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	codec := &ProtobufCodec{}
+	otherTopic, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("other-entry", []byte("keep-other-account-metadata")))
+	oauth, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", codec.CreateOAuthInfo("old", "old", 1, "", false)))
+	oauth = append(oauth, otherTopic...)
+	// Fixed-width unknown fields must survive byte-for-byte as well.
+	unknown := append(codec.EncodeTag(33, 5), []byte{1, 2, 3, 4}...)
+	oauth = append(oauth, unknown...)
+	status := codec.CreateUnifiedStateEntry("userStatusSentinelKey", append(codec.CreateMinimalUserStatus("same@example.com", "Original Name"), codec.EncodeStringField(38, "retain")...))
+	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.oauthToken", base64.StdEncoding.EncodeToString(oauth))
+	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.userStatus", status)
+	if err := NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, model.OAuthTokens{AccessToken: "new", RefreshToken: "new"}, "same@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	rows := readSwitchTestRows(t, db)
+	if rows["antigravityUnifiedStateSync.userStatus"] != status {
+		t.Fatal("same-account native status was rebuilt and lost metadata")
+	}
+	updated, err := base64.StdEncoding.DecodeString(rows["antigravityUnifiedStateSync.oauthToken"].(string))
+	if err != nil || !bytes.Contains(updated, otherTopic) || !bytes.Contains(updated, unknown) {
+		t.Fatal("native sync discarded unrelated entries or unknown fields")
+	}
+	if len(rows) != 2 {
+		t.Fatal("native sync created historical alias keys")
+	}
+}
+
 func TestSwitchStateDbRollbackWAL(t *testing.T) {
 	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeApp} {
 		for _, keepOpen := range []bool{false, true} {
@@ -119,8 +151,11 @@ func TestSwitchStateDbRollbackWAL(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for key := range stateDbCredentialEntries("", "") {
-					execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", key, "original:"+key)
+				codec := &ProtobufCodec{}
+				originalOAuth := codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", codec.CreateOAuthInfo("old-token", "old-refresh", 1, "", false))
+				originalStatus := codec.CreateUnifiedStateEntry("userStatusSentinelKey", codec.CreateMinimalUserStatus("old@example.com", ""))
+				for key, value := range stateDbCredentialEntries(originalOAuth, originalStatus) {
+					execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", key, value)
 				}
 				execSwitchTestSQL(t, db, "DELETE FROM ItemTable WHERE key = ?", "antigravityIde.oauthToken")
 				execSwitchTestSQL(t, db, "UPDATE ItemTable SET value = NULL WHERE key = ?", "antigravity.userStatus")
@@ -157,7 +192,7 @@ func TestSwitchStateDbRollbackWAL(t *testing.T) {
 				} else {
 					result = c.injectAppCliCredentials(context.Background(), account, snapshot)
 				}
-				if result.Status != model.SwitchTargetConfirmed {
+				if result.Status != model.SwitchTargetConfirmed && result.Status != model.SwitchTargetConfigured {
 					t.Fatalf("fixture injection failed: %+v", result)
 				}
 				if !keepOpen {
@@ -189,7 +224,8 @@ func TestSwitchStateDbRollbackFailureIsAtomic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.vscdb")
 	db := openSwitchTestDatabase(t, path)
 	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
-	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES ('antigravityUnifiedStateSync.oauthToken', 'original')")
+	original := (&ProtobufCodec{}).CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", []byte("original"))
+	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES ('antigravityUnifiedStateSync.oauthToken', ?)", original)
 	captured, err := captureStateDbCredentials(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +250,7 @@ func TestSwitchStateDbRollbackFailureIsAtomic(t *testing.T) {
 	if err := snapshot.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, map[string]any{"antigravityUnifiedStateSync.oauthToken": "original"}) {
+	if got := readSwitchTestRows(t, db); !reflect.DeepEqual(got, map[string]any{"antigravityUnifiedStateSync.oauthToken": original}) {
 		t.Fatal("retry did not restore original field set")
 	}
 }

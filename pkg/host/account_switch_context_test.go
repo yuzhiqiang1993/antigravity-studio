@@ -21,10 +21,12 @@ type switchDeniedController struct {
 	cancel context.CancelFunc
 	calls  int
 	values []any
+	pids   []int
 }
 
-func (p *switchDeniedController) GracefulTerminate(ctx context.Context, _ int) error {
+func (p *switchDeniedController) GracefulTerminate(ctx context.Context, pid int) error {
 	p.calls++
+	p.pids = append(p.pids, pid)
 	p.values = append(p.values, ctx.Value(switchContextKey{}))
 	if p.cancel != nil {
 		p.cancel()
@@ -32,8 +34,9 @@ func (p *switchDeniedController) GracefulTerminate(ctx context.Context, _ int) e
 	}
 	return p.err
 }
-func (p *switchDeniedController) ForceKillTree(ctx context.Context, _ int) error {
+func (p *switchDeniedController) ForceKillTree(ctx context.Context, pid int) error {
 	p.calls++
+	p.pids = append(p.pids, pid)
 	p.values = append(p.values, ctx.Value(switchContextKey{}))
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -129,7 +132,7 @@ func TestSwitchContextExtensionTerminationFailure(t *testing.T) {
 			c.processManager = &ProcessManager{controller: controller, scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }, verifyProcess: func(int) (processIdentity, error) {
 				return processIdentity{start: 100, path: processes[0].executablePath}, nil
 			}}
-			report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, nil)
+			report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartVSCode: true}, nil)
 			if !errors.Is(err, expected) || report.OverallStatus != model.SwitchOverallError {
 				t.Fatalf("termination failure not returned: %v", err)
 			}
@@ -152,6 +155,56 @@ func TestSwitchContextExtensionTerminationFailure(t *testing.T) {
 	}
 }
 
+func TestSwitchAppAndVSCodeRestartAreIndependent(t *testing.T) {
+	for _, vscode := range []bool{false, true} {
+		name := "app only"
+		if vscode {
+			name = "VS Code only"
+		}
+		t.Run(name, func(t *testing.T) {
+			credentials := &fakeSwitchCredentials{}
+			home := credentialSandbox(t, credentials)
+			c, account := switchSafetyCoordinator(t, home)
+			paths := map[string]string{}
+			var processes []ProcessSnapshot
+			for i, host := range []string{model.HostTypeApp, model.HostTypeExtension} {
+				executable := filepath.Join(home, host+"-fixture")
+				if runtime.GOOS == "windows" {
+					executable += ".exe"
+				}
+				pathFixture(t, executable, []byte("fixture, never executed"), 0700)
+				resolved, err := filepath.EvalSymlinks(executable)
+				if err != nil {
+					t.Fatal(err)
+				}
+				paths[host] = executable
+				processes = append(processes, ProcessSnapshot{PID: 2147483600 + i, CommandLine: `"` + resolved + `"`, executablePath: resolved, startTime: 100})
+			}
+			scan := func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }
+			controller := &switchDeniedController{err: errors.New("fixture stops before credentials")}
+			c.hostManager.SetCustomPaths(paths)
+			c.hostManager.scanProcessesHook = scan
+			c.processManager = &ProcessManager{controller: controller, scanProcesses: scan, verifyProcess: func(pid int) (processIdentity, error) {
+				return processIdentity{path: processes[pid-2147483600].executablePath, start: 100}, nil
+			}}
+			c.processManager.SetCustomPaths(paths)
+			_, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: !vscode, RestartVSCode: vscode}, nil)
+			if err == nil || len(controller.pids) == 0 || credentials.injections != 0 {
+				t.Fatal("restart fixture did not stop before credential writes")
+			}
+			wantPID := processes[0].PID
+			if vscode {
+				wantPID = processes[1].PID
+			}
+			for _, pid := range controller.pids {
+				if pid != wantPID {
+					t.Fatal("restart affected an unselected application")
+				}
+			}
+		})
+	}
+}
+
 func TestSwitchContextResidualLanguageServerStopsBeforeWrites(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -159,7 +212,7 @@ func TestSwitchContextResidualLanguageServerStopsBeforeWrites(t *testing.T) {
 		req     model.AccountSwitchRequest
 	}{
 		{"unresolved IDE hub", ProcessSnapshot{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub`, executablePath: `/tmp/agy`, startTime: 200}, model.AccountSwitchRequest{ApplyToIDE: true, RestartIDE: true}},
-		{"VS Code extension", ProcessSnapshot{PID: 30, PPID: 1, CommandLine: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, executablePath: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, startTime: 200}, model.AccountSwitchRequest{ApplyToAppCli: true, RestartApp: true}},
+		{"VS Code extension", ProcessSnapshot{PID: 30, PPID: 1, CommandLine: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, executablePath: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`, startTime: 200}, model.AccountSwitchRequest{ApplyToAppCli: true, RestartVSCode: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			api := &fakeSwitchCredentials{}

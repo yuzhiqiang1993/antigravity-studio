@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -193,6 +192,8 @@ func (c *AccountSwitchCoordinator) ExecuteSwitchContext(ctx context.Context, req
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// 新版 IDE 的 AGY 面板也使用共享认证；不能只更新原生 USS 状态。
+	req.ApplyToAppCli = req.ApplyToAppCli || req.ApplyToIDE
 	// 跨进程排他：与外部 Cockpit/VSCode 插件共享同一把锁
 	if c.switchLock != nil {
 		var report *model.AccountSwitchReport
@@ -258,9 +259,9 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 	snapshot, err := c.captureOriginalStateContext(ctx, req.ApplyToIDE, req.ApplyToAppCli)
 	if err != nil {
 		report.OverallStatus = model.SwitchOverallError
-		msg := fmt.Sprintf("切号前凭据快照失败，未写入任何凭据: %v", err)
+		msg := fmt.Sprintf("无法备份原有登录信息，已取消切换，未作更改: %v", err)
 		report.ErrorMessage = &msg
-		return report, fmt.Errorf("切号前凭据快照失败: %w", err)
+		return report, fmt.Errorf("无法备份原有登录信息，已取消切换，未作更改: %w", err)
 	}
 	defer snapshot.clear()
 	defer func() {
@@ -279,7 +280,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 		}
 	}()
 	if onProgress != nil {
-		onProgress("1/4 正在预热与续期目标账号 Token...")
+		onProgress("1/4 正在检查账号登录信息...")
 	}
 	if err := ctx.Err(); err != nil {
 		return report, err
@@ -291,8 +292,9 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 			targetAccount.Tokens.ExpiryTimestamp = newExpiry
 		}
 	}
-	if strings.TrimSpace(targetAccount.Tokens.AccessToken) == "" {
-		return report, fmt.Errorf("目标账号缺少 access_token，续期未成功，未写入凭据")
+	accessToken := strings.TrimSpace(targetAccount.Tokens.AccessToken)
+	if accessToken == "" || strings.HasPrefix(accessToken, "host:") || expiryToSeconds(targetAccount.Tokens.ExpiryTimestamp) <= time.Now().Unix() {
+		return report, fmt.Errorf("此账号的登录信息不可用，请重新授权后再切换。本次未作更改。")
 	}
 	snapshot.AccountStore = c.accountStore
 	snapshot.PreviousActiveID = c.accountStore.GetActiveAccountID()
@@ -320,8 +322,8 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 		if err != nil {
 			return report, err
 		}
-		if req.RestartApp {
-			// Extension 与 VSCode 共用编辑器主进程；只扫描和控制一次。
+		if req.RestartVSCode {
+			// 扩展重启会关闭整个 VS Code，必须单独征得用户同意。
 			vsCodeWasRunning, err = c.isHostRunningContext(ctx, model.HostTypeVSCode)
 			if err != nil {
 				return report, err
@@ -332,7 +334,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 
 	// 阶段 3：勾选重启时始终确认宿主已退出，不能漏掉孤立语言服务。
 	if onProgress != nil {
-		onProgress("2/4 正在协调宿主生命周期...")
+		onProgress("2/4 正在检查应用运行状态...")
 	}
 	if req.ApplyToIDE && req.RestartIDE {
 		stopped, err := c.processManager.terminateHostWithResultContext(ctx, model.HostTypeIDE)
@@ -357,7 +359,9 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 		}
 		appWasRunning = appWasRunning || stopped
 		report.AppWasRunning = appWasRunning
-		stopped, err = c.processManager.terminateHostWithResultContext(ctx, model.HostTypeExtension)
+	}
+	if req.ApplyToAppCli && req.RestartVSCode {
+		stopped, err := c.processManager.terminateHostWithResultContext(ctx, model.HostTypeExtension)
 		if err != nil {
 			return report, fmt.Errorf("VS Code/扩展退出失败，已取消切号: %w", err)
 		}
@@ -366,7 +370,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 
 	// 阶段 4：物理凭据写入事务
 	if onProgress != nil {
-		onProgress("3/4 正在物理写入目标账号凭据与系统存储...")
+		onProgress("3/4 正在更新登录信息...")
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -377,7 +381,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 		ideResult := c.injectIdeCredentials(ctx, *targetAccount, snapshot)
 		report.IDE = ideResult
 		if ideResult.Status == model.SwitchTargetFailed {
-			switchErr = fmt.Errorf("IDE 凭据写入失败: %s", *ideResult.Message)
+			switchErr = fmt.Errorf("未能更新 IDE 的账号信息: %s", *ideResult.Message)
 			report.OverallStatus = model.SwitchOverallError
 			errMsg := switchErr.Error()
 			report.ErrorMessage = &errMsg
@@ -390,7 +394,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 		appCliResult := c.injectAppCliCredentials(ctx, *targetAccount, snapshot)
 		report.AppCli = appCliResult
 		if appCliResult.Status == model.SwitchTargetFailed {
-			switchErr = fmt.Errorf("App & CLI 凭据写入失败: %s", *appCliResult.Message)
+			switchErr = fmt.Errorf("未能更新各应用共用的登录信息: %s", *appCliResult.Message)
 			report.OverallStatus = model.SwitchOverallError
 			errMsg := switchErr.Error()
 			report.ErrorMessage = &errMsg
@@ -403,7 +407,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 	}
 	// 阶段 5：拉起请求重启的宿主
 	if onProgress != nil {
-		onProgress("4/4 正在重新拉起目标宿主并确认生效...")
+		onProgress("4/4 正在检查切换结果...")
 	}
 	if req.ApplyToIDE && req.RestartIDE && ideWasRunning {
 		if err := waitSwitchContext(ctx, 300*time.Millisecond); err != nil {
@@ -444,13 +448,13 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(
 				return report, switchErr
 			}
 		}
-		if vsCodeWasRunning {
-			if err := waitSwitchContext(ctx, 300*time.Millisecond); err != nil {
-				return report, err
-			}
-			if err := c.processManager.launchHostContext(ctx, model.HostTypeExtension); err != nil {
-				return report, fmt.Errorf("VS Code/扩展启动失败: %w", err)
-			}
+	}
+	if req.ApplyToAppCli && req.RestartVSCode && vsCodeWasRunning {
+		if err := waitSwitchContext(ctx, 300*time.Millisecond); err != nil {
+			return report, err
+		}
+		if err := c.processManager.launchHostContext(ctx, model.HostTypeExtension); err != nil {
+			return report, fmt.Errorf("VS Code/扩展启动失败: %w", err)
 		}
 	}
 
@@ -506,8 +510,23 @@ func (c *AccountSwitchCoordinator) commitVerifiedSwitch(report *model.AccountSwi
 }
 
 func validateSwitchReport(report *model.AccountSwitchReport) error {
+	if report == nil {
+		return errors.New("未收到切号结果，无法确认是否完成")
+	}
 	report.OverallStatus = model.SwitchOverallSuccess
+	requested := false
 	for _, target := range []model.AccountSwitchTargetResult{report.IDE, report.AppCli} {
+		switch target.Status {
+		case model.SwitchTargetNotRequested:
+			continue
+		case model.SwitchTargetConfirmed, model.SwitchTargetConfigured, model.SwitchTargetPendingRestart, model.SwitchTargetNotAvailable, model.SwitchTargetFailed:
+			requested = true
+		default:
+			report.OverallStatus = model.SwitchOverallError
+			message := "切换结果无法识别，请检查应用中的账号"
+			report.ErrorMessage = &message
+			return errors.New(message)
+		}
 		if target.Status == model.SwitchTargetFailed {
 			report.OverallStatus = model.SwitchOverallError
 			msg := buildVerificationError(report)
@@ -515,11 +534,18 @@ func validateSwitchReport(report *model.AccountSwitchReport) error {
 			return errors.New(msg)
 		}
 		if target.Status == model.SwitchTargetConfigured ||
-			target.Status == model.SwitchTargetPendingRestart {
+			target.Status == model.SwitchTargetPendingRestart ||
+			target.Status == model.SwitchTargetNotAvailable {
 			report.OverallStatus = model.SwitchOverallWarning
 		}
 	}
 
+	if !requested {
+		report.OverallStatus = model.SwitchOverallError
+		message := "未收到应用的切换结果，请检查登录状态"
+		report.ErrorMessage = &message
+		return errors.New(message)
+	}
 	return nil
 }
 
@@ -588,6 +614,9 @@ func (c *AccountSwitchCoordinator) observeSwitchTargetContext(ctx context.Contex
 			if profile != nil {
 				obs.ConfiguredEmail = strings.TrimSpace(profile.Email)
 			}
+		}
+		if obs.ConfiguredEmail == "" {
+			obs.ConfiguredEmail = c.readAppCliConfiguredEmail()
 		}
 	} else {
 		home, err := os.UserHomeDir()
@@ -697,14 +726,7 @@ func (c *AccountSwitchCoordinator) injectAppCliCredentials(ctx context.Context, 
 		msg := err.Error()
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
-	if err := snapshot.beforeFileWrite(resolveJetskiStandaloneTokenFile(home)); err != nil {
-		msg := err.Error()
-		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
-	}
-	if err := writeJetskiStandaloneToken(home, acc); err != nil {
-		msg := fmt.Sprintf("App 共享凭据兼容投影写入失败: %v", err)
-		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
-	}
+
 	if appDb, err := ResolveStateDbPath(model.HostTypeApp); err == nil && fileExists(appDb) {
 		if err := snapshot.beforeStateDbWrite(appDb); err != nil {
 			msg := err.Error()
@@ -714,7 +736,7 @@ func (c *AccountSwitchCoordinator) injectAppCliCredentials(ctx context.Context, 
 		err := NewSQLiteStateDbInjector().InjectOAuthCredentials(ctx, appDb, acc.Tokens, acc.Profile.Email)
 		cancel()
 		if err != nil {
-			msg := fmt.Sprintf("App 运行态凭据库写入失败: %v", err)
+			msg := fmt.Sprintf("未能更新 App 保存的登录信息: %v", err)
 			return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 		}
 	}
@@ -722,11 +744,11 @@ func (c *AccountSwitchCoordinator) injectAppCliCredentials(ctx context.Context, 
 	primary := primaryAppCliCredentialFile(home)
 	email, readErr := readCredentialFileEmail(primary)
 	if readErr != nil {
-		msg := fmt.Sprintf("App & CLI 凭据写入后回读失败: %v", readErr)
+		msg := fmt.Sprintf("登录信息已写入，但无法读取并核对: %v", readErr)
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
 	if !strings.EqualFold(email, acc.Profile.Email) {
-		msg := fmt.Sprintf("App & CLI 凭据回读邮箱不匹配（期望 %s，实际 %s）", acc.Profile.Email, email)
+		msg := fmt.Sprintf("保存的账号与所选账号不一致（所选 %s，保存 %s）", acc.Profile.Email, email)
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
 
@@ -755,10 +777,18 @@ func syncAppCliCredentialFiles(home string, acc model.AccountInfo) (err error) {
 }
 
 func writeAppCliCredentialFiles(ctx context.Context, home string, acc model.AccountInfo, snapshot *SwitchOriginalState) error {
+	for _, path := range snapshot.credentialFiles {
+		if err := writeAppCliCredentialFile(ctx, path, acc, snapshot); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.AccountInfo, snapshot *SwitchOriginalState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	primary := primaryAppCliCredentialFile(home)
 	fields := make(map[string]any)
 	if raw, err := os.ReadFile(primary); err == nil {
 		if err := json.Unmarshal(raw, &fields); err != nil {
@@ -798,16 +828,21 @@ func writeAppCliCredentialFiles(ctx context.Context, home string, acc model.Acco
 		fields["user_email"] = acc.Profile.Email
 	}
 	fields["antigravity_cockpit_active_email"] = acc.Profile.Email
-	if tokenObj, ok := fields["token"].(map[string]any); ok && tokenObj != nil {
-		tokenObj["access_token"] = accessToken
-		tokenObj["refresh_token"] = refreshToken
-		tokenObj["token_type"] = tokenType
-		tokenObj["expiry_timestamp"] = expirySeconds
-		if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
-			tokenObj["id_token"] = *acc.Tokens.IDToken
-		} else {
-			delete(tokenObj, "id_token")
-		}
+	tokenObj, _ := fields["token"].(map[string]any)
+	if tokenObj == nil {
+		tokenObj = make(map[string]any)
+	}
+	fields["token"] = tokenObj
+	fields["auth_method"] = "consumer"
+	tokenObj["access_token"] = accessToken
+	tokenObj["refresh_token"] = refreshToken
+	tokenObj["token_type"] = tokenType
+	tokenObj["expiry_timestamp"] = expirySeconds
+	tokenObj["expiry"] = time.Unix(expirySeconds, 0).UTC().Format(time.RFC3339Nano)
+	if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
+		tokenObj["id_token"] = *acc.Tokens.IDToken
+	} else {
+		delete(tokenObj, "id_token")
 	}
 	if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
 		fields["id_token"] = *acc.Tokens.IDToken
@@ -819,19 +854,17 @@ func writeAppCliCredentialFiles(ctx context.Context, home string, acc model.Acco
 	if err != nil {
 		return err
 	}
-	for _, target := range snapshot.credentialFiles {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			return fmt.Errorf("创建凭据目录失败 %s: %w", filepath.Dir(target), err)
-		}
-		if err := snapshot.beforeFileWrite(target); err != nil {
-			return err
-		}
-		if err := store.WriteFileAtomically(target, data, true); err != nil {
-			return fmt.Errorf("写入凭据文件失败 %s: %w", target, err)
-		}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(primary), 0700); err != nil {
+		return fmt.Errorf("创建凭据目录失败 %s: %w", filepath.Dir(primary), err)
+	}
+	if err := snapshot.beforeFileWrite(primary); err != nil {
+		return err
+	}
+	if err := store.WriteFileAtomically(primary, data, true); err != nil {
+		return fmt.Errorf("写入凭据文件失败 %s: %w", primary, err)
 	}
 	return nil
 }
@@ -849,13 +882,10 @@ func customOAuthDataDir() string {
 }
 
 func primaryAppCliCredentialFile(home string) string {
-	if dir := customOAuthDataDir(); dir != "" {
-		return filepath.Join(dir, "oauth_credentials.json")
-	}
-	return filepath.Join(home, ".gemini", "oauth_creds.json")
+	return resolveJetskiStandaloneTokenFile(home)
 }
 
-// resolveJetskiStandaloneTokenFile 返回 App/CLI 兼容 token 投影路径。
+// resolveJetskiStandaloneTokenFile 返回 AGY 共享认证的文件回退路径。
 func resolveJetskiStandaloneTokenFile(home string) string {
 	dataDir := customOAuthDataDir()
 	if dataDir == "" {
@@ -864,74 +894,9 @@ func resolveJetskiStandaloneTokenFile(home string) string {
 	return filepath.Join(dataDir, "jetski-standalone-oauth-token")
 }
 
-// writeJetskiStandaloneToken 写入 App 读取的兼容 token 投影。
-func writeJetskiStandaloneToken(home string, acc model.AccountInfo) error {
-	expirySeconds := acc.Tokens.ExpiryTimestamp
-	if expirySeconds > 100_000_000_000 {
-		expirySeconds /= 1000
-	}
-	expiry := time.Unix(expirySeconds, 0).UTC().Format("2006-01-02T15:04:05.000Z")
-	payload := map[string]any{
-		"token": map[string]any{
-			"access_token":  acc.Tokens.AccessToken,
-			"token_type":    "Bearer",
-			"refresh_token": acc.Tokens.RefreshToken,
-			"expiry":        expiry,
-		},
-		"auth_method": "consumer",
-	}
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return err
-	}
-	target := resolveJetskiStandaloneTokenFile(home)
-	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-		return err
-	}
-	return store.WriteFileAtomically(target, data, true)
-}
-
-// appCliCredentialFiles 返回 App / CLI 共享凭据的全部落盘位置。
-// 对齐 Kotlin OfficialCredentialsStore.resolveTargetFiles：
-// 只写已存在的文件或父目录已存在的候选，避免凭空创建无关目录。
+// 只更新 Antigravity 已识别的文件凭据，不投影到通用 Gemini CLI OAuth 文件。
 func appCliCredentialFiles(home string) []string {
-	primary := primaryAppCliCredentialFile(home)
-	candidates := []string{
-		primary,
-		filepath.Join(home, ".gemini", "oauth_creds.json"),
-		filepath.Join(home, ".gemini", "oauth_credentials.json"),
-		filepath.Join(home, ".gemini", "antigravity", "oauth_credentials.json"),
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		candidates = append(candidates,
-			filepath.Join(home, "Library", "Application Support", "Antigravity", "oauth_credentials.json"))
-	case "windows":
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			candidates = append(candidates, filepath.Join(appData, "Antigravity", "oauth_credentials.json"))
-		}
-	default:
-		configHome := os.Getenv("XDG_CONFIG_HOME")
-		if configHome == "" {
-			configHome = filepath.Join(home, ".config")
-		}
-		candidates = append(candidates, filepath.Join(configHome, "Antigravity", "oauth_credentials.json"))
-	}
-
-	var out []string
-	seen := make(map[string]bool)
-	for _, path := range candidates {
-		if seen[path] {
-			continue
-		}
-		seen[path] = true
-		// 主文件必写；其余仅当文件或父目录已存在时写入
-		if path == primary || fileExists(path) || dirExists(filepath.Dir(path)) {
-			out = append(out, path)
-		}
-	}
-	return out
+	return []string{primaryAppCliCredentialFile(home)}
 }
 
 // readCredentialFileEmail 读取凭据文件中的账号邮箱，用于写入后校验。
@@ -957,7 +922,7 @@ func dirExists(p string) bool {
 func (c *AccountSwitchCoordinator) injectIdeCredentials(ctx context.Context, acc model.AccountInfo, snapshot *SwitchOriginalState) model.AccountSwitchTargetResult {
 	dbFile := c.resolveIdeStateDbFile()
 	if dbFile == "" || !fileExists(dbFile) {
-		msg := "未检测到本地已安装的 Antigravity IDE 数据库，仅更新外部关联"
+		msg := "未找到 IDE 单独保存的账号信息，将更新各应用共用的登录信息"
 		return model.AccountSwitchTargetResult{
 			Status:  model.SwitchTargetConfigured,
 			Message: &msg,
@@ -976,23 +941,23 @@ func (c *AccountSwitchCoordinator) injectIdeCredentials(ctx context.Context, acc
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
 	if err := injector.InjectOAuthCredentials(ctx, dbFile, acc.Tokens, acc.Profile.Email); err != nil {
-		msg := fmt.Sprintf("写入 IDE 凭据库失败: %v", err)
+		msg := fmt.Sprintf("未能更新 IDE 保存的账号信息: %v", err)
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
 
-	// 回读验证：确认写入后 IDE 侧确实能解析出目标邮箱
+	// 回读只确认原生配置已写入，不代表 AGY 面板的运行账号。
 	profile, readErr := injector.ReadProfile(ctx, dbFile)
 	if readErr != nil || profile == nil || !strings.EqualFold(profile.Email, acc.Profile.Email) {
-		msg := fmt.Sprintf("IDE 凭据写入后回读校验失败（期望 %s）", acc.Profile.Email)
+		msg := fmt.Sprintf("无法确认 IDE 保存的账号是否为 %s", acc.Profile.Email)
 		if readErr != nil {
-			msg = fmt.Sprintf("IDE 凭据写入后回读校验失败: %v", readErr)
+			msg = fmt.Sprintf("无法核对 IDE 保存的账号信息: %v", readErr)
 		}
 		return model.AccountSwitchTargetResult{Status: model.SwitchTargetFailed, Message: &msg}
 	}
 
 	email := profile.Email
 	return model.AccountSwitchTargetResult{
-		Status:      model.SwitchTargetConfirmed,
+		Status:      model.SwitchTargetConfigured,
 		ActualEmail: &email,
 	}
 }
@@ -1027,8 +992,7 @@ func (c *AccountSwitchCoordinator) captureOriginalStateContext(ctx context.Conte
 		}
 		snapshot.credentialFiles = appCliCredentialFiles(home)
 		paths = append(paths, snapshot.credentialFiles...)
-		paths = append(paths, resolveJetskiStandaloneTokenFile(home),
-			filepath.Join(store.NewAppDataPaths().SharedRuntimeDir(), "active-account.json"))
+		paths = append(paths, filepath.Join(store.NewAppDataPaths().SharedRuntimeDir(), "active-account.json"))
 		appDb, resolveErr := ResolveStateDbPath(model.HostTypeApp)
 		if resolveErr != nil {
 			return nil, resolveErr

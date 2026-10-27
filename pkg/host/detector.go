@@ -786,9 +786,8 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	return status, ctx.Err()
 }
 
-// readHostActiveEmail 从宿主自身凭据库读取当前登录账号邮箱。
-// IDE / 扩展读 state.vscdb；App / CLI 的会话在常驻 language_server 内，
-// 通过其 GetUserStatus 接口读取。读不到即返回 nil，绝不用池内主账号反推。
+// readHostActiveEmail 读取宿主运行态账号；静态凭据不作为运行态证据。
+// App / CLI 通过常驻 language_server 的 GetUserStatus 读取。
 // scan 非空时复用其进程表快照，避免重复执行 ps。
 func (m *HostManager) readHostActiveEmail(hostType model.HostType, scan *hostScan) *string {
 	email, err := m.readHostActiveEmailContext(context.Background(), hostType, scan)
@@ -805,33 +804,9 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 		return probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
 	}
 
-	probeHost := hostType
-	if hostType == model.HostTypeExtension {
-		probeHost = model.HostTypeVSCode
-	}
-	dbPath, err := ResolveStateDbPath(probeHost)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
-	defer cancel()
-
-	profile, err := m.stateDbInjector.ReadProfile(ctx, dbPath)
-	if err != nil || profile == nil {
-		return nil, err
-	}
-	email := strings.TrimSpace(profile.Email)
-	if email == "" {
-		return nil, nil
-	}
-	return &email, nil
+	// 新版 IDE 和扩展由 AGY Hub 处理认证，state.vscdb 只是原生状态。
+	// 尚无已验证且可归属的 Hub 运行态读取链路时，明确返回未知。
+	return nil, parent.Err()
 }
 
 func (m *HostManager) findHostPIDs(hostType model.HostType) []int {

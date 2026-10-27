@@ -139,9 +139,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     ide: '',
     app_cli: '',
   });
-  const defaultSwitchTarget = useModelStore((state) => state.config?.default_switch_target ?? 'all');
-  const lastSwitchApplyToIde = useModelStore((state) => state.config?.last_switch_apply_to_ide ?? null);
-  const lastSwitchApplyToAppCli = useModelStore((state) => state.config?.last_switch_apply_to_app_cli ?? null);
+  const savedRestartHosts = useModelStore((state) => state.config?.last_switch_restart_hosts ?? null);
 
   // 9. 弹窗状态
   const [showAddModal, setShowAddModal] = useState(false);
@@ -578,9 +576,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       await StudioApi.setPrimaryAccount(accountId);
       await refreshServingState();
       onRefresh();
-      notify.success(t('accountsHostSwitchSuccess' as never) || '该账号已成为调度池默认首选服务账号。');
+      notify.success(t('accountsPrimarySetSuccess'));
     } catch (err: any) {
-      notify.error(err?.message || t('accountsHostSwitchFailed' as never) || '无法设置为主账号。');
+      notify.error(err?.message || t('accountsPrimarySetFailed'));
     }
   };
   void handleSetPrimary;
@@ -1082,26 +1080,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
       {/* 账号一键切号弹窗 (1:1 动态计算目标账号是否已激活在 IDE) */}
       {showSwitchModal && accountToSwitch && (() => {
-        const ideHost = hosts.find((h) => h.type === 'ide');
-        const switchEmail = (accountToSwitch.profile?.email || '').toLowerCase();
-        // 仅当 IDE 真实登录的就是目标账号时才算已激活，不做 is_active 推断
-        const isTargetIdeActive = Boolean(
-          switchEmail &&
-          ((hostActiveEmails.ide && hostActiveEmails.ide.toLowerCase() === switchEmail) ||
-            (ideHost?.is_running &&
-              ideHost.active_email &&
-              ideHost.active_email.toLowerCase() === switchEmail))
-        );
 
         return (
           <AccountSwitchDialog
             targetAccount={accountToSwitch}
             tier={resolveAccountTier(quotas[accountToSwitch.id])}
-            defaultSwitchTarget={defaultSwitchTarget}
-            lastSwitchApplyToIde={lastSwitchApplyToIde}
-            lastSwitchApplyToAppCli={lastSwitchApplyToAppCli}
+            savedRestartHosts={savedRestartHosts}
             hosts={hosts}
-            isIdeActive={isTargetIdeActive}
             isPrivacyMode={isPrivacyMode}
             isSwitching={false}
             isDark={isDark}
@@ -1115,7 +1100,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               setShowSwitchModal(false);
               setAccountToSwitch(null);
               notify.info(
-                `${t('accountsSwitching' as never) || '正在将账号切换至目标宿主...'}: "${acc.profile?.email || acc.id}"`
+                t('accountsSwitchStarted', { email: isPrivacyMode ? maskEmail(acc.profile?.email || '') : acc.profile?.email || acc.id })
               );
               try {
                 const report = await StudioApi.switchAccount({
@@ -1124,17 +1109,18 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                   applyToAppCli: payload.applyToAppCli,
                   restartIde: payload.restartIde,
                   restartApp: payload.restartApp,
+                  restartVsCode: payload.restartVsCode,
                   rememberChoice: payload.rememberChoice,
                 });
 
                 const summary =
-                  report && report.overallStatus === 'SUCCESS'
-                    ? t('accountsHostSwitchSuccess' as never) || '账号已成功切换并同步至目标宿主！'
-                    : report && report.overallStatus === 'WARNING'
-                      ? t('noticeSwitchPartial' as never) || '账号凭据已就绪，部分宿主环境未检测到或需手动启动'
-                      : report?.errorMessage
-                        ? `${t('accountsHostSwitchFailed' as never) || '切号失败'}: ${report.errorMessage}`
-                        : t('accountsHostSwitchSuccess' as never) || '账号已完成切换';
+                  report?.overallStatus === 'SUCCESS'
+                    ? t('accountsHostSwitchSuccess')
+                    : report?.overallStatus === 'WARNING'
+                      ? `${t('noticeSwitchPartial')}${report.errorMessage && !isPrivacyMode ? ` ${report.errorMessage}` : ''}`
+                      : report?.errorMessage && !isPrivacyMode
+                        ? `${t('accountsHostSwitchFailed')} ${report.errorMessage}`
+                        : t('accountsHostSwitchFailed');
 
                 if (report && report.overallStatus === 'SUCCESS') {
                   notify.success(summary);
@@ -1142,12 +1128,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 } else if (report && report.overallStatus === 'WARNING') {
                   notify.warning(summary);
                   finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'WARNING');
-                } else if (report && report.errorMessage) {
+                } else {
                   notify.error(summary);
                   finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'ERROR');
-                } else {
-                  notify.success(summary);
-                  finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'SUCCESS');
                 }
 
                 await StudioApi.syncHostAccounts().catch(() => []);
@@ -1168,7 +1151,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 await useModelStore.getState().fetchConfig();
                 onRefresh();
               } catch (err: any) {
-                const message = `${t('accountsHostSwitchFailed' as never) || '切号事务失败'}: ${err?.message || '未知错误'}`;
+                const message = isPrivacyMode ? t('accountsHostSwitchFailed') : `${t('accountsHostSwitchFailed')} ${err?.message || t('commonError')}`;
                 notify.error(message);
                 finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
                 await StudioApi.syncHostAccounts().catch(() => []);

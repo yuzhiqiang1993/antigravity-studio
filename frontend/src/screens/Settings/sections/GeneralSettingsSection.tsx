@@ -32,8 +32,6 @@ import { StudioApi } from '../../../ipc/bindings';
 
 export { OFFICIAL_TITLE_MODELS } from './titleModelOptions';
 
-/** 切号默认目标应用（1:1 对齐 CMP `DefaultSwitchTarget`）。 */
-export type DefaultSwitchTarget = 'all' | 'ide_only' | 'app_cli_only' | 'remember_last';
 
 /** 宿主路径键（1:1 对齐 CMP `config.customHostPaths` 的四个键）。 */
 export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
@@ -53,7 +51,7 @@ export interface GeneralSettingsSectionProps {
  *
  * 两张卡片：
  * 1. 通用偏好 —— 界面语言、外观主题、配色方案、减少动态效果、会话标题提炼模型、自动检查更新；
- * 2. 账号与应用设置 —— 切号默认目标应用、宿主安装路径。
+ * 2. 账号与应用设置 —— 宿主安装路径。
  *
  * 所有分段选择器统一使用 28px 高度，与 CMP `StudioSegmentedControl(height = 28.dp)` 对齐。
  */
@@ -98,7 +96,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 
   const currentModelOption = titleModelOptions.find((option) => option.id === currentModel);
 
-  const currentTarget = ((config?.default_switch_target as string) || 'all') as DefaultSwitchTarget;
+
   const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
 
   return (
@@ -297,31 +295,8 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 
       {/* ── 卡片 2：账号与应用设置 ── */}
       <SettingsCard title={s.settingsAccountAndAppCardTitle} icon={<Users size={18} />}>
-        {/* 切号默认目标应用 */}
-        <div className="py-1">
-          <SettingRow
-            icon={<Users size={18} />}
-            title={s.settingsDefaultSwitchTargetTitle}
-            description={s.settingsDefaultSwitchTargetDesc}
-          >
-            <StudioSegmented<DefaultSwitchTarget>
-              size="sm"
-              value={currentTarget}
-              onChange={(value) => onUpdateConfig({ default_switch_target: value })}
-              options={[
-                { value: 'all', label: s.settingsDefaultSwitchTargetAll },
-                { value: 'ide_only', label: s.settingsDefaultSwitchTargetIdeOnly },
-                { value: 'app_cli_only', label: s.settingsDefaultSwitchTargetAppCliOnly },
-                { value: 'remember_last', label: s.settingsDefaultSwitchTargetRemember },
-              ]}
-            />
-          </SettingRow>
-        </div>
-
         {onConfigureHostPath && (
           <>
-            <SettingsDivider />
-
             {/* 宿主路径配置 */}
             <div className="py-1">
               <SettingRow

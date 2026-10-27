@@ -3,7 +3,9 @@
 package host
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +16,41 @@ import (
 )
 
 type DarwinCredentialStore struct{}
+
+func darwinCredentialCommand(secret []byte) (string, error) {
+	// security 交互模式使用 4096 字节输入缓冲；必须在修改前拒绝过长命令，避免截断。
+	option, value := "-w", string(secret)
+	if strings.ContainsAny(value, "\"'\\\r\n\t\x00") || value == "" {
+		option, value = "-X", hex.EncodeToString(secret)
+	}
+	command := "add-generic-password -U -s " + CredentialService + " -a " + CredentialAccount + " " + option + " \"" + value + "\"\n"
+	if len(command) >= 4096 {
+		return "", fmt.Errorf("登录信息过长，无法写入 macOS 钥匙串。原有系统登录信息未更改。")
+	}
+	return command, nil
+}
+
+func writeDarwinCredential(ctx context.Context, secret []byte) error {
+	// -U 原位更新保留既有访问控制；秘密只经 stdin 传递，不进入进程参数。
+	command, err := darwinCredentialCommand(secret)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
+	cmd.Stdin = strings.NewReader(command)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("无法更新 macOS 钥匙串中的登录信息: %w", err)
+	}
+	written, err := (&DarwinCredentialStore{}).Capture(ctx)
+	if err != nil {
+		return err
+	}
+	defer written.Clear()
+	if !written.Existed || !bytes.Equal(written.OriginalBytes, secret) {
+		return fmt.Errorf("macOS 钥匙串中的登录信息与写入内容不一致")
+	}
+	return nil
+}
 
 func deleteDarwinCredential(ctx context.Context) error {
 	err := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", CredentialService, "-a", CredentialAccount).Run()
@@ -41,6 +78,10 @@ func (s *DarwinCredentialStore) Capture(ctx context.Context) (*SystemCredentialS
 	if err == nil {
 		clean := strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")
 		clear(out)
+		// 回滚也使用相同的安全输入；原值不可恢复时，在任何写入前停止。
+		if _, err := darwinCredentialCommand([]byte(clean)); err != nil {
+			return nil, err
+		}
 		return &SystemCredentialSnapshot{
 			Backend:       "darwin",
 			Existed:       true,
@@ -69,18 +110,7 @@ func (s *DarwinCredentialStore) Inject(ctx context.Context, account model.Accoun
 	cCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	// 仅忽略不存在；权限或后端错误必须阻止后续写入。
-	if err := deleteDarwinCredential(cCtx); err != nil {
-		return err
-	}
-
-	// 2. 带 -A 参数新建条目，免除密码授权弹窗并赋予所有应用免警告访问权限
-	cmd := exec.CommandContext(cCtx, "/usr/bin/security", "add-generic-password", "-s", CredentialService, "-a", CredentialAccount, "-w", secret, "-A")
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("写入 macOS Keychain 凭据失败: %w", err)
-	}
-
-	return nil
+	return writeDarwinCredential(cCtx, []byte(secret))
 }
 
 func (s *DarwinCredentialStore) Restore(ctx context.Context, snapshot *SystemCredentialSnapshot) error {
@@ -94,18 +124,8 @@ func (s *DarwinCredentialStore) Restore(ctx context.Context, snapshot *SystemCre
 	cCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	// 先删除当前条目
-	if err := deleteDarwinCredential(cCtx); err != nil {
-		return err
-	}
-
-	// 若原先存在，按原样还原并带 -A 参数
 	if snapshot.Existed {
-		cmd := exec.CommandContext(cCtx, "/usr/bin/security", "add-generic-password", "-s", CredentialService, "-a", CredentialAccount, "-w", string(snapshot.OriginalBytes), "-A")
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("还原 macOS Keychain 凭据失败: %w", err)
-		}
+		return writeDarwinCredential(cCtx, snapshot.OriginalBytes)
 	}
-
-	return nil
+	return deleteDarwinCredential(cCtx)
 }
