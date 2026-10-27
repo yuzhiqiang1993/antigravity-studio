@@ -229,13 +229,13 @@ const PoolWindowCompactIndicator: React.FC<{
   return (
     <div className="flex items-center gap-1">
       <span
-        className="text-[11px] font-medium"
+        className="text-[12px] font-medium"
         style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
       >
         {label}
       </span>
       <span
-        className="font-mono text-[12px] font-bold"
+        className="font-mono text-[13px] font-bold"
         style={{
           color:
             quota != null
@@ -245,7 +245,6 @@ const PoolWindowCompactIndicator: React.FC<{
       >
         {quota != null ? `${percent}%` : '--'}
       </span>
-
     </div>
   );
 };
@@ -278,7 +277,7 @@ const PoolQuotaAction: React.FC<{
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="flex min-h-7 max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border px-2 py-1 transition-colors hover:brightness-[0.98]"
+          className="flex min-h-7 max-w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1 transition-colors hover:brightness-[0.98]"
           style={{
             backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
               isDark ? 35 : 50
@@ -288,21 +287,20 @@ const PoolQuotaAction: React.FC<{
             }%, transparent)`,
           }}
         >
-
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span
-              className="h-[7px] w-[7px] rounded-full"
+              className="h-2 w-2 rounded-full"
               style={{ backgroundColor: activeAccent }}
             />
             <span
-              className="text-[12px] font-bold"
+              className="text-[13px] font-bold"
               style={{ color: 'var(--studio-text-primary, #0F172A)' }}
             >
               {activeLabel}
             </span>
           </span>
           <span
-            className="h-3 w-px"
+            className="h-3.5 w-px"
             style={{
               backgroundColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${
                 isDark ? 35 : 50
@@ -383,7 +381,7 @@ const PoolQuotaRunway: React.FC<{
               {label}
             </span>
             <span
-              className="font-mono text-[12px] font-bold"
+              className="font-mono text-[13px] font-bold"
               style={{
                 color: quota ? quotaColorVar(quota.overallPercentage) : 'var(--studio-text-muted, #64748B)',
               }}
