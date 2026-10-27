@@ -48,6 +48,7 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
 const AccountSwitchDialog = React.lazy(() => import('./dialogs/AccountSwitchDialog').then(m => ({ default: m.AccountSwitchDialog })));
+
 const AccountWakeDialog = React.lazy(() => import('./dialogs/AccountWakeDialog').then(m => ({ default: m.AccountWakeDialog })));
 const AccountAPIDebugDialog = React.lazy(() => import('./dialogs/AccountAPIDebugDialog').then(m => ({ default: m.AccountAPIDebugDialog })));
 const AccountAnomalyDialog = React.lazy(() => import('./dialogs/AccountAnomalyDialog').then(m => ({ default: m.AccountAnomalyDialog })));
@@ -134,12 +135,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 8. 宿主状态与在途会话（真实运行态）
   const hosts = useOverviewStore((state) => state.hosts);
+  const refreshSwitchHosts = React.useCallback(() => useOverviewStore.getState().fetchHosts(true), []);
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [hostActiveEmails, setHostActiveEmails] = useState<{ ide: string; app_cli: string }>({
     ide: '',
     app_cli: '',
   });
-  const savedRestartHosts = useModelStore((state) => state.config?.last_switch_restart_hosts ?? null);
 
   // 9. 弹窗状态
   const [showAddModal, setShowAddModal] = useState(false);
@@ -147,6 +148,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [wakeAccountId, setWakeAccountId] = useState<string | null>(null);
   const [showSwitchModal, setShowSwitchModal] = useState(false);
   const [accountToSwitch, setAccountToSwitch] = useState<AccountInfo | null>(null);
+
   const [showAnomalyModal, setShowAnomalyModal] = useState(false);
   const [accountForAnomaly, setAccountForAnomaly] = useState<AccountInfo | null>(null);
   const [showTagsModal, setShowTagsModal] = useState(false);
@@ -1078,15 +1080,16 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           />
         )}
 
-      {/* 账号一键切号弹窗 (1:1 动态计算目标账号是否已激活在 IDE) */}
+
+      {/* 账号切换前确认需要重启的宿主 */}
       {showSwitchModal && accountToSwitch && (() => {
 
         return (
           <AccountSwitchDialog
             targetAccount={accountToSwitch}
             tier={resolveAccountTier(quotas[accountToSwitch.id])}
-            savedRestartHosts={savedRestartHosts}
             hosts={hosts}
+            onRefreshHosts={refreshSwitchHosts}
             isPrivacyMode={isPrivacyMode}
             isSwitching={false}
             isDark={isDark}
@@ -1110,28 +1113,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                   restartIde: payload.restartIde,
                   restartApp: payload.restartApp,
                   restartVsCode: payload.restartVsCode,
-                  rememberChoice: payload.rememberChoice,
                 });
 
-                const summary =
-                  report?.overallStatus === 'SUCCESS'
-                    ? t('accountsHostSwitchSuccess')
-                    : report?.overallStatus === 'WARNING'
-                      ? `${t('noticeSwitchPartial')}${report.errorMessage && !isPrivacyMode ? ` ${report.errorMessage}` : ''}`
-                      : report?.errorMessage && !isPrivacyMode
-                        ? `${t('accountsHostSwitchFailed')} ${report.errorMessage}`
-                        : t('accountsHostSwitchFailed');
+                const hasFailedTarget = Object.values(report?.targets ?? {}).some((target) => target.status === 'FAILED');
+                const switched = report?.primaryAccountUpdated && report.overallStatus !== 'ERROR';
+                const kind = switched ? (hasFailedTarget ? 'WARNING' : 'SUCCESS') : 'ERROR';
+                const summary = switched
+                  ? t(hasFailedTarget ? 'noticeSwitchPartial' : 'accountsHostSwitchSuccess')
+                  : t(report?.overallStatus === 'WARNING' ? 'accountsSwitchPrimaryNotUpdated' : 'accountsHostSwitchFailed');
 
-                if (report && report.overallStatus === 'SUCCESS') {
-                  notify.success(summary);
-                  finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'SUCCESS');
-                } else if (report && report.overallStatus === 'WARNING') {
-                  notify.warning(summary);
-                  finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'WARNING');
-                } else {
-                  notify.error(summary);
-                  finishSwitchFeedback(switchedAccountId, feedbackId, summary, 'ERROR');
-                }
+                if (kind === 'SUCCESS') notify.success(summary);
+                else if (kind === 'WARNING') notify.warning(summary);
+                else notify.error(summary);
+                finishSwitchFeedback(switchedAccountId, feedbackId, summary, kind);
 
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
@@ -1150,8 +1144,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 }
                 await useModelStore.getState().fetchConfig();
                 onRefresh();
-              } catch (err: any) {
-                const message = isPrivacyMode ? t('accountsHostSwitchFailed') : `${t('accountsHostSwitchFailed')} ${err?.message || t('commonError')}`;
+              } catch {
+                const message = t('accountsHostSwitchFailed');
                 notify.error(message);
                 finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
                 await StudioApi.syncHostAccounts().catch(() => []);
