@@ -797,7 +797,7 @@ export const enUS = {
   activityDetailReasoningTokens: "Thinking Tokens",
   activityDetailCacheReadTokens: "Cache Read Tokens",
   activityDetailUnattributedTokens: "Unattributed Tokens",
-  activityDetailErrorSection: "Error Details & Upstream Response",
+  activityDetailErrorSection: "Error Details",
   activityDetailErrorSource: "Error Source",
   activityErrorSourceUpstreamResponse: "Upstream provider response",
   activityErrorSourceUpstreamTransport: "Upstream network transport",

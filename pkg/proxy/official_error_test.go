@@ -1,0 +1,158 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func TestOfficialErrorActivity(t *testing.T) {
+	longMessage := strings.Repeat("错", 400)
+	for _, tc := range []struct {
+		name, path, body, want string
+		retry                  bool
+	}{
+		{"google error", "/v1internal:generateContent", `{"error":{"code":400,"message":"具体错误","status":"SECRET_STATUS","details":[{"secret":"SECRET_DETAIL"}]},"other":"SECRET_OTHER"}`, "具体错误", false},
+		{"stream path with JSON error", "/v1internal:streamGenerateContent", `{"error":{"message":"stream error"}}`, "stream error", false},
+		{"long unicode message", "/v1internal:generateContent", `{"error":{"message":"` + longMessage + `"}}`, strings.Repeat("错", 341), false},
+		{"oversized body", "/v1internal:generateContent", `{"error":{"message":"small"},"other":"` + strings.Repeat("x", maxOfficialErrorBodyBytes) + `"}`, "上游返回状态码 400", false},
+		{"malformed JSON", "/v1internal:generateContent", `{"error":{"message":"secret"}`, "上游返回状态码 400", false},
+		{"wrong structure", "/v1internal:generateContent", `{"message":"secret","error":{"message":{"text":"secret"}}}`, "上游返回状态码 400", false},
+		{"empty message", "/v1internal:generateContent", `{"error":{"message":" \n "}}`, "上游返回状态码 400", false},
+		{"invalid UTF-8", "/v1internal:generateContent", "{\"error\":{\"message\":\"" + string([]byte{0xff}) + "\"}}", "上游返回状态码 400", false},
+		{"control characters", "/v1internal:generateContent", `{"error":{"message":"first\nsecond\u0000third"}}`, "first second third", false},
+		{"final retry only", "/v1internal:generateContent", `{"error":{"message":"final error"}}`, "final error", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+			s.accountPool = nil
+			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer activity.Close()
+			s.activityStore = activity
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.ActivityPersistenceEnabled = true
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+				attempts++
+				status, body := http.StatusBadRequest, tc.body
+				if tc.retry && attempts == 1 {
+					status, body = http.StatusServiceUnavailable, `{"error":{"message":"earlier error"}}`
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}, "X-Secret": {"header-secret"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			w := runOfficialRecoveryRequest(t, s, tc.path, "primary-token")
+			if w.Code != http.StatusBadRequest || w.Body.String() != tc.body || w.Header().Get("X-Secret") != "header-secret" {
+				t.Fatalf("passthrough: status=%d body matches=%v header=%q", w.Code, w.Body.String() == tc.body, w.Header().Get("X-Secret"))
+			}
+			wantAttempts := 1
+			if tc.retry {
+				wantAttempts = 2
+			}
+			if attempts != wantAttempts {
+				t.Fatalf("attempts=%d want %d", attempts, wantAttempts)
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				page, err := activity.QueryLogs(1, 20, "", "", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range page.Items {
+					if entry.StatusCode != http.StatusBadRequest {
+						continue
+					}
+					if entry.ErrorMessage == nil || *entry.ErrorMessage != tc.want || !utf8.ValidString(*entry.ErrorMessage) || len(*entry.ErrorMessage) > maxOfficialErrorMessageBytes {
+						t.Fatalf("error message = %v, want %q", entry.ErrorMessage, tc.want)
+					}
+					if entry.ErrorSource == nil || *entry.ErrorSource != "UPSTREAM_RESPONSE" || entry.RetryCount != wantAttempts-1 {
+						t.Fatalf("source/retries: %+v", entry)
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no completed activity")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
+}
+
+type officialErrorReadFailure struct{ read bool }
+
+func (r *officialErrorReadFailure) Read(p []byte) (int, error) {
+	if !r.read {
+		r.read = true
+		return copy(p, `{"error":{"message":"incomplete"}}`), nil
+	}
+	return 0, errOfficialFixtureRead
+}
+
+var errOfficialFixtureRead = errors.New("upstream read failure")
+
+type officialErrorReaderFunc func([]byte) (int, error)
+
+func (f officialErrorReaderFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestOfficialErrorCaptureStreaming(t *testing.T) {
+	w := httptest.NewRecorder()
+	reads := 0
+	capture := &officialErrorCapture{reader: officialErrorReaderFunc(func(p []byte) (int, error) {
+		reads++
+		switch reads {
+		case 1:
+			return copy(p, `{"error":`), nil
+		case 2:
+			if w.Body.String() != `{"error":` || !w.Flushed {
+				t.Fatal("first chunk was not flushed before the next upstream read")
+			}
+			return copy(p, `{"message":"stream failure"}}`), nil
+		default:
+			return 0, io.EOF
+		}
+	})}
+	_, err := StreamSSEThroughWithStart(w, capture, time.Now(), nil)
+	if !errors.Is(err, errIncompleteSSE) || w.Body.String() != `{"error":{"message":"stream failure"}}` || capture.message() != "stream failure" {
+		t.Fatalf("body=%q error=%v message=%q", w.Body.String(), err, capture.message())
+	}
+}
+
+func TestOfficialErrorCaptureCancellation(t *testing.T) {
+	capture := &officialErrorCapture{reader: officialErrorReaderFunc(func([]byte) (int, error) {
+		return 0, context.Canceled
+	})}
+	transport := &responseTransportReader{Reader: capture}
+	_, err := StreamSSEThroughWithStart(httptest.NewRecorder(), transport, time.Now(), nil)
+	if !errors.Is(err, context.Canceled) || transport.errorSource(err) != "UPSTREAM_TRANSPORT" || capture.message() != "" {
+		t.Fatalf("error=%v source=%q message=%q", err, transport.errorSource(err), capture.message())
+	}
+}
+
+func TestOfficialErrorCaptureReadFailure(t *testing.T) {
+	capture := &officialErrorCapture{reader: &officialErrorReadFailure{}}
+	buf := make([]byte, 128)
+	n, err := capture.Read(buf)
+	if err != nil || string(buf[:n]) != `{"error":{"message":"incomplete"}}` {
+		t.Fatalf("first read: %q, %v", buf[:n], err)
+	}
+	_, err = capture.Read(buf)
+	if !errors.Is(err, errOfficialFixtureRead) || capture.message() != "" {
+		t.Fatalf("error=%v message=%q", err, capture.message())
+	}
+}
