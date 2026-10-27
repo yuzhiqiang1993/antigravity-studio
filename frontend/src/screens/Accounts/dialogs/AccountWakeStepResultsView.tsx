@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { maskEmail } from '../types';
+import { maskEmail, isClaudeEligibleAccount } from '../types';
 import {
   AccountWakeItemState,
   AccountWakeProgress,
@@ -433,12 +433,14 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                   activeColor="var(--md-sys-color-primary, #0284C7)"
                   inactiveText={t('accountsWakeWindowInactive')}
                 />
-                <QuotaStatusPill
-                  label="Claude"
-                  countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-                  activeColor="var(--md-sys-color-secondary, #6366F1)"
-                  inactiveText={t('accountsWakeWindowInactive')}
-                />
+                {wakeClaude && isClaudeEligibleAccount(account, snapshot) && (
+                  <QuotaStatusPill
+                    label="Claude"
+                    countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
+                    activeColor="var(--md-sys-color-secondary, #6366F1)"
+                    inactiveText={t('accountsWakeWindowInactive')}
+                  />
+                )}
               </div>
 
               {/* 折叠审计面板 */}

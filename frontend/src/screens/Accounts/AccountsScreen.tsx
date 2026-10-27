@@ -10,7 +10,6 @@ import { useOverviewStore } from '../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
-import { AccountModelTabBar } from './AccountModelTabBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { AccountCard } from './AccountCard';
 import {
@@ -726,26 +725,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           data-app-region="drag"
           style={dragRegionStyle}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <h1
               className="shrink-0 text-2xl font-bold tracking-tight"
               style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
             >
               {s.navAccounts || '账号'}
             </h1>
-
-            {/* 模型能力 Tab（仅当账号池中有支持 Claude 的账号时条件展示，合并置于左侧） */}
-            {claudeCount > 0 && (
-              <div className="shrink-0" style={noDragStyle}>
-                <AccountModelTabBar
-                  selectedTab={modelTab}
-                  onSelectTab={handleSelectModelTab}
-                  geminiCount={geminiCount}
-                  claudeCount={claudeCount}
-                  isDark={isDark}
-                />
-              </div>
-            )}
 
             {/* 订阅层级筛选条（点击只看该层级，再点回到全部） */}
             <div className="min-w-0" style={noDragStyle}>
@@ -816,6 +802,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                   if (!relaySavePending.current) setShowRelayConfigModal(true);
                 }}
                 modelTab={modelTab}
+                onSelectModelTab={handleSelectModelTab}
+                geminiCount={geminiCount}
+                claudeCount={claudeCount}
                 accounts={targetScopeAccounts}
                 quotas={quotas}
                 isDark={isDark}

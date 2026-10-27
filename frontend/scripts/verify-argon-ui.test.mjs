@@ -256,13 +256,24 @@ test('screen relay state never falls back to another group or unscoped serving I
 });
 
 test('tab control and AccountModelTab expose only Gemini / Claude', () => {
-  const { AccountModelTabBar: TabBar } = compile('AccountModelTabBar.tsx', ['AccountModelTabBar'], { React, StudioSegmented: 'segmented' });
+  const { AccountModelTabBar: TabBar } = compile('AccountModelTabBar.tsx', ['AccountModelTabBar'], {
+    React,
+    StudioSegmented: 'segmented',
+    useTranslation,
+  });
   let chosen;
   const tree = TabBar({ selectedTab: 'GEMINI', geminiCount: 10, claudeCount: 8, onSelectTab: (value) => { chosen = value; } });
   assert.deepEqual(Object.keys(accountTypes.AccountModelTab), ['GEMINI', 'CLAUDE']);
   assert.deepEqual(tree.props.options.map((option) => [option.value, option.count]), [['GEMINI', 10], ['CLAUDE', 8]]);
   tree.props.onChange('CLAUDE');
   assert.equal(chosen, 'CLAUDE');
+
+  // 验证调度模式下的选项文案融合
+  const dispatchTree = TabBar({ selectedTab: 'GEMINI', geminiCount: 16, claudeCount: 5, variant: 'dispatch', onSelectTab: () => {} });
+  assert.deepEqual(dispatchTree.props.options.map((option) => [option.value, option.label, option.count]), [
+    ['GEMINI', dictionary.accountsAggregatePoolShortTitle, 16],
+    ['CLAUDE', dictionary.accountsAggregatePoolClaudeShortTitle, 5],
+  ]);
 });
 
 function findAll(root, predicate) {
@@ -507,4 +518,72 @@ test('model tab bar renders conditionally when Claude accounts exist, and hides 
   assert.equal(resetIfNoClaude(0, 'CLAUDE'), 'GEMINI');
   assert.equal(resetIfNoClaude(2, 'CLAUDE'), 'CLAUDE');
   assert.equal(resetIfNoClaude(0, 'GEMINI'), 'GEMINI');
+});
+
+test('accounts without claude models completely hide claude UI (post-Nov-2 defense)', () => {
+  dictionary = zhCN;
+
+  // 1. 判定模型资格：即使是商业付费 Pro 账号，如果快照中无 Claude 模型/配额组，严格判定无 Claude 资格
+  const paidProAccount = { id: 'nov2-acc', profile: { tier: 'PRO' }, claude_status: 'AVAILABLE' };
+  const snapshotGeminiOnly = {
+    is_commercial_paid: true,
+    groups: [{ family: 'gemini', buckets: [] }],
+    models: [{ id: 'gemini-2.5-pro', family: 'gemini' }],
+  };
+  assert.equal(accountTypes.isClaudeEligibleAccount(paidProAccount, snapshotGeminiOnly), false);
+
+  // 2. AccountModelTabBar 在 claudeCount === 0 时直接返回 null
+  const { AccountModelTabBar: TabBar } = compile('AccountModelTabBar.tsx', ['AccountModelTabBar'], {
+    ...base,
+    StudioSegmented: () => React.createElement('div', { 'data-testid': 'segmented' }),
+  });
+  const tabBarElement = TabBar({
+    selectedTab: 'GEMINI',
+    onSelectTab: () => {},
+    geminiCount: 5,
+    claudeCount: 0,
+    variant: 'dispatch',
+  });
+  assert.equal(tabBarElement, null);
+
+  // 3. AccountPoolDashboard 在无 Claude 账号时回退展示单标题与漏斗图标，不渲染模型族切换 Tab
+  const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
+    ...base,
+    relayStrategyLabel: strategies.accountPoolStrategyLabel,
+    StudioTooltip: pass,
+    StudioSwitch: () => null,
+    StudioDropdownMenu: () => null,
+    StudioDropdownMenuItem: pass,
+    StudioCircularGauge: () => null,
+    SettingsIcon: icons.Settings,
+    ChevronDownIcon: icons.ChevronDown,
+    AccountModelTabBar: TabBar,
+  });
+  const markupNoClaude = renderToStaticMarkup(
+    React.createElement(Dashboard, {
+      relayConfig: { enabled: true, strategy: 'FAILOVER', candidate_min_percent: 20 },
+      accounts: [paidProAccount],
+      poolAccountCount: 1,
+      quotas: { 'nov2-acc': snapshotGeminiOnly },
+      modelTab: 'GEMINI',
+      geminiCount: 1,
+      claudeCount: 0,
+      onSelectModelTab: () => {},
+      onOpenRelayConfig: () => {},
+      onToggleRelayEnabled: () => {},
+    })
+  );
+  assert.ok(markupNoClaude.includes(dictionary.accountsGlobalScheduling));
+  assert.equal(markupNoClaude.includes('Claude 调度'), false);
+  assert.equal(markupNoClaude.includes('Claude 调度池'), false);
+
+  // 4. Relay 聚合弹窗在所有账号均无 Claude 模型时，不包含 opus55 选项且不渲染任何 Claude QuotaPill
+  const { props, render } = dialogHarness();
+  props.accounts = [paidProAccount];
+  props.quotas = { 'nov2-acc': snapshotGeminiOnly };
+  const tree = render();
+  const select = capabilitySelect(tree);
+  assert.deepEqual(select.props.options.map((o) => o.value), ['all', 'argon']);
+  const pills = findAll(tree, (node) => node.type?.name === 'QuotaPill');
+  assert.deepEqual(pills.map((p) => p.props.label), ['Gemini']);
 });

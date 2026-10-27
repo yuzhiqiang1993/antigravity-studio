@@ -12,6 +12,7 @@ import {
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
   PRESET_CANDIDATE_MIN_PERCENTS,
   maskEmail,
+  isClaudeEligibleAccount,
 } from '../types';
 import {
   DEFAULT_ACCOUNT_POOL_STRATEGY,
@@ -139,6 +140,22 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   }, [accounts, ideActiveEmail, appCliActiveEmail]);
 
   const candidates = accounts;
+  const hasClaudeAccounts = useMemo(
+    () => accounts.some((account) => isClaudeEligibleAccount(account, quotas[account.id])),
+    [accounts, quotas]
+  );
+
+  const capabilityOptions = useMemo(() => {
+    const opts = [
+      { value: 'all' as CapabilityFilter, label: t('accountsCapabilityAll') },
+      { value: 'argon' as CapabilityFilter, label: t('accountsSupportsArgon') },
+    ];
+    if (hasClaudeAccounts) {
+      opts.push({ value: 'opus55' as CapabilityFilter, label: t('accountsSupportsOpus55') });
+    }
+    return opts;
+  }, [hasClaudeAccounts, t]);
+
   const candidateTags = useMemo(
     () => Array.from(new Set(candidates.flatMap((account) => account.tags || []))).sort(),
     [candidates]
@@ -390,11 +407,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
             </div>
             <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full">
               <div title={t('accountsUnifiedPoolHint')}>
-                <StudioSelect value={capabilityFilter} onChange={setCapabilityFilter} size="sm" options={[
-                  { value: 'all', label: t('accountsCapabilityAll') },
-                  { value: 'argon', label: t('accountsSupportsArgon') },
-                  { value: 'opus55', label: t('accountsSupportsOpus55') },
-                ]} />
+                <StudioSelect value={capabilityFilter} onChange={setCapabilityFilter} size="sm" options={capabilityOptions} />
               </div>
               <FilterChip
                 label={t('relayDialogSelectAll')}
@@ -552,7 +565,9 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                       </div>
                     </div>
                     <QuotaPill label="Gemini" percent={geminiPercent} />
-                    <QuotaPill label="Claude" percent={claudePercent} />
+                    {hasClaudeAccounts && (
+                      <QuotaPill label="Claude" percent={claudePercent} />
+                    )}
                     <RankBadge rank={rank} />
                   </div>
                 );

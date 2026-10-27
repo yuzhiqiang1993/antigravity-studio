@@ -3,7 +3,7 @@ import { UserSearch, Search } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioCheckbox, StudioTextField } from '../StudioForm';
 import { useTranslation } from '../../../i18n';
-import { maskEmail } from '../types';
+import { maskEmail, isClaudeEligibleAccount } from '../types';
 import {
   AccountWakeProgress,
   QuotaStatusPill,
@@ -212,12 +212,14 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
                     activeColor="var(--md-sys-color-primary, #0284C7)"
                     inactiveText={t('accountsWakeWindowInactive')}
                   />
-                  <QuotaStatusPill
-                    label="Claude"
-                    countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-                    activeColor="var(--md-sys-color-secondary, #6366F1)"
-                    inactiveText={t('accountsWakeWindowInactive')}
-                  />
+                  {isClaudeEligibleAccount(account, snapshot) && (
+                    <QuotaStatusPill
+                      label="Claude"
+                      countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
+                      activeColor="var(--md-sys-color-secondary, #6366F1)"
+                      inactiveText={t('accountsWakeWindowInactive')}
+                    />
+                  )}
                 </div>
               </div>
             );
