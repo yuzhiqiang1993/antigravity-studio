@@ -20,6 +20,7 @@ import {
   WakeModelOption,
 } from './AccountWakeComponents';
 import { extractWakeModelOptions, mapBackendWakeProgress } from './accountWakeModelCatalog';
+import { isClaudeEligibleAccount } from '../types';
 
 /**
  * 一键唤醒三步向导
@@ -198,9 +199,15 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     Math.max(selectedCount, 1)
   );
 
+  const hasClaudeAccounts = useMemo(
+    () => accounts.some((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])),
+    [accounts, quotas]
+  );
+  const canWakeClaude = hasClaudeAccounts && claudeOptions.length > 0;
+
   const activeTargets: AccountWakeTarget[] = [];
   if (wakeGemini) activeTargets.push('GEMINI');
-  if (wakeClaude) activeTargets.push('CLAUDE');
+  if (canWakeClaude && wakeClaude) activeTargets.push('CLAUDE');
 
   const isRunning = progress.isRunning;
 
@@ -239,7 +246,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         );
       const geminiActive = isActive('gemini');
       const claudeActive = isActive('claude');
-      const inactive = (wakeGemini && !geminiActive) || (wakeClaude && !claudeActive);
+      const inactive = (wakeGemini && !geminiActive) || (canWakeClaude && wakeClaude && !claudeActive);
       if (inactive) inactiveIds.push(acc.id);
     });
 
@@ -277,7 +284,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         concurrency: effectiveConcurrency,
         prompt: wakePrompt.trim() || defaultPrompt,
         gemini_model: wakeGemini ? selectedGeminiModelId : undefined,
-        claude_model: wakeClaude ? selectedClaudeModelId : undefined,
+        claude_model: canWakeClaude && wakeClaude ? selectedClaudeModelId : undefined,
       });
     } catch (err: any) {
       notify.error(err?.message || t('accountsWakeStatusFailed'));
@@ -431,7 +438,8 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               <AccountWakeStepConfigureView
                 selectedCount={selectedCount}
                 wakeGemini={wakeGemini}
-                wakeClaude={wakeClaude}
+                wakeClaude={canWakeClaude && wakeClaude}
+                hasClaudeAccounts={canWakeClaude}
                 geminiOptions={geminiOptions}
                 claudeOptions={claudeOptions}
                 selectedGeminiModelId={selectedGeminiModelId}
@@ -459,7 +467,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                 expandedAccountIds={expandedAccountIds}
                 wakePrompt={wakePrompt}
                 wakeGemini={wakeGemini}
-                wakeClaude={wakeClaude}
+                wakeClaude={canWakeClaude && wakeClaude}
                 onToggleExpanded={(accountId) =>
                   setExpandedAccountIds((prev) =>
                     prev.includes(accountId)

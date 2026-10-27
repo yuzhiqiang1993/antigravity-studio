@@ -6,6 +6,7 @@ import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioSwitch } from './StudioForm';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from './StudioMenu';
 import { StudioCircularGauge } from './StudioCircularGauge';
+import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
 import { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
 export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
@@ -23,20 +24,33 @@ import {
 } from './types';
 
 
-/** 调度控制中枢：标题 + 开关 + 策略选择胶囊（1:1 对齐 PoolControls） */
+/** 调度控制中枢：标题 / 调度池 Tab + 开关 + 策略选择胶囊（1:1 对齐 PoolControls） */
 const PoolControls: React.FC<{
   relayConfig: AccountPoolRelayConfig;
   onToggleEnabled: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   modelTab: AccountModelTab;
+  onSelectModelTab?: (tab: AccountModelTab) => void;
+  geminiCount?: number;
+  claudeCount?: number;
   isDark: boolean;
   showTitle?: boolean;
-}> = ({ relayConfig, onToggleEnabled, onSelectStrategy, modelTab, isDark }) => {
+}> = ({
+  relayConfig,
+  onToggleEnabled,
+  onSelectStrategy,
+  modelTab,
+  onSelectModelTab,
+  geminiCount,
+  claudeCount,
+  isDark,
+}) => {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const isClaudeTab = modelTab === 'CLAUDE';
   const strategyName = relayStrategyLabel(relayConfig.strategy, t);
+  const hasClaudeAccounts = (claudeCount ?? 0) > 0;
 
   const titleText = t('accountsGlobalScheduling');
 
@@ -54,27 +68,39 @@ const PoolControls: React.FC<{
 
   return (
     <div className="flex items-center gap-2">
-      <div className="flex items-center gap-1.5">
-        <span
-          className="flex h-5 w-5 items-center justify-center rounded-full"
-          style={{ backgroundColor: iconContainerColor }}
-        >
-          <Filter
-            size={12}
-            style={{
-              color: relayConfig.enabled
-                ? iconAccent
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)',
-            }}
-          />
-        </span>
-        <span
-          className="truncate text-[12px] font-bold"
-          style={{ color: isClaudeTab ? iconAccent : 'var(--md-sys-color-on-surface, #0F172A)' }}
-        >
-          {titleText}
-        </span>
-      </div>
+      {hasClaudeAccounts && onSelectModelTab ? (
+        <AccountModelTabBar
+          size="xs"
+          variant="dispatch"
+          selectedTab={modelTab}
+          onSelectTab={onSelectModelTab}
+          geminiCount={geminiCount ?? 0}
+          claudeCount={claudeCount ?? 0}
+          isDark={isDark}
+        />
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <span
+            className="flex h-5 w-5 items-center justify-center rounded-full"
+            style={{ backgroundColor: iconContainerColor }}
+          >
+            <Filter
+              size={12}
+              style={{
+                color: relayConfig.enabled
+                  ? iconAccent
+                  : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)',
+              }}
+            />
+          </span>
+          <span
+            className="truncate text-[12px] font-bold"
+            style={{ color: isClaudeTab ? iconAccent : 'var(--md-sys-color-on-surface, #0F172A)' }}
+          >
+            {titleText}
+          </span>
+        </div>
+      )}
 
       <StudioSwitch checked={relayConfig.enabled} onCheckedChange={onToggleEnabled}
         label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>} />
@@ -449,6 +475,9 @@ export interface AccountPoolDashboardProps {
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   onUpdateCandidateMinPercent: (percent: number) => void;
   modelTab: AccountModelTab;
+  onSelectModelTab?: (tab: AccountModelTab) => void;
+  geminiCount?: number;
+  claudeCount?: number;
   isDark: boolean;
   containerWidth?: number;
 }
@@ -463,6 +492,9 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   onSelectStrategy,
   onUpdateCandidateMinPercent,
   modelTab,
+  onSelectModelTab,
+  geminiCount,
+  claudeCount,
   isDark,
   containerWidth = 1200,
 }) => {
@@ -487,6 +519,9 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
       onToggleEnabled={onToggleEnabled}
       onSelectStrategy={onSelectStrategy}
       modelTab={modelTab}
+      onSelectModelTab={onSelectModelTab}
+      geminiCount={geminiCount ?? accounts.length}
+      claudeCount={claudeCount ?? 0}
       isDark={isDark}
       showTitle={showTitle}
     />
@@ -522,7 +557,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
         </div>
       ) : (
         <>
-          <div className="flex w-full items-center justify-between">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
             {controls}
             {quotaAction}
           </div>

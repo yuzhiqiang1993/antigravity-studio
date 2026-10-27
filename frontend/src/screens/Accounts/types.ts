@@ -364,7 +364,8 @@ export function calculateExpiredAccountsCount(
  *
  * 快照权威排他原则：
  * 1. claudeStatus 明确 RESTRICTED → 直接判定无资格；
- * 2. 已有快照 → 快照为运行时权威数据，绝不回退静态推测；
+ * 2. 已有快照（非网络错误态）→ 快照为运行时权威数据，必须实际包含 Claude 模型或配额组；
+ *    若快照中完全不包含 Claude 模型（如官方取消 Claude 下发），即使是商业付费账号也无资格；
  * 3. 无快照（冷启动离线态）→ 静态推测：PRO 且未携带 "jio" 标签。
  */
 export function isClaudeEligibleAccount(
@@ -373,16 +374,17 @@ export function isClaudeEligibleAccount(
 ): boolean {
   if (normalizeAvailability(account.claude_status) === 'RESTRICTED') return false;
 
-  if (snapshot) {
-    const channelTier = effectiveProChannelTier(snapshot);
+  if (snapshot && !snapshot.isError) {
     const groups = snapshot.groups || [];
     const models = snapshot.models || [];
-    const hasQuota =
+    const hasClaude =
       groups.some((g) => (g.family || '').toLowerCase() === 'claude') ||
-      models.some((m) => (m.family || '').toLowerCase() === 'claude');
-    const hasClaudeAccess =
-      channelTier === 'COMMERCIAL_PAID' || channelTier === 'PROMO_EXPIRING';
-    return hasClaudeAccess || hasQuota;
+      models.some((m) => {
+        const fam = (m.family || '').toLowerCase();
+        const id = (m.id || '').toLowerCase();
+        return fam === 'claude' || id.includes('claude');
+      });
+    return hasClaude;
   }
 
   const tier = normalizeTier(account.profile?.tier);

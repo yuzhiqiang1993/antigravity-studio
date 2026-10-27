@@ -24,6 +24,7 @@ export interface AccountWakeStepConfigureViewProps {
   selectedCount: number;
   wakeGemini: boolean;
   wakeClaude: boolean;
+  hasClaudeAccounts?: boolean;
   geminiOptions: WakeModelOption[];
   claudeOptions: WakeModelOption[];
   selectedGeminiModelId: string;
@@ -45,6 +46,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
   selectedCount,
   wakeGemini,
   wakeClaude,
+  hasClaudeAccounts = true,
   geminiOptions,
   claudeOptions,
   selectedGeminiModelId,
@@ -65,10 +67,11 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
 
   const minConcurrency = 1;
   const maxConcurrency = Math.max(selectedCount, 1);
+  const showClaude = hasClaudeAccounts && claudeOptions.length > 0;
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5">
-      {/* 1. 目标模型族卡片（并排） */}
+      {/* 1. 目标模型族卡片（支持 Claude 账号时并排展示；无 Claude 账号时仅展示 Gemini 避免界面元素泄漏） */}
       <div className="flex w-full items-stretch gap-3">
         <ModelDeckCard
           checked={wakeGemini}
@@ -77,21 +80,24 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
           badge={t('accountsWakeTargetGeminiBadge')}
           options={geminiOptions}
           selectedModelId={selectedGeminiModelId}
+          canToggle={showClaude}
           onToggle={onToggleWakeGemini}
           onSelectModel={onSelectGeminiModel}
           fallbackIcon={<Sparkles size={14} />}
         />
-        <ModelDeckCard
-          checked={wakeClaude}
-          accentColor="var(--md-sys-color-secondary, #6366F1)"
-          title={t('accountsWakeTargetClaude')}
-          badge={t('accountsWakeTargetClaudeBadge')}
-          options={claudeOptions}
-          selectedModelId={selectedClaudeModelId}
-          onToggle={onToggleWakeClaude}
-          onSelectModel={onSelectClaudeModel}
-          fallbackIcon={<Zap size={14} />}
-        />
+        {showClaude && (
+          <ModelDeckCard
+            checked={wakeClaude}
+            accentColor="var(--md-sys-color-secondary, #6366F1)"
+            title={t('accountsWakeTargetClaude')}
+            badge={t('accountsWakeTargetClaudeBadge')}
+            options={claudeOptions}
+            selectedModelId={selectedClaudeModelId}
+            onToggle={onToggleWakeClaude}
+            onSelectModel={onSelectClaudeModel}
+            fallbackIcon={<Zap size={14} />}
+          />
+        )}
       </div>
 
       {/* 2. 并发数步进器 */}
@@ -230,6 +236,7 @@ const ModelDeckCard: React.FC<{
   badge: string;
   options: WakeModelOption[];
   selectedModelId: string;
+  canToggle?: boolean;
   onToggle: (checked: boolean) => void;
   onSelectModel: (modelId: string) => void;
   fallbackIcon: React.ReactNode;
@@ -240,6 +247,7 @@ const ModelDeckCard: React.FC<{
   badge,
   options,
   selectedModelId,
+  canToggle = true,
   onToggle,
   onSelectModel,
   fallbackIcon,
@@ -264,7 +272,11 @@ const ModelDeckCard: React.FC<{
     >
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <StudioCheckbox checked={checked} onCheckedChange={onToggle} />
+          <StudioCheckbox
+            checked={checked}
+            disabled={!canToggle}
+            onCheckedChange={canToggle ? onToggle : undefined}
+          />
           <span
             className="truncate text-[14px]"
             style={{
