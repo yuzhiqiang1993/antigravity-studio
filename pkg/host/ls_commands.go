@@ -20,6 +20,7 @@ func runProbeCommand(ctx context.Context, name string, args ...string) ([]byte, 
 	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	hideWindow(cmd)
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
 	if ctx.Err() != nil {

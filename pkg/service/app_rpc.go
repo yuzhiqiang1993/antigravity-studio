@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -75,14 +77,7 @@ func (s *StudioService) OpenExternalURL(target string) error {
 	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
 		return fmt.Errorf("仅允许打开 http/https 链接: %s", trimmed)
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", trimmed).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", trimmed).Start()
-	default:
-		return exec.Command("xdg-open", trimmed).Start()
-	}
+	return auth.OpenBrowserURL(context.Background(), trimmed)
 }
 
 // ShowWindow 呼出并聚焦主窗口

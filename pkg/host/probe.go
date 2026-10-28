@@ -287,9 +287,9 @@ func windowsProcessStartTime(nanoseconds int64) uint64 {
 }
 
 func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnapshot, error) {
-	// 执行 PowerShell 获取完整命令行与父进程 PID
+	// 执行 PowerShell 获取完整命令行与父进程 PID（隐式窗口避免前台闪烁）
 	psScript := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-CimInstance Win32_Process | ForEach-Object { $started = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } else { '' }; \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$started`t$($_.ExecutablePath)`t$($_.CommandLine)\" }"
-	out, err := p.run(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	out, err := p.run(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript)
 	if err != nil {
 		// tasklist 没有路径和命令行，不能据此确认宿主归属或安全终止进程。
 		return nil, fmt.Errorf("Windows process command-line discovery failed: %w", err)
