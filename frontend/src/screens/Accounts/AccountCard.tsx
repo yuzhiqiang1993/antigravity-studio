@@ -1719,7 +1719,12 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           }}
         />
       )}
-      <div className="relative flex flex-1 flex-col">{isCompact ? compactCardContent : cardContent}</div>
+      <div
+        key={isCompact ? 'compact' : 'full'}
+        className="relative flex flex-1 flex-col studio-card-content-fade"
+      >
+        {isCompact ? compactCardContent : cardContent}
+      </div>
     </StudioMarqueeBorder>
   );
 };

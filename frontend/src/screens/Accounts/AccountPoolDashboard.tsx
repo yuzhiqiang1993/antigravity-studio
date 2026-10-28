@@ -304,7 +304,7 @@ const PoolQuotaAction: React.FC<{
         >
           <span className="flex items-center gap-1.5">
             <span
-              className="h-2 w-2 rounded-full"
+              className="h-2 w-2 rounded-full transition-colors duration-200"
               style={{ backgroundColor: activeAccent }}
             />
             <span
