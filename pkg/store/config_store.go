@@ -92,7 +92,7 @@ func DefaultAppConfig() model.AppConfig {
 		ActivityRetentionDays:          7,
 		QuotaAutoRefreshEnabled:        true,
 		QuotaActiveIntervalSeconds:     60,
-		QuotaBackgroundIntervalSeconds: 600,
+		QuotaBackgroundIntervalSeconds: 1800,
 		AITitleModel:                   "gemini-3.8-flash-high",
 		HasCompletedOnboarding:         true,
 		SessionAutoRefreshSeconds:      60,
@@ -128,6 +128,10 @@ func (s *ConfigStore) load() error {
 	cfg.AccountPoolRelayConfig = relay
 	if cfg.GoProxyPort == previousDefaultGoProxyPort {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
+		migrated = true
+	}
+	if cfg.QuotaBackgroundIntervalSeconds == 0 || cfg.QuotaBackgroundIntervalSeconds == 600 {
+		cfg.QuotaBackgroundIntervalSeconds = 1800
 		migrated = true
 	}
 	if migrated {
