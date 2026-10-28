@@ -1,6 +1,8 @@
 import type { AppConfig, ActivityLog } from '../../types';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { parseModelIdentity, resolveLogModelLabel } from '../Overview/types';
+import { selectionReason } from '../Overview/tickerAttribution';
+import { maskActivityTextEmails } from './displayPrivacy';
 
 type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
@@ -147,3 +149,40 @@ export function activityCost(log: ActivityLog, en = false): { label: string; too
     return null;
   }
 }
+
+/**
+ * 账号调度徽标 Tooltip 文案（1:1 对齐中枢模块 TopologyTickerBar 的调度浮层规范）
+ */
+export function activityAccountTooltip(
+  log: ActivityLog,
+  strategyLabel?: string | null,
+  en = false,
+  displayEmailFn: (email: string) => string = (email) => email,
+  isPrivacy = false,
+): string {
+  const hostAccount = log.host_account_email ? displayEmailFn(log.host_account_email) : '';
+  const accountDisplay = log.routed_account_email ? displayEmailFn(log.routed_account_email) : '';
+  const rawReason = activityRoutingReason(log);
+  const target = accountDisplay || hostAccount;
+  const reasonText = target ? selectionReason(rawReason, target, en) : '';
+  const reason = isPrivacy ? maskActivityTextEmails(reasonText, true) : reasonText;
+
+  const hasDifferentHost = Boolean(hostAccount && accountDisplay && hostAccount !== accountDisplay);
+
+  if (hasDifferentHost) {
+    return [
+      en ? '【Relayed Dispatch】' : '【代跑调度】',
+      `${en ? 'Host Account' : '宿主账号'}: ${hostAccount}`,
+      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+      strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}`,
+      reason && `${en ? 'Reason' : '选号原因'}: ${reason}`,
+    ].filter(Boolean).join('\n');
+  }
+
+  return [
+    accountDisplay && `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+    strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}`,
+    reason && reason !== strategyLabel && `${en ? 'Reason' : '选号原因'}: ${reason}`,
+  ].filter(Boolean).join('\n');
+}
+
