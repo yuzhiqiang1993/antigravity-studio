@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import refresh from 'react-useanimations/lib/refresh';
+import { StudioIconButton } from '../../components/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import type { CustomDateRange } from '../../mygo';
@@ -389,32 +391,38 @@ export const UsageScreen: React.FC = () => {
             </div>
 
             {/* 4. 手动即时刷新按钮 */}
-            <StudioTooltip text={s.usageRefreshAction}>
-              <button
-                type="button"
-                aria-label={s.usageRefreshAction}
-                onClick={() => {
-                  if (!isLoading) void fetchStats(true);
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border transition-all duration-150 hover:bg-black/5 dark:hover:bg-white/10 hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)] active:scale-95 cursor-pointer select-none"
-                style={{
-                  height: 32,
-                  width: 32,
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
-                  borderColor: isLoading
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  color: isLoading
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--studio-icon-base, #334155)',
-                }}
-              >
+            <StudioIconButton
+              variant="outlined"
+              size={32}
+              animationSize={14}
+              animation={refresh}
+              playing={isLoading}
+              disabled={isLoading}
+              tooltip={s.usageRefreshAction}
+              onClick={() => {
+                if (!isLoading) void fetchStats(true);
+              }}
+              strokeColor={
+                isLoading
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-icon-base, #334155)'
+              }
+              icon={
                 <RefreshCw
                   size={14}
                   className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : ''}`}
                 />
-              </button>
-            </StudioTooltip>
+              }
+              className="rounded-lg transition-all duration-150 hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)]"
+              style={{
+                height: 32,
+                width: 32,
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+                borderColor: isLoading
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              }}
+            />
           </div>
         </StudioGlassSurface>
         {loadError !== null && (

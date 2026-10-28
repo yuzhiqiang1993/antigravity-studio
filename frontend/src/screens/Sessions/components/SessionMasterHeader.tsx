@@ -1,4 +1,7 @@
 import React, { useState, useMemo } from 'react';
+import refresh from 'react-useanimations/lib/refresh';
+import clock from 'react-useanimations/lib/clock';
+import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
 import {
   Search,
   X,
@@ -256,9 +259,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   onFilterChange({ ...state.currentFilter, selectedWorkspace: null });
                   setShowWorkspaceMenu(false);
                 }}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                  !selectedWs ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                }`}
+                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${!selectedWs ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                  }`}
               >
                 <span>{t('sessionsFilterAllWorkspaces' as never) || '全部工程'}</span>
                 <span className="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]">
@@ -280,9 +282,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                       onFilterChange({ ...state.currentFilter, selectedWorkspace: ws });
                       setShowWorkspaceMenu(false);
                     }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                      isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--studio-text-accent)]' : ''
-                    }`}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--studio-text-accent)]' : ''
+                      }`}
                   >
                     <div className="min-w-0 flex-1 pr-2">
                       <div className="truncate text-xs font-medium text-[var(--studio-text-primary,#0F172A)]">
@@ -348,9 +349,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                       onFilterChange({ ...state.currentFilter, sortOrder: opt });
                       setShowSortMenu(false);
                     }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                      isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                    }`}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                      }`}
                   >
                     <span>{label}</span>
                     {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />}
@@ -399,11 +399,10 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 disabled={!isGrouped}
                 onClick={onToggleAllGroups}
                 aria-label={allExpanded ? '全部折叠' : '全部展开'}
-                className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${
-                  isGrouped
+                className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${isGrouped
                     ? 'text-[var(--studio-text-accent)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
                     : 'cursor-default text-[var(--studio-text-muted,#94A3B8)] border-transparent opacity-40'
-                }`}
+                  }`}
               >
                 {isGrouped && allExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
@@ -444,43 +443,75 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
             }}
           >
-            <StudioTooltip text={t('sessionsRefresh' as never) || '刷新会话'}>
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing}
-                className="flex h-[34px] w-[34px] items-center justify-center rounded-l-lg text-[var(--studio-text-secondary,#334155)] transition-colors hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
-              >
-                <RefreshCw size={14} className={isRefreshing ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : undefined} />
-              </button>
-            </StudioTooltip>
+            <StudioAnimatedIcon
+              animation={refresh}
+              fallback={
+                <RefreshCw
+                  size={14}
+                  className={isRefreshing ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : undefined}
+                />
+              }
+              size={14}
+              disabled={isRefreshing}
+              playing={isRefreshing}
+              strokeColor={
+                isRefreshing
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-text-secondary, #334155)'
+              }
+              render={(events, animatedIcon) => (
+                <StudioTooltip text={t('sessionsRefresh' as never) || '刷新会话'}>
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    disabled={isRefreshing}
+                    {...events}
+                    className="flex h-[34px] w-[34px] items-center justify-center rounded-l-lg text-[var(--studio-text-secondary,#334155)] transition-colors hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 cursor-pointer"
+                  >
+                    {animatedIcon}
+                  </button>
+                </StudioTooltip>
+              )}
+            />
 
             <div className="h-4 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60" />
 
             <div className="relative">
-              <StudioTooltip
-                text={
+              <StudioAnimatedIcon
+                animation={clock}
+                fallback={<Timer size={13} />}
+                size={13}
+                strokeColor={
                   isAutoActive
-                    ? t('sessionsAutoRefreshActive' as never, { seconds: autoInterval }) || `自动刷新：每${autoInterval}秒（点击修改）`
-                    : t('sessionsAutoRefreshInactive' as never) || '自动刷新：已关闭（点击设置）'
+                    ? 'var(--md-sys-color-primary, #0284C7)'
+                    : 'var(--studio-text-muted, #64748B)'
                 }
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAutoRefreshMenu((v) => !v);
-                    setShowSortMenu(false);
-                    setShowWorkspaceMenu(false);
-                  }}
-                  className={`flex h-[34px] items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
-                    isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
-                  }`}
-                >
-                  <Timer size={13} />
-                  {isAutoActive && <span>{autoInterval}s</span>}
-                  <ChevronDown size={11} className="opacity-70" />
-                </button>
-              </StudioTooltip>
+                render={(events, animatedIcon) => (
+                  <StudioTooltip
+                    text={
+                      isAutoActive
+                        ? t('sessionsAutoRefreshActive' as never, { seconds: autoInterval }) || `自动刷新：每${autoInterval}秒（点击修改）`
+                        : t('sessionsAutoRefreshInactive' as never) || '自动刷新：已关闭（点击设置）'
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAutoRefreshMenu((v) => !v);
+                        setShowSortMenu(false);
+                        setShowWorkspaceMenu(false);
+                      }}
+                      {...events}
+                      className={`flex h-[34px] items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer ${isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
+                        }`}
+                    >
+                      {animatedIcon}
+                      {isAutoActive && <span>{autoInterval}s</span>}
+                      <ChevronDown size={11} className="opacity-70" />
+                    </button>
+                  </StudioTooltip>
+                )}
+              />
 
               <StudioDropdownMenu
                 open={showAutoRefreshMenu}
@@ -501,9 +532,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                         onAutoRefreshIntervalChange?.(sec);
                         setShowAutoRefreshMenu(false);
                       }}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                        isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                      }`}
+                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
+                        }`}
                     >
                       <span>{label}</span>
                       {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />}

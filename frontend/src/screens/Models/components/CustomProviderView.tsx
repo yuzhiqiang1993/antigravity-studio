@@ -1,5 +1,8 @@
 import React, { useMemo } from 'react';
 import { Server, Activity, Settings, Trash2, Layers, Copy } from 'lucide-react';
+import activity from 'react-useanimations/lib/activity';
+import settings from 'react-useanimations/lib/settings';
+import trash2 from 'react-useanimations/lib/trash2';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
@@ -197,29 +200,30 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
               style={
                 failedCount === 0
                   ? {
-                      backgroundColor: 'var(--studio-status-success-container, #DCFCE7)',
-                      borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 25%, transparent)',
-                      color: 'var(--studio-status-on-success-container, #064E3B)',
-                    }
+                    backgroundColor: 'var(--studio-status-success-container, #DCFCE7)',
+                    borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 25%, transparent)',
+                    color: 'var(--studio-status-on-success-container, #064E3B)',
+                  }
                   : {
-                      backgroundColor: 'var(--md-sys-color-error-container, #FEE2E2)',
-                      borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 25%, transparent)',
-                      color: 'var(--md-sys-color-on-error-container, #7F1D1D)',
-                    }
+                    backgroundColor: 'var(--md-sys-color-error-container, #FEE2E2)',
+                    borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 25%, transparent)',
+                    color: 'var(--md-sys-color-on-error-container, #7F1D1D)',
+                  }
               }
             >
               {failedCount === 0
                 ? fillTemplate(s.modelsPassedCount, { passed: passedCount, total: models.length })
                 : fillTemplate(s.modelsPassedWithFailed, {
-                    passed: passedCount,
-                    total: models.length,
-                    failed: failedCount,
-                  })}
+                  passed: passedCount,
+                  total: models.length,
+                  failed: failedCount,
+                })}
             </span>
           )}
 
           <ModernToolButton
             icon={<Activity size={14} />}
+            animation={activity}
             text={
               isProviderTesting
                 ? s.providerTesting
@@ -231,9 +235,15 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
             enabled={!isProviderTesting && models.length > 0}
             isLoading={isProviderTesting}
           />
-          <ModernToolButton icon={<Settings size={14} />} text={s.modelsEditConfig} onClick={onEditProvider} />
+          <ModernToolButton
+            icon={<Settings size={14} />}
+            animation={settings}
+            text={s.modelsEditConfig}
+            onClick={onEditProvider}
+          />
           <ModernToolButton
             icon={<Trash2 size={14} />}
+            animation={trash2}
             text={s.modelsDeleteProvider}
             isDestructive
             isTonal={false}

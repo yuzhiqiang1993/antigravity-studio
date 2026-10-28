@@ -1,4 +1,11 @@
 import React, { useMemo, useState } from 'react';
+import refresh from 'react-useanimations/lib/refresh';
+import clock from 'react-useanimations/lib/clock';
+import visibility from 'react-useanimations/lib/visibility';
+import moreVertical from 'react-useanimations/lib/moreVertical';
+import grid from 'react-useanimations/lib/grid';
+import list from 'react-useanimations/lib/list';
+import userPlus from 'react-useanimations/lib/userPlus';
 import {
   Zap,
   Copy,
@@ -8,6 +15,7 @@ import {
   Tags,
   LayoutGrid,
   Rows3,
+  UserPlus,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -15,7 +23,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   MoreVertIcon,
-  AddIcon,
   SortIcon,
   ChevronDownIcon,
   ArrowDownwardIcon,
@@ -23,7 +30,6 @@ import {
 } from '../../components/icons/StudioIcons';
 import type { AccountInfo } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import { StudioButton } from '../../components/StudioButton';
 import { StudioIconButton } from '../../components/StudioIconButton';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from './StudioMenu';
@@ -189,12 +195,22 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
     quotaAutoRefreshEnabled &&
     (quotaActiveIntervalSeconds > 0 || quotaBackgroundIntervalSeconds > 0);
 
-  const autoRefreshTooltip = quotaAutoRefreshEnabled
-    ? t('accountsAutoRefreshTooltip', {
-        activeSec: quotaActiveIntervalSeconds,
-        bgMin: Math.floor(quotaBackgroundIntervalSeconds / 60),
+  const formatIntervalText = (sec: number) => {
+    if (sec >= 3600 && sec % 3600 === 0) {
+      return `${sec / 3600} ${t('quotaRefreshUnitHour' as never) || '小时'}`;
+    }
+    if (sec >= 60 && sec % 60 === 0) {
+      return `${sec / 60} ${t('quotaRefreshUnitMinute' as never) || '分钟'}`;
+    }
+    return `${sec} ${t('quotaRefreshUnitSecond' as never) || '秒'}`;
+  };
+
+  const autoRefreshTooltip = isAutoRefreshActive
+    ? t('accountsAutoRefreshActiveTooltip' as never, {
+        activeDesc: formatIntervalText(quotaActiveIntervalSeconds),
+        bgDesc: formatIntervalText(quotaBackgroundIntervalSeconds),
       })
-    : t('accountsAutoRefreshTooltip', { activeSec: 0, bgMin: 0 });
+    : t('accountsAutoRefreshDisabledTooltip' as never);
 
   const chipContainer = hasPreference
     ? 'var(--md-sys-color-primary-container, #E0F2FE)'
@@ -304,18 +320,8 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
           </div>
         </div>
 
-        {/* 右侧：添加账号 + 辅助图标组 */}
-        <div className="flex shrink-0 items-center gap-2">
-          <StudioTooltip text={t('accountsAddAccountTooltip')}>
-            <StudioButton
-              size="md"
-              icon={<AddIcon size={16} />}
-              onClick={onAddAccountClick}
-            >
-              {t('accountsAddAccount')}
-            </StudioButton>
-          </StudioTooltip>
-
+        {/* 右侧：操作图标组 */}
+        <div className="flex shrink-0 items-center">
           <div
             className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
             style={{
@@ -325,7 +331,24 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
             }}
           >
-            {/* 1. 刷新全量配额 */}
+            {/* 1. 添加账号 */}
+            <StudioIconButton
+              variant="text"
+              size={36}
+              onClick={onAddAccountClick}
+              tooltip={t('accountsAddAccountTooltip')}
+              animation={userPlus}
+              interaction="hover"
+              strokeColor="var(--md-sys-color-primary, #0284C7)"
+              icon={
+                <UserPlus
+                  size={18}
+                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                />
+              }
+            />
+
+            {/* 2. 刷新全量配额 */}
             <StudioIconButton
               variant="text"
               size={36}
@@ -351,6 +374,12 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               size={36}
               onClick={onOpenQuotaRefreshConfigDialog}
               tooltip={autoRefreshTooltip}
+              animation={clock}
+              strokeColor={
+                isAutoRefreshActive
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-icon-base, #334155)'
+              }
               icon={
                 <TimerIcon
                   size={18}
@@ -369,6 +398,12 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               size={36}
               onClick={onToggleCompactMode}
               tooltip={isCompactMode ? t('accountsViewModeNormalTooltip') : t('accountsViewModeCompactTooltip')}
+              animation={isCompactMode ? list : grid}
+              strokeColor={
+                isCompactMode
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-icon-base, #334155)'
+              }
               icon={
                 isCompactMode ? (
                   <Rows3 size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
@@ -384,6 +419,14 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               size={36}
               onClick={onTogglePrivacyMode}
               tooltip={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
+              animation={visibility}
+              interaction="click-toggle"
+              active={isPrivacyMode}
+              strokeColor={
+                isPrivacyMode
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-icon-base, #334155)'
+              }
               icon={
                 isPrivacyMode ? (
                   <EyeOffIcon size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
@@ -404,11 +447,14 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   total: claudeScreeningTotalCount,
                 })}
                 className="border border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                animation={refresh}
+                playing={true}
+                strokeColor="#EA580C"
                 icon={<RefreshIcon size={16} className="animate-spin" />}
               />
             )}
 
-            {/* 4. 更多操作 */}
+            {/* 5. 更多操作 */}
             <div className="relative">
               <StudioIconButton
                 variant="text"
@@ -422,13 +468,25 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                       })
                     : t('accountsMoreActionsTooltip')
                 }
+                animation={isWakeRunning ? refresh : moreVertical}
+                interaction={isWakeRunning ? undefined : 'hover-replay'}
+                playing={isWakeRunning}
+                strokeColor={
+                  moreMenuOpen || isWakeRunning
+                    ? 'var(--md-sys-color-primary, #0284C7)'
+                    : 'var(--studio-icon-base, #334155)'
+                }
                 icon={
                   isWakeRunning ? (
                     <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
                   ) : (
                     <MoreVertIcon
                       size={18}
-                      style={{ color: 'var(--studio-icon-base, #334155)' }}
+                      style={{
+                        color: moreMenuOpen
+                          ? 'var(--md-sys-color-primary, #0284C7)'
+                          : 'var(--studio-icon-base, #334155)',
+                      }}
                     />
                   )
                 }

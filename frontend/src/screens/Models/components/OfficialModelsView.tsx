@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn } from 'lucide-react';
 import refresh from 'react-useanimations/lib/refresh';
+import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
@@ -148,6 +149,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <ModernToolButton
             icon={<Activity size={14} />}
+            animation={activity}
             text={s.modelsTestConnection}
             onClick={onTestConnection}
             enabled={!isTesting && hasAccounts}
