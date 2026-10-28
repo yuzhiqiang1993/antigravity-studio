@@ -700,23 +700,113 @@ func (s *StudioService) firstUsableAccount() *model.AccountInfo {
 	return nil
 }
 
+// allSessionRootsFor 查找包含指定会话物理数据或索引的所有物理根目录。
+func (s *StudioService) allSessionRootsFor(sessionID string) []sessionRoot {
+	var matched []sessionRoot
+	seenPaths := make(map[string]bool)
+	for _, root := range s.sessionRoots() {
+		cleanRoot := filepath.Clean(root.rootDir)
+		if seenPaths[cleanRoot] {
+			continue
+		}
+		found := false
+		for _, suffix := range []string{".db", ".pb"} {
+			path := filepath.Join(root.rootDir, "conversations", sessionID+suffix)
+			if entry, err := os.Lstat(path); err == nil && !entry.IsDir() {
+				found = true
+				break
+			}
+		}
+		if !found {
+			brain := filepath.Join(root.rootDir, "brain", sessionID)
+			if entry, err := os.Lstat(brain); err == nil && entry.IsDir() {
+				found = true
+			}
+		}
+		if !found {
+			if db, err := openSessionSummary(root.rootDir); err == nil && db != nil {
+				var count int
+				if err := db.QueryRow("SELECT COUNT(1) FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&count); err == nil && count > 0 {
+					found = true
+				}
+				_ = db.Close()
+			}
+		}
+		if found {
+			seenPaths[cleanRoot] = true
+			matched = append(matched, root)
+		}
+	}
+	return matched
+}
+
 // RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
+// 若会话在多个物理根目录存在（归属有歧义），不阻止修改标题，而是将所有存在的物理位置及其宿主索引全部更新。
 func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
+	if !session.IsValidSessionID(sessionID) {
+		return fmt.Errorf("无效会话 ID: %q", sessionID)
+	}
+
+	// 1. 尝试常规单一安全目标
 	root, ideScope, target, err := s.safeSessionMutationTarget(sessionID)
-	if err != nil {
-		return err
-	}
-	if err := s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
-		meta["customTitle"], _ = json.Marshal(newTitle)
+	if err == nil {
+		if err := s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
+			meta["customTitle"], _ = json.Marshal(newTitle)
+			return nil
+		}); err != nil {
+			return err
+		}
+		if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
+			return fmt.Errorf("会话 %s 本地标题已提交，但汇总库更新失败: %w", sessionID, err)
+		}
+		if err := s.syncHostSessionRename(root, ideScope, target, sessionID, newTitle); err != nil {
+			return fmt.Errorf("会话 %s 本地标题已提交，但宿主索引更新失败: %w", sessionID, err)
+		}
 		return nil
-	}); err != nil {
+	}
+
+	// 2. 若报错并非多个物理根目录歧义，直接返回具体错误
+	if !strings.Contains(err.Error(), "在多个物理根目录存在") {
 		return err
 	}
-	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
-		return fmt.Errorf("会话 %s 本地标题已提交，但汇总库更新失败: %w", sessionID, err)
+
+	// 3. 归属有歧义时：不应阻止修改标题，而是将所有存在的物理位置全部更新
+	matchedRoots := s.allSessionRootsFor(sessionID)
+	if len(matchedRoots) == 0 {
+		return err
 	}
-	if err := s.syncHostSessionRename(root, ideScope, target, sessionID, newTitle); err != nil {
-		return fmt.Errorf("会话 %s 本地标题已提交，但宿主索引更新失败: %w", sessionID, err)
+
+	updatedCount := 0
+	var updateErrors []error
+	for _, r := range matchedRoots {
+		if metaErr := s.updateSessionCustomMeta(r, sessionID, func(meta map[string]json.RawMessage) error {
+			meta["customTitle"], _ = json.Marshal(newTitle)
+			return nil
+		}); metaErr != nil {
+			updateErrors = append(updateErrors, metaErr)
+			continue
+		}
+		_, _ = execSessionSummary(r.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID)
+
+		targetHost := model.HostType("")
+		var ideSc *host.ScopedSessionIndex
+		switch r.sourceType {
+		case model.SessionSourceStandaloneApp:
+			targetHost = model.HostTypeApp
+		case model.SessionSourceIDE:
+			targetHost = model.HostTypeIDE
+			if sc, scErr := sessionIndexScope(r); scErr == nil {
+				ideSc = &sc
+			}
+		case model.SessionSourceCLI:
+			targetHost = model.HostTypeCLI
+		}
+		_ = s.syncHostSessionRename(r, ideSc, targetHost, sessionID, newTitle)
+		updatedCount++
+	}
+
+	if updatedCount == 0 && len(updateErrors) > 0 {
+		return errors.Join(updateErrors...)
 	}
 	return nil
 }
