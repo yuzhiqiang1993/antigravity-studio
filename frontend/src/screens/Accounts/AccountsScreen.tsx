@@ -134,7 +134,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 7. 配额自动刷新设置 (真实持久化状态)
   const quotaAutoRefreshEnabled = useModelStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
   const quotaActiveIntervalSeconds = useModelStore((state) => state.config?.quota_active_interval_seconds ?? 60);
-  const quotaBackgroundIntervalSeconds = useModelStore((state) => state.config?.quota_background_interval_seconds ?? 600);
+  const quotaBackgroundIntervalSeconds = useModelStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
 
   // 8. 宿主状态与在途会话（真实运行态）
   const hosts = useOverviewStore((state) => state.hosts);

@@ -20,13 +20,35 @@ export interface QuotaRefreshConfigDialogProps {
   isDark: boolean;
 }
 
-const PRESET_INTERVALS = [
-  { label: '30 秒', seconds: 30, desc: '最灵敏' },
-  { label: '1 分钟', seconds: 60, desc: '推荐' },
-  { label: '5 分钟', seconds: 300, desc: '平衡' },
-  { label: '15 分钟', seconds: 900, desc: '省资源' },
-  { label: '30 分钟', seconds: 1800, desc: '极省' },
+interface IntervalPreset {
+  label: string;
+  seconds: number;
+  desc: string;
+}
+
+const getActivePresets = (t: (key: string) => string): IntervalPreset[] => [
+  { label: '30 秒', seconds: 30, desc: t('quotaRefreshActiveDesc30s') || '快速感知' },
+  { label: '1 分钟', seconds: 60, desc: t('quotaRefreshActiveDesc1m') || '推荐' },
+  { label: '5 分钟', seconds: 300, desc: t('quotaRefreshActiveDesc5m') || '偶有延迟' },
+  { label: '15 分钟', seconds: 900, desc: t('quotaRefreshActiveDesc15m') || '延迟明显' },
+  { label: '30 分钟', seconds: 1800, desc: t('quotaRefreshActiveDesc30m') || '极少同步' },
 ];
+
+const getBackgroundPresets = (t: (key: string) => string): IntervalPreset[] => [
+  { label: '30 秒', seconds: 30, desc: t('quotaRefreshBgDesc30s') || '过频易限流' },
+  { label: '1 分钟', seconds: 60, desc: t('quotaRefreshBgDesc1m') || '偏频' },
+  { label: '5 分钟', seconds: 300, desc: t('quotaRefreshBgDesc5m') || '偏快' },
+  { label: '15 分钟', seconds: 900, desc: t('quotaRefreshBgDesc15m') || '平稳' },
+  { label: '30 分钟', seconds: 1800, desc: t('quotaRefreshBgDesc30m') || '推荐' },
+];
+
+const formatIntervalDisplay = (seconds: number, presets: IntervalPreset[]) => {
+  const matched = presets.find((p) => p.seconds === seconds);
+  if (matched) return matched.label;
+  if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600} 小时`;
+  if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60} 分钟`;
+  return `${seconds} 秒`;
+};
 
 export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> = ({
   open,
@@ -40,15 +62,18 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(initialEnabled);
   const [activeSeconds, setActiveSeconds] = useState(initialActive || 60);
-  const [bgSeconds, setBgSeconds] = useState(initialBg || 600);
+  const [bgSeconds, setBgSeconds] = useState(initialBg === 600 ? 1800 : (initialBg || 1800));
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+
+  const activePresets = getActivePresets(t as (key: string) => string);
+  const backgroundPresets = getBackgroundPresets(t as (key: string) => string);
 
   useEffect(() => {
     if (!open || savingRef.current) return;
     setEnabled(initialEnabled);
-    setActiveSeconds(initialActive);
-    setBgSeconds(initialBg);
+    setActiveSeconds(initialActive || 60);
+    setBgSeconds(initialBg === 600 ? 1800 : (initialBg || 1800));
   }, [open, initialEnabled, initialActive, initialBg]);
 
   if (!open) return null;
@@ -139,14 +164,14 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                   {t('quotaRefreshActiveTitle' as never) || '活跃服务中账号同步间隔'}
                 </span>
                 <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
-                  {PRESET_INTERVALS.find((p) => p.seconds === activeSeconds)?.label || `${activeSeconds} 秒`}
+                  {formatIntervalDisplay(activeSeconds, activePresets)}
                 </span>
               </div>
               <p className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-                {t('quotaRefreshActiveSectionDesc' as never) || 'IDE 与代理当前正在使用的账号'}
+                {t('quotaRefreshActiveSectionDesc' as never) || '当前正在执行会话的账号。刷新越快，额度用尽时自动切号越平滑，但上游查额度请求也更频繁。'}
               </p>
               <div className="grid grid-cols-5 gap-1.5 pt-1">
-                {PRESET_INTERVALS.map((p) => {
+                {activePresets.map((p) => {
                   const isSel = p.seconds === activeSeconds;
                   return (
                     <button
@@ -160,7 +185,15 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       }`}
                     >
                       <span>{p.label}</span>
-                      <span className="text-[10px] text-[var(--studio-text-muted,#64748B)] mt-0.5">{p.desc}</span>
+                      <span
+                        className={`text-[10px] mt-0.5 ${
+                          isSel
+                            ? 'text-[var(--studio-text-accent)] opacity-90'
+                            : 'text-[var(--studio-text-muted,#64748B)]'
+                        }`}
+                      >
+                        {p.desc}
+                      </span>
                     </button>
                   );
                 })}
@@ -171,17 +204,17 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-                  {t('quotaRefreshBackgroundTitle' as never) || '备用候选账号同步间隔'}
+                  {t('quotaRefreshBackgroundTitle' as never) || '其他账号同步间隔'}
                 </span>
                 <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
-                  {PRESET_INTERVALS.find((p) => p.seconds === bgSeconds)?.label || `${bgSeconds} 秒`}
+                  {formatIntervalDisplay(bgSeconds, backgroundPresets)}
                 </span>
               </div>
               <p className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-                {t('quotaRefreshBackgroundSectionDesc' as never) || '备用账号池，保持额度数据最新以备接力'}
+                {t('quotaRefreshBackgroundSectionDesc' as never) || '当前无会话的闲置账号。平时无额度消耗，主要用于等待 5 小时周期恢复，建议保持较长间隔避免被限流。'}
               </p>
               <div className="grid grid-cols-5 gap-1.5 pt-1">
-                {PRESET_INTERVALS.map((p) => {
+                {backgroundPresets.map((p) => {
                   const isSel = p.seconds === bgSeconds;
                   return (
                     <button
@@ -195,7 +228,15 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       }`}
                     >
                       <span>{p.label}</span>
-                      <span className="text-[10px] text-[var(--studio-text-muted,#64748B)] mt-0.5">{p.desc}</span>
+                      <span
+                        className={`text-[10px] mt-0.5 ${
+                          isSel
+                            ? 'text-[var(--studio-text-accent)] opacity-90'
+                            : 'text-[var(--studio-text-muted,#64748B)]'
+                        }`}
+                      >
+                        {p.desc}
+                      </span>
                     </button>
                   );
                 })}
