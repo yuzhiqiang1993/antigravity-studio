@@ -122,6 +122,28 @@ func TestTitleGenerationContract(t *testing.T) {
 	}
 }
 
+func TestLocalSemanticRefine(t *testing.T) {
+	// 针对单句输入“仔细熟悉整体项目”，应规范化动词并生成 4 个语义完整连贯的候选，绝不能出现单一的“整体项目”
+	titles := LocalSemanticRefine("仔细熟悉整体项目")
+	if len(titles) != 4 {
+		t.Fatalf("expected 4 candidates, got %d: %v", len(titles), titles)
+	}
+	if titles[0] != "熟悉整体项目" {
+		t.Fatalf("expected first title to be '熟悉整体项目', got %q", titles[0])
+	}
+	for _, title := range titles {
+		if title == "整体项目" {
+			t.Fatalf("title should not be bare noun '整体项目': %v", titles)
+		}
+	}
+
+	// 空输入兜底应返回 4 个默认工程任务标题
+	emptyTitles := LocalSemanticRefine("")
+	if len(emptyTitles) != 4 {
+		t.Fatalf("expected 4 candidates for empty input, got %d", len(emptyTitles))
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

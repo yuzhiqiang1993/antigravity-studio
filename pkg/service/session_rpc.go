@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -526,6 +527,17 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 			client = s.clientRegistry.GetAPIClient(active)
 		}
 
+		// 若当前账号持有 RefreshToken 且 AccessToken 已过期或缺失，则预先完成刷新续期
+		if store.IsOAuthTokenExpired(active.Tokens) && strings.TrimSpace(active.Tokens.RefreshToken) != "" {
+			if newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(context.Background(), active.Tokens.RefreshToken, active, s.clientRegistry); err == nil && newToken != "" {
+				active.Tokens.AccessToken = newToken
+				active.Tokens.ExpiryTimestamp = expiresAt
+				if s.accountStore != nil {
+					_ = s.accountStore.UpdateTokens(active.Profile.Email, active.Tokens, "", "")
+				}
+			}
+		}
+
 		request := session.TitleRequest{
 			Conversation:   contextText,
 			CurrentTitle:   currentTitle,
@@ -536,6 +548,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 			request.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
 		}
 
+		var lastErr error
 		// 选中的模型决定走哪条链路：
 		// Gemini 走官方 CloudCode 原生端点；其它供应商（BYOK 等）只能由本地代理按配置路由。
 		if isGeminiModel(cfg.AITitleModel) {
@@ -547,6 +560,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 					return titles, nil
 				}
 				if err != nil {
+					lastErr = err
 					log.Printf("[Title] 模型 %s 生成失败: %v", modelID, err)
 				}
 			}
@@ -559,13 +573,19 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 			if err == nil && len(titles) > 0 {
 				return titles, nil
 			}
+			lastErr = err
 			log.Printf("[Title] 模型 %s 经本地代理生成失败: %v", cfg.AITitleModel, err)
 		} else {
-			log.Printf("[Title] 模型 %s 需要本地代理路由，但代理端口不可用", cfg.AITitleModel)
+			lastErr = fmt.Errorf("模型 %s 需要本地代理路由，但代理端口不可用", cfg.AITitleModel)
+			log.Printf("[Title] %v", lastErr)
+		}
+
+		if lastErr != nil {
+			log.Printf("[Title] 云端大模型标题生成未就绪 (最近错误: %v)，平滑降级至本地语义提炼", lastErr)
 		}
 	}
 
-	// 云端不可用时仍给真实内容派生的候选，绝不返回固定假数据
+	// 云端不可用时仍给真实内容派生的候选，绝不返回固定假数据，且保证候选数量充盈完整
 	return session.LocalSemanticRefine(contextText), nil
 }
 
