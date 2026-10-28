@@ -394,7 +394,7 @@ export const UsageScreen: React.FC = () => {
             <StudioIconButton
               variant="outlined"
               size={32}
-              animationSize={14}
+              animationSize={16}
               animation={refresh}
               playing={isLoading}
               disabled={isLoading}

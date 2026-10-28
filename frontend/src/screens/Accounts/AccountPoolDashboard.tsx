@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import settings from 'react-useanimations/lib/settings';
+import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
@@ -128,25 +130,38 @@ const PoolSettingsButton: React.FC<{ onOpenSettings: () => void; isDark: boolean
 }) => {
   const { t } = useTranslation();
   return (
-    <StudioTooltip text={t('accountsRelayConfigureBtn')}>
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        aria-label={t('accountsRelayConfigureBtn')}
-        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border transition-colors hover:brightness-[0.97]"
-        style={{
-          backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
-            isDark ? 35 : 50
-          }%, transparent)`,
-          borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${
-            isDark ? 35 : 45
-          }%, transparent)`,
-          color: 'var(--studio-icon-base, #334155)',
-        }}
-      >
-        <SettingsIcon size={14} />
-      </button>
-    </StudioTooltip>
+    <StudioAnimatedIcon
+      animation={settings}
+      fallback={<SettingsIcon size={14} />}
+      size={14}
+      strokeColor="var(--studio-icon-base, #334155)"
+      interaction="hover"
+      render={(events, animatedIcon) => (
+        <StudioTooltip text={t('accountsRelayConfigureBtn')}>
+          <button
+            type="button"
+            {...events}
+            onClick={(e) => {
+              events.onClick?.(e);
+              onOpenSettings();
+            }}
+            aria-label={t('accountsRelayConfigureBtn')}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border transition-colors hover:brightness-[0.97]"
+            style={{
+              backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
+                isDark ? 35 : 50
+              }%, transparent)`,
+              borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${
+                isDark ? 35 : 45
+              }%, transparent)`,
+              color: 'var(--studio-icon-base, #334155)',
+            }}
+          >
+            {animatedIcon}
+          </button>
+        </StudioTooltip>
+      )}
+    />
   );
 };
 

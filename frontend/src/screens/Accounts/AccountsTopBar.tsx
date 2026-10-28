@@ -355,6 +355,13 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               disabled={isRefreshingQuotas}
               onClick={onRefreshAllQuotas}
               tooltip={t('accountsRefreshAllTooltip')}
+              animation={refresh}
+              playing={isRefreshingQuotas}
+              strokeColor={
+                isRefreshingQuotas
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-icon-base, #334155)'
+              }
               icon={
                 <RefreshIcon
                   size={18}
