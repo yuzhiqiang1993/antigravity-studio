@@ -57,9 +57,14 @@ export const ModelListTokens = {
 } as const;
 
 /**
- * Token 维度语义色（低饱和版）。
+ * Token 维度语义色（基于主题色与高辨识度数据可视化体系）。
  *
- * 保留输入/缓存/输出/思考四类区分，但降低饱和度与亮度，避免在浅色主题下刺眼。
+ * 采用色相环四极分布（蓝、橙、绿、紫），杜绝相邻维度色相粘连：
+ * - input: 动态映射当前系统主题主色 (Primary Sky/Blue, ~200°)，承载主输入与会话核心基调；
+ * - cacheRead: 活力暖橙 (Orange, ~22°)，与主题主色天蓝构成 178° 极致冷暖互补对比，一眼即辨；
+ * - output: 生机翡翠绿 (Emerald, ~155°)，代表成功生成与产出；
+ * - reasoning: 智慧紫罗兰 (Violet, ~265°)，AI 思考链 (CoT / Thinking) 专属行业语义色；
+ * - unattributed: 优雅中性冷灰 (Slate)，辅助兜底。
  */
 export interface UsageTokenColors {
   input: string;
@@ -70,19 +75,19 @@ export interface UsageTokenColors {
 }
 
 export const LIGHT_TOKEN_COLORS: UsageTokenColors = {
-  input: '#4A7290',
-  cacheRead: '#6E6390',
-  output: '#4F7F6A',
-  reasoning: '#96805A',
-  unattributed: '#94a3b8',
+  input: 'var(--md-sys-color-primary, #0284C7)',
+  cacheRead: '#EA580C',
+  output: '#059669',
+  reasoning: '#7C3AED',
+  unattributed: '#94A3B8',
 };
 
 export const DARK_TOKEN_COLORS: UsageTokenColors = {
-  input: '#7FA6C4',
-  cacheRead: '#9B8FBC',
-  output: '#7FA995',
-  reasoning: '#BFA37A',
-  unattributed: '#64748b',
+  input: 'var(--md-sys-color-inverse-primary, #38BDF8)',
+  cacheRead: '#FB923C',
+  output: '#34D399',
+  reasoning: '#A78BFA',
+  unattributed: '#64748B',
 };
 
 export function usageTokenColors(isDark: boolean): UsageTokenColors {
