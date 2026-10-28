@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { ActivityLog, HostDetailedStatus } from '../../../types';
@@ -85,6 +86,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostColumnRef = useRef<HTMLDivElement | null>(null);
+  const targetColumnRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
 
   // 1. 规范化会话与目标聚合
@@ -204,6 +207,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     hostElementsMap.current.forEach((el, key) => {
       if (el.isConnected) {
         nextHosts[key] = toStableLocalBounds(el, container);
+      } else {
+        hostElementsMap.current.delete(key);
       }
     });
     setHostBounds((prev) => (sameBoundsMap(prev, nextHosts) ? prev : nextHosts));
@@ -213,6 +218,8 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     targetCardElementsMap.current.forEach((el, key) => {
       if (el.isConnected) {
         nextTargets[key] = toStableLocalBounds(el, container);
+      } else {
+        targetCardElementsMap.current.delete(key);
       }
     });
     setTargetCardBounds((prev) => (sameBoundsMap(prev, nextTargets) ? prev : nextTargets));
@@ -221,26 +228,27 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     if (hubElementRef.current?.isConnected) {
       const nextHub = toStableLocalBounds(hubElementRef.current, container);
       setHubCenterBounds((prev) => (sameBounds(prev, nextHub) ? prev : nextHub));
+    } else {
+      hubElementRef.current = null;
+      setHubCenterBounds(null);
     }
 
     // 4. 同步待命静息卡片位置
     if (idleElementRef.current?.isConnected) {
       const b = toStableLocalBounds(idleElementRef.current, container);
-      const nextIdle = { x: b.x + 6, y: b.y + b.height / 2 };
+      const nextIdle = { x: b.x + 6, y: b.y };
       setIdleAnchor((prev) => (prev && prev.x === nextIdle.x && prev.y === nextIdle.y ? prev : nextIdle));
+    } else {
+      idleElementRef.current = null;
+      setIdleAnchor(null);
     }
   }, []);
 
-  // 当宿主列表改变（如开启了 VS Code 代理变成 2 个宿主）、目标卡片列表改变、或会话数改变时，
-  // 必须在浏览器完成 DOM 布局（Flexbox 重新居中）后的下一帧全量重新测量所有卡片真实位置，
-  // 彻底根除宿主卡片位移而端点留在原地的脱节 Bug！
+  // 子节点完成布局后、浏览器绘制前采集整张拓扑，避免先显示新卡片再补旧连线。
   const activeHostKeysSig = activeHostKeys.join(',');
   const targetCardsSig = targetCards.map((c) => c.key).join('|');
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      syncAllBounds();
-    });
-    return () => cancelAnimationFrame(id);
+  useLayoutEffect(() => {
+    syncAllBounds();
   }, [activeHostKeysSig, targetCardsSig, normalizedSessions.length, syncAllBounds]);
 
   // 卡片增删/让位动效期间的逐帧坐标追踪。
@@ -252,14 +260,14 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
 
   const requestMotionSync = useCallback(
     (durationMs: number) => {
-      if (prefersReducedMotion()) {
-        syncAllBounds();
-        return;
-      }
-      motionUntilRef.current = Math.max(motionUntilRef.current, performance.now() + durationMs);
+      motionUntilRef.current = Math.max(
+        motionUntilRef.current,
+        performance.now() + (prefersReducedMotion() ? 0 : durationMs)
+      );
       if (motionRafRef.current !== null) return;
       const step = () => {
-        syncAllBounds();
+        // rAF 中的 state 更新不能等下一次 React 调度，否则 DOM pin 和画布会落后一帧。
+        flushSync(syncAllBounds);
         if (performance.now() < motionUntilRef.current) {
           motionRafRef.current = requestAnimationFrame(step);
         } else {
@@ -284,119 +292,47 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     };
   }, [reducedMotion, syncAllBounds]);
 
-  // 核心：调度底栏折叠/展开动画平滑同步（360ms 逐帧高频追踪，1:1 对齐 CMP 动画联动态）
   useEffect(() => {
-    let animId: number;
-    const startMs = performance.now();
-    const durationMs = 360;
+    requestMotionSync(360);
+  }, [isTickerCollapsed, reducedMotion, requestMotionSync]);
 
-    const tick = (nowMs: number) => {
-      syncAllBounds();
-      if (!reducedMotion && nowMs - startMs < durationMs) {
-        animId = requestAnimationFrame(tick);
-      } else {
-        syncAllBounds();
-      }
-    };
-
-    animId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animId);
-  }, [isTickerCollapsed, reducedMotion, syncAllBounds]);
-
-  // 宿主抽屉改变左列高度时，大盘与卡片尺寸可能不变，仍需重测居中后的锚点。
-  useEffect(() => {
+  // 任一列尺寸变化都可能挪动其它列；只观察卡片自身会漏掉「大小不变、位置改变」。
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
     const ro = new ResizeObserver(() => syncAllBounds());
-    ro.observe(container);
-    if (hostColumnRef.current) ro.observe(hostColumnRef.current);
+    for (const element of [container, gridRef.current, hostColumnRef.current, targetColumnRef.current]) {
+      if (element) ro.observe(element);
+    }
     window.addEventListener('resize', syncAllBounds);
+    document.addEventListener('visibilitychange', syncAllBounds);
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', syncAllBounds);
+      document.removeEventListener('visibilitychange', syncAllBounds);
     };
   }, [syncAllBounds]);
 
-  // 宿主卡片消失后清理其陈旧边界
-  useEffect(() => {
-    setHostBounds((prev) => {
-      const keys = Object.keys(prev);
-      if (keys.length === 0) return prev;
-      const keep = new Set<string>(activeHostKeys);
-      if (keys.every((key) => keep.has(key))) return prev;
-      const next: Record<string, Bounds> = {};
-      for (const key of keys) {
-        if (keep.has(key)) next[key] = prev[key];
-        else hostElementsMap.current.delete(key as HostKey);
-      }
-      return next;
-    });
-  }, [activeHostKeys]);
-
-  // 目标卡片退场后同理清理陈旧边界
-  useEffect(() => {
-    setTargetCardBounds((prev) => {
-      const keys = Object.keys(prev);
-      if (keys.length === 0) return prev;
-      const keep = new Set(targetCards.map((card) => card.key));
-      if (keys.every((key) => keep.has(key))) return prev;
-      const next: Record<string, Bounds> = {};
-      for (const key of keys) {
-        if (keep.has(key)) next[key] = prev[key];
-        else targetCardElementsMap.current.delete(key);
-      }
-      return next;
-    });
-  }, [targetCards]);
-
+  // 回调只注册节点，几何始终全量采集；退场节点保留到真正卸载，再由采集过程清理。
   const handleHostPositioned = useCallback((hostType: HostKey, el: HTMLElement) => {
     hostElementsMap.current.set(hostType, el);
-    const container = containerRef.current;
-    if (!container) return;
-    const bounds = toStableLocalBounds(el, container);
-    setHostBounds((prev) => {
-      const old = prev[hostType];
-      if (old && old.x === bounds.x && old.y === bounds.y && old.width === bounds.width && old.height === bounds.height) {
-        return prev;
-      }
-      return { ...prev, [hostType]: bounds };
-    });
-  }, []);
+    syncAllBounds();
+  }, [syncAllBounds]);
 
   const handleHubPositioned = useCallback((el: HTMLElement) => {
     hubElementRef.current = el;
-    const container = containerRef.current;
-    if (!container) return;
-    const bounds = toStableLocalBounds(el, container);
-    setHubCenterBounds((prev) =>
-      prev && prev.x === bounds.x && prev.y === bounds.y && prev.width === bounds.width && prev.height === bounds.height
-        ? prev
-        : bounds
-    );
-  }, []);
+    syncAllBounds();
+  }, [syncAllBounds]);
 
   const handleTargetCardPositioned = useCallback((cardKey: string, el: HTMLElement) => {
     targetCardElementsMap.current.set(cardKey, el);
-    const container = containerRef.current;
-    if (!container) return;
-    const bounds = toStableLocalBounds(el, container);
-    setTargetCardBounds((prev) => {
-      const old = prev[cardKey];
-      if (old && old.x === bounds.x && old.y === bounds.y && old.width === bounds.width && old.height === bounds.height) {
-        return prev;
-      }
-      return { ...prev, [cardKey]: bounds };
-    });
-  }, []);
+    syncAllBounds();
+  }, [syncAllBounds]);
 
   const handleIdleAnchorPositioned = useCallback((el: HTMLElement) => {
     idleElementRef.current = el;
-    const container = containerRef.current;
-    if (!container) return;
-    const bounds = toStableLocalBounds(el, container);
-    const nextIdle = { x: bounds.x + 6, y: bounds.y + bounds.height / 2 };
-    setIdleAnchor((prev) => (prev && prev.x === nextIdle.x && prev.y === nextIdle.y ? prev : nextIdle));
-  }, []);
+    syncAllBounds();
+  }, [syncAllBounds]);
 
   // 5. 稳定槽位分配器（1:1 对齐 CMP `TopologySlotAllocator`）
   const hostSlotAllocatorRef = useRef(new TopologySlotAllocator());
@@ -793,7 +729,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       </div>
 
       {/* 2. 上层三列黄金节点布局：等比三栏对称网格，确保中央中枢绝对水平居中，超宽屏自适应凝聚 */}
-      <div className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-6 xl:py-7 min-h-[360px] xl:min-h-[380px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
+      <div ref={gridRef} className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-6 xl:py-7 min-h-[360px] xl:min-h-[380px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
         {/* 左列：开发工具接入通道机架 (靠左对齐，宽 288px 紧凑机架) */}
         <div ref={hostColumnRef} className="justify-self-start">
           <HostChannelColumn
@@ -838,7 +774,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         </div>
 
         {/* 右列：目标账号与模型卡片 (靠右对齐，紧凑宽 250px) */}
-        <div className="justify-self-end">
+        <div ref={targetColumnRef} className="justify-self-end">
           <SessionCompactColumn
             cards={targetCards}
             isDark={isDark}

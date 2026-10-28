@@ -780,7 +780,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
   }, [showMenu]);
 
   // 物理端点几何位置回传：挂载与尺寸变化时回传自身 DOM 元素
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = bayRef.current;
     if (!el) return undefined;
     const report = () => onAnchorPositioned(hostKey, el);
@@ -819,7 +819,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       ref={bayRef}
       data-topo-host={hostKey}
       onClick={onSelect}
-      className={`group relative rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 ${
+      className={`group relative rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
           : isSelected

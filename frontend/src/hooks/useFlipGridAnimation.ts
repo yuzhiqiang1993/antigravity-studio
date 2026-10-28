@@ -128,6 +128,8 @@ export function useFlipGridAnimation<T extends { id: string }>(
   const binding = useRef<{
     container: HTMLDivElement; observer: ResizeObserver | null; onResize: () => void;
   } | null>(null);
+  // 容器首次绑定后的宽限期，跳过异步数据回填引起的排序动画（挂载 → 空态 → 真实值）
+  const bindingCreatedAt = useRef(0);
   const reduced = useReducedMotion();
   const order = JSON.stringify(items.map((item) => item.id));
 
@@ -173,6 +175,7 @@ export function useFlipGridAnimation<T extends { id: string }>(
         const current = { container, observer, onResize };
         binding.current = current;
         window.addEventListener('resize', onResize);
+        bindingCreatedAt.current = performance.now();
       }
     }
     if (!container) return;
@@ -182,7 +185,8 @@ export function useFlipGridAnimation<T extends { id: string }>(
     previous.current = { order, resetKey, animate, skipPlacement, durationMs, reduced };
     const next = measure(container);
     const mayAnimate = last && last.order !== order && last.resetKey === resetKey &&
-      animate && !skipPlacement && !reduced && durationMs > 0 && sameSlots(baseline.current, next);
+      animate && !skipPlacement && !reduced && durationMs > 0 &&
+      performance.now() - bindingCreatedAt.current > 500 && sameSlots(baseline.current, next);
     const offsets = new Map<string, { dx: number; dy: number }>();
     if (mayAnimate) {
       next.forEach((box, id) => {

@@ -95,7 +95,12 @@ function setup(component = 'TopologyCanvas') {
   };
   const dependencies = {
     React: { createElement: (type, props, ...children) => ({ type, props, children }) },
-    useRef: (value) => refs[refIndex++] ??= { current: value === null ? canvas : value },
+    useRef: (value) => {
+      const index = refIndex++;
+      // Simulate only DOM refs being attached; callback refs must retain their initial null.
+      const domRef = index === 0 || (component === 'HubCenterVisual' && index === 2);
+      return refs[index] ??= { current: value === null && domRef ? canvas : value };
+    },
     useEffect: (fn, deps) => {
       const index = effectIndex++;
       if (!mounted || !deps || deps.some((dep, i) => dep !== effectDeps[index]?.[i])) {
@@ -133,7 +138,7 @@ function setup(component = 'TopologyCanvas') {
     TopologyFlightPackets, packetProgress, packetTravel, buildCablePath, positionOnCable, TopologyCanvas,
     buildStrokePath, strokePathCache, HubCenterVisual,
     CardMotion: ({ ref, options }) => useTopologyCardMotion(ref, options),
-    ListFlip: ({ ref, layoutKey }) => useTopologyListFlip(ref, layoutKey),
+    ListFlip: ({ ref, layoutKey, onMotion }) => useTopologyListFlip(ref, layoutKey, onMotion),
   };`)(...Object.values(dependencies));
   const render = (props) => {
     currentProps = props;
@@ -551,6 +556,100 @@ test('card motion live toggle cancels both tweens and settles alpha without repl
   assert.equal(motionRequests, 1);
   api.dispose();
   assert.equal(api.tweens.size, 0);
+});
+
+test('entry and FLIP tween callbacks refresh geometry after the wall-time motion window', () => {
+  for (const component of ['CardMotion', 'ListFlip']) {
+    const api = setup(component);
+    const requests = [];
+    const onMotion = (duration) => requests.push(duration);
+    const child = { y: 0, offsetTop: 10, dataset: { topoMotionKey: 'card' } };
+    if (component === 'CardMotion') {
+      api.render({ ref: { current: child }, options: { present: true, onMotion } });
+    } else {
+      api.render({ ref: { current: { offsetTop: 0, children: [child] } }, layoutKey: 'first', onMotion });
+      child.offsetTop = 30;
+      api.rerender({ layoutKey: 'moved' });
+    }
+    const tween = [...api.tweens].find((item) => 'y' in item.values);
+    assert.ok(tween, `${component} starts a displacement tween`);
+    assert.ok(tween.values.duration > 0);
+    assert.deepEqual(requests, [tween.values.duration * 1000], `${component} retains the initial motion window`);
+
+    // A stalled wall clock can outlive the requested window while GSAP is still moving.
+    api.tick(10_000);
+    child.y /= 2;
+    assert.equal(typeof tween.values.onUpdate, 'function', `${component} supplies an update refresh callback`);
+    tween.values.onUpdate();
+    assert.deepEqual(requests, [tween.values.duration * 1000, 0], `${component} refreshes during late movement`);
+    api.tick(10_016);
+    child.y = tween.values.y;
+    assert.equal(typeof tween.values.onComplete, 'function', `${component} supplies a final refresh callback`);
+    tween.values.onComplete();
+    assert.deepEqual(requests, [tween.values.duration * 1000, 0, 0], `${component} refreshes the final position`);
+    api.tweens.delete(tween);
+    api.dispose();
+  }
+});
+
+test('FLIP recenters the list without moving unchanged list-relative child slots', () => {
+  const api = setup('ListFlip');
+  const child = { y: 0, offsetTop: 16, dataset: { topoMotionKey: 'card' } };
+  const list = { offsetTop: 120, children: [child] };
+  api.render({ ref: { current: list }, layoutKey: 'first' });
+  list.offsetTop = 80;
+  api.rerender({ layoutKey: 'recentered' });
+  assert.equal(api.tweens.size, 1, 'only the list should receive a displacement tween');
+  assert.equal([...api.tweens][0].targets[0], list);
+  assert.equal(list.y, 40);
+  assert.equal(child.y, 0, 'list recentering must not be subtracted from the child slot');
+  api.dispose();
+});
+
+test('positioned callbacks register their elements before refreshing all sibling bounds', () => {
+  const file = new URL('../src/screens/Overview/components/OverviewTopologySection.tsx', import.meta.url);
+  const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const refs = {
+    hostElementsMap: { current: new Map() },
+    hubElementRef: { current: null },
+    targetCardElementsMap: { current: new Map() },
+    idleElementRef: { current: null },
+  };
+  const cases = [
+    ['handleHostPositioned', ['cli'], () => refs.hostElementsMap.current.get('cli')],
+    ['handleHubPositioned', [], () => refs.hubElementRef.current],
+    ['handleTargetCardPositioned', ['target'], () => refs.targetCardElementsMap.current.get('target')],
+    ['handleIdleAnchorPositioned', [], () => refs.idleElementRef.current],
+  ];
+  const callbacks = new Map();
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && cases.some(([name]) => node.name.getText(source) === name)) {
+      assert.ok(node.initializer && ts.isCallExpression(node.initializer));
+      callbacks.set(node.name.getText(source), node.initializer.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  for (const [name, args, registeredElement] of cases) {
+    const callback = callbacks.get(name);
+    assert.ok(callback && ts.isArrowFunction(callback), `${name} has an extractable callback`);
+    const body = ts.transpileModule(`const callback = ${callback.getText(source)};`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const element = {};
+    let syncs = 0;
+    const dependencies = {
+      ...refs,
+      containerRef: { current: null }, // Legacy local measurement returns early without notifying siblings.
+      syncAllBounds: () => {
+        assert.equal(registeredElement(), element, `${name} registers before syncing`);
+        syncs++;
+      },
+    };
+    const positioned = new Function(...Object.keys(dependencies), `${body}\nreturn callback;`)(...Object.values(dependencies));
+    positioned(...args, element);
+    assert.equal(syncs, 1, `${name} refreshes siblings, not just its own bounds`);
+  }
 });
 
 test('FLIP keeps in-progress movement across unrelated layout updates, but settles on reduced motion', () => {

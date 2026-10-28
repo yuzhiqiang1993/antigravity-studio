@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Route } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
@@ -81,7 +81,7 @@ export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
       {entries.length === 0 ? (
         <IdleSessionCard isDark={isDark} onIdleAnchorPositioned={onIdleAnchorPositioned} onMotion={onMotion} />
       ) : (
-        <div ref={listRef} className="flex w-full flex-col items-center justify-center gap-3" style={{ maxHeight: '100%' }}>
+        <div ref={listRef} className="relative flex w-full flex-col items-center justify-center gap-3" style={{ maxHeight: '100%' }}>
           {entries.map(({ key, item: card, removedAtMs }) => (
             <TargetCardItem
               key={key}
@@ -115,7 +115,7 @@ const IdleSessionCard: React.FC<{
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyAppear(cardRef, onMotion);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = anchorRef.current;
     if (!element) return undefined;
     const report = () => onIdleAnchorPositioned(element);
@@ -212,7 +212,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
   if (present) pinSnapshot.current = { anchorOffsets, sessionColors };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = cardRef.current;
     if (!element) return undefined;
     const report = () => onAnchorPositioned(card.key, element);
