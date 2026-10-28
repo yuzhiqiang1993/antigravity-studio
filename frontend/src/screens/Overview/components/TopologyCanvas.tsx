@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Bounds, HostKey, Point, TopologySession } from '../types';
 import { ZERO_POINT, hasDeliveredReply, isPhaseInFlight, isZeroPoint, normalizeHostKey, targetCardKey, toStableLocalBounds } from '../types';
 import { hostTopologyColors } from './hostTheme';
@@ -111,23 +111,27 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     sessionColors,
     highlightedRequestId,
   });
-  frameInputRef.current = {
-    hostAnchors,
-    sessionHostAnchors,
-    hubLeftAnchors,
-    sessionHubLeftAnchors,
-    hubRightAnchors,
-    sessionAnchors,
-    sessions,
-    sessionSlotKeys,
-    idleSessionAnchor,
-    isDark,
-    activeHostIndices,
-    hostTypes,
-    motionEnabled,
-    sessionColors,
-    highlightedRequestId,
-  };
+  // 只发布已提交的端点；与 DOM pin 同一轮提交、绘制前更新画布，避免读到并发 render 草稿。
+  useLayoutEffect(() => {
+    frameInputRef.current = {
+      hostAnchors,
+      sessionHostAnchors,
+      hubLeftAnchors,
+      sessionHubLeftAnchors,
+      hubRightAnchors,
+      sessionAnchors,
+      sessions,
+      sessionSlotKeys,
+      idleSessionAnchor,
+      isDark,
+      activeHostIndices,
+      hostTypes,
+      motionEnabled,
+      sessionColors,
+      highlightedRequestId,
+    };
+    invalidateRef.current?.();
+  });
 
   // 开发期诊断钩子：把画布真正使用的锚点快照与在途光球暴露到 window，
   // 供 `topology-preview.html` 导出精确坐标（生产构建中该分支被静态剔除）。
@@ -547,9 +551,6 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     };
     // One clock for this canvas lifetime; polling/phase changes only replace frame inputs.
   }, []);
-
-  // React 输入变化在静态模式下也必须主动绘制；不重建画布生命周期或 flight 基线。
-  useEffect(() => { invalidateRef.current?.(); });
 
   // 卸载时清空在途光球，避免跨页面残留
   useEffect(() => {

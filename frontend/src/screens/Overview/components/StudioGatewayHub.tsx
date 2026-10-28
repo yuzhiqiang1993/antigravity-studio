@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useReducedMotion, prefersReducedMotion, subscribeReducedMotion } from '../../../hooks/useReducedMotion';
@@ -70,7 +70,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday), [totalRequestsToday]);
 
   // 真实 DOM 边界测量：中枢外框 + 中心图标
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = hubRef.current;
     if (!element) return undefined;
     const report = () => onHubPositioned(element);

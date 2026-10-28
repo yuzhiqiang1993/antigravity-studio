@@ -94,7 +94,12 @@ export function useTopologyCardMotion<T extends HTMLElement>(
     const tween = gsap.fromTo(
       element,
       { y: ENTRY_OFFSET_PX },
-      { y: 0, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out' }
+      {
+        y: 0, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out',
+        // GSAP 会平滑长帧，墙钟追踪窗口可能先结束；实际位移和归位仍需通知采样。
+        onUpdate: () => onMotion?.(0),
+        onComplete: () => onMotion?.(0),
+      }
     );
     onMotion?.(TOPOLOGY_FADE_IN_MS);
     return () => { tween.kill(); };
@@ -185,7 +190,8 @@ export function useTopologyListFlip<T extends HTMLElement>(
     const shift = (element: HTMLElement, delta: number) => {
       const tween = gsap.fromTo(element, { y: currentY(element) + delta }, {
         y: 0, duration: TOPOLOGY_LAYOUT_MS / 1000, ease: 'power3.out', overwrite: 'auto',
-        onComplete: () => { tweensRef.current.delete(tween); },
+        onUpdate: () => onMotion?.(0),
+        onComplete: () => { tweensRef.current.delete(tween); onMotion?.(0); },
         onInterrupt: () => { tweensRef.current.delete(tween); },
       });
       tweensRef.current.add(tween);
@@ -206,7 +212,8 @@ export function useTopologyListFlip<T extends HTMLElement>(
     for (const element of Array.from(list.children) as HTMLElement[]) {
       const key = element.dataset.topoMotionKey;
       if (!key) continue;
-      const top = element.offsetTop - listTop;
+      // 列表是固定的 offsetParent，子项槽位与整列重定心分别计算。
+      const top = element.offsetTop;
       next.set(key, top);
       const before = previous.get(key);
       if (before === undefined) continue;
