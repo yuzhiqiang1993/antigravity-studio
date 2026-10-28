@@ -207,7 +207,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
           />
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
+            <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
             <span>{(s as any).usageUncachedInputLabel || '普通输入'}: {formatTokens(rawInputTokens, isEnglish)}</span>
           </div>
 
@@ -241,12 +241,12 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           />
           <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.output }} />
+              <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
               <span>{(s as any).usageGenerationLabel || '内容生成'}: {formatTokens(rawOutputTokens, isEnglish)}</span>
             </div>
             {reasoningTokens > 0 && (
               <div className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.reasoning }} />
+                <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.reasoning }} />
                 <span>{(s as any).usageTokenThinking || '思考推理'}: {formatTokens(reasoningTokens, isEnglish)}</span>
               </div>
             )}
@@ -279,9 +279,9 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             format={(v: number) => formatTokens(v, isEnglish)}
             className="text-[22px] font-bold text-slate-900 dark:text-slate-50 block"
           />
-          <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-muted)]">
+          <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
+              <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
               <span>{(s as any).usageCacheHitLabel || '缓存读取'}: {formatTokens(cacheReadTokens, isEnglish)}</span>
             </div>
             {(stats.estimated_savings_usd ?? 0) > 0 && (

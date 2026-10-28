@@ -77,7 +77,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
             return (
               <div
                 key={b.id || idx}
-                className="group rounded-xl border p-3.5 space-y-2.5 transition-all duration-200 hover:border-sky-400/40 hover:shadow-xs hover:bg-slate-100/60 dark:hover:bg-slate-800/60 cursor-pointer"
+                className="group rounded-xl border p-3.5 space-y-3 transition-all duration-200 hover:border-sky-400/40 hover:shadow-xs hover:bg-slate-100/60 dark:hover:bg-slate-800/60 cursor-pointer"
                 style={{
                   background: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.9)',
                   borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15, 23, 42, 0.06)',
@@ -156,7 +156,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                             width: `${(inputTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.input,
                           }}
-                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
                         />
                       )}
                       {cacheReadTokens > 0 && (
@@ -166,7 +166,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                             width: `${(cacheReadTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.cacheRead,
                           }}
-                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
                         />
                       )}
                       {outputTokens > 0 && (
@@ -175,8 +175,9 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                           style={{
                             width: `${(outputTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.output,
+                            minWidth: 4,
                           }}
-                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-white dark:border-slate-900 last:border-r-0"
                         />
                       )}
                       {reasoningTokens > 0 && (
@@ -185,15 +186,16 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                           style={{
                             width: `${(reasoningTokens / modelTokens) * 100}%`,
                             backgroundColor: colors.reasoning,
+                            minWidth: 4,
                           }}
-                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-white dark:border-slate-900 last:border-r-0"
                         />
                       )}
                       {unattributedTokens > 0 && (
                         <div
                           title={`${s.usageTokenUnattributed}: ${formatCount(unattributedTokens)} (${Math.round((unattributedTokens / modelTokens) * 100)}%)`}
                           style={{ width: `${(unattributedTokens / modelTokens) * 100}%`, backgroundColor: colors.unattributed }}
-                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90"
+                          className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
                         />
                       )}
                     </>
@@ -201,48 +203,60 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                 </div>
 
                 {/* 底部：结构化 Token 分项构成指标 (仅展示 > 0 的维度，对齐 CMP) */}
-                <div className="flex items-center flex-wrap gap-x-3.5 gap-y-1 text-[11px]">
+                <div className="flex items-center flex-wrap gap-x-4 gap-y-1.5 text-[11px] pt-0.5">
                   {inputTokens > 0 && (
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.input }} />
-                      <span className="text-[var(--studio-text-muted)]" title={s.usagePromptIncludesCacheWrite}>{s.usageTokenPromptInput}:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                    <span className="flex items-center gap-1.5" title={s.usagePromptIncludesCacheWrite}>
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
+                      <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+                        {s.usageTokenPromptInput}:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
                         {formatTokens(inputTokens, isEnglish)}
                       </span>
                     </span>
                   )}
                   {cacheReadTokens > 0 && (
                     <span className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.cacheRead }} />
-                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenCacheRead}:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
+                      <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+                        {s.usageTokenCacheRead}:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
                         {formatTokens(cacheReadTokens, isEnglish)}
                       </span>
                     </span>
                   )}
                   {outputTokens > 0 && (
                     <span className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.output }} />
-                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenModelOutput}:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
+                      <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+                        {s.usageTokenModelOutput}:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
                         {formatTokens(outputTokens, isEnglish)}
                       </span>
                     </span>
                   )}
                   {reasoningTokens > 0 && (
                     <span className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.reasoning }} />
-                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenThinking}:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.reasoning }} />
+                      <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+                        {s.usageTokenThinking}:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
                         {formatTokens(reasoningTokens, isEnglish)}
                       </span>
                     </span>
                   )}
                   {unattributedTokens > 0 && (
                     <span className="flex items-center gap-1.5" title={s.usageUnattributedHint}>
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: colors.unattributed }} />
-                      <span className="text-[var(--studio-text-muted)]">{s.usageTokenUnattributed}:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300 font-mono">{formatTokens(unattributedTokens, isEnglish)}</span>
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.unattributed }} />
+                      <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+                        {s.usageTokenUnattributed}:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                        {formatTokens(unattributedTokens, isEnglish)}
+                      </span>
                     </span>
                   )}
                 </div>
