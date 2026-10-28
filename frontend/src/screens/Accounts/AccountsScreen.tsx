@@ -8,6 +8,7 @@ import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useOverviewStore } from '../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { useAccountViewStore } from '../../stores/useAccountViewStore';
 import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
@@ -106,6 +107,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 4. 脱敏模式（对齐 CMP 全局 ActivityRepository.isPrivacyMode）
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
+  const isCompactMode = useAccountViewStore((state) => state.isCompactMode);
+  const toggleCompactMode = useAccountViewStore((state) => state.toggleCompactMode);
 
   // 5. 正在刷新的账号 ID 集合与全局刷新状态
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
@@ -766,6 +769,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           onOpenQuotaRefreshConfigDialog={() => setShowQuotaRefreshModal(true)}
           isPrivacyMode={isPrivacyMode}
           onTogglePrivacyMode={togglePrivacyMode}
+          isCompactMode={isCompactMode}
+          onToggleCompactMode={toggleCompactMode}
           accounts={targetScopeAccounts}
           allAvailableTags={allAvailableTags}
           tagCounts={tagCounts}
@@ -837,7 +842,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         ) : (
           <div
             ref={gridContainerRef}
-            className="grid grid-cols-1 min-[640px]:grid-cols-2 min-[1000px]:grid-cols-3 min-[1480px]:grid-cols-4 gap-4 pb-12"
+            className={
+              isCompactMode
+                ? "grid grid-cols-1 min-[540px]:grid-cols-2 min-[880px]:grid-cols-3 min-[1240px]:grid-cols-4 min-[1600px]:grid-cols-5 gap-3 pb-12"
+                : "grid grid-cols-1 min-[640px]:grid-cols-2 min-[1000px]:grid-cols-3 min-[1480px]:grid-cols-4 gap-4 pb-12"
+            }
           >
           {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
@@ -1058,6 +1067,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                     setShowAnomalyModal(true);
                   }}
                   isDark={isDark}
+                  isCompact={isCompactMode}
                 />
               </div>
             );

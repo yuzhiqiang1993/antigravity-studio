@@ -6,6 +6,8 @@ import {
   Mail,
   Trash2,
   Tags,
+  LayoutGrid,
+  Rows3,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -88,6 +90,8 @@ export interface AccountsTopBarProps {
   onOpenQuotaRefreshConfigDialog: () => void;
   isPrivacyMode: boolean;
   onTogglePrivacyMode: () => void;
+  isCompactMode: boolean;
+  onToggleCompactMode: () => void;
   accounts: AccountInfo[];
   allAvailableTags: string[];
   tagCounts: Record<string, number>;
@@ -132,6 +136,8 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   onOpenQuotaRefreshConfigDialog,
   isPrivacyMode,
   onTogglePrivacyMode,
+  isCompactMode,
+  onToggleCompactMode,
   accounts,
   allAvailableTags,
   tagCounts,
@@ -357,7 +363,22 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               }
             />
 
-            {/* 3. 隐私脱敏开关 */}
+            {/* 3. 视图模式切换：常规卡片 vs 精简模式 */}
+            <StudioIconButton
+              variant="text"
+              size={36}
+              onClick={onToggleCompactMode}
+              tooltip={isCompactMode ? t('accountsViewModeNormalTooltip') : t('accountsViewModeCompactTooltip')}
+              icon={
+                isCompactMode ? (
+                  <Rows3 size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+                ) : (
+                  <LayoutGrid size={18} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+                )
+              }
+            />
+
+            {/* 4. 隐私脱敏开关 */}
             <StudioIconButton
               variant="text"
               size={36}
