@@ -7,6 +7,7 @@ import {
   ChevronUp,
   ChevronDown,
   Loader2,
+  MinusCircle,
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
@@ -18,15 +19,17 @@ import {
   QuotaStatusPill,
   familyFiveHourCountdown,
 } from './AccountWakeComponents';
+import { argonQuotaDisplay } from '../argonQuota';
 
-/** 状态徽章（1:1 对齐 CMP AccountWakeStepResultsView 内联徽章分支） */
+/** 状态徽章 */
 const StatusBadge: React.FC<{
   status: AccountWakeStatus;
   itemState: AccountWakeItemState | undefined;
   progress: AccountWakeProgress;
   wakeGemini: boolean;
+  wakeArgon: boolean;
   wakeClaude: boolean;
-}> = ({ status, itemState, progress, wakeGemini, wakeClaude }) => {
+}> = ({ status, itemState, progress, wakeGemini, wakeArgon, wakeClaude }) => {
   const { t } = useTranslation();
 
   if (status === 'PENDING') {
@@ -59,12 +62,11 @@ const StatusBadge: React.FC<{
   }
 
   if (status === 'SUCCESS') {
-    // 成功时拼接实际可用性徽章
     const badges: string[] = [];
-    if (itemState?.geminiAssignedStatus === 'AVAILABLE' && wakeGemini)
-      badges.push(t('accountsWakeAvailabilityGemini'));
-    if (itemState?.claudeAssignedStatus === 'AVAILABLE' && wakeClaude)
-      badges.push(t('accountsWakeAvailabilityClaude'));
+    if (wakeGemini && itemState?.geminiSuccess === true) badges.push('Gemini');
+    if (wakeArgon && itemState?.argonSuccess === true) badges.push('Argon');
+    if (wakeClaude && itemState?.claudeSuccess === true) badges.push('Claude');
+
     const text =
       badges.length > 0
         ? `${t('accountsWakeStatusSuccess')} · ${badges.join(' & ')} ●`
@@ -130,7 +132,7 @@ const StatusBadge: React.FC<{
   );
 };
 
-/** 可用性状态小徽章（1:1 对齐 CMP 折叠面板内的同步状态徽章） */
+/** 可用性状态小徽章 */
 const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   family,
   status,
@@ -166,12 +168,6 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   );
 };
 
-/**
- * 唤醒向导 Step 3：执行与结果
- * （1:1 对齐 CMP `dialogs/AccountWakeStepResultsView.kt`）
- *
- * 总览进度面板 + 结果卡片流（可展开查看提示词与各模型族响应明细）。
- */
 export interface AccountWakeStepResultsViewProps {
   selectedAccounts: AccountInfo[];
   progress: AccountWakeProgress;
@@ -180,6 +176,7 @@ export interface AccountWakeStepResultsViewProps {
   expandedAccountIds: string[];
   wakePrompt: string;
   wakeGemini: boolean;
+  wakeArgon: boolean;
   wakeClaude: boolean;
   onToggleExpanded: (accountId: string) => void;
 }
@@ -192,6 +189,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
   expandedAccountIds,
   wakePrompt,
   wakeGemini,
+  wakeArgon,
   wakeClaude,
   onToggleExpanded,
 }) => {
@@ -211,7 +209,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
 
   return (
     <div className="flex h-full w-full flex-col gap-2.5">
-      {/* 总览面板 */}
+      {/* 1. 总览面板 */}
       <div
         className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
         style={{
@@ -276,7 +274,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
         </div>
 
         <div
-          className="h-1 w-full overflow-hidden rounded-full"
+          className="h-1.5 w-full overflow-hidden rounded-full"
           style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
         >
           <div
@@ -291,7 +289,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
         </div>
       </div>
 
-      {/* 结果卡片流 */}
+      {/* 2. 结果卡片流 */}
       <div
         className="flex w-full flex-1 flex-col gap-1.5 overflow-y-auto rounded-xl border p-2"
         style={{
@@ -307,6 +305,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
             ? maskEmail(account.profile?.email || '')
             : account.profile?.email || '';
           const snapshot = quotas[account.id];
+          const argonDisp = argonQuotaDisplay(snapshot);
 
           const cardStyle = (() => {
             switch (status) {
@@ -352,6 +351,15 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 ? t('accountsWakeDetailsPendingCall')
                 : t('accountsWakeDetailsNoResponse'));
 
+          const argonText =
+            itemState?.argonResponse ||
+            itemState?.argonMessage ||
+            (status === 'RUNNING'
+              ? t('accountsWakeDetailsCalling')
+              : status === 'PENDING'
+                ? t('accountsWakeDetailsPendingCall')
+                : t('accountsWakeDetailsNoResponse'));
+
           const claudeText =
             itemState?.claudeResponse ||
             itemState?.claudeMessage ||
@@ -364,7 +372,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
           return (
             <div
               key={account.id}
-              className="flex w-full flex-col gap-1.5 rounded-[10px] border px-3.5 py-2"
+              className="flex w-full flex-col gap-1.5 rounded-[10px] border px-3.5 py-2 transition-all"
               style={{ backgroundColor: cardStyle.bg, borderColor: cardStyle.border }}
             >
               {/* 行 1：邮箱 + 标签 + 状态徽章 + 展开箭头 */}
@@ -401,6 +409,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                     itemState={itemState}
                     progress={progress}
                     wakeGemini={wakeGemini}
+                    wakeArgon={wakeArgon}
                     wakeClaude={wakeClaude}
                   />
                   {isExpanded ? (
@@ -425,7 +434,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               <div
                 role="button"
                 onClick={() => onToggleExpanded(account.id)}
-                className="flex cursor-pointer items-center gap-2"
+                className="flex cursor-pointer items-center gap-2 flex-wrap"
               >
                 <QuotaStatusPill
                   label="Gemini"
@@ -433,6 +442,20 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                   activeColor="var(--md-sys-color-primary, #0284C7)"
                   inactiveText={t('accountsWakeWindowInactive')}
                 />
+                {argonDisp && argonDisp.state !== 'disabled' && (
+                  <span
+                    className="flex h-6 items-center gap-1.5 rounded-md border px-2 text-[10px] leading-none"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, #F59E0B 12%, transparent)',
+                      borderColor: 'color-mix(in srgb, #F59E0B 40%, transparent)',
+                      color: '#D97706',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
+                    Argon: {argonDisp.state === 'independent' ? '独立配额' : '共用配额'}
+                  </span>
+                )}
                 {wakeClaude && isClaudeEligibleAccount(account, snapshot) && (
                   <QuotaStatusPill
                     label="Claude"
@@ -446,7 +469,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               {/* 折叠审计面板 */}
               {isExpanded && (
                 <div
-                  className="flex w-full flex-col gap-1.5 rounded-lg border p-2.5"
+                  className="flex w-full flex-col gap-2 rounded-lg border p-2.5 mt-1"
                   style={{
                     backgroundColor:
                       'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 90%, transparent)',
@@ -457,7 +480,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                   {/* 提示词行 */}
                   <div className="flex w-full items-start gap-2">
                     <span
-                      className="w-[76px] shrink-0 text-[11px] font-bold"
+                      className="w-[84px] shrink-0 text-[11px] font-bold"
                       style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
                     >
                       {t('accountsWakeDetailsRequest')}:
@@ -470,79 +493,157 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                     </span>
                   </div>
 
-                  {/* Gemini 段 */}
-                  {(wakeGemini || itemState?.geminiModel != null || itemState?.geminiResponse != null) && (
+                  {/* Gemini 结果行 */}
+                  {wakeGemini && (
                     <div className="flex w-full items-start gap-2">
                       <span
-                        className="w-[76px] shrink-0 text-[11px] font-bold"
+                        className="w-[84px] shrink-0 text-[11px] font-bold"
                         style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
                       >
                         Gemini:
                       </span>
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        {itemState?.geminiModel != null && (
+                        {itemState?.geminiSkipped ? (
                           <span
-                            className="text-[10px]"
-                            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                            className="inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor:
+                                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
+                              color: 'var(--md-sys-color-outline, #94A3B8)',
+                            }}
                           >
-                            {t('accountsWakeDetailsModel')}: {itemState.geminiModel}
+                            <MinusCircle size={10} />
+                            {itemState.geminiMessage || t('accountsWakeTargetSkippedBadge')}
                           </span>
-                        )}
-                        <span
-                          className="break-words text-[12px]"
-                          style={{
-                            color:
-                              itemState?.geminiSuccess === false
-                                ? 'var(--md-sys-color-error, #B91C1C)'
-                                : 'var(--md-sys-color-on-surface-variant, #475569)',
-                          }}
-                        >
-                          {geminiText}
-                        </span>
-                        {itemState?.geminiAssignedStatus != null && (
-                          <AssignedStatusBadge
-                            family="Gemini"
-                            status={itemState.geminiAssignedStatus}
-                          />
+                        ) : (
+                          <>
+                            {itemState?.geminiModel != null && (
+                              <span
+                                className="text-[10px] font-mono"
+                                style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                              >
+                                {t('accountsWakeDetailsModel')}: {itemState.geminiModel}
+                              </span>
+                            )}
+                            <span
+                              className="break-words text-[12px]"
+                              style={{
+                                color:
+                                  itemState?.geminiSuccess === false
+                                    ? 'var(--md-sys-color-error, #B91C1C)'
+                                    : 'var(--md-sys-color-on-surface-variant, #475569)',
+                              }}
+                            >
+                              {geminiText}
+                            </span>
+                            {itemState?.geminiAssignedStatus != null && (
+                              <AssignedStatusBadge
+                                family="Gemini"
+                                status={itemState.geminiAssignedStatus}
+                              />
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
                   )}
 
-                  {/* Claude 段 */}
-                  {(wakeClaude || itemState?.claudeModel != null || itemState?.claudeResponse != null) && (
+                  {/* Argon 结果行 */}
+                  {wakeArgon && (
                     <div className="flex w-full items-start gap-2">
                       <span
-                        className="w-[76px] shrink-0 text-[11px] font-bold"
+                        className="w-[84px] shrink-0 text-[11px] font-bold"
+                        style={{ color: '#D97706' }}
+                      >
+                        Argon:
+                      </span>
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        {itemState?.argonSkipped ? (
+                          <span
+                            className="inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor:
+                                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
+                              color: 'var(--md-sys-color-outline, #94A3B8)',
+                            }}
+                          >
+                            <MinusCircle size={10} />
+                            {itemState.argonMessage || t('accountsWakeTargetSkippedBadge')}
+                          </span>
+                        ) : (
+                          <>
+                            {itemState?.argonModel != null && (
+                              <span className="text-[10px] font-mono text-[#D97706]">
+                                {t('accountsWakeDetailsModel')}: {itemState.argonModel}
+                              </span>
+                            )}
+                            <span
+                              className="break-words text-[12px]"
+                              style={{
+                                color:
+                                  itemState?.argonSuccess === false
+                                    ? 'var(--md-sys-color-error, #B91C1C)'
+                                    : 'var(--md-sys-color-on-surface-variant, #475569)',
+                              }}
+                            >
+                              {argonText}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Claude 结果行 */}
+                  {wakeClaude && (
+                    <div className="flex w-full items-start gap-2">
+                      <span
+                        className="w-[84px] shrink-0 text-[11px] font-bold"
                         style={{ color: 'var(--md-sys-color-secondary, #6366F1)' }}
                       >
                         Claude:
                       </span>
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        {itemState?.claudeModel != null && (
+                        {itemState?.claudeSkipped ? (
                           <span
-                            className="text-[10px]"
-                            style={{ color: 'var(--md-sys-color-secondary, #6366F1)' }}
+                            className="inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor:
+                                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
+                              color: 'var(--md-sys-color-outline, #94A3B8)',
+                            }}
                           >
-                            {t('accountsWakeDetailsModel')}: {itemState.claudeModel}
+                            <MinusCircle size={10} />
+                            {itemState.claudeMessage || t('accountsWakeTargetSkippedBadge')}
                           </span>
-                        )}
-                        <span
-                          className="break-words text-[12px]"
-                          style={{
-                            color:
-                              itemState?.claudeSuccess === false
-                                ? 'var(--md-sys-color-error, #B91C1C)'
-                                : 'var(--md-sys-color-on-surface-variant, #475569)',
-                          }}
-                        >
-                          {claudeText}
-                        </span>
-                        {itemState?.claudeAssignedStatus != null && (
-                          <AssignedStatusBadge
-                            family="Claude"
-                            status={itemState.claudeAssignedStatus}
-                          />
+                        ) : (
+                          <>
+                            {itemState?.claudeModel != null && (
+                              <span
+                                className="text-[10px] font-mono"
+                                style={{ color: 'var(--md-sys-color-secondary, #6366F1)' }}
+                              >
+                                {t('accountsWakeDetailsModel')}: {itemState.claudeModel}
+                              </span>
+                            )}
+                            <span
+                              className="break-words text-[12px]"
+                              style={{
+                                color:
+                                  itemState?.claudeSuccess === false
+                                    ? 'var(--md-sys-color-error, #B91C1C)'
+                                    : 'var(--md-sys-color-on-surface-variant, #475569)',
+                              }}
+                            >
+                              {claudeText}
+                            </span>
+                            {itemState?.claudeAssignedStatus != null && (
+                              <AssignedStatusBadge
+                                family="Claude"
+                                status={itemState.claudeAssignedStatus}
+                              />
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -552,7 +653,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                   {itemState?.errorMessage && (
                     <div className="flex w-full items-start gap-2">
                       <span
-                        className="w-[76px] shrink-0 text-[11px] font-bold"
+                        className="w-[84px] shrink-0 text-[11px] font-bold"
                         style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
                       >
                         {t('commonError')}:

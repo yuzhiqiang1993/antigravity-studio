@@ -8,7 +8,7 @@ export interface WakeModelOption {
   providerBadge: string;
 }
 
-/** 官方默认模型回退列表（1:1 对齐 CMP `AccountWakeModelCatalog` 的常量默认值） */
+/** 历史离线默认模型回退列表（仅用于空目录离线工具测试） */
 export const DEFAULT_GEMINI_WAKE_MODELS: WakeModelOption[] = [
   { id: 'gemini-3.8-flash-high', displayName: 'gemini-3.8-flash-high', providerBadge: 'Google' },
   { id: 'gemini-3.8-flash-tiered', displayName: 'gemini-3.8-flash-tiered', providerBadge: 'Google' },
@@ -35,15 +35,23 @@ export function mapBackendWakeProgress(progress: AccountWakeProgress): DialogWak
       status: state.status,
       prompt: state.prompt ?? null,
       geminiModel: state.gemini_model ?? null,
-      claudeModel: state.claude_model ?? null,
       geminiMessage: state.gemini_message ?? null,
       geminiResponse: state.gemini_response ?? null,
       geminiSuccess: state.gemini_success ?? null,
       geminiAssignedStatus: state.gemini_assigned_status ?? null,
+      geminiSkipped: state.gemini_skipped ?? null,
+      argonModel: state.argon_model ?? null,
+      argonMessage: state.argon_message ?? null,
+      argonResponse: state.argon_response ?? null,
+      argonSuccess: state.argon_success ?? null,
+      argonAssignedStatus: state.argon_assigned_status ?? null,
+      argonSkipped: state.argon_skipped ?? null,
+      claudeModel: state.claude_model ?? null,
       claudeMessage: state.claude_message ?? null,
       claudeResponse: state.claude_response ?? null,
       claudeSuccess: state.claude_success ?? null,
       claudeAssignedStatus: state.claude_assigned_status ?? null,
+      claudeSkipped: state.claude_skipped ?? null,
       errorMessage: state.error_message ?? null,
     };
   });

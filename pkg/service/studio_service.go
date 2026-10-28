@@ -293,6 +293,12 @@ func NewStudioServiceWithDependencies(
 				accessToken, err := svc.refreshAccountToken(refreshToken)
 				return accessToken, 0, err
 			},
+			func() []model.OfficialCatalogModel {
+				if svc.catalogProbe != nil {
+					return svc.catalogProbe.Models()
+				}
+				return nil
+			},
 			func(progress model.AccountWakeProgress) {
 				if eventBus != nil {
 					eventBus.EmitAccountWakeProgress(progress)

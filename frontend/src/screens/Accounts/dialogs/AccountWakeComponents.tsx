@@ -1,7 +1,7 @@
 import React from 'react';
+import type { AccountQuotaSnapshot } from '../../../types';
+import { argonQuotaDisplay } from '../argonQuota';
 export {
-  DEFAULT_CLAUDE_WAKE_MODELS,
-  DEFAULT_GEMINI_WAKE_MODELS,
   type WakeModelOption,
 } from './accountWakeDefaults';
 
@@ -11,7 +11,7 @@ export {
  */
 
 /** 唤醒目标模型族 */
-export type AccountWakeTarget = 'GEMINI' | 'CLAUDE';
+export type AccountWakeTarget = 'GEMINI' | 'ARGON' | 'CLAUDE';
 
 /** 单账号唤醒执行状态 */
 export type AccountWakeStatus =
@@ -28,15 +28,23 @@ export interface AccountWakeItemState {
   status: AccountWakeStatus;
   prompt?: string | null;
   geminiModel?: string | null;
-  claudeModel?: string | null;
   geminiMessage?: string | null;
   geminiResponse?: string | null;
   geminiSuccess?: boolean | null;
   geminiAssignedStatus?: string | null;
+  geminiSkipped?: boolean | null;
+  argonModel?: string | null;
+  argonMessage?: string | null;
+  argonResponse?: string | null;
+  argonSuccess?: boolean | null;
+  argonAssignedStatus?: string | null;
+  argonSkipped?: boolean | null;
+  claudeModel?: string | null;
   claudeMessage?: string | null;
   claudeResponse?: string | null;
   claudeSuccess?: boolean | null;
   claudeAssignedStatus?: string | null;
+  claudeSkipped?: boolean | null;
   errorMessage?: string | null;
 }
 
@@ -99,46 +107,159 @@ export const TagFilterPill: React.FC<{
   </button>
 );
 
-/** 配额状态药丸（1:1 对齐 CMP `QuotaStatusPill`） */
+/** 配额状态药丸（对齐 App M3 Pill 风格） */
 export const QuotaStatusPill: React.FC<{
   label: string;
-  countdown: string | null;
+  windowLabel?: string;
+  valueText?: string | null;
+  countdown?: string | null;
   activeColor: string;
-  inactiveText: string;
-}> = ({ label, countdown, activeColor, inactiveText }) => {
-  const active = countdown != null;
+  inactiveText?: string;
+  isActive?: boolean;
+}> = ({
+  label,
+  windowLabel = '5H',
+  valueText,
+  countdown,
+  activeColor,
+  inactiveText = '未激活',
+  isActive: explicitActive,
+}) => {
+  const active = explicitActive ?? (countdown != null || Boolean(valueText));
+  const displayText =
+    valueText ??
+    (countdown != null
+      ? `${windowLabel}: ${countdown}`
+      : `${windowLabel}: ${inactiveText}`);
+
   return (
     <span
-      className="flex h-6 items-center gap-1.5 rounded-md border px-2 text-[10px] leading-none"
+      className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium leading-none select-none transition-colors"
       style={{
         backgroundColor: active
-          ? `color-mix(in srgb, ${activeColor} 12%, transparent)`
+          ? `color-mix(in srgb, ${activeColor} 10%, transparent)`
           : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
         borderColor: active
-          ? `color-mix(in srgb, ${activeColor} 40%, transparent)`
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          ? `color-mix(in srgb, ${activeColor} 32%, transparent)`
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+        color: active
+          ? activeColor
+          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)',
       }}
     >
       <span
-        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        className="h-1.5 w-1.5 shrink-0 rounded-full transition-all"
         style={{
           backgroundColor: active
             ? activeColor
             : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 60%, transparent)',
+          boxShadow: active ? `0 0 4px color-mix(in srgb, ${activeColor} 60%, transparent)` : 'none',
         }}
       />
-      <span
-        className="whitespace-nowrap"
-        style={{
-          color: active ? activeColor : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)',
-          fontWeight: active ? 600 : 400,
-        }}
-      >
-        {active ? `${label} 5H: ${countdown}` : `${label} 5H: ${inactiveText}`}
+      <span className="whitespace-nowrap tracking-tight">
+        <strong className="font-semibold">{label}</strong> {displayText}
       </span>
     </span>
   );
 };
+
+/**
+ * 格式化周额度倒计时（如 '3d 5h', '12h 30m', '< 1m'）
+ */
+export function formatWeeklyCountdown(
+  resetTimeEpochSeconds: number | null | undefined,
+  nowEpochSeconds: number
+): string | null {
+  if (!resetTimeEpochSeconds || resetTimeEpochSeconds <= nowEpochSeconds) return null;
+  const seconds = resetTimeEpochSeconds - nowEpochSeconds;
+  const totalMinutes = Math.floor(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  if (days > 0) return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  if (minutes > 0) return `${minutes}m`;
+  return '< 1m';
+}
+
+export interface ArgonWeeklyInfo {
+  isSupported: boolean;
+  isShared: boolean;
+  percentage?: number;
+  countdown: string | null;
+  displayText: string;
+  isExhausted?: boolean;
+}
+
+/**
+ * 解析账号快照下的 Argon 周配额状态与展示文案
+ */
+export function resolveArgonWeeklyInfo(
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  nowEpochSeconds: number,
+  labels?: { shared?: string; exhausted?: string }
+): ArgonWeeklyInfo | null {
+  if (!snapshot) return null;
+  const argon = argonQuotaDisplay(snapshot);
+  if (!argon || argon.state === 'disabled' || argon.state === 'unknown') {
+    return null;
+  }
+
+  const sharedLabel = labels?.shared || '共用';
+  const exhaustedLabel = labels?.exhausted || '耗尽';
+
+  if (argon.state === 'independent') {
+    const weekly = argon.weekly;
+    if (!weekly) return null;
+    const cd = formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds);
+    const pct = weekly.percentage ?? 0;
+    const pctText = `${Math.round(pct)}%`;
+    let displayText = pctText;
+    if (weekly.isExhausted) {
+      displayText = cd ? `${exhaustedLabel} · ${cd}` : exhaustedLabel;
+    } else if (cd) {
+      displayText = `${pctText} · ${cd}`;
+    }
+    return {
+      isSupported: true,
+      isShared: false,
+      percentage: pct,
+      countdown: cd,
+      displayText,
+      isExhausted: weekly.isExhausted,
+    };
+  }
+
+  if (argon.state === 'shared') {
+    const groups = snapshot.groups || [];
+    const geminiGroup = groups.find((g) => (g.family || '').toLowerCase() === 'gemini');
+    const weekly =
+      geminiGroup?.buckets?.find((b) => b.window === 'weekly') ??
+      (snapshot.models || []).find(
+        (m) => (m.family || '').toLowerCase() === 'gemini' && m.window === 'weekly'
+      );
+    const cd = weekly ? formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds) : null;
+    const pct = weekly?.percentage;
+    const pctText = pct != null ? `${Math.round(pct)}%` : '';
+    let displayText = sharedLabel;
+    if (weekly?.isExhausted) {
+      displayText = `${sharedLabel} · ${exhaustedLabel}`;
+    } else if (pctText) {
+      displayText = `${sharedLabel} · ${pctText}`;
+    }
+    return {
+      isSupported: true,
+      isShared: true,
+      percentage: pct,
+      countdown: cd,
+      displayText,
+      isExhausted: weekly?.isExhausted,
+    };
+  }
+
+  return null;
+}
 
 /**
  * 计算指定模型族的 5 小时窗口倒计时文本。
