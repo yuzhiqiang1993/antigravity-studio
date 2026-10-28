@@ -8,6 +8,11 @@ import (
 	"os/exec"
 )
 
+// OpenBrowserURL 跨平台打开指定的外部链接。
+func OpenBrowserURL(ctx context.Context, targetURL string) error {
+	return openBrowserURL(ctx, targetURL)
+}
+
 // 只输出固定分类和退出码，绝不把可能携带授权参数的 error 文本写入日志。
 func browserOpenFailureReason(err error) string {
 	switch {

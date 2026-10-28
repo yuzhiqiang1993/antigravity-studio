@@ -1409,6 +1409,7 @@ func probeCliVersionContext(parent context.Context, cliPath string) string {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, cliPath, "--version")
+	hideWindow(cmd)
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.CombinedOutput()
 	if err != nil {

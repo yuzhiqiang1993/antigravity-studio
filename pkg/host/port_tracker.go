@@ -68,6 +68,7 @@ func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, stri
 		defer cancel()
 
 		cmd := exec.CommandContext(ctx, "netstat", "-ano", "-p", "tcp")
+		hideWindow(cmd)
 		out, err := cmd.Output()
 		if err != nil {
 			return "", ""

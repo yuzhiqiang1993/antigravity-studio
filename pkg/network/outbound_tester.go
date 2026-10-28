@@ -35,7 +35,9 @@ func detectNativeSystemProxies() []model.NetworkProxyEndpoint {
 func runProxyCommand(name string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	hideCommandWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
