@@ -167,11 +167,19 @@ export interface AccountWakeItemState {
   gemini_success?: boolean;
   gemini_message?: string;
   gemini_assigned_status?: string;
+  gemini_skipped?: boolean;
+  argon_model?: string;
+  argon_response?: string;
+  argon_success?: boolean;
+  argon_message?: string;
+  argon_assigned_status?: string;
+  argon_skipped?: boolean;
   claude_model?: string;
   claude_response?: string;
   claude_success?: boolean;
   claude_message?: string;
   claude_assigned_status?: string;
+  claude_skipped?: boolean;
   error_message?: string;
 }
 
@@ -218,7 +226,7 @@ export interface AccountWakeSelectionAccount {
 export type AccountWakeStatus = "PENDING" | "RUNNING" | "SUCCESS" | "PARTIAL_SUCCESS" | "RATE_LIMITED" | "FAILED";
 
 /** AccountWakeTarget 账号配额唤醒目标模型族。 */
-export type AccountWakeTarget = "GEMINI" | "CLAUDE";
+export type AccountWakeTarget = "GEMINI" | "ARGON" | "CLAUDE";
 
 /** ActiveSessionNodeState 表示展示在拓扑上的单条在途会话状态 */
 export interface ActiveSessionNodeState {

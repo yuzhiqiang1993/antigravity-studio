@@ -14,13 +14,11 @@ import {
   AccountWakeProgress,
   AccountWakeStep,
   AccountWakeTarget,
-  DEFAULT_CLAUDE_WAKE_MODELS,
-  DEFAULT_GEMINI_WAKE_MODELS,
   EMPTY_WAKE_PROGRESS,
-  WakeModelOption,
 } from './AccountWakeComponents';
-import { extractWakeModelOptions, mapBackendWakeProgress } from './accountWakeModelCatalog';
+import { mapBackendWakeProgress } from './accountWakeDefaults';
 import { isClaudeEligibleAccount } from '../types';
+import { argonQuotaDisplay } from '../argonQuota';
 
 /**
  * 一键唤醒三步向导
@@ -55,15 +53,8 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   const [wakeGemini, setWakeGemini] = useState(true);
+  const [wakeArgon, setWakeArgon] = useState(true);
   const [wakeClaude, setWakeClaude] = useState(true);
-  const [geminiOptions, setGeminiOptions] = useState<WakeModelOption[]>(DEFAULT_GEMINI_WAKE_MODELS);
-  const [claudeOptions, setClaudeOptions] = useState<WakeModelOption[]>(DEFAULT_CLAUDE_WAKE_MODELS);
-  const [selectedGeminiModelId, setSelectedGeminiModelId] = useState(
-    DEFAULT_GEMINI_WAKE_MODELS[0].id
-  );
-  const [selectedClaudeModelId, setSelectedClaudeModelId] = useState(
-    DEFAULT_CLAUDE_WAKE_MODELS[0].id
-  );
   const [customConcurrency, setCustomConcurrency] = useState<number | null>(null);
   const [wakePrompt, setWakePrompt] = useState('');
 
@@ -79,37 +70,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     setWakePrompt(defaultPrompt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultPrompt]);
-
-  // 加载官方模型目录与配置，模型下拉必须与 CMP 的官方目录口径一致。
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [snapshot, cfg] = await Promise.all([
-          StudioApi.getOfficialCatalog(),
-          StudioApi.getConfig(),
-        ]);
-        if (cancelled) return;
-        const disabled = new Set(cfg?.disabled_official_catalog_model_ids || []);
-        const models = snapshot?.models || [];
-        const gemini = extractWakeModelOptions(models, 'gemini', disabled);
-        const claude = extractWakeModelOptions(models, 'claude', disabled);
-        setGeminiOptions(gemini);
-        setClaudeOptions(claude);
-        setSelectedGeminiModelId((prev) =>
-          gemini.some((option) => option.id === prev) ? prev : gemini[0].id
-        );
-        setSelectedClaudeModelId((prev) =>
-          claude.some((option) => option.id === prev) ? prev : claude[0].id
-        );
-      } catch {
-        // 官方模型目录不可用时保持默认回退列表
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // 后端托管任务进度：弹窗关闭后任务继续运行，重新打开可恢复观察。
   useEffect(() => {
@@ -199,15 +159,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     Math.max(selectedCount, 1)
   );
 
-  const hasClaudeAccounts = useMemo(
-    () => accounts.some((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])),
-    [accounts, quotas]
-  );
-  const canWakeClaude = hasClaudeAccounts && claudeOptions.length > 0;
-
   const activeTargets: AccountWakeTarget[] = [];
   if (wakeGemini) activeTargets.push('GEMINI');
-  if (canWakeClaude && wakeClaude) activeTargets.push('CLAUDE');
+  if (wakeArgon) activeTargets.push('ARGON');
+  if (wakeClaude) activeTargets.push('CLAUDE');
 
   const isRunning = progress.isRunning;
 
@@ -246,7 +201,15 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         );
       const geminiActive = isActive('gemini');
       const claudeActive = isActive('claude');
-      const inactive = (wakeGemini && !geminiActive) || (canWakeClaude && wakeClaude && !claudeActive);
+      const argonDisp = argonQuotaDisplay(snapshot);
+      const argonActive = argonDisp?.weekly?.resetTimeEpochSeconds
+        ? (argonDisp.weekly.resetTimeEpochSeconds ?? 0) > now
+        : geminiActive;
+
+      const inactive =
+        (wakeGemini && !geminiActive) ||
+        (wakeArgon && argonDisp?.state === 'independent' && !argonActive) ||
+        (wakeClaude && isClaudeEligibleAccount(acc, snapshot) && !claudeActive);
       if (inactive) inactiveIds.push(acc.id);
     });
 
@@ -283,8 +246,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         targets: activeTargets,
         concurrency: effectiveConcurrency,
         prompt: wakePrompt.trim() || defaultPrompt,
-        gemini_model: wakeGemini ? selectedGeminiModelId : undefined,
-        claude_model: canWakeClaude && wakeClaude ? selectedClaudeModelId : undefined,
       });
     } catch (err: any) {
       notify.error(err?.message || t('accountsWakeStatusFailed'));
@@ -338,56 +299,62 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
       disableBackdropClose={isRunning}
       disableEscapeKey={isRunning}
     >
-      <div className="flex h-full w-full flex-col gap-4 p-5.5">
-          {/* Header */}
-          <div className="flex w-full items-center justify-between">
-            <div className="flex items-center gap-3.5">
-              <span
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 80%, transparent)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-                }}
-              >
-                <Zap size={24} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-              </span>
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-[18px] font-bold leading-tight">{t('accountsWakeTitle')}</h2>
-                  <span
-                    className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
-                    style={{
-                      backgroundColor:
-                        'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-                      color: 'var(--md-sys-color-primary, #0284C7)',
-                    }}
-                  >
-                    {t('accountsWakeBadgeWindow')}
-                  </span>
-                </div>
-                <p className="text-[12px]" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
-                  {t('accountsWakeDesc')}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={onDismiss}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
-                isRunning ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-              aria-label={t('commonClose')}
+      <div className="flex h-full w-full flex-col p-6">
+        {/* 1. Header 顶栏 */}
+        <div className="flex w-full items-center justify-between pb-4 border-b shrink-0" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)' }}>
+          <div className="flex items-center gap-3.5">
+            <span
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-xs transition-transform"
+              style={{
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent) 0%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent) 100%)',
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
+              }}
             >
-              <X size={18} />
-            </button>
+              <Zap size={22} className="stroke-[2.2]" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[18px] font-bold tracking-tight text-[var(--studio-text-primary,#0F172A)]">
+                  {t('accountsWakeTitle')}
+                </h2>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+                    borderColor:
+                      'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+                    color: 'var(--md-sys-color-primary, #0284C7)',
+                  }}
+                >
+                  {t('accountsWakeBadgeWindow')}
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--studio-text-tertiary,#475569)]">
+                {t('accountsWakeDesc')}
+              </p>
+            </div>
           </div>
 
-          {/* 三段导航 */}
+          <button
+            type="button"
+            disabled={isRunning}
+            onClick={onDismiss}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+              isRunning
+                ? 'cursor-not-allowed opacity-50'
+                : 'cursor-pointer text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-primary)]'
+            }`}
+            aria-label={t('commonClose')}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* 2. 三段导航 */}
+        <div className="w-full pt-3.5 pb-2 shrink-0">
           <StudioSegmentedControl<AccountWakeStep>
             items={[
               {
@@ -412,204 +379,205 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
             equalWidth
             className="w-full"
           />
+        </div>
 
-          {/* 内容区 */}
-          <div className="flex min-h-0 w-full flex-1 flex-col">
+        {/* 3. 内容区 */}
+        <div className="flex min-h-0 w-full flex-1 flex-col py-1 overflow-hidden">
+          {currentStep === 'SELECT_ACCOUNTS' && (
+            <AccountWakeStepSelectView
+              filteredAccounts={filteredAccounts}
+              progress={progress}
+              quotas={quotas}
+              isPrivacyMode={isPrivacyMode}
+              allAvailableTags={allAvailableTags}
+              selectedTagFilter={selectedTagFilter}
+              searchQuery={searchQuery}
+              isAllFilteredSelected={isAllFilteredSelected}
+              onTagFilterChanged={setSelectedTagFilter}
+              onSearchQueryChanged={setSearchQuery}
+              onSelectAll={handleSelectAll}
+              onDeselectAll={handleDeselectAll}
+              onSelectOnlyInactive={handleSelectOnlyInactive}
+              onToggleAccountSelect={handleToggleAccountSelect}
+            />
+          )}
+
+          {currentStep === 'CONFIGURE_MODELS' && (
+            <AccountWakeStepConfigureView
+              selectedCount={selectedCount}
+              wakeGemini={wakeGemini}
+              wakeArgon={wakeArgon}
+              wakeClaude={wakeClaude}
+              effectiveConcurrency={effectiveConcurrency}
+              recommendedConcurrency={recommendedConcurrency}
+              wakePrompt={wakePrompt}
+              defaultPrompt={defaultPrompt}
+              onToggleWakeGemini={setWakeGemini}
+              onToggleWakeArgon={setWakeArgon}
+              onToggleWakeClaude={setWakeClaude}
+              onConcurrencyChange={setCustomConcurrency}
+              onPromptChange={setWakePrompt}
+              onResetPrompt={() => setWakePrompt(defaultPrompt)}
+            />
+          )}
+
+          {currentStep === 'EXECUTION_RESULTS' && (
+            <AccountWakeStepResultsView
+              selectedAccounts={selectedAccounts}
+              progress={progress}
+              quotas={quotas}
+              isPrivacyMode={isPrivacyMode}
+              expandedAccountIds={expandedAccountIds}
+              wakePrompt={wakePrompt}
+              wakeGemini={wakeGemini}
+              wakeArgon={wakeArgon}
+              wakeClaude={wakeClaude}
+              onToggleExpanded={(accountId) =>
+                setExpandedAccountIds((prev) =>
+                  prev.includes(accountId)
+                    ? prev.filter((id) => id !== accountId)
+                    : [...prev, accountId]
+                )
+              }
+            />
+          )}
+        </div>
+
+        {/* 4. Footer 底栏 */}
+        <div
+          className="flex w-full items-center justify-between pt-3.5 mt-2 border-t shrink-0"
+          style={{
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          }}
+        >
+          {/* 左区 */}
+          <div className="flex min-w-0 items-center gap-2">
             {currentStep === 'SELECT_ACCOUNTS' && (
-              <AccountWakeStepSelectView
-                filteredAccounts={filteredAccounts}
-                progress={progress}
-                quotas={quotas}
-                isPrivacyMode={isPrivacyMode}
-                allAvailableTags={allAvailableTags}
-                selectedTagFilter={selectedTagFilter}
-                searchQuery={searchQuery}
-                isAllFilteredSelected={isAllFilteredSelected}
-                onTagFilterChanged={setSelectedTagFilter}
-                onSearchQueryChanged={setSearchQuery}
-                onSelectAll={handleSelectAll}
-                onDeselectAll={handleDeselectAll}
-                onSelectOnlyInactive={handleSelectOnlyInactive}
-                onToggleAccountSelect={handleToggleAccountSelect}
-              />
+              <div
+                className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
+                style={{
+                  backgroundColor:
+                    'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+                  borderColor:
+                    'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+                  color: 'var(--studio-text-secondary, #334155)',
+                }}
+              >
+                <span className="flex items-center gap-1.5 text-[var(--studio-text-primary,#0F172A)]">
+                  <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />
+                  <strong>{selectedCount}</strong> 个账号已选
+                </span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="text-[var(--studio-text-muted,#64748B)]">
+                  并发 {effectiveConcurrency}
+                </span>
+              </div>
             )}
 
             {currentStep === 'CONFIGURE_MODELS' && (
-              <AccountWakeStepConfigureView
-                selectedCount={selectedCount}
-                wakeGemini={wakeGemini}
-                wakeClaude={canWakeClaude && wakeClaude}
-                hasClaudeAccounts={canWakeClaude}
-                geminiOptions={geminiOptions}
-                claudeOptions={claudeOptions}
-                selectedGeminiModelId={selectedGeminiModelId}
-                selectedClaudeModelId={selectedClaudeModelId}
-                effectiveConcurrency={effectiveConcurrency}
-                recommendedConcurrency={recommendedConcurrency}
-                wakePrompt={wakePrompt}
-                defaultPrompt={defaultPrompt}
-                onToggleWakeGemini={setWakeGemini}
-                onToggleWakeClaude={setWakeClaude}
-                onSelectGeminiModel={setSelectedGeminiModelId}
-                onSelectClaudeModel={setSelectedClaudeModelId}
-                onConcurrencyChange={setCustomConcurrency}
-                onPromptChange={setWakePrompt}
-                onResetPrompt={() => setWakePrompt(defaultPrompt)}
+              <FooterButton
+                label={t('accountsWakePrevStep')}
+                icon={<ArrowLeft size={16} />}
+                variant="tonal"
+                onClick={() => setCurrentStep('SELECT_ACCOUNTS')}
               />
             )}
 
-            {currentStep === 'EXECUTION_RESULTS' && (
-              <AccountWakeStepResultsView
-                selectedAccounts={selectedAccounts}
-                progress={progress}
-                quotas={quotas}
-                isPrivacyMode={isPrivacyMode}
-                expandedAccountIds={expandedAccountIds}
-                wakePrompt={wakePrompt}
-                wakeGemini={wakeGemini}
-                wakeClaude={canWakeClaude && wakeClaude}
-                onToggleExpanded={(accountId) =>
-                  setExpandedAccountIds((prev) =>
-                    prev.includes(accountId)
-                      ? prev.filter((id) => id !== accountId)
-                      : [...prev, accountId]
-                  )
-                }
-              />
+            {currentStep === 'EXECUTION_RESULTS' && isRunning && (
+              <div
+                className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold"
+                style={{
+                  backgroundColor:
+                    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+                  borderColor:
+                    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent)',
+                  color: 'var(--md-sys-color-primary, #0284C7)',
+                }}
+              >
+                <Loader2 size={14} className="animate-spin" />
+                <span>
+                  {t('accountsWakeStatusRunning', {
+                    current: Math.min(progress.finishedCount + 1, progress.totalCount),
+                    total: progress.totalCount,
+                  })}
+                </span>
+              </div>
             )}
           </div>
 
-          {/* 分隔线 */}
-          <div
-            className="h-px w-full"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-            }}
-          />
-
-          {/* Footer */}
-          <div className="flex w-full items-center justify-between">
-            {/* 左区 */}
-            <div className="flex min-w-0 items-center gap-2">
-              {currentStep === 'SELECT_ACCOUNTS' && (
-                <span
-                  className="truncate text-[12px]"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-                >
-                  {t('accountsWakeSelectedSummary', {
-                    selectedCount,
-                    concurrency: effectiveConcurrency,
-                  })}
-                  {selectedTagFilter != null &&
-                    t('accountsWakeSelectedGroupSummary', {
-                      groupSelected: filteredSelectedCount,
-                      groupTotal: filteredAccounts.length,
-                    })}
-                </span>
-              )}
-
-              {currentStep === 'CONFIGURE_MODELS' && (
+          {/* 右区 */}
+          <div className="flex shrink-0 items-center gap-2">
+            {currentStep === 'SELECT_ACCOUNTS' && (
+              <>
                 <FooterButton
-                  label={t('accountsWakePrevStep')}
-                  icon={<ArrowLeft size={16} />}
-                  variant="tonal"
-                  onClick={() => setCurrentStep('SELECT_ACCOUNTS')}
+                  label={t('commonCancel')}
+                  variant="outlined"
+                  onClick={onDismiss}
                 />
-              )}
+                <FooterButton
+                  label={`${t('accountsWakeNextStep')} (${selectedCount})`}
+                  icon={<ArrowRight size={16} />}
+                  variant="primary"
+                  disabled={selectedCount === 0}
+                  onClick={() => setCurrentStep('CONFIGURE_MODELS')}
+                />
+              </>
+            )}
 
-              {currentStep === 'EXECUTION_RESULTS' && isRunning && (
-                <div className="flex items-center gap-2">
-                  <Loader2
-                    size={14}
-                    className="animate-spin"
-                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                  />
-                  <span
-                    className="text-[12px] font-semibold"
-                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                  >
-                    {t('accountsWakeStatusRunning', {
-                      current: Math.min(progress.finishedCount + 1, progress.totalCount),
-                      total: progress.totalCount,
-                    })}
-                  </span>
-                </div>
-              )}
-            </div>
+            {currentStep === 'CONFIGURE_MODELS' && (
+              <>
+                <FooterButton label={t('commonCancel')} variant="outlined" onClick={onDismiss} />
+                <FooterButton
+                  label={t('accountsWakeStartBtn')}
+                  icon={<Zap size={16} />}
+                  variant="primary"
+                  disabled={selectedCount === 0 || activeTargets.length === 0}
+                  onClick={handleStart}
+                />
+              </>
+            )}
 
-            {/* 右区 */}
-            <div className="flex shrink-0 items-center gap-2">
-              {currentStep === 'SELECT_ACCOUNTS' && (
+            {currentStep === 'EXECUTION_RESULTS' &&
+              (isRunning ? (
                 <>
                   <FooterButton
-                    label={t('commonCancel')}
+                    label={t('accountsWakeStopBtn')}
                     variant="outlined"
+                    isDestructive
+                    onClick={handleStop}
+                  />
+                  <FooterButton
+                    label={t('accountsWakeRunInBackground')}
+                    icon={<ExternalLink size={16} />}
+                    variant="primary"
                     onClick={onDismiss}
                   />
+                </>
+              ) : (
+                <>
                   <FooterButton
-                    label={`${t('accountsWakeNextStep')} (${selectedCount})`}
-                    icon={<ArrowRight size={16} />}
-                    variant="primary"
-                    disabled={selectedCount === 0}
+                    label={t('accountsWakeReconfigure')}
+                    icon={<Settings2 size={16} />}
+                    variant="tonal"
                     onClick={() => setCurrentStep('CONFIGURE_MODELS')}
                   />
-                </>
-              )}
-
-              {currentStep === 'CONFIGURE_MODELS' && (
-                <>
-                  <FooterButton label={t('commonCancel')} variant="outlined" onClick={onDismiss} />
                   <FooterButton
-                    label={t('accountsWakeStartBtn')}
-                    icon={<Zap size={16} />}
+                    label={t('accountsWakeCompleteBtn')}
+                    icon={<Check size={16} />}
                     variant="primary"
-                    disabled={selectedCount === 0 || activeTargets.length === 0}
-                    onClick={handleStart}
+                    onClick={onDismiss}
                   />
                 </>
-              )}
-
-              {currentStep === 'EXECUTION_RESULTS' &&
-                (isRunning ? (
-                  <>
-                    <FooterButton
-                      label={t('accountsWakeStopBtn')}
-                      variant="outlined"
-                      isDestructive
-                      onClick={handleStop}
-                    />
-                    <FooterButton
-                      label={t('accountsWakeRunInBackground')}
-                      icon={<ExternalLink size={16} />}
-                      variant="primary"
-                      onClick={onDismiss}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <FooterButton
-                      label={t('accountsWakeReconfigure')}
-                      icon={<Settings2 size={16} />}
-                      variant="tonal"
-                      onClick={() => setCurrentStep('CONFIGURE_MODELS')}
-                    />
-                    <FooterButton
-                      label={t('accountsWakeCompleteBtn')}
-                      icon={<Check size={16} />}
-                      variant="primary"
-                      onClick={onDismiss}
-                    />
-                  </>
-                ))}
-            </div>
+              ))}
           </div>
         </div>
-      </StudioDialogScaffold>
+      </div>
+    </StudioDialogScaffold>
   );
 };
 
-/** 底部按钮（1:1 对齐 CMP StudioButton / StudioTonalButton / StudioOutlinedButton 紧凑形态） */
+/** 底部按钮（对齐 App M3 现代设计语言） */
 const FooterButton: React.FC<{
   label: string;
   icon?: React.ReactNode;
@@ -624,8 +592,8 @@ const FooterButton: React.FC<{
         backgroundColor:
           variant === 'outlined'
             ? 'transparent'
-            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 12%, transparent)',
-        color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 38%, transparent)',
+            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 8%, transparent)',
+        color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 35%, transparent)',
         borderColor:
           variant === 'outlined'
             ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)'
@@ -645,20 +613,22 @@ const FooterButton: React.FC<{
           backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
           color: 'var(--md-sys-color-on-primary, #FFFFFF)',
           borderColor: 'transparent',
+          boxShadow: '0 1px 3px rgba(2, 132, 199, 0.25)',
         };
       case 'tonal':
         return {
           backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
-          color: 'var(--md-sys-color-on-surface-variant, #475569)',
-          borderColor: 'transparent',
+            'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+          color: 'var(--studio-text-primary, #0F172A)',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
         };
       default:
         return {
           backgroundColor: 'transparent',
-          color: 'var(--md-sys-color-on-surface, #0F172A)',
+          color: 'var(--studio-text-secondary, #334155)',
           borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
         };
     }
   })();
@@ -668,13 +638,15 @@ const FooterButton: React.FC<{
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-[34px] items-center gap-2 rounded-lg border px-3 text-[12px] font-medium transition-all ${
-        disabled ? 'cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'
+      className={`flex h-[36px] items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-semibold transition-all select-none ${
+        disabled
+          ? 'cursor-not-allowed opacity-60'
+          : 'cursor-pointer hover:brightness-105 active:scale-[0.98]'
       }`}
       style={styles}
     >
       {icon}
-      {label}
+      <span>{label}</span>
     </button>
   );
 };

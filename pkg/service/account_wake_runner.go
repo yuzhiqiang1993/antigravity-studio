@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -13,46 +14,49 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-type accountWakeFn func(
+type accountWakeCandidatesFn func(
 	account *model.AccountInfo,
 	token string,
-	targetModel string,
+	candidates []string,
 	prompt string,
 	registry *network.Registry,
 ) (*auth.AccountWakeResult, error)
 
 type accountWakeRunner struct {
-	mu         sync.Mutex
-	account    *store.AccountStore
-	registry   *network.Registry
-	refresh    func(refreshToken string) (string, int64, error)
-	wake       accountWakeFn
-	onProgress func(model.AccountWakeProgress)
-	onChanged  func()
-	progress   model.AccountWakeProgress
-	cancel     context.CancelFunc
-	runID      uint64
+	mu                sync.Mutex
+	account           *store.AccountStore
+	registry          *network.Registry
+	refresh           func(refreshToken string) (string, int64, error)
+	getOfficialModels func() []model.OfficialCatalogModel
+	wake              accountWakeCandidatesFn
+	onProgress        func(model.AccountWakeProgress)
+	onChanged         func()
+	progress          model.AccountWakeProgress
+	cancel            context.CancelFunc
+	runID             uint64
 }
 
 func newAccountWakeRunner(
 	accountStore *store.AccountStore,
 	registry *network.Registry,
 	refresh func(refreshToken string) (string, int64, error),
+	getOfficialModels func() []model.OfficialCatalogModel,
 	onProgress func(model.AccountWakeProgress),
 	onChanged func(),
 ) *accountWakeRunner {
 	return &accountWakeRunner{
-		account:  accountStore,
-		registry: registry,
-		refresh:  refresh,
+		account:           accountStore,
+		registry:          registry,
+		refresh:           refresh,
+		getOfficialModels: getOfficialModels,
 		wake: func(
 			account *model.AccountInfo,
 			token string,
-			targetModel string,
+			candidates []string,
 			prompt string,
 			registry *network.Registry,
 		) (*auth.AccountWakeResult, error) {
-			return auth.WakeAccount(account, token, targetModel, prompt, registry)
+			return auth.WakeAccountWithCandidates(account, token, candidates, prompt, registry)
 		},
 		onProgress: onProgress,
 		onChanged:  onChanged,
@@ -145,7 +149,7 @@ func (r *accountWakeRunner) Start(req model.AccountWakeRequest) error {
 	}
 	targets := make(map[model.AccountWakeTarget]bool, len(req.Targets))
 	for _, target := range req.Targets {
-		if target == model.AccountWakeTargetGemini || target == model.AccountWakeTargetClaude {
+		if target == model.AccountWakeTargetGemini || target == model.AccountWakeTargetArgon || target == model.AccountWakeTargetClaude {
 			targets[target] = true
 		}
 	}
@@ -293,69 +297,113 @@ func (r *accountWakeRunner) wakeOne(
 		IsSelected: true,
 		Prompt:     stringPtr(prompt),
 	}
+	executedTargets := 0
 	successCount := 0
-	failed := 0
 	rateLimited := false
 	var errors []string
+
+	// 1. Gemini 目标
 	if targets[model.AccountWakeTargetGemini] {
-		modelID := req.GeminiModel
-		if strings.TrimSpace(modelID) == "" {
-			modelID = "gemini-3.8-flash-high"
-		}
-		state.GeminiModel = stringPtr(modelID)
-		result, err := r.wake(&account, token, modelID, prompt, r.registry)
-		if err != nil {
-			failed++
-			state.GeminiSuccess = boolPtr(false)
-			state.GeminiMessage = stringPtr(err.Error())
-			errors = append(errors, err.Error())
-		} else if result.Success {
-			successCount++
-			state.GeminiSuccess = boolPtr(true)
-			state.GeminiMessage = stringPtr("Gemini 额度窗口已激活")
-			state.GeminiResponse = stringPtr(result.ResponseText)
-			state.GeminiAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+		candidates := r.resolveAccountWakeCandidates(account, model.AccountWakeTargetGemini)
+		if len(candidates) == 0 {
+			state.GeminiSkipped = boolPtr(true)
+			state.GeminiMessage = stringPtr("未检测到可用的 Gemini 模型，已跳过")
 		} else {
-			failed++
-			rateLimited = rateLimited || result.IsRateLimited
-			state.GeminiSuccess = boolPtr(false)
-			state.GeminiMessage = stringPtr(result.ErrorMessage)
-			errors = append(errors, "GEMINI: "+result.ErrorMessage)
-			state.GeminiAssignedStatus = providerStatusPtr(
-				assignedWakeStatus(account.GeminiStatus, result.IsRateLimited, result.ErrorMessage),
-			)
+			executedTargets++
+			state.GeminiModel = stringPtr(candidates[0])
+			result, err := r.wake(&account, token, candidates, prompt, r.registry)
+			if err != nil {
+				state.GeminiSuccess = boolPtr(false)
+				state.GeminiMessage = stringPtr(err.Error())
+				errors = append(errors, "GEMINI: "+err.Error())
+			} else if result.Success {
+				successCount++
+				state.GeminiSuccess = boolPtr(true)
+				state.GeminiMessage = stringPtr("Gemini 额度窗口已激活")
+				state.GeminiResponse = stringPtr(result.ResponseText)
+				state.GeminiModel = stringPtr(result.ExecutedModelID)
+				state.GeminiAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+			} else {
+				rateLimited = rateLimited || result.IsRateLimited
+				state.GeminiSuccess = boolPtr(false)
+				state.GeminiMessage = stringPtr(result.ErrorMessage)
+				state.GeminiModel = stringPtr(result.ExecutedModelID)
+				errors = append(errors, "GEMINI: "+result.ErrorMessage)
+				state.GeminiAssignedStatus = providerStatusPtr(
+					assignedWakeStatus(account.GeminiStatus, result.IsRateLimited, result.ErrorMessage),
+				)
+			}
 		}
 	}
+
+	// 2. Argon 目标
+	if targets[model.AccountWakeTargetArgon] {
+		candidates := r.resolveAccountWakeCandidates(account, model.AccountWakeTargetArgon)
+		if len(candidates) == 0 {
+			state.ArgonSkipped = boolPtr(true)
+			state.ArgonMessage = stringPtr("该账号未开放 Argon 权限，已跳过")
+		} else {
+			executedTargets++
+			state.ArgonModel = stringPtr(candidates[0])
+			result, err := r.wake(&account, token, candidates, prompt, r.registry)
+			if err != nil {
+				state.ArgonSuccess = boolPtr(false)
+				state.ArgonMessage = stringPtr(err.Error())
+				errors = append(errors, "ARGON: "+err.Error())
+			} else if result.Success {
+				successCount++
+				state.ArgonSuccess = boolPtr(true)
+				state.ArgonMessage = stringPtr("Argon 额度窗口已激活")
+				state.ArgonResponse = stringPtr(result.ResponseText)
+				state.ArgonModel = stringPtr(result.ExecutedModelID)
+				state.ArgonAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+			} else {
+				rateLimited = rateLimited || result.IsRateLimited
+				state.ArgonSuccess = boolPtr(false)
+				state.ArgonMessage = stringPtr(result.ErrorMessage)
+				state.ArgonModel = stringPtr(result.ExecutedModelID)
+				errors = append(errors, "ARGON: "+result.ErrorMessage)
+			}
+		}
+	}
+
+	// 3. Claude 目标
 	if targets[model.AccountWakeTargetClaude] {
-		modelID := req.ClaudeModel
-		if strings.TrimSpace(modelID) == "" {
-			modelID = "claude-sonnet-4-6"
-		}
-		state.ClaudeModel = stringPtr(modelID)
-		result, err := r.wake(&account, token, modelID, prompt, r.registry)
-		if err != nil {
-			failed++
-			state.ClaudeSuccess = boolPtr(false)
-			state.ClaudeMessage = stringPtr(err.Error())
-			errors = append(errors, err.Error())
-		} else if result.Success {
-			successCount++
-			state.ClaudeSuccess = boolPtr(true)
-			state.ClaudeMessage = stringPtr("Claude 额度窗口已激活")
-			state.ClaudeResponse = stringPtr(result.ResponseText)
-			state.ClaudeAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+		candidates := r.resolveAccountWakeCandidates(account, model.AccountWakeTargetClaude)
+		if len(candidates) == 0 {
+			state.ClaudeSkipped = boolPtr(true)
+			state.ClaudeMessage = stringPtr("该账号无 Claude 访问权限，已跳过")
 		} else {
-			failed++
-			rateLimited = rateLimited || result.IsRateLimited
-			state.ClaudeSuccess = boolPtr(false)
-			state.ClaudeMessage = stringPtr(result.ErrorMessage)
-			errors = append(errors, "CLAUDE: "+result.ErrorMessage)
-			state.ClaudeAssignedStatus = providerStatusPtr(
-				assignedWakeStatus(account.ClaudeStatus, result.IsRateLimited, result.ErrorMessage),
-			)
+			executedTargets++
+			state.ClaudeModel = stringPtr(candidates[0])
+			result, err := r.wake(&account, token, candidates, prompt, r.registry)
+			if err != nil {
+				state.ClaudeSuccess = boolPtr(false)
+				state.ClaudeMessage = stringPtr(err.Error())
+				errors = append(errors, "CLAUDE: "+err.Error())
+			} else if result.Success {
+				successCount++
+				state.ClaudeSuccess = boolPtr(true)
+				state.ClaudeMessage = stringPtr("Claude 额度窗口已激活")
+				state.ClaudeResponse = stringPtr(result.ResponseText)
+				state.ClaudeModel = stringPtr(result.ExecutedModelID)
+				state.ClaudeAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+			} else {
+				rateLimited = rateLimited || result.IsRateLimited
+				state.ClaudeSuccess = boolPtr(false)
+				state.ClaudeMessage = stringPtr(result.ErrorMessage)
+				state.ClaudeModel = stringPtr(result.ExecutedModelID)
+				errors = append(errors, "CLAUDE: "+result.ErrorMessage)
+				state.ClaudeAssignedStatus = providerStatusPtr(
+					assignedWakeStatus(account.ClaudeStatus, result.IsRateLimited, result.ErrorMessage),
+				)
+			}
 		}
 	}
-	if successCount == len(targets) {
+
+	if executedTargets == 0 {
+		state.Status = model.AccountWakeStatusSuccess
+	} else if successCount == executedTargets {
 		state.Status = model.AccountWakeStatusSuccess
 	} else if successCount > 0 {
 		state.Status = model.AccountWakeStatusPartialSuccess
@@ -367,7 +415,217 @@ func (r *accountWakeRunner) wakeOne(
 	if len(errors) > 0 {
 		state.ErrorMessage = stringPtr(strings.Join(errors, "; "))
 	}
-	r.applyState(runID, account.ID, state, successCount > 0)
+	r.applyState(runID, account.ID, state, successCount > 0 || executedTargets == 0)
+}
+
+func isArgonModelName(id string) bool {
+	lower := strings.ToLower(strings.TrimSpace(id))
+	return strings.Contains(lower, "argon") ||
+		lower == "model_placeholder_m417" ||
+		lower == "model_placeholder_m418" ||
+		lower == "model_placeholder_m419"
+}
+
+func isClaudeModelName(id string) bool {
+	lower := strings.ToLower(strings.TrimSpace(id))
+	return strings.Contains(lower, "claude") ||
+		strings.Contains(lower, "anthropic") ||
+		strings.Contains(lower, "sonnet") ||
+		strings.Contains(lower, "opus") ||
+		strings.Contains(lower, "haiku")
+}
+
+func isGeminiModelName(id string) bool {
+	return !isArgonModelName(id) && !isClaudeModelName(id)
+}
+
+func hasAgentRole(m model.OfficialCatalogModel) bool {
+	for _, r := range m.Roles {
+		if strings.EqualFold(r, "agent") {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveAccountWakeCandidates 动态获取账号在特定目标族下实际可用的候选模型链（拒绝硬编码模型）
+func (r *accountWakeRunner) resolveAccountWakeCandidates(
+	account model.AccountInfo,
+	target model.AccountWakeTarget,
+) []string {
+	var snap *model.AccountQuotaSnapshot
+	if r.account != nil {
+		if s, ok := r.account.GetQuotaSnapshot(account.ID); ok {
+			snap = &s
+		}
+	}
+	var official []model.OfficialCatalogModel
+	if r.getOfficialModels != nil {
+		official = r.getOfficialModels()
+	}
+
+	// 1. 权限准入前置检查
+	switch target {
+	case model.AccountWakeTargetArgon:
+		if snap != nil && !snap.IsForbidden && !snap.IsError {
+			hasEnabledArgon := false
+			for _, m := range snap.Models {
+				if isArgonModelName(m.ID) && !m.Disabled && !strings.HasSuffix(strings.ToLower(m.ID), "-disabled") {
+					hasEnabledArgon = true
+					break
+				}
+			}
+			if !hasEnabledArgon {
+				for _, g := range snap.Groups {
+					if strings.EqualFold(g.ID, model.QuotaGroupGeminiArgon) {
+						hasEnabledArgon = true
+						break
+					}
+				}
+			}
+			if !hasEnabledArgon {
+				return nil
+			}
+		}
+	case model.AccountWakeTargetClaude:
+		if account.ClaudeStatus == model.ProviderStatusRestricted {
+			return nil
+		}
+		if snap != nil && !snap.IsForbidden && !snap.IsError {
+			hasClaude := false
+			for _, m := range snap.Models {
+				if isClaudeModelName(m.ID) && !m.Disabled {
+					hasClaude = true
+					break
+				}
+			}
+			if !hasClaude {
+				for _, g := range snap.Groups {
+					if strings.EqualFold(g.Family, "claude") {
+						hasClaude = true
+						break
+					}
+				}
+			}
+			if !hasClaude {
+				return nil
+			}
+		} else {
+			isPro := strings.EqualFold(account.Profile.Tier, "PRO")
+			for _, tag := range account.Tags {
+				if strings.EqualFold(tag, "jio") {
+					isPro = false
+					break
+				}
+			}
+			if !isPro {
+				return nil
+			}
+		}
+	}
+
+	// 2. 收集官方目录中符合该族的模型并排序
+	var familyOfficial []model.OfficialCatalogModel
+	for _, m := range official {
+		if m.IsDeprecated {
+			continue
+		}
+		match := false
+		switch target {
+		case model.AccountWakeTargetGemini:
+			match = isGeminiModelName(m.CatalogModelID)
+		case model.AccountWakeTargetArgon:
+			match = isArgonModelName(m.CatalogModelID)
+		case model.AccountWakeTargetClaude:
+			match = isClaudeModelName(m.CatalogModelID)
+		}
+		if match {
+			familyOfficial = append(familyOfficial, m)
+		}
+	}
+
+	sort.SliceStable(familyOfficial, func(i, j int) bool {
+		ai := hasAgentRole(familyOfficial[i])
+		aj := hasAgentRole(familyOfficial[j])
+		if ai != aj {
+			return ai
+		}
+		oi := familyOfficial[i].AgentSortOrder
+		oj := familyOfficial[j].AgentSortOrder
+		vi, vj := int64(999999), int64(999999)
+		if oi != nil {
+			vi = *oi
+		}
+		if oj != nil {
+			vj = *oj
+		}
+		if vi != vj {
+			return vi < vj
+		}
+		return familyOfficial[i].CatalogModelID < familyOfficial[j].CatalogModelID
+	})
+
+	accountAllowed := make(map[string]bool)
+	hasSnapshotModels := false
+	if snap != nil && !snap.IsForbidden && !snap.IsError && len(snap.Models) > 0 {
+		hasSnapshotModels = true
+		for _, q := range snap.Models {
+			if q.Disabled || strings.HasSuffix(strings.ToLower(q.ID), "-disabled") {
+				continue
+			}
+			accountAllowed[strings.ToLower(model.NormalizeModelID(q.ID))] = true
+			if q.RuntimeModelID != "" {
+				accountAllowed[strings.ToLower(model.NormalizeModelID(q.RuntimeModelID))] = true
+			}
+		}
+	}
+
+	var candidates []string
+	seen := make(map[string]bool)
+
+	for _, om := range familyOfficial {
+		norm := strings.ToLower(model.NormalizeModelID(om.CatalogModelID))
+		if hasSnapshotModels && !accountAllowed[norm] {
+			continue
+		}
+		if !seen[om.CatalogModelID] {
+			seen[om.CatalogModelID] = true
+			candidates = append(candidates, om.CatalogModelID)
+		}
+	}
+
+	// 补入快照中有但官方目录未收录的可用模型（新发布模型）
+	if snap != nil {
+		for _, q := range snap.Models {
+			if q.Disabled || strings.HasSuffix(strings.ToLower(q.ID), "-disabled") {
+				continue
+			}
+			match := false
+			switch target {
+			case model.AccountWakeTargetGemini:
+				match = isGeminiModelName(q.ID)
+			case model.AccountWakeTargetArgon:
+				match = isArgonModelName(q.ID)
+			case model.AccountWakeTargetClaude:
+				match = isClaudeModelName(q.ID)
+			}
+			if match && !seen[q.ID] {
+				seen[q.ID] = true
+				candidates = append(candidates, q.ID)
+			}
+		}
+	}
+
+	if len(candidates) == 0 && !hasSnapshotModels {
+		for _, om := range familyOfficial {
+			if !seen[om.CatalogModelID] {
+				seen[om.CatalogModelID] = true
+				candidates = append(candidates, om.CatalogModelID)
+			}
+		}
+	}
+
+	return candidates
 }
 
 func assignedWakeStatus(current model.ProviderStatus, rateLimited bool, message string) model.ProviderStatus {

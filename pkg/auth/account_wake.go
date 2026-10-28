@@ -24,9 +24,7 @@ const (
 )
 
 var (
-	cachedProjectIDs   sync.Map
-	defaultGeminiChain = []string{"gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-flash"}
-	defaultClaudeChain = []string{"claude-3-5-sonnet", "claude-3-7-sonnet", "claude-3-5-haiku"}
+	cachedProjectIDs sync.Map
 )
 
 // AccountWakeResult 账号唤醒探测结果 (1:1 对齐 CMP AccountWakeCallResult)
@@ -79,8 +77,18 @@ func ResolveCloudCodeProjectID(email, token string) string {
 	return defaultEnterpriseProjID
 }
 
-// WakeAccount 执行真实的 Google 上游 /v1internal:streamGenerateContent 探测与会话唤醒
+// WakeAccount 执行真实的 Google 上游 /v1internal:streamGenerateContent 探测与会话唤醒（单模型入参兼容包装）
 func WakeAccount(account *model.AccountInfo, token string, targetModel string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
+	var candidates []string
+	if trimmed := strings.TrimSpace(targetModel); trimmed != "" {
+		candidates = append(candidates, trimmed)
+	}
+	return WakeAccountWithCandidates(account, token, candidates, prompt, clientRegistry...)
+}
+
+// WakeAccountWithCandidates 使用账号动态可用的候选模型链执行唤醒探测。
+// 不包含任何硬编码的模型链，完全由传入的账号实际可用模型依次尝试。
+func WakeAccountWithCandidates(account *model.AccountInfo, token string, candidates []string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
 	if account == nil {
 		return nil, fmt.Errorf("account cannot be nil")
 	}
@@ -90,32 +98,22 @@ func WakeAccount(account *model.AccountInfo, token string, targetModel string, p
 		effectivePrompt = "hi，你是什么模型"
 	}
 
-	effectiveModel := strings.TrimPrefix(strings.TrimSpace(targetModel), "models/")
-	if effectiveModel == "" {
-		effectiveModel = "gemini-2.5-flash"
+	seen := make(map[string]bool)
+	var uniqueCandidates []string
+	for _, c := range candidates {
+		trimmed := strings.TrimPrefix(strings.TrimSpace(c), "models/")
+		if trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
+			uniqueCandidates = append(uniqueCandidates, trimmed)
+		}
+	}
+
+	if len(uniqueCandidates) == 0 {
+		return nil, fmt.Errorf("未指定有效候选模型")
 	}
 
 	// 1. 解析/读取项目 ID
 	projectID := ResolveCloudCodeProjectID(account.Profile.Email, token)
-
-	// 2. 构造候选模型回退链
-	isClaude := strings.Contains(strings.ToLower(effectiveModel), "claude")
-	var candidates []string
-	candidates = append(candidates, effectiveModel)
-	if isClaude {
-		candidates = append(candidates, defaultClaudeChain...)
-	} else {
-		candidates = append(candidates, defaultGeminiChain...)
-	}
-
-	seen := make(map[string]bool)
-	var uniqueCandidates []string
-	for _, c := range candidates {
-		if !seen[c] {
-			seen[c] = true
-			uniqueCandidates = append(uniqueCandidates, c)
-		}
-	}
 
 	client := &http.Client{Timeout: 18 * time.Second}
 	if len(clientRegistry) > 0 && clientRegistry[0] != nil && account != nil {
@@ -185,7 +183,7 @@ func WakeAccount(account *model.AccountInfo, token string, targetModel string, p
 			return &AccountWakeResult{
 				AccountID:       account.ID,
 				Email:           account.Profile.Email,
-				ModelID:         targetModel,
+				ModelID:         uniqueCandidates[0],
 				Success:         true,
 				LatencyMs:       latency,
 				ResponseText:    text,
@@ -204,12 +202,12 @@ func WakeAccount(account *model.AccountInfo, token string, targetModel string, p
 	return &AccountWakeResult{
 		AccountID:       account.ID,
 		Email:           account.Profile.Email,
-		ModelID:         targetModel,
+		ModelID:         uniqueCandidates[0],
 		Success:         false,
 		LatencyMs:       time.Since(startTime).Milliseconds(),
 		ErrorMessage:    lastErr,
 		IsRateLimited:   isRateLimit,
-		ExecutedModelID: effectiveModel,
+		ExecutedModelID: uniqueCandidates[len(uniqueCandidates)-1],
 	}, nil
 }
 

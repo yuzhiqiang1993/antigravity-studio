@@ -1,42 +1,32 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  ChevronDown,
-  Check,
   Minus,
   Plus,
   Gauge,
   MessageSquare,
-  Sparkles,
-  Zap,
 } from 'lucide-react';
 import { StudioCheckbox } from '../StudioForm';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../StudioMenu';
 import { useTranslation } from '../../../i18n';
-import { WakeModelOption } from './AccountWakeComponents';
 
 /**
  * 唤醒向导 Step 2：模型与参数
- * （1:1 对齐 CMP `dialogs/AccountWakeStepConfigureView.kt`）
  *
- * 三组配置：Gemini / Claude 目标模型卡（并排）、并发数步进器、唤醒提示词多行输入。
+ * 极简现代模型族选择：
+ * 并排三列极简卡片（Gemini / Gemini 4 Argon / Claude），无表情符号与冗余解释文案。
+ * 执行时由后端根据每个账号在快照与官方目录中实际具备的权限动态挑选最优可用模型。
  */
 export interface AccountWakeStepConfigureViewProps {
   selectedCount: number;
   wakeGemini: boolean;
+  wakeArgon: boolean;
   wakeClaude: boolean;
-  hasClaudeAccounts?: boolean;
-  geminiOptions: WakeModelOption[];
-  claudeOptions: WakeModelOption[];
-  selectedGeminiModelId: string;
-  selectedClaudeModelId: string;
   effectiveConcurrency: number;
   recommendedConcurrency: number;
   wakePrompt: string;
   defaultPrompt: string;
   onToggleWakeGemini: (checked: boolean) => void;
+  onToggleWakeArgon: (checked: boolean) => void;
   onToggleWakeClaude: (checked: boolean) => void;
-  onSelectGeminiModel: (modelId: string) => void;
-  onSelectClaudeModel: (modelId: string) => void;
   onConcurrencyChange: (value: number) => void;
   onPromptChange: (value: string) => void;
   onResetPrompt: () => void;
@@ -45,20 +35,15 @@ export interface AccountWakeStepConfigureViewProps {
 export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureViewProps> = ({
   selectedCount,
   wakeGemini,
+  wakeArgon,
   wakeClaude,
-  hasClaudeAccounts = true,
-  geminiOptions,
-  claudeOptions,
-  selectedGeminiModelId,
-  selectedClaudeModelId,
   effectiveConcurrency,
   recommendedConcurrency,
   wakePrompt,
   defaultPrompt,
   onToggleWakeGemini,
+  onToggleWakeArgon,
   onToggleWakeClaude,
-  onSelectGeminiModel,
-  onSelectClaudeModel,
   onConcurrencyChange,
   onPromptChange,
   onResetPrompt,
@@ -67,42 +52,43 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
 
   const minConcurrency = 1;
   const maxConcurrency = Math.max(selectedCount, 1);
-  const showClaude = hasClaudeAccounts && claudeOptions.length > 0;
+
+  // 保证至少保留一个勾选目标
+  const activeCount = (wakeGemini ? 1 : 0) + (wakeArgon ? 1 : 0) + (wakeClaude ? 1 : 0);
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5">
-      {/* 1. 目标模型族卡片（支持 Claude 账号时并排展示；无 Claude 账号时仅展示 Gemini 避免界面元素泄漏） */}
-      <div className="flex w-full items-stretch gap-3">
-        <ModelDeckCard
+      {/* 1. 目标模型族极简卡片组（Gemini / Argon / Claude） */}
+      <div className="grid w-full grid-cols-3 gap-3">
+        <FamilyDeckCard
           checked={wakeGemini}
           accentColor="var(--md-sys-color-primary, #0284C7)"
           title={t('accountsWakeTargetGemini')}
           badge={t('accountsWakeTargetGeminiBadge')}
-          options={geminiOptions}
-          selectedModelId={selectedGeminiModelId}
-          canToggle={showClaude}
+          canToggle={!wakeGemini || activeCount > 1}
           onToggle={onToggleWakeGemini}
-          onSelectModel={onSelectGeminiModel}
-          fallbackIcon={<Sparkles size={14} />}
         />
-        {showClaude && (
-          <ModelDeckCard
-            checked={wakeClaude}
-            accentColor="var(--md-sys-color-secondary, #6366F1)"
-            title={t('accountsWakeTargetClaude')}
-            badge={t('accountsWakeTargetClaudeBadge')}
-            options={claudeOptions}
-            selectedModelId={selectedClaudeModelId}
-            onToggle={onToggleWakeClaude}
-            onSelectModel={onSelectClaudeModel}
-            fallbackIcon={<Zap size={14} />}
-          />
-        )}
+        <FamilyDeckCard
+          checked={wakeArgon}
+          accentColor="var(--studio-model-argon, #8B5CF6)"
+          title={t('accountsWakeTargetArgon')}
+          badge={t('accountsWakeTargetArgonBadge')}
+          canToggle={!wakeArgon || activeCount > 1}
+          onToggle={onToggleWakeArgon}
+        />
+        <FamilyDeckCard
+          checked={wakeClaude}
+          accentColor="var(--md-sys-color-secondary, #6366F1)"
+          title={t('accountsWakeTargetClaude')}
+          badge={t('accountsWakeTargetClaudeBadge')}
+          canToggle={!wakeClaude || activeCount > 1}
+          onToggle={onToggleWakeClaude}
+        />
       </div>
 
       {/* 2. 并发数步进器 */}
       <div
-        className="flex w-full items-center justify-between rounded-xl border px-4 py-2.5"
+        className="flex w-full items-center justify-between rounded-xl border px-4 py-2.5 transition-colors"
         style={{
           backgroundColor:
             'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 30%, transparent)',
@@ -125,7 +111,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
         </div>
 
         <div
-          className="flex shrink-0 items-center rounded-md border p-1"
+          className="flex shrink-0 items-center rounded-lg border p-1"
           style={{
             backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
             borderColor:
@@ -147,7 +133,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
             <Minus size={14} />
           </button>
           <span
-            className="px-2.5 text-[14px] font-bold"
+            className="flex h-6.5 min-w-[28px] items-center justify-center text-[13px] font-bold"
             style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
           >
             {effectiveConcurrency}
@@ -173,7 +159,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
 
       {/* 3. 唤醒提示词 */}
       <div
-        className="flex min-h-0 w-full flex-1 flex-col gap-2.5 rounded-2xl border p-3.5"
+        className="flex min-h-0 w-full flex-1 flex-col gap-2.5 rounded-2xl border p-3.5 transition-colors"
         style={{
           backgroundColor:
             'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 30%, transparent)',
@@ -208,7 +194,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
         </div>
 
         <div
-          className="flex min-h-0 w-full flex-1 rounded-md border"
+          className="flex min-h-0 w-full flex-1 rounded-xl border transition-colors focus-within:border-[var(--md-sys-color-primary,#0284C7)]"
           style={{
             backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
             borderColor:
@@ -219,7 +205,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
             value={wakePrompt}
             onChange={(e) => onPromptChange(e.target.value)}
             placeholder={t('accountsWakePromptPlaceholder')}
-            className="min-h-[96px] w-full flex-1 resize-none bg-transparent p-3 text-[14px] leading-5 outline-none placeholder:text-[var(--md-sys-color-outline,#94A3B8)]"
+            className="min-h-[88px] w-full flex-1 resize-none bg-transparent p-3 text-[14px] leading-5 outline-none placeholder:text-[var(--md-sys-color-outline,#94A3B8)]"
             style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
           />
         </div>
@@ -228,162 +214,77 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
   );
 };
 
-/** 目标模型族配置卡片（1:1 对齐 CMP `ModelDeckCard`） */
-const ModelDeckCard: React.FC<{
+/** 目标模型族配置卡片（极简模式：复选框 + 标题 + 厂商角标） */
+const FamilyDeckCard: React.FC<{
   checked: boolean;
   accentColor: string;
   title: string;
   badge: string;
-  options: WakeModelOption[];
-  selectedModelId: string;
   canToggle?: boolean;
   onToggle: (checked: boolean) => void;
-  onSelectModel: (modelId: string) => void;
-  fallbackIcon: React.ReactNode;
 }> = ({
   checked,
   accentColor,
   title,
   badge,
-  options,
-  selectedModelId,
   canToggle = true,
   onToggle,
-  onSelectModel,
-  fallbackIcon,
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  const selectedOption =
-    options.find((o) => o.id === selectedModelId) ?? options[0] ?? null;
-  const triggerEnabled = checked;
+  const handleCardClick = () => {
+    if (!canToggle && checked) return;
+    onToggle(!checked);
+  };
 
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-xl border px-3.5 py-3"
+      role="button"
+      onClick={handleCardClick}
+      className={`group flex h-12 w-full items-center justify-between rounded-xl border px-3.5 transition-all select-none ${
+        canToggle || !checked
+          ? 'cursor-pointer active:scale-[0.99] hover:shadow-xs'
+          : 'cursor-default opacity-90'
+      }`}
       style={{
         backgroundColor: checked
-          ? `color-mix(in srgb, ${accentColor} 5%, transparent)`
-          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 22%, transparent)',
+          ? `color-mix(in srgb, ${accentColor} 8%, transparent)`
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 25%, transparent)',
         borderColor: checked
-          ? `color-mix(in srgb, ${accentColor} 40%, transparent)`
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 22%, transparent)',
+          ? `color-mix(in srgb, ${accentColor} 50%, transparent)`
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
       }}
     >
-      <div className="flex w-full items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <StudioCheckbox
-            checked={checked}
-            disabled={!canToggle}
-            onCheckedChange={canToggle ? onToggle : undefined}
-          />
-          <span
-            className="truncate text-[14px]"
-            style={{
-              color: checked ? 'var(--md-sys-color-on-surface, #0F172A)' : 'var(--md-sys-color-outline, #94A3B8)',
-              fontWeight: checked ? 700 : 500,
-            }}
-          >
-            {title}
-          </span>
-        </div>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <StudioCheckbox
+          checked={checked}
+          onCheckedChange={(next) => {
+            if (!canToggle && checked) return;
+            onToggle(next);
+          }}
+          enabled={canToggle || !checked}
+        />
         <span
-          className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+          className="truncate text-[14px] font-semibold tracking-tight transition-colors"
           style={{
-            backgroundColor: checked
-              ? `color-mix(in srgb, ${accentColor} 12%, transparent)`
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-            borderColor: checked
-              ? `color-mix(in srgb, ${accentColor} 35%, transparent)`
-              : 'transparent',
-            color: checked ? accentColor : 'var(--md-sys-color-on-surface-variant, #475569)',
+            color: checked
+              ? 'var(--md-sys-color-on-surface, #0F172A)'
+              : 'var(--md-sys-color-on-surface-variant, #64748B)',
           }}
         >
-          {badge}
+          {title}
         </span>
       </div>
 
-      <div className="relative w-full">
-        <button
-          type="button"
-          disabled={!triggerEnabled}
-          onClick={() => setMenuOpen(true)}
-          className={`flex h-9 w-full items-center justify-between rounded-md border px-3 transition-colors ${
-            triggerEnabled ? 'cursor-pointer' : 'cursor-not-allowed'
-          }`}
-          style={{
-            backgroundColor: triggerEnabled
-              ? 'var(--md-sys-color-surface, #FFFFFF)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 50%, transparent)',
-            borderColor: triggerEnabled
-              ? menuOpen
-                ? `color-mix(in srgb, ${accentColor} 80%, transparent)`
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-            boxShadow: triggerEnabled && menuOpen ? '0 2px 6px rgba(15,23,42,0.10)' : undefined,
-          }}
-        >
-          <span
-            className="min-w-0 flex-1 truncate text-left text-[14px] font-semibold"
-            style={{
-              color: triggerEnabled ? 'var(--md-sys-color-on-surface, #0F172A)' : 'var(--md-sys-color-outline, #94A3B8)',
-            }}
-          >
-            {selectedOption ? selectedOption.displayName : '—'}
-          </span>
-          <ChevronDown
-            size={18}
-            style={{ color: triggerEnabled ? accentColor : 'var(--md-sys-color-outline, #94A3B8)' }}
-          />
-        </button>
-
-        <StudioDropdownMenu
-          open={menuOpen}
-          onClose={() => setMenuOpen(false)}
-          minWidth={280}
-          maxHeight={260}
-          className="w-[320px] max-w-full"
-        >
-          {options.map((option) => {
-            const isCurrent = option.id === selectedOption?.id;
-            return (
-              <StudioDropdownMenuItem
-                key={option.id}
-                text={
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span
-                      className="truncate text-[14px]"
-                      style={{
-                        color: isCurrent ? accentColor : 'var(--md-sys-color-on-surface, #0F172A)',
-                        fontWeight: isCurrent ? 700 : 500,
-                      }}
-                    >
-                      {option.displayName}
-                    </span>
-                    {option.displayName !== option.id && option.id.trim() !== '' && (
-                      <span
-                        className="truncate text-[12px]"
-                        style={{
-                          color:
-                            'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 65%, transparent)',
-                        }}
-                      >
-                        {option.id}
-                      </span>
-                    )}
-                  </span>
-                }
-                isSelected={isCurrent}
-                leadingIcon={isCurrent ? <Check size={16} style={{ color: accentColor }} /> : fallbackIcon}
-                onClick={() => {
-                  onSelectModel(option.id);
-                  setMenuOpen(false);
-                }}
-              />
-            );
-          })}
-        </StudioDropdownMenu>
-      </div>
+      <span
+        className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+        style={{
+          backgroundColor: checked
+            ? `color-mix(in srgb, ${accentColor} 15%, transparent)`
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
+          color: checked ? accentColor : 'var(--md-sys-color-on-surface-variant, #64748B)',
+        }}
+      >
+        {badge}
+      </span>
     </div>
   );
 };

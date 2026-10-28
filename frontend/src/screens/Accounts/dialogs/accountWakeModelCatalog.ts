@@ -10,7 +10,6 @@ export { mapBackendWakeProgress } from './accountWakeDefaults.ts';
 /**
  * 从官方目录提取唤醒模型选项。
  *
- * 与 CMP `AccountWakeModelCatalog` 保持同一口径：
  * 排除 Claude/Gemini 交叉项、优先 agent 角色、按 agentSortOrder 排序、优先未禁用模型。
  */
 export function extractWakeModelOptions(
