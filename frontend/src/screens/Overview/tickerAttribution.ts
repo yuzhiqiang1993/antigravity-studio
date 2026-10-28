@@ -61,7 +61,7 @@ function strategyLabel(strategy: string, en: boolean): string {
     : en ? 'Strategy not recorded' : '策略未记录';
 }
 
-function selectionReason(raw: string, target: string, en: boolean): string {
+export function selectionReason(raw: string, target: string, en: boolean): string {
   switch (raw.trim()) {
     case 'Selected by earliest weekly reset priority':
       return en ? `Assigned to ${target} by weekly reset order` : `按周额度刷新时间，分配给 ${target}`;

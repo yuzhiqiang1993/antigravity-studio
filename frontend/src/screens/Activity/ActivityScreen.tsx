@@ -43,8 +43,9 @@ import {
 } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
 import { MUTED_BADGE_CLASS } from '../../theme/mutedBadge';
-import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
+import { displayActivityEmail } from './displayPrivacy';
 import { PageHeader } from '../../components/PageHeader';
+import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
@@ -55,8 +56,9 @@ import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
-import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
-  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs } from './activityRow';
+import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel,
+  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
+  activityAccountTooltip } from './activityRow';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -919,7 +921,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           const upstream = activityResponseModel(log);
           const tokenTotal = activityTotalTokens(log);
           const cost = activityCost(log, language === 'en-US');
-          const routeReason = maskActivityTextEmails(activityRoutingReason(log), isPrivacyMode);
 
           // 状态语义 1:1 对齐 CMP ActivityLogRow：
           // 3xx/4xx 徽章 warning；5xx error；取消态中性。
@@ -944,6 +945,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
             resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
           });
+          const accountTooltip = activityAccountTooltip(
+            log,
+            strategyBadge?.label,
+            en,
+            displayEmail,
+            isPrivacyMode,
+          );
           const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
           const clientInfo = classifyClientSource(log.client_source);
           const ClientIcon = clientSourceIcon(clientInfo.kind);
@@ -1039,15 +1047,20 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       {clientInfo.label}
                     </span>
                     {log.routed_account_email?.trim() && (
-                      <span
-                        className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
-                        title={[clientInfo.label, modelDisplay, strategyBadge?.label, displayEmail(log.routed_account_email), routeReason].filter(Boolean).join(' · ')}
+                      <StudioTooltip
+                        position="above"
+                        maxWidth={480}
+                        text={accountTooltip}
                       >
-                        <StrategyIcon size={11} className="shrink-0" />
-                        <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
-                          {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
+                        <span
+                          className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
+                        >
+                          <StrategyIcon size={11} className="shrink-0" />
+                          <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
+                            {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
+                          </span>
                         </span>
-                      </span>
+                      </StudioTooltip>
                     )}
                     {log.session_id && (
                       <button
