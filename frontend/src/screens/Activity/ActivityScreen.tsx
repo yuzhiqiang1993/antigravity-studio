@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import filterAnim from 'react-useanimations/lib/filter';
+import playPause from 'react-useanimations/lib/playPause';
+import trash2 from 'react-useanimations/lib/trash2';
+import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import {
   Search,
   Filter,
@@ -56,9 +60,11 @@ import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
-import { activityCost, activityDuration, activityModelSubtitle, activityResponseModel,
+import {
+  activityCost, activityDuration, activityModelSubtitle, activityResponseModel,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
-  activityAccountTooltip } from './activityRow';
+  activityAccountTooltip
+} from './activityRow';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -301,68 +307,106 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
           </div>
 
           {/* 日志筛选 */}
-          <button
-            type="button"
-            onClick={onOpenFilterDialog}
-            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-            style={{
-              borderColor: isFilterActive(filter)
-                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
-                : "var(--md-sys-color-outline-variant, #CBD5E1)",
-              backgroundColor: isFilterActive(filter)
-                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
-                : "var(--md-sys-color-surface, #FFFFFF)",
-              color: isFilterActive(filter)
+          <StudioAnimatedIcon
+            animation={filterAnim}
+            fallback={<Filter size={13} />}
+            size={14}
+            strokeColor={
+              isFilterActive(filter)
                 ? "var(--md-sys-color-primary, #0284C7)"
-                : "var(--studio-text-secondary, #334155)",
-            }}
-          >
-            <Filter size={13} />
-            <span>
-              {((s as any).activityFilterButton || "日志筛选") +
-                (isFilterActive(filter) ? ` (${totalActiveFilterCount(filter)})` : "")}
-            </span>
-          </button>
+                : "var(--studio-text-secondary, #334155)"
+            }
+            render={(events, animatedIcon) => (
+              <button
+                type="button"
+                onClick={onOpenFilterDialog}
+                {...events}
+                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                style={{
+                  borderColor: isFilterActive(filter)
+                    ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
+                    : "var(--md-sys-color-outline-variant, #CBD5E1)",
+                  backgroundColor: isFilterActive(filter)
+                    ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
+                    : "var(--md-sys-color-surface, #FFFFFF)",
+                  color: isFilterActive(filter)
+                    ? "var(--md-sys-color-primary, #0284C7)"
+                    : "var(--studio-text-secondary, #334155)",
+                }}
+              >
+                {animatedIcon}
+                <span>
+                  {((s as any).activityFilterButton || "日志筛选") +
+                    (isFilterActive(filter) ? ` (${totalActiveFilterCount(filter)})` : "")}
+                </span>
+              </button>
+            )}
+          />
         </div>
 
         {/* 右侧控制组：自动滚动 + 清空日志 */}
         <div className="flex items-center gap-2 shrink-0">
           {/* 自动滚动切换 */}
-          <button
-            type="button"
-            onClick={onToggleAutoScroll}
-            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-            style={{
-              borderColor: autoScroll
-                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
-                : "var(--md-sys-color-outline-variant, #CBD5E1)",
-              backgroundColor: autoScroll
-                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
-                : "var(--md-sys-color-surface, #FFFFFF)",
-              color: autoScroll
+          <StudioAnimatedIcon
+            animation={playPause}
+            fallback={autoScroll ? <Play size={13} /> : <Pause size={13} />}
+            size={14}
+            interaction="click-toggle"
+            active={!autoScroll}
+            strokeColor={
+              autoScroll
                 ? "var(--md-sys-color-primary, #0284C7)"
-                : "var(--studio-text-secondary, #334155)",
-            }}
-          >
-            {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
-            {autoScroll ? <Play size={13} /> : <Pause size={13} />}
-            <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
-          </button>
+                : "var(--studio-text-secondary, #334155)"
+            }
+            render={(events, animatedIcon) => (
+              <button
+                type="button"
+                onClick={onToggleAutoScroll}
+                {...events}
+                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                style={{
+                  borderColor: autoScroll
+                    ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
+                    : "var(--md-sys-color-outline-variant, #CBD5E1)",
+                  backgroundColor: autoScroll
+                    ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
+                    : "var(--md-sys-color-surface, #FFFFFF)",
+                  color: autoScroll
+                    ? "var(--md-sys-color-primary, #0284C7)"
+                    : "var(--studio-text-secondary, #334155)",
+                }}
+              >
+                {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+                {animatedIcon}
+                <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
+              </button>
+            )}
+          />
 
           {/* 清空日志 */}
-          <button
-            type="button"
-            onClick={onClearLogs}
-            className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-            style={{
-              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
-              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
-              color: "var(--studio-text-secondary, #334155)",
-            }}
-          >
-            <Trash2 size={13} />
-            <span>{(s as any).activityClearLogsButton || "清空日志"}</span>
-          </button>
+          <StudioAnimatedIcon
+            animation={trash2}
+            fallback={<Trash2 size={13} />}
+            size={14}
+            interaction="hover"
+            strokeColor="var(--studio-text-secondary, #334155)"
+            render={(events, animatedIcon) => (
+              <button
+                type="button"
+                onClick={onClearLogs}
+                {...events}
+                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                style={{
+                  borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
+                  backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
+                  color: "var(--studio-text-secondary, #334155)",
+                }}
+              >
+                {animatedIcon}
+                <span>{(s as any).activityClearLogsButton || "清空日志"}</span>
+              </button>
+            )}
+          />
         </div>
       </div>
 
@@ -890,260 +934,259 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-      {/* 日志条目列表 */}
-      <div ref={listTopRef} />
-      <div className="flex flex-col space-y-3 pb-4">
-        {logs.length === 0 && (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
-            {hasActiveQuery ? <SearchX size={36} className="stroke-[1.5] opacity-60" /> : <Clock size={36} className="stroke-[1.5] opacity-60" />}
-            <div className="text-sm font-medium">
-              {hasActiveQuery
-                ? (s as any).activityNoMatchingLogs || '未找到匹配日志'
-                : (s as any).activityEmpty || '暂无请求日志'}
+        {/* 日志条目列表 */}
+        <div ref={listTopRef} />
+        <div className="flex flex-col space-y-3 pb-4">
+          {logs.length === 0 && (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
+              {hasActiveQuery ? <SearchX size={36} className="stroke-[1.5] opacity-60" /> : <Clock size={36} className="stroke-[1.5] opacity-60" />}
+              <div className="text-sm font-medium">
+                {hasActiveQuery
+                  ? (s as any).activityNoMatchingLogs || '未找到匹配日志'
+                  : (s as any).activityEmpty || '暂无请求日志'}
+              </div>
+              <div className="text-xs opacity-70">
+                {hasActiveQuery
+                  ? (s as any).activityNoMatchingDesc || '尝试调整关键词或清除筛选条件'
+                  : (s as any).activityEmptyDesc || '模型调用发生后将在此实时归档'}
+              </div>
             </div>
-            <div className="text-xs opacity-70">
-              {hasActiveQuery
-                ? (s as any).activityNoMatchingDesc || '尝试调整关键词或清除筛选条件'
-                : (s as any).activityEmptyDesc || '模型调用发生后将在此实时归档'}
-            </div>
-          </div>
-        )}
-        {logs.map((log) => {
+          )}
+          {logs.map((log) => {
 
-          const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp);
+            const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp);
 
-          // 端点语义按真实路径与工具名解析
-          const phaseLabel = log.status_code === 0 && !log.path?.trim()
-            ? (language === 'en-US' ? 'Request in progress' : '请求处理中')
-            : resolveEndpointPhaseLabel(log, language === 'en-US');
-          const visualCategory = resolveEndpointVisualCategory(log);
-          const modelDisplay = activityModelSubtitle(log, modelConfig, language === 'en-US');
-          const upstream = activityResponseModel(log);
-          const tokenTotal = activityTotalTokens(log);
-          const cost = activityCost(log, language === 'en-US');
+            // 端点语义按真实路径与工具名解析
+            const phaseLabel = log.status_code === 0 && !log.path?.trim()
+              ? (language === 'en-US' ? 'Request in progress' : '请求处理中')
+              : resolveEndpointPhaseLabel(log, language === 'en-US');
+            const visualCategory = resolveEndpointVisualCategory(log);
+            const modelDisplay = activityModelSubtitle(log, modelConfig, language === 'en-US');
+            const upstream = activityResponseModel(log);
+            const tokenTotal = activityTotalTokens(log);
+            const cost = activityCost(log, language === 'en-US');
 
-          // 状态语义 1:1 对齐 CMP ActivityLogRow：
-          // 3xx/4xx 徽章 warning；5xx error；取消态中性。
-          const code = log.status_code || 0;
-          const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-          const isZero = code === 0 && !isCancelled;
-          const statusClass = isCancelled
-            ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-            : isZero
-              ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60'
-              : code < 300
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
-                : code < 500
-                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
-                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
-          const en = language === 'en-US';
-          const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
+            // 状态语义 1:1 对齐 CMP ActivityLogRow：
+            // 3xx/4xx 徽章 warning；5xx error；取消态中性。
+            const code = log.status_code || 0;
+            const isCancelled = log.error_source === 'REQUEST_CANCELLED';
+            const isZero = code === 0 && !isCancelled;
+            const statusClass = isCancelled
+              ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+              : isZero
+                ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60'
+                : code < 300
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
+                  : code < 500
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
+            const en = language === 'en-US';
+            const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
 
-          const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
-            relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
-            sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
-            roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
-            resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
-          });
-          const accountTooltip = activityAccountTooltip(
-            log,
-            strategyBadge?.label,
-            en,
-            displayEmail,
-            isPrivacyMode,
-          );
-          const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
-          const clientInfo = classifyClientSource(log.client_source);
-          const ClientIcon = clientSourceIcon(clientInfo.kind);
-          const firstTokenMs = activityFirstOutputMs(log);
-          const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
-            : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
-            : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
-          const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
-            : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary,#0F172A)]'
-            : log.duration_ms <= 15000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+            const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
+              relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
+              sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
+              roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
+              resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
+            });
+            const accountTooltip = activityAccountTooltip(
+              log,
+              strategyBadge?.label,
+              en,
+              displayEmail,
+              isPrivacyMode,
+            );
+            const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
+            const clientInfo = classifyClientSource(log.client_source);
+            const ClientIcon = clientSourceIcon(clientInfo.kind);
+            const firstTokenMs = activityFirstOutputMs(log);
+            const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
+              : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
+                : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+            const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
+              : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary,#0F172A)]'
+                : log.duration_ms <= 15000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
 
-          const isSelected = selectedLog?.id === log.id;
+            const isSelected = selectedLog?.id === log.id;
 
-          return (
-            <div
-              key={log.id}
-              onClick={() => setSelectedLog(log)}
-              className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
-                isSelected
-                  ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
-                  : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
-              }`}
-              style={{
-                contentVisibility: 'auto',
-                containIntrinsicSize: '96px',
-                backgroundColor: isSelected
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
-                  : 'var(--md-sys-color-surface)',
-              }}
-            >
-              <div className="flex flex-col gap-2.5 px-4 py-3.5">
-                {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <EndpointBadge
-                      label={phaseLabel}
-                      category={visualCategory}
-                      retryCount={log.retry_count}
-                      retryLabel={`${en ? 'Retry' : '重试'} ${log.retry_count}`}
-                    />
+            return (
+              <div
+                key={log.id}
+                onClick={() => setSelectedLog(log)}
+                className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${isSelected
+                    ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
+                    : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
+                  }`}
+                style={{
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: '96px',
+                  backgroundColor: isSelected
+                    ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
+                    : 'var(--md-sys-color-surface)',
+                }}
+              >
+                <div className="flex flex-col gap-2.5 px-4 py-3.5">
+                  {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <EndpointBadge
+                        label={phaseLabel}
+                        category={visualCategory}
+                        retryCount={log.retry_count}
+                        retryLabel={`${en ? 'Retry' : '重试'} ${log.retry_count}`}
+                      />
 
-                    {searchTerm.trim() &&
-                      log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
-                        <span className="truncate text-[11px] font-mono text-[var(--studio-text-tertiary)]">
-                          {highlightMatch(log.path, searchTerm)}
+                      {searchTerm.trim() &&
+                        log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
+                          <span className="truncate text-[11px] font-mono text-[var(--studio-text-tertiary)]">
+                            {highlightMatch(log.path, searchTerm)}
+                          </span>
+                        )}
+                      {modelDisplay && (
+                        <span className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                          {highlightMatch(modelDisplay, searchTerm)}
                         </span>
                       )}
-                    {modelDisplay && (
-                      <span className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-                        {highlightMatch(modelDisplay, searchTerm)}
+                      {upstream && (
+                        <button
+                          onClick={(e) => handleCopy(upstream, e)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-1.5 py-0.5 text-[11px] font-mono font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
+                          title={`${(s as any).topologyTickerUpstreamModelTooltip || '上游实际模型'}: ${upstream}`}
+                        >
+                          {en ? 'Upstream' : '上游'} {upstream}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="text-xs font-mono font-medium text-[var(--studio-text-tertiary)]">
+                        {mainTime}
                       </span>
-                    )}
-                    {upstream && (
-                      <button
-                        onClick={(e) => handleCopy(upstream, e)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-1.5 py-0.5 text-[11px] font-mono font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
-                        title={`${(s as any).topologyTickerUpstreamModelTooltip || '上游实际模型'}: ${upstream}`}
-                      >
-                        {en ? 'Upstream' : '上游'} {upstream}
-                      </button>
-                    )}
+                      {millisPart && <span className="text-[11px] font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
+                        {isZero && <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" />}
+                        {statusText}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="text-xs font-mono font-medium text-[var(--studio-text-tertiary)]">
-                      {mainTime}
-                    </span>
-                    {millisPart && <span className="text-[11px] font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
-                      {isZero && <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" />}
-                      {statusText}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 次行：宿主 + 策略 + 会话 + 账号 + 请求 ID + 右侧性能链条 */}
-                <div className="flex items-center justify-between gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-                    {log.is_subagent && (
+                  {/* 次行：宿主 + 策略 + 会话 + 账号 + 请求 ID + 右侧性能链条 */}
+                  <div className="flex items-center justify-between gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+                      {log.is_subagent && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700 dark:text-fuchsia-300"
+                          title={(s as any).activityBadgeSubagentTitle || '该请求来自子代理（Subagent）会话'}
+                        >
+                          <Bot size={11} />
+                          {(s as any).activityBadgeSubagent || '子代理'}
+                        </span>
+                      )}
                       <span
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700 dark:text-fuchsia-300"
-                        title={(s as any).activityBadgeSubagentTitle || '该请求来自子代理（Subagent）会话'}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${clientInfo.badgeClass}`}
+                        title={clientInfo.kind}
                       >
-                        <Bot size={11} />
-                        {(s as any).activityBadgeSubagent || '子代理'}
+                        <ClientIcon size={11} />
+                        {clientInfo.label}
                       </span>
-                    )}
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${clientInfo.badgeClass}`}
-                      title={clientInfo.kind}
-                    >
-                      <ClientIcon size={11} />
-                      {clientInfo.label}
-                    </span>
-                    {log.routed_account_email?.trim() && (
-                      <StudioTooltip
-                        position="above"
-                        maxWidth={480}
-                        text={accountTooltip}
-                      >
-                        <span
-                          className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
+                      {log.routed_account_email?.trim() && (
+                        <StudioTooltip
+                          position="above"
+                          maxWidth={480}
+                          text={accountTooltip}
                         >
-                          <StrategyIcon size={11} className="shrink-0" />
-                          <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
-                            {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
+                          <span
+                            className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
+                          >
+                            <StrategyIcon size={11} className="shrink-0" />
+                            <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
+                              {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
+                            </span>
                           </span>
-                        </span>
-                      </StudioTooltip>
-                    )}
-                    {log.session_id && (
-                      <button
-                        onClick={(e) => handleCopy(log.session_id!, e)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
-                        title={en ? 'Copy full session ID' : '点击复制完整会话 ID' }
-                      >
-                        <span>ID: {log.session_id.slice(0, 8)}</span>
-                        {copiedId === log.session_id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                      </button>
+                        </StudioTooltip>
+                      )}
+                      {log.session_id && (
+                        <button
+                          onClick={(e) => handleCopy(log.session_id!, e)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
+                          title={en ? 'Copy full session ID' : '点击复制完整会话 ID'}
+                        >
+                          <span>ID: {log.session_id.slice(0, 8)}</span>
+                          {copiedId === log.session_id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 指标仅显示已观测到的值，1:1 对齐 CMP ActivityLogRow 的标签弱化与数值高亮分组 */}
+                    {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
+                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-[11px]">
+                        {firstTokenMs !== null && (
+                          <span
+                            className="inline-flex items-center gap-1 font-mono text-[11px]"
+                            title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}
+                          >
+                            <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                              {en ? 'TTFT' : '首字'}
+                            </span>
+                            <span className={`font-semibold ${firstTone}`}>
+                              {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
+                            </span>
+                          </span>
+                        )}
+                        {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && (
+                          <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                        )}
+                        {!isZero && (
+                          <span
+                            className="inline-flex items-center gap-1 font-mono text-[11px]"
+                            title={en ? 'Total request duration' : '请求端到端总耗时'}
+                          >
+                            <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                              {en ? 'Duration' : '总耗时'}
+                            </span>
+                            <span className={`font-semibold ${durationTone}`}>
+                              {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
+                            </span>
+                          </span>
+                        )}
+                        {!isZero && (tokenTotal !== null || cost) && (
+                          <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                        )}
+                        {(tokenTotal !== null || cost) && (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                            {tokenTotal !== null && (
+                              <span
+                                className="text-[var(--md-sys-color-on-surface-variant)]"
+                                title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
+                              >
+                                {activityTokenLabel(tokenTotal)}
+                              </span>
+                            )}
+                            {cost && (
+                              <span
+                                className="font-medium text-[var(--studio-text-accent)]"
+                                title={cost.tooltip}
+                              >
+                                {cost.label}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  {/* 指标仅显示已观测到的值，1:1 对齐 CMP ActivityLogRow 的标签弱化与数值高亮分组 */}
-                  {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
-                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-[11px]">
-                      {firstTokenMs !== null && (
-                        <span
-                          className="inline-flex items-center gap-1 font-mono text-[11px]"
-                          title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}
-                        >
-                          <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
-                            {en ? 'TTFT' : '首字'}
-                          </span>
-                          <span className={`font-semibold ${firstTone}`}>
-                            {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
-                          </span>
-                        </span>
-                      )}
-                      {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && (
-                        <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
-                      )}
-                      {!isZero && (
-                        <span
-                          className="inline-flex items-center gap-1 font-mono text-[11px]"
-                          title={en ? 'Total request duration' : '请求端到端总耗时'}
-                        >
-                          <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
-                            {en ? 'Duration' : '总耗时'}
-                          </span>
-                          <span className={`font-semibold ${durationTone}`}>
-                            {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
-                          </span>
-                        </span>
-                      )}
-                      {!isZero && (tokenTotal !== null || cost) && (
-                        <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
-                      )}
-                      {(tokenTotal !== null || cost) && (
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                          {tokenTotal !== null && (
-                            <span
-                              className="text-[var(--md-sys-color-on-surface-variant)]"
-                              title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
-                            >
-                              {activityTokenLabel(tokenTotal)}
-                            </span>
-                          )}
-                          {cost && (
-                            <span
-                              className="font-medium text-[var(--studio-text-accent)]"
-                              title={cost.tooltip}
-                            >
-                              {cost.label}
-                            </span>
-                          )}
-                        </span>
-                      )}
+                  {/* 错误原因：1:1 对齐 CMP ActivityLogRow 的行内错误展示 */}
+                  {log.error_message?.trim() && (
+                    <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)]">
+                      {highlightMatch(log.error_message, searchTerm)}
                     </div>
                   )}
                 </div>
-
-                {/* 错误原因：1:1 对齐 CMP ActivityLogRow 的行内错误展示 */}
-                {log.error_message?.trim() && (
-                  <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)]">
-                    {highlightMatch(log.error_message, searchTerm)}
-                  </div>
-                )}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* 底部完整分页器栏 */}
@@ -1170,11 +1213,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   setPageSize(sz);
                   setCurrentPage(1);
                 }}
-                className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer ${
-                  pageSize === sz
+                className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer ${pageSize === sz
                     ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
-                }`}
+                  }`}
               >
                 {sz}
               </button>

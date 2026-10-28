@@ -6,6 +6,8 @@ interface StudioAnimatedIconProps {
   animation: Animation;
   fallback: React.ReactNode;
   size?: number;
+  strokeColor?: string;
+  fillColor?: string;
   disabled?: boolean;
   /** Only real in-progress work should keep an icon playing. */
   playing?: boolean;
@@ -17,7 +19,7 @@ interface StudioAnimatedIconProps {
    * Runs after the player's own click handler, so click-driven animations are
    * not swallowed by the caller's onClick.
    */
-  onActivate?: (event: React.MouseEvent<HTMLElement>) => void;
+  onActivate?: (event: React.MouseEvent<any>) => void;
   render: (events: Partial<EventProps>, icon: React.ReactNode) => React.ReactElement;
 }
 
@@ -26,13 +28,16 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
   animation,
   fallback,
   size = 22,
+  strokeColor,
+  fillColor,
   disabled = false,
   playing = false,
-  interaction = 'hover-replay',
+  interaction,
   active,
   onActivate,
   render,
 }) => {
+  const resolvedInteraction = interaction ?? (animation as any)?.interaction ?? 'hover-replay';
   const reducedMotion = useReducedMotion();
   const staticIcon = reducedMotion || (disabled && !playing);
 
@@ -42,8 +47,10 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
     <UseAnimations
       animation={animation}
       size={size}
+      strokeColor={strokeColor}
+      fillColor={fillColor}
       style={{ transform: 'scale(1.25)' }}
-      interaction={interaction}
+      interaction={resolvedInteraction}
       active={active}
       autoplay={playing && !staticIcon}
       loop={playing && !staticIcon}
@@ -60,10 +67,10 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
               }
             : events,
         staticIcon ? (
-          <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+          <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size, color: strokeColor }}>
             {fallback}
           </span>
-        ) : <span {...iconProps} />,
+        ) : <span {...iconProps} style={{ ...iconProps.style, color: strokeColor }} />,
       )}
     />
   );

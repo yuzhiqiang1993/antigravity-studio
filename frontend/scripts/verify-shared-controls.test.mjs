@@ -218,6 +218,77 @@ test('animation events cannot re-enable a disabled tool button', () => {
   assert.equal(button.props.onClick, undefined);
 });
 
+const IconButton = compileInitializer('StudioIconButton.tsx', 'StudioIconButton', {
+  React, clsx, twMerge, Loader2: 'loader', StudioTooltip: (props) => props.children,
+  StudioAnimatedIcon: 'animated-icon',
+});
+
+test('animated icon button delegates to StudioAnimatedIcon and forwards click', () => {
+  let clicked = 0;
+  const tree = IconButton({
+    icon: 'fallback-icon',
+    animation: {},
+    onClick: () => clicked++,
+  });
+  assert.equal(tree.type, 'animated-icon');
+  assert.equal(tree.props.fallback, 'fallback-icon');
+  const rendered = tree.props.render({ onClick: () => {} }, 'animated-svg');
+  rendered.props.onClick();
+  assert.equal(clicked, 1);
+});
+
+test('animated icon button preserves explicit hover interaction for reverse rewind', () => {
+  const tree = IconButton({
+    icon: 'fallback',
+    animation: { interaction: 'hover' },
+    interaction: 'hover',
+  });
+  assert.equal(tree.type, 'animated-icon');
+  assert.equal(tree.props.interaction, 'hover');
+});
+
+const Button = compileInitializer('StudioButton.tsx', 'StudioButton', {
+  React, clsx, twMerge, Loader2: 'loader',
+  StudioAnimatedIcon: 'animated-icon',
+});
+
+test('animated studio button delegates to StudioAnimatedIcon and forwards click', () => {
+  let clicked = 0;
+  const tree = Button({
+    children: 'Add Account',
+    icon: 'fallback-add-icon',
+    animation: {},
+    onClick: () => clicked++,
+  });
+  assert.equal(tree.type, 'animated-icon');
+  assert.equal(tree.props.fallback, 'fallback-add-icon');
+  const rendered = tree.props.render({ onClick: () => {} }, 'animated-svg');
+  rendered.props.onClick();
+  assert.equal(clicked, 1);
+});
+
+test('animated icon button disables click when disabled or loading', () => {
+  const disabledTree = IconButton({
+    icon: 'icon',
+    animation: {},
+    disabled: true,
+    onClick: () => assert.fail('disabled click'),
+  });
+  assert.equal(disabledTree.props.disabled, true);
+  const disabledButton = disabledTree.props.render({ onClick: () => assert.fail('event click') }, null);
+  assert.equal(disabledButton.props.disabled, true);
+  assert.equal(disabledButton.props.onClick, undefined);
+
+  const loadingTree = IconButton({
+    icon: 'icon',
+    animation: {},
+    loading: true,
+    onClick: () => assert.fail('loading click'),
+  });
+  assert.equal(loadingTree.props.disabled, true);
+  assert.equal(loadingTree.props.playing, true);
+});
+
 test('policy dialog header dismissal is blocked during saving and restored afterwards', () => {
   const source = ts.createSourceFile('PolicyEditorDialog.tsx', readFileSync(new URL(
     '../src/screens/Models/dialogs/PolicyEditorDialog.tsx', import.meta.url), 'utf8'),
