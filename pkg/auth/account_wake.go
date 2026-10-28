@@ -20,8 +20,11 @@ const (
 	defaultCloudCodeBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 	defaultEnterpriseProjID = "cloudaicompanion-enterprise"
 	wakeClientHeader        = "antigravity-cockpit"
-	wakeUserAgent           = "antigravity/2.24.0"
 )
+
+// wakeUserAgent 账号唤醒请求使用的官方宿主 UA。
+// 版本号统一取自 network.DefaultCloudCodeHostVersion，不再单独硬编码。
+var wakeUserAgent = network.DefaultCloudCodeHostUserAgent()
 
 var (
 	cachedProjectIDs sync.Map
