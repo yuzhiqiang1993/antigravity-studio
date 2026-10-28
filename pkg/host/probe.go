@@ -286,7 +286,27 @@ func windowsProcessStartTime(nanoseconds int64) uint64 {
 	return uint64(nanoseconds / int64(time.Microsecond) * int64(time.Microsecond))
 }
 
+// scanProcessesWindows 在 Windows 上枚举进程表。
+//
+// 生产路径走 Win32 API 原生枚举（约 20~40ms）；只有注入 runCommand 的测试、
+// 以及原生枚举失败时（旧系统没有命令行信息类、关键产品进程命令行为空等）
+// 才回落到 PowerShell + WMI（约 0.85~2.2s）。
 func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnapshot, error) {
+	if p.runCommand == nil {
+		snapshots, err := scanWindowsProcessesNative(ctx)
+		if err == nil {
+			return snapshots, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return p.scanProcessesWindowsPowerShell(ctx)
+}
+
+// scanProcessesWindowsPowerShell 用 Get-CimInstance 拉取全量进程信息。
+// 保留它是因为原生枚举并非处处可用，且现有测试都通过 runCommand 注入这份输出。
+func (p *ProcessProbe) scanProcessesWindowsPowerShell(ctx context.Context) ([]ProcessSnapshot, error) {
 	// 执行 PowerShell 获取完整命令行与父进程 PID（隐式窗口避免前台闪烁）
 	psScript := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-CimInstance Win32_Process | ForEach-Object { $started = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } else { '' }; \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$started`t$($_.ExecutablePath)`t$($_.CommandLine)\" }"
 	out, err := p.run(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript)

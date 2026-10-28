@@ -248,7 +248,11 @@ func (m *HostManager) scanHosts() (*hostScan, error) {
 }
 
 func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error) {
-	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	// 进程表扫描本身由 ScanProcesses 用 hostProbeCommandTimeout 收紧；这里只留外层兜底。
+	// 原先是 2s，正好卡在 Windows PowerShell 回落路径的实测耗时区间（0.85~2.2s）上，
+	// 冷启动时频繁超时。超时后整次探测都是硬错误、结果不进缓存，于是每轮轮询
+	// （监视器 3s + 前端 5s）都要重新付一次扫描开销，才是「探测一直转圈」的根源。
+	ctx, cancel := context.WithTimeout(parent, hostProbeCommandTimeout+time.Second)
 	defer cancel()
 
 	m.customPathsMu.RLock()
