@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Pencil, Sparkles, RefreshCw, RotateCcw, AlertTriangle, Folder, X, Check, ChevronDown } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
@@ -34,23 +34,42 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
   const [activeModel, setActiveModel] = useState('');
   const [showModelMenu, setShowModelMenu] = useState(false);
 
+  const inFlightRef = useRef(false);
+  const reqIdRef = useRef(0);
+
   // 触发 AI 标题提炼；重新提炼时把当前候选作为已拒绝项，避免返回同一批
-  const triggerAiSuggest = async (previous: string[] = []) => {
-    setIsAiGenerating(true);
-    setAiError(null);
-    try {
-      const suggestions = await StudioApi.generateSessionTitles(session.id, previous);
-      if (suggestions && suggestions.length > 0) {
-        setAiSuggestions(suggestions);
-      } else {
-        setAiError(t('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
+  const triggerAiSuggest = useCallback(
+    async (previous: string[] = [], force = false) => {
+      if (inFlightRef.current && !force) {
+        return;
       }
-    } catch (err: any) {
-      setAiError(err?.message || String(err));
-    } finally {
-      setIsAiGenerating(false);
-    }
-  };
+      inFlightRef.current = true;
+      const currentReqId = ++reqIdRef.current;
+      setIsAiGenerating(true);
+      setAiError(null);
+      try {
+        const suggestions = await StudioApi.generateSessionTitles(session.id, previous);
+        if (reqIdRef.current !== currentReqId) {
+          return; // 已被后续请求取代或组件已卸载，抛弃旧结果
+        }
+        if (suggestions && suggestions.length > 0) {
+          setAiSuggestions(suggestions);
+        } else {
+          setAiError(t('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
+        }
+      } catch (err: any) {
+        if (reqIdRef.current === currentReqId) {
+          setAiError(err?.message || String(err));
+        }
+      } finally {
+        if (reqIdRef.current === currentReqId) {
+          inFlightRef.current = false;
+          setIsAiGenerating(false);
+        }
+      }
+    },
+    [session.id, t]
+  );
 
   // 载入可选的标题模型与当前配置（对齐 CMP 的模型选择器）
   useEffect(() => {
@@ -65,10 +84,14 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
       .catch(() => {});
   }, []);
 
-  // 弹窗打开时自动触发一次 AI 标题建议
+  // 弹窗打开时自动触发一次 AI 标题建议（带清理取消守卫，防止 StrictMode 双挂载或快速切会话导致的重复生成）
   useEffect(() => {
-    triggerAiSuggest();
-  }, [session.id]);
+    triggerAiSuggest([], true);
+    return () => {
+      reqIdRef.current++;
+      inFlightRef.current = false;
+    };
+  }, [triggerAiSuggest]);
 
   const activeModelLabel =
     modelOptions.find((option) => option.id === activeModel)?.display_name || activeModel || 'Gemini 3.8 Flash (High)';

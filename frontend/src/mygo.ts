@@ -1801,7 +1801,10 @@ export const StudioService = {
   renameCustomTag(oldTag: string, newTag: string): Promise<void> {
     return call("StudioService.RenameCustomTag", oldTag, newTag);
   },
-  /** RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。 */
+  /**
+   * RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
+   * 若会话在多个物理根目录存在（归属有歧义），不阻止修改标题，而是将所有存在的物理位置及其宿主索引全部更新。
+   */
   renameSession(sessionID: string, newTitle: string): Promise<void> {
     return call("StudioService.RenameSession", sessionID, newTitle);
   },

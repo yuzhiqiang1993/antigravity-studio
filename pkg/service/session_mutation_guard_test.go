@@ -29,11 +29,21 @@ func TestSessionMutationRejectsAmbiguityBeforeBatch(t *testing.T) {
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
 	for _, op := range []func() error{
 		func() error { return svc.TogglePinSession(id) },
-		func() error { return svc.RenameSession(id, "new") },
 		func() error { return svc.MoveSessionWorkspace(id, "/new") },
 	} {
 		if err := op(); err == nil || !strings.Contains(err.Error(), "歧义") {
 			t.Fatalf("ambiguous mutation = %v", err)
+		}
+	}
+	// 重命名不阻止多物理根歧义会话，而是将所有存在的位置都更新
+	if err := svc.RenameSession(id, "new"); err != nil {
+		t.Fatalf("rename ambiguous session failed: %v", err)
+	}
+	for _, root := range []string{app, ide} {
+		metaPath := filepath.Join(root, "brain", id, "custom-meta.json")
+		raw, err := os.ReadFile(metaPath)
+		if err != nil || !strings.Contains(string(raw), `"new"`) {
+			t.Fatalf("root %s custom-meta not updated: %s, %v", root, raw, err)
 		}
 	}
 	if count, err := svc.DeleteSessions([]string{good, id}); count != 0 || err == nil || !strings.Contains(err.Error(), "歧义") {
