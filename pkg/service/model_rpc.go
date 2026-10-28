@@ -760,7 +760,7 @@ func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model
 func (s *StudioService) outboundProbe() network.OutboundProbe {
 	probe := network.OutboundProbe{
 		BaseURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/"),
-		UserAgent: cloudCodeUserAgentProvider(s.hostManager, s.configStore)(),
+		UserAgent: cloudCodeUserAgentProvider()(),
 	}
 	if s.accountStore == nil {
 		return probe

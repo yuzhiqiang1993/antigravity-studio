@@ -1,19 +1,13 @@
 package service
 
 import (
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func cloudCodeUserAgentProvider(manager *host.HostManager, config *store.ConfigStore) func() string {
-	return func() string {
-		if manager == nil {
-			return network.FallbackCloudCodeUserAgent()
-		}
-		if config != nil {
-			manager.SetCustomPaths(config.Get().CustomHostPaths)
-		}
-		return manager.CloudCodeUserAgent()
-	}
+// cloudCodeUserAgentProvider 返回固定的官方宿主 UA。
+//
+// 不再读取本机宿主安装：版本统一由 network.DefaultCloudCodeHostVersion 维护，
+// 配额刷新、模型目录与账号唤醒共用同一取值，避免各调用点各自拼版本号。
+func cloudCodeUserAgentProvider() func() string {
+	return network.DefaultCloudCodeHostUserAgent
 }

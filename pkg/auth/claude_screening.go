@@ -37,8 +37,9 @@ const (
 	claudeMaxOutputTokens  = 16
 )
 
-// claudeHostUserAgent 官方宿主 User-Agent（与 pkg/quota 的 hostUserAgent 对齐）。
-const claudeHostUserAgent = "antigravity/2.24.0"
+// claudeHostUserAgent 官方宿主 User-Agent。
+// 与配额、目录、唤醒链路共用 network.DefaultCloudCodeHostVersion，避免多处独立硬编码。
+var claudeHostUserAgent = network.DefaultCloudCodeHostUserAgent()
 
 // ClaudeModelOption 一个可参与筛查的 Claude 族模型候选。
 type ClaudeModelOption struct {

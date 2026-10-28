@@ -64,9 +64,11 @@ func TestProbeUserAgentFallbackAndSanitization(t *testing.T) {
 		provider []func() string
 		want     string
 	}{
-		{"omitted", nil, network.CloudCodeUserAgent("", "")},
-		{"nil", []func() string{nil}, network.CloudCodeUserAgent("", "")},
-		{"empty", []func() string{func() string { return " \r\n " }}, network.CloudCodeUserAgent("", "")},
+		// 无 provider 时回落到完整的官方宿主 UA：版本号来自单一常量，
+		// 不再退化成缺少版本号的 "antigravity (...)"。
+		{"omitted", nil, network.DefaultCloudCodeHostUserAgent()},
+		{"nil", []func() string{nil}, network.DefaultCloudCodeHostUserAgent()},
+		{"empty", []func() string{func() string { return " \r\n " }}, network.DefaultCloudCodeHostUserAgent()},
 		{"sanitize", []func() string{func() string { return "antigravity/hub/2.25.0\r\nX-Evil: yes" }}, "antigravity/hub/2.25.0 X-Evil: yes"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

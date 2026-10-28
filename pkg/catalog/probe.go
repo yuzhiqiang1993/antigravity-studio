@@ -90,7 +90,7 @@ func (p *Probe) userAgent() string {
 			return ua
 		}
 	}
-	return network.CloudCodeUserAgent("", "")
+	return network.DefaultCloudCodeHostUserAgent()
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。

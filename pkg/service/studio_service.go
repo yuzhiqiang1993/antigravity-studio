@@ -229,7 +229,7 @@ func NewStudioServiceWithDependencies(
 		}
 	}
 
-	userAgentProvider := cloudCodeUserAgentProvider(hostManager, configStore)
+	userAgentProvider := cloudCodeUserAgentProvider()
 	var svc *StudioService
 	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		if svc != nil {
