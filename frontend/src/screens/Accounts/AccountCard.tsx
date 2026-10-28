@@ -726,7 +726,8 @@ const CardActionButton: React.FC<{
   enabled?: boolean;
   rotating?: boolean;
   isDestructive?: boolean;
-}> = ({ icon, tooltip, onClick, enabled = true, rotating = false, isDestructive = false }) => {
+  size?: 'sm' | 'md';
+}> = ({ icon, tooltip, onClick, enabled = true, rotating = false, isDestructive = false, size = 'md' }) => {
   const [hovered, setHovered] = useState(false);
   const baseTint = isDestructive
     ? 'var(--studio-status-error, #B91C1C)'
@@ -734,6 +735,8 @@ const CardActionButton: React.FC<{
   const hoverTint = isDestructive
     ? 'var(--studio-status-error, #B91C1C)'
     : 'var(--studio-icon-hover, #0284C7)';
+
+  const sizeClass = size === 'sm' ? 'h-6.5 w-6.5' : 'h-8 w-8';
 
   return (
     <StudioTooltip text={tooltip}>
@@ -743,7 +746,7 @@ const CardActionButton: React.FC<{
         onClick={onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 ${
+        className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 ${
           enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-45'
         }`}
         style={{ color: hovered && enabled ? hoverTint : baseTint }}
@@ -751,6 +754,207 @@ const CardActionButton: React.FC<{
         <span className={rotating ? 'animate-spin' : undefined}>{icon}</span>
       </button>
     </StudioTooltip>
+  );
+};
+
+// ============================================================================
+// 紧凑配额横条（精简模式专用）
+// ============================================================================
+
+const CompactQuotaBar: React.FC<{
+  label: string;
+  percentage?: number;
+  resetTimeEpochSeconds?: number;
+  isExhausted?: boolean;
+  unavailable?: boolean;
+  descriptionOverride?: string;
+  isBlockedByWeekly?: boolean;
+}> = ({
+  label,
+  percentage,
+  resetTimeEpochSeconds,
+  isExhausted = false,
+  unavailable = false,
+  descriptionOverride,
+  isBlockedByWeekly = false,
+}) => {
+  const { t, s } = useTranslation();
+  const pct = unavailable ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
+  const barColor = unavailable || isBlockedByWeekly
+    ? 'var(--studio-text-muted, #64748B)'
+    : quotaColorVar(pct);
+
+  const [description, formattedDate] = unavailable
+    ? [descriptionOverride || t('accountsQuotaUnknown'), null]
+    : descriptionOverride
+    ? [descriptionOverride, null]
+    : resetDisplayText(
+        {
+          id: '',
+          displayName: '',
+          window: '5h',
+          remainingFraction: pct / 100,
+          percentage: pct,
+          isExhausted,
+          resetTimeEpochSeconds,
+        },
+        s as unknown as Record<string, string>
+      );
+
+  const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${
+    unavailable ? '--%' : `${pct}%`
+  }`;
+
+  return (
+    <StudioTooltip text={tooltipText} position="below">
+      <div className="flex h-4 w-full cursor-pointer items-center gap-2">
+        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary, #475569)]">
+          {label}
+        </span>
+        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/60">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{
+              width: unavailable ? '0%' : `${pct}%`,
+              backgroundColor: barColor,
+            }}
+          />
+        </div>
+        <span
+          className="w-8 shrink-0 text-right font-mono text-[11px] font-bold"
+          style={{ color: barColor }}
+        >
+          {unavailable ? '--%' : `${pct}%`}
+        </span>
+      </div>
+    </StudioTooltip>
+  );
+};
+
+// ============================================================================
+// 卡片下拉菜单（常规与精简模式共享）
+// ============================================================================
+
+const AccountCardMenu: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  actions: AccountCardActions;
+  state: AccountCardState;
+  s: any;
+  t: any;
+  includeActions?: boolean;
+}> = ({ open, onClose, actions, state, s, t, includeActions = false }) => {
+  const isIdeActive = state.isIdeActive ?? false;
+  const isAppCliActive = state.isAppCliActive ?? false;
+  const isAppActive = state.isAppActive ?? false;
+  const isAnyActive = isIdeActive || isAppCliActive || isAppActive;
+  const isSwitching = state.isSwitching ?? false;
+  const isRefreshing = state.isRefreshing ?? false;
+
+  return (
+    <StudioDropdownMenu open={open} onClose={onClose} align="right" minWidth={200}>
+      {includeActions && (
+        <>
+          {!isAnyActive && (
+            <StudioDropdownMenuItem
+              text={t('accountsSetAsActiveTooltip')}
+              leadingIcon={<SwitchAccountIcon size={16} />}
+              disabled={isSwitching}
+              onClick={() => {
+                onClose();
+                actions.onSetActive();
+              }}
+            />
+          )}
+          <StudioDropdownMenuItem
+            text={t('accountsRefreshThisTooltip')}
+            leadingIcon={
+              <RefreshIcon
+                size={16}
+                className={isRefreshing ? 'animate-spin' : undefined}
+                style={{
+                  color: isRefreshing ? 'var(--md-sys-color-primary, #0284C7)' : undefined,
+                }}
+              />
+            }
+            disabled={isRefreshing}
+            onClick={() => {
+              onClose();
+              actions.onRefresh();
+            }}
+          />
+          <StudioMenuDivider />
+        </>
+      )}
+      {actions.onTogglePin && (
+      <StudioDropdownMenuItem
+        text={state.isPinned ? '取消置顶' : '置顶账号'}
+        leadingIcon={<Pin size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onTogglePin?.();
+        }}
+      />
+    )}
+    {actions.onManageTags && (
+      <StudioDropdownMenuItem
+        text={s.accountsTagManage}
+        leadingIcon={<Tags size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onManageTags?.();
+        }}
+      />
+    )}
+    <StudioDropdownMenuItem
+      text={s.accountsCopyToken}
+      leadingIcon={<Key size={16} />}
+      onClick={() => {
+        onClose();
+        actions.onCopyToken();
+      }}
+    />
+    {actions.onWake && (
+      <StudioDropdownMenuItem
+        text={s.accountsWakeMenuLabel}
+        leadingIcon={<Zap size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onWake?.();
+        }}
+      />
+    )}
+    {actions.onConfigureProxy && (
+      <StudioDropdownMenuItem
+        text={s.accountsProxyConfigTitle}
+        leadingIcon={<Network size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onConfigureProxy?.();
+        }}
+      />
+    )}
+    {state.isDebugMode && actions.onDebugAPI && (
+      <StudioDropdownMenuItem
+        text={t('accountsDebugApiMenu')}
+        leadingIcon={<Braces size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onDebugAPI?.();
+        }}
+      />
+    )}
+    <StudioMenuDivider />
+    <StudioDropdownMenuItem
+      text={s.accountsDeleteThisTooltip}
+      isDestructive
+      leadingIcon={<Trash2 size={16} />}
+      onClick={() => {
+        onClose();
+        actions.onDelete();
+      }}
+    />
+  </StudioDropdownMenu>
   );
 };
 
@@ -766,6 +970,7 @@ export interface AccountCardProps {
   anomaly: AccountAnomaly | null;
   onOpenAnomaly: () => void;
   isDark: boolean;
+  isCompact?: boolean;
 }
 
 /**
@@ -782,6 +987,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   anomaly,
   onOpenAnomaly,
   isDark,
+  isCompact = false,
 }) => {
   const { t, s } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -849,6 +1055,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
     : undefined);
+
+  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const currentGroup = groups.find((g) => (g.family || '').toLowerCase() === currentFamily);
+  const fiveHour = currentGroup?.buckets?.find((b) => b.window === '5h');
+  const weekly = currentGroup?.buckets?.find((b) => b.window === 'weekly');
 
   const scoreSnapshot = state.quotaRefreshFailed ? null : quotaSnapshot;
   // availabilityNowSeconds 只在过期边界推进；评分使用本次渲染时间。
@@ -965,7 +1176,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           {isAnyActive && (
             <StudioTooltip text={t('accountsHostTooltipCurrent')} position="below">
               <span
-                className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
                   color: 'var(--studio-status-on-success-container, #064E3B)',
@@ -1185,78 +1396,201 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
               onClick={() => setMenuOpen(true)}
             />
-            <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} align="right" minWidth={200}>
-              {actions.onTogglePin && (
-                <StudioDropdownMenuItem
-                  text={state.isPinned ? '取消置顶' : '置顶账号'}
-                  leadingIcon={<Pin size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onTogglePin?.();
-                  }}
-                />
-              )}
-              {actions.onManageTags && (
-                <StudioDropdownMenuItem
-                  text={s.accountsTagManage}
-                  leadingIcon={<Tags size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onManageTags?.();
-                  }}
-                />
-              )}
-              <StudioDropdownMenuItem
-                text={s.accountsCopyToken}
-                leadingIcon={<Key size={16} />}
-                onClick={() => {
-                  setMenuOpen(false);
-                  actions.onCopyToken();
-                }}
-              />
-              {actions.onWake && (
-                <StudioDropdownMenuItem
-                  text={s.accountsWakeMenuLabel}
-                  leadingIcon={<Zap size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onWake?.();
-                  }}
-                />
-              )}
-              {actions.onConfigureProxy && (
-                <StudioDropdownMenuItem
-                  text={s.accountsProxyConfigTitle}
-                  leadingIcon={<Network size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onConfigureProxy?.();
-                  }}
-                />
-              )}
-              {state.isDebugMode && actions.onDebugAPI && (
-                <StudioDropdownMenuItem
-                  text={t('accountsDebugApiMenu')}
-                  leadingIcon={<Braces size={16} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.onDebugAPI?.();
-                  }}
-                />
-              )}
-              <StudioMenuDivider />
-              <StudioDropdownMenuItem
-                text={s.accountsDeleteThisTooltip}
-                isDestructive
-                leadingIcon={<Trash2 size={16} />}
-                onClick={() => {
-                  setMenuOpen(false);
-                  actions.onDelete();
-                }}
-              />
-            </StudioDropdownMenu>
+            <AccountCardMenu
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              actions={actions}
+              state={state}
+              s={s}
+              t={t}
+            />
           </div>
         </div>
+      </div>
+    </div>
+  );
+
+  const dotTooltip = isAnyActive
+    ? t('accountsHostCurrentDotTooltip')
+    : isServingNow
+    ? t('accountsServingDotTooltip')
+    : anomaly != null
+    ? (anomaly.badgeLabel || anomaly.title || '')
+    : t('accountsStandbyDotTooltip');
+
+  const compactCardContent = (
+    <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
+      {/* 1. Header: 状态指示点(含当前登录Tooltip) + 邮箱/备注 + Tier + 右侧更多菜单 */}
+      <div className="flex h-6 w-full items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {/* 状态呼吸指示点（带 Tooltip 提示当前登录状态） */}
+          <StudioTooltip text={dotTooltip} position="below">
+            <span
+              className="relative flex h-2.5 w-2.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125"
+              style={{
+                backgroundColor: isAnyActive
+                  ? 'var(--studio-status-success, #10B981)'
+                  : isServingNow
+                  ? primaryColor
+                  : isAnomaly
+                  ? 'var(--studio-status-warning, #D97706)'
+                  : 'var(--studio-icon-base, #94A3B8)',
+                boxShadow: isAnyActive
+                  ? '0 0 0 2px color-mix(in srgb, var(--studio-status-success, #10B981) 35%, transparent), 0 0 6px var(--studio-status-success, #10B981)'
+                  : isServingNow
+                  ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 35%, transparent), 0 0 6px ${primaryColor}`
+                  : undefined,
+              }}
+            >
+              {isAnyActive && (
+                <span
+                  className="absolute -inset-0.5 animate-ping rounded-full opacity-40"
+                  style={{ backgroundColor: 'var(--studio-status-success, #10B981)' }}
+                />
+              )}
+            </span>
+          </StudioTooltip>
+
+          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
+            <button
+              type="button"
+              onClick={() => actions.onCopyEmail?.()}
+              className="flex min-w-0 shrink cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span
+                className="truncate text-[13px] font-semibold"
+                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+              >
+                {displayEmail}
+              </span>
+              {account.customNote && account.customNote.trim() !== '' && (
+                <span
+                  className="hidden truncate text-[11px] font-medium sm:inline"
+                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
+                >
+                  ({account.customNote.trim()})
+                </span>
+              )}
+            </button>
+          </StudioTooltip>
+
+          {!isAuthFailed && tier != null && tierStyle && (
+            <span
+              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none whitespace-nowrap select-none"
+              style={{
+                backgroundColor: tierStyle.bg,
+                color: tierStyle.text,
+                borderColor: tierStyle.border,
+              }}
+              title={tierTooltip || undefined}
+            >
+              {tierLabelMap[tier]}
+            </span>
+          )}
+        </div>
+
+        {/* 右侧微操作栏：精简模式下全部收拢在更多菜单内 */}
+        <div className="relative shrink-0">
+          <CardActionButton
+            icon={<MoreVertIcon size={16} />}
+            size="sm"
+            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+            onClick={() => setMenuOpen(true)}
+          />
+          <AccountCardMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            actions={actions}
+            state={state}
+            s={s}
+            t={t}
+            includeActions={true}
+          />
+        </div>
+      </div>
+
+      {/* 2. 紧凑配额条列表 */}
+      <div className="flex flex-col gap-1 py-0.5">
+        {state.modelTab === 'GEMINI' ? (
+          <>
+            <CompactQuotaBar
+              label={t('accountsQuotaFiveHourShort')}
+              percentage={fiveHour?.percentage ?? 0}
+              resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
+              isExhausted={!!fiveHour?.isExhausted}
+              unavailable={!fiveHour}
+            />
+            <CompactQuotaBar
+              label={t('accountsQuotaWeeklyShort')}
+              percentage={weekly?.percentage ?? 0}
+              resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
+              isExhausted={!!weekly?.isExhausted}
+              unavailable={!weekly}
+            />
+            <CompactQuotaBar
+              label={t('accountsQuotaArgonShort')}
+              percentage={argonWeekly?.percentage ?? 0}
+              resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
+              isExhausted={!!argonWeekly?.isExhausted}
+              unavailable={!argonWeekly}
+              descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+            />
+          </>
+        ) : (
+          <>
+            <CompactQuotaBar
+              label={t('accountsQuotaFiveHourShort')}
+              percentage={fiveHour?.percentage ?? 0}
+              resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
+              isExhausted={!!fiveHour?.isExhausted}
+              unavailable={!fiveHour}
+            />
+            <CompactQuotaBar
+              label={t('accountsQuotaWeeklyShort')}
+              percentage={weekly?.percentage ?? 0}
+              resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
+              isExhausted={!!weekly?.isExhausted}
+              unavailable={!weekly}
+            />
+          </>
+        )}
+      </div>
+
+      {/* 3. Footer: 微状态（异常、代理、会话） + 最后更新时间 */}
+      <div className="flex h-4 w-full items-center justify-between text-[10px]">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+          {anomaly != null && (
+            <button
+              type="button"
+              onClick={onOpenAnomaly}
+              className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 truncate cursor-pointer hover:underline"
+            >
+              <TriangleAlert size={11} className="shrink-0" />
+              <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
+            </button>
+          )}
+          {proxy && isProxyValid(proxy) && (
+            <button
+              type="button"
+              onClick={() => actions.onConfigureProxy?.()}
+              className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
+            >
+              <Network size={10} className="shrink-0" />
+              <span>{proxy.protocol}:{proxy.port}</span>
+            </button>
+          )}
+          {isServingNow && isEffectiveSticky && effectiveBoundCount > 0 && (
+            <span className="text-[var(--studio-text-secondary)]">
+              {effectiveBoundCount} 会话
+            </span>
+          )}
+        </div>
+        <span
+          className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted, #94A3B8)]"
+          title={t('accountsLastSyncTime', { time: timeStr })}
+        >
+          {timeStr.split(' ')[1] || timeStr}
+        </span>
       </div>
     </div>
   );
@@ -1266,11 +1600,15 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       enabled={isServingNow}
       dualComet={beamCount === 2}
       fallbackBorderOnReducedMotion
-      cornerRadius={16}
+      cornerRadius={isCompact ? 12 : 16}
       primaryColor={primaryColor}
       secondaryColor="var(--studio-model-argon)"
       beamRatio={beamCount === 2 ? 0.36 : 0.48}
-      className={`group/card relative flex h-full w-full flex-col rounded-2xl border transition-all duration-200 select-none ${
+      className={`group/card relative flex ${
+        isCompact ? 'min-h-[116px]' : 'h-full'
+      } w-full flex-col ${
+        isCompact ? 'rounded-xl' : 'rounded-2xl'
+      } border transition-all duration-200 select-none ${
         menuOpen ? 'z-30' : 'z-0'
       } ${
         isServingNow || isSelected
@@ -1307,7 +1645,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           }}
         />
       )}
-      <div className="relative flex flex-1 flex-col">{cardContent}</div>
+      <div className="relative flex flex-1 flex-col">{isCompact ? compactCardContent : cardContent}</div>
     </StudioMarqueeBorder>
   );
 };
