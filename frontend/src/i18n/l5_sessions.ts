@@ -11,7 +11,7 @@
  *   - `{{param}}`         （既有字典写法）
  */
 export const L5_SESSIONS_ZH = {
-  sessionsSourceInferred: '推测：$host',
+  sessionsSourceInferred: '$host',
   sessionsSourceUnknown: '宿主未知',
   sessionsSourceIncompleteBadge: '宿主检测不完整',
   sessionsSourceIncompleteNotice: '宿主引用检测不完整，会话列表和筛选计数可能有遗漏。请刷新后重试。',
@@ -23,7 +23,7 @@ export const L5_SESSIONS_ZH = {
 } as const;
 
 export const L5_SESSIONS_EN = {
-  sessionsSourceInferred: 'Inferred: $host',
+  sessionsSourceInferred: '$host',
   sessionsSourceUnknown: 'Unknown host',
   sessionsSourceIncompleteBadge: 'Host detection incomplete',
   sessionsSourceIncompleteNotice: 'Host reference detection is incomplete. Sessions or filter counts may be missing. Try refreshing.',
