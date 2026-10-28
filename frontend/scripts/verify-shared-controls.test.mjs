@@ -332,3 +332,92 @@ test('slider preserves native disabled behavior', () => {
   }));
   assert.match(markup, /<input[^>]*disabled=""/);
 });
+
+test('useAccountsTransition determines correct slide directions and mode offsets', () => {
+  const file = new URL('../src/screens/Accounts/useAccountsTransition.ts', import.meta.url);
+  const source = ts.createSourceFile('useAccountsTransition.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const code = source.text.replace(/import\s+.*?from\s+['"].*?['"];?/g, '');
+  const { outputText } = ts.transpileModule(code, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  });
+
+  const calls = [];
+  const fakeGsap = {
+    fromTo: (el, from, to) => {
+      calls.push({ el, from, to });
+      return { kill: () => {} };
+    },
+    set: () => {},
+  };
+
+  let reduced = false;
+  let layoutEffectFn = null;
+  let refCursor = 0;
+  const refSlots = [];
+  const mockHooks = {
+    useReducedMotion: () => reduced,
+    useRef: (init) => {
+      const idx = refCursor++;
+      return (refSlots[idx] ??= { current: init });
+    },
+    useLayoutEffect: (fn) => { layoutEffectFn = fn; },
+  };
+
+  const exports = {};
+  const fn = new Function('exports', 'useReducedMotion', 'useRef', 'useLayoutEffect', 'gsap', 'MOTION',
+    `${outputText}\nreturn exports;`
+  );
+  const compiled = fn(exports, mockHooks.useReducedMotion, mockHooks.useRef, mockHooks.useLayoutEffect, fakeGsap, {
+    entrance: { duration: 0.26, ease: 'power2.out' },
+    structural: { duration: 0.32, ease: 'power3.out' },
+  });
+
+  const renderHook = (props) => {
+    refCursor = 0;
+    return compiled.useAccountsTransition(props);
+  };
+
+  const ref = renderHook({
+    modelTab: 'GEMINI',
+    isCompactMode: false,
+    tierFilter: 'ALL',
+  });
+  const mockEl = { id: 'grid-container' };
+  ref.current = mockEl;
+
+  // 1. Initial mount effect runs: no tween recorded
+  layoutEffectFn();
+  assert.equal(calls.length, 0, 'initial mount does not trigger transition');
+
+  // 2. Gemini -> Claude model tab switch (direction = 1, x: 16 -> 0)
+  renderHook({
+    modelTab: 'CLAUDE',
+    isCompactMode: false,
+    tierFilter: 'ALL',
+  });
+  layoutEffectFn();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].from.x, 16);
+  assert.equal(calls[0].to.x, 0);
+
+  // 3. Compact mode toggle (standard -> compact: y = -8)
+  renderHook({
+    modelTab: 'CLAUDE',
+    isCompactMode: true,
+    tierFilter: 'ALL',
+  });
+  layoutEffectFn();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].from.y, -8);
+  assert.equal(calls[1].from.scale, 0.985);
+
+  // 4. Reduced motion skips GSAP calls
+  reduced = true;
+  renderHook({
+    modelTab: 'GEMINI',
+    isCompactMode: false,
+    tierFilter: 'ALL',
+  });
+  layoutEffectFn();
+  assert.equal(calls.length, 2, 'reduced motion does not animate');
+});

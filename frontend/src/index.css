@@ -586,6 +586,20 @@ html[data-reduced-motion="true"] .studio-progress-indeterminate {
   animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+/* 卡片视图/模型模式切换时内容的平滑交叉淡入 */
+@keyframes studio-card-content-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.studio-card-content-fade {
+  animation: studio-card-content-fade 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 /* 选中态左侧主色条：从中心纵向展开，避免直接闪现 (220ms) */
 @keyframes studio-accent-grow {
   from {
@@ -677,7 +691,8 @@ html[data-reduced-motion="true"] .studio-progress-indeterminate {
   .studio-skeleton-shimmer,
   .studio-spin,
   .studio-navigation-enter,
-  .studio-card-enter {
+  .studio-card-enter,
+  .studio-card-content-fade {
     animation: none !important;
   }
 }

@@ -38,6 +38,7 @@ import { runtimeSchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
+import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { accountSessionSignature, collectAccountModelActivity } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -501,6 +502,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     durationMs: 380,
     resetKey: orderResetKey,
   });
+  const transitionRef = useAccountsTransition({
+    modelTab,
+    isCompactMode,
+    tierFilter,
+  });
 
   // ── 真实操作函数 ──
 
@@ -821,6 +827,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
       {/* 3. 独立内部滚动区域 (只滚动卡片列表，下滑时卡片穿入吸顶栏下方) */}
       <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0">
+        <div ref={transitionRef} className="w-full min-h-full">
         {visibleAccounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <p className="text-sm">
@@ -1074,6 +1081,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           })}
         </div>
       )}
+        </div>
       </div>
 
       {/* ── 5. 全量 8 大 Dialog 挂载（Suspense 懒加载包装，按需挂载） ── */}
