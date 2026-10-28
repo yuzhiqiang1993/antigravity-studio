@@ -21,7 +21,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
-import { getSessionSources, isSessionSourceInferred, resolveSourceDisplayName } from '../types';
+import { getSessionSources, resolveSourceDisplayName } from '../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface CompactSessionCardProps {
@@ -293,7 +293,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             return (
               <div key={source} className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${MUTED_BADGE_CLASS}`}>
                 {Icon && <Icon size={11} />}
-                <span>{isSessionSourceInferred(session, source) ? t('sessionsSourceInferred' as never, { host: label }) : label}</span>
+                <span>{label}</span>
               </div>
             );
           })}
