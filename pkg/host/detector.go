@@ -1462,8 +1462,9 @@ func readInstalledAppVersion(appPath string) string {
 		}
 	}
 
-	// Windows Electron installations commonly pack the App manifest in app.asar.
-	// Read its product version so the fixed App UA is only needed when this fails.
+	// Windows 的 Electron 安装把 App 清单打在 app.asar 里，没有解包的
+	// resources/app/package.json。这里的版本号是界面版本栏与更新检查
+	// （HostVersionChecker 的当前版本）的唯一来源，取不到就只剩空串。
 	asarCandidates := []string{
 		filepath.Join(appPath, "resources/app.asar"),
 		filepath.Join(appPath, "_/resources/app.asar"),
@@ -1492,9 +1493,26 @@ func readASARPackageVersion(asarPath string) string {
 	if _, err := file.ReadAt(prefix[:], 0); err != nil {
 		return ""
 	}
+	// 头部是 Chromium Pickle 嵌套结构：
+	//
+	//	[0:4]   外层 pickle 载荷长度（恒为 4）
+	//	[4:8]   头部 pickle 总长度，含自身 4 字节长度字段、字符串长度字段与 4 字节对齐填充
+	//	[8:12]  头部 pickle 载荷长度
+	//	[12:16] JSON 长度
+	//	[16:..] JSON
+	//
+	// JSON 长度不是 4 的倍数时尾部会补 NUL 对齐，因此数据段起点必须由
+	// “8 + 头部 pickle 总长度”推算，不能用 16 + JSON 长度。Windows 版
+	// Antigravity 的头部 JSON 长度为 285058（%4 == 2，补 2 字节），用后者会让
+	// dataOffset 提前 2 字节，JSON 解析失败并静默返回空版本号。
 	headerSize := int64(binary.LittleEndian.Uint32(prefix[12:16]))
+	pickleSize := int64(binary.LittleEndian.Uint32(prefix[4:8]))
 	const maxASARHeaderSize = 32 << 20
-	if headerSize <= 0 || headerSize > maxASARHeaderSize || 16+headerSize > info.Size() {
+	if headerSize <= 0 || headerSize > maxASARHeaderSize {
+		return ""
+	}
+	dataStart := 8 + pickleSize
+	if dataStart < 16+headerSize || dataStart > info.Size() {
 		return ""
 	}
 
@@ -1519,11 +1537,10 @@ func readASARPackageVersion(asarPath string) string {
 	if err != nil || offset < 0 {
 		return ""
 	}
-	dataStart := 16 + headerSize
-	if offset > info.Size()-dataStart || entry.Size > info.Size()-dataStart-offset {
+	dataOffset := dataStart + offset
+	if offset > info.Size()-dataStart || entry.Size > info.Size()-dataOffset {
 		return ""
 	}
-	dataOffset := dataStart + offset
 	packageData := make([]byte, entry.Size)
 	if _, err := file.ReadAt(packageData, dataOffset); err != nil {
 		return ""
