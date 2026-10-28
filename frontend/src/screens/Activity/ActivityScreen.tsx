@@ -319,8 +319,11 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             render={(events, animatedIcon) => (
               <button
                 type="button"
-                onClick={onOpenFilterDialog}
                 {...events}
+                onClick={(e) => {
+                  events.onClick?.(e);
+                  onOpenFilterDialog();
+                }}
                 className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
                   borderColor: isFilterActive(filter)
@@ -361,8 +364,11 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             render={(events, animatedIcon) => (
               <button
                 type="button"
-                onClick={onToggleAutoScroll}
                 {...events}
+                onClick={(e) => {
+                  events.onClick?.(e);
+                  onToggleAutoScroll();
+                }}
                 className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
                   borderColor: autoScroll
@@ -393,8 +399,11 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             render={(events, animatedIcon) => (
               <button
                 type="button"
-                onClick={onClearLogs}
                 {...events}
+                onClick={(e) => {
+                  events.onClick?.(e);
+                  onClearLogs();
+                }}
                 className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
                   borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",

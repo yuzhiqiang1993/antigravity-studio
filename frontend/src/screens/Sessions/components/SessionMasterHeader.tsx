@@ -451,7 +451,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   className={isRefreshing ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : undefined}
                 />
               }
-              size={14}
+              size={16}
               disabled={isRefreshing}
               playing={isRefreshing}
               strokeColor={
@@ -463,9 +463,12 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 <StudioTooltip text={t('sessionsRefresh' as never) || '刷新会话'}>
                   <button
                     type="button"
-                    onClick={onRefresh}
                     disabled={isRefreshing}
                     {...events}
+                    onClick={(e) => {
+                      events.onClick?.(e);
+                      if (!isRefreshing) onRefresh();
+                    }}
                     className="flex h-[34px] w-[34px] items-center justify-center rounded-l-lg text-[var(--studio-text-secondary,#334155)] transition-colors hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 cursor-pointer"
                   >
                     {animatedIcon}
@@ -496,12 +499,13 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => {
+                      {...events}
+                      onClick={(e) => {
+                        events.onClick?.(e);
                         setShowAutoRefreshMenu((v) => !v);
                         setShowSortMenu(false);
                         setShowWorkspaceMenu(false);
                       }}
-                      {...events}
                       className={`flex h-[34px] items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer ${isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
                         }`}
                     >

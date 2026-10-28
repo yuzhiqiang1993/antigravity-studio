@@ -8,14 +8,13 @@ export interface IconProps {
 
 /**
  * 账号切换图标 (1:1 对齐 CMP Res.drawable.ic_switch_account)
- * 采用经数学换算的扩展视口，使其圆环外径与 Material 图标的 24dp 规格达到 100% 绝对等径
  */
 export const SwitchAccountIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
     width={size}
     height={size}
-    viewBox="-160 -160 1344 1344"
+    viewBox="-60 -60 1144 1144"
     fill="currentColor"
     className={className}
     style={style}

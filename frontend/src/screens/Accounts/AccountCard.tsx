@@ -23,7 +23,19 @@ import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
 import { accountCapabilities, type SchedulingGroup } from './modelCapabilities';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from './accountModelAvailability';
-import { SwitchAccountIcon, RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
+import { RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
+import repeat from 'react-useanimations/lib/repeat';
+import refresh from 'react-useanimations/lib/refresh';
+import moreVertical from 'react-useanimations/lib/moreVertical';
+import bookmark from 'react-useanimations/lib/bookmark';
+import tag from 'react-useanimations/lib/tag';
+import key from 'react-useanimations/lib/key';
+import zap from 'react-useanimations/lib/zap';
+import globe from 'react-useanimations/lib/globe';
+import trash2 from 'react-useanimations/lib/trash2';
+import code from 'react-useanimations/lib/code';
+import type { Animation, Interaction } from 'react-useanimations';
+import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { useTranslation } from '../../i18n';
 import {
   AccountCardActions,
@@ -721,13 +733,29 @@ const RingQuotaMatrixBlock: React.FC<{
 
 const CardActionButton: React.FC<{
   icon?: React.ReactNode;
+  animation?: Animation;
+  animationSize?: number;
+  interaction?: Interaction;
+  playing?: boolean;
   tooltip: string;
   onClick?: () => void;
   enabled?: boolean;
   rotating?: boolean;
   isDestructive?: boolean;
   size?: 'sm' | 'md';
-}> = ({ icon, tooltip, onClick, enabled = true, rotating = false, isDestructive = false, size = 'md' }) => {
+}> = ({
+  icon,
+  animation,
+  animationSize,
+  interaction = 'click-replay',
+  playing = false,
+  tooltip,
+  onClick,
+  enabled = true,
+  rotating = false,
+  isDestructive = false,
+  size = 'md',
+}) => {
   const [hovered, setHovered] = useState(false);
   const baseTint = isDestructive
     ? 'var(--studio-status-error, #B91C1C)'
@@ -737,24 +765,50 @@ const CardActionButton: React.FC<{
     : 'var(--studio-icon-hover, #0284C7)';
 
   const sizeClass = size === 'sm' ? 'h-6.5 w-6.5' : 'h-8 w-8';
+  const effectiveStrokeColor = hovered && enabled ? hoverTint : baseTint;
+  const defaultSize = size === 'sm' ? 10 : 12;
 
-  return (
-    <StudioTooltip text={tooltip}>
-      <button
-        type="button"
-        disabled={!enabled}
-        onClick={onClick}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 ${
-          enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-45'
-        }`}
-        style={{ color: hovered && enabled ? hoverTint : baseTint }}
-      >
-        <span className={rotating ? 'animate-spin' : undefined}>{icon}</span>
-      </button>
-    </StudioTooltip>
+  const renderContent = (events: any = {}, animatedIconNode?: React.ReactNode) => (
+    <button
+      type="button"
+      disabled={!enabled}
+      onClick={(e) => {
+        events.onClick?.(e);
+        onClick?.();
+      }}
+      onMouseEnter={(e) => {
+        events.onMouseEnter?.(e);
+        setHovered(true);
+      }}
+      onMouseLeave={(e) => {
+        events.onMouseLeave?.(e);
+        setHovered(false);
+      }}
+      className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45`}
+      style={{ color: effectiveStrokeColor }}
+    >
+      <span className={rotating ? 'animate-spin' : undefined}>
+        {animatedIconNode ?? icon}
+      </span>
+    </button>
   );
+
+  const buttonElement = animation ? (
+    <StudioAnimatedIcon
+      animation={animation}
+      fallback={icon}
+      size={animationSize ?? defaultSize}
+      strokeColor={effectiveStrokeColor}
+      interaction={interaction}
+      disabled={!enabled}
+      playing={playing}
+      render={renderContent}
+    />
+  ) : (
+    renderContent()
+  );
+
+  return <StudioTooltip text={tooltip}>{buttonElement}</StudioTooltip>;
 };
 
 // ============================================================================
@@ -858,7 +912,8 @@ const AccountCardMenu: React.FC<{
           {!isAnyActive && (
             <StudioDropdownMenuItem
               text={t('accountsSetAsActiveTooltip')}
-              leadingIcon={<SwitchAccountIcon size={16} />}
+              animation={repeat}
+              leadingIcon={<Repeat size={16} />}
               disabled={isSwitching}
               onClick={() => {
                 onClose();
@@ -868,6 +923,7 @@ const AccountCardMenu: React.FC<{
           )}
           <StudioDropdownMenuItem
             text={t('accountsRefreshThisTooltip')}
+            animation={refresh}
             leadingIcon={
               <RefreshIcon
                 size={16}
@@ -889,6 +945,9 @@ const AccountCardMenu: React.FC<{
       {actions.onTogglePin && (
       <StudioDropdownMenuItem
         text={state.isPinned ? '取消置顶' : '置顶账号'}
+        animation={bookmark}
+        interaction="hover"
+        active={state.isPinned}
         leadingIcon={<Pin size={16} />}
         onClick={() => {
           onClose();
@@ -899,6 +958,7 @@ const AccountCardMenu: React.FC<{
     {actions.onManageTags && (
       <StudioDropdownMenuItem
         text={s.accountsTagManage}
+        animation={tag}
         leadingIcon={<Tags size={16} />}
         onClick={() => {
           onClose();
@@ -908,6 +968,7 @@ const AccountCardMenu: React.FC<{
     )}
     <StudioDropdownMenuItem
       text={s.accountsCopyToken}
+      animation={key}
       leadingIcon={<Key size={16} />}
       onClick={() => {
         onClose();
@@ -917,6 +978,7 @@ const AccountCardMenu: React.FC<{
     {actions.onWake && (
       <StudioDropdownMenuItem
         text={s.accountsWakeMenuLabel}
+        animation={zap}
         leadingIcon={<Zap size={16} />}
         onClick={() => {
           onClose();
@@ -927,6 +989,7 @@ const AccountCardMenu: React.FC<{
     {actions.onConfigureProxy && (
       <StudioDropdownMenuItem
         text={s.accountsProxyConfigTitle}
+        animation={globe}
         leadingIcon={<Network size={16} />}
         onClick={() => {
           onClose();
@@ -937,6 +1000,7 @@ const AccountCardMenu: React.FC<{
     {state.isDebugMode && actions.onDebugAPI && (
       <StudioDropdownMenuItem
         text={t('accountsDebugApiMenu')}
+        animation={code}
         leadingIcon={<Braces size={16} />}
         onClick={() => {
           onClose();
@@ -948,6 +1012,7 @@ const AccountCardMenu: React.FC<{
     <StudioDropdownMenuItem
       text={s.accountsDeleteThisTooltip}
       isDestructive
+      animation={trash2}
       leadingIcon={<Trash2 size={16} />}
       onClick={() => {
         onClose();
@@ -1360,13 +1425,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         <div className="flex shrink-0 items-center gap-1">
           {(!isAnyActive || switchFeedback != null) && (
             <CardActionButton
+              animation={switchFeedback ? undefined : repeat}
+              interaction="click-replay"
               icon={
                 switchFeedback ? (
                   feedbackIcon(switchFeedback)
                 ) : (
-                  <SwitchAccountIcon size={16} />
+                  <Repeat size={14} />
                 )
               }
+              playing={isSwitching}
               rotating={switchFeedback?.kind == null && switchFeedback != null}
               tooltip={
                 switchFeedback?.message ??
@@ -1378,13 +1446,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           )}
 
           <CardActionButton
-            icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={16} />}
+            animation={refreshFeedback ? undefined : refresh}
+            interaction="click-replay"
+            icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={14} />}
+            playing={isRefreshingNow}
             tooltip={
               refreshFeedback?.message ??
               (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
             }
             enabled={!isRefreshingNow}
-            rotating={isRefreshingNow}
+            rotating={isRefreshingNow && !refresh}
             onClick={() => {
               if (!isRefreshingNow) actions.onRefresh();
             }}
@@ -1392,7 +1463,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
           <div className="relative">
             <CardActionButton
-              icon={<MoreVertIcon size={16} />}
+              animation={moreVertical}
+              interaction="hover"
+              icon={<MoreVertIcon size={14} />}
               tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
               onClick={() => setMenuOpen(true)}
             />
@@ -1492,6 +1565,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         {/* 右侧微操作栏：精简模式下全部收拢在更多菜单内 */}
         <div className="relative shrink-0">
           <CardActionButton
+            animation={moreVertical}
             icon={<MoreVertIcon size={16} />}
             size="sm"
             tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}

@@ -1,6 +1,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
+import type { Animation, Interaction } from 'react-useanimations';
+import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 
 /**
  * Studio 下拉菜单（符合 MyGo 桌面端规范）
@@ -189,6 +191,14 @@ export interface StudioDropdownMenuItemProps {
   /** 是否显示勾选标记（默认 = isSelected） */
   showCheck?: boolean;
   leadingIcon?: React.ReactNode;
+  /** 可选微动效定义；传入时鼠标移入/移出整行菜单项触发动画 */
+  animation?: Animation;
+  /** 动效图标尺寸，默认 16px */
+  animationSize?: number;
+  /** 动效交互方式，默认 hover-replay */
+  interaction?: Interaction;
+  /** 是否处于已激活状态 */
+  active?: boolean;
   trailingText?: string | null;
   disabled?: boolean;
   /** 破坏性操作（错误色文字） */
@@ -204,6 +214,10 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
   showCheckSlot = false,
   showCheck,
   leadingIcon,
+  animation,
+  animationSize = 16,
+  interaction = 'hover',
+  active,
   trailingText,
   disabled = false,
   isDestructive = false,
@@ -220,12 +234,16 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
         ? 'var(--md-sys-color-primary, #0284C7)'
         : 'var(--studio-text-primary, #0F172A)';
 
-  return (
+  const renderContent = (events: any = {}, animatedIconNode?: React.ReactNode) => (
     <button
       type="button"
       role="menuitem"
       disabled={disabled}
-      onClick={onClick}
+      {...events}
+      onClick={(e) => {
+        events.onClick?.(e);
+        onClick?.();
+      }}
       className={`mx-1 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
         disabled
           ? 'cursor-not-allowed opacity-40'
@@ -244,7 +262,9 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
           )}
         </span>
       )}
-      {leadingIcon && <span className="flex shrink-0 items-center">{leadingIcon}</span>}
+      {(animatedIconNode ?? leadingIcon) && (
+        <span className="flex shrink-0 items-center">{animatedIconNode ?? leadingIcon}</span>
+      )}
       <span className="min-w-0 flex-1 truncate">{text}</span>
       {trailingText != null && trailingText !== '' && (
         <span
@@ -256,6 +276,23 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
       )}
     </button>
   );
+
+  if (animation) {
+    return (
+      <StudioAnimatedIcon
+        animation={animation}
+        fallback={leadingIcon}
+        size={animationSize}
+        strokeColor={color}
+        interaction={interaction}
+        active={active}
+        disabled={disabled}
+        render={renderContent}
+      />
+    );
+  }
+
+  return renderContent();
 };
 
 /** 小型可点击胶囊触发器（主文字号 12px Medium 500，高度 34~36px） */
