@@ -9,13 +9,14 @@ type AccountAPIDebugResult struct {
 }
 
 type AccountAPIDebugAttempt struct {
-	Endpoint    string `json:"endpoint"`
-	URL         string `json:"url"`
-	Method      string `json:"method"`
-	RequestBody string `json:"requestBody"`
-	StatusCode  int    `json:"statusCode"`
-	DurationMs  int64  `json:"durationMs"`
-	Body        string `json:"body"`
-	Truncated   bool   `json:"truncated"`
-	Error       string `json:"error"`
+	Endpoint       string `json:"endpoint"`
+	URL            string `json:"url"`
+	Method         string `json:"method"`
+	RequestHeaders string `json:"requestHeaders"`
+	RequestBody    string `json:"requestBody"`
+	StatusCode     int    `json:"statusCode"`
+	DurationMs     int64  `json:"durationMs"`
+	Body           string `json:"body"`
+	Truncated      bool   `json:"truncated"`
+	Error          string `json:"error"`
 }

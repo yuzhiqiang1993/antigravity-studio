@@ -106,8 +106,8 @@ export interface AccountAPIDebugDialogProps {
  *
  * 交互设计：
  * 1. 顶部选择白名单接口，手动发送（⌘/Ctrl + Enter），打开弹窗不联网；
- * 2. 左侧按顺序列出全部请求（前置查询、401、续期重试），右侧查看单条请求/响应；
- * 3. 保留原始状态码、耗时、非 JSON 正文与截断提示，便于定位真实上游行为；
+ * 2. 左侧按顺序列出全部请求（前置查询、401、续期重试），右侧切换响应或完整请求；
+ * 3. 保留原始状态码、耗时、请求凭据、非 JSON 正文与截断提示；
  * 4. 关闭弹窗后递增请求序号，丢弃迟到响应与剪贴板反馈，避免串线。
  */
 export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
@@ -158,15 +158,13 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
   }, []);
 
   const attempt: AccountAPIDebugAttempt | undefined = result?.attempts[attemptIndex];
-  const prettyResponse = useMemo(() => (attempt ? formatBody(attempt.body) : ''), [attempt]);
-  const isStructuredBody = !!attempt && attempt.body.trim() !== '' && prettyResponse !== attempt.body;
-  const responseBody = attempt
-    ? formatted && isStructuredBody
-      ? prettyResponse
-      : attempt.body
+  const requestDetail = attempt
+    ? `${t('accountsDebugApiRequestHeaders')}\n${attempt.requestHeaders}\n\n${t('accountsDebugApiRequest')}\n${attempt.requestBody}`
     : '';
-  const requestBody = attempt ? formatBody(attempt.requestBody) : '';
-  const detailBody = detailTab === 'response' ? responseBody : requestBody;
+  const rawDetailBody = detailTab === 'response' ? (attempt?.body ?? '') : requestDetail;
+  const prettyDetailBody = useMemo(() => formatBody(rawDetailBody), [rawDetailBody]);
+  const isStructuredBody = detailTab === 'response' && rawDetailBody.trim() !== '' && prettyDetailBody !== rawDetailBody;
+  const detailBody = formatted && isStructuredBody ? prettyDetailBody : rawDetailBody;
   const error = failure || result?.error || '';
   const canCopy = !!result && !loading;
 
@@ -281,14 +279,6 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
             />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <StudioTooltip text={t('accountsDebugApiShortcutTooltip')}>
-              <kbd
-                className="inline-flex h-6 items-center rounded-md border px-1.5 font-mono text-[10px] font-medium"
-                style={{ ...dividerStyle, color: 'var(--studio-text-tertiary, #475569)' }}
-              >
-                {t('accountsDebugApiShortcut')}
-              </kbd>
-            </StudioTooltip>
             <StudioButton
               size="sm"
               loading={loading}
@@ -488,7 +478,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                     ]}
                   />
                   <div className="ml-auto flex items-center gap-1.5">
-                    {detailTab === 'response' && isStructuredBody && (
+                    {isStructuredBody && (
                       <StudioSegmented
                         size="sm"
                         value={formatted ? 'formatted' : 'raw'}
@@ -546,7 +536,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
 
                 <pre
                   tabIndex={0}
-                  aria-label={detailTab === 'response' ? t('accountsDebugApiResponse') : t('accountsDebugApiRequest')}
+                  aria-label={detailTab === 'response' ? t('accountsDebugApiResponse') : t('accountsDebugApiRequestTab')}
                   className="studio-scroll-visible min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-3 font-mono text-[12px] leading-5 whitespace-pre"
                   style={{
                     backgroundColor: 'var(--md-sys-color-inverse-surface, #0F172A)',

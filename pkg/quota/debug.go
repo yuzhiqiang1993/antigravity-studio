@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"regexp"
-	"sort"
+	"net/http/httputil"
 	"strings"
 	"time"
 
@@ -38,11 +36,6 @@ func (f *Fetcher) DebugAccountAPI(ctx context.Context, account model.AccountInfo
 
 func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo, endpoint string, timeout time.Duration) *model.AccountAPIDebugResult {
 	result := &model.AccountAPIDebugResult{AccountID: account.ID, Endpoint: endpoint, Attempts: []model.AccountAPIDebugAttempt{}}
-	secrets := []string{account.Tokens.AccessToken, account.Tokens.RefreshToken}
-	if account.Tokens.IDToken != nil {
-		secrets = append(secrets, *account.Tokens.IDToken)
-	}
-	defer func() { redactAccountDebugResult(result, secrets) }()
 	if !IsAccountDebugEndpoint(endpoint) {
 		result.Error = "不支持的调试端点"
 		return result
@@ -62,7 +55,6 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			return errors.New("账号无可用的 token 续期方式")
 		}
 		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
-		secrets = append(secrets, newToken)
 		if err != nil {
 			return fmt.Errorf("token 续期失败: %w", err)
 		}
@@ -157,6 +149,11 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", cloudCodeUserAgent(provider...))
 	req.Header.Set("Content-Type", "application/json")
+	if dump, dumpErr := httputil.DumpRequestOut(req, false); dumpErr == nil {
+		if _, headers, ok := strings.Cut(string(dump), "\r\n"); ok {
+			attempt.RequestHeaders = strings.TrimSuffix(headers, "\r\n\r\n")
+		}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		attempt.Error = err.Error()
@@ -182,132 +179,4 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 		attempt.Error = "响应超过 2 MiB，已截断"
 	}
 	return
-}
-
-const debugRedacted = "[REDACTED]"
-
-var (
-	debugBearerPattern        = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[a-z0-9._~+/=-]+`)
-	debugSensitiveTextPattern = regexp.MustCompile(`(?i)(["']?(?:access[_ -]?token|refresh[_ -]?token|id[_ -]?token|authorization|proxy[_ -]?authorization|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^\s,;<>]+(?:\s+[^\s,;<>]+)?)`)
-	debugJWTPattern           = regexp.MustCompile(`\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b`)
-	debugSensitiveXMLPattern  = regexp.MustCompile(`(?is)(<(?:access[_-]?token|refresh[_-]?token|id[_-]?token|authorization|token)\b[^>]*>).*?(</[^>]+>|$)`)
-)
-
-func debugSensitiveKey(key string) bool {
-	key = strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(key))
-	switch key {
-	case "accesstoken", "refreshtoken", "idtoken", "authorization", "proxyauthorization", "token":
-		return true
-	}
-	return false
-}
-
-func redactAccountDebugResult(result *model.AccountAPIDebugResult, secrets []string) {
-	// 先收集所有 JSON 敏感值，防止它们又出现在别的响应或错误中。
-	var collect func(any)
-	collect = func(value any) {
-		switch value := value.(type) {
-		case map[string]any:
-			for key, child := range value {
-				if debugSensitiveKey(key) {
-					if text, ok := child.(string); ok {
-						secrets = append(secrets, text)
-					}
-				}
-				collect(child)
-			}
-		case []any:
-			for _, child := range value {
-				collect(child)
-			}
-		}
-	}
-	for _, attempt := range result.Attempts {
-		var value any
-		if json.Unmarshal([]byte(attempt.Body), &value) == nil {
-			collect(value)
-		}
-	}
-	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	replacements := make([]string, 0, len(secrets)*6)
-	for _, secret := range secrets {
-		if secret == "" {
-			continue
-		}
-		encoded, _ := json.Marshal(secret)
-		for _, variant := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret), string(encoded[1 : len(encoded)-1])} {
-			replacements = append(replacements, variant, debugRedacted)
-		}
-	}
-	replacer := strings.NewReplacer(replacements...)
-	text := func(value string) string {
-		value = replacer.Replace(value)
-		value = debugBearerPattern.ReplaceAllString(value, "$1 "+debugRedacted)
-		value = debugSensitiveXMLPattern.ReplaceAllString(value, "${1}"+debugRedacted+"${2}")
-		value = debugSensitiveTextPattern.ReplaceAllString(value, "${1}\""+debugRedacted+"\"")
-		return debugJWTPattern.ReplaceAllString(value, debugRedacted)
-	}
-	var scrub func(any) any
-	scrub = func(value any) any {
-		switch value := value.(type) {
-		case map[string]any:
-			out := make(map[string]any, len(value))
-			for key, child := range value {
-				if debugSensitiveKey(key) {
-					out[text(key)] = debugRedacted
-				} else {
-					out[text(key)] = scrub(child)
-				}
-			}
-			return out
-		case []any:
-			for i := range value {
-				value[i] = scrub(value[i])
-			}
-			return value
-		case string:
-			return text(value)
-		default:
-			return value
-		}
-	}
-	sanitize := func(body string) string {
-		var value any
-		if json.Valid([]byte(body)) {
-			decoder := json.NewDecoder(strings.NewReader(body))
-			decoder.UseNumber()
-			if decoder.Decode(&value) == nil {
-				original, _ := json.Marshal(value)
-				data, err := json.Marshal(scrub(value))
-				if err == nil {
-					// 保留未涉及脱敏的 HTTP 原文（包括缩进与数值表示）。
-					if string(original) == string(data) && text(body) == body {
-						return body
-					}
-					return string(data)
-				}
-			}
-		}
-		return text(body)
-	}
-	result.AccountID = text(result.AccountID)
-	result.Endpoint = text(result.Endpoint)
-	result.Error = text(result.Error)
-	for i := range result.Attempts {
-		a := &result.Attempts[i]
-		a.Endpoint, a.URL, a.Method = text(a.Endpoint), text(a.URL), text(a.Method)
-		if a.Truncated || strings.HasPrefix(a.Error, debugReadErrorPrefix) {
-			// 超限或读取失败都可能在裸 token 中间读断；读取失败不改变超限标记。
-			for j := 0; j < len(replacements); j += 2 {
-				secret := replacements[j]
-				for n := min(len(secret)-1, len(a.Body)); n > 0; n-- {
-					if strings.HasSuffix(a.Body, secret[:n]) {
-						a.Body = a.Body[:len(a.Body)-n] + debugRedacted
-						break
-					}
-				}
-			}
-		}
-		a.RequestBody, a.Body, a.Error = sanitize(a.RequestBody), sanitize(a.Body), text(a.Error)
-	}
 }

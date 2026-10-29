@@ -281,44 +281,31 @@ func TestAccountDebugBodyLimit(t *testing.T) {
 	}
 }
 
-func TestAccountDebugRedaction(t *testing.T) {
+func TestAccountDebugPreservesRawCredentials(t *testing.T) {
 	account := debugTestAccount()
-	for _, body := range []string{
-		`{"access_token":"unknown-access-secret","nested":[{"refreshToken":"unknown-refresh-secret","ID_TOKEN":"unknown-id-secret","Authorization":{"value":"unknown-auth-secret"}}],"echo":"known-access-token-secret known-refresh-token-secret known-id-token-secret"}`,
-		`<html>access_token="unknown-access-secret" refresh_token=unknown-refresh-secret; idToken: 'unknown-id-secret'; Authorization: Bearer unknown-auth-secret</html>`,
-		`{"access_token":"unknown-access-secret`,
-		`<error><access_token>unknown-access-secret</access_token><authorization>unknown-auth-secret</authorization></error>`,
-		`<html>Bearer unknown-auth-secret known-access-token-secret known-refresh-token-secret known-id-token-secret</html>`,
-		`{"echo":"known-access-token-secret","token":"unknown-access-secret","largeNumber":9007199254740993}`,
-	} {
-		t.Run(body[:16], func(t *testing.T) {
-			debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403); _, _ = io.WriteString(w, body) })
-			got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
-			encoded, _ := json.Marshal(got)
-			for _, secret := range []string{account.Tokens.AccessToken, account.Tokens.RefreshToken, *account.Tokens.IDToken, "unknown-access-secret", "unknown-refresh-secret", "unknown-id-secret", "unknown-auth-secret"} {
-				if strings.Contains(string(encoded), secret) {
-					t.Fatalf("leaked %s: %s", secret, encoded)
-				}
-			}
-			if !strings.Contains(got.Attempts[0].Body, debugRedacted) {
-				t.Fatalf("missing redaction: %+v", got)
-			}
-			if strings.Contains(body, "largeNumber") && !strings.Contains(got.Attempts[0].Body, "9007199254740993") {
-				t.Fatal("redaction changed JSON number")
-			}
-		})
+	body := `{"access_token":"unknown-access-secret","echo":"known-access-token-secret","largeNumber":9007199254740993}`
+	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403); _, _ = io.WriteString(w, body) })
+	got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	if len(got.Attempts) != 1 || got.Attempts[0].Body != body {
+		t.Fatalf("raw response changed: %+v", got)
+	}
+	headers := got.Attempts[0].RequestHeaders
+	if !strings.Contains(headers, "Authorization: Bearer "+account.Tokens.AccessToken) ||
+		!strings.Contains(headers, "User-Agent:") || !strings.Contains(headers, "Content-Type:") ||
+		!strings.Contains(headers, "Content-Length:") || !strings.Contains(headers, "Accept-Encoding: gzip") {
+		t.Fatalf("raw request headers incomplete: %s", headers)
 	}
 }
 
-func TestAccountDebugRefreshErrorRedaction(t *testing.T) {
+func TestAccountDebugPreservesRefreshErrorCredentials(t *testing.T) {
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) })
 	fetcher := NewFetcher(func(context.Context, string) (string, error) {
 		return "renewed-access-token-secret", errors.New(`known-refresh-token-secret Authorization: Bearer unknown-error-secret; {"access_token":"renewed-access-token-secret","refresh_token":"unknown-refresh-error-secret"}`)
 	}, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	for _, secret := range []string{"known-refresh-token-secret", "renewed-access-token-secret", "unknown-error-secret", "unknown-refresh-error-secret"} {
-		if strings.Contains(got.Error, secret) {
-			t.Fatalf("error leaked %s: %s", secret, got.Error)
+		if !strings.Contains(got.Error, secret) {
+			t.Fatalf("raw error lost %s: %s", secret, got.Error)
 		}
 	}
 	if len(got.Attempts) != 1 || got.Error == "" {
@@ -369,7 +356,7 @@ func TestAccountDebugUsesAccountProxy(t *testing.T) {
 	}
 }
 
-func TestAccountDebugRenewedTokenRedaction(t *testing.T) {
+func TestAccountDebugPreservesRenewedTokens(t *testing.T) {
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "Bearer "+debugTestAccount().Tokens.AccessToken {
 			w.WriteHeader(401)
@@ -378,9 +365,11 @@ func TestAccountDebugRenewedTokenRedaction(t *testing.T) {
 	})
 	fetcher := NewFetcher(func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
-	data, _ := json.Marshal(got)
-	if got.Error != "" || len(got.Attempts) != 2 || strings.Contains(string(data), "renewed-access-token-secret") || strings.Contains(string(data), "known-access-token-secret") {
-		t.Fatalf("retry leaked old/new credentials: %s", data)
+	if got.Error != "" || len(got.Attempts) != 2 ||
+		!strings.Contains(got.Attempts[0].RequestHeaders, "Bearer known-access-token-secret") ||
+		!strings.Contains(got.Attempts[1].RequestHeaders, "Bearer renewed-access-token-secret") ||
+		!strings.Contains(got.Attempts[1].Body, "renewed-access-token-secret known-access-token-secret") {
+		t.Fatalf("retry lost raw credentials: %+v", got)
 	}
 }
 
@@ -393,7 +382,7 @@ func TestAccountDebugTruncatedTokenAndProject(t *testing.T) {
 		_, _ = io.WriteString(w, strings.Repeat("x", accountDebugBodyLimit-len(prefix))+account.Tokens.AccessToken)
 	})
 	got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "fetchAvailableModels")
-	if got.Error == "" || len(got.Attempts) != 1 || calls.Load() != 1 || !got.Attempts[0].Truncated || strings.Contains(got.Attempts[0].Body, prefix) {
+	if got.Error == "" || len(got.Attempts) != 1 || calls.Load() != 1 || !got.Attempts[0].Truncated || !strings.Contains(got.Attempts[0].Body, prefix) {
 		t.Fatalf("truncated preflight/credential handling: attempts=%d error=%s", len(got.Attempts), got.Error)
 	}
 }
@@ -413,7 +402,7 @@ func TestAccountDebugReadTimeoutPreservesPartialBody(t *testing.T) {
 	}
 }
 
-func TestAccountDebugReadFailureRedactsTokenPrefix(t *testing.T) {
+func TestAccountDebugReadFailurePreservesTokenPrefix(t *testing.T) {
 	account := debugTestAccount()
 	for _, failure := range []string{"timeout", "unexpectedEOF"} {
 		for _, secret := range []string{account.Tokens.AccessToken, account.Tokens.RefreshToken, *account.Tokens.IDToken} {
@@ -442,12 +431,8 @@ func TestAccountDebugReadFailureRedactsTokenPrefix(t *testing.T) {
 				if a.StatusCode != 200 || a.Truncated || !strings.Contains(a.Error, wantError) || !strings.Contains(got.Error, wantError) {
 					t.Fatalf("read failure incorrectly reported: %+v", got)
 				}
-				if a.Body != "echo: "+debugRedacted {
-					t.Fatalf("partial credential was not redacted: %q", a.Body)
-				}
-				encoded, _ := json.Marshal(got)
-				if strings.Contains(string(encoded), prefix) {
-					t.Fatalf("partial credential leaked: %s", encoded)
+				if a.Body != "echo: "+prefix {
+					t.Fatalf("partial credential changed: %q", a.Body)
 				}
 			})
 		}
