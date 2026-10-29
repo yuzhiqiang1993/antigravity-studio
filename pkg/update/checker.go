@@ -1,7 +1,7 @@
 // Package update 实现应用更新检查。
 //
 // 拉取静态 latest.json，按 SemVer 比较版本，并解析当前 MyGo 平台产物。
-// 更新来源与签名协议保留历史契约；CMP 资产名不能证明属于 Go 产品。
+// 更新来源与签名协议保留历史契约；1.12.0 起发布产物沿用历史命名风格。
 package update
 
 import (
@@ -69,8 +69,8 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	return &release, nil
 }
 
-// ResolvePlatformAsset selects only exact MyGo 0.5.5 output names. A signed
-// legacy CMP name still does not establish Go product identity on the shared channel.
+// ResolvePlatformAsset selects exact platform names with complete signing metadata.
+// Historical filenames are accepted only from the 1.12.0 release boundary onward.
 func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
 	asset := resolvePlatformCandidate(release, goos, goarch)
 	if asset == nil || !hasSignatureMetadata(release, asset) {
@@ -99,17 +99,30 @@ func resolvePlatformCandidate(release *model.ReleaseInfo, goos, goarch string) *
 	return unsigned
 }
 
-// Names follow mygo.config.ts and MyGo's dmgFileName, setupFileName,
-// writeDeb and writeArchive. Do not add old aliases without Go release evidence.
+// Published names follow release-build.sh. Retain MyGo output names for compatibility;
+// the version boundary prevents historical CMP assets from becoming Go update candidates.
 func platformAssetNames(version, goos, goarch string) []string {
 	if !releaseVersionPattern.MatchString(version) || (goarch != "amd64" && goarch != "arm64") {
 		return nil
 	}
+	publicArch := goarch
+	if publicArch == "amd64" {
+		publicArch = "x64"
+	}
+	publishedNaming := !IsNewer("1.12.0", version)
 	switch goos {
 	case "darwin":
-		return []string{"Antigravity Studio " + version + " " + goarch + ".dmg", "Antigravity Studio " + version + ".dmg"}
+		names := []string{"Antigravity Studio " + version + " " + goarch + ".dmg", "Antigravity Studio " + version + ".dmg"}
+		if publishedNaming {
+			names = append([]string{"Antigravity-Studio-" + version + "-macos-" + publicArch + ".dmg"}, names...)
+		}
+		return names
 	case "windows":
-		return []string{"Antigravity Studio Setup " + version + " " + goarch + ".exe"}
+		names := []string{"Antigravity Studio Setup " + version + " " + goarch + ".exe"}
+		if publishedNaming && goarch == "amd64" {
+			names = append([]string{"Antigravity-Studio-" + version + "-windows-x64.exe"}, names...)
+		}
+		return names
 	case "linux":
 		debVersion := version
 		if i := strings.IndexByte(debVersion, '-'); i >= 0 {

@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# scripts/release-local.sh
-# Antigravity Studio 本地构建、调试与跨仓发版助手
-#
-# 核心价值：
-# 1. 在本地 Apple Silicon / POSIX 机器上执行前端与 Go 混淆构建；
-# 2. 避免在 GitHub Actions 运行昂贵的 macOS Runner（节省 10x CI 额度）；
-# 3. 自动生成 .manifest.json 与 Ed25519 .sig 签名侧车；
-# 4. 一键直传目标发布仓库 (yuzhiqiang1993/antigravity-studio)。
-# ==============================================================================
-
+# 本地混淆打包、生成更新清单，并可选上传到发布仓库草稿。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,231 +10,144 @@ SKIP_SIGN=false
 UPLOAD=false
 DRY_RUN=false
 
-# 终端着色
-BOLD=$(printf '\033[1m')
-GREEN=$(printf '\033[0;32m')
-BLUE=$(printf '\033[0;34m')
-YELLOW=$(printf '\033[1;33m')
-CYAN=$(printf '\033[0;36m')
-RED=$(printf '\033[0;31m')
-NC=$(printf '\033[0m')
-
-log_info() { printf "%b[INFO]%b %s\n" "$BLUE" "$NC" "$1"; }
-log_success() { printf "%b[SUCCESS]%b %s\n" "$GREEN" "$NC" "$1"; }
-log_warn() { printf "%b[WARN]%b %s\n" "$YELLOW" "$NC" "$1"; }
-log_error() { printf "%b[ERROR]%b %s\n" "$RED" "$NC" "$1"; }
-log_title() { printf "\n%b=== %s ===%b\n\n" "$CYAN$BOLD" "$1" "$NC"; }
-
+fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<EOF
-${BOLD}Antigravity Studio 本地发版与调试助手${NC}
+用法: $0 [平台架构] [选项]
 
-用法:
-  $0 [平台架构] [选项]
-
-平台架构 (默认: darwin/arm64):
-  darwin/arm64      macOS Apple Silicon (M1/M2/M3/M4)
+平台架构 (默认 darwin/arm64):
+  darwin/all        分别构建 macOS Apple Silicon 和 Intel 安装包
+  darwin/arm64      macOS Apple Silicon
   darwin/amd64      macOS Intel
-  windows/amd64     Windows 64位 (需安装 makensis)
+  darwin/universal  MyGo universal 安装包
+  windows/amd64     Windows x64 Setup (需 makensis，不接受裸 EXE)
+  windows/arm64     Windows arm64 Setup (需 makensis)
   linux/amd64       Linux x86_64
   linux/arm64       Linux aarch64
 
-常用选项:
-  --upload          构建并签名后，直接通过 gh CLI 上传到目标仓库 ($TARGET_REPO)
-  --dry-run         调试演练模式，仅打印构建与上传命令，不执行实际上传
-  --skip-build      跳过构建步骤，仅对当前 build/ 目录下已有产物生成 manifest/签名/上传
-  --skip-sign       跳过 Ed25519 签名步骤 (未配置私钥时本地调试)
-  --repo <owner/repo> 覆盖目标发布仓库 (默认: $TARGET_REPO)
-  -h, --help        显示本帮助信息
+选项:
+  --upload          上传到草稿 release，拒绝覆盖已发布 release
+  --dry-run         仅打印计划；不安装、构建、写清单、签名或访问远端
+  --skip-build      使用 build/ 中已有的最终命名产物；缺失或空文件即失败
+  --skip-sign       生成未签 manifest，交由 CI 补签
+  --repo owner/repo 覆盖目标发布仓库 ($TARGET_REPO)
+  -h, --help        显示帮助
 
 示例:
-  $0 --dry-run                           # 本地构建 darwin/arm64 并演练生成清单
-  $0 --upload                            # 本地构建 macOS arm64 包并一键上传至目标仓库
-  $0 linux/amd64 --upload                # 本地交叉编译 Linux 包并上传
-  $0 --skip-build --upload               # 跳过构建，仅将已有产物重新生成清单后上传
-EOF
-    exit 0
-}
+  $0 darwin/all --upload --dry-run
+  $0 darwin/all --upload
+  $0 windows/amd64 --skip-build --upload
 
-# 参数解析
+未配置 UPDATE_SIGNING_PRIVATE_KEY 时也允许上传未签 manifest，由 CI 补签。
+EOF
+}
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        darwin/*|windows/*|linux/*)
-            PLATFORM="$1"
-            shift
-            ;;
-        --upload)
-            UPLOAD=true
-            shift
-            ;;
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --skip-build)
-            SKIP_BUILD=true
-            shift
-            ;;
-        --skip-sign)
-            SKIP_SIGN=true
-            shift
-            ;;
+        darwin/*|windows/*|linux/*) PLATFORM="$1"; shift ;;
+        --upload) UPLOAD=true; shift ;;
+        --dry-run) DRY_RUN=true; shift ;;
+        --skip-build) SKIP_BUILD=true; shift ;;
+        --skip-sign) SKIP_SIGN=true; shift ;;
         --repo)
-            TARGET_REPO="$2"
-            shift 2
-            ;;
-        -h|--help)
-            usage
-            ;;
-        *)
-            log_error "未知参数: $1"
-            usage
-            ;;
+            [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail '--repo 需要 owner/repo'
+            TARGET_REPO="$2"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "未知参数: $1" ;;
+    esac
+done
+case "$PLATFORM" in
+    darwin/all) PLATFORMS=(darwin/arm64 darwin/amd64) ;;
+    darwin/arm64|darwin/amd64|darwin/universal|windows/amd64|windows/arm64|linux/amd64|linux/arm64)
+        PLATFORMS=("$PLATFORM") ;;
+    *) fail "不支持的发布目标: $PLATFORM" ;;
+esac
+
+cd "$ROOT_DIR"
+command -v bun >/dev/null 2>&1 || fail '未检测到 bun，读取 mygo.config.ts 需要 Bun'
+VERSION=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
+TAG="v${VERSION}"
+printf '[INFO] 本地发版: %s / %s\n' "$TAG" "$PLATFORM"
+
+# dry-run 不依赖产物、Go、gh 或私钥，也不执行任何有副作用的命令。
+run() {
+    if [[ "$DRY_RUN" == true ]]; then
+        printf '[dry-run]'; LC_ALL=C printf ' %q' "$@"; printf '\n'
+    else
+        "$@"
+    fi
+}
+require_file() { [[ -s "$1" ]] || fail "缺失或空的发布文件: $1"; }
+
+if [[ "$SKIP_BUILD" == false ]]; then
+    if [[ ! -x "$ROOT_DIR/.mygo/tools/bin/garble" ]]; then
+        run env GOBIN="$ROOT_DIR/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
+    fi
+    for target in "${PLATFORMS[@]}"; do
+        run sh "$ROOT_DIR/scripts/release-build.sh" "$target"
+    done
+fi
+
+FILES_TO_PROCESS=()
+for target in "${PLATFORMS[@]}"; do
+    out="$ROOT_DIR/build/${target%/*}-${target#*/}"
+    arch="${target#*/}"
+    case "$target" in
+        darwin/arm64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-macos-arm64.dmg") ;;
+        darwin/amd64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-macos-x64.dmg") ;;
+        windows/amd64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-windows-x64.exe") ;;
+        darwin/universal) FILES_TO_PROCESS+=("$out/Antigravity Studio $VERSION.dmg") ;;
+        windows/arm64) FILES_TO_PROCESS+=("$out/Antigravity Studio Setup $VERSION $arch.exe") ;;
+        linux/*)
+            deb_version=$(printf '%s' "$VERSION" | sed 's/-/~/; s/-/./g; s/+/~/g')
+            FILES_TO_PROCESS+=(
+                "$out/antigravity-studio-${VERSION}-linux-${arch}.tar.gz"
+                "$out/antigravity-studio_${deb_version}_${arch}.deb"
+            ) ;;
     esac
 done
 
-cd "$ROOT_DIR"
-
-# 1. 读取版本号
-VERSION=$(bun -e 'import c from "./mygo.config.ts"; console.log(c.version)')
-TAG="v${VERSION}"
-log_title "Antigravity Studio 本地发版流程 ($TAG / $PLATFORM)"
-
-# 2. 检查构建依赖
-if [[ "$SKIP_BUILD" == false ]]; then
-    log_info "检查依赖与构建环境..."
-    if ! command -v bun &>/dev/null; then
-        log_error "未检测到 bun，请先安装 Bun"
-        exit 1
-    fi
-    if ! command -v go &>/dev/null; then
-        log_error "未检测到 go，请先安装 Go"
-        exit 1
-    fi
-    if [[ ! -x "$ROOT_DIR/.mygo/tools/bin/garble" ]]; then
-        log_info "正在安装固定版本 garble 混淆工具 (task tools:garble)..."
-        bunx task tools:garble
-    fi
+# 先检查所有目标，避免缺一个架构仍然上传部分产物。
+if [[ "$DRY_RUN" == false ]]; then
+    for file in "${FILES_TO_PROCESS[@]}"; do require_file "$file"; done
 fi
-
-# 3. 执行混淆构建
-TARGET_SUBDIR="${PLATFORM%/*}-${PLATFORM#*/}"
-BUILD_OUT_DIR="$ROOT_DIR/build/$TARGET_SUBDIR"
-
-if [[ "$SKIP_BUILD" == false ]]; then
-    log_info "开始执行混淆打包构建: scripts/release-build.sh $PLATFORM"
-    bash "$ROOT_DIR/scripts/release-build.sh" "$PLATFORM"
-    log_success "混淆构建与产物校验通过！产物目录: $BUILD_OUT_DIR"
-else
-    log_warn "跳过混淆构建 (--skip-build)，使用现有产物: $BUILD_OUT_DIR"
-fi
-
-if [[ ! -d "$BUILD_OUT_DIR" ]]; then
-    log_error "产物目录不存在: $BUILD_OUT_DIR"
-    exit 1
-fi
-
-# 4. 搜寻最终分发安装包文件
-ARCH="${PLATFORM#*/}"
-FILES_TO_PROCESS=()
-
-case "$PLATFORM" in
-    darwin/*)
-        if [[ "$ARCH" == "universal" ]]; then
-            FILES_TO_PROCESS+=("$BUILD_OUT_DIR/Antigravity Studio $VERSION.dmg")
-        else
-            FILES_TO_PROCESS+=("$BUILD_OUT_DIR/Antigravity Studio $VERSION $ARCH.dmg")
-        fi
-        ;;
-    windows/*)
-        SETUP_EXE="$BUILD_OUT_DIR/Antigravity Studio Setup $VERSION $ARCH.exe"
-        BARE_EXE="$BUILD_OUT_DIR/Antigravity Studio.exe"
-        if [[ -f "$SETUP_EXE" ]]; then
-            FILES_TO_PROCESS+=("$SETUP_EXE")
-        elif [[ -f "$BARE_EXE" ]]; then
-            FILES_TO_PROCESS+=("$BARE_EXE")
-        fi
-        ;;
-    linux/*)
-        DEB_VER=$(printf '%s' "$VERSION" | sed 's/-/~/; s/-/./g; s/+/~/g')
-        FILES_TO_PROCESS+=(
-            "$BUILD_OUT_DIR/antigravity-studio-${VERSION}-linux-${ARCH}.tar.gz"
-            "$BUILD_OUT_DIR/antigravity-studio_${DEB_VER}_${ARCH}.deb"
-        )
-        ;;
-esac
-
 UPLOAD_FILES=()
-
-# 5. 生成清单与签名
-log_title "生成发布清单与签名侧车"
-
 for file in "${FILES_TO_PROCESS[@]}"; do
-    if [[ ! -f "$file" ]]; then
-        log_warn "目标文件未就绪，跳过: $file"
-        continue
-    fi
-
-    log_info "处理安装包: $(basename "$file")"
-    go run "$ROOT_DIR/scripts/sign-manifest.go" manifest -version "$VERSION" -file "$file"
-
+    run go run "$ROOT_DIR/scripts/sign-manifest.go" manifest -version "$VERSION" -file "$file"
     UPLOAD_FILES+=("$file" "${file}.manifest.json" "${file}.sha256")
-
-    # 签名环节
-    if [[ "$SKIP_SIGN" == false ]]; then
-        if [[ -n "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
-            log_info "检测到私钥环境变量 UPDATE_SIGNING_PRIVATE_KEY，生成 Ed25519 签名侧车..."
-            go run "$ROOT_DIR/scripts/sign-manifest.go" sign -manifest "${file}.manifest.json" -key-env "UPDATE_SIGNING_PRIVATE_KEY"
-            go run "$ROOT_DIR/scripts/sign-manifest.go" verify -file "$file"
-            UPLOAD_FILES+=("${file}.manifest.json.sig")
-        else
-            log_warn "未配置环境变量 UPDATE_SIGNING_PRIVATE_KEY，已生成未签名的 manifest。"
-            log_info "（提示：可将产物上传至 Draft Release，由 GitHub Actions 使用仓库 Secret 自动补签）"
-        fi
+    if [[ "$SKIP_SIGN" == false && -n "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
+        run go run "$ROOT_DIR/scripts/sign-manifest.go" sign -manifest "${file}.manifest.json" -key-env UPDATE_SIGNING_PRIVATE_KEY
+        run go run "$ROOT_DIR/scripts/sign-manifest.go" verify -version "$VERSION" -file "$file"
+        UPLOAD_FILES+=("${file}.manifest.json.sig")
+    else
+        printf '[INFO] 未签 manifest: %s（由 CI 补签；不上传旧签名）\n' "$file"
     fi
 done
+if [[ "$DRY_RUN" == false ]]; then
+    for file in "${UPLOAD_FILES[@]}"; do require_file "$file"; done
+fi
 
-# 6. 上传到发布仓库
 if [[ "$UPLOAD" == true ]]; then
-    log_title "上传产物至目标发布仓库 ($TARGET_REPO)"
-
-    if ! command -v gh &>/dev/null; then
-        log_error "未检测到 gh (GitHub CLI)，无法自动上传，请先安装 gh"
-        exit 1
-    fi
-
     if [[ "$DRY_RUN" == true ]]; then
-        log_info "【演练模式】将上传以下文件到 ${TARGET_REPO} 的 $TAG Release:"
-        for f in "${UPLOAD_FILES[@]}"; do
-            echo "  - $(basename "$f") ($(du -sh "$f" | cut -f1))"
-        done
-        log_info "将执行的命令: gh release upload \"$TAG\" ... --repo \"$TARGET_REPO\" --clobber"
-        exit 0
+        printf '[dry-run] 查询 release；仅在不存在时创建草稿，查询/创建失败则停止\n'
+        run gh api --paginate "repos/$TARGET_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .draft"
+        run gh release create "$TAG" --repo "$TARGET_REPO" --draft --title "Antigravity Studio $TAG" --notes "Antigravity Studio $TAG draft release"
+        printf '[dry-run] 上传前再次查询 isDraft；必须为 true，否则停止\n'
+        run gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft --jq .isDraft
+    else
+        command -v gh >/dev/null 2>&1 || fail '未检测到 gh (GitHub CLI)'
+        # 分页查询成功后才能判定标签不存在；认证/网络错误不得触发创建。
+        draft=$(gh api --paginate "repos/$TARGET_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .draft") || fail '无法查询 release，停止上传'
+        if [[ -z "$draft" ]]; then
+            gh release create "$TAG" --repo "$TARGET_REPO" --draft \
+                --title "Antigravity Studio $TAG" --notes "Antigravity Studio $TAG draft release"
+        else
+            [[ "$draft" == true ]] || fail "拒绝覆盖非草稿 release: $TAG"
+        fi
+        draft=$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft --jq .isDraft) || fail '上传前无法确认 release 状态'
+        [[ "$draft" == true ]] || fail "拒绝覆盖非草稿 release: $TAG"
     fi
-
-    # 确保远端存在该 Release (若不存在则创建 Draft)
-    if ! gh release view "$TAG" --repo "$TARGET_REPO" &>/dev/null; then
-        log_info "目标仓库暂无 $TAG，正在创建 Draft Release..."
-        gh release create "$TAG" \
-            --repo "$TARGET_REPO" \
-            --draft \
-            --title "Antigravity Studio $TAG" \
-            --notes "Antigravity Studio $TAG 发布草稿"
-        log_success "已在 ${TARGET_REPO} 创建 Draft Release: $TAG"
-    fi
-
-    log_info "正在上传 ${#UPLOAD_FILES[@]} 个产物文件至 ${TARGET_REPO} ($TAG)..."
-    gh release upload "$TAG" "${UPLOAD_FILES[@]}" --repo "$TARGET_REPO" --clobber
-
-    log_success "所有产物已成功上传到目标发布仓！"
-    printf "访问链接: %bhttps://github.com/%s/releases/tag/%s%b\n" "$CYAN" "$TARGET_REPO" "$TAG" "$NC"
+    run gh release upload "$TAG" "${UPLOAD_FILES[@]}" --repo "$TARGET_REPO" --clobber
 else
-    log_title "发布就绪摘要"
-    printf "本次生成的发布产物列表:\n"
-    for f in "${UPLOAD_FILES[@]}"; do
-        printf "  - %b%s%b (%s)\n" "$GREEN" "$(basename "$f")" "$NC" "$(du -sh "$f" 2>/dev/null | cut -f1)"
-    done
-    printf "\n"
-    log_info "提示: 如需一键上传到目标仓库 ${TARGET_REPO}，追加 ${BOLD}--upload${NC} 参数即可:"
-    printf "  %b%s %s --skip-build --upload%b\n\n" "$CYAN" "$0" "$PLATFORM" "$NC"
+    printf '\n发布产物（dry-run 时仅为计划）:\n'
+    printf '  %s\n' "${UPLOAD_FILES[@]}"
 fi

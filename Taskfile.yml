@@ -36,18 +36,18 @@ tasks:
   tools:garble:
     summary: Installs the pinned garble used by release builds
     cmds:
-      - GOBIN={{.TASKFILE_DIR}}/.mygo/tools/bin go install mvdan.cc/garble@{{.GARBLE_VERSION}}
+      - GOBIN="{{.TASKFILE_DIR}}/.mygo/tools/bin" go install mvdan.cc/garble@{{.GARBLE_VERSION}}
 
   release:
     summary: Builds an obfuscated installer for distribution
     deps: [tools:garble]
     cmds:
-      - scripts/release-build.sh {{.PLATFORM | default "darwin/arm64"}}
+      - sh scripts/release-build.sh "{{.PLATFORM | default "darwin/arm64"}}"
 
   release:local:
-    summary: Builds, manifests, and optionally uploads release artifacts locally
+    summary: Builds local releases (PLATFORM=darwin/all for both Macs); use -- --upload or -- --dry-run
     cmds:
-      - scripts/release-local.sh {{.PLATFORM | default "darwin/arm64"}} {{.CLI_ARGS}}
+      - bash scripts/release-local.sh "{{.PLATFORM | default "darwin/arm64"}}" {{.CLI_ARGS}}
 
   test:
     summary: Runs the core Go business tests
