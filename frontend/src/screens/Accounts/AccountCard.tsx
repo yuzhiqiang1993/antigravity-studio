@@ -1074,6 +1074,13 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const effectiveAppCliActive = isAppCliActive || isAppActive;
   const isAnyActive = isIdeActive || effectiveAppCliActive;
 
+  const hostTooltip =
+    isIdeActive && effectiveAppCliActive
+      ? t('accountsHostTooltipCurrent')
+      : isIdeActive
+      ? t('accountsHostTooltipIde')
+      : t('accountsHostTooltipAppCli');
+
   const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
   const isServingNow = isServingInCurrentTab(state);
   const beamCount = accountMarqueeBeamCount(state);
@@ -1239,7 +1246,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             </button>
           </StudioTooltip>
           {isAnyActive && (
-            <StudioTooltip text={t('accountsHostTooltipCurrent')} position="below">
+            <StudioTooltip text={hostTooltip} position="below">
               <span
                 className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
                 style={{
@@ -1484,7 +1491,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   );
 
   const dotTooltip = isAnyActive
-    ? t('accountsHostCurrentDotTooltip')
+    ? hostTooltip
     : isServingNow
     ? t('accountsServingDotTooltip')
     : anomaly != null
