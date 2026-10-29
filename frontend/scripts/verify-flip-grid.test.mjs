@@ -56,10 +56,10 @@ function harness(env, component, afterRender = () => {}) {
     return value;
   };
   const api = new Function(...Object.keys(hooks), 'useSyncExternalStore', 'useThemeStore',
-    'window', 'document', 'ResizeObserver', 'setTimeout', 'clearTimeout',
+    'window', 'document', 'ResizeObserver', 'setTimeout', 'clearTimeout', 'performance',
     `${js}\nreturn {useReducedMotion, useCoalescedGridOrder, useFlipGridAnimation, useQuotaResetClock};`)(
     ...Object.values(hooks), useSyncExternalStore, env.themeStore, env.window, env.document, env.ResizeObserver,
-    env.setTimeout ?? setTimeout, env.clearTimeout ?? clearTimeout,
+    env.setTimeout ?? setTimeout, env.clearTimeout ?? clearTimeout, env.performance,
   );
   function render(next) {
     props = next;
@@ -97,6 +97,7 @@ function harness(env, component, afterRender = () => {}) {
 }
 
 function environment() {
+  let monotonicNow = 0;
   let theme = { reduceMotion: false };
   const themeListeners = new Set();
   const mediaListeners = new Set();
@@ -109,6 +110,9 @@ function environment() {
     addEventListener: (_type, listener) => mediaListeners.add(listener),
     removeEventListener: (_type, listener) => mediaListeners.delete(listener) };
   const env = {
+    // Independent of mocked timers: placement tests explicitly age each binding.
+    performance: { now: () => monotonicNow },
+    advanceTime(ms) { monotonicNow += ms; },
     themeStore: {
       getState: () => theme,
       subscribe: (listener) => {
@@ -327,10 +331,43 @@ function firstTranslate(grid, id) {
   return grid.animations.filter((entry) => entry.id === id).at(-1).animation.frames[0].transform;
 }
 
+test('FLIP skips placements through 500ms, animates after 500ms, and resets the grace period on rebinding', () => {
+  const grid = gridHarness();
+  grid.render('abc');
+  grid.render('bac');
+  assert.equal(grid.animations.length, 0, 'immediate reorder stays static');
+  grid.env.advanceTime(499);
+  grid.render('cba');
+  assert.equal(grid.animations.length, 0, 'reorder before 500ms stays static');
+  grid.env.advanceTime(1);
+  grid.render('abc');
+  assert.equal(grid.animations.length, 0, 'reorder at exactly 500ms stays static');
+  grid.env.advanceTime(1);
+  grid.render('bac');
+  assert.equal(grid.animations.length, 2, 'reorder at 501ms animates');
+  assert.equal(firstTranslate(grid, 'a'), 'translate(-100px, 0px)');
+
+  const count = grid.animations.length;
+  grid.replaceContainer();
+  grid.render('bac');
+  assert.equal(grid.animations.length, count, 'replacement establishes a new baseline');
+  assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
+  grid.env.advanceTime(500);
+  grid.render('bca');
+  assert.equal(grid.animations.length, count, 'new binding gets its own full 500ms grace period');
+  grid.env.advanceTime(1);
+  grid.render('bac');
+  assert.equal(grid.animations.length, count + 2, 'new binding animates at 501ms');
+  assert.equal(firstTranslate(grid, 'a'), 'translate(100px, 0px)');
+  grid.hook.unmount();
+  grid.env.assertClean();
+});
+
 test('integrated order and FLIP commit exactly one final move; no layout scans on same-order data', (t) => {
   const tick = clock(t);
   const grid = gridHarness({ coalesce: true });
   grid.render('abc');
+  grid.env.advanceTime(501);
   const baselineScans = grid.scans;
   grid.render('bac');
   tick(60);
@@ -355,6 +392,7 @@ for (const scale of [0.96, 1, 1.25]) {
   test(`FLIP interruption starts at visible local coordinates under ancestor scale ${scale}`, () => {
     const grid = gridHarness({ scale });
     grid.render('abc');
+    grid.env.advanceTime(501);
     grid.render('bac');
     assert.equal(firstTranslate(grid, 'a'), 'translate(-100px, 0px)');
     const first = grid.animations.map(({ animation }) => animation);
@@ -374,6 +412,7 @@ for (const scale of [0.96, 1, 1.25]) {
 test('a reorder before the first animation frame preserves its full pending translate', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   grid.animations.forEach(({ animation }) => { animation.progress = null; });
   grid.render('bca');
@@ -384,6 +423,7 @@ test('a reorder before the first animation frame preserves its full pending tran
 test('scroll and movement of the grid origin cannot introduce placement deltas', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.container.scrollTop = 50;
   grid.outer.scrollTop = 100;
   grid.container.offsetTop += 80;
@@ -397,6 +437,7 @@ test('scroll and movement of the grid origin cannot introduce placement deltas',
 test('height changes synchronously with reorder never animate stale dimensions', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.elements.get('b').offsetHeight = 120;
   grid.render('bac');
   assert.equal(grid.animations.length, 0);
@@ -408,6 +449,7 @@ test('height changes synchronously with reorder never animate stale dimensions',
 test('synchronous layout slot changes are not mistaken for order deltas even with unchanged card sizes', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.setGap(120);
   grid.render('bac');
   assert.equal(grid.animations.length, 0);
@@ -419,8 +461,10 @@ test('synchronous layout slot changes are not mistaken for order deltas even wit
 test('membership changes discard active placements and do not move newly inserted cards from stale slots', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   const count = grid.animations.length;
+  assert.ok(count > 0);
   grid.render('bcad');
   assert.equal(grid.animations.length, count);
   assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
@@ -432,6 +476,7 @@ test('membership changes discard active placements and do not move newly inserte
 test('ResizeObserver rebases data-driven reflow without scanning unchanged data commits', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   grid.elements.get('b').offsetHeight = 100;
   const scans = grid.scans;
@@ -451,8 +496,10 @@ for (const options of [{ animate: false }, { skipPlacement: true }, { durationMs
   test(`placement bypass cancels only owned animations: ${JSON.stringify(options)}`, () => {
     const grid = gridHarness();
     grid.render('abc');
+    grid.env.advanceTime(501);
     grid.render('bac');
     const count = grid.animations.length;
+    assert.ok(count > 0);
     grid.render('bca', options);
     assert.equal(grid.animations.length, count);
     assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
@@ -465,6 +512,7 @@ test('FLIP honors reduced motion on mount/change and clears animations/listeners
   const grid = gridHarness({ reduced: true });
   grid.render('abc');
   grid.hook.strictReplay();
+  grid.env.advanceTime(501);
   grid.render('bac');
   assert.equal(grid.animations.length, 0);
   grid.env.reduce(false);
@@ -486,6 +534,7 @@ test('FLIP honors reduced motion on mount/change and clears animations/listeners
 test('app preference cancels running FLIP; either preference keeps it static until both are disabled', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   assert.ok(grid.animations.length > 0);
   grid.env.appReduce(true);
@@ -516,6 +565,7 @@ test('initial loading null ref attaches observers later and always cleans up aft
   grid.elements.get('c').offsetHeight = 100;
   grid.env.observeResize();
   assert.equal(grid.scans, scans + 1, 'late-attached observer handles card reflow');
+  grid.env.advanceTime(501);
   grid.render('bac');
   assert.ok(grid.animations.length > 0);
   grid.hook.output.ref.current = null;
@@ -533,6 +583,7 @@ test('null→attach and detach→reattach are detected even with identical order
   grid.setMounted(true);
   grid.render('abc');
   grid.env.assertBound(grid.container, [...grid.elements.values()]);
+  grid.env.advanceTime(501);
   grid.render('bac');
   const count = grid.animations.length;
   assert.ok(count > 0);
@@ -546,6 +597,7 @@ test('null→attach and detach→reattach are detected even with identical order
   grid.render('bac');
   grid.env.assertBound(grid.container, [...grid.elements.values()]);
   assert.equal(grid.animations.length, count, 'reattachment must not replay a stale placement');
+  grid.env.advanceTime(501);
   grid.render('bca');
   assert.ok(grid.animations.length > count);
   grid.hook.unmount();
@@ -556,6 +608,7 @@ test('null→attach and detach→reattach are detected even with identical order
 test('empty→reappear drops old placement state and establishes a new observed baseline', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   grid.render('');
   grid.env.assertBound(null);
@@ -564,6 +617,7 @@ test('empty→reappear drops old placement state and establishes a new observed 
   grid.render('bac');
   grid.env.assertBound(grid.container, [...grid.elements.values()]);
   assert.equal(grid.animations.length, count);
+  grid.env.advanceTime(501);
   grid.render('bca');
   assert.ok(grid.animations.length > count);
   grid.hook.unmount();
@@ -573,6 +627,7 @@ test('empty→reappear drops old placement state and establishes a new observed 
 test('same-order replacement container releases old resources and ignores queued old observer callbacks', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   const oldCallbacks = grid.env.captureObserverCallbacks();
   const count = grid.animations.length;
@@ -586,6 +641,7 @@ test('same-order replacement container releases old resources and ignores queued
   assert.equal(grid.scans, scans, 'disconnected observer callbacks cannot touch the replacement baseline');
   grid.env.observeResize();
   assert.equal(grid.scans, scans + 1);
+  grid.env.advanceTime(501);
   grid.render('bca');
   assert.ok(grid.animations.length > count);
   const beforeReplay = grid.env.captureObserverCallbacks();
@@ -594,6 +650,7 @@ test('same-order replacement container releases old resources and ignores queued
   const afterReplayScans = grid.scans;
   beforeReplay.forEach((callback) => callback());
   assert.equal(grid.scans, afterReplayScans, 'replayed binding rejects callbacks from its previous lifetime');
+  grid.env.advanceTime(501);
   grid.render('abc');
   grid.hook.unmount();
   assert.ok(grid.animations.every(({ animation }) => animation.cancelled));
@@ -603,6 +660,7 @@ test('same-order replacement container releases old resources and ignores queued
 test('finished placements are released and never supply a stale continuation offset', () => {
   const grid = gridHarness();
   grid.render('abc');
+  grid.env.advanceTime(501);
   grid.render('bac');
   grid.animations.forEach(({ animation }) => animation.finish());
   grid.render('bca');
