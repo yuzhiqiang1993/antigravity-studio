@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -33,12 +34,18 @@ let dictionary = zhCN;
 const t = (key, params = {}) => Object.entries(params).reduce((text, [name, value]) => text.replaceAll('$' + name, String(value)), dictionary[key] || key);
 const useTranslation = () => ({ t, s: dictionary });
 const pass = ({ children }) => React.createElement(React.Fragment, null, children);
+const require = createRequire(import.meta.url);
+const animations = Object.fromEntries(['repeat', 'refresh', 'moreVertical', 'bookmark', 'tag', 'key',
+  'zap', 'globe', 'trash2', 'code', 'settings'].map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
+// Static animation leaf: retain the render-prop button and its activation handler.
+const StudioAnimatedIcon = ({ render, fallback, disabled, onActivate }) =>
+  render(disabled ? {} : { onClick: onActivate }, fallback);
 const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags', 'Link2', 'Repeat', 'Check',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...relayLogic, ...strategies, ...configSave,
-  useTranslation, claudeModelVersions,
+  useTranslation, claudeModelVersions, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
