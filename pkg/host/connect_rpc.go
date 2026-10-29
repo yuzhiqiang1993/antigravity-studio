@@ -407,7 +407,8 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 	default:
 		return 0, 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
 	}
-	candidates, err := c.discoverLanguageServers(ctx, targetHost)
+	// Proxy changes only touch confirmed targets; unrelated or unknown hubs must not veto delivery.
+	candidates, err := c.DiscoverLanguageServers(ctx)
 	if err != nil {
 		return 0, 0, err
 	}

@@ -2,22 +2,69 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func TestUnknownHubBlocksRelevantTakeoverAndRestore(t *testing.T) {
+// The listener and transport hooks reject even a probe of any non-target PID.
+func fakeTargetProxyDelivery(t *testing.T, manager *HostManager, targetPID int) func(...string) {
+	t.Helper()
+	h := manager.connectRPCHandler
+	h.scanProcesses = manager.scanProcessesHook
+	port := 10000 + targetPID
+	h.findListeningPorts = func(_ context.Context, pid int) ([]int, error) {
+		if targetPID == 0 || pid != targetPID {
+			t.Errorf("probed non-target PID %d (target %d)", pid, targetPID)
+			return nil, fmt.Errorf("unexpected listener probe PID %d", pid)
+		}
+		return []int{port}, nil
+	}
+	var mu sync.Mutex
+	var deliveries []string
+	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+		if targetPID == 0 || r.URL.Hostname() != "127.0.0.1" || r.URL.Port() != strconv.Itoa(port) {
+			t.Errorf("request reached non-target endpoint %s", r.URL)
+			return nil, fmt.Errorf("unexpected endpoint %s", r.URL)
+		}
+		if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
+			var payload struct {
+				URL string `json:"url"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			deliveries = append(deliveries, payload.URL)
+			mu.Unlock()
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}
+	return func(want ...string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if !reflect.DeepEqual(deliveries, want) {
+			t.Fatalf("PID %d SetCloudCodeURL deliveries=%v, want %v", targetPID, deliveries, want)
+		}
+		deliveries = nil
+	}
+}
+
+func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -26,36 +73,107 @@ func TestUnknownHubBlocksRelevantTakeoverAndRestore(t *testing.T) {
 	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(home, "receipts")))
 	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
-	unknown := ProcessSnapshot{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200}
-	known := ProcessSnapshot{PID: 40, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`}
-	for _, snapshots := range [][]ProcessSnapshot{{unknown}, {known, unknown}} {
-		manager := NewHostManager()
-		manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
-		manager.connectRPCHandler.scanProcesses = manager.scanProcessesHook
-		manager.connectRPCHandler.findListeningPorts = func(context.Context, int) ([]int, error) { return nil, nil }
-		for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode} {
-			if _, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil {
-				t.Fatalf("%s accepted unresolved hub", hostType)
-			}
-			if _, err := manager.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 8321, hostType); err == nil {
-				t.Fatalf("%s broadcast accepted unresolved hub", hostType)
-			}
-		}
-		for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
-			if err := manager.applyEndpointIfTarget(context.Background(), hostType, 8321, false); err == nil {
-				t.Fatalf("%s skipped unknown target on recheck", hostType)
-			}
-			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
-				t.Fatalf("%s takeover succeeded", hostType)
-			}
-			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
-				t.Fatalf("%s restore succeeded", hostType)
-			}
-		}
-		if found, err := manager.hasDeliveryTargetContext(context.Background(), model.HostTypeApp); err != nil || found {
-			t.Fatalf("unrelated App blocked: %v %v", found, err)
+	for _, target := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
+		for _, reverse := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/reverse=%v", target, reverse), func(t *testing.T) {
+				snapshots := []ProcessSnapshot{
+					{PID: 30, PPID: 3, CommandLine: `/Applications/Gemini.app/Contents/Helpers/agy --hub --csrf_token=fixture`, executablePath: `/Applications/Gemini.app/Contents/Helpers/agy`, startTime: 200},
+					{PID: 3, PPID: 1, CommandLine: `/Applications/Gemini.app/Contents/MacOS/Gemini`, executablePath: `/Applications/Gemini.app/Contents/MacOS/Gemini`, startTime: 100},
+					{PID: 31, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200},
+					{PID: 40, PPID: 10, CommandLine: `/home/test/.gemini/bin/agy --hub --csrf_token=fixture`, executablePath: `/home/test/.gemini/bin/agy`, startTime: 200},
+					{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100},
+					{PID: 50, PPID: 20, CommandLine: `/home/test/.gemini/bin/agy --hub --csrf_token=fixture`, executablePath: `/home/test/.gemini/bin/agy`, startTime: 200},
+					{PID: 20, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 100},
+					{PID: 60, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`},
+					{PID: 70, CommandLine: `/home/test/.gemini/bin/agy --app_data_dir=antigravity --csrf_token=fixture`},
+				}
+				if reverse {
+					slices.Reverse(snapshots)
+				}
+				owners := map[int]model.HostType{40: model.HostTypeIDE, 50: model.HostTypeExtension, 60: model.HostTypeApp, 70: model.HostTypeCLI}
+				for _, process := range resolveProcessAncestry(snapshots) {
+					owner, known := languageServerHost(process)
+					want, wantKnown := owners[process.PID]
+					if owner != want || known != wantKnown {
+						t.Fatalf("PID %d owner=%q/%v, want %q/%v", process.PID, owner, known, want, wantKnown)
+					}
+				}
+				manager := NewHostManager()
+				manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
+				targetPID := 40
+				if target == model.HostTypeExtension {
+					targetPID = 50
+				}
+				assertDelivery := fakeTargetProxyDelivery(t, manager, targetPID)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if found, err := manager.hasDeliveryTargetContext(ctx, target); err != nil || !found {
+					t.Fatalf("confirmed target=%v err=%v", found, err)
+				}
+				if err := manager.injectProxyByTypeContext(ctx, target, 8321); err != nil {
+					t.Fatalf("takeover: %v", err)
+				}
+				assertDelivery("http://127.0.0.1:8321")
+				if err := manager.restoreProxyByTypeContext(ctx, target, 8321); err != nil {
+					t.Fatalf("disconnect: %v", err)
+				}
+				assertDelivery(DefaultCloudCodeEndpoint)
+				if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
+					t.Fatalf("disconnect retained receipts: %v %v", hosts, err)
+				}
+			})
 		}
 	}
+}
+
+func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(ownership)
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	fakeOwnershipEnvironment(t, "", false)
+	snapshots := []ProcessSnapshot{{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200}}
+	manager := NewHostManager()
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
+	assertDelivery := fakeTargetProxyDelivery(t, manager, 0)
+	ctx := context.Background()
+	if found, err := manager.hasDeliveryTargetContext(ctx, model.HostTypeIDE); err != nil || found {
+		t.Fatalf("offline unknown hub blocked preconfiguration: %v %v", found, err)
+	}
+	if err := manager.injectProxyByTypeContext(ctx, model.HostTypeIDE, 8321); err != nil {
+		t.Fatalf("offline preconfiguration: %v", err)
+	}
+	settings, err := hostSettingsPath(model.HostTypeIDE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := make(map[string]string)
+	for _, file := range []string{ownership.ideFile, ownership.launchFile, settings} {
+		before[file] = readOwnershipTestFile(t, file)
+	}
+	snapshots = append(snapshots, ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100})
+	if found, err := manager.hasDeliveryTargetContext(ctx, model.HostTypeIDE); err == nil || found || !strings.Contains(err.Error(), "未找到") {
+		t.Fatalf("running IDE without confirmed LS: %v %v", found, err)
+	}
+	if n, err := manager.connectRPCHandler.BroadcastProxyURLForHost(ctx, 8321, model.HostTypeIDE); err != nil || n != 0 {
+		t.Fatalf("unknown-only broadcast=%d %v", n, err)
+	}
+	if err := manager.injectProxyByTypeContext(ctx, model.HostTypeIDE, 9000); err == nil {
+		t.Fatal("takeover accepted running IDE without confirmed LS")
+	}
+	if err := manager.restoreProxyByTypeContext(ctx, model.HostTypeIDE, 8321); err == nil {
+		t.Fatal("restore accepted running IDE without confirmed LS")
+	}
+	for file, content := range before {
+		if got := readOwnershipTestFile(t, file); got != content {
+			t.Fatalf("failed takeover/restore changed recovery evidence %s", file)
+		}
+	}
+	assertDelivery()
 }
 
 func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {

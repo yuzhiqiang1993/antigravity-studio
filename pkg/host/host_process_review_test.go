@@ -185,25 +185,35 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 		blocked, allowed []model.HostType
 	}{
 		{"product path with IDE ancestor", []ProcessSnapshot{ls, ide}, []model.HostType{model.HostTypeIDE}, []model.HostType{model.HostTypeApp, model.HostTypeExtension}},
-		{"product path without ancestor", []ProcessSnapshot{ls}, []model.HostType{model.HostTypeIDE}, []model.HostType{model.HostTypeApp, model.HostTypeExtension}},
-		{"generic with IDE ancestor", []ProcessSnapshot{generic, ide}, nil, []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}},
-		{"generic with VS Code ancestor", []ProcessSnapshot{generic, {PID: 10, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 100}}, nil, []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}},
+		{"product path without ancestor", []ProcessSnapshot{ls}, nil, []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}},
+		{"generic with IDE ancestor", []ProcessSnapshot{generic, ide}, []model.HostType{model.HostTypeIDE}, []model.HostType{model.HostTypeApp, model.HostTypeExtension}},
+		{"generic with VS Code ancestor", []ProcessSnapshot{generic, {PID: 10, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 100}}, []model.HostType{model.HostTypeExtension, model.HostTypeVSCode}, []model.HostType{model.HostTypeApp, model.HostTypeIDE}},
 		{"generic without ancestor", []ProcessSnapshot{generic}, nil, []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}},
 		{"unverified generic flag is not proof", []ProcessSnapshot{{PID: 30, PPID: 99, CommandLine: `/tmp/language_server --subclient_type=ide`, executableUnverified: true, startTime: 200}}, nil, []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}},
 		{"unverified generic with IDE ancestor", []ProcessSnapshot{{PID: 30, PPID: 10, CommandLine: `/tmp/language_server`, executableUnverified: true, startTime: 200}, ide}, []model.HostType{model.HostTypeIDE}, []model.HostType{model.HostTypeApp, model.HostTypeExtension}},
 		{"conflicting ancestors", []ProcessSnapshot{ls, {PID: 10, PPID: 20, CommandLine: ide.CommandLine, executablePath: ide.executablePath, startTime: 100}, {PID: 20, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 50}}, []model.HostType{model.HostTypeIDE, model.HostTypeExtension}, []model.HostType{model.HostTypeApp}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			for _, process := range resolveProcessAncestry(tt.processes) {
+				if owner, known := languageServerHost(process); known || owner != "" {
+					t.Fatalf("PID %d unexpectedly confirmed as %q", process.PID, owner)
+				}
+			}
 			manager := NewHostManager()
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return tt.processes, nil }
-			manager.connectRPCHandler.scanProcesses = manager.scanProcessesHook
-			manager.connectRPCHandler.findListeningPorts = func(context.Context, int) ([]int, error) { return nil, nil }
+			assertDelivery := fakeTargetProxyDelivery(t, manager, 0)
+			for _, host := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode} {
+				if n, err := manager.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 8321, host); err != nil || n != 0 {
+					t.Fatalf("%s unknown-only broadcast: %d %v", host, n, err)
+				}
+			}
 			for _, host := range tt.blocked {
 				if _, err := manager.hasDeliveryTargetContext(context.Background(), host); err == nil {
 					t.Fatalf("%s target accepted unknown", host)
 				}
-				if _, err := manager.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 8321, host); err == nil {
-					t.Fatalf("%s broadcast accepted unknown", host)
+				// The public VS Code alias uses the same main-process key as extension.
+				if host == model.HostTypeVSCode {
+					continue
 				}
 				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err == nil {
 					t.Fatalf("%s takeover accepted unknown", host)
@@ -216,10 +226,18 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 				if found, err := manager.hasDeliveryTargetContext(context.Background(), host); err != nil || found {
 					t.Fatalf("unrelated %s blocked: %v %v", host, found, err)
 				}
-				if n, err := manager.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 8321, host); err != nil || n != 0 {
-					t.Fatalf("unrelated %s broadcast: %d %v", host, n, err)
+				// App restore also migrates installation shims; do not touch real installations.
+				if host == model.HostTypeApp {
+					continue
+				}
+				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err != nil {
+					t.Fatalf("offline %s takeover: %v", host, err)
+				}
+				if err := manager.restoreProxyByTypeContext(context.Background(), host, 8321); err != nil {
+					t.Fatalf("offline %s restore: %v", host, err)
 				}
 			}
+			assertDelivery()
 		})
 	}
 }
@@ -341,7 +359,34 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			if _, err := manager.applyEndpointContext(context.Background(), hostType, 8321, 1); err == nil {
 				t.Fatal("background delivery falsely reported success")
 			}
-			processes = []ProcessSnapshot{{PID: 43, Executable: name, executableUnverified: true, startTimeUnverified: true}}
+			knownPath := `/opt/antigravity/resources/bin/language_server`
+			if hostType == model.HostTypeIDE {
+				knownPath = `/opt/custom/extensions/antigravity/bin/language_server`
+			}
+			confirmed := ProcessSnapshot{PID: 80, CommandLine: knownPath + " --csrf_token=fixture", executablePath: knownPath, startTime: 200}
+			inaccessible := ProcessSnapshot{PID: 43, Executable: name, executableUnverified: true, startTimeUnverified: true}
+			for _, unknown := range []ProcessSnapshot{processes[0], inaccessible} {
+				for _, unknownFirst := range []bool{false, true} {
+					t.Run(fmt.Sprintf("PID=%d/unknownFirst=%v", unknown.PID, unknownFirst), func(t *testing.T) {
+						mixed := []ProcessSnapshot{confirmed, unknown}
+						if unknownFirst {
+							mixed[0], mixed[1] = mixed[1], mixed[0]
+						}
+						coexisting := NewHostManager()
+						coexisting.SetCustomPaths(map[string]string{string(hostType): executable})
+						coexisting.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return mixed, nil }
+						assertDelivery := fakeTargetProxyDelivery(t, coexisting, confirmed.PID)
+						if found, err := coexisting.hasDeliveryTargetContext(context.Background(), hostType); err != nil || !found {
+							t.Fatalf("custom diagnostic vetoed confirmed LS: %v %v", found, err)
+						}
+						if n, err := coexisting.connectRPCHandler.BroadcastProxyURLForHost(context.Background(), 8321, hostType); err != nil || n != 1 {
+							t.Fatalf("confirmed LS broadcast=%d %v", n, err)
+						}
+						assertDelivery("http://127.0.0.1:8321")
+					})
+				}
+			}
+			processes = []ProcessSnapshot{inaccessible}
 			if _, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil {
 				t.Fatal("inaccessible configured process ignored")
 			}
@@ -354,6 +399,11 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			processes = []ProcessSnapshot{{PID: 44, CommandLine: unrelated, executablePath: unrelated, startTime: 100}}
 			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
 				t.Fatalf("unrelated language server blocked: %v %v", found, err)
+			}
+			manager.SetCustomPaths(map[string]string{string(hostType): filepath.Join(home, "missing", name)})
+			processes = []ProcessSnapshot{confirmed}
+			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil || found {
+				t.Fatalf("invalid custom path ignored despite confirmed LS: %v %v", found, err)
 			}
 		})
 	}
