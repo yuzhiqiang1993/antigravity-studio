@@ -390,6 +390,14 @@ func detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) Ho
 	}
 	if profile := readStateDbProfile(ctx, model.HostTypeIDE); profile != nil {
 		evidence.ConfiguredProfile = profile
+		if evidence.RuntimeProfile == nil {
+			for _, h := range hosts {
+				if h.Type == model.HostTypeIDE && h.IsRunning {
+					evidence.RuntimeProfile = profile
+					break
+				}
+			}
+		}
 	}
 	return evidence
 }
@@ -605,6 +613,17 @@ func (s *HostAccountSyncService) importHostAccount(
 		}
 	}
 	if refreshToken == "" {
+		if ideTokens := findStateDbOAuthTokens(email); ideTokens != nil {
+			if strings.TrimSpace(ideTokens.RefreshToken) != "" {
+				refreshToken = strings.TrimSpace(ideTokens.RefreshToken)
+			}
+			if accessToken == "" && strings.TrimSpace(ideTokens.AccessToken) != "" {
+				accessToken = strings.TrimSpace(ideTokens.AccessToken)
+				expiryTimestamp = ideTokens.ExpiryTimestamp
+			}
+		}
+	}
+	if refreshToken == "" {
 		accessToken = "host:" + auth.NewAccountID(email)
 	} else if accessToken == "" {
 		expiryTimestamp = 0
@@ -756,4 +775,24 @@ func stringField(obj map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+// findStateDbOAuthTokens 尝试从 IDE state.vscdb 中提取指定邮箱的有效 OAuth Tokens。
+func findStateDbOAuthTokens(email string) *model.OAuthTokens {
+	dbPath, err := ResolveStateDbPath(model.HostTypeIDE)
+	if err != nil || !fileExists(dbPath) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	injector := NewSQLiteStateDbInjector()
+	profile, err := injector.ReadProfile(ctx, dbPath)
+	if err != nil || profile == nil || !strings.EqualFold(strings.TrimSpace(profile.Email), strings.TrimSpace(email)) {
+		return nil
+	}
+	tokens, err := injector.ReadOAuthTokens(ctx, dbPath)
+	if err != nil || tokens == nil {
+		return nil
+	}
+	return tokens
 }
