@@ -178,6 +178,9 @@ func NewStudioServiceWithDependencies(
 			Port:             port,
 		})
 	})
+	hostManager.GetVersionChecker().SetVersionResolvedCallback(func(hostKey string, info model.HostVersionInfo) {
+		updateCloudCodeHostVersion(hostKey, info.LatestVersion)
+	})
 
 	var hostAccountSync *host.HostAccountSyncService
 	var claudeScreening *auth.ClaudeScreeningService

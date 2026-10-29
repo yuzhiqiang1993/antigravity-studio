@@ -70,6 +70,7 @@ type HostVersionChecker struct {
 	httpClient  *http.Client
 	httpFetcher HostHTTPFetcher
 	onUpdate    func(hostKey string, info model.HostVersionInfo)
+	onResolved  func(hostKey string, info model.HostVersionInfo)
 }
 
 // NewHostVersionChecker 创建宿主版本检测器实例
@@ -86,6 +87,25 @@ func NewHostVersionChecker(onUpdate ...func(hostKey string, info model.HostVersi
 			Timeout: 8 * time.Second,
 		},
 		onUpdate: cb,
+	}
+}
+
+// SetVersionResolvedCallback 设置有效版本解析回调；缓存命中与远端成功都会触发。
+func (c *HostVersionChecker) SetVersionResolvedCallback(callback func(hostKey string, info model.HostVersionInfo)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onResolved = callback
+}
+
+func (c *HostVersionChecker) notifyResolved(hostKey string, info model.HostVersionInfo) {
+	if info.LatestVersion == "" {
+		return
+	}
+	c.mu.RLock()
+	callback := c.onResolved
+	c.mu.RUnlock()
+	if callback != nil {
+		callback(hostKey, info)
 	}
 }
 
@@ -141,6 +161,7 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	c.mu.RUnlock()
 
 	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() && cached.CurrentVersion == currentVersion {
+		c.notifyResolved(hostKey, cached)
 		return cached
 	}
 
@@ -173,9 +194,11 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 		if c.onUpdate != nil {
 			c.onUpdate(hostKey, finalInfo)
 		}
+		c.notifyResolved(hostKey, finalInfo)
 	} else if hasCached {
 		// 网络故障时沿用历史有效缓存，但更新 currentVersion
 		cached.CurrentVersion = currentVersion
+		c.notifyResolved(hostKey, cached)
 		return cached
 	}
 
