@@ -8,6 +8,7 @@ export interface AccountAPIDebugAttempt {
   endpoint: string;
   url: string;
   method: string;
+  requestHeaders: string;
   requestBody: string;
   statusCode: number;
   durationMs: number;

@@ -145,9 +145,8 @@ func TestDebugAccountAPIDoesNotWriteQuotaOrTier(t *testing.T) {
 			if endpoint != "loadCodeAssist" && (len(got.Attempts) != 2 || got.Attempts[1].StatusCode != status) {
 				t.Fatalf("missing target attempt: %+v", got)
 			}
-			encoded, _ := json.Marshal(got)
-			if strings.Contains(string(encoded), "target-access-secret") {
-				t.Fatalf("RPC exposed credentials: %s", encoded)
+			if !strings.Contains(got.Attempts[0].RequestHeaders, "Authorization: Bearer target-access-secret") {
+				t.Fatalf("RPC omitted raw request credentials: %+v", got.Attempts[0])
 			}
 		}
 	}
@@ -315,12 +314,12 @@ func TestDebugAccountAPIJSONContract(t *testing.T) {
 	data, _ = json.Marshal(got.Attempts[0])
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(data, &fields)
-	for _, key := range []string{"endpoint", "url", "method", "requestBody", "statusCode", "durationMs", "body", "truncated", "error"} {
+	for _, key := range []string{"endpoint", "url", "method", "requestHeaders", "requestBody", "statusCode", "durationMs", "body", "truncated", "error"} {
 		if _, ok := fields[key]; !ok {
 			t.Fatalf("missing field %s: %s", key, data)
 		}
 	}
-	if len(fields) != 9 || string(fields["statusCode"]) != "0" || string(fields["durationMs"]) != "0" || string(fields["truncated"]) != "false" || string(fields["error"]) != `""` {
+	if len(fields) != 10 || string(fields["statusCode"]) != "0" || string(fields["durationMs"]) != "0" || string(fields["truncated"]) != "false" || string(fields["error"]) != `""` {
 		t.Fatalf("attempt JSON contract: %s", data)
 	}
 }
