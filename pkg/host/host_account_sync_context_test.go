@@ -319,3 +319,45 @@ func TestHostAccountSyncContextRollbackIncompleteBlocksUntilSuccessfulSwitch(t *
 		t.Fatal("successful switch did not resume import of confirmed credentials")
 	}
 }
+
+func TestHostAccountSyncContextIDERuntimeFromStateDb(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	idePath, err := ResolveStateDbPath(model.HostTypeIDE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(idePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	injector := NewSQLiteStateDbInjector()
+	tokens := model.OAuthTokens{
+		AccessToken:     "test-access-token",
+		RefreshToken:    "test-refresh-token",
+		ExpiryTimestamp: time.Now().Add(time.Hour).UnixMilli(),
+		TokenType:       "Bearer",
+	}
+	if err := injector.InjectOAuthCredentials(context.Background(), idePath, tokens, "ide-user@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	defer stateDbProfileCache.Delete(idePath)
+
+	// IDE 在运行，但 hosts 列表中 ActiveEmail 为空（模拟动态链路未提供时）
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeIDE, IsRunning: true},
+	)
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gotIDE, _ := s.ActiveEmails()
+	if gotIDE != "ide-user@example.com" {
+		t.Fatalf("expected running IDE to extract email from state.vscdb, got %q", gotIDE)
+	}
+
+	accounts := s.accountStore.GetAccounts()
+	if len(accounts) != 1 || accounts[0].Profile.Email != "ide-user@example.com" {
+		t.Fatalf("expected imported account from running IDE state.vscdb, got %+v", accounts)
+	}
+	if accounts[0].Tokens.RefreshToken != "test-refresh-token" {
+		t.Fatalf("expected full refresh token imported, got %q", accounts[0].Tokens.RefreshToken)
+	}
+}

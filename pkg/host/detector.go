@@ -805,8 +805,17 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 		return probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
 	}
 
-	// 新版 IDE 和扩展由 AGY Hub 处理认证，state.vscdb 只是原生状态。
-	// 尚无已验证且可归属的 Hub 运行态读取链路时，明确返回未知。
+	if hostType == model.HostTypeIDE || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
+		dbPath, err := ResolveStateDbPath(hostType)
+		if err == nil && fileExists(dbPath) {
+			profile, err := NewSQLiteStateDbInjector().ReadProfile(parent, dbPath)
+			if err == nil && profile != nil && model.IsValidAccountEmail(profile.Email) {
+				email := strings.TrimSpace(profile.Email)
+				return &email, nil
+			}
+		}
+	}
+
 	return nil, parent.Err()
 }
 
