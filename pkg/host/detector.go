@@ -1050,6 +1050,11 @@ func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
 }
 
 func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType model.HostType) (bool, error) {
+	return m.checkDeliveryTargetContext(ctx, hostType, true)
+}
+
+// 恢复时没有语言服务也可撤销接管；扫描失败或相关候选归属不明仍须保留恢复证据。
+func (m *HostManager) checkDeliveryTargetContext(ctx context.Context, hostType model.HostType, requireReady bool) (bool, error) {
 	scan, err := m.scanHostsContext(ctx)
 	if err != nil {
 		if isProcessScanPermissionError(err) {
@@ -1124,7 +1129,7 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 	if pidHostType == model.HostTypeExtension {
 		pidHostType = model.HostTypeVSCode
 	}
-	if len(scan.pidsFor(pidHostType)) > 0 {
+	if requireReady && len(scan.pidsFor(pidHostType)) > 0 {
 		return false, fmt.Errorf("%s 正在运行，但未找到可确认归属的语言服务；请等待宿主初始化完成或激活插件后重试", hostTypeLabel(hostType))
 	}
 	return false, nil
@@ -1134,7 +1139,7 @@ func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.
 	if !hasTarget {
 		// A language server may have appeared while integration state was written.
 		var err error
-		hasTarget, err = m.hasDeliveryTargetContext(ctx, hostType)
+		hasTarget, err = m.checkDeliveryTargetContext(ctx, hostType, port != 0)
 		if err != nil {
 			return err
 		}
@@ -1166,7 +1171,7 @@ func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.H
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if (hostType == model.HostTypeApp || hostType == model.HostTypeIDE) && m.customPath(string(hostType)) != "" {
-		if _, err := m.hasDeliveryTargetContext(ctx, hostType); err != nil {
+		if _, err := m.checkDeliveryTargetContext(ctx, hostType, port != 0); err != nil {
 			return 0, err
 		}
 	}
@@ -1265,7 +1270,7 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 	}
 	// Keep recovery receipts intact when discovery or live endpoint reset fails.
 	if hostType == model.HostTypeApp || hostType == model.HostTypeExtension || hostType == model.HostTypeIDE {
-		hasTarget, err := m.hasDeliveryTargetContext(ctx, hostType)
+		hasTarget, err := m.checkDeliveryTargetContext(ctx, hostType, false)
 		if err != nil {
 			return err
 		}
