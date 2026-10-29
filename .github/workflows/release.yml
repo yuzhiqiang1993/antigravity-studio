@@ -18,18 +18,19 @@ on:
 permissions:
   contents: write
 
+# 不同 ref 的手动运行也不能同时修改同一个公开仓发布。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: public-desktop-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 env:
   TARGET_REPO: 'yuzhiqiang1993/antigravity-studio'
 
 jobs:
-  # ============================================================================
-  # 阶段 1：校验版本、生成发布说明并在目标公开仓创建 Draft Release
-  # 全程运行于 ubuntu-latest (1x 计费，零昂贵 macOS 额度)
-  # ============================================================================
   init-release:
     name: Validate & Initialize Release
     runs-on: ubuntu-latest
@@ -37,277 +38,242 @@ jobs:
       tag_name: ${{ steps.vars.outputs.tag_name }}
       version: ${{ steps.vars.outputs.version }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
           cache: false
 
+      - name: Install Dependencies Before Loading Config
+        run: |
+          bun install --frozen-lockfile
+          bun install --cwd frontend --frozen-lockfile
+
       - name: Determine & Verify Version
         id: vars
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           CONFIG_VER=$(bun -e 'import c from "./mygo.config.ts"; console.log(c.version)')
-          echo "mygo.config.ts version: $CONFIG_VER"
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.version }}" ]; then
-            INPUT_VER="${{ github.event.inputs.version }}"
-            TAG_NAME="v$INPUT_VER"
-          elif [[ "${{ github.ref }}" =~ ^refs/tags/(v.+) ]]; then
-            TAG_NAME="${BASH_REMATCH[1]}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_VERSION" ]]; then
+            TAG_NAME="v$INPUT_VERSION"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
           else
             TAG_NAME="v$CONFIG_VER"
           fi
-
           VERSION="${TAG_NAME#v}"
-          if [ "$VERSION" != "$CONFIG_VER" ]; then
-            echo "::error::Tag 版本 ($VERSION) 与 mygo.config.ts 中的 version ($CONFIG_VER) 不一致！"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ || "$VERSION" != "$CONFIG_VER" ]]; then
+            echo '::error::版本格式非法或与 mygo.config.ts 不一致'
             exit 1
           fi
-
-          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Run Core Verification Gate
         run: |
-          bun install
-          bun install --cwd frontend
           bun run --cwd frontend verify
-          go test ./pkg/store ./pkg/pool ./pkg/proxy -count=1
+          bun run --cwd frontend check:bindings
+          go test ./pkg/store ./pkg/pool ./pkg/proxy ./pkg/update ./scripts -count=1 -timeout=180s
 
-      - name: Extract Release Notes from CHANGELOG
+      - name: Extract Exact CHANGELOG Section
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.vars.outputs.version }}
         run: |
-          VERSION="${{ steps.vars.outputs.version }}"
-          if [ -f "CHANGELOG.md" ]; then
-            awk -v ver="$VERSION" '
-              BEGIN { found=0; }
-              $0 ~ "^## \\[" ver "\\]" { found=1; next; }
-              found && /^## \[/ { exit; }
-              found { print; }
-            ' CHANGELOG.md > RELEASE_BODY.md
+          set -euo pipefail
+          # 源码仓不维护 CHANGELOG；只读公开仓，不更新其文档。
+          gh api "repos/$TARGET_REPO/contents/CHANGELOG.md" --jq '.content' \
+            | base64 --decode > public-changelog.md
+          awk -v ver="$VERSION" '
+            /^## / {
+              if (found) exit
+              if (index($0, "## [" ver "]") == 1) { found=1; next }
+            }
+            found { print }
+            END { if (!found) exit 1 }
+          ' public-changelog.md > RELEASE_NOTES.md || {
+            echo "::error::公开仓 CHANGELOG 缺少版本 [$VERSION]，拒绝编造发布说明"
+            exit 1
+          }
+          if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
+            echo '::error::对应 CHANGELOG 节为空'
+            exit 1
           fi
-          
-          if [ -s RELEASE_BODY.md ]; then
-            cat RELEASE_BODY.md > RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "---" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "### 📦 下载指引" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "- **macOS Apple Silicon（M 系列芯片）**：下载 \`Antigravity Studio $VERSION arm64.dmg\`" >> RELEASE_NOTES.md
-            echo "- **Windows 64 位安装包**：下载 \`Antigravity Studio Setup $VERSION amd64.exe\`" >> RELEASE_NOTES.md
-            echo "- **Linux 64 位通用包**：下载 \`antigravity-studio-$VERSION-linux-amd64.tar.gz\` 或 \`.deb\`" >> RELEASE_NOTES.md
-          else
-            echo "Antigravity Studio $VERSION 正式发布。" > RELEASE_NOTES.md
-          fi
+          {
+            printf '\n---\n\n### 下载指引\n\n'
+            printf -- '- macOS Apple Silicon：`Antigravity-Studio-%s-macos-arm64.dmg`\n' "$VERSION"
+            printf -- '- macOS Intel：`Antigravity-Studio-%s-macos-x64.dmg`\n' "$VERSION"
+            printf -- '- Windows x64 安装包：`Antigravity-Studio-%s-windows-x64.exe`\n' "$VERSION"
+          } >> RELEASE_NOTES.md
 
       - name: Ensure Draft Release on Target Repo
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.vars.outputs.tag_name }}
+          PRERELEASE: ${{ inputs.prerelease || false }}
         run: |
-          TAG="${{ steps.vars.outputs.tag_name }}"
-          if ! gh release view "$TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --repo "$TARGET_REPO" \
-              --draft \
-              --title "Antigravity Studio $TAG" \
-              --notes-file RELEASE_NOTES.md \
-              ${{ (github.event.inputs.prerelease == 'true') && '--prerelease' || '' }}
-            echo "Draft release created: $TAG on $TARGET_REPO"
+          set -euo pipefail
+          # 查询失败时 create 也不会覆盖已存在版本；不吞掉任何写入失败。
+          if STATE=$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft,isPrerelease); then
+            [[ "$(jq -r '.isDraft' <<< "$STATE")" == true ]] || {
+              echo '::error::拒绝修改已经发布的版本'
+              exit 1
+            }
+            # tag 触发保留既有草稿的 prerelease；手动触发使用显式输入。
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+              PRERELEASE=$(jq -r '.isPrerelease' <<< "$STATE")
+            fi
+            gh release edit "$TAG" --repo "$TARGET_REPO" --notes-file RELEASE_NOTES.md --prerelease="$PRERELEASE"
           else
-            gh release edit "$TAG" --repo "$TARGET_REPO" --notes-file RELEASE_NOTES.md || true
-            echo "Draft release updated: $TAG on $TARGET_REPO"
+            gh release create "$TAG" --repo "$TARGET_REPO" --draft \
+              --title "Antigravity Studio $TAG" --notes-file RELEASE_NOTES.md --prerelease="$PRERELEASE"
           fi
 
-  # ============================================================================
-  # 阶段 2：在 Linux 环境交叉编译 Linux 与 Windows 产物 (1x 计费，免 Windows Runner 消耗)
-  # ============================================================================
   build-cross-platforms:
-    name: Build Linux & Windows (Cross)
+    name: Build Windows x64 (Ubuntu Cross)
     needs: init-release
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install NSIS for Windows Packaging
+      - uses: actions/checkout@v4
+      - name: Install NSIS for Windows Installer
         run: |
           sudo apt-get update
           sudo apt-get install -y nsis
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
           cache: false
-
       - name: Install Dependencies & Tools
         run: |
-          bun install
-          bun install --cwd frontend
+          bun install --frozen-lockfile
+          bun install --cwd frontend --frozen-lockfile
           bun run --cwd frontend build
-          GOBIN=$PWD/.mygo/tools/bin go install mvdan.cc/garble@v0.18.0
-
-      - name: Build Linux amd64 & arm64
-        run: |
-          bash scripts/release-build.sh linux/amd64
-          bash scripts/release-build.sh linux/arm64
-
+          GOBIN="$PWD/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
       - name: Build Windows amd64
-        run: |
-          bash scripts/release-build.sh windows/amd64
-
-      - name: Generate Manifests & Signatures
-        env:
-          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
-        run: |
-          VERSION="${{ needs.init-release.outputs.version }}"
-          for dir in build/linux-amd64 build/linux-arm64 build/windows-amd64; do
-            find "$dir" -maxdepth 1 \( -name "*.deb" -o -name "*.tar.gz" -o -name "*.exe" \) | while read -r file; do
-              if [ -f "$file" ]; then
-                echo "Processing artifact: $file"
-                go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$file"
-                if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
-                  go run scripts/sign-manifest.go sign -manifest "${file}.manifest.json"
-                  go run scripts/sign-manifest.go verify -file "$file"
-                fi
-              fi
-            done
-          done
-
-      - name: Upload Linux & Windows Artifacts to Draft Release
+        run: bash scripts/release-build.sh windows/amd64
+      - name: Sign & Upload Only Windows Installer and Sidecars
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          TAG: ${{ needs.init-release.outputs.tag_name }}
+          VERSION: ${{ needs.init-release.outputs.version }}
         run: |
-          TAG="${{ needs.init-release.outputs.tag_name }}"
-          FILES=()
-          for dir in build/linux-amd64 build/linux-arm64 build/windows-amd64; do
-            for f in "$dir"/*; do
-              if [[ -f "$f" && ! "$f" =~ \.(log|tmp)$ ]]; then
-                FILES+=("$f")
-              fi
-            done
-          done
-          echo "Uploading ${#FILES[@]} cross-platform artifacts to $TARGET_REPO ($TAG)..."
-          gh release upload "$TAG" "${FILES[@]}" --repo "$TARGET_REPO" --clobber
+          set -euo pipefail
+          : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
+          FILE="build/windows-amd64/Antigravity-Studio-$VERSION-windows-x64.exe"
+          # release-build 负责将 NSIS 安装包输出为最终名；绝不回退到裸 EXE。
+          test -s "$FILE"
+          go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$FILE"
+          go run scripts/sign-manifest.go sign -manifest "$FILE.manifest.json"
+          go run scripts/sign-manifest.go verify -version "$VERSION" -file "$FILE"
+          [[ "$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft -q '.isDraft')" == true ]] || {
+            echo '::error::拒绝覆盖已发布版本'
+            exit 1
+          }
+          gh release upload "$TAG" --repo "$TARGET_REPO" --clobber \
+            "$FILE" "$FILE.manifest.json" "$FILE.sha256" "$FILE.manifest.json.sig"
 
-  # ============================================================================
-  # 阶段 3：等待开发者本地上传的 macOS arm64 产物并正式发布
-  # （额度优化核心：避免运行 10x 昂贵的 macOS Runner，本地 M 芯片机器直传）
-  # ============================================================================
   publish-release:
-    name: Verify Assets & Publish Release
+    name: Verify All Three Installers & Publish
     needs: [init-release, build-cross-platforms]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
           cache: false
-
-      - name: Wait for Local macOS Asset & Finalize
+      - name: Wait, Sign Current Manifests, Download & Verify Before Publish
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          TAG: ${{ needs.init-release.outputs.tag_name }}
+          VERSION: ${{ needs.init-release.outputs.version }}
         run: |
-          TAG="${{ needs.init-release.outputs.tag_name }}"
-          VERSION="${{ needs.init-release.outputs.version }}"
-          EXPECTED_LOCAL_ASSET="Antigravity Studio $VERSION arm64.dmg"
-          
-          echo "========================================================================"
-          echo "【额度优化检查】检查本地 macOS Apple Silicon 产物: $EXPECTED_LOCAL_ASSET"
-          echo "========================================================================"
-
-          # 轮询等待开发者本地构建并上传 macOS arm64 包 (最多等待 10 分钟)
-          MAX_WAIT=600
-          INTERVAL=20
-          ELAPSED=0
-          FOUND=false
-
-          while [ $ELAPSED -lt $MAX_WAIT ]; do
-            ASSETS=$(gh release view "$TAG" --repo "$TARGET_REPO" --json assets -q '.assets[].name' 2>/dev/null || true)
-            if echo "$ASSETS" | grep -Fqx "$EXPECTED_LOCAL_ASSET"; then
-              echo "✅ 检测到本地构建的 macOS 产物已上传: $EXPECTED_LOCAL_ASSET"
-              FOUND=true
-              break
-            fi
-            
-            echo "[$ELAPSED s / $MAX_WAIT s] 正在等待开发者在本机完成 macOS arm64 打包并上传..."
-            echo "💡 提示：在本地终端运行以下命令即可极速完成构建并一键上传："
-            echo "   ./scripts/release-local.sh --upload"
-            sleep $INTERVAL
-            ELAPSED=$((ELAPSED + INTERVAL))
+          set -euo pipefail
+          : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
+          assert_draft() {
+            [[ "$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft -q '.isDraft')" == true ]] || {
+              echo '::error::拒绝修改已发布版本'
+              exit 1
+            }
+          }
+          INSTALLERS=(
+            "Antigravity-Studio-$VERSION-macos-arm64.dmg"
+            "Antigravity-Studio-$VERSION-macos-x64.dmg"
+            "Antigravity-Studio-$VERSION-windows-x64.exe"
+          )
+          ALLOWED=(latest.json)
+          for file in "${INSTALLERS[@]}"; do
+            ALLOWED+=("$file" "$file.manifest.json" "$file.sha256" "$file.manifest.json.sig")
           done
-
-          if [ "$FOUND" = false ]; then
-            echo "::error::超时未检测到本地上传的 macOS 安装包: $EXPECTED_LOCAL_ASSET"
-            echo "为避免昂贵的 macOS CI 机器额度扣除，请在您的 Mac 上运行："
-            echo "  ./scripts/release-local.sh --upload"
-            echo "上传完毕后在 GitHub Actions 重新触发本 Job 即可发布。"
-            exit 1
-          fi
-
-          # 检查并自动补全缺失的签名侧车 (.manifest.json.sig)
-          echo "检查是否有未签名的 manifest 并进行自动补签..."
-          mkdir -p /tmp/release_assets
-          cd /tmp/release_assets
-          gh release download "$TAG" --repo "$TARGET_REPO" --pattern "*.manifest.json" || true
-
-          NEED_UPLOAD_SIGS=()
-          for m in *.manifest.json; do
-            if [ -f "$m" ]; then
-              SIG_FILE="${m}.sig"
-              # 检查远端是否已有对应 sig
-              if ! echo "$ASSETS" | grep -Fqx "$SIG_FILE"; then
-                if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
-                  echo "补签缺失签名: $m -> $SIG_FILE"
-                  go run "$GITHUB_WORKSPACE/scripts/sign-manifest.go" sign -manifest "$m"
-                  NEED_UPLOAD_SIGS+=("$SIG_FILE")
-                fi
+          check_allowlist() {
+            local name
+            while IFS= read -r name; do
+              if ! printf '%s\n' "${ALLOWED[@]}" | grep -Fxq -- "$name"; then
+                echo "::error::草稿存在非白名单资产，需人工清理: $name"
+                exit 1
               fi
-            fi
+            done < <(jq -r '.[].name' assets.json)
+          }
+
+          # 两个本地 Mac 包及 manifest/sha256 必须齐全；仅 sig 允许 CI 补签。
+          READY=false
+          for ((elapsed=0; elapsed<600; elapsed+=20)); do
+            assert_draft
+            gh release view "$TAG" --repo "$TARGET_REPO" --json assets -q '.assets' > assets.json
+            check_allowlist
+            READY=true
+            for file in "${INSTALLERS[@]}"; do
+              for suffix in '' .manifest.json .sha256; do
+                if ! jq -e --arg name "$file$suffix" 'any(.[]; .name == $name)' assets.json >/dev/null; then
+                  READY=false
+                fi
+              done
+            done
+            [[ "$READY" == true ]] && break
+            echo "[$elapsed/600 s] 等待本地 macOS arm64 + amd64 安装包及侧车上传..."
+            sleep 20
+          done
+          [[ "$READY" == true ]] || { echo '::error::缺少安装包或 manifest/sha256，等待超时'; exit 1; }
+
+          mkdir signing verified
+          # 重传同版本安装包会改变 manifest；始终签署当前内容，避免复用旧签名。
+          for file in "${INSTALLERS[@]}"; do
+            gh release download "$TAG" --repo "$TARGET_REPO" --dir signing --pattern "$file.manifest.json"
+            go run scripts/sign-manifest.go sign -manifest "signing/$file.manifest.json"
+            assert_draft
+            gh release upload "$TAG" --repo "$TARGET_REPO" --clobber "signing/$file.manifest.json.sig"
           done
 
-          if [ ${#NEED_UPLOAD_SIGS[@]} -gt 0 ]; then
-            echo "上传补签侧车: ${NEED_UPLOAD_SIGS[*]}"
-            gh release upload "$TAG" "${NEED_UPLOAD_SIGS[@]}" --repo "$TARGET_REPO" --clobber
-          fi
-
-          # 获取最新完整资产列表生成 latest.json
-          echo "生成客户端自动更新所需的 latest.json..."
-          gh release view "$TAG" --repo "$TARGET_REPO" --json assets -q '.assets' > assets.json
-          gh release view "$TAG" --repo "$TARGET_REPO" --json body -q '.body' > body.txt
-
-          go run "$GITHUB_WORKSPACE/scripts/sign-manifest.go" generate-latest \
-            -tag "$TAG" \
-            -body-file body.txt \
-            -repo "$TARGET_REPO" \
-            -out latest.json \
-            -assets-json assets.json
-
+          # 不信任本地签名结果或旧缓存：重新下载远端三包和全部侧车。
+          for file in "${INSTALLERS[@]}"; do
+            gh release download "$TAG" --repo "$TARGET_REPO" --dir verified \
+              --pattern "$file" --pattern "$file.manifest.json" \
+              --pattern "$file.sha256" --pattern "$file.manifest.json.sig"
+            go run scripts/sign-manifest.go verify -version "$VERSION" -file "verified/$file"
+          done
+          gh release view "$TAG" --repo "$TARGET_REPO" --json assets,body,isPrerelease > release.json
+          jq '.assets' release.json > assets.json
+          check_allowlist
+          for name in "${ALLOWED[@]}"; do
+            [[ "$name" == latest.json ]] && continue
+            jq -e --arg name "$name" 'any(.[]; .name == $name)' assets.json >/dev/null
+          done
+          jq -r '.body' release.json > body.txt
+          PRERELEASE=$(jq -r '.isPrerelease' release.json)
+          go run scripts/sign-manifest.go generate-latest \
+            -tag "$TAG" -body-file body.txt -repo "$TARGET_REPO" \
+            -out latest.json -assets-json assets.json -prerelease="$PRERELEASE"
+          assert_draft
           gh release upload "$TAG" latest.json --repo "$TARGET_REPO" --clobber
-
-          # 正式发布 Release (取消 Draft 状态)
-          echo "正在将 $TARGET_REPO ($TAG) 发布为正式 Release..."
+          assert_draft
           gh release edit "$TAG" --repo "$TARGET_REPO" --draft=false
-
-          echo "========================================================================"
-          echo "🎉 Antigravity Studio $TAG 正式发布成功！"
-          echo "公开 Release 地址: https://github.com/$TARGET_REPO/releases/tag/$TAG"
-          echo "========================================================================"

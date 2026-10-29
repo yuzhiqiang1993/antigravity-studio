@@ -116,6 +116,38 @@ func TestUpdateAssetSelectionMatchesMyGoProductAndPlatform(t *testing.T) {
 	}
 }
 
+func TestPublishedReleaseNamingBoundary(t *testing.T) {
+	for _, tc := range []struct{ os, arch, suffix string }{
+		{"darwin", "arm64", "macos-arm64.dmg"},
+		{"darwin", "amd64", "macos-x64.dmg"},
+		{"windows", "amd64", "windows-x64.exe"},
+	} {
+		for _, version := range []string{"1.11.0", "1.12.0", "1.13.0"} {
+			name := "Antigravity-Studio-" + version + "-" + tc.suffix
+			r := signedRelease(name)
+			r.TagName = "v" + version
+			want := version != "1.11.0"
+			if got := ResolvePlatformAsset(r, tc.os, tc.arch); (got != nil) != want {
+				t.Errorf("unexpected selection for %s: %+v", name, got)
+			}
+			if canLaunchInstaller(tc.os, tc.arch, name) != want {
+				t.Errorf("unexpected installer eligibility: %s", name)
+			}
+			otherArch := "arm64"
+			if tc.arch == "arm64" {
+				otherArch = "amd64"
+			}
+			if ResolvePlatformAsset(r, tc.os, otherArch) != nil || canLaunchInstaller(tc.os, otherArch, name) {
+				t.Errorf("accepted wrong architecture: %s", name)
+			}
+			r.Assets = r.Assets[:2]
+			if ResolvePlatformAsset(r, tc.os, tc.arch) != nil {
+				t.Errorf("accepted unsigned installer: %s", name)
+			}
+		}
+	}
+}
+
 func TestUpdateResultRequiresSignatureMetadata(t *testing.T) {
 	name := "Antigravity Studio Setup 1.2.0 amd64.exe"
 	for _, mutate := range []func(*model.ReleaseInfo){
@@ -162,6 +194,9 @@ func TestInstallerLaunchIsNotInstallation(t *testing.T) {
 		launch         bool
 	}{
 		{"windows", "amd64", "Antigravity Studio Setup 1.2.0 amd64.exe", true},
+		{"windows", "amd64", "Antigravity-Studio-1.12.0-windows-x64.exe", true},
+		{"darwin", "amd64", "Antigravity-Studio-1.12.0-macos-x64.dmg", true},
+		{"darwin", "arm64", "Antigravity-Studio-1.12.0-macos-arm64.dmg", true},
 		{"windows", "arm64", "Antigravity Studio Setup 1.2.0 amd64.exe", false},
 		{"windows", "amd64", "Antigravity Studio.exe", false},
 		{"darwin", "arm64", "Antigravity Studio 1.2.0 arm64.dmg", true},

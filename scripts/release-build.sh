@@ -61,7 +61,7 @@ cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
 
 cd "$root"
-# Preserve MyGo's final names: renaming after signing invalidates assetName/sidecars.
+# Validate MyGo's original outputs first; normalize public names only after all checks.
 version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 env \
 	PATH="$shim_dir:$PATH" \
@@ -119,6 +119,20 @@ if [ "$("$probe")" != "$want" ]; then
 	exit 1
 fi
 echo "[release-check] OK: RPC names survive obfuscation"
+
+# Public update contract: rename the checked installer before generating any sidecars.
+# Other MyGo targets retain their original names.
+case "$platform" in
+darwin/arm64)
+	mv "$out/Antigravity Studio $version arm64.dmg" "$out/Antigravity-Studio-$version-macos-arm64.dmg"
+	;;
+darwin/amd64)
+	mv "$out/Antigravity Studio $version amd64.dmg" "$out/Antigravity-Studio-$version-macos-x64.dmg"
+	;;
+windows/amd64)
+	mv "$out/Antigravity Studio Setup $version amd64.exe" "$out/Antigravity-Studio-$version-windows-x64.exe"
+	;;
+esac
 echo "[release-check] Packaging checks passed; NOT yet a trusted update publication."
 echo "[release-check] Publication remains blocked until the approved channel provides matching final asset names, assetName manifests, .manifest.json.sig sidecars and latest.json."
 echo "[release-check] This script does not generate update signatures or latest.json; MyGo update-*.json is not the pkg/update signing protocol."

@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,7 +165,9 @@ func cmdManifest(version, artifactPath string) error {
 
 	// 生成 sha256 校验文件
 	sha256Content := fmt.Sprintf("%s  %s\n", hash, assetName)
-	_ = os.WriteFile(artifactPath+".sha256", []byte(sha256Content), 0644)
+	if err := os.WriteFile(artifactPath+".sha256", []byte(sha256Content), 0644); err != nil {
+		return fmt.Errorf("写入 SHA256 侧车失败: %w", err)
+	}
 
 	fmt.Printf("[Manifest] 已成功生成: %s (SHA256: %s, 大小: %d 字节)\n", manifestPath, hash, size)
 	return nil
@@ -205,7 +208,7 @@ func cmdSign(manifestPath, keyEnv string) error {
 }
 
 // cmdVerify 完整校验某个安装包、清单与其签名侧车
-func cmdVerify(artifactPath string) error {
+func cmdVerify(artifactPath, expectedVersion string) error {
 	manifestPath := artifactPath + ".manifest.json"
 	sigPath := manifestPath + ".sig"
 
@@ -219,6 +222,13 @@ func cmdVerify(artifactPath string) error {
 		return fmt.Errorf("清单解析失败: %w", err)
 	}
 
+	if m.AssetName != filepath.Base(artifactPath) {
+		return fmt.Errorf("清单 assetName 不匹配: %q", m.AssetName)
+	}
+	if m.Version == "" || (expectedVersion != "" && m.Version != strings.TrimPrefix(expectedVersion, "v")) {
+		return fmt.Errorf("清单版本不匹配: 实际 %q, 期望 %q", m.Version, expectedVersion)
+	}
+
 	// 校验二进制与清单
 	hash, size, err := calcSHA256(artifactPath)
 	if err != nil {
@@ -229,6 +239,14 @@ func cmdVerify(artifactPath string) error {
 	}
 	if size != m.Size {
 		return fmt.Errorf("文件大小与清单不匹配! (实际: %d, 清单: %d)", size, m.Size)
+	}
+
+	checksum, err := os.ReadFile(artifactPath + ".sha256")
+	if err != nil {
+		return fmt.Errorf("读取 SHA256 侧车失败: %w", err)
+	}
+	if strings.TrimSpace(string(checksum)) != hash+"  "+m.AssetName {
+		return errors.New("SHA256 侧车摘要或文件名不匹配")
 	}
 
 	// 校验签名
@@ -246,8 +264,14 @@ func cmdVerify(artifactPath string) error {
 }
 
 // cmdGenerateLatest 根据已上传或已收集的 assets 列表生成 latest.json
-func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []byte) error {
-	var assets []ReleaseAsset
+func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []byte, prerelease bool) error {
+	// gh release view --json assets 使用 camelCase；输出仍保持客户端 REST 格式。
+	var assets []struct {
+		Name        string `json:"name"`
+		URL         string `json:"url"`
+		Size        int64  `json:"size"`
+		ContentType string `json:"contentType"`
+	}
 	if err := json.Unmarshal(assetsJSON, &assets); err != nil {
 		return fmt.Errorf("解析资产列表失败: %w", err)
 	}
@@ -255,9 +279,17 @@ func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []
 	// 过滤掉 latest.json 本身
 	filtered := make([]ReleaseAsset, 0, len(assets))
 	for _, a := range assets {
-		if a.Name != "latest.json" {
-			filtered = append(filtered, a)
+		if a.Name == "latest.json" {
+			continue
 		}
+		u, err := url.Parse(a.URL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || a.Name == "" || a.Size <= 0 || a.ContentType == "" {
+			return fmt.Errorf("资产元数据缺失或非法 (需要 gh 的 url/size/contentType): %q", a.Name)
+		}
+		filtered = append(filtered, ReleaseAsset{Name: a.Name, DownloadURL: a.URL, SizeBytes: a.Size, ContentType: a.ContentType})
+	}
+	if len(filtered) == 0 {
+		return errors.New("资产列表为空")
 	}
 
 	latest := LatestMetadata{
@@ -266,7 +298,7 @@ func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []
 		Body:        strings.TrimSpace(bodyContent),
 		HTMLURL:     fmt.Sprintf("https://github.com/%s/releases/tag/%s", repo, tagName),
 		PublishedAt: time.Now().UTC().Format(time.RFC3339),
-		Prerelease:  false,
+		Prerelease:  prerelease,
 		Draft:       false,
 		Assets:      filtered,
 	}
@@ -323,12 +355,13 @@ func main() {
 	case "verify":
 		fs := flag.NewFlagSet("verify", flag.ExitOnError)
 		file := fs.String("file", "", "安装包文件路径")
+		version := fs.String("version", "", "期望版本号（发布时必须传入）")
 		_ = fs.Parse(os.Args[2:])
 		if *file == "" {
 			fmt.Println("用法: -file <path>")
 			os.Exit(1)
 		}
-		if err := cmdVerify(*file); err != nil {
+		if err := cmdVerify(*file, *version); err != nil {
 			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 			os.Exit(1)
 		}
@@ -339,14 +372,22 @@ func main() {
 		bodyFile := fs.String("body-file", "", "更新日志描述文件")
 		repo := fs.String("repo", "yuzhiqiang1993/antigravity-studio", "目标仓库")
 		out := fs.String("out", "latest.json", "输出路径")
-		assetsFile := fs.String("assets-json", "", "资产列表 JSON 文件")
+		assetsFile := fs.String("assets-json", "", "gh release view --json assets 的 assets 数组文件")
+		prerelease := fs.Bool("prerelease", false, "是否为预发布")
 		_ = fs.Parse(os.Args[2:])
 
+		if *tag == "" || *assetsFile == "" {
+			fmt.Fprintln(os.Stderr, "用法: -tag <tag> -assets-json <path> [-prerelease]")
+			os.Exit(1)
+		}
 		bodyContent := ""
 		if *bodyFile != "" {
-			if b, err := os.ReadFile(*bodyFile); err == nil {
-				bodyContent = string(b)
+			b, err := os.ReadFile(*bodyFile)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取发布说明失败: %v\n", err)
+				os.Exit(1)
 			}
+			bodyContent = string(b)
 		}
 
 		var assetsData []byte
@@ -359,7 +400,7 @@ func main() {
 			}
 		}
 
-		if err := cmdGenerateLatest(*tag, bodyContent, *repo, *out, assetsData); err != nil {
+		if err := cmdGenerateLatest(*tag, bodyContent, *repo, *out, assetsData, *prerelease); err != nil {
 			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 			os.Exit(1)
 		}

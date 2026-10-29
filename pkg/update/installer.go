@@ -83,12 +83,16 @@ func launchInstaller(path, goos, goarch string, start func(string, ...string) er
 }
 
 var installerNamePattern = regexp.MustCompile(`^Antigravity Studio (?:Setup )?(` + releaseVersionExpression + `)(?: (amd64|arm64))?\.(?:dmg|exe)$`)
+var publishedInstallerNamePattern = regexp.MustCompile(`^Antigravity-Studio-(` + releaseVersionExpression + `)-(?:macos|windows)-(?:arm64|x64)\.(?:dmg|exe)$`)
 
 func canLaunchInstaller(goos, goarch, name string) bool {
 	if goos != "darwin" && goos != "windows" {
 		return false
 	}
 	match := installerNamePattern.FindStringSubmatch(name)
+	if match == nil {
+		match = publishedInstallerNamePattern.FindStringSubmatch(name)
+	}
 	if match == nil {
 		return false
 	}
