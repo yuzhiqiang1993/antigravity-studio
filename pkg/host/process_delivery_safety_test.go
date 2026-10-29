@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -165,15 +166,160 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 	if err := manager.injectProxyByTypeContext(ctx, model.HostTypeIDE, 9000); err == nil {
 		t.Fatal("takeover accepted running IDE without confirmed LS")
 	}
-	if err := manager.restoreProxyByTypeContext(ctx, model.HostTypeIDE, 8321); err == nil {
-		t.Fatal("restore accepted running IDE without confirmed LS")
-	}
 	for file, content := range before {
 		if got := readOwnershipTestFile(t, file); got != content {
-			t.Fatalf("failed takeover/restore changed recovery evidence %s", file)
+			t.Fatalf("failed takeover changed recovery evidence %s", file)
 		}
 	}
+	if err := manager.RestoreProxyContext(ctx, model.HostTypeIDE, 8321); err != nil {
+		t.Fatalf("unrelated unknown hub blocked restore without LS: %v", err)
+	}
+	if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
+		t.Fatalf("restore retained receipts: %v %v", hosts, err)
+	}
+	if checkProxyInSettings(settings, 8321) {
+		t.Fatal("restore retained gateway settings")
+	}
 	assertDelivery()
+}
+
+func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
+	for _, host := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode} {
+		for _, scenario := range []string{"no LS", "LS on second scan", "second scan error"} {
+			t.Run(string(host)+"/"+scenario, func(t *testing.T) {
+				home := t.TempDir()
+				for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "ANTIGRAVITY_STUDIO_HOME"} {
+					t.Setenv(key, home)
+				}
+				t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
+				ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+				previous := GetDefaultOwnershipStore()
+				SetDefaultOwnershipStoreForTest(ownership)
+				t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+				fakeOwnershipEnvironment(t, "", false)
+				canonical := host
+				if canonical == model.HostTypeVSCode {
+					canonical = model.HostTypeExtension
+				}
+				manager := NewHostManager()
+				mainPath := map[model.HostType]string{
+					model.HostTypeIDE:       `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`,
+					model.HostTypeExtension: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`,
+				}[canonical]
+				if host == model.HostTypeApp {
+					// Explicit temporary installation keeps legacy-shim migration away from real App paths.
+					root := filepath.Join(home, "Antigravity.app")
+					mainPath = filepath.Join(root, hostEntryNames(runtime.GOOS, host)[0])
+					if runtime.GOOS == "darwin" {
+						mainPath = filepath.Join(root, "Contents", "MacOS", "Antigravity")
+					}
+					pathFixture(t, mainPath, []byte("fixture, never executed"), 0700)
+					manager.SetCustomPaths(map[string]string{"app": root})
+				}
+				settings := ""
+				const original = `{"editor.fontSize":14,"jetski.cloudCodeUrl":"https://original.example.test"}`
+				if host != model.HostTypeApp {
+					var err error
+					settings, err = hostSettingsPath(canonical)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pathFixture(t, settings, []byte(original), 0600)
+				}
+				var snapshots []ProcessSnapshot
+				scans := 0
+				restoring := false
+				scanErr := errors.New("fixture second scan failed")
+				lsPath := map[model.HostType]string{
+					model.HostTypeApp:       `/opt/antigravity/resources/bin/language_server`,
+					model.HostTypeIDE:       `/opt/custom/extensions/antigravity/bin/language_server`,
+					model.HostTypeExtension: `/home/test/.vscode/extensions/google.google-antigravity-1/bin/language_server`,
+				}[canonical]
+				ls := ProcessSnapshot{PID: 40, PPID: 10, CommandLine: lsPath + " --csrf_token=fixture", executablePath: lsPath, startTime: 200}
+				manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
+					if restoring {
+						scans++
+						if scans == 2 {
+							switch scenario {
+							case "second scan error":
+								return nil, scanErr
+							case "LS on second scan":
+								snapshots = append(snapshots, ls)
+							}
+						}
+					}
+					return snapshots, nil
+				}
+				assertDelivery := fakeTargetProxyDelivery(t, manager, 40)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := manager.injectProxyByTypeContext(ctx, canonical, 8321); err != nil {
+					t.Fatalf("offline takeover: %v", err)
+				}
+				snapshots = []ProcessSnapshot{{PID: 10, PPID: 1, CommandLine: mainPath, executablePath: mainPath, startTime: 100}}
+				before := make(map[string]string)
+				for _, file := range []string{ownership.launchFile, ownership.ideFile, ownership.extFile, settings} {
+					if data, err := os.ReadFile(file); err == nil {
+						before[file] = string(data)
+					}
+				}
+				if err := manager.InjectProxyContext(ctx, host, 9000); err == nil || !strings.Contains(err.Error(), "未找到") {
+					t.Fatalf("running host takeover must still require LS: %v", err)
+				}
+				restoring = true
+				err := manager.RestoreProxyContext(ctx, host, 8321)
+				if scenario == "second scan error" {
+					if !errors.Is(err, scanErr) {
+						t.Fatalf("second scan error lost: %v", err)
+					}
+					for file, content := range before {
+						if readOwnershipTestFile(t, file) != content {
+							t.Fatalf("failed restore changed recovery evidence %s", file)
+						}
+					}
+					assertDelivery()
+					return
+				}
+				if err != nil || scans < 2 {
+					t.Fatalf("restore: %v, scans=%d", err, scans)
+				}
+				if scenario == "LS on second scan" {
+					assertDelivery(DefaultCloudCodeEndpoint)
+				} else {
+					assertDelivery()
+				}
+				assertRestored := func() {
+					t.Helper()
+					if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
+						t.Fatalf("restore retained receipts: %v %v", hosts, err)
+					}
+					if settings != "" {
+						var got, want map[string]any
+						if err := json.Unmarshal([]byte(readOwnershipTestFile(t, settings)), &got); err != nil {
+							t.Fatal(err)
+						}
+						if err := json.Unmarshal([]byte(original), &want); err != nil {
+							t.Fatal(err)
+						}
+						if !reflect.DeepEqual(got, want) {
+							t.Fatalf("settings not restored: %#v", got)
+						}
+					}
+				}
+				assertRestored()
+				restoring = false
+				snapshots = []ProcessSnapshot{snapshots[0], ls}
+				if err := manager.ReapplyActiveIntegrationsContext(ctx, 9000); err != nil {
+					t.Fatal(err)
+				}
+				if n, err := manager.RebroadcastActiveIntegrationsContext(ctx, 9000); err != nil || n != 0 {
+					t.Fatalf("restored host was retaken: %d %v", n, err)
+				}
+				assertDelivery()
+				assertRestored()
+			})
+		}
+	}
 }
 
 func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {
