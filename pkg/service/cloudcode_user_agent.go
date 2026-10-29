@@ -4,10 +4,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-// cloudCodeUserAgentProvider 返回固定的官方宿主 UA。
-//
-// 不再读取本机宿主安装：版本统一由 network.DefaultCloudCodeHostVersion 维护，
-// 配额刷新、模型目录与账号唤醒共用同一取值，避免各调用点各自拼版本号。
+// cloudCodeUserAgentProvider 动态读取进程级官方宿主 UA。
+// 配额刷新、模型目录与账号唤醒共用内置下限及后台远端版本更新。
 func cloudCodeUserAgentProvider() func() string {
 	return network.DefaultCloudCodeHostUserAgent
+}
+
+// updateCloudCodeHostVersion 使用远端 App 正式版本前移 UA 声明版本。
+// 冷启动、网络失败、其他宿主版本及低版本都保持内置下限或当前更高值。
+func updateCloudCodeHostVersion(hostKey, latestVersion string) bool {
+	return hostKey == "app" && network.AdvanceCloudCodeHostVersion(latestVersion)
 }

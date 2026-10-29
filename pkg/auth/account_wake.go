@@ -22,10 +22,6 @@ const (
 	wakeClientHeader        = "antigravity-cockpit"
 )
 
-// wakeUserAgent 账号唤醒请求使用的官方宿主 UA。
-// 版本号统一取自 network.DefaultCloudCodeHostVersion，不再单独硬编码。
-var wakeUserAgent = network.DefaultCloudCodeHostUserAgent()
-
 var (
 	cachedProjectIDs sync.Map
 )
@@ -58,7 +54,7 @@ func ResolveCloudCodeProjectID(email, token string) string {
 		return defaultEnterpriseProjID
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", wakeUserAgent)
+	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
@@ -160,7 +156,7 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 		}
 
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("User-Agent", wakeUserAgent)
+		req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
 		req.Header.Set("X-Goog-Api-Client", wakeClientHeader)
 		req.Header.Set("Accept", "text/event-stream")
 		req.Header.Set("Content-Type", "application/json")
