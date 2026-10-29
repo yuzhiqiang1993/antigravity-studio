@@ -264,22 +264,22 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
               </div>
             </div>
 
-            {/* 第二行：近期采样 & 平均耗时 */}
+            {/* 第二行：今日请求 & 平均耗时 */}
             <div className="flex w-full gap-2.5">
               <div className="min-w-0 flex-1">
-                <StudioTooltip text={s.topologyGatewayRecentSampleTooltip} className="w-full">
+                <StudioTooltip text={s.topologyGatewayTodayRequestsTooltip} className="w-full">
                   <div className="w-full">
                     <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
-                      {s.topologyGatewayRecentRequests}
+                      {s.topologyGatewayTodayRequests}
                     </div>
                     <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
                       {formattedCount}
-                      {s.topologyGatewayRecentUnit.trim() !== '' && (
+                      {s.topologyGatewayTodayRequestsUnit.trim() !== '' && (
                         <span
                           className="ml-0.5 text-[10.5px] font-normal leading-none"
                           style={{ color: 'var(--studio-text-tertiary)' }}
                         >
-                          {s.topologyGatewayRecentUnit}
+                          {s.topologyGatewayTodayRequestsUnit}
                         </span>
                       )}
                     </div>
@@ -288,20 +288,24 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
-                  {s.topologyGatewayAvgLatency}
-                </div>
-                <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
-                  <span className="font-mono" style={{ color: isDark ? '#4ADE80' : '#15803D' }}>
-                    {latency.value}
-                  </span>
-                  <span
-                    className="ml-0.5 text-[10.5px] font-normal leading-none"
-                    style={{ color: 'var(--studio-text-secondary)' }}
-                  >
-                    {latency.unit}
-                  </span>
-                </div>
+                <StudioTooltip text={s.topologyGatewayAvgLatencyTooltip} className="w-full">
+                  <div className="w-full">
+                    <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+                      {s.topologyGatewayAvgLatency}
+                    </div>
+                    <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
+                      <span className="font-mono" style={{ color: isDark ? '#4ADE80' : '#15803D' }}>
+                        {latency.value}
+                      </span>
+                      <span
+                        className="ml-0.5 text-[10.5px] font-normal leading-none"
+                        style={{ color: 'var(--studio-text-secondary)' }}
+                      >
+                        {latency.unit}
+                      </span>
+                    </div>
+                  </div>
+                </StudioTooltip>
               </div>
             </div>
           </div>

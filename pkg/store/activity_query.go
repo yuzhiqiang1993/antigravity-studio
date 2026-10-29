@@ -545,7 +545,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	}, nil
 }
 
-// GetTodayStats 获取今日请求量与近 50 条平均耗时
+// GetTodayStats 获取今日请求量与今日请求的平均耗时
 func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
@@ -553,7 +553,7 @@ func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec floa
 		return
 	}
 	var avgMs float64
-	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM (SELECT duration_ms FROM activity_logs WHERE duration_ms > 0 ORDER BY timestamp DESC LIMIT 50)`).Scan(&avgMs); err != nil {
+	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
 		return
 	}
 	avgLatencySec = avgMs / 1000.0
