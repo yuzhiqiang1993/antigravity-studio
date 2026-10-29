@@ -286,7 +286,10 @@ func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []
 		if err != nil || u.Scheme != "https" || u.Host == "" || a.Name == "" || a.Size <= 0 || a.ContentType == "" {
 			return fmt.Errorf("资产元数据缺失或非法 (需要 gh 的 url/size/contentType): %q", a.Name)
 		}
-		filtered = append(filtered, ReleaseAsset{Name: a.Name, DownloadURL: a.URL, SizeBytes: a.Size, ContentType: a.ContentType})
+		// Draft asset URLs contain an ephemeral untagged-* identifier that changes
+		// on publication. Metadata must point at the final release tag instead.
+		downloadURL := "https://github.com/" + repo + "/releases/download/" + url.PathEscape(tagName) + "/" + url.PathEscape(a.Name)
+		filtered = append(filtered, ReleaseAsset{Name: a.Name, DownloadURL: downloadURL, SizeBytes: a.Size, ContentType: a.ContentType})
 	}
 	if len(filtered) == 0 {
 		return errors.New("资产列表为空")

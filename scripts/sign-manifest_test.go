@@ -51,7 +51,7 @@ func TestVerifyRejectsInvalidRelease(t *testing.T) {
 
 func TestGenerateLatestGHAssets(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "latest.json")
-	assets := []byte(`[{"name":"installer.dmg","url":"https://github.com/owner/repo/releases/download/v1.12.0/installer.dmg","size":42,"contentType":"application/x-apple-diskimage"},{"name":"latest.json"}]`)
+	assets := []byte(`[{"name":"installer.dmg","url":"https://github.com/owner/repo/releases/download/untagged-draft/installer.dmg","size":42,"contentType":"application/x-apple-diskimage"},{"name":"latest.json"}]`)
 	for _, prerelease := range []bool{false, true} {
 		if err := cmdGenerateLatest("v1.12.0", "notes", "owner/repo", out, assets, prerelease); err != nil {
 			t.Fatal(err)
@@ -68,7 +68,7 @@ func TestGenerateLatestGHAssets(t *testing.T) {
 			t.Fatalf("unexpected metadata: %+v", metadata)
 		}
 		a := metadata.Assets[0]
-		if a.DownloadURL == "" || a.SizeBytes != 42 || a.ContentType != "application/x-apple-diskimage" || !strings.Contains(string(data), `"browser_download_url"`) {
+		if a.DownloadURL != "https://github.com/owner/repo/releases/download/v1.12.0/installer.dmg" || a.SizeBytes != 42 || a.ContentType != "application/x-apple-diskimage" || !strings.Contains(string(data), `"browser_download_url"`) {
 			t.Fatalf("gh fields were not converted to client REST metadata: %s", data)
 		}
 	}
