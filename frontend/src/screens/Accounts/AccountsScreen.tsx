@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
@@ -724,6 +725,30 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     notify.success(`${t('accountsCopiedEmail' as never) || '已复制账号邮箱列表'} (${accounts.length})`);
   };
 
+  const unimportedHostEmail = useMemo(() => {
+    const activeEmails = [
+      hostActiveEmails.ide,
+      hostActiveEmails.app_cli,
+      hosts.find((h) => h.type === 'ide')?.active_email,
+      hosts.find((h) => h.type === 'app')?.active_email,
+      hosts.find((h) => h.type === 'cli')?.active_email,
+      hosts.find((h) => h.type === 'extension' || h.type === 'vscode')?.active_email,
+    ]
+      .filter((e): e is string => Boolean(e && e.trim()))
+      .map((e) => e.trim().toLowerCase());
+
+    const accountEmails = new Set(
+      accounts.map((a) => (a.profile?.email || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    for (const email of activeEmails) {
+      if (!accountEmails.has(email)) {
+        return email;
+      }
+    }
+    return null;
+  }, [hostActiveEmails, hosts, accounts]);
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
       {/* 顶部吸顶区域（Header + 一体化 TopBar）：绝对固定在顶部，支持拖拽与双击最大化，滚动时纹丝不动 */}
@@ -828,6 +853,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       {/* 3. 独立内部滚动区域 (只滚动卡片列表，下滑时卡片穿入吸顶栏下方) */}
       <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0">
         <div ref={transitionRef} className="w-full min-h-full">
+        {unimportedHostEmail && (
+          <div
+            className="mb-3 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+              color: 'var(--studio-text-primary, #0F172A)',
+            }}
+          >
+            <RefreshCw size={14} className="animate-spin shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
+            <span>{t('accountsHostUnimportedNotice', { email: unimportedHostEmail })}</span>
+          </div>
+        )}
         {visibleAccounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <p className="text-sm">
@@ -858,7 +896,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
             const isSingleRefreshing = refreshingAccountIds.has(acc.id) || isRefreshingAll;
-            const isPrimary = !!acc.is_active;
 
             const cardUiModel = toUiModel(acc);
             const anomaly = resolveAccountAnomaly(cardUiModel, snap, s);
@@ -886,10 +923,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               cliHost?.active_email ||
               extHost?.active_email ||
               '';
-            const hasExplicitHost = Boolean(ideActiveEmail.trim() || appCliActiveEmail.trim());
-
-            const effectiveHostAccount = accounts.find((a) => a.is_active) || (accounts.length > 0 ? accounts[0] : null);
-            const isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id === effectiveHostAccount.id) || isPrimary);
 
             const isIdeActive =
               Boolean(ideActiveEmail && accEmail === ideActiveEmail.toLowerCase()) ||
@@ -899,7 +932,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               sameAccount(appHost) ||
               sameAccount(cliHost) ||
               sameAccount(extHost);
-            const isAppActive = isFallbackHost;
+            const isAppActive = sameAccount(appHost);
 
             const activity = accountActivity.get(acc.id);
             const isGeminiActive = activity?.gemini ?? false;
