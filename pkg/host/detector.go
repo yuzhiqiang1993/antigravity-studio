@@ -1032,8 +1032,8 @@ func (m *HostManager) isHostRunning(hostType model.HostType) bool {
 
 // hasDeliveryTarget 判断指定宿主当前是否存在可下发的 Language Server。
 //
-// 宿主进程存在不等于接管能生效：VS Code 开着但插件未激活、客户端正在启动，都会导致下发失败。
-// 只有“进程在跑且确实有可下发目标”才要求注入必成功，否则会把正常场景误判为失败。
+// 未知归属的进程不参与下发，也不阻止已确认目标。
+// 宿主未运行时允许预配置；宿主正在运行却没有可确认的语言服务时不能报告接管成功。
 func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
 	found, err := m.hasDeliveryTargetContext(context.Background(), hostType)
 	logProbeError("find endpoint delivery target", err)
@@ -1074,19 +1074,22 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 			}
 		}
 	}
-	found := false
+	var targetErr error
 	for _, process := range scan.processes {
 		if process.PID <= 0 {
 			continue
 		}
 		if customExecutable != "" && process.executableUnverified && process.executablePath == "" && strings.TrimSpace(process.CommandLine) == "" &&
 			sameControlPath(process.Executable, filepath.Base(customExecutable)) {
-			return false, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件", hostTypeLabel(hostType), process.PID)
+			targetErr = fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件", hostTypeLabel(hostType), process.PID)
 		}
 		if !isLanguageServerProcess(process) {
 			continue
 		}
 		owner, known := languageServerHost(process)
+		if !known && process.ancestryPossible&ancestryHostBit(hostType) != 0 {
+			targetErr = fmt.Errorf("无法确认 %s 的语言服务进程 PID %d 的归属", hostTypeLabel(hostType), process.PID)
+		}
 		if languageServerNamePattern.MatchString(path.Base(processExecutable(process))) && (!known || owner != hostType) {
 			executable := process.executablePath
 			if executable == "" {
@@ -1094,21 +1097,28 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 			}
 			for _, dir := range customLSTargetDirs {
 				if sameControlPath(filepath.Dir(executable), dir) {
-					return false, fmt.Errorf("无法确认自定义 %s 安装中的语言服务 PID %d 的归属", hostTypeLabel(hostType), process.PID)
+					targetErr = fmt.Errorf("无法确认自定义 %s 安装中的语言服务 PID %d 的归属", hostTypeLabel(hostType), process.PID)
 				}
 			}
 		}
-		if !known {
-			if uncertainLanguageServerTarget(process, hostType) {
-				return false, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，无法安全接管或恢复 %s；请检查进程权限或重启该宿主", process.PID, hostTypeLabel(hostType))
-			}
-			continue
-		}
-		if owner == hostType {
-			found = true
+		if known && owner == hostType {
+			return true, ctx.Err()
 		}
 	}
-	return found, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if targetErr != nil {
+		return false, targetErr
+	}
+	pidHostType := hostType
+	if pidHostType == model.HostTypeExtension {
+		pidHostType = model.HostTypeVSCode
+	}
+	if len(scan.pidsFor(pidHostType)) > 0 {
+		return false, fmt.Errorf("%s 正在运行，但未找到可确认归属的语言服务；请等待宿主初始化完成或激活插件后重试", hostTypeLabel(hostType))
+	}
+	return false, nil
 }
 
 func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
