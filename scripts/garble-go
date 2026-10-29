@@ -7,6 +7,19 @@ if [ "${STUDIO_GARBLE:-0}" != "1" ] || [ "${STUDIO_GARBLE_INNER:-0}" = "1" ] || 
 	exec "${STUDIO_REAL_GO:?STUDIO_REAL_GO must point at the real go binary}" "$@"
 fi
 
+# MyGo 0.5.5 also uses `go build` for the temporary bindings generator.
+# Only the packaged app carries this production linker flag; obfuscating the
+# generator would leak renamed reflection types into frontend/src/mygo.ts.
+production=0
+for arg in "$@"; do
+	case "$arg" in
+	*github.com/egoist/mygo.production=1*) production=1 ;;
+	esac
+done
+if [ "$production" != "1" ]; then
+	exec "$STUDIO_REAL_GO" "$@"
+fi
+
 shift
 # -literals 让字符串常量也以运行时还原的形式存在，提高直接读常量的成本。
 STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -literals build "$@"
