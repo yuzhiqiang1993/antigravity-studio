@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
-import type { AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
+import type { AccountExportFormat, AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
@@ -50,6 +50,7 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
+const AccountExportDialog = React.lazy(() => import('./dialogs/AccountExportDialog').then(m => ({ default: m.AccountExportDialog })));
 const AccountSwitchDialog = React.lazy(() => import('./dialogs/AccountSwitchDialog').then(m => ({ default: m.AccountSwitchDialog })));
 
 const AccountWakeDialog = React.lazy(() => import('./dialogs/AccountWakeDialog').then(m => ({ default: m.AccountWakeDialog })));
@@ -149,6 +150,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 9. 弹窗状态
   const [showAddModal, setShowAddModal] = useState(false);
+  const [exportMode, setExportMode] = useState<'copy' | 'file' | null>(null);
   const [showWakeModal, setShowWakeModal] = useState(false);
   const [wakeAccountId, setWakeAccountId] = useState<string | null>(null);
   const [showSwitchModal, setShowSwitchModal] = useState(false);
@@ -704,25 +706,26 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
     );
 
-  // 导出账号
-  const handleExportAccounts = async () => {
+  const exportAccountCount = accounts.filter((account) => (account.tokens?.refresh_token || '').trim() !== '').length;
+  const handleAccountExport = async (format: AccountExportFormat): Promise<boolean> => {
+    if (!exportMode) return false;
     try {
-      const json = await StudioApi.exportAccounts();
-      await navigator.clipboard.writeText(json);
-      notify.success(`${t('accountsExportSuccess' as never) || '已安全复制账号配置到剪贴板'} (${accounts.length})`);
-    } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '导出失败');
+      if (exportMode === 'file') {
+        const title = format === 'cpa' && exportAccountCount > 1
+          ? t('accountsExportDirectoryDialogTitle')
+          : t('accountsExportDialogTitle');
+        const path = await StudioApi.exportAccountsToFile(format, title);
+        if (!path) return false;
+        notify.success(t('accountsExportSuccessNotice', { filename: path }));
+        return true;
+      }
+      const content = await StudioApi.exportAccountsForFormat(format);
+      return await copyTextToClipboard(content, t('accountsExportCopiedNotice', { count: exportAccountCount }));
+    } catch (error) {
+      const key = exportMode === 'file' ? 'accountsExportFailedNotice' : 'accountsExportCopyFailedNotice';
+      notify.error(t(key, { error: configSaveErrorMessage(error) }));
+      return false;
     }
-  };
-
-  // 复制当前全部有效账号邮箱
-  const handleCopyAllEmails = () => {
-    const emails = accounts
-      .map((a) => a.profile?.email)
-      .filter(Boolean)
-      .join('\n');
-    navigator.clipboard.writeText(emails);
-    notify.success(`${t('accountsCopiedEmail' as never) || '已复制账号邮箱列表'} (${accounts.length})`);
   };
 
   const unimportedHostEmail = useMemo(() => {
@@ -822,8 +825,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           isClaudeScreeningRunning={claudeScreeningProgress?.is_running ?? false}
           claudeScreeningFinishedCount={claudeScreeningProgress?.finished_count ?? 0}
           claudeScreeningTotalCount={claudeScreeningProgress?.total_count ?? 0}
-          onCopyAllAccounts={handleCopyAllEmails}
-          onExportAccountsToFile={handleExportAccounts}
+          exportAccountCount={exportAccountCount}
+          onCopyAllAccounts={() => setExportMode('copy')}
+          onExportAccountsToFile={() => setExportMode('file')}
           onCleanInvalidAccounts={handleCleanInvalidAccounts}
           isDark={isDark}
           poolRelayContent={
@@ -1119,6 +1123,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
       {/* ── 5. 全量 8 大 Dialog 挂载（Suspense 懒加载包装，按需挂载） ── */}
       <React.Suspense fallback={null}>
+        {exportMode && (
+          <AccountExportDialog
+            mode={exportMode}
+            accountCount={exportAccountCount}
+            onConfirm={handleAccountExport}
+            onDismiss={() => setExportMode(null)}
+          />
+        )}
         {/* 添加账号弹窗 */}
         {showAddModal && (
           <AddAccountModal

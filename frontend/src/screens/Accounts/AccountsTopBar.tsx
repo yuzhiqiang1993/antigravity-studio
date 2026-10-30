@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
 import visibility from 'react-useanimations/lib/visibility';
@@ -112,6 +112,7 @@ export interface AccountsTopBarProps {
   isClaudeScreeningRunning?: boolean;
   claudeScreeningFinishedCount?: number;
   claudeScreeningTotalCount?: number;
+  exportAccountCount: number;
   onCopyAllAccounts: () => void;
   onExportAccountsToFile: () => void;
   onCleanInvalidAccounts?: () => void;
@@ -158,6 +159,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   isClaudeScreeningRunning = false,
   claudeScreeningFinishedCount = 0,
   claudeScreeningTotalCount = 0,
+  exportAccountCount,
   onCopyAllAccounts,
   onExportAccountsToFile,
   onCleanInvalidAccounts,
@@ -168,10 +170,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
-  const validAccountCount = useMemo(
-    () => accounts.filter((a) => (a.tokens?.refresh_token || '').trim() !== '').length,
-    [accounts]
-  );
+  const validAccountCount = exportAccountCount;
 
   const hasPreference = hasDisplayPreference(sortMode, direction, modelTab);
   const sortLabel = sortTabAwareChipLabel(

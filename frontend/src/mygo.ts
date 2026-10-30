@@ -1492,6 +1492,14 @@ export const StudioService = {
   exportAccounts(): Promise<string> {
     return call("StudioService.ExportAccounts");
   },
+  /** ExportAccountsForFormat 按目标格式导出凭据；refresh_tokens 仅用于复制，CPA 多账号须使用文件导出。 */
+  exportAccountsForFormat(format: string): Promise<string> {
+    return call("StudioService.ExportAccountsForFormat", format);
+  },
+  /** ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。 */
+  exportAccountsToFile(format: string, title: string): Promise<string> {
+    return call("StudioService.ExportAccountsToFile", format, title);
+  },
   /**
    * FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
    *

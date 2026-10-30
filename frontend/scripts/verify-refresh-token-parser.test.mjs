@@ -1,6 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseRefreshTokenInput, parseRefreshTokens } from '../src/screens/Accounts/refreshTokenParser.ts';
+import { readFileSync } from 'node:fs';
+import { mergeCredentialFiles, parseRefreshTokenInput, parseRefreshTokens } from '../src/screens/Accounts/refreshTokenParser.ts';
+
+const fixtures = JSON.parse(readFileSync(new URL('../../pkg/auth/testdata/credential_formats.json', import.meta.url), 'utf8'));
+for (const fixture of fixtures.cases) {
+  test(`共享凭据格式：${fixture.name}`, () => {
+    const input = typeof fixture.input === 'string' ? fixture.input : JSON.stringify(fixture.input);
+    const { entries, error } = parseRefreshTokenInput(input);
+    assert.equal(error !== null, fixture.error === true);
+    const normalized = entries.map((entry) => Object.fromEntries(Object.entries({
+      token: entry.token, email: entry.email, name: entry.name, custom_note: entry.customNote,
+    }).filter(([, value]) => value != null && value !== '')));
+    assert.deepEqual(normalized, fixture.entries ?? []);
+    if (fixture.error) assert.doesNotMatch(error, /1\/\/[a-zA-Z0-9_-]+/);
+  });
+}
+
+test('多个 CPA 文件合并为可导入凭据，混入其他平台时整批拒绝', async () => {
+  const file = (value) => ({ text: async () => JSON.stringify(value) });
+  const first = { type: 'antigravity', email: 'first@example.com', refresh_token: '1//fake-first' };
+  const second = { type: 'antigravity', email: 'second@example.com', refresh_token: '1//fake-second' };
+  const merged = await mergeCredentialFiles([file(first), file(second), file(first)]);
+  assert.deepEqual(parseRefreshTokenInput(merged).entries.map(({ email, token }) => ({ email, token })), [
+    { email: first.email, token: first.refresh_token }, { email: second.email, token: second.refresh_token },
+  ]);
+  await assert.rejects(mergeCredentialFiles([file(first), file({ type: 'gemini', refresh_token: '1//fake-other' })]), /Antigravity OAuth/);
+});
 
 test('歧义续行不返回部分凭据，提示行号和修正方法', () => {
   const head = '1//synthetic-token-head-';

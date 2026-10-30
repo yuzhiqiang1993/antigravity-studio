@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -365,6 +366,23 @@ func (s *StudioService) ExportAccounts() (string, error) {
 	return string(bytes), nil
 }
 
+// ExportAccountsForFormat 按目标格式导出凭据；refresh_tokens 仅用于复制，CPA 多账号须使用文件导出。
+func (s *StudioService) ExportAccountsForFormat(format string) (string, error) {
+	format, err := normalizeAccountExportFormat(format)
+	if err != nil {
+		return "", err
+	}
+	if format == "studio" {
+		return s.ExportAccounts()
+	}
+	return formatAccountExport(format, exportableAccounts(s.accountStore.GetAccounts()))
+}
+
+// ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。
+func (s *StudioService) ExportAccountsToFile(format string, title string) (string, error) {
+	return s.exportAccountsToFile(format, title, mygo.Dialog.Save, mygo.Dialog.Open)
+}
+
 // ImportAccounts 批量导入外部账号 JSON
 func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 	trimmed := strings.TrimSpace(jsonContent)
@@ -372,9 +390,26 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		return 0, nil
 	}
 
+	// 在完整备份分支前校验平台，避免第三方记录借助 profile 字段绕过凭据边界。
+	entries, parseErr := auth.ParseWithError(trimmed)
+
 	// 1. 尝试作为完整的 model.AccountInfo 备份数组反序列化
 	var fullAccounts []model.AccountInfo
 	if err := json.Unmarshal([]byte(trimmed), &fullAccounts); err == nil && len(fullAccounts) > 0 && fullAccounts[0].Profile.Email != "" {
+		if parseErr != nil {
+			// 原生完整备份允许仅含 AT；只有完全不带第三方格式标记时才保留此兼容路径。
+			var records []map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(trimmed), &records); err != nil {
+				return 0, parseErr
+			}
+			for _, record := range records {
+				for _, key := range []string{"type", "platform", "credentials"} {
+					if _, exists := record[key]; exists {
+						return 0, parseErr
+					}
+				}
+			}
+		}
 		count := 0
 		for _, acc := range fullAccounts {
 			if acc.Profile.Email != "" {
@@ -392,8 +427,10 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		return count, nil
 	}
 
-	// 2. 尝试作为紧凑凭据格式/文本解析（auth.Parse 支持紧凑 JSON 数组、map、行文本等）
-	entries := auth.Parse(trimmed)
+	// 2. 使用已经过结构与平台校验的紧凑凭据/文本解析结果
+	if parseErr != nil {
+		return 0, parseErr
+	}
 	if len(entries) == 0 {
 		return 0, fmt.Errorf("未能从输入中识别出有效的账号凭据")
 	}

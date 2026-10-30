@@ -3,9 +3,87 @@ package auth
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestParseCredentialFormatsFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/credential_formats.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name    string              `json:"name"`
+			Input   json.RawMessage     `json:"input"`
+			Entries []RefreshTokenEntry `json:"entries"`
+			Error   bool                `json:"error"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("共享凭据 fixture 未包含用例")
+	}
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			input := strings.TrimSpace(string(tc.Input))
+			if strings.HasPrefix(input, `"`) {
+				if err := json.Unmarshal(tc.Input, &input); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entries, err := ParseWithError(input)
+			if (err != nil) != tc.Error {
+				t.Fatalf("解析错误状态不符: gotError=%t wantError=%t", err != nil, tc.Error)
+			}
+			if !slices.Equal(entries, tc.Entries) {
+				t.Fatal("解析条目与共享 fixture 不一致")
+			}
+			if tc.Error && len(entries) != 0 {
+				t.Fatal("解析失败不应返回部分凭据")
+			}
+			if !slices.Equal(Parse(input), entries) {
+				t.Fatal("兼容入口与带错误入口的结果不一致")
+			}
+		})
+	}
+}
+
+func TestParseCredentialJSONBoundaries(t *testing.T) {
+	const token = "1//synthetic-boundary-token"
+	for _, tc := range []struct {
+		name  string
+		input string
+		fail  bool
+	}{
+		{"JSON 字符串不按纯文本扫描", fmt.Sprintf("%q", token), true},
+		{"损坏 JSON 不按纯文本扫描", fmt.Sprintf(`{"refresh_token":%q`, token), true},
+		{"access_token 不作为 RT", fmt.Sprintf(`{"access_token":%q}`, token), true},
+		{"不递归扫描未知字段", fmt.Sprintf(`{"backup":{"refresh_token":%q}}`, token), true},
+		{"混合平台不能因重复 token 而漏检", fmt.Sprintf(`[{"platform":"antigravity","type":"oauth","credentials":{"refresh_token":%q}},{"platform":"claude","type":"oauth","credentials":{"refresh_token":%q}}]`, token, token), true},
+		{"Studio 版本不按 Sub2API 校验", fmt.Sprintf(`{"version":99,"accounts":[{"tokens":{"refreshToken":%q}}]}`, token), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries, err := ParseWithError(tc.input)
+			if tc.fail {
+				if err == nil || len(entries) != 0 || len(Parse(tc.input)) != 0 {
+					t.Fatal("无效 JSON 导入应整批拒绝且不得文本兜底")
+				}
+				if strings.Contains(err.Error(), token) {
+					t.Fatal("解析错误不应包含凭据")
+				}
+				return
+			}
+			if err != nil || len(entries) != 1 || entries[0].Token != token {
+				t.Fatal("应保留 Studio 备份兼容性")
+			}
+		})
+	}
+}
 
 func TestParseRejectsAmbiguousContinuation(t *testing.T) {
 	const head = "1//synthetic-token-head-"
