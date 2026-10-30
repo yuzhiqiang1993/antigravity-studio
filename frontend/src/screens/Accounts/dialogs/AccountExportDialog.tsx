@@ -50,7 +50,7 @@ export const AccountExportDialog: React.FC<AccountExportDialogProps> = ({ mode, 
       onDismiss={() => { if (!busy) onDismiss(); }}
       disableBackdropClose={busy}
       disableEscapeKey={busy}
-      maxWidth={500}
+      maxWidth={420}
       actions={
         <>
           <StudioButton variant="outlined" size="sm" disabled={busy} onClick={onDismiss}>{t('commonCancel')}</StudioButton>
@@ -60,16 +60,25 @@ export const AccountExportDialog: React.FC<AccountExportDialogProps> = ({ mode, 
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-4 pb-1">
         <div className="space-y-2">
-          <p className="text-xs font-medium text-[var(--studio-text-primary)]">{t('accountsExportFormatLabel')}</p>
-          <StudioSelect value={format} options={options} onChange={setFormat} disabled={busy} minWidth={300} />
+          <p className="text-xs font-medium text-[var(--studio-text-secondary)]">{t('accountsExportFormatLabel')}</p>
+          <StudioSelect
+            value={format}
+            options={options}
+            onChange={setFormat}
+            disabled={busy}
+            className="w-full"
+            triggerClassName="w-full justify-between rounded-xl px-3"
+            triggerHeight={40}
+            minWidth={372}
+          />
+          <p className="text-xs leading-relaxed text-[var(--studio-text-secondary)]" aria-live="polite">{hint}</p>
         </div>
-        <p className="text-xs leading-relaxed text-[var(--studio-text-secondary)]" aria-live="polite">{hint}</p>
-        <div className="flex gap-2 rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-xs leading-relaxed text-[var(--studio-text-secondary)]">
-          <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-          <p>{t('accountsExportSensitiveHint')}</p>
-        </div>
+        <p className="flex items-start gap-1.5 text-xs leading-relaxed text-[var(--studio-text-muted)]">
+          <ShieldAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{t('accountsExportSensitiveHint')}</span>
+        </p>
       </div>
     </StudioDialogScaffold>
   );
