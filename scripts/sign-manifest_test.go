@@ -4,9 +4,26 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+func TestAppVersionMatchesPackagingConfig(t *testing.T) {
+	config, err := os.ReadFile("../mygo.config.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(`(?m)^\s*version:\s*"([^"]+)"`).FindSubmatch(config)
+	if len(match) != 2 {
+		t.Fatal("mygo.config.ts: application version not found")
+	}
+	if version := string(match[1]); version != model.AppVersion {
+		t.Fatalf("runtime AppVersion %q differs from mygo.config.ts %q; update both before release", model.AppVersion, version)
+	}
+}
 
 func TestVerifyRejectsInvalidRelease(t *testing.T) {
 	for _, tc := range []struct {

@@ -61,6 +61,8 @@ cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
 
 cd "$root"
+env GOROOT="$go_root" GOTOOLCHAIN=local \
+	"$go_root/bin/go" test ./scripts -run '^TestAppVersionMatchesPackagingConfig$' -count=1 -timeout=30s
 # Validate MyGo's original outputs first; normalize public names only after all checks.
 version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 env \
