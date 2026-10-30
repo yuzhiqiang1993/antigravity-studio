@@ -909,18 +909,16 @@ const AccountCardMenu: React.FC<{
     <StudioDropdownMenu open={open} onClose={onClose} align="right" minWidth={200}>
       {includeActions && (
         <>
-          {!isAnyActive && (
-            <StudioDropdownMenuItem
-              text={t('accountsSetAsActiveTooltip')}
-              animation={repeat}
-              leadingIcon={<Repeat size={16} />}
-              disabled={isSwitching}
-              onClick={() => {
-                onClose();
-                actions.onSetActive();
-              }}
-            />
-          )}
+          <StudioDropdownMenuItem
+            text={isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip')}
+            animation={repeat}
+            leadingIcon={<Repeat size={16} />}
+            disabled={isSwitching}
+            onClick={() => {
+              onClose();
+              actions.onSetActive();
+            }}
+          />
           <StudioDropdownMenuItem
             text={t('accountsRefreshThisTooltip')}
             animation={refresh}
@@ -1430,27 +1428,25 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {(!isAnyActive || switchFeedback != null) && (
-            <CardActionButton
-              animation={switchFeedback ? undefined : repeat}
-              interaction="click-replay"
-              icon={
-                switchFeedback ? (
-                  feedbackIcon(switchFeedback)
-                ) : (
-                  <Repeat size={14} />
-                )
-              }
-              playing={isSwitching}
-              rotating={switchFeedback?.kind == null && switchFeedback != null}
-              tooltip={
-                switchFeedback?.message ??
-                (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
-              }
-              enabled={!isSwitching}
-              onClick={actions.onSetActive}
-            />
-          )}
+          <CardActionButton
+            animation={switchFeedback ? undefined : repeat}
+            interaction="click-replay"
+            icon={
+              switchFeedback ? (
+                feedbackIcon(switchFeedback)
+              ) : (
+                <Repeat size={14} />
+              )
+            }
+            playing={isSwitching}
+            rotating={switchFeedback?.kind == null && switchFeedback != null}
+            tooltip={
+              switchFeedback?.message ??
+              (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+            }
+            enabled={!isSwitching}
+            onClick={actions.onSetActive}
+          />
 
           <CardActionButton
             animation={refreshFeedback ? undefined : refresh}
