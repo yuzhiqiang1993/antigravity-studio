@@ -67,7 +67,13 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
     });
   },
 
-  setDownloadState: (downloadState) => set({ downloadState }),
+  setDownloadState: (downloadState) =>
+    set((state) => ({
+      downloadState,
+      hasNewVersionBadge: downloadState.status === 'completed'
+        ? true
+        : state.hasNewVersionBadge,
+    })),
 
   setShowUpdateDialog: (showUpdateDialog) => set({ showUpdateDialog }),
 
@@ -141,8 +147,35 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
 
   checkForUpdatesOnStartup: async () => {
     if (get().startupCheckStarted) return;
-    set({ startupCheckStarted: true });
-    await get().checkForUpdates(false);
+    set({ startupCheckStarted: true, isChecking: true });
+    try {
+      const result = await StudioApi.checkForUpdate();
+      set({ updateRestrictedError: null });
+      if (!result?.has_update) return;
+
+      set({ activeRelease: result, hasNewVersionBadge: false });
+      if (!result.download_url || !result.asset_name) {
+        set({ hasNewVersionBadge: true });
+        return;
+      }
+
+      const downloadState = await StudioApi.getUpdateDownloadState();
+      if (downloadState) set({ downloadState });
+      if (downloadState?.status === 'completed') {
+        set({ hasNewVersionBadge: true });
+        return;
+      }
+      if (downloadState?.status !== 'downloading') {
+        await StudioApi.startUpdateDownload(result.latest_version);
+      }
+    } catch (err: any) {
+      set({
+        updateRestrictedError: err?.message || '更新检查失败',
+        hasNewVersionBadge: Boolean(get().activeRelease),
+      });
+    } finally {
+      set({ isChecking: false });
+    }
   },
 
   reset: () =>
