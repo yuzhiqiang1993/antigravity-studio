@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -526,8 +527,16 @@ func (s *Server) forwardBYOK(
 	ApplyProviderAuth(upstreamReq.Header, route.Provider)
 
 	client := s.httpClient
-	if client == nil {
-		client = s.buildHttpClient()
+	if s.clientRegistry != nil {
+		client = s.clientRegistry.GetGatewayClient(nil)
+	} else {
+		if client == nil {
+			client = s.buildHttpClient()
+		}
+		// 非流式生成也可能长时间等待；复用 Transport，但不修改共享的短请求客户端。
+		gatewayClient := *client
+		gatewayClient.Timeout = network.GatewayTimeout
+		client = &gatewayClient
 	}
 	for _, observation := range observations {
 		if observation.onResolved != nil {
