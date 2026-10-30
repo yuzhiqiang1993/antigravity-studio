@@ -31,6 +31,7 @@ import type {
 export type { AccountSwitchReport } from '../mygo';
 
 export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels';
+export type AccountExportFormat = 'studio' | 'cpa' | 'sub2api' | 'refresh_tokens';
 
 export function requireHostStatuses(value: unknown, method: string): HostDetailedStatus[] {
   if (!Array.isArray(value) || value.length === 0) {
@@ -431,8 +432,16 @@ export const StudioApi = {
       return await StudioService.exportAccounts();
     } catch (err) {
       console.error('[IPC] exportAccounts failed:', err);
-      return '[]';
+      throw err;
     }
+  },
+
+  exportAccountsForFormat: async (format: AccountExportFormat): Promise<string> => {
+    return await StudioService.exportAccountsForFormat(format);
+  },
+
+  exportAccountsToFile: async (format: AccountExportFormat, title: string): Promise<string> => {
+    return await StudioService.exportAccountsToFile(format, title);
   },
 
   importAccounts: async (jsonContent: string): Promise<number> => {

@@ -621,7 +621,7 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	}
 
 	if entry.CustomNote != "" {
-		// 如果需要可以在模型中支持 CustomNote
+		account.CustomNote = &entry.CustomNote
 	}
 
 	return account, nil

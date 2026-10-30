@@ -16,7 +16,7 @@ import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
-import { parseRefreshTokenInput } from '../refreshTokenParser';
+import { mergeCredentialFiles, parseRefreshTokenInput } from '../refreshTokenParser';
 
 type AddAccountMode = 'BROWSER_OAUTH' | 'MANUAL_TOKEN';
 
@@ -205,15 +205,15 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
     }
   };
 
-  const handlePickJsonFile = async (file: File) => {
+  const handlePickJsonFiles = async (files: File[]) => {
     try {
-      const content = await file.text();
+      const content = files.length === 1 ? await files[0].text() : await mergeCredentialFiles(files);
       if (content.trim() !== '') {
         setTokenInput(content);
-        notify.success(`已载入文件 "${file.name}"`);
+        notify.success(t('accountsImportFilesLoadedNotice', { count: files.length }));
       }
-    } catch (err: any) {
-      notify.error(`读取文件失败: ${err?.message || '未知错误'}`);
+    } catch (error) {
+      notify.error(t('accountsImportReadFailedNotice', { error: error instanceof Error ? error.message : String(error) }));
     }
   };
 
@@ -459,10 +459,11 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               ref={fileInputRef}
               type="file"
               accept=".json,.txt"
+              multiple
               className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handlePickJsonFile(file);
+                const files = Array.from(e.target.files ?? []);
+                if (files.length > 0) void handlePickJsonFiles(files);
                 if (fileInputRef.current) fileInputRef.current.value = '';
               }}
             />

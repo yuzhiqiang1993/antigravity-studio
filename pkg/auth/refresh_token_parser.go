@@ -38,20 +38,34 @@ var (
 
 // Parse 解析原始多格式输入文本，智能识别纯 Token、按行 email:token、JSON 数组或备份 accounts.json
 func Parse(input string) []RefreshTokenEntry {
-	entries, _ := parseRefreshTokenInput(input)
+	entries, _ := ParseWithError(input)
 	return entries
 }
 
 func parseRefreshTokenInput(input string) ([]RefreshTokenEntry, error) {
-	trimmed := strings.TrimSpace(input)
+	return ParseWithError(input)
+}
+
+// ParseWithError 解析导入凭据；结构或平台不受支持时整批拒绝，错误不包含输入内容。
+func ParseWithError(input string) ([]RefreshTokenEntry, error) {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input), "\ufeff"))
 	if trimmed == "" {
 		return nil, nil
 	}
 
-	// 1. 尝试作为 JSON 解析
-	jsonEntries := tryParseJSON(trimmed)
-	if len(jsonEntries) > 0 {
-		return dedupeByToken(jsonEntries), nil
+	// 已识别的 JSON 不得回退到文本扫描，避免误导入 access_token 或其他字段中的凭据。
+	var raw any
+	if err := json.Unmarshal([]byte(trimmed), &raw); err == nil {
+		entries, err := parseCredentialJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) == 0 {
+			return nil, fmt.Errorf("JSON 中未找到可导入的 Refresh Token")
+		}
+		return dedupeByToken(entries), nil
+	} else if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return nil, fmt.Errorf("JSON 格式无效，请检查后重新导入")
 	}
 
 	// 2. 尝试作为按行文本解析
@@ -76,48 +90,144 @@ func parseRefreshTokenInput(input string) ([]RefreshTokenEntry, error) {
 	return nil, nil
 }
 
-func tryParseJSON(input string) []RefreshTokenEntry {
-	var raw any
-	if err := json.Unmarshal([]byte(input), &raw); err != nil {
-		return nil
-	}
-
-	switch val := raw.(type) {
-	case []any:
-		var list []RefreshTokenEntry
-		for _, item := range val {
-			if entry := extractEntryFromMap(item); entry != nil {
-				list = append(list, *entry)
-			}
+func parseCredentialJSON(raw any) ([]RefreshTokenEntry, error) {
+	if obj, ok := raw.(map[string]any); ok {
+		if err := validateCredentialContainer(obj); err != nil {
+			return nil, err
 		}
-		return list
-	case map[string]any:
-		// 支持 {"accounts": [...]} 或 {"trackedAccounts": [...]}
-		if accs, ok := val["accounts"].([]any); ok {
-			var list []RefreshTokenEntry
-			for _, item := range accs {
-				if entry := extractEntryFromMap(item); entry != nil {
-					list = append(list, *entry)
+		// API 只解包明确的 data.accounts，不递归遍历任意 data 或其他字段。
+		if _, hasAccounts := obj["accounts"]; !hasAccounts {
+			if data, ok := obj["data"].(map[string]any); ok {
+				if _, ok := data["accounts"]; ok {
+					if err := validateCredentialContainer(data); err != nil {
+						return nil, err
+					}
+					obj = data
 				}
 			}
-			return list
 		}
-		if accs, ok := val["trackedAccounts"].([]any); ok {
-			var list []RefreshTokenEntry
-			for _, item := range accs {
-				if entry := extractEntryFromMap(item); entry != nil {
-					list = append(list, *entry)
-				}
+		if accounts, exists := obj["accounts"]; exists {
+			list, ok := accounts.([]any)
+			if !ok {
+				return nil, fmt.Errorf("JSON accounts 必须为数组")
 			}
-			return list
-		}
-		// 单个对象
-		if entry := extractEntryFromMap(val); entry != nil {
-			return []RefreshTokenEntry{*entry}
+			if err := validateSub2APIHeader(obj, list); err != nil {
+				return nil, err
+			}
+			raw = list
+		} else if accounts, exists := obj["trackedAccounts"]; exists {
+			list, ok := accounts.([]any)
+			if !ok {
+				return nil, fmt.Errorf("JSON trackedAccounts 必须为数组")
+			}
+			raw = list
+		} else {
+			raw = []any{obj}
 		}
 	}
 
+	var entries []RefreshTokenEntry
+	if list, ok := raw.([]any); ok {
+		for _, item := range list {
+			entry, err := parseCredentialRecord(item)
+			if err != nil {
+				return nil, err
+			}
+			if entry != nil {
+				entries = append(entries, *entry)
+			}
+		}
+	}
+	return entries, nil
+}
+
+func validateCredentialContainer(obj map[string]any) error {
+	if platform, exists := obj["platform"]; exists && platform != "antigravity" {
+		return fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+	}
+	if kind, exists := obj["type"]; exists && kind != "" && kind != "antigravity" && kind != "sub2api-data" && kind != "sub2api-bundle" && !(kind == "oauth" && obj["platform"] == "antigravity") {
+		return fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+	}
 	return nil
+}
+
+func validateSub2APIHeader(obj map[string]any, accounts []any) error {
+	_, sub2API := obj["proxies"]
+	if _, hasType := obj["type"]; hasType {
+		sub2API = true
+	}
+	for _, item := range accounts {
+		if record, ok := item.(map[string]any); ok {
+			_, credentials := record["credentials"]
+			_, platform := record["platform"]
+			sub2API = sub2API || credentials || platform
+		}
+	}
+	if !sub2API {
+		return nil // Studio 自有备份的 version 不属于 Sub2API 契约。
+	}
+	if kind, exists := obj["type"]; exists && kind != "" && kind != "sub2api-data" && kind != "sub2api-bundle" {
+		return fmt.Errorf("不支持的 Sub2API 导出类型")
+	}
+	if version, exists := obj["version"]; exists && version != float64(0) && version != float64(1) {
+		return fmt.Errorf("不支持的 Sub2API 导出版本，仅支持版本 0 或 1")
+	}
+	if proxies, exists := obj["proxies"]; exists {
+		if _, ok := proxies.([]any); !ok {
+			return fmt.Errorf("Sub2API proxies 必须为数组")
+		}
+	}
+	return nil
+}
+
+func parseCredentialRecord(item any) (*RefreshTokenEntry, error) {
+	obj, ok := item.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	_, hasCredentials := obj["credentials"]
+	_, hasPlatform := obj["platform"]
+	if hasCredentials || hasPlatform {
+		if obj["platform"] != "antigravity" || obj["type"] != "oauth" {
+			return nil, fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+		}
+		credentials, ok := obj["credentials"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("Antigravity OAuth 账号的 credentials 必须为对象")
+		}
+		entry := extractEntryFromMap(credentials)
+		if entry == nil {
+			return nil, fmt.Errorf("Antigravity OAuth 账号缺少 Refresh Token，不能仅凭 Access Token 迁移")
+		}
+		entry.Email = validCredentialEmail(credentialString(credentials["email"]))
+		entry.Name = ""
+		entry.CustomNote = credentialString(obj["notes"], obj["name"])
+		return entry, nil
+	}
+	if kind, exists := obj["type"]; exists && kind != "antigravity" {
+		return nil, fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+	}
+	entry := extractEntryFromMap(obj)
+	if obj["type"] == "antigravity" && entry == nil {
+		return nil, fmt.Errorf("CPA Antigravity 账号缺少 Refresh Token，不能仅凭 Access Token 迁移")
+	}
+	return entry, nil
+}
+
+func credentialString(values ...any) string {
+	for _, value := range values {
+		if s, ok := value.(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+func validCredentialEmail(email string) string {
+	if emailRegex.MatchString(email) {
+		return email
+	}
+	return ""
 }
 
 func extractEntryFromMap(item any) *RefreshTokenEntry {
@@ -129,63 +239,22 @@ func extractEntryFromMap(item any) *RefreshTokenEntry {
 	tokensObj, _ := obj["tokens"].(map[string]any)
 	profileObj, _ := obj["profile"].(map[string]any)
 
-	asString := func(v any) string {
-		if s, ok := v.(string); ok {
-			return strings.TrimSpace(s)
-		}
-		return ""
-	}
-
-	token := asString(obj["refresh_token"])
-	if token == "" {
-		token = asString(obj["refreshToken"])
-	}
-	if token == "" {
-		token = asString(obj["token"])
-	}
-	if token == "" && tokensObj != nil {
-		token = asString(tokensObj["refresh_token"])
-		if token == "" {
-			token = asString(tokensObj["refreshToken"])
-		}
+	token := credentialString(obj["refresh_token"], obj["refreshToken"], tokensObj["refresh_token"], tokensObj["refreshToken"])
+	if alias := credentialString(obj["token"]); token == "" && alias != "" && tokenRegex.FindString(alias) == alias {
+		token = alias
 	}
 
 	if token == "" {
 		return nil
 	}
 
-	email := asString(obj["email"])
-	if email == "" {
-		email = asString(obj["user_email"])
-	}
-	if email == "" {
-		email = asString(obj["antigravity_cockpit_active_email"])
-	}
-	if email == "" && profileObj != nil {
-		email = asString(profileObj["email"])
-	}
-
-	var validEmail string
-	if email != "" && emailRegex.MatchString(email) {
-		validEmail = email
-	}
-
-	name := asString(obj["name"])
-	if name == "" && profileObj != nil {
-		name = asString(profileObj["name"])
-	}
-
-	customNote := asString(obj["custom_note"])
-	if customNote == "" {
-		customNote = asString(obj["customNote"])
-	}
-	if customNote == "" {
-		customNote = asString(obj["note"])
-	}
+	email := credentialString(obj["email"], obj["user_email"], obj["antigravity_cockpit_active_email"], profileObj["email"])
+	name := credentialString(obj["name"], profileObj["name"])
+	customNote := credentialString(obj["custom_note"], obj["customNote"], obj["note"])
 
 	return &RefreshTokenEntry{
 		Token:      token,
-		Email:      validEmail,
+		Email:      validCredentialEmail(email),
 		Name:       name,
 		CustomNote: customNote,
 	}
