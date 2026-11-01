@@ -1853,7 +1853,7 @@ export const enUS = {
   accountsRelayEnableHint: "When disabled, only the designated primary is used; automatic pool dispatch is off.",
   accountsRelayStrategySelect: "Strategy",
   accountsRelayThresholdLabel: "Quota threshold",
-  accountsRelayThresholdHint: "Standard Gemini / Claude use 5h quota; independent Argon uses weekly quota, shared Argon follows Gemini shared-pool rules. Failover / Reset First require quota strictly above the threshold. Sticky / Round Robin may fall back to positive-quota accounts when the healthy pool is empty, never bypassing permissions, cooldown or exhaustion. Default 5%; minimum effective value 3%.",
+  accountsRelayThresholdHint: "Standard Gemini / Claude use 5h quota; independent Argon uses weekly quota, shared Argon follows Gemini shared-pool rules. Failover / Reset First require quota strictly above the threshold. Sticky / Round Robin may fall back to positive-quota accounts when the healthy pool is empty, never bypassing permissions, cooldown or exhaustion. Default 5%; minimum effective value 1%.",
   accountsRelayCooldownLabel: "Cooldown (seconds)",
   accountsTagExists: "Tag already exists",
   accountsTagAddSuccess: "Tag added",

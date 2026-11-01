@@ -250,7 +250,7 @@ func HasUsableCredential(acc model.AccountInfo) bool {
 }
 
 func effectiveCandidateMinPercent(percent int) int {
-	if percent < 3 {
+	if percent < 1 {
 		return 5
 	}
 	return percent

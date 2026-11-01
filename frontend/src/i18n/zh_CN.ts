@@ -1853,7 +1853,7 @@ export const zhCN = {
   accountsRelayEnableHint: "关闭后将仅使用当前指定的主账号，不再进行自动候补接力",
   accountsRelayStrategySelect: "选择核心调度算法",
   accountsRelayThresholdLabel: "额度阈值",
-  accountsRelayThresholdHint: "普通 Gemini / Claude 使用 5h 额度；独立 Argon 使用周额度，共享 Argon 按 Gemini 共享池规则。故障转移 / 重置优先仅选严格高于阈值的合格账号；粘性 / 轮询在健康池枯竭后可退到正额度账号，但不绕过权限、冷却或耗尽。默认 5%，最低有效值 3%。",
+  accountsRelayThresholdHint: "普通 Gemini / Claude 使用 5h 额度；独立 Argon 使用周额度，共享 Argon 按 Gemini 共享池规则。故障转移 / 重置优先仅选严格高于阈值的合格账号；粘性 / 轮询在健康池枯竭后可退到正额度账号，但不绕过权限、冷却或耗尽。默认 5%，最低有效值 1%。",
   accountsRelayCooldownLabel: "429 限流冷却时间",
   accountsTagExists: "该标签已存在",
   accountsTagAddSuccess: "标签创建成功",

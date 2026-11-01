@@ -16,8 +16,9 @@ func TestNormalizeAccountPoolRelayConfig(t *testing.T) {
 	}{
 		{name: "legacy defaults", strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
 		{name: "valid custom", input: AccountPoolRelayConfig{Strategy: " sticky_session ", CandidateMinPercent: 7, RateLimitCooldownSeconds: 45}, strategy: StrategyStickySession, threshold: 7, cooldown: 45},
+		{name: "valid 1 percent", input: AccountPoolRelayConfig{CandidateMinPercent: 1}, strategy: StrategyFailoverRelay, threshold: 1, cooldown: 60},
 		{name: "legacy invalid defaults", input: AccountPoolRelayConfig{CandidateMinPercent: -1, RateLimitCooldownSeconds: -1}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
-		{name: "below effective minimum", input: AccountPoolRelayConfig{CandidateMinPercent: 2}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
+		{name: "below effective minimum", input: AccountPoolRelayConfig{CandidateMinPercent: 0}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
 		{name: "unknown strategy", input: AccountPoolRelayConfig{Strategy: "UNKNOWN"}, invalid: true},
 		{name: "invalid threshold", input: AccountPoolRelayConfig{CandidateMinPercent: 101}, invalid: true},
 		{name: "overflow cooldown", input: AccountPoolRelayConfig{RateLimitCooldownSeconds: int((1<<63-1)/time.Second) + 1}, invalid: true},
