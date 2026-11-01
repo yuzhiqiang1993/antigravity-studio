@@ -173,7 +173,9 @@ func hostStatusSignature(host model.HostDetailedStatus) string {
 		string(host.ConfigurationState) + "|" +
 		configuredEndpoint + "|" +
 		configPath + "|" +
-		host.Version
+		host.Version + "|" +
+		host.LatestVersion + "|" +
+		boolMark(host.HasUpdate)
 }
 
 func boolMark(value bool) string {

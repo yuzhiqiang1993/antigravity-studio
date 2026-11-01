@@ -118,6 +118,8 @@ export interface OverviewState {
   fetchOverviewData: () => Promise<void>;
   /** Background-safe: resolves with the diagnostic error, or null on success. */
   fetchHosts: (fresh?: boolean) => Promise<string | null>;
+  /** Force or cached host version check against official upstream endpoints. */
+  checkHostVersions: (force?: boolean) => Promise<string | null>;
   fetchRecentLogs: () => Promise<void>;
   applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
@@ -202,6 +204,26 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     }
   },
 
+  checkHostVersions: async (force: boolean = false) => {
+    const request = ++hostsRequest;
+    try {
+      const hosts = await StudioApi.checkHostVersions(force);
+      if (!Array.isArray(hosts) || hosts.length === 0) return null;
+      if (request === hostsRequest) {
+        set((state) => {
+          const nextHosts = mergeHostSnapshot(hosts, state.hosts);
+          return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
+            ? state
+            : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
+        });
+      }
+      return null;
+    } catch (e) {
+      console.error('[useOverviewStore] checkHostVersions error:', e);
+      return e instanceof Error ? e.message : String(e);
+    }
+  },
+
   fetchRecentLogs: async () => {
     const request = ++recentLogsRequest;
     const before = new Map(get().recentLogs.map((log) => [log.id, log]));
@@ -254,15 +276,22 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
             (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
           const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
           const hasInstallChange = nextIsInstalled !== h.is_installed;
-          if (hasInstallChange) {
+          const nextVersion = event.version || h.version;
+          const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
+          if (hasInstallChange || hasVersionChange) {
             shouldFetchFull = true;
           }
+          const clearedUpdate =
+            hasVersionChange &&
+            Boolean(h.has_update && h.latest_version) &&
+            String(nextVersion).replace(/^v/i, '') === String(h.latest_version).replace(/^v/i, '');
           return {
             ...h,
             is_installed: nextIsInstalled,
             is_running:
               typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
-            version: event.version || h.version,
+            version: nextVersion,
+            ...(clearedUpdate ? { has_update: false } : {}),
             install_path: event.install_path || h.install_path,
             integration_state: hostProxyOperations.has(hostProxyKey(h.type)) ? h.integration_state : nextState,
           };

@@ -160,22 +160,12 @@ func NewStudioServiceWithDependencies(
 		if eventBus == nil || hostManager == nil {
 			return
 		}
-		// 后台版本检查完成后推送的仍是“宿主状态变更”：必须带真实接管状态，
-		// 否则前端会把缺少状态的载荷当成已切回直连，导致已开启的代理显示为关闭。
-		port := 0
-		if proxyServer != nil {
-			port = proxyServer.GetActualPort()
-		}
-		status := hostManager.DetectHost(model.HostType(hostKey), port)
+		hostManager.InvalidateDetectCache()
+		// 后台版本检查完成仅作为轻量通知（不携带 IntegrationState），
+		// 由前端 resolveHostIntegrationState 识别并回源 fetchHosts 同步完整版本与更新状态。
 		eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         status.Type,
-			Name:             status.Name,
-			IsInstalled:      status.IsInstalled,
-			InstallPath:      status.InstallPath,
-			Version:          status.Version,
-			IsRunning:        status.IsRunning,
-			IntegrationState: status.IntegrationState,
-			Port:             port,
+			HostType: model.HostType(hostKey),
+			Name:     hostKey,
 		})
 	})
 	hostManager.GetVersionChecker().SetVersionResolvedCallback(func(hostKey string, info model.HostVersionInfo) {

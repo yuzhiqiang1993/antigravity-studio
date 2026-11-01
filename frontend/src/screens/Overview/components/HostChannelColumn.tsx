@@ -486,13 +486,13 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
       {connectedKeys.length > 0 && idleKeys.length > 0 && (
         <div className="mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setShowIdleExpanded((prev) => !prev)}
-            className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors text-[11px] font-medium cursor-pointer group"
-            title="接入其他未接入的开发工具"
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors">
+            <button
+              type="button"
+              onClick={() => setShowIdleExpanded((prev) => !prev)}
+              className="flex-1 flex items-center gap-1.5 min-w-0 text-left text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] font-medium cursor-pointer group"
+              title="接入其他未接入的开发工具"
+            >
               <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
               <span className="truncate">接入其他工具</span>
               {idleKeys.some((k) => hostMap[k]?.has_update) ? (
@@ -509,13 +509,38 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                   ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
                 </span>
               )}
+            </button>
+            <div className="flex items-center gap-1 shrink-0 ml-1">
+              <button
+                type="button"
+                disabled={isDetecting}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRefreshHost(idleKeys[0] ?? 'cli');
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                title="重新检测宿主安装与版本更新状态"
+              >
+                <RotateCw
+                  size={10}
+                  className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
+                />
+                <span>{isDetecting ? '检测中…' : '检测'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIdleExpanded((prev) => !prev)}
+                className="p-0.5 text-slate-400 hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
+                aria-label="展开或收起其他工具"
+              >
+                <ChevronDown
+                  ref={arrowIconRef}
+                  size={12}
+                  className="shrink-0"
+                />
+              </button>
             </div>
-            <ChevronDown
-              ref={arrowIconRef}
-              size={12}
-              className="text-slate-400 group-hover:text-[var(--studio-text-accent)] shrink-0"
-            />
-          </button>
+          </div>
 
           {/* 就地展开的轻量抽屉列表 (在文档流内自适应自然展开，无需限高与滚动条，GSAP 驱动平滑手风琴折叠展开) */}
           <div

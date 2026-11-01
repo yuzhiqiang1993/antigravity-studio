@@ -260,6 +260,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       if (error !== null) {
         notify.error(s.hostStatusCheckFailed.replace('$error', () => error));
       } else {
+        await useOverviewStore.getState().checkHostVersions(true);
         onRefresh();
       }
     } catch (error) {

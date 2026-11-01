@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
 type HostManager struct {
@@ -352,6 +353,7 @@ func (m *HostManager) DetectAllFresh(actualPort int) []model.HostDetailedStatus 
 // 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
 func (m *HostManager) InvalidateDetectCache() {
 	m.detectCacheGeneration.Add(1)
+	clearCliVersionCache()
 }
 
 func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailedStatus {
@@ -385,7 +387,9 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 	}
 
 	generation := m.detectCacheGeneration.Load()
-	if !fresh && m.detectTTL > 0 {
+	if fresh {
+		clearCliVersionCache()
+	} else if m.detectTTL > 0 {
 		if entry, ok := m.detectCache[actualPort]; ok && entry.generation == generation && time.Since(entry.at) < m.detectTTL {
 			return append([]model.HostDetailedStatus(nil), entry.results...), entry.err
 		}
@@ -778,7 +782,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		}
 		if verInfo, ok := m.versionChecker.GetCached(hostKey); ok && verInfo.LatestVersion != "" {
 			status.LatestVersion = verInfo.LatestVersion
-			status.HasUpdate = verInfo.HasUpdate
+			status.HasUpdate = status.Version != "" && update.IsNewer(verInfo.LatestVersion, status.Version)
 			status.RolloutPercent = verInfo.RolloutPercent
 			status.VersionUpdateURL = verInfo.ReleaseURL
 		}
@@ -1379,6 +1383,7 @@ const cliVersionCacheTTL = 10 * time.Minute
 
 type cliVersionEntry struct {
 	version string
+	fileSig string
 	at      time.Time
 }
 
@@ -1386,6 +1391,28 @@ var (
 	cliVersionMu    sync.Mutex
 	cliVersionCache = make(map[string]cliVersionEntry)
 )
+
+func clearCliVersionCache() {
+	cliVersionMu.Lock()
+	clear(cliVersionCache)
+	cliVersionMu.Unlock()
+}
+
+func statCliSignature(cliPath string) (string, bool) {
+	linfo, err := os.Lstat(cliPath)
+	if err != nil {
+		return "", false
+	}
+	sig := fmt.Sprintf("%d:%d", linfo.ModTime().UnixNano(), linfo.Size())
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		if resolved, err := filepath.EvalSymlinks(cliPath); err == nil {
+			if tinfo, err := os.Stat(resolved); err == nil {
+				sig += fmt.Sprintf("|%s:%d:%d", resolved, tinfo.ModTime().UnixNano(), tinfo.Size())
+			}
+		}
+	}
+	return sig, true
+}
 
 // readCliVersion 读取 CLI 可执行文件的真实版本号。
 //
@@ -1401,8 +1428,9 @@ func readCliVersionContext(ctx context.Context, cliPath string) string {
 		return ""
 	}
 
+	sig, sigOK := statCliSignature(cliPath)
 	cliVersionMu.Lock()
-	if entry, ok := cliVersionCache[cliPath]; ok && time.Since(entry.at) < cliVersionCacheTTL {
+	if entry, ok := cliVersionCache[cliPath]; ok && sigOK && entry.fileSig == sig && time.Since(entry.at) < cliVersionCacheTTL {
 		version := entry.version
 		cliVersionMu.Unlock()
 		return version
@@ -1414,9 +1442,11 @@ func readCliVersionContext(ctx context.Context, cliPath string) string {
 		return ""
 	}
 
-	cliVersionMu.Lock()
-	cliVersionCache[cliPath] = cliVersionEntry{version: version, at: time.Now()}
-	cliVersionMu.Unlock()
+	if version != "" && sigOK {
+		cliVersionMu.Lock()
+		cliVersionCache[cliPath] = cliVersionEntry{version: version, fileSig: sig, at: time.Now()}
+		cliVersionMu.Unlock()
+	}
 	return version
 }
 
@@ -1649,24 +1679,31 @@ func readVsCodeExtensionVersion(customPath string) string {
 			return matched[i] > matched[j]
 		})
 
+		bestVersion := ""
 		for _, extDir := range matched {
+			ver := ""
 			pkgPath := filepath.Join(extDir, "package.json")
 			if data, err := os.ReadFile(pkgPath); err == nil {
 				var pkg struct {
 					Version string `json:"version"`
 				}
 				if err := json.Unmarshal(data, &pkg); err == nil && pkg.Version != "" {
-					return strings.TrimSpace(pkg.Version)
+					ver = strings.TrimSpace(pkg.Version)
 				}
 			}
 			// 回退：从目录名提取 (e.g. google.google-antigravity-1.8.0)
-			base := filepath.Base(extDir)
-			if strings.HasPrefix(base, "google.google-antigravity-") {
-				v := strings.TrimPrefix(base, "google.google-antigravity-")
-				if v != "" {
-					return v
+			if ver == "" {
+				base := filepath.Base(extDir)
+				if strings.HasPrefix(base, "google.google-antigravity-") {
+					ver = strings.TrimSpace(strings.TrimPrefix(base, "google.google-antigravity-"))
 				}
 			}
+			if ver != "" && (bestVersion == "" || update.IsNewer(ver, bestVersion)) {
+				bestVersion = ver
+			}
+		}
+		if bestVersion != "" {
+			return bestVersion
 		}
 	}
 	return ""

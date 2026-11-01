@@ -125,8 +125,13 @@ export default function App() {
       if (now - lastFocusTrigger < 800) return;
       lastFocusTrigger = now;
       StudioApi.syncHostAccounts().catch(() => {});
-      useOverviewStore.getState().fetchOverviewData().catch(() => {});
-      useOverviewStore.getState().fetchHosts(true).catch(() => {});
+      // 先强制刷新宿主缓存（更新本地版本与安装态），再拉取总览快照，避免旧缓存覆盖强制刷新结果
+      useOverviewStore
+        .getState()
+        .fetchHosts(true)
+        .finally(() => {
+          useOverviewStore.getState().fetchOverviewData().catch(() => {});
+        });
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
