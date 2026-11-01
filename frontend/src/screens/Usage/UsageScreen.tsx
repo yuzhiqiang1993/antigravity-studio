@@ -24,7 +24,12 @@ import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePag
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
-import { UsageStatsController, usageQueryKey } from './lib/usageStatsController';
+import {
+  UsageStatsController,
+  usageQueryKey,
+  resolveUsageDisplayState,
+  type UsageDisplaySnapshot,
+} from './lib/usageStatsController';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 /**
@@ -155,18 +160,16 @@ export const UsageScreen: React.FC = () => {
   const query = useMemo(() => ({ timeRange, custom: customRange, filter: usageFilter }),
     [timeRange, customRange, usageFilter]);
   const queryKey = usageQueryKey(query);
-  const matchesQuery = usageView.key === queryKey;
-  const exactStats = matchesQuery ? usageView.stats : statsController.peek(queryKey);
-  const lastDisplayRef = useRef<{ stats: UsageStatsExt; timeRange: string } | null>(null);
-  if (exactStats) {
-    lastDisplayRef.current = { stats: exactStats, timeRange };
-  } else if (!isPageVisible && !usageView.loading && usageView.key === '') {
-    lastDisplayRef.current = null;
-  }
-  const stats = exactStats ?? lastDisplayRef.current?.stats ?? null;
-  const chartTimeRange = exactStats ? timeRange : (lastDisplayRef.current?.timeRange ?? timeRange);
-  const loadError = matchesQuery ? usageView.error : null;
-  const isLoading = !matchesQuery || usageView.loading;
+  const lastDisplayRef = useRef<UsageDisplaySnapshot | null>(null);
+  const { stats, chartTimeRange, loadError, isLoading, nextDisplay } = resolveUsageDisplayState(
+    queryKey,
+    timeRange,
+    usageView,
+    statsController.peek(queryKey),
+    isPageVisible,
+    lastDisplayRef.current
+  );
+  lastDisplayRef.current = nextDisplay;
 
   const fetchStats = useCallback(
     async (force = false) => {
