@@ -1,6 +1,9 @@
 package quota
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -116,5 +119,120 @@ func TestTierFromEvidence(t *testing.T) {
 		if got != c.want || known != c.known {
 			t.Fatalf("tierFromEvidence(%q,%q) = %s,%v want %s,%v", c.id, c.name, got, known, c.want, c.known)
 		}
+	}
+}
+
+func TestExecuteQuotaFetchRetriesIncompleteLoadCodeAssistAndRecoversPro(t *testing.T) {
+	var loadCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			n := loadCalls.Add(1)
+			if n == 1 {
+				// 第一次上游偶发漏返 paidTier（仅含基础 currentTier=free-tier）
+				_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier","name":"Antigravity"},"cloudaicompanionProject":"aicode-consumers"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier","name":"Antigravity"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"},"cloudaicompanionProject":"aicode-consumers"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"claude":{"buckets":[{"window":"5h","remainingFraction":0.85}]}}}}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(envCloudCodeURL, server.URL)
+
+	fetcher := NewFetcher(nil, nil)
+	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
+		ID:     "acc-pro",
+		Tokens: model.OAuthTokens{AccessToken: "token"},
+	})
+	if err != nil {
+		t.Fatalf("FetchAccountQuota failed: %v", err)
+	}
+	if loadCalls.Load() != 2 {
+		t.Fatalf("expected 2 loadCodeAssist calls, got %d", loadCalls.Load())
+	}
+	if snapshot.Tier != model.TierPro || !snapshot.IsPro || snapshot.PaidTierID != "g1-pro-tier" {
+		t.Fatalf("expected recovered PRO tier, got tier=%s isPro=%v paidTierId=%q", snapshot.Tier, snapshot.IsPro, snapshot.PaidTierID)
+	}
+}
+
+func TestExecuteQuotaFetchFailsWhenLoadCodeAssistFailsInsteadOfFabricatingFree(t *testing.T) {
+	var loadCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			loadCalls.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`bad gateway`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"claude":{"buckets":[{"window":"5h","remainingFraction":0.85}]}}}}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(envCloudCodeURL, server.URL)
+
+	fetcher := NewFetcher(nil, nil)
+	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
+		ID:     "acc-pro",
+		Tokens: model.OAuthTokens{AccessToken: "token"},
+	})
+	if err == nil {
+		t.Fatalf("expected error when loadCodeAssist fails, got snapshot=%+v", snapshot)
+	}
+	if loadCalls.Load() != 2 {
+		t.Fatalf("expected 2 loadCodeAssist attempts, got %d", loadCalls.Load())
+	}
+}
+
+func TestPreserveAuthoritativeTierEvidenceKeepsProOnTransientMissingPaidTier(t *testing.T) {
+	credits := 150.0
+	tierName := "Antigravity"
+	existing := model.AccountQuotaSnapshot{
+		Tier:           model.TierPro,
+		IsPro:          true,
+		ProChannelTier: model.TierPro,
+		CurrentTierID:  "free-tier",
+		TierName:       &tierName,
+		PaidTierID:     "g1-pro-tier",
+		PaidTierName:   "Google AI Pro",
+		AICredits:      &credits,
+	}
+
+	// 场景 1：上游偶发漏返 paidTier（PaidTierID 为空，CurrentTierID 为 free-tier），应保留本地已确认的 Pro 证据。
+	transient := &model.AccountQuotaSnapshot{
+		Tier:          model.TierFree,
+		IsPro:         false,
+		CurrentTierID: "free-tier",
+		TierName:      &tierName,
+	}
+	preserveAuthoritativeTierEvidence(transient, existing)
+	if transient.Tier != model.TierPro || !transient.IsPro || transient.PaidTierID != "g1-pro-tier" || transient.PaidTierName != "Google AI Pro" {
+		t.Fatalf("expected preserved PRO evidence, got %+v", transient)
+	}
+	if transient.AICredits == nil || *transient.AICredits != 150.0 {
+		t.Fatalf("expected preserved AI credits, got %+v", transient.AICredits)
+	}
+
+	// 场景 2：上游显式返回 paidTier.id=free-tier（真实降级），不应保留旧 Pro 证据。
+	downgraded := &model.AccountQuotaSnapshot{
+		Tier:          model.TierFree,
+		IsPro:         false,
+		CurrentTierID: "free-tier",
+		TierName:      &tierName,
+		PaidTierID:    "free-tier",
+		PaidTierName:  "Antigravity Starter Quota",
+	}
+	preserveAuthoritativeTierEvidence(downgraded, existing)
+	if downgraded.Tier != model.TierFree || downgraded.IsPro || downgraded.PaidTierID != "free-tier" {
+		t.Fatalf("explicit downgrade must remain FREE, got %+v", downgraded)
 	}
 }

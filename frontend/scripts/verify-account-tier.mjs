@@ -51,6 +51,15 @@ test('standard-tier with no paid evidence is treated as licensed PRO', () => {
 
 test('legacy snapshots still resolve when they carry a backend tier', () => {
   assert.equal(resolveAccountTier({ tier: 'PRO', isPro: true }), 'PRO');
+  assert.equal(
+    resolveAccountTier({
+      currentTierId: 'free-tier',
+      tierName: 'Antigravity',
+      tier: 'PRO',
+      isPro: true,
+    }),
+    'PRO',
+  );
   assert.equal(resolveAccountTier({ tier: 'FREE', isPro: false }), 'FREE');
 });
 
