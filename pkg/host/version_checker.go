@@ -160,7 +160,17 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	cached, hasCached := c.cache[hostKey]
 	c.mu.RUnlock()
 
-	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() && cached.CurrentVersion == currentVersion {
+	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() {
+		if cached.CurrentVersion != currentVersion {
+			cached.CurrentVersion = currentVersion
+			cached.HasUpdate = currentVersion != "" && update.IsNewer(cached.LatestVersion, currentVersion)
+			c.mu.Lock()
+			c.cache[hostKey] = cached
+			c.mu.Unlock()
+			if c.onUpdate != nil {
+				c.onUpdate(hostKey, cached)
+			}
+		}
 		c.notifyResolved(hostKey, cached)
 		return cached
 	}
@@ -196,8 +206,12 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 		}
 		c.notifyResolved(hostKey, finalInfo)
 	} else if hasCached {
-		// 网络故障时沿用历史有效缓存，但更新 currentVersion
+		// 网络故障时沿用历史有效缓存，但更新 currentVersion 并重算 HasUpdate
 		cached.CurrentVersion = currentVersion
+		cached.HasUpdate = currentVersion != "" && update.IsNewer(cached.LatestVersion, currentVersion)
+		c.mu.Lock()
+		c.cache[hostKey] = cached
+		c.mu.Unlock()
 		c.notifyResolved(hostKey, cached)
 		return cached
 	}

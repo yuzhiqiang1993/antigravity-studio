@@ -455,6 +455,13 @@ test('compact hosts retain path and process controls, and busy controls cannot r
   // CLI 在终端里运行，Studio 只提供启动命令，不提供重启和关闭。
   assert.doesNotMatch(cli, /aria-label="重启"|aria-label="关闭"/);
   assert.match(cli, /启动命令/);
+  // 当已有工具接入、其余工具位于底部「接入其他工具」折叠抽屉时，仍保留手动「检测」入口。
+  const mixed = render([
+    { type: 'extension', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '1.10.0' },
+    { type: 'cli', is_installed: true, is_running: false, integration_state: 'DIRECT', version: '1.4.11', latest_version: '1.4.12', has_update: true },
+  ]);
+  assert.match(mixed, /接入其他工具/);
+  assert.match(mixed, /title="重新检测宿主安装与版本更新状态"/);
 });
 
 test('CLI launch command uses pure agy-studio on default gateway port and prefixes CLOUD_CODE_URL only on custom ports', () => {

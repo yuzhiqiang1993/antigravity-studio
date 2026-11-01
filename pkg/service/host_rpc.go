@@ -101,6 +101,7 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 				hosts[i].VersionUpdateURL = verInfo.ReleaseURL
 			}
 		}
+		s.hostManager.InvalidateDetectCache()
 	}
 	return hosts
 }
@@ -367,7 +368,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 		avgLatencyText = fmt.Sprintf("%.1f s", avgLatencySec)
 	}
 
-	hosts := s.hostManager.DetectAll(port)
+	hosts := s.getHosts(false)
 
 	strategy := s.accountPool.GetStrategy()
 	strategyName := "故障转移"
