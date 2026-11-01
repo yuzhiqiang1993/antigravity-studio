@@ -275,7 +275,7 @@ func NewStudioServiceWithDependencies(
 		quotaPoller:      quotaPoller,
 		pricingCatalog:   deps.PricingCatalog,
 		usageRepo:        usageRepo,
-		updateDownloader: update.NewDownloader(""),
+		updateDownloader: update.NewDownloaderWithTransport("", update.SignatureRequired, clientRegistry.GlobalTransport()),
 		prunerStopCh:     make(chan struct{}),
 		closeDone:        make(chan struct{}),
 	}
@@ -415,6 +415,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			}
 		}()
 	}
+	s.startUpdatePoller(ctx)
 }
 
 // Close 幂等停止后台任务并等待服务自有协程退出。

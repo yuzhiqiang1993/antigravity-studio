@@ -147,6 +147,12 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
 
   const hasUpdate = Boolean(activeRelease?.has_update);
 
+  // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
+  const hasCheckedRecently = Boolean(
+    config?.last_check_update_timestamp &&
+    Date.now() - config.last_check_update_timestamp < 7 * 24 * 60 * 60 * 1000,
+  );
+
   const handlePrimaryAction = async () => {
     if (isChecking) return;
     if (hasUpdate) {
@@ -224,8 +230,26 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 >
                   {`${s.settingsNewVersionBadge || '可更新'} v${activeRelease.latest_version}`}
                 </button>
+              ) : config?.ignored_version ? (
+                !isChecking && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await StudioApi.clearIgnoredVersion();
+                      notify.info('已取消忽略，正在重新检查…');
+                      void checkForUpdates(true);
+                    }}
+                    className="rounded-full px-2 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline) 15%, transparent)',
+                      color: 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    {`已忽略 v${config.ignored_version}`}
+                  </button>
+                )
               ) : (
-                !isChecking && appVersion && (
+                !isChecking && appVersion && hasCheckedRecently && (
                   <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
                     {s.settingsLatestVersionBadge || '最新版本'}
                   </span>

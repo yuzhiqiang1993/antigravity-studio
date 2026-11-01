@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
@@ -17,14 +19,18 @@ import (
 // 拉取静态 release 元数据比对 SemVer；结果写回 last_check_update_timestamp 并广播事件。
 func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 	if s.updateChecker == nil {
-		s.updateChecker = update.NewChecker()
+		var transport http.RoundTripper
+		if s.clientRegistry != nil {
+			transport = s.clientRegistry.GlobalTransport()
+		}
+		s.updateChecker = update.NewCheckerWithTransport(transport)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	release, err := s.updateChecker.Check(ctx, model.AppVersion, "")
 	if err != nil {
-		return nil, err
+		return nil, classifyUpdateError(err)
 	}
 	cfg := s.configStore.Get()
 	if release != nil && cfg.IgnoredVersion != nil &&
@@ -74,7 +80,11 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 	}
 	s.mu.Lock()
 	if s.updateDownloader == nil {
-		s.updateDownloader = update.NewDownloader("")
+		var transport http.RoundTripper
+		if s.clientRegistry != nil {
+			transport = s.clientRegistry.GlobalTransport()
+		}
+		s.updateDownloader = update.NewDownloaderWithTransport("", update.SignatureRequired, transport)
 	}
 	release := s.updateRelease
 	asset := s.updateAsset
@@ -132,6 +142,10 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 				FilePath: artifact.FilePath,
 			}
 			s.mu.Unlock()
+			// 清理旧版本安装包
+			if asset != nil {
+				s.updateDownloader.CleanOldUpdateFiles(asset.Name)
+			}
 			if s.eventBus != nil {
 				s.eventBus.EmitUpdateDownloadProgress(s.GetUpdateDownloadState())
 			}
@@ -206,6 +220,15 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	return err
 }
 
+// ClearIgnoredVersion 清除已忽略的版本，下次检查更新时重新提示。
+func (s *StudioService) ClearIgnoredVersion() error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.IgnoredVersion = nil
+		return nil
+	})
+	return err
+}
+
 func (s *StudioService) setUpdateDownloadState(state model.UpdateDownloadState) {
 	s.mu.Lock()
 	s.updateDownloadState = state
@@ -213,4 +236,42 @@ func (s *StudioService) setUpdateDownloadState(state model.UpdateDownloadState) 
 	if s.eventBus != nil {
 		s.eventBus.EmitUpdateDownloadProgress(state)
 	}
+}
+
+// classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。
+func classifyUpdateError(err error) error {
+	msg := err.Error()
+	if strings.Contains(msg, "HTTP 429") || strings.Contains(msg, "HTTP 403") {
+		return fmt.Errorf("[rate_limited] %w", err)
+	}
+	if strings.Contains(msg, "HTTP 4") || strings.Contains(msg, "HTTP 5") {
+		return fmt.Errorf("[server_error] %w", err)
+	}
+	return fmt.Errorf("[network_error] %w", err)
+}
+
+// startUpdatePoller 启动后台定时更新检查。间隔默认 6 小时。
+func (s *StudioService) startUpdatePoller(ctx context.Context) {
+	s.backgroundWG.Add(1)
+	go func() {
+		defer s.backgroundWG.Done()
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cfg := s.configStore.Get()
+				if !cfg.AutoCheckUpdate {
+					continue
+				}
+				result, err := s.CheckForUpdate()
+				if err != nil || result == nil || !result.HasUpdate {
+					continue
+				}
+				// 事件已在 CheckForUpdate 中广播，无需额外处理
+			}
+		}
+	}()
 }

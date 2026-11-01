@@ -155,6 +155,10 @@ export const StudioApi = {
     await StudioService.ignoreUpdateVersion(version);
   },
 
+  clearIgnoredVersion: async (): Promise<void> => {
+    await StudioService.clearIgnoredVersion();
+  },
+
   openExternalURL: async (target: string): Promise<void> => {
     await StudioService.openExternalURL(target);
   },

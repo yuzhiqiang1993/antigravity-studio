@@ -102,6 +102,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       activeRelease: null,
       hasNewVersionBadge: false,
     });
+    notify.info(`已忽略 v${release.latest_version}，可在关于页重新检查更新`);
   },
 
   refreshDownloadState: async () => {
@@ -126,10 +127,12 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       }
     } catch (err: any) {
       const message = err?.message || '更新检查失败';
-      set({ updateRestrictedError: message });
+      const isRateLimited = message.includes('[rate_limited]');
+      const displayMessage = message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
+      set({ updateRestrictedError: displayMessage });
       if (isManual) {
-        set({ showUpdateRestrictedDialog: true });
-        notify.error(`检查更新失败：${message}`);
+        set({ showUpdateRestrictedDialog: isRateLimited });
+        notify.error(`检查更新失败：${displayMessage}`);
       }
     } finally {
       set({ isChecking: false });
