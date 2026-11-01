@@ -42,7 +42,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// 若请求显式指定了已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
 	if s.configStore != nil && explicitModelID != "" {
 		cfg := s.configStore.Get()
-		if _, ok := ResolveBYOKRouteWithIntent(cfg, explicitModelID, RequestWantsImageOutput(bodyBytes)); ok {
+		if _, ok := ResolveBYOKRouteWithIntent(cfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 			s.handleChatCompletions(w, r)
 			return

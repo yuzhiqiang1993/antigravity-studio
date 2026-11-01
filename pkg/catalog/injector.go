@@ -26,7 +26,7 @@ var officialHosts = []string{
 //  3. 注入自定义虚拟模型与上游（`config.providerModelBindings`）；
 //  4. 把官方 URL 重写为本地代理端口；
 //  5. 格式化输出（2 空格缩进）。
-func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int) (string, error) {
+func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, extraOfficialOccupiedOpt ...map[string]bool) (string, error) {
 	rawBody = strings.TrimSpace(rawBody)
 	if rawBody == "" {
 		return "", fmt.Errorf("原始官方目录报文为空")
@@ -44,14 +44,19 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int) (
 		return marshalIndent(root)
 	}
 
+	// 在剔除已禁用官方模型前提取全部官方运行期槽位，确保启停官方模型时 BYOK 槽位稳定不冲突
+	officialOccupied := mergeRuntimeIDMaps(
+		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root)}, extraOfficialOccupiedOpt...)...,
+	)
+
 	// 1. 剔除已禁用官方模型
 	removeDisabledOfficialModels(root, cfg.DisabledOfficialCatalogModelIDs)
 
 	// 2. 注入官方模型压缩策略
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
-	// 3. 注入自定义虚拟模型与上游
-	InjectCustomModels(root, cfg)
+	// 3. 注入自定义虚拟模型与上游（实时避让官方运行期槽位）
+	InjectCustomModels(root, cfg, officialOccupied)
 
 	// 4. 重写官方 URL 为本地代理端口
 	proxyTarget := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
@@ -69,6 +74,79 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int) (
 		return rewritten, nil
 	}
 	return marshalIndent(final)
+}
+
+// CollectOfficialRuntimeModelIDs 提取目录根对象中所有官方模型占用的运行期 ID（"model" 字段）。
+func CollectOfficialRuntimeModelIDs(root map[string]any, excludedCatalogIDs ...string) map[string]bool {
+	if len(root) == 0 {
+		return nil
+	}
+	excluded := make(map[string]bool, len(excludedCatalogIDs))
+	for _, id := range excludedCatalogIDs {
+		if norm := model.NormalizeModelID(id); norm != "" {
+			excluded[norm] = true
+		}
+	}
+
+	response := responseRoot(root)
+	out := make(map[string]bool)
+	recordItem := func(catalogID string, item map[string]any) {
+		if catalogID != "" && excluded[model.NormalizeModelID(catalogID)] {
+			return
+		}
+		rawRuntime, _ := item["model"].(string)
+		if strings.TrimSpace(rawRuntime) == "" {
+			rawRuntime, _ = item["runtimeModelId"].(string)
+		}
+		if norm := model.NormalizeModelID(rawRuntime); norm != "" {
+			out[norm] = true
+		}
+	}
+
+	switch models := response["models"].(type) {
+	case map[string]any:
+		for rawID, rawVal := range models {
+			if item, ok := rawVal.(map[string]any); ok {
+				recordItem(rawID, item)
+			}
+		}
+	case []any:
+		for _, rawVal := range models {
+			if item, ok := rawVal.(map[string]any); ok {
+				id, _ := item["id"].(string)
+				recordItem(id, item)
+			}
+		}
+	}
+	return out
+}
+
+// CollectOfficialRuntimeModelIDsFromRaw 从原始官方目录 JSON 文本提取官方占用的运行期 ID。
+func CollectOfficialRuntimeModelIDsFromRaw(rawBody string, excludedCatalogIDs ...string) map[string]bool {
+	rawBody = strings.TrimSpace(rawBody)
+	if rawBody == "" {
+		return nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(rawBody), &root); err != nil {
+		return nil
+	}
+	return CollectOfficialRuntimeModelIDs(root, excludedCatalogIDs...)
+}
+
+func mergeRuntimeIDMaps(sets ...map[string]bool) map[string]bool {
+	out := make(map[string]bool)
+	for _, s := range sets {
+		for k, v := range s {
+			if !v {
+				continue
+			}
+			if norm := model.NormalizeModelID(k); norm != "" {
+				out[norm] = true
+			}
+		}
+	}
+	return out
 }
 
 // removeDisabledOfficialModels 从目录报文中剔除用户已禁用的官方模型。

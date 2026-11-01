@@ -124,6 +124,35 @@ func (s *Server) SetCatalogProbe(cp *catalog.Probe) {
 	s.catalogProbe = cp
 }
 
+func (s *Server) officialRuntimeModelIDs() map[string]bool {
+	s.mu.RLock()
+	probe := s.catalogProbe
+	s.mu.RUnlock()
+	if probe == nil {
+		return nil
+	}
+	return probe.OfficialRuntimeModelIDs()
+}
+
+func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppConfig) map[string]bool {
+	s.mu.RLock()
+	probe := s.catalogProbe
+	s.mu.RUnlock()
+	if probe == nil {
+		return nil
+	}
+	var excluded []string
+	if cfg != nil {
+		for _, v := range cfg.ModelRouteVariants {
+			if k := model.CatalogKey(v); k != "" {
+				excluded = append(excluded, k)
+			}
+		}
+	}
+	probe.RecordOfficialRuntimeIDsFromRaw(rawBody, excluded...)
+	return probe.OfficialRuntimeModelIDs()
+}
+
 // buildHttpClient 构造无账号上下文时的上游客户端（官方目录拉取等控制面链路）。
 //
 // 出站代理选路统一由 network.Registry 的动态 Proxy 函数负责：优先复用注册表

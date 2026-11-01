@@ -60,6 +60,9 @@ type Probe struct {
 	// snapshot 最近一次解析后的完整快照（含 tierGroups / roleModelIds / replacements）
 	snapshot model.OfficialCatalogSnapshot
 
+	// officialRuntimeIDs 已观测到的官方模型运行期槽位集合（如 MODEL_PLACEHOLDER_M403）
+	officialRuntimeIDs map[string]bool
+
 	// httpClient 上游 HTTP 客户端
 	httpClient HTTPDoer
 
@@ -151,6 +154,39 @@ func (p *Probe) Clear() {
 	p.rawBody = ""
 	p.models = nil
 	p.snapshot = model.OfficialCatalogSnapshot{}
+	p.officialRuntimeIDs = nil
+}
+
+// OfficialRuntimeModelIDs 返回已观测到的官方模型运行期 ID 集合副本。
+func (p *Probe) OfficialRuntimeModelIDs() map[string]bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if len(p.officialRuntimeIDs) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(p.officialRuntimeIDs))
+	for k, v := range p.officialRuntimeIDs {
+		if v {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// RecordOfficialRuntimeIDsFromRaw 从上游目录报文中提取官方运行期槽位并增量并入已知集合。
+func (p *Probe) RecordOfficialRuntimeIDsFromRaw(body string, excludedModelIDs ...string) {
+	observed := CollectOfficialRuntimeModelIDsFromRaw(body, excludedModelIDs...)
+	if len(observed) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.officialRuntimeIDs == nil {
+		p.officialRuntimeIDs = make(map[string]bool, len(observed))
+	}
+	for k := range observed {
+		p.officialRuntimeIDs[k] = true
+	}
 }
 
 // SetRawCatalog 写入并解析一份原始官方目录报文。
@@ -185,10 +221,28 @@ func (p *Probe) SetRawCatalog(body string, excludedModelIDs []string) error {
 		incoming = append(incoming, m)
 	}
 
+	observedRuntimeIDs := CollectOfficialRuntimeModelIDsFromRaw(body, excludedModelIDs...)
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.rawBody = body
+	if len(observedRuntimeIDs) > 0 {
+		if p.officialRuntimeIDs == nil {
+			p.officialRuntimeIDs = make(map[string]bool, len(observedRuntimeIDs))
+		}
+		for k := range observedRuntimeIDs {
+			p.officialRuntimeIDs[k] = true
+		}
+	}
+	for _, m := range incoming {
+		if norm := model.NormalizeModelID(m.RuntimeModelID); norm != "" {
+			if p.officialRuntimeIDs == nil {
+				p.officialRuntimeIDs = make(map[string]bool)
+			}
+			p.officialRuntimeIDs[norm] = true
+		}
+	}
 
 	// 服务端声明废弃的模型仍保留在列表中并标记 IsDeprecated，由展示层与下发层各自处理，
 	// 这里不再额外过滤，保证「接口返回什么就有什么」。

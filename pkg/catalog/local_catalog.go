@@ -45,8 +45,14 @@ func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool) (string, error) 
 // 1:1 对齐 CMP `CatalogInjector.injectCustomModels(root, config, includeTiered = true)`：
 // 与本地目录共用同一套条目构造（catalogKey = 变体 ID），并补齐角色引用与分层档位引用。
 // 官方目录（含 response 信封）与本地目录（models 数组/字典）两种形态都支持。
-func InjectCustomModels(root map[string]any, cfg *model.AppConfig) {
-	entries, needsOverride := buildLocalCatalogEntries(cfg)
+func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) {
+	if cfg == nil {
+		return
+	}
+	officialOccupied := mergeRuntimeIDMaps(
+		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root, customCatalogKeys(cfg)...)}, officialOccupiedOpt...)...,
+	)
+	entries, needsOverride := buildLocalCatalogEntries(cfg, officialOccupied)
 	if len(entries) == 0 && !needsOverride {
 		return
 	}
@@ -76,6 +82,19 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig) {
 	for key, value := range final {
 		root[key] = value
 	}
+}
+
+func customCatalogKeys(cfg *model.AppConfig) []string {
+	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(cfg.ModelRouteVariants))
+	for _, v := range cfg.ModelRouteVariants {
+		if k := model.CatalogKey(v); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // HasCustomModels 判断配置中是否存在可注入的自定义模型。
@@ -120,9 +139,13 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 //
 // 1:1 对齐 Kotlin `CatalogInjector.injectCustomModels` 中
 // `customCatalogEntries(config, includeTiered = false, ...)` 的调用与判定。
-func buildLocalCatalogEntries(cfg *model.AppConfig) ([]map[string]any, bool) {
+func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) ([]map[string]any, bool) {
 	policy := cfg.SubagentModelPolicy
 	needsOverride := policy.OverridesCatalog()
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(
+		cfg.ModelRouteVariants,
+		mergeRuntimeIDMaps(officialOccupiedOpt...),
+	)
 
 	var entries []map[string]any
 	for i := range cfg.ModelRouteVariants {
@@ -143,6 +166,9 @@ func buildLocalCatalogEntries(cfg *model.AppConfig) ([]map[string]any, bool) {
 		}
 		if !variant.Enabled || !binding.Enabled {
 			continue
+		}
+		if effectiveID, ok := effectiveRuntimeIDs[variant.VariantID]; ok && effectiveID != "" {
+			variant.RuntimeModelID = effectiveID
 		}
 		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), false)
 		entries = append(entries, entry)

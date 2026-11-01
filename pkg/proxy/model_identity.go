@@ -11,8 +11,8 @@ import (
 // 对齐 CMP `resolveLogModelDisplayName + resolveLogInferenceTier`：
 // 优先使用变体/绑定的 displayName，并按推理档位追加 (High) 等后缀，
 // 避免中枢出现 byok-xxx-db498837 这类内部 ID。
-func ResolveTopologyModelLabel(cfg model.AppConfig, requestedModelID string, body []byte) string {
-	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(body))
+func ResolveTopologyModelLabel(cfg model.AppConfig, requestedModelID string, body []byte, officialOccupiedOpt ...map[string]bool) string {
+	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(body), officialOccupiedOpt...)
 	if !ok || route.Variant == nil || route.Binding == nil {
 		return requestedModelID
 	}

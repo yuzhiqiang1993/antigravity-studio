@@ -41,6 +41,7 @@ func ResolveBYOKRouteWithIntent(
 	cfg model.AppConfig,
 	requestedModelID string,
 	wantsImageOutput bool,
+	officialOccupiedOpt ...map[string]bool,
 ) (*BYOKRoute, bool) {
 	if requestedModelID == "" {
 		return nil, false
@@ -56,19 +57,31 @@ func ResolveBYOKRouteWithIntent(
 		providersByID[p.ID] = p
 	}
 
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg.ModelRouteVariants, officialOccupiedOpt...)
+	withEffectiveRuntime := func(v *model.ModelRouteVariant) *model.ModelRouteVariant {
+		if v == nil {
+			return nil
+		}
+		copied := *v
+		if effectiveID, ok := effectiveRuntimeIDs[copied.VariantID]; ok && effectiveID != "" {
+			copied.RuntimeModelID = effectiveID
+		}
+		return &copied
+	}
+
 	// 请求 ID 归一化，并准备不带上下文窗口后缀的形式
 	// （1:1 对齐 Kotlin requestedModelId / strippedRequestedModelId）
 	normalizedRequestID := model.NormalizeModelID(requestedModelID)
 	strippedRequestID := model.StripContextWindowSuffix(normalizedRequestID)
 
-	// 通过 acceptedIds 统一匹配：覆盖 variantId / runtimeModelId / catalogModelId
+	// 通过 acceptedIds 统一匹配：覆盖 variantId / 生效 runtimeModelId / catalogModelId
 	// （含各自的上下文窗口剥离形式）
 	var matched *model.ModelRouteVariant
 	for i := range cfg.ModelRouteVariants {
-		v := &cfg.ModelRouteVariants[i]
-		for _, accepted := range model.AcceptedIDs(*v) {
+		candidate := withEffectiveRuntime(&cfg.ModelRouteVariants[i])
+		for _, accepted := range model.AcceptedIDs(*candidate) {
 			if accepted == normalizedRequestID || accepted == strippedRequestID {
-				matched = v
+				matched = candidate
 				break
 			}
 		}
@@ -85,14 +98,14 @@ func ResolveBYOKRouteWithIntent(
 				continue
 			}
 			if member := resolveSyntheticTieredVariant(cfg, candidate, bindingByID, providersByID); member != nil {
-				if route, ok := buildBYOKRoute(member, bindingByID, providersByID); ok {
+				if route, ok := buildBYOKRoute(withEffectiveRuntime(member), bindingByID, providersByID); ok {
 					return route, true
 				}
 			}
 			return nil, false
 		}
 		if imageVariant := resolveImageGenerationVariant(cfg, normalizedRequestID, wantsImageOutput, bindingByID, providersByID); imageVariant != nil {
-			return buildBYOKRoute(imageVariant, bindingByID, providersByID)
+			return buildBYOKRoute(withEffectiveRuntime(imageVariant), bindingByID, providersByID)
 		}
 		return nil, false
 	}
@@ -105,7 +118,7 @@ func ResolveBYOKRouteWithIntent(
 	// （1:1 对齐 Kotlin RouteResolver.resolveTierMember）
 	if matched.Kind == model.ModelVariantTiered {
 		if member := resolveTierMember(cfg, matched, bindingByID, providersByID); member != nil {
-			if route, ok := buildBYOKRoute(member, bindingByID, providersByID); ok {
+			if route, ok := buildBYOKRoute(withEffectiveRuntime(member), bindingByID, providersByID); ok {
 				return route, true
 			}
 		}
