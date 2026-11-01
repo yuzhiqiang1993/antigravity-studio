@@ -49,7 +49,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   const recognizedCount = parsedEntries.length;
 
   const resetAll = () => {
-    if (isAuthorizing) {
+    if (isAuthorizing || authUrl) {
       StudioApi.cancelOAuthFlow().catch(() => {});
     }
     setMode('BROWSER_OAUTH');

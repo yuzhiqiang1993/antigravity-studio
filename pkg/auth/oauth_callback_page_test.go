@@ -7,12 +7,17 @@ import (
 	"testing"
 )
 
-// 回调页必须带上应用图标，且图标能由同一个回调服务器返回。
+// 回调页必须内联应用图标 Data URI（避免回调后临时监听立即关闭导致二次请求 /app-icon.png 破图），
+// 同时保留 /app-icon.png 路由。
 func TestOAuthCallbackPageServesAppIcon(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeOAuthCallbackPage(rec, http.StatusOK, true, "授权成功", "消息", "提示")
-	if !strings.Contains(rec.Body.String(), `src="/app-icon.png"`) {
-		t.Fatal("回调页未引用应用图标")
+	dataURI := getAppIconDataURI()
+	if !strings.HasPrefix(dataURI, "data:image/png;base64,") || len(dataURI) <= len("data:image/png;base64,") {
+		t.Fatal("应用图标 Data URI 为空")
+	}
+	if !strings.Contains(rec.Body.String(), `src="`+dataURI+`"`) {
+		t.Fatal("回调页未内联应用图标 Data URI")
 	}
 
 	iconRec := httptest.NewRecorder()
