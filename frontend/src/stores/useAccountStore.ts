@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import type { QuotaRefreshResult } from '../mygo';
+import type { AccountModelTab, AccountsSortMode, AccountsSortDirection } from '../screens/Accounts/types';
+import type { TierFilterValue } from '../screens/Accounts/tierResolver';
 
 export interface AccountState {
   accounts: AccountInfo[];
@@ -11,9 +13,19 @@ export interface AccountState {
   loading: boolean;
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
-  activeTab: 'gemini' | 'claude';
+
+  /** 账号页面：模型族分段 (Gemini / Claude)，切页后保留 */
+  modelTab: AccountModelTab;
+  /** 账号页面：搜索关键词，切页后保留 */
   searchQuery: string;
-  sortOrder: 'priority' | 'quota_desc' | 'reset_asc';
+  /** 账号页面：标签筛选，切页后保留 */
+  selectedTag: string | null;
+  /** 账号页面：层级筛选，切页后保留 */
+  tierFilter: TierFilterValue;
+  /** 账号页面：排序模式，切页后保留 */
+  sortMode: AccountsSortMode;
+  /** 账号页面：排序方向，切页后保留 */
+  sortDirection: AccountsSortDirection;
 
   isRelayModalOpen: boolean;
   isSwitchModalOpen: boolean;
@@ -31,9 +43,12 @@ export interface AccountState {
   deleteAccount: (id: string) => Promise<void>;
   saveAccount: (account: AccountInfo) => Promise<void>;
 
-  setActiveTab: (tab: 'gemini' | 'claude') => void;
+  setModelTab: (tab: AccountModelTab) => void;
   setSearchQuery: (query: string) => void;
-  setSortOrder: (order: 'priority' | 'quota_desc' | 'reset_asc') => void;
+  setSelectedTag: (tag: string | null) => void;
+  setTierFilter: (value: TierFilterValue) => void;
+  setSortMode: (mode: AccountsSortMode) => void;
+  setSortDirection: (direction: AccountsSortDirection) => void;
   setRelayModalOpen: (open: boolean) => void;
   setSwitchModalOpen: (open: boolean) => void;
   setAnomalyModalOpen: (open: boolean, account?: AccountInfo | null) => void;
@@ -128,9 +143,12 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     loading: false,
     isRefreshingAll: false,
     refreshingAccountIds: new Set<string>(),
-    activeTab: 'gemini',
+    modelTab: 'GEMINI',
     searchQuery: '',
-    sortOrder: 'priority',
+    selectedTag: null,
+    tierFilter: 'ALL',
+    sortMode: 'DEFAULT',
+    sortDirection: 'DESC',
 
     isRelayModalOpen: false,
     isSwitchModalOpen: false,
@@ -230,9 +248,12 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       await get().fetchAccounts();
     },
 
-    setActiveTab: (activeTab) => set({ activeTab }),
+    setModelTab: (modelTab) => set({ modelTab }),
     setSearchQuery: (searchQuery) => set({ searchQuery }),
-    setSortOrder: (sortOrder) => set({ sortOrder }),
+    setSelectedTag: (selectedTag) => set({ selectedTag }),
+    setTierFilter: (tierFilter) => set({ tierFilter }),
+    setSortMode: (sortMode) => set({ sortMode }),
+    setSortDirection: (sortDirection) => set({ sortDirection }),
     setRelayModalOpen: (isRelayModalOpen) => set({ isRelayModalOpen }),
     setSwitchModalOpen: (isSwitchModalOpen) => set({ isSwitchModalOpen }),
     setAnomalyModalOpen: (isAnomalyModalOpen, anomalyAccount = null) =>

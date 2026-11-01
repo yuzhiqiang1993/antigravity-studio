@@ -15,8 +15,6 @@ import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { AccountCard } from './AccountCard';
 import {
-  AccountsSortDirection,
-  AccountsSortMode,
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
   type AccountModelTab,
@@ -37,7 +35,7 @@ import {
 import { calculateDisplayAccounts } from './displaySorter';
 import { runtimeSchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
-import { TierFilterChips, type TierFilterOption, type TierFilterValue } from './TierFilterChips';
+import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
@@ -94,18 +92,24 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     if (!isDebugMode) setDebugAccount(null);
   }, [isDebugMode]);
 
-  // 1. 模型族分段选项 (Gemini / Claude)
-  const [modelTab, setModelTab] = useState<AccountModelTab>('GEMINI');
+  // 1. 模型族分段选项 (Gemini / Claude) — 提升至 store，切页后保留
+  const modelTab = useAccountStore((s) => s.modelTab);
+  const setModelTab = useAccountStore((s) => s.setModelTab);
 
   // 2. 搜索与筛选
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
+  const searchQuery = useAccountStore((s) => s.searchQuery);
+  const setSearchQuery = useAccountStore((s) => s.setSearchQuery);
+  const selectedTag = useAccountStore((s) => s.selectedTag);
+  const setSelectedTag = useAccountStore((s) => s.setSelectedTag);
+  const tierFilter = useAccountStore((s) => s.tierFilter);
+  const setTierFilter = useAccountStore((s) => s.setTierFilter);
 
 
   // 3. 排序模式与升降序
-  const [sortMode, setSortMode] = useState<AccountsSortMode>('DEFAULT');
-  const [sortDirection, setSortDirection] = useState<AccountsSortDirection>('DESC');
+  const sortMode = useAccountStore((s) => s.sortMode);
+  const setSortMode = useAccountStore((s) => s.setSortMode);
+  const sortDirection = useAccountStore((s) => s.sortDirection);
+  const setSortDirection = useAccountStore((s) => s.setSortDirection);
 
   // 4. 脱敏模式（对齐 CMP 全局 ActivityRepository.isPrivacyMode）
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
