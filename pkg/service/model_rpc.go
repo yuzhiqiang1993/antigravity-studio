@@ -25,7 +25,33 @@ func (s *StudioService) loadOfficialCatalogCache() {
 	if data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile()); err == nil && len(data) > 0 {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
 		_ = s.catalogProbe.SetRawCatalog(string(data), nil)
+		s.reconcileCustomRuntimeModelIDs()
 	}
+}
+
+func (s *StudioService) officialRuntimeModelIDs() map[string]bool {
+	if s.catalogProbe == nil {
+		return nil
+	}
+	return s.catalogProbe.OfficialRuntimeModelIDs()
+}
+
+func (s *StudioService) reconcileCustomRuntimeModelIDs() {
+	if s.configStore == nil {
+		return
+	}
+	officialIDs := s.officialRuntimeModelIDs()
+	if len(officialIDs) == 0 {
+		return
+	}
+	snapshot := s.configStore.Get()
+	if !model.MigrateCustomRuntimeModelIDs(&snapshot, officialIDs) {
+		return
+	}
+	_, _ = s.updateConfig(func(cfg *model.AppConfig) error {
+		model.MigrateCustomRuntimeModelIDs(cfg, officialIDs)
+		return nil
+	})
 }
 
 // TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
@@ -164,7 +190,7 @@ func (s *StudioService) GetOfficialCatalogModified() string {
 	port := s.gatewayPort()
 	cfg := s.configStore.Get()
 
-	modified, err := catalog.BuildModifiedCatalog(raw, &cfg, port)
+	modified, err := catalog.BuildModifiedCatalog(raw, &cfg, port, s.officialRuntimeModelIDs())
 	if err != nil {
 		return raw
 	}
@@ -377,6 +403,7 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
+	officialIDs := s.officialRuntimeModelIDs()
 	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
 		// 1. 更新或添加 Provider
 		foundProvider := false
@@ -393,7 +420,7 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 
 		// 2. 同步 Provider 与其绑定：重建路由变体，使 BYOK 模型可被
 		// 目录注入与代理路由解析真实消费。
-		syncResult, err := model.SynchronizeProviderModels(cfg, provider, bindings)
+		syncResult, err := model.SynchronizeProviderModels(cfg, provider, bindings, officialIDs)
 		if err != nil {
 			return err
 		}
@@ -867,10 +894,13 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	// 仅排除自定义模型（BYOK 注入的 catalog key），**不排除**用户手动禁用的官方模型。
 	// 禁用状态只在下发 IDE 的报文里由 `removeDisabledOfficialModels` 生效，
 	// 这样模型卡片仍会展示已禁用模型（仅样式不同），用户可随时重新启用。
-	excludedModelIDs := make([]string, 0, len(cfg.ModelRouteVariants))
+	excludedModelIDs := make([]string, 0, len(cfg.ModelRouteVariants)*2)
 	for _, variant := range cfg.ModelRouteVariants {
 		if variant.VariantID != "" {
 			excludedModelIDs = append(excludedModelIDs, variant.VariantID)
+		}
+		if k := model.CatalogKey(variant); k != "" {
+			excludedModelIDs = append(excludedModelIDs, k)
 		}
 	}
 
@@ -884,6 +914,7 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("同步官方模型失败: %w", err)
 	}
+	s.reconcileCustomRuntimeModelIDs()
 
 	// 持久化到本地磁盘缓存，保障下次启动时直接呈现真实快照
 	if s.paths != nil && s.catalogProbe.RawBody() != "" {

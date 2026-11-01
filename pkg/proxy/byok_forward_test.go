@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -454,5 +455,52 @@ func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
 	}
 	if activity.TotalTokens == nil || *activity.TotalTokens != 8 {
 		t.Fatalf("total tokens = %v, want 8", activity.TotalTokens)
+	}
+}
+
+func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
+	const rawCatalog = `{"response":{"models":{
+		"claude-sonnet-5-5-low":{"model":"MODEL_PLACEHOLDER_M403","displayName":"Claude Sonnet 5.5 (Low)"}
+	}}}`
+	officialOccupied := catalog.CollectOfficialRuntimeModelIDsFromRaw(rawCatalog)
+	cfg := model.AppConfig{
+		Providers: []model.Provider{{ID: "p-ds", Name: "DeepSeek", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}},
+		ProviderModelBindings: []model.ProviderModelBinding{{
+			BindingID: "b-ds", ProviderConfigID: "p-ds", ProviderModelID: "deepseek-v4.1-flash", Enabled: true,
+		}},
+		ModelRouteVariants: []model.ModelRouteVariant{{
+			VariantID: "v-ds-low", BindingID: strPtr("b-ds"),
+			CatalogModelID: "byok-deepseek-low", RuntimeModelID: "MODEL_PLACEHOLDER_M403",
+			Kind: model.ModelVariantReasoningVariant, Enabled: true,
+		}},
+	}
+
+	// 官方 M403 请求绝不能被遗留冲突 BYOK 配置劫持
+	if route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, "MODEL_PLACEHOLDER_M403", false, officialOccupied); ok {
+		t.Fatalf("official runtime slot M403 hijacked by BYOK route: %+v", route)
+	}
+
+	// 按 catalog_model_id 或目录注入后的新运行期槽位均可精准命中同一 BYOK 变体
+	modified, err := catalog.BuildModifiedCatalog(rawCatalog, &cfg, 8321, officialOccupied)
+	if err != nil {
+		t.Fatalf("BuildModifiedCatalog: %v", err)
+	}
+	var doc struct {
+		Response struct {
+			Models map[string]map[string]any `json:"models"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(modified), &doc); err != nil {
+		t.Fatalf("decode modified catalog: %v", err)
+	}
+	injectedSlot, _ := doc.Response.Models["byok-deepseek-low"]["model"].(string)
+	if injectedSlot == "" || injectedSlot == "MODEL_PLACEHOLDER_M403" {
+		t.Fatalf("unexpected injected slot: %q", injectedSlot)
+	}
+	for _, reqID := range []string{"byok-deepseek-low", injectedSlot} {
+		route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, reqID, false, officialOccupied)
+		if !ok || route.VariantID != "v-ds-low" || route.Variant.RuntimeModelID != injectedSlot {
+			t.Fatalf("ResolveBYOKRouteWithIntent(%q) = (%+v, %v), want v-ds-low with slot %q", reqID, route, ok, injectedSlot)
+		}
 	}
 }

@@ -119,7 +119,9 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 			break
 		}
 
-		modified, buildErr := catalog.BuildModifiedCatalog(string(body), &cfg, proxyPort)
+		rawStr := string(body)
+		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
+		modified, buildErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs)
 		if buildErr != nil {
 			fallback("目录注入失败: " + buildErr.Error())
 			return
@@ -279,7 +281,8 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 				_ = probe.SetRawCatalog(rawStr, nil)
 			}
 		}
-		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, s.actualPort); modErr == nil && modified != "" {
+		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
+		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, s.actualPort, officialIDs); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return
@@ -298,7 +301,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		cachedRaw = strings.TrimSpace(probe.RawBody())
 	}
 	if cachedRaw != "" {
-		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, s.actualPort); modErr == nil && modified != "" {
+		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, s.actualPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return

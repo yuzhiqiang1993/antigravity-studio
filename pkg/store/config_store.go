@@ -134,6 +134,9 @@ func (s *ConfigStore) load() error {
 		cfg.QuotaBackgroundIntervalSeconds = 1800
 		migrated = true
 	}
+	if model.MigrateCustomRuntimeModelIDs(&cfg) {
+		migrated = true
+	}
 	if migrated {
 		return s.saveLocked(cfg)
 	}

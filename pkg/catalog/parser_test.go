@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -110,5 +111,51 @@ func TestParseCatalogSnapshotDefaultAgentAndInvalidInput(t *testing.T) {
 		if err != nil || snapshot.DefaultAgentModelID != "enabled" || !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"enabled"}) {
 			t.Fatalf("enabled default agent behavior changed: %+v, %v", snapshot, err)
 		}
+	}
+}
+
+func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
+	const rawCatalog = `{"response":{"models":{
+		"claude-sonnet-5-5-low":{"model":"MODEL_PLACEHOLDER_M403","displayName":"Claude Sonnet 5.5 (Low)","roles":["agent"]},
+		"future-official-high":{"model":"MODEL_PLACEHOLDER_M999","displayName":"Future Official","roles":["agent"]}
+	}}}`
+	bindingID := "binding-ds"
+	cfg := model.AppConfig{
+		Providers: []model.Provider{{ID: "p-ds", Name: "DeepSeek", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}},
+		ProviderModelBindings: []model.ProviderModelBinding{{
+			BindingID: bindingID, ProviderConfigID: "p-ds", ProviderModelID: "deepseek-v4.1-flash",
+			DisplayName: "Deepseek-V4.1-Flash", Enabled: true,
+			Capabilities: model.ModelCapabilities{Roles: []model.ModelRole{model.ModelRoleAgent}},
+		}},
+		ModelRouteVariants: []model.ModelRouteVariant{
+			{VariantID: "v-ds-low", BindingID: &bindingID, CatalogModelID: "byok-deepseek-low", RuntimeModelID: "MODEL_PLACEHOLDER_M403", DisplayName: "Deepseek-V4.1-Flash (Low)", Kind: model.ModelVariantReasoningVariant, Enabled: true},
+			{VariantID: "v-ds-high", BindingID: &bindingID, CatalogModelID: "byok-deepseek-high", RuntimeModelID: "MODEL_PLACEHOLDER_M999", DisplayName: "Deepseek-V4.1-Flash (High)", Kind: model.ModelVariantReasoningVariant, Enabled: true},
+		},
+	}
+
+	modified, err := BuildModifiedCatalog(rawCatalog, &cfg, 8321)
+	if err != nil {
+		t.Fatalf("BuildModifiedCatalog: %v", err)
+	}
+	var parsed struct {
+		Response struct {
+			Models map[string]map[string]any `json:"models"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(modified), &parsed); err != nil {
+		t.Fatalf("decode modified catalog: %v", err)
+	}
+	models := parsed.Response.Models
+	if got := models["claude-sonnet-5-5-low"]["model"]; got != "MODEL_PLACEHOLDER_M403" {
+		t.Fatalf("official claude model slot altered: %v", got)
+	}
+	lowSlot, _ := models["byok-deepseek-low"]["model"].(string)
+	highSlot, _ := models["byok-deepseek-high"]["model"].(string)
+	if lowSlot == "" || highSlot == "" || lowSlot == highSlot {
+		t.Fatalf("invalid BYOK runtime slots: low=%q high=%q", lowSlot, highSlot)
+	}
+	if lowSlot == "MODEL_PLACEHOLDER_M403" || lowSlot == "MODEL_PLACEHOLDER_M999" ||
+		highSlot == "MODEL_PLACEHOLDER_M403" || highSlot == "MODEL_PLACEHOLDER_M999" {
+		t.Fatalf("BYOK runtime slots collided with official slots: low=%q high=%q", lowSlot, highSlot)
 	}
 }

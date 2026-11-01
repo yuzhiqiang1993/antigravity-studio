@@ -79,9 +79,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
 	var byokRoute *BYOKRoute
+	officialIDs := s.officialRuntimeModelIDs()
 	if s.configStore != nil {
 		cfg := s.configStore.Get()
-		byokRoute, _ = ResolveBYOKRouteWithIntent(cfg, modelID, RequestWantsImageOutput(bodyBytes))
+		byokRoute, _ = ResolveBYOKRouteWithIntent(cfg, modelID, RequestWantsImageOutput(bodyBytes), officialIDs)
 	}
 	isBYOK := byokRoute != nil
 
@@ -126,7 +127,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 拓扑卡片展示可读模型名（含推理档位），而不是内部 variant/catalog ID
 		topologyLabel := modelID
 		if s.configStore != nil {
-			topologyLabel = ResolveTopologyModelLabel(s.configStore.Get(), modelID, bodyBytes)
+			topologyLabel = ResolveTopologyModelLabel(s.configStore.Get(), modelID, bodyBytes, officialIDs)
 		}
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
 		if isBYOK {
@@ -386,7 +387,7 @@ func (s *Server) forwardBYOK(
 	// 请求体已在入参中给出：据此判断显式生图意图，
 	// 使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
 	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
-	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(bodyBytes))
+	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs())
 	if !ok {
 		markFailure("STUDIO_PROXY", fmt.Errorf("模型未配置可用的 Provider 路由: %s", requestedModelID))
 		http.Error(w, fmt.Sprintf("模型未配置可用的 Provider 路由: %s", requestedModelID), http.StatusNotFound)

@@ -78,3 +78,66 @@ func TestSynchronizeProviderModelsKeepsBindingIdentityAndProviderIsolation(t *te
 		t.Fatalf("repeated synchronization changed stable identities:\nfirst:  %+v\nsecond: %+v", first, second)
 	}
 }
+
+func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T) {
+	provider := Provider{ID: "provider-ds", Protocol: ProtocolOpenAIChatCompletions, Enabled: true}
+	selected := []ProviderModelBinding{{
+		BindingID: "binding-ds", ProviderConfigID: provider.ID, ProviderModelID: "deepseek-v4.1-flash", Enabled: true,
+		Capabilities: ModelCapabilities{Reasoning: ReasoningCapability{Levels: map[string]any{
+			"low": map[string]any{}, "medium": map[string]any{}, "high": map[string]any{},
+		}}},
+	}}
+	officialOccupied := map[string]bool{
+		"MODEL_PLACEHOLDER_M403": true,
+		"MODEL_PLACEHOLDER_M999": true,
+	}
+	primarySeed := provider.ID + "\x00" + selected[0].ProviderModelID
+	officialOccupied[hashedRuntimeModelID(primarySeed)] = true
+
+	cfg := AppConfig{}
+	res, err := SynchronizeProviderModels(&cfg, provider, selected, officialOccupied)
+	if err != nil {
+		t.Fatalf("SynchronizeProviderModels: %v", err)
+	}
+	if len(res.ModelRouteVariants) != 3 {
+		t.Fatalf("variants len = %d, want 3", len(res.ModelRouteVariants))
+	}
+
+	seen := map[string]bool{}
+	for _, v := range res.ModelRouteVariants {
+		if officialOccupied[v.RuntimeModelID] {
+			t.Fatalf("variant collided with official runtime id: %s", v.RuntimeModelID)
+		}
+		slot, ok := parsePlaceholderSlot(v.RuntimeModelID)
+		if !ok || slot < customRuntimeIDPreferredStart || slot >= customRuntimeIDPreferredEnd {
+			t.Fatalf("runtime id %q outside preferred high range [%d, %d)", v.RuntimeModelID, customRuntimeIDPreferredStart, customRuntimeIDPreferredEnd)
+		}
+		if seen[v.RuntimeModelID] {
+			t.Fatalf("duplicate runtime id %q", v.RuntimeModelID)
+		}
+		seen[v.RuntimeModelID] = true
+	}
+	// 首选散列槽位与 M999 均被官方占用后，倒序分配应依次命中 M998, M997, M996
+	wantDescending := []string{"MODEL_PLACEHOLDER_M998", "MODEL_PLACEHOLDER_M997", "MODEL_PLACEHOLDER_M996"}
+	for i, want := range wantDescending {
+		if res.ModelRouteVariants[i].RuntimeModelID != want {
+			t.Fatalf("variant[%d].RuntimeModelID = %q, want %q", i, res.ModelRouteVariants[i].RuntimeModelID, want)
+		}
+	}
+
+	// 验证未来官方新增占用 M997 时，MigrateCustomRuntimeModelIDs 仅迁移冲突项且二次调用幂等
+	cfg.ProviderModelBindings = res.ProviderModelBindings
+	cfg.ModelRouteVariants = res.ModelRouteVariants
+	officialOccupied["MODEL_PLACEHOLDER_M997"] = true
+	if !MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
+		t.Fatal("expected migration when official catalog occupies M997")
+	}
+	if cfg.ModelRouteVariants[0].RuntimeModelID != "MODEL_PLACEHOLDER_M998" ||
+		cfg.ModelRouteVariants[2].RuntimeModelID != "MODEL_PLACEHOLDER_M996" ||
+		officialOccupied[cfg.ModelRouteVariants[1].RuntimeModelID] {
+		t.Fatalf("unexpected post-migration runtime ids: %+v", cfg.ModelRouteVariants)
+	}
+	if MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
+		t.Fatal("MigrateCustomRuntimeModelIDs must be idempotent")
+	}
+}
