@@ -19,10 +19,11 @@ mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
 const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/screens/Settings/dialogs/UpdateDialog.tsx');
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
-const release = (name = '', signed = true) => ({
+const release = (name = '', signed = true, canLaunch = false, canAutoInstall = false) => ({
   has_update: true, current_version: '1.1.0', latest_version: '1.2.0',
   release_notes: '', release_url: 'https://example.invalid/releases', published_at: '',
   asset_name: name, download_url: name && signed ? `https://example.invalid/${encodeURIComponent(name)}` : '',
+  can_launch: canLaunch, can_auto_install: canAutoInstall,
 });
 const render = (result, state = idle) => renderToStaticMarkup(React.createElement(UpdateDialog, {
   result, downloadState: state, onDismiss() {}, onIgnore() {},
@@ -59,7 +60,7 @@ test('Linux packages download but never offer installer execution or Mac instruc
 
 test('only exact current MyGo DMG/Setup names offer opening, stale downloads cannot install', () => {
   for (const name of ['Antigravity Studio 1.2.0 arm64.dmg', 'Antigravity Studio 1.2.0.dmg', 'Antigravity Studio Setup 1.2.0 amd64.exe']) {
-    const result = release(name);
+    const result = release(name, true, true, false);
     const state = { ...idle, status: 'completed', file_path: `C:\\更新 空格\\${name}` };
     assert.equal(getUpdateAssetPresentation(result, state).canLaunch, true);
     assert.ok(render(result, state).includes(s.updateDialogInstallNow));
