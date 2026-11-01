@@ -47,6 +47,8 @@ export default function App() {
 
   // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话或配额波动产生全局雪崩 Re-render
   const updateBadge = useUpdateStore((s) => s.hasNewVersionBadge);
+  const downloadStatus = useUpdateStore((s) => s.downloadState.status);
+  const downloadRatio = useUpdateStore((s) => s.downloadState.progress_ratio);
   const autoCheckUpdate = useModelStore((s) => s.config?.auto_check_update);
 
   const loadData = useCallback(() => {
@@ -223,6 +225,7 @@ export default function App() {
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
           showUpdateBadge={updateBadge}
+          downloadProgress={downloadStatus === 'downloading' ? downloadRatio : null}
         />
 
         {/* Main Workspace Area (1:1 对齐 CMP 顶格沉浸式排布) */}
