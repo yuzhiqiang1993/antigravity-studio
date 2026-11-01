@@ -69,9 +69,15 @@ func NewDownloader(downloadsDir string) *Downloader {
 
 // NewDownloaderWithSignaturePolicy creates a downloader with an explicit signature policy.
 func NewDownloaderWithSignaturePolicy(downloadsDir string, policy SignaturePolicy) *Downloader {
+	return NewDownloaderWithTransport(downloadsDir, policy, nil)
+}
+
+// NewDownloaderWithTransport 创建下载器；transport 非 nil 时复用其代理和连接池配置。
+func NewDownloaderWithTransport(downloadsDir string, policy SignaturePolicy, transport http.RoundTripper) *Downloader {
 	return &Downloader{
 		client: &http.Client{
-			Timeout: 0,
+			Timeout:   0,
+			Transport: transport,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) > maxRedirects {
 					return errors.New("too many update redirects")
@@ -180,7 +186,8 @@ func (d *Downloader) Download(
 	lastEmit := time.Now().Add(-time.Second)
 	var lastBytes int64
 	lastSpeedAt := downloadStarted
-	var speed int64
+	var ewmaSpeed float64 // EWMA 平滑速度（bytes/s）
+	const ewmaAlpha = 0.3 // 平滑因子：越小越平滑
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -194,7 +201,12 @@ func (d *Downloader) Download(
 			now := time.Now()
 			if now.Sub(lastEmit) >= 250*time.Millisecond {
 				if elapsed := now.Sub(lastSpeedAt); elapsed > 0 {
-					speed = int64(float64(downloaded-lastBytes) / elapsed.Seconds())
+					instantSpeed := float64(downloaded-lastBytes) / elapsed.Seconds()
+					if ewmaSpeed <= 0 {
+						ewmaSpeed = instantSpeed
+					} else {
+						ewmaSpeed = ewmaAlpha*instantSpeed + (1-ewmaAlpha)*ewmaSpeed
+					}
 				}
 				ratio := -1.0
 				if expectedTotal > 0 {
@@ -206,7 +218,7 @@ func (d *Downloader) Download(
 				if progress != nil {
 					progress(model.UpdateDownloadProgress{
 						BytesDownloaded: downloaded, TotalBytes: expectedTotal,
-						ProgressRatio: ratio, SpeedBytesPerSec: speed,
+						ProgressRatio: ratio, SpeedBytesPerSec: int64(ewmaSpeed),
 					})
 				}
 				lastEmit, lastSpeedAt, lastBytes = now, now, downloaded
@@ -350,20 +362,44 @@ func (d *Downloader) open(ctx context.Context, target string) (*http.Response, e
 	if err := d.validateURL(target); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return nil, err
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			backoff := time.Duration(attempt) * 2 * time.Second
+			wait := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				wait.Stop()
+				return nil, ctx.Err()
+			case <-wait.C:
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "AntigravityStudio/UpdateClient")
+		resp, err := d.client.Do(req)
+		if err != nil {
+			// URL 校验或重定向域名拒绝属于不可重试错误
+			if isNonRetryableError(err) {
+				return nil, fmt.Errorf("下载更新失败: %w", err)
+			}
+			lastErr = fmt.Errorf("下载更新失败: %w", err)
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			_ = resp.Body.Close()
+			lastErr = &httpStatusError{code: resp.StatusCode}
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			_ = resp.Body.Close()
+			return nil, &httpStatusError{code: resp.StatusCode}
+		}
+		return resp, nil
 	}
-	req.Header.Set("User-Agent", "AntigravityStudio/UpdateClient")
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("下载更新失败: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_ = resp.Body.Close()
-		return nil, &httpStatusError{code: resp.StatusCode}
-	}
-	return resp, nil
+	return nil, lastErr
 }
 
 func (d *Downloader) validateURL(raw string) error {
@@ -371,6 +407,13 @@ func (d *Downloader) validateURL(raw string) error {
 		return nil
 	}
 	return validateAssetURL(raw)
+}
+
+// isNonRetryableError 判断 client.Do 返回的错误是否不可重试（例如重定向到不受信任域名）。
+func isNonRetryableError(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "不受信任") || strings.Contains(msg, "too many update redirects") ||
+		strings.Contains(msg, "更新包必须使用可信")
 }
 
 func (d *Downloader) resolveTarget(assetName string) (string, error) {
@@ -506,6 +549,48 @@ func decodeSignature(raw []byte) []byte {
 
 func normalizeVersion(version string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
+}
+
+// CleanOldUpdateFiles 清理下载目录中当前版本之外的旧安装包和孤立的 .part 文件。
+func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
+	dir := strings.TrimSpace(d.downloadDir)
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return
+		}
+		candidate := filepath.Join(home, "Downloads")
+		if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
+			dir = candidate
+		}
+		if dir == "" {
+			dir = filepath.Join(os.TempDir(), "antigravity_updates")
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		// 跳过当前版本的资产
+		if name == currentAssetName {
+			continue
+		}
+		// 清理孤立的 .part 文件
+		if strings.HasSuffix(name, ".part") && strings.HasPrefix(name, ".Antigravity") {
+			_ = os.Remove(filepath.Join(dir, name))
+			continue
+		}
+		// 清理旧版本安装包（匹配 Antigravity Studio / Antigravity-Studio 命名模式）
+		if (strings.HasPrefix(name, "Antigravity Studio") || strings.HasPrefix(name, "Antigravity-Studio") ||
+			strings.HasPrefix(name, "antigravity-studio")) && name != currentAssetName {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
 }
 
 // ProgressThrottler serializes caller callbacks when download runs concurrently.

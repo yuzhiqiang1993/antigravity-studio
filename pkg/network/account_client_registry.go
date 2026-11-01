@@ -165,6 +165,15 @@ func (r *Registry) GlobalAPIClient() *http.Client {
 	return r.apiClient
 }
 
+// GlobalTransport 返回全局共享的 Transport（跟随出站代理配置）。
+// 更新检查等非账号请求可用此 Transport 构建自定义 Client，
+// 无需自行处理代理和连接池。
+func (r *Registry) GlobalTransport() http.RoundTripper {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.globalTransport
+}
+
 // GetAPIClient 返回账号短请求客户端。
 //
 // 1:1 对齐 Kotlin `AccountHttpClientRegistry.getApiClient`：

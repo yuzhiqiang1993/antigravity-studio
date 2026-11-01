@@ -1421,6 +1421,10 @@ export const StudioService = {
   cleanInvalidAccounts(): Promise<number> {
     return call("StudioService.CleanInvalidAccounts");
   },
+  /** ClearIgnoredVersion 清除已忽略的版本，下次检查更新时重新提示。 */
+  clearIgnoredVersion(): Promise<void> {
+    return call("StudioService.ClearIgnoredVersion");
+  },
   /** ClearLogs 清空历史日志与报文 */
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");

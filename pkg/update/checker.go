@@ -24,9 +24,14 @@ type Checker struct {
 	client *http.Client
 }
 
-// NewChecker 创建检查器。
+// NewChecker 创建检查器，使用默认 Transport。
 func NewChecker() *Checker {
-	return &Checker{client: &http.Client{Timeout: 10 * time.Second}}
+	return NewCheckerWithTransport(nil)
+}
+
+// NewCheckerWithTransport 创建检查器；transport 非 nil 时复用其代理和连接池配置。
+func NewCheckerWithTransport(transport http.RoundTripper) *Checker {
+	return &Checker{client: &http.Client{Timeout: 10 * time.Second, Transport: transport}}
 }
 
 // Check 拉取远端元数据并判断是否有新版本。
@@ -43,17 +48,50 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("User-Agent", "AntigravityStudio/"+currentVersion)
 
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("获取更新元数据失败: %w", err)
+	var body []byte
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			wait := time.NewTimer(2 * time.Second)
+			select {
+			case <-ctx.Done():
+				wait.Stop()
+				return nil, ctx.Err()
+			case <-wait.C:
+			}
+			// 重建请求以携带新的 context
+			req, err = http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+			if err != nil {
+				return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
+			}
+			req.Header.Set("Accept", "application/json, text/plain, */*")
+			req.Header.Set("User-Agent", "AntigravityStudio/"+currentVersion)
+		}
+		resp, err := c.client.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("获取更新元数据失败: %w", err)
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			_ = resp.Body.Close()
+			lastErr = fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
+		}
+		body, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		_ = resp.Body.Close()
+		if err != nil {
+			lastErr = fmt.Errorf("读取更新元数据失败: %w", err)
+			continue
+		}
+		lastErr = nil
+		break
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("读取更新元数据失败: %w", err)
+	if lastErr != nil {
+		return nil, lastErr
 	}
 
 	var release model.ReleaseInfo
