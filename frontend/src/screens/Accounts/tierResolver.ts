@@ -28,7 +28,13 @@ function tierFromEvidence(id?: string | null, name?: string | null): ResolvedTie
   const tierName = String(name || '').trim().toLowerCase();
   if (tierId.includes('ultra') || tierName.includes('ultra')) return 'ULTRA';
   if (tierId.includes('enterprise') || tierName.includes('enterprise')) return 'ENTERPRISE';
-  if (tierId === 'g1-pro-tier' || tierId.includes('pro') || tierName.includes('google ai pro')) {
+  if (
+    tierId === 'g1-pro-tier' ||
+    tierId.includes('pro') ||
+    tierId.includes('premium') ||
+    tierName.includes('google ai pro') ||
+    tierName.includes('ai premium')
+  ) {
     return 'PRO';
   }
   if (tierId === 'free-tier' || tierName.includes('starter') || tierName.includes('free')) {
@@ -51,16 +57,17 @@ export function resolveAccountTier(snapshot?: TierEvidence | null): ResolvedTier
   if (paid) return paid;
 
   const current = tierFromEvidence(snapshot.currentTierId, snapshot.tierName);
-  if (current) return current;
+  if (current && current !== 'FREE') return current;
 
-  // 兼容旧快照：仅当后端已判定为付费时才采信。
+  // 当 paidTier 缺失或仅携带产品基础层级（currentTierId=free-tier）时，
+  // 尊重后端快照已确认的付费计划判定（tier / isPro）。
   const legacy = String(snapshot.tier || '').trim().toUpperCase();
   if (legacy === 'ULTRA' || legacy === 'ENTERPRISE' || legacy === 'PRO') {
     return legacy as ResolvedTier;
   }
   if (snapshot.isPro === true) return 'PRO';
 
-  return 'FREE';
+  return current ?? 'FREE';
 }
 
 /** 是否具备付费计划证据（Pro / Ultra / Enterprise）。 */

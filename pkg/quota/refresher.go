@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,6 +143,9 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	if r.accountStore == nil {
 		return snapshot, fmt.Errorf("account store not initialized")
 	}
+	if existing, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
+		preserveAuthoritativeTierEvidence(snapshot, existing)
+	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
 		return snapshot, err
 	}
@@ -153,4 +157,66 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		})
 	}
 	return snapshot, nil
+}
+
+// preserveAuthoritativeTierEvidence 当上游 loadCodeAssist 偶发漏返 paidTier（仅返回 currentTier=free-tier）时，
+// 保留本地已确认的付费计划证据；若上游显式返回 paidTier.id=free-tier（真实降级），则以最新快照为准。
+func preserveAuthoritativeTierEvidence(snapshot *model.AccountQuotaSnapshot, existing model.AccountQuotaSnapshot) {
+	if snapshot == nil {
+		return
+	}
+	if snapshot.IsForbidden || snapshot.IsError || strings.TrimSpace(snapshot.IneligibleReason) != "" {
+		return
+	}
+	if strings.TrimSpace(snapshot.PaidTierID) != "" || strings.TrimSpace(snapshot.PaidTierName) != "" {
+		return
+	}
+	if snapshot.IsPro || (snapshot.Tier != "" && snapshot.Tier != model.TierFree) {
+		return
+	}
+	currentTierID := strings.TrimSpace(snapshot.CurrentTierID)
+	if currentTierID != "" && !strings.EqualFold(currentTierID, "free-tier") {
+		return
+	}
+	if existing.IsForbidden || existing.IsError || strings.TrimSpace(existing.IneligibleReason) != "" {
+		return
+	}
+	existingPaidID := strings.TrimSpace(existing.PaidTierID)
+	hasExistingPaid := existing.IsPro ||
+		existing.Tier == model.TierPro ||
+		existing.Tier == model.TierUltra ||
+		existing.Tier == model.TierEnterprise ||
+		(existingPaidID != "" && !strings.EqualFold(existingPaidID, "free-tier"))
+	if !hasExistingPaid {
+		return
+	}
+	if existing.Tier != "" && existing.Tier != model.TierFree {
+		snapshot.Tier = existing.Tier
+	} else {
+		snapshot.Tier = model.TierPro
+	}
+	snapshot.IsPro = existing.IsPro ||
+		snapshot.Tier == model.TierPro ||
+		snapshot.Tier == model.TierUltra ||
+		snapshot.Tier == model.TierEnterprise
+	if existing.ProChannelTier != "" {
+		snapshot.ProChannelTier = existing.ProChannelTier
+	} else {
+		snapshot.ProChannelTier = snapshot.Tier
+	}
+	if existingPaidID != "" && !strings.EqualFold(existingPaidID, "free-tier") {
+		snapshot.PaidTierID = existing.PaidTierID
+		snapshot.PaidTierName = existing.PaidTierName
+	}
+	if strings.TrimSpace(snapshot.CurrentTierID) == "" {
+		snapshot.CurrentTierID = existing.CurrentTierID
+	}
+	if (snapshot.TierName == nil || strings.TrimSpace(*snapshot.TierName) == "") && existing.TierName != nil {
+		name := *existing.TierName
+		snapshot.TierName = &name
+	}
+	if snapshot.AICredits == nil && existing.AICredits != nil {
+		credits := *existing.AICredits
+		snapshot.AICredits = &credits
+	}
 }

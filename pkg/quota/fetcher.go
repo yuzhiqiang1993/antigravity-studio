@@ -184,38 +184,91 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 	var lastErr error
 	// lead 保存 loadCodeAssist 的完整解析结果，供 403 快照携带层级证据。
 	var lead loadCodeAssistResult
+	loadCodeAssistOK := false
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
 	for _, host := range cloudCodeHosts() {
-		body, status, err := f.postJSON(ctx, client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
+		for attempt := 0; attempt < 2; attempt++ {
+			body, status, err := f.postJSON(ctx, client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+			if err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				lastErr = err
+				continue
 			}
-			lastErr = err
-			continue
-		}
-		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
-		}
-		if status < 200 || status >= 300 {
-			lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
-			continue
-		}
+			if status == http.StatusUnauthorized {
+				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			}
+			if status == http.StatusForbidden {
+				if isGoogleValidationChallenge(body) {
+					raw := formatRawErrorResponse(body)
+					snapshot := &model.AccountQuotaSnapshot{
+						AccountID:      account.ID,
+						Email:          account.Profile.Email,
+						FetchedAt:      time.Now().UnixMilli(),
+						TierName:       tierName,
+						Tier:           detectedTier,
+						IsPro:          isPro,
+						ProChannelTier: proChannelTierOf(isPro),
+						AICredits:      aiCredits,
+						Models:         []model.ModelQuotaInfo{},
+						Groups:         []model.QuotaGroup{},
+						IsForbidden:    true,
+						IsError:        false,
+						ErrorMessage:   &raw,
+					}
+					applyTierEvidence(snapshot, lead)
+					return snapshot, nil
+				}
+				lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
+				break
+			}
+			if status < 200 || status >= 300 {
+				lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
+				if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+					continue
+				}
+				break
+			}
 
-		parsed := parseLoadCodeAssist(body)
-		lead = parsed
-		if parsed.ProjectID != "" {
-			projectID = parsed.ProjectID
+			parsed, validJSON := tryParseLoadCodeAssist(body)
+			if !validJSON {
+				lastErr = fmt.Errorf("loadCodeAssist 响应不是有效 JSON")
+				continue
+			}
+			lead = parsed
+			loadCodeAssistOK = true
+			if parsed.ProjectID != "" {
+				projectID = parsed.ProjectID
+			}
+			if parsed.TierName != "" {
+				name := parsed.TierName
+				tierName = &name
+			} else {
+				tierName = nil
+			}
+			detectedTier = parsed.Tier
+			isPro = parsed.IsPro
+			aiCredits = parsed.AICredits
+			// 消费级账号（含 Google AI Pro）的 currentTier.id 恒为 free-tier，
+			// 真实套餐由 paidTier 决定（Pro 为 g1-pro-tier，Free 为 free-tier）。
+			// 若上游瞬时漏返 paidTier，立即重试一次 loadCodeAssist，避免把 Pro 误判成 Free。
+			if attempt == 0 && strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
+				parsed.PaidTierID == "" && parsed.PaidTierName == "" && len(parsed.IneligibleTiers) == 0 {
+				continue
+			}
+			break
 		}
-		if parsed.TierName != "" {
-			name := parsed.TierName
-			tierName = &name
+		if loadCodeAssistOK {
+			break
 		}
-		detectedTier = parsed.Tier
-		isPro = parsed.IsPro
-		aiCredits = parsed.AICredits
-		break
+	}
+	if !loadCodeAssistOK {
+		if lastErr == nil {
+			lastErr = fmt.Errorf("loadCodeAssist 未返回有效响应")
+		}
+		return nil, fmt.Errorf("拉取账号配额失败: %w", lastErr)
 	}
 
 	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
@@ -424,11 +477,19 @@ type loadCodeAssistResult struct {
 //   - 上游所有层级的 name 都可能叫 "Antigravity"，不能用名称判断套餐；
 //   - allowedTiers 只是可用层级集合，不能当作当前层级。
 func parseLoadCodeAssist(body string) loadCodeAssistResult {
+	out, _ := tryParseLoadCodeAssist(body)
+	return out
+}
+
+func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 	out := loadCodeAssistResult{Tier: model.TierFree}
 
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return out
+		return out, false
+	}
+	if nested, ok := root["response"].(map[string]any); ok {
+		root = nested
 	}
 
 	if v, ok := root["cloudaicompanionProject"].(string); ok {
@@ -439,15 +500,17 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 	}
 
 	if tierObj, ok := root["currentTier"].(map[string]any); ok {
-		out.CurrentTierID = jsonStringField(tierObj, "id")
-		out.TierName = jsonStringField(tierObj, "name")
+		out.CurrentTierID = firstString(tierObj, "id", "tierId")
+		out.TierName = firstString(tierObj, "name", "tierName", "displayName")
 		if out.TierName == "" {
 			out.TierName = out.CurrentTierID
 		}
 	}
+	hasGoogleOneAICredits := false
 	if tierObj, ok := root["paidTier"].(map[string]any); ok {
-		out.PaidTierID = jsonStringField(tierObj, "id")
-		out.PaidTierName = jsonStringField(tierObj, "name")
+		out.PaidTierID = firstString(tierObj, "id", "tierId")
+		out.PaidTierName = firstString(tierObj, "name", "tierName", "displayName")
+		hasGoogleOneAICredits = hasPaidTierAICredits(tierObj)
 	}
 	if tiers, ok := root["ineligibleTiers"].([]any); ok {
 		for _, raw := range tiers {
@@ -456,7 +519,7 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 				continue
 			}
 			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
-				TierID:        jsonStringField(tierObj, "tierId"),
+				TierID:        firstString(tierObj, "tierId", "id"),
 				ReasonCode:    jsonStringField(tierObj, "reasonCode"),
 				ReasonMessage: jsonStringField(tierObj, "reasonMessage"),
 			})
@@ -464,6 +527,11 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 	}
 
 	out.Tier = classifyAccountTier(out)
+	if out.Tier == model.TierFree && hasGoogleOneAICredits {
+		if _, known := tierFromEvidence(out.PaidTierID, out.PaidTierName); !known {
+			out.Tier = model.TierPro
+		}
+	}
 	out.IsPro = out.Tier == model.TierPro || out.Tier == model.TierUltra || out.Tier == model.TierEnterprise
 
 	// Google One AI 积分
@@ -475,7 +543,25 @@ func parseLoadCodeAssist(body string) loadCodeAssistResult {
 		out.AICredits = &v
 	}
 
-	return out
+	return out, true
+}
+
+func hasPaidTierAICredits(tierObj map[string]any) bool {
+	credits, ok := tierObj["availableCredits"].([]any)
+	if !ok {
+		return false
+	}
+	for _, raw := range credits {
+		creditObj, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		creditType := strings.ToUpper(jsonStringField(creditObj, "creditType"))
+		if creditType == "GOOGLE_ONE_AI" || strings.Contains(creditType, "GOOGLE_ONE") {
+			return true
+		}
+	}
+	return false
 }
 
 // jsonStringField 读取字符串字段（去空白）。
@@ -519,7 +605,7 @@ func tierFromEvidence(id, name string) (model.AccountTier, bool) {
 		return model.TierUltra, true
 	case strings.Contains(id, "enterprise"), strings.Contains(name, "enterprise"):
 		return model.TierEnterprise, true
-	case id == "g1-pro-tier", strings.Contains(id, "pro"), strings.Contains(name, "google ai pro"):
+	case id == "g1-pro-tier", strings.Contains(id, "pro"), strings.Contains(id, "premium"), strings.Contains(name, "google ai pro"), strings.Contains(name, "ai premium"):
 		return model.TierPro, true
 	case id == "free-tier", strings.Contains(name, "starter"), strings.Contains(name, "free"):
 		return model.TierFree, true

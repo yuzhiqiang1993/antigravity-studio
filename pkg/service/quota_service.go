@@ -111,6 +111,11 @@ func (s *QuotaService) quotaCallLocked(accountID string) (*quotaRefreshCall, boo
 func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall) {
 	select {
 	case s.manualSlots <- struct{}{}:
+		if s.accountStore != nil {
+			if latest, err := s.accountStore.GetAccount(ctx, account.ID); err == nil && latest != nil {
+				account = *latest
+			}
+		}
 		call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, account, call.requestedAt)
 		<-s.manualSlots
 	case <-ctx.Done():
