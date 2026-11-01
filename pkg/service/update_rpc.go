@@ -198,8 +198,8 @@ func (s *StudioService) QuitAfterUpdate() {
 
 // AutoInstallUpdate 自动覆盖安装并重启应用。
 //
-// macOS：挂载 DMG → ditto 覆盖 → 重启。
-// Windows：NSIS /S 静默安装。
+// macOS：写接力脚本 → 等进程退出 → 挂载 DMG → ditto 覆盖 → 重启。
+// Windows：写接力脚本 → 等进程退出 → NSIS /S 静默安装 → 重启。
 // 安装脚本启动成功后自动退出当前应用。
 func (s *StudioService) AutoInstallUpdate() error {
 	s.mu.RLock()
