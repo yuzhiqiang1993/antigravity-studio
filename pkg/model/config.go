@@ -142,7 +142,7 @@ func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRel
 	default:
 		return cfg, fmt.Errorf("unsupported account pool strategy: %q", cfg.Strategy)
 	}
-	if cfg.CandidateMinPercent < 3 {
+	if cfg.CandidateMinPercent < 1 {
 		cfg.CandidateMinPercent = 5
 	}
 	if cfg.CandidateMinPercent > 100 {
