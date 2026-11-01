@@ -125,8 +125,8 @@ func canAutoInstall(goos, goarch, name string) bool {
 
 // AutoInstall 静默覆盖安装并准备重启。
 //
-// macOS：挂载 DMG → 定位 .app → 写接力脚本（等当前进程退出后用 ditto 覆盖并重启）→ 启动脚本。
-// Windows：以 /S 静默模式启动 NSIS 安装器。
+// macOS：写接力脚本（等当前进程退出后挂载 DMG → ditto 覆盖 → 重启应用）→ 启动脚本。
+// Windows：写接力脚本（等当前进程退出后 NSIS /S 静默安装 → 重启应用）→ 启动脚本。
 // 调用方应在此函数成功后立即退出当前应用。
 func AutoInstall(artifactPath string) error {
 	return autoInstall(artifactPath, runtime.GOOS, os.Getpid())
@@ -141,7 +141,7 @@ func autoInstall(artifactPath, goos string, pid int) error {
 	case "darwin":
 		return autoInstallDarwin(artifactPath, pid)
 	case "windows":
-		return autoInstallWindows(artifactPath)
+		return autoInstallWindows(artifactPath, pid)
 	default:
 		return fmt.Errorf("当前平台 %s 不支持自动安装", goos)
 	}
@@ -242,12 +242,49 @@ rm -f "$0"
 	return cmd.Process.Release()
 }
 
-// autoInstallWindows 以 NSIS /S 静默模式启动安装器。
-func autoInstallWindows(exePath string) error {
-	cmd := exec.Command(exePath, "/S")
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("启动静默安装失败: %w", err)
+// autoInstallWindows 写 PowerShell 接力脚本：等待当前进程退出 → NSIS /S 静默安装 → 重启应用。
+func autoInstallWindows(exePath string, pid int) error {
+	// 获取当前可执行文件路径，安装完成后用于重启
+	appExe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("获取当前应用路径失败: %w", err)
 	}
+
+	// PowerShell 接力脚本：
+	// 1. 等待当前进程退出（最多 30 秒）
+	// 2. 执行 NSIS /S 静默安装并等待安装器完成
+	// 3. 重启应用
+	// 4. 自删脚本
+	scriptContent := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+# 等待当前进程退出（最多 30 秒）
+$proc = $null
+try { $proc = Get-Process -Id %d -ErrorAction SilentlyContinue } catch {}
+if ($proc) {
+    try { $proc.WaitForExit(30000) } catch {}
+}
+# 执行 NSIS 静默安装并等待完成
+$setup = Start-Process -FilePath '%s' -ArgumentList '/S' -PassThru -Wait
+# 重启应用
+if (Test-Path '%s') {
+    Start-Process -FilePath '%s'
+}
+# 自删脚本
+Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+`, pid, exePath, appExe, appExe)
+
+	scriptPath := filepath.Join(os.TempDir(), "antigravity_update_install.ps1")
+	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0o644); err != nil {
+		return fmt.Errorf("创建安装脚本失败: %w", err)
+	}
+
+	cmd := exec.Command("powershell", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Start(); err != nil {
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("启动安装脚本失败: %w", err)
+	}
+	// 脚本以 detached 进程运行，不等待
 	return cmd.Process.Release()
 }
 
