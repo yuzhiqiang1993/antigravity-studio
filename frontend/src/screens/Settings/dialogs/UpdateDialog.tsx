@@ -28,6 +28,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 }) => {
   const { s } = useTranslation();
   const [launched, setLaunched] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const status = downloadState.status;
   const downloading = status === 'downloading';
   const asset = getUpdateAssetPresentation(result, downloadState);
@@ -35,6 +36,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const failed = status === 'failed';
   const canDownload = result.has_update && Boolean(result.download_url) && Boolean(asset.name);
   const canInstall = completed && canDownload && asset.canLaunch;
+  const canAutoInstall = completed && canDownload && Boolean(result.can_auto_install);
   const guide = asset.format === 'dmg' && asset.canLaunch ? s.updateDialogMacDmgGuide
     : asset.format === 'exe' && asset.canLaunch ? s.updateDialogWindowsGuide
     : asset.format === 'deb' ? s.updateDialogDebGuide
@@ -84,6 +86,17 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       await StudioApi.quitAfterUpdate();
     } catch (err: any) {
       notify.error(`退出应用失败: ${err?.message || '未知错误'}`);
+    }
+  };
+
+  const autoInstall = async () => {
+    setInstalling(true);
+    try {
+      await StudioApi.autoInstallUpdate();
+      // 成功后应用会自动退出，脚本完成覆盖安装并重启
+    } catch (err: any) {
+      setInstalling(false);
+      notify.error(`自动安装失败: ${err?.message || '未知错误'}`);
     }
   };
 
@@ -163,17 +176,34 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   onClick={onDismiss}
                   className="rounded-lg border px-3 py-1.5 text-xs cursor-pointer"
                   style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+                  disabled={installing}
                 >
                   {s.updateDialogLater}
                 </button>
-                {canInstall && <button
-                  type="button"
-                  onClick={() => void (launched ? quitAfterUpdate() : install())}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] cursor-pointer"
-                >
-                  <Download size={14} />
-                  {launched ? s.updateDialogQuitAndInstall : s.updateDialogInstallNow}
-                </button>}
+                {canAutoInstall ? (
+                  <button
+                    type="button"
+                    onClick={() => void autoInstall()}
+                    disabled={installing}
+                    className="flex items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] cursor-pointer disabled:opacity-60"
+                  >
+                    {installing ? (
+                      <RefreshCw size={14} className="animate-spin" />
+                    ) : (
+                      <Download size={14} />
+                    )}
+                    {installing ? '正在安装…' : '安装并重启'}
+                  </button>
+                ) : canInstall ? (
+                  <button
+                    type="button"
+                    onClick={() => void (launched ? quitAfterUpdate() : install())}
+                    className="flex items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-primary)] cursor-pointer"
+                  >
+                    <Download size={14} />
+                    {launched ? s.updateDialogQuitAndInstall : s.updateDialogInstallNow}
+                  </button>
+                ) : null}
               </>
             ) : failed ? (
               <>
@@ -306,7 +336,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           {completed && (
             <div className="flex items-center gap-2 text-xs text-emerald-700">
               <CheckCircle2 size={15} />
-              {asset.canLaunch && !launched ? s.updateDialogPackageReady : guide}
+              {canAutoInstall
+                ? '更新包已下载并校验，点击「安装并重启」即可自动完成升级'
+                : asset.canLaunch && !launched ? s.updateDialogPackageReady : guide}
             </div>
           )}
           {failed && (

@@ -159,6 +159,10 @@ export const StudioApi = {
     await StudioService.clearIgnoredVersion();
   },
 
+  autoInstallUpdate: async (): Promise<void> => {
+    await StudioService.autoInstallUpdate();
+  },
+
   openExternalURL: async (target: string): Promise<void> => {
     await StudioService.openExternalURL(target);
   },

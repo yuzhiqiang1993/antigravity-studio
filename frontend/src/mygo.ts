@@ -1265,6 +1265,8 @@ export interface UpdateCheckResult {
    * 由后端根据平台、架构与文件命名统一判断，前端直接读取即可。
    */
   can_launch?: boolean;
+  /** CanAutoInstall 表示是否支持静默覆盖安装并自动重启（macOS DMG / Windows NSIS）。 */
+  can_auto_install?: boolean;
 }
 
 /** UpdateDownloadState 前端订阅的下载状态快照。 */
@@ -1396,6 +1398,16 @@ export const StudioService = {
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
+  },
+  /**
+   * AutoInstallUpdate 自动覆盖安装并重启应用。
+   *
+   * macOS：挂载 DMG → ditto 覆盖 → 重启。
+   * Windows：NSIS /S 静默安装。
+   * 安装脚本启动成功后自动退出当前应用。
+   */
+  autoInstallUpdate(): Promise<void> {
+    return call("StudioService.AutoInstallUpdate");
   },
   /** CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程 */
   cancelOAuthFlow(): Promise<void> {

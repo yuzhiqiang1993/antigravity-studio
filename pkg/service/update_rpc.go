@@ -196,6 +196,33 @@ func (s *StudioService) QuitAfterUpdate() {
 	s.QuitApp()
 }
 
+// AutoInstallUpdate 自动覆盖安装并重启应用。
+//
+// macOS：挂载 DMG → ditto 覆盖 → 重启。
+// Windows：NSIS /S 静默安装。
+// 安装脚本启动成功后自动退出当前应用。
+func (s *StudioService) AutoInstallUpdate() error {
+	s.mu.RLock()
+	artifact := s.updateArtifact
+	asset := s.updateAsset
+	s.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return errors.New("更新包尚未下载完成")
+	}
+	if asset == nil || !update.CanAutoInstall(asset.Name) {
+		return errors.New("当前平台不支持自动安装")
+	}
+	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		return err
+	}
+	if err := update.AutoInstall(artifact.FilePath); err != nil {
+		return err
+	}
+	// 安装脚本已启动，退出当前应用让脚本完成覆盖
+	s.QuitApp()
+	return nil
+}
+
 // ShowUpdateInFolder 在文件管理器中定位已下载的安装包。
 func (s *StudioService) ShowUpdateInFolder() error {
 	s.mu.RLock()
