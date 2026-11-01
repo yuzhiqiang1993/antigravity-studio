@@ -26,15 +26,6 @@ type QuotaUpdateEvent struct {
 	Quota     AccountQuotaSnapshot `json:"quota"`
 }
 
-// UpdateInfo 自动检查更新结果事件
-type UpdateInfo struct {
-	CurrentVersion string `json:"current_version"`
-	LatestVersion  string `json:"latest_version"`
-	ReleaseNotes   string `json:"release_notes"`
-	DownloadURL    string `json:"download_url"`
-	HasUpdate      bool   `json:"has_update"`
-}
-
 // AppInfo 桌面应用运行时元数据
 type AppInfo struct {
 	Name           string `json:"name"`

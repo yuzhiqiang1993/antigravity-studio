@@ -1260,6 +1260,11 @@ export interface UpdateCheckResult {
   /** AssetName identifies a matching MyGo asset, even if signing metadata is absent. */
   asset_name?: string;
   asset_size?: number;
+  /**
+   * CanLaunch 表示当前平台的安装包是否支持自动启动安装器（macOS .dmg / Windows .exe）。
+   * 由后端根据平台、架构与文件命名统一判断，前端直接读取即可。
+   */
+  can_launch?: boolean;
 }
 
 /** UpdateDownloadState 前端订阅的下载状态快照。 */
@@ -1272,15 +1277,6 @@ export interface UpdateDownloadState {
   file_path?: string;
   from_cache?: boolean;
   error?: string;
-}
-
-/** UpdateInfo 自动检查更新结果事件 */
-export interface UpdateInfo {
-  current_version: string;
-  latest_version: string;
-  release_notes: string;
-  download_url: string;
-  has_update: boolean;
 }
 
 /**
@@ -2106,7 +2102,7 @@ export const events = {
   hostStatusChanged: event<HostStatusEvent>("host_status_changed"),
   hostActiveEmailsChanged: event<Record<string, string>>("host_active_emails_changed"),
   activityLogRecorded: event<ActivityLog>("activity_log_recorded"),
-  updateAvailable: event<UpdateInfo>("update_available"),
+  updateAvailable: event<UpdateCheckResult>("update_available"),
   updateDownloadProgress: event<UpdateDownloadState>("update_download_progress"),
   modelCatalogUpdated: event<Record<string, unknown>>("model_catalog_updated"),
   configUpdated: event<AppConfig>("config_updated"),

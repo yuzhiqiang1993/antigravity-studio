@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { UpdateCheckResult, UpdateDownloadState, UpdateInfo } from '../mygo';
+import type { UpdateCheckResult, UpdateDownloadState } from '../mygo';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 
@@ -21,7 +21,7 @@ interface UpdateStore {
   showUpdateRestrictedDialog: boolean;
   startupCheckStarted: boolean;
   setActiveRelease: (release: UpdateCheckResult) => void;
-  applyEvent: (info: UpdateInfo) => void;
+  applyEvent: (result: UpdateCheckResult) => void;
   setDownloadState: (state: UpdateDownloadState) => void;
   setShowUpdateDialog: (show: boolean) => void;
   setUpdateRestrictedError: (error: string | null) => void;
@@ -51,18 +51,9 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       hasNewVersionBadge: true,
     }),
 
-  applyEvent: (info) => {
-    const next: UpdateCheckResult = {
-      has_update: info.has_update,
-      current_version: info.current_version,
-      latest_version: info.latest_version,
-      release_url: '',
-      release_notes: info.release_notes,
-      download_url: info.download_url,
-      published_at: '',
-    };
+  applyEvent: (result) => {
     set({
-      activeRelease: next,
+      activeRelease: result,
       hasNewVersionBadge: true,
     });
   },
@@ -153,21 +144,10 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       set({ updateRestrictedError: null });
       if (!result?.has_update) return;
 
-      set({ activeRelease: result, hasNewVersionBadge: false });
-      if (!result.download_url || !result.asset_name) {
-        set({ hasNewVersionBadge: true });
-        return;
-      }
-
+      // 恢复可能已完成的下载状态，仅亮红点提示用户，不自动启动下载
       const downloadState = await StudioApi.getUpdateDownloadState();
       if (downloadState) set({ downloadState });
-      if (downloadState?.status === 'completed') {
-        set({ hasNewVersionBadge: true });
-        return;
-      }
-      if (downloadState?.status !== 'downloading') {
-        await StudioApi.startUpdateDownload(result.latest_version);
-      }
+      set({ activeRelease: result, hasNewVersionBadge: true });
     } catch (err: any) {
       set({
         updateRestrictedError: err?.message || '更新检查失败',

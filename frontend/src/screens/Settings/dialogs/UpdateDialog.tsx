@@ -338,10 +338,10 @@ export function getUpdateAssetPresentation(result: UpdateCheckResult, state: Upd
     try { name = decodeURIComponent(new URL(result.download_url).pathname.split('/').pop() || ''); } catch { /* no safe filename */ }
   }
   const format = name.endsWith('.tar.gz') ? 'tar.gz' : name.split('.').pop()?.toLowerCase() || '';
-  const version = result.latest_version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const canLaunch = new RegExp(`^Antigravity Studio (?:${version}(?: (?:amd64|arm64))?\\.dmg|Setup ${version} (?:amd64|arm64)\\.exe)$`).test(name);
   return {
-    name, format, canLaunch,
+    name, format,
+    // 是否可自动启动安装器由后端根据平台、架构和命名规则统一判断
+    canLaunch: Boolean(result.can_launch),
     matchesDownload: Boolean(name) && state.file_path?.split(/[\\/]/).pop() === name,
   };
 }

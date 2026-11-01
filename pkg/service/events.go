@@ -34,7 +34,7 @@ var (
 	MyGoEventHostStatusChanged         = mygo.NewEvent[model.HostStatusEvent]("host_status_changed")
 	MyGoEventHostActiveEmailsChanged   = mygo.NewEvent[map[string]string]("host_active_emails_changed")
 	MyGoEventActivityLogRecord         = mygo.NewEvent[model.ActivityLog]("activity_log_recorded")
-	MyGoEventUpdateAvailable           = mygo.NewEvent[model.UpdateInfo]("update_available")
+	MyGoEventUpdateAvailable           = mygo.NewEvent[model.UpdateCheckResult]("update_available")
 	MyGoEventUpdateDownloadProgress    = mygo.NewEvent[model.UpdateDownloadState]("update_download_progress")
 	MyGoEventModelCatalogUpdate        = mygo.NewEvent[map[string]any]("model_catalog_updated")
 	MyGoEventConfigChanged             = mygo.NewEvent[model.AppConfig]("config_updated")
@@ -129,8 +129,8 @@ func (eb *EventBus) EmitActivityLogRecorded(log model.ActivityLog) {
 func (eb *EventBus) SetApp(app any) {}
 
 // EmitUpdateAvailable 广播版本更新提醒事件
-func (eb *EventBus) EmitUpdateAvailable(info model.UpdateInfo) {
-	_ = MyGoEventUpdateAvailable.Broadcast(info)
+func (eb *EventBus) EmitUpdateAvailable(result model.UpdateCheckResult) {
+	_ = MyGoEventUpdateAvailable.Broadcast(result)
 }
 
 // EmitUpdateDownloadProgress 广播更新包下载状态，供 About/UpdateDialog 渲染。
