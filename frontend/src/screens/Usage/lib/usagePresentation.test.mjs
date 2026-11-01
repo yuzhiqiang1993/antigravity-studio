@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { UsageStatsController, usageQueryKey } from './usageStatsController.ts';
+import { UsageStatsController, usageQueryKey, resolveUsageDisplayState } from './usageStatsController.ts';
 import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from './usageNumberFormatter.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from './chartGeometry.ts';
 import { zhCN } from '../../../i18n/zh_CN.ts';
@@ -369,4 +369,65 @@ test('Usage keys include full custom bounds, follow-now, sorted sources, model, 
     if (oldTZ === undefined) delete process.env.TZ;
     else process.env.TZ = oldTZ;
   }
+});
+
+test('resolveUsageDisplayState bridges loading without locking switched ranges onto today after settle', () => {
+  const todayStats = summary(10);
+  const weekStats = summary(70);
+  const todayKey = usageQueryKey(query('today'));
+  const weekKey = usageQueryKey(query('7d'));
+
+  // 1. Initial 'today' settled
+  const step1 = resolveUsageDisplayState(
+    todayKey,
+    'today',
+    { key: todayKey, stats: todayStats, error: null, loading: false },
+    todayStats,
+    true,
+    null
+  );
+  assert.equal(step1.stats, todayStats);
+  assert.equal(step1.chartTimeRange, 'today');
+  assert.equal(step1.isLoading, false);
+
+  // 2. Switch to '7d' while request is in-flight: temporarily bridges previous display
+  const step2 = resolveUsageDisplayState(
+    weekKey,
+    '7d',
+    { key: weekKey, stats: null, error: null, loading: true },
+    null,
+    true,
+    step1.nextDisplay
+  );
+  assert.equal(step2.stats, todayStats);
+  assert.equal(step2.chartTimeRange, 'today');
+  assert.equal(step2.isLoading, true);
+
+  // 3. If '7d' fails/settles without stats, it must NOT stay locked on 'today'
+  const step3 = resolveUsageDisplayState(
+    weekKey,
+    '7d',
+    { key: weekKey, stats: null, error: 'refresh usage cache failed', loading: false },
+    null,
+    true,
+    step2.nextDisplay
+  );
+  assert.equal(step3.stats, null);
+  assert.equal(step3.chartTimeRange, '7d');
+  assert.equal(step3.loadError, 'refresh usage cache failed');
+  assert.equal(step3.isLoading, false);
+  assert.equal(step3.nextDisplay, null);
+
+  // 4. When '7d' succeeds, stats and chartTimeRange reflect '7d'
+  const step4 = resolveUsageDisplayState(
+    weekKey,
+    '7d',
+    { key: weekKey, stats: weekStats, error: null, loading: false },
+    weekStats,
+    true,
+    step3.nextDisplay
+  );
+  assert.equal(step4.stats, weekStats);
+  assert.equal(step4.chartTimeRange, '7d');
+  assert.equal(step4.isLoading, false);
 });

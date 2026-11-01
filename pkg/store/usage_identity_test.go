@@ -1549,6 +1549,81 @@ func TestUsageCurrentPricingAliasesOverrideRecordedKey(t *testing.T) {
 	assertPricingAmount(t, stats.EstimatedCostUsd, 3)
 }
 
+func TestUsageBrainTranscriptDiscoveryAndMultiRangeSwitch(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	repo := NewUsageRepository(paths, pricingTestCatalog(t, `{"gemini-3-flash":{"input":1,"output":2}}`))
+	t.Cleanup(func() { _ = repo.Close() })
+
+	hostRoot := filepath.Join(t.TempDir(), "antigravity")
+	convDir := filepath.Join(hostRoot, "conversations")
+	if err := os.MkdirAll(convDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	repo.conversationRoots = []conversationScanRoot{{dir: convDir, appSource: "standalone"}}
+
+	now := time.Now()
+	todayTs := now.Add(-10 * time.Minute).UTC().Format(time.RFC3339Nano)
+	threeDaysAgoTs := now.AddDate(0, 0, -3).UTC().Format(time.RFC3339Nano)
+	tenDaysAgoTs := now.AddDate(0, 0, -10).UTC().Format(time.RFC3339Nano)
+	twentyDaysAgoTs := now.AddDate(0, 0, -20).UTC().Format(time.RFC3339Nano)
+
+	// 1) Brain-only conversation (no .db in conversations/, e.g. IDE / VS Code .pb + transcript.jsonl)
+	convo1 := "11111111-1111-4111-8111-111111111111"
+	logsDir1 := filepath.Join(hostRoot, "brain", convo1, ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir1, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hostRoot, "brain", convo1, "custom-meta.json"), []byte(`{"title":"IDE Session","hostClient":"vscode"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	transcript1 := strings.Join([]string{
+		fmt.Sprintf(`{"created_at":%q,"metadata":{"model":"gemini-3-flash","usage":{"response_id":"resp-today","input_tokens":100,"output_tokens":50,"total_tokens":150}}}`, todayTs),
+		fmt.Sprintf(`{"created_at":%q,"metadata":{"model":"gemini-3-flash","usage":{"response_id":"resp-3d","input_tokens":200,"output_tokens":100,"total_tokens":300}}}`, threeDaysAgoTs),
+		fmt.Sprintf(`{"created_at":%q,"metadata":{"model":"gemini-3-flash","usage":{"response_id":"resp-10d","input_tokens":400,"output_tokens":200,"total_tokens":600}}}`, tenDaysAgoTs),
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(logsDir1, "transcript.jsonl"), []byte(transcript1), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2) Corrupt/unreadable .db in conversations/ backed by a valid sibling brain/<id> transcript
+	convo2 := "22222222-2222-4222-8222-222222222222"
+	if err := os.WriteFile(filepath.Join(convDir, convo2+".db"), []byte("corrupt-sqlite-header"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	logsDir2 := filepath.Join(hostRoot, "brain", convo2, ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir2, 0755); err != nil {
+		t.Fatal(err)
+	}
+	transcript2 := fmt.Sprintf(`{"created_at":%q,"usage":{"response_id":"resp-20d","model":"gemini-3-flash","input_tokens":800,"output_tokens":200,"total_tokens":1000}}`+"\n", twentyDaysAgoTs)
+	if err := os.WriteFile(filepath.Join(logsDir2, "transcript.jsonl"), []byte(transcript2), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertRange := func(kind string, custom *model.CustomDateRange, wantCalls, wantTokens int64, minBuckets int) {
+		t.Helper()
+		stats, err := repo.QueryUsageStatsWithPricing(kind, custom, nil, repo.pricingCatalog, false)
+		if err != nil {
+			t.Fatalf("QueryUsageStatsWithPricing(%s) failed: %v", kind, err)
+		}
+		if stats.TotalCalls != wantCalls || stats.TotalTokens != wantTokens {
+			t.Fatalf("range %s: got calls=%d tokens=%d, want calls=%d tokens=%d", kind, stats.TotalCalls, stats.TotalTokens, wantCalls, wantTokens)
+		}
+		if len(stats.DailyBuckets) < minBuckets {
+			t.Fatalf("range %s: got %d buckets, want >= %d", kind, len(stats.DailyBuckets), minBuckets)
+		}
+	}
+
+	assertRange("today", nil, 1, 150, 24)
+	assertRange("1d", nil, 1, 150, 24)
+	assertRange("7d", nil, 2, 450, 7)
+	assertRange("14d", nil, 3, 1050, 14)
+	assertRange("30d", nil, 4, 2050, 30)
+	assertRange("custom", &model.CustomDateRange{
+		StartDate: now.AddDate(0, 0, -25).Format("2006-01-02"),
+		EndDate:   now.AddDate(0, 0, -15).Format("2006-01-02"),
+	}, 1, 1000, 10)
+}
+
 func BenchmarkUsageQueryCache(b *testing.B) {
 	for _, cached := range []bool{false, true} {
 		name := "strong"

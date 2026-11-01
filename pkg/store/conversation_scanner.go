@@ -89,6 +89,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	type targetItem struct {
 		path, convoID, appSource string
 		modTime                  int64
+		isTranscript             bool
 	}
 	var targets []targetItem
 	currentKeys := make(map[string]bool)
@@ -100,33 +101,92 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		if _, exists := completeSources[source]; !exists {
 			completeSources[source] = true
 		}
+		seenDBIDs := make(map[string]bool)
+		convDirMissing := false
 		entries, err := os.ReadDir(root.dir)
 		if err != nil {
-			completeSources[source] = false
-			if !os.IsNotExist(err) {
+			if os.IsNotExist(err) {
+				convDirMissing = true
+			} else {
+				completeSources[source] = false
 				scanErrors = append(scanErrors, fmt.Errorf("discover conversations %q: %w", root.dir, err))
 				log.Printf("[UsageScanner] 根目录发现不完整，保留旧会话: %s: %v", root.dir, err)
 			}
-			continue
+		} else {
+			completeDirs[root.dir] = true
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") {
+					continue
+				}
+				id := strings.TrimSuffix(entry.Name(), ".db")
+				seenDBIDs[id] = true
+				path := filepath.Join(root.dir, entry.Name())
+				currentKeys[usageScanKey(source, id)] = true
+				currentPaths[path] = true
+				dbInfo, err := entry.Info()
+				if err != nil {
+					scanErrors = append(scanErrors, fmt.Errorf("stat conversation %q: %w", path, err))
+					completeSources[source] = false
+					completeDirs[root.dir] = false
+					continue
+				}
+				// 零字节目标保留到读取阶段，再结合旧用量和 WAL 判断是否为新占位。
+				targets = append(targets, targetItem{
+					path:      path,
+					convoID:   id,
+					appSource: root.appSource,
+					modTime:   conversationChangeSignatureWithInfo(path, dbInfo),
+				})
+			}
 		}
-		completeDirs[root.dir] = true
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") {
-				continue
+
+		// 对标准 conversations 目录，同步扫描同级 brain/<id>/.system_generated/logs/transcript.jsonl，
+		// 覆盖仅生成 .pb + transcript.jsonl 的 IDE / VS Code / App 会话（对齐 CMP UsageLogScanner.scanBrainDirectory）。
+		if strings.EqualFold(filepath.Base(root.dir), "conversations") {
+			parentDir := filepath.Dir(root.dir)
+			brainRoot := filepath.Join(parentDir, "brain")
+			brainEntries, brainErr := os.ReadDir(brainRoot)
+			if brainErr != nil {
+				if os.IsNotExist(brainErr) {
+					if convDirMissing {
+						completeSources[source] = false
+					}
+				} else {
+					completeSources[source] = false
+					scanErrors = append(scanErrors, fmt.Errorf("discover brain conversations %q: %w", brainRoot, brainErr))
+					log.Printf("[UsageScanner] brain 目录发现不完整，保留旧会话: %s: %v", brainRoot, brainErr)
+				}
+			} else {
+				completeDirs[brainRoot] = true
+				deletedIDs := loadUsageDeletedSessionIDs(parentDir)
+				for _, entry := range brainEntries {
+					if !entry.IsDir() {
+						continue
+					}
+					id := entry.Name()
+					if !isUsageUUID(id) || seenDBIDs[id] || deletedIDs[id] {
+						continue
+					}
+					brainConvoDir := filepath.Join(brainRoot, id)
+					transcriptPath, transcriptInfo, ok := resolveBrainTranscriptPath(brainConvoDir)
+					if !ok || transcriptInfo == nil {
+						continue
+					}
+					effectiveSource := resolveEffectiveBrainAppSource(brainConvoDir, root.appSource)
+					currentKeys[usageScanKey(effectiveSource, id)] = true
+					currentPaths[transcriptPath] = true
+					completeDirs[filepath.Dir(transcriptPath)] = true
+					targets = append(targets, targetItem{
+						path:         transcriptPath,
+						convoID:      id,
+						appSource:    effectiveSource,
+						modTime:      transcriptChangeSignature(brainConvoDir, transcriptInfo),
+						isTranscript: true,
+					})
+				}
 			}
-			id := strings.TrimSuffix(entry.Name(), ".db")
-			path := filepath.Join(root.dir, entry.Name())
-			currentKeys[usageScanKey(source, id)] = true
-			currentPaths[path] = true
-			dbInfo, err := entry.Info()
-			if err != nil {
-				scanErrors = append(scanErrors, fmt.Errorf("stat conversation %q: %w", path, err))
-				completeSources[source] = false
-				completeDirs[root.dir] = false
-				continue
-			}
-			// 零字节目标保留到读取阶段，再结合旧用量和 WAL 判断是否为新占位。
-			targets = append(targets, targetItem{path, id, root.appSource, conversationChangeSignatureWithInfo(path, dbInfo)})
+		} else if convDirMissing {
+			completeSources[source] = false
 		}
 	}
 
@@ -192,12 +252,12 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	}
 	if allUnchanged && len(uncheckpointedTargets) > 0 {
 		for _, target := range uncheckpointedTargets {
-			if previousKeys[usageScanKey(target.appSource, target.convoID)] {
+			if target.isTranscript || previousKeys[usageScanKey(target.appSource, target.convoID)] {
 				allUnchanged = false
 				break
 			}
 			uninitialized, err := isUninitializedUsageConversation(target.path)
-			if err != nil || !uninitialized {
+			if err != nil || !uninitialized || hasFallbackTranscript(target.path, target.convoID) {
 				allUnchanged = false
 				break
 			}
@@ -221,7 +281,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	}
 	nextMtimes := make(map[string]int64)
 	for path, mtime := range r.scannedMtimes {
-		if currentPaths[path] || !completeDirs[filepath.Dir(path)] {
+		if currentPaths[path] || !isScannedPathDirComplete(path, completeDirs) {
 			nextMtimes[path] = mtime
 		}
 	}
@@ -243,15 +303,19 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 			var entries []ParsedEntry
 			var title string
 			var err error
-			if len(previous[key]) == 0 {
-				var uninitialized bool
-				uninitialized, err = isUninitializedUsageConversation(target.path)
-				if uninitialized {
-					return // No checkpoint: a subsequent scan must retry initialization.
+			if target.isTranscript {
+				entries, title, err = ReadTranscriptEntries(target.path, target.convoID, target.appSource)
+			} else {
+				if len(previous[key]) == 0 {
+					var uninitialized bool
+					uninitialized, err = isUninitializedUsageConversation(target.path)
+					if uninitialized && !hasFallbackTranscript(target.path, target.convoID) {
+						return // No checkpoint: a subsequent scan must retry initialization.
+					}
 				}
-			}
-			if err == nil {
-				entries, title, err = ReadConversationEntries(target.path, target.convoID, target.appSource)
+				if err == nil {
+					entries, title, err = ReadConversationEntries(target.path, target.convoID, target.appSource)
+				}
 			}
 			if err != nil {
 				// 真正的读取失败不记检查点，下次扫描重试。
@@ -441,6 +505,76 @@ func conversationChangeSignatureWithInfo(databasePath string, dbInfo os.FileInfo
 		addInfo(transcriptInfo, nil)
 	}
 	return signature
+}
+
+func transcriptChangeSignature(brainConvoDir string, transcriptInfo os.FileInfo) int64 {
+	signature := int64(17)
+	addInfo := func(info os.FileInfo, err error) {
+		modified, length := int64(0), int64(0)
+		if err == nil && info != nil {
+			modified = info.ModTime().UnixMilli()
+			if info.Mode().IsRegular() {
+				length = info.Size()
+			}
+		}
+		signature = (signature*31+modified)*31 + length
+	}
+	addInfo(transcriptInfo, nil)
+	dirInfo, dirErr := os.Stat(brainConvoDir)
+	addInfo(dirInfo, dirErr)
+	metaInfo, metaErr := os.Stat(filepath.Join(brainConvoDir, "custom-meta.json"))
+	addInfo(metaInfo, metaErr)
+	return signature
+}
+
+func isScannedPathDirComplete(path string, completeDirs map[string]bool) bool {
+	dir := filepath.Dir(path)
+	if completeDirs[dir] {
+		return true
+	}
+	sysDir := filepath.Dir(dir)
+	if strings.EqualFold(filepath.Base(dir), "logs") && strings.EqualFold(filepath.Base(sysDir), ".system_generated") {
+		brainRoot := filepath.Dir(filepath.Dir(sysDir))
+		return completeDirs[brainRoot]
+	}
+	return false
+}
+
+func isUsageUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < 36; i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func loadUsageDeletedSessionIDs(parentDir string) map[string]bool {
+	data, err := os.ReadFile(filepath.Join(parentDir, ".deleted_sessions"))
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	var ids []string
+	if json.Unmarshal(data, &ids) != nil || len(ids) == 0 {
+		return nil
+	}
+	res := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			res[trimmed] = true
+		}
+	}
+	return res
 }
 
 func usageScanRawConversation(entries []ParsedEntry) RawConversation {

@@ -28,6 +28,45 @@ export interface UsageView {
 
 export const emptyUsageView = (): UsageView => ({ key: null, stats: null, error: null, loading: false });
 
+export interface UsageDisplaySnapshot {
+  stats: UsageStats;
+  timeRange: string;
+}
+
+export function resolveUsageDisplayState(
+  queryKey: string,
+  timeRange: string,
+  usageView: UsageView,
+  cachedStats: UsageStats | null,
+  isPageVisible: boolean,
+  previousDisplay: UsageDisplaySnapshot | null
+): {
+  stats: UsageStats | null;
+  chartTimeRange: string;
+  loadError: string | null;
+  isLoading: boolean;
+  nextDisplay: UsageDisplaySnapshot | null;
+} {
+  const matchesQuery = usageView.key === queryKey;
+  const exactStats = matchesQuery ? usageView.stats : cachedStats;
+  const isLoading = !matchesQuery || usageView.loading;
+  const loadError = matchesQuery ? usageView.error : null;
+
+  let nextDisplay = previousDisplay;
+  if (exactStats) {
+    nextDisplay = { stats: exactStats, timeRange };
+  } else if (
+    (!isPageVisible && !usageView.loading && !usageView.key) ||
+    (matchesQuery && !usageView.loading)
+  ) {
+    nextDisplay = null;
+  }
+
+  const stats = exactStats ?? (isLoading ? nextDisplay?.stats : null) ?? null;
+  const chartTimeRange = exactStats || !isLoading ? timeRange : (nextDisplay?.timeRange ?? timeRange);
+  return { stats, chartTimeRange, loadError, isLoading, nextDisplay };
+}
+
 interface Request {
   query: UsageQuery;
   key: string;
