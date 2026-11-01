@@ -50,13 +50,7 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 	s.mu.Unlock()
 
 	if result.HasUpdate && s.eventBus != nil {
-		s.eventBus.EmitUpdateAvailable(model.UpdateInfo{
-			CurrentVersion: result.CurrentVersion,
-			LatestVersion:  result.LatestVersion,
-			ReleaseNotes:   result.ReleaseNotes,
-			DownloadURL:    result.DownloadURL,
-			HasUpdate:      true,
-		})
+		s.eventBus.EmitUpdateAvailable(*result)
 	}
 	return result, nil
 }

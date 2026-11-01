@@ -1,6 +1,6 @@
 import { events } from '../mygo';
 import type { TopologyEvent, ActivityLog, AccountInfo } from '../types';
-import type { AccountWakeProgress, QuotaUpdateEvent, UpdateInfo } from '../mygo';
+import type { AccountWakeProgress, QuotaUpdateEvent, UpdateCheckResult } from '../mygo';
 
 export type EventCallback<T = any> = (data: T) => void;
 
@@ -171,10 +171,10 @@ export const StudioEvents = {
   /**
    * 监听模型目录更新完成事件。
    */
-  onUpdateAvailable: (callback: EventCallback<UpdateInfo>): (() => void) => {
+  onUpdateAvailable: (callback: EventCallback<UpdateCheckResult>): (() => void) => {
     try {
       if ((events as any)?.updateAvailable?.on) {
-        return (events as any).updateAvailable.on((info: UpdateInfo) => {
+        return (events as any).updateAvailable.on((info: UpdateCheckResult) => {
           callback(info);
         });
       }
