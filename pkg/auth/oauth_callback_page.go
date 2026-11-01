@@ -2,15 +2,29 @@ package auth
 
 import (
 	_ "embed"
+	"encoding/base64"
 	"html"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // appIcon 是回调页顶部展示的应用图标，源自 build/appicon.png（缩至 256px 以控制二进制体积）。
 //
 //go:embed assets/app-icon.png
 var appIcon []byte
+
+var (
+	appIconDataURIOnce sync.Once
+	appIconDataURI     string
+)
+
+func getAppIconDataURI() string {
+	appIconDataURIOnce.Do(func() {
+		appIconDataURI = "data:image/png;base64," + base64.StdEncoding.EncodeToString(appIcon)
+	})
+	return appIconDataURI
+}
 
 // handleAppIcon 在同一回调服务器上返回应用图标，避免页面引用外部资源。
 func handleAppIcon(w http.ResponseWriter, _ *http.Request) {
@@ -28,6 +42,7 @@ const oauthCallbackPageTemplate = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="{{APP_ICON_SRC}}">
 <title>{{TITLE}} · Antigravity Studio</title>
 <style>
   :root {
@@ -263,7 +278,7 @@ const oauthCallbackPageTemplate = `<!DOCTYPE html>
 
   <main class="card">
     <div class="stage">
-      <img class="app-icon" src="/app-icon.png" width="96" height="96" alt="Antigravity Studio">
+      <img class="app-icon" src="{{APP_ICON_SRC}}" width="96" height="96" alt="Antigravity Studio">
       <span class="status">{{ICON}}</span>
     </div>
 
@@ -293,6 +308,7 @@ func writeOAuthCallbackPage(w http.ResponseWriter, status int, success bool, tit
 
 	page := strings.NewReplacer(
 		"{{TONE}}", tone,
+		"{{APP_ICON_SRC}}", getAppIconDataURI(),
 		"{{ICON}}", icon,
 		"{{TITLE}}", html.EscapeString(title),
 		"{{MESSAGE}}", html.EscapeString(message),

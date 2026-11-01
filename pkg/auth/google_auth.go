@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -38,21 +39,28 @@ var GoogleOAuthScopes = []string{
 
 // OAuthFlowManager 管理前台触发的 Google OAuth 流程
 type OAuthFlowManager struct {
-	mu         sync.Mutex
-	activeFlow *activeOAuthFlow
-	openURL    func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
+	mu             sync.Mutex
+	activeFlow     *activeOAuthFlow
+	clientRegistry *network.Registry
+	openURL        func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
+	tokenURL       string                              // 空时使用 GoogleTokenURL
+	userInfoURL    string                              // 空时使用 GoogleUserInfoURL
 }
 
 type activeOAuthFlow struct {
-	state        string
-	codeVerifier string
-	redirectURI  string
-	server       *http.Server
-	codeChan     chan string
-	errChan      chan error
-	accountChan  chan *model.AccountInfo
-	ctx          context.Context
-	cancel       context.CancelFunc
+	state          string
+	codeVerifier   string
+	redirectURI    string
+	server         *http.Server
+	codeChan       chan string
+	manualCodeChan chan string
+	errChan        chan error
+	accountChan    chan *model.AccountInfo
+	ctx            context.Context
+	cancel         context.CancelFunc
+	exchangeMu     sync.Mutex
+	lastCode       string
+	lastAccount    *model.AccountInfo
 }
 
 var (
@@ -65,6 +73,94 @@ func GetDefaultOAuthManager() *OAuthFlowManager {
 		defaultOAuthManager = &OAuthFlowManager{}
 	})
 	return defaultOAuthManager
+}
+
+// SetClientRegistry 注入共享客户端注册表，使 OAuth 换票、续期与导入统一走系统/Studio 全局出站代理。
+func (m *OAuthFlowManager) SetClientRegistry(reg *network.Registry) {
+	m.mu.Lock()
+	m.clientRegistry = reg
+	m.mu.Unlock()
+}
+
+func (m *OAuthFlowManager) resolveHTTPClient(acc *model.AccountInfo, reg *network.Registry) *http.Client {
+	if reg == nil {
+		m.mu.Lock()
+		reg = m.clientRegistry
+		m.mu.Unlock()
+	}
+	if reg != nil {
+		if acc != nil {
+			return reg.GetAPIClient(acc)
+		}
+		return reg.GlobalAPIClient()
+	}
+	return &http.Client{Timeout: 15 * time.Second}
+}
+
+func (m *OAuthFlowManager) resolveTokenURL() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tokenURL != "" {
+		return m.tokenURL
+	}
+	return GoogleTokenURL
+}
+
+func (m *OAuthFlowManager) resolveUserInfoURL() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.userInfoURL != "" {
+		return m.userInfoURL
+	}
+	return GoogleUserInfoURL
+}
+
+func isTransientOAuthConnError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, ": eof") ||
+		strings.HasSuffix(lower, "eof") ||
+		strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "server closed idle connection")
+}
+
+func doOAuthRequestWithRetry(
+	ctx context.Context,
+	client *http.Client,
+	method string,
+	targetURL string,
+	body string,
+	headers map[string]string,
+) (*http.Response, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		var bodyReader io.Reader
+		if body != "" {
+			bodyReader = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err == nil {
+			return resp, nil
+		}
+		if attempt == 0 && ctx.Err() == nil && isTransientOAuthConnError(err) {
+			client.CloseIdleConnections()
+			continue
+		}
+		return nil, err
+	}
+	return nil, context.Canceled
 }
 
 // OAuthURLResponse 返回给前端的授权 URL 及状态
@@ -96,14 +192,15 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
-		state:        state,
-		codeVerifier: codeVerifier,
-		redirectURI:  redirectURI,
-		codeChan:     make(chan string, 1),
-		errChan:      make(chan error, 1),
-		accountChan:  make(chan *model.AccountInfo, 1),
-		ctx:          ctx,
-		cancel:       cancel,
+		state:          state,
+		codeVerifier:   codeVerifier,
+		redirectURI:    redirectURI,
+		codeChan:       make(chan string, 1),
+		manualCodeChan: make(chan string, 1),
+		errChan:        make(chan error, 1),
+		accountChan:    make(chan *model.AccountInfo, 1),
+		ctx:            ctx,
+		cancel:         cancel,
 	}
 
 	mux := http.NewServeMux()
@@ -138,15 +235,36 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 			return
 		}
 
+		select {
+		case flow.codeChan <- code:
+		default:
+		}
+
+		acc, err := m.ExchangeTokenAndFetchProfile(code)
+		if err != nil {
+			writeOAuthCallbackPage(w, http.StatusBadGateway, false,
+				"授权未完成",
+				"向 Google 换取凭据失败："+err.Error(),
+				"请检查系统代理或 Studio「设置 → 网络代理」配置后，回到客户端重新发起授权，或复制浏览器地址栏链接粘贴至客户端重试。")
+			select {
+			case flow.errChan <- err:
+			default:
+			}
+			return
+		}
+
 		writeOAuthCallbackPage(w, http.StatusOK, true,
 			"授权成功",
 			"Google 账号已成功关联，额度数据正在同步。",
 			"可以关掉这个标签页了，回到客户端即可继续使用。")
 
 		select {
-		case flow.codeChan <- code:
+		case flow.accountChan <- acc:
 		default:
 		}
+		// 异步关闭监听，避免在当前回调请求内同步等待 server.Shutdown 超时，
+		// 且保证已写入的 flow.accountChan 先被等待方消费。
+		go m.finishFlow(flow)
 	})
 
 	server := &http.Server{Handler: mux}
@@ -157,28 +275,28 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 		_ = server.Serve(listener)
 	}()
 
-	// 启动后台自动换票闭环
+	// 处理通过 SubmitManualCode 投递的手工授权码换票闭环（支持失败后继续重试）
 	go func() {
-		select {
-		case code := <-flow.codeChan:
-			acc, err := m.ExchangeTokenAndFetchProfile(code)
-			if err != nil {
+		for {
+			select {
+			case code := <-flow.manualCodeChan:
+				acc, err := m.ExchangeTokenAndFetchProfile(code)
+				if err != nil {
+					select {
+					case flow.errChan <- err:
+					default:
+					}
+					continue
+				}
 				select {
-				case flow.errChan <- err:
+				case flow.accountChan <- acc:
 				default:
 				}
-				// 换票失败时保留回调监听，等待用户手动粘贴回调地址重试
+				m.finishFlow(flow)
+				return
+			case <-flow.ctx.Done():
 				return
 			}
-			select {
-			case flow.accountChan <- acc:
-			default:
-			}
-			// 必须先投递结果再关闭流程：否则等待方会被 ctx 取消抢先唤醒，
-			// 换到的账号被静默丢弃（浏览器已授权成功，但 Studio 无响应）。
-			m.finishFlow(flow)
-		case <-flow.ctx.Done():
-			return
 		}
 	}()
 
@@ -323,10 +441,18 @@ func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.activeFlow != nil && m.activeFlow.codeChan != nil {
-		select {
-		case m.activeFlow.codeChan <- code:
-		default:
+	if m.activeFlow != nil {
+		if m.activeFlow.codeChan != nil {
+			select {
+			case m.activeFlow.codeChan <- code:
+			default:
+			}
+		}
+		if m.activeFlow.manualCodeChan != nil {
+			select {
+			case m.activeFlow.manualCodeChan <- code:
+			default:
+			}
 		}
 	}
 
@@ -341,9 +467,18 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 
 	verifier := ""
 	redirectURI := "http://127.0.0.1:41321/oauth2callback"
+	ctx := context.Background()
 	if flow != nil {
+		flow.exchangeMu.Lock()
+		defer flow.exchangeMu.Unlock()
+		if flow.lastAccount != nil && flow.lastCode == code {
+			return flow.lastAccount, nil
+		}
 		verifier = flow.codeVerifier
 		redirectURI = flow.redirectURI
+		if flow.ctx != nil && flow.ctx.Err() == nil {
+			ctx = flow.ctx
+		}
 	}
 
 	// 1. 发起 Token 兑换
@@ -357,8 +492,15 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 		form.Set("code_verifier", verifier)
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.PostForm(GoogleTokenURL, form)
+	client := m.resolveHTTPClient(nil, nil)
+	resp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodPost,
+		m.resolveTokenURL(),
+		form.Encode(),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("请求 Google Token 失败: %w", err)
 	}
@@ -381,9 +523,14 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	}
 
 	// 2. 获取用户 Profile
-	req, _ := http.NewRequest(http.MethodGet, GoogleUserInfoURL, nil)
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", tokenResp.AccessToken))
-	userResp, err := client.Do(req)
+	userResp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodGet,
+		m.resolveUserInfoURL(),
+		"",
+		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", tokenResp.AccessToken)},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("获取用户信息失败: %w", err)
 	}
@@ -439,6 +586,11 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 		ClaudeStatus:    "AVAILABLE",
 	}
 
+	if flow != nil {
+		flow.lastCode = code
+		flow.lastAccount = account
+	}
+
 	// 流程生命周期由调用方管理：必须等账号投递给等待方之后才能关闭回调监听，
 	// 否则等待方会先收到“已取消”而丢掉刚换到的账号。
 	return account, nil
@@ -464,7 +616,6 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 	form.Set("refresh_token", refreshToken)
 	form.Set("grant_type", "refresh_token")
 
-	client := &http.Client{Timeout: 15 * time.Second}
 	var acc *model.AccountInfo
 	var reg *network.Registry
 	for _, arg := range accountAndRegistry {
@@ -474,15 +625,15 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 			reg = r
 		}
 	}
-	if reg != nil && acc != nil {
-		client = reg.GetAPIClient(acc)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, GoogleTokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := client.Do(req)
+	client := m.resolveHTTPClient(acc, reg)
+	resp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodPost,
+		m.resolveTokenURL(),
+		form.Encode(),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
 	if err != nil {
 		return "", 0, fmt.Errorf("请求 Google Token 续期失败: %w", err)
 	}
@@ -558,10 +709,15 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	}
 
 	// 拉取用户 Profile
-	client := &http.Client{Timeout: 15 * time.Second}
-	req, _ := http.NewRequest(http.MethodGet, GoogleUserInfoURL, nil)
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", accessToken))
-	userResp, err := client.Do(req)
+	client := m.resolveHTTPClient(nil, nil)
+	userResp, err := doOAuthRequestWithRetry(
+		context.Background(),
+		client,
+		http.MethodGet,
+		m.resolveUserInfoURL(),
+		"",
+		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("获取用户信息失败: %w", err)
 	}

@@ -155,6 +155,7 @@ func NewStudioServiceWithDependencies(
 	if proxyServer != nil {
 		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)
 	}
+	auth.GetDefaultOAuthManager().SetClientRegistry(clientRegistry)
 	var hostManager *host.HostManager
 	hostManager = host.NewHostManager(func(hostKey string, info model.HostVersionInfo) {
 		if eventBus == nil || hostManager == nil {

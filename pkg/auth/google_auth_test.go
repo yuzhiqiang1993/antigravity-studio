@@ -3,13 +3,20 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 type refreshContextTransport func(*http.Request) (*http.Response, error)
@@ -177,3 +184,149 @@ func TestWaitForOAuthResultKeepsAccountWhenFlowCloses(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
+	var tokenAttempts atomic.Int32
+	var proxyHit atomic.Bool
+
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHit.Store(true)
+		switch r.URL.Path {
+		case "/token":
+			if tokenAttempts.Add(1) == 1 {
+				// 模拟首次连接被远端/代理直接掐断导致 EOF
+				hj, ok := w.(http.Hijacker)
+				if ok {
+					conn, _, err := hj.Hijack()
+					if err == nil {
+						_ = conn.Close()
+						return
+					}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`))
+		case "/userinfo":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"email":"proxy-user@example.com","name":"Proxy User"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer proxyServer.Close()
+
+	proxyParsed, err := url.Parse(proxyServer.URL)
+	if err != nil {
+		t.Fatalf("parse proxy url: %v", err)
+	}
+	proxyHost, proxyPortStr, err := net.SplitHostPort(proxyParsed.Host)
+	if err != nil {
+		t.Fatalf("split proxy host port: %v", err)
+	}
+	proxyPort, _ := strconv.Atoi(proxyPortStr)
+
+	reg := network.NewRegistry()
+	reg.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+		return model.OutboundProxyConfig{
+			Mode:     model.OutboundProxyModeManual,
+			Protocol: model.OutboundProxyProtocolHTTP,
+			Host:     proxyHost,
+			Port:     proxyPort,
+		}
+	})
+
+	manager := &OAuthFlowManager{
+		tokenURL:    "http://oauth2.example.test/token",
+		userInfoURL: "http://oauth2.example.test/userinfo",
+	}
+	manager.SetClientRegistry(reg)
+
+	acc, err := manager.ExchangeTokenAndFetchProfile("code-123")
+	if err != nil {
+		t.Fatalf("ExchangeTokenAndFetchProfile failed: %v", err)
+	}
+	if !proxyHit.Load() {
+		t.Fatal("expected OAuth token exchange to route through clientRegistry outbound proxy")
+	}
+	if acc.Profile.Email != "proxy-user@example.com" {
+		t.Fatalf("unexpected account email: %s", acc.Profile.Email)
+	}
+	if tokenAttempts.Load() != 2 {
+		t.Fatalf("expected 2 token attempts (1 EOF retry), got %d", tokenAttempts.Load())
+	}
+}
+
+func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) {
+	var failToken atomic.Bool
+	failToken.Store(true)
+	var tokenCalls atomic.Int32
+
+	oauthUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			tokenCalls.Add(1)
+			if failToken.Load() {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"error":"upstream_unreachable"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"at-ok","refresh_token":"rt-ok","expires_in":3600,"token_type":"Bearer"}`))
+		case "/userinfo":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"email":"retry@example.com","name":"Retry User"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer oauthUpstream.Close()
+
+	manager := &OAuthFlowManager{
+		openURL:     func(context.Context, string) error { return nil },
+		tokenURL:    oauthUpstream.URL + "/token",
+		userInfoURL: oauthUpstream.URL + "/userinfo",
+	}
+	t.Cleanup(manager.CancelAuthorization)
+
+	resp, err := manager.StartOAuthFlow(false)
+	if err != nil {
+		t.Fatalf("StartOAuthFlow failed: %v", err)
+	}
+
+	callbackURL := fmt.Sprintf("%s?state=%s&code=%s",
+		resp.RedirectURI,
+		url.QueryEscape(resp.State),
+		url.QueryEscape("code-retry-1"),
+	)
+
+	// 1. 首次回调：上游换票失败，浏览器回调页必须返回错误而非“授权成功”
+	cbResp, err := http.Get(callbackURL)
+	if err != nil {
+		t.Fatalf("GET callback failed: %v", err)
+	}
+	cbBody, _ := io.ReadAll(cbResp.Body)
+	_ = cbResp.Body.Close()
+
+	if cbResp.StatusCode == http.StatusOK || !strings.Contains(string(cbBody), "授权未完成") {
+		t.Fatalf("expected error callback page, got status=%d body=%s", cbResp.StatusCode, string(cbBody))
+	}
+
+	// 消费首次失败错误
+	if _, err := manager.WaitForOAuthResult(time.Second); err == nil {
+		t.Fatal("expected first WaitForOAuthResult to return error")
+	}
+
+	// 2. 修复上游后，用户复制地址栏 URL 手动提交，流程仍存活并成功换取账号
+	failToken.Store(false)
+	if _, err := manager.SubmitManualCode(callbackURL); err != nil {
+		t.Fatalf("SubmitManualCode failed: %v", err)
+	}
+	acc, err := manager.WaitForOAuthResult(2 * time.Second)
+	if err != nil {
+		t.Fatalf("WaitForOAuthResult after manual retry failed: %v", err)
+	}
+	if acc == nil || acc.Profile.Email != "retry@example.com" {
+		t.Fatalf("unexpected account after manual retry: %+v", acc)
+	}
+}
+
