@@ -79,6 +79,8 @@ type UpdateCheckResult struct {
 	// CanLaunch 表示当前平台的安装包是否支持自动启动安装器（macOS .dmg / Windows .exe）。
 	// 由后端根据平台、架构与文件命名统一判断，前端直接读取即可。
 	CanLaunch bool `json:"can_launch,omitempty"`
+	// CanAutoInstall 表示是否支持静默覆盖安装并自动重启（macOS DMG / Windows NSIS）。
+	CanAutoInstall bool `json:"can_auto_install,omitempty"`
 }
 
 // UpdateManifest 发布方签名清单（对齐 CMP `UpdateManifest`）。

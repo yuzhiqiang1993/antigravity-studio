@@ -235,6 +235,7 @@ func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarc
 		result.AssetName = asset.Name
 		result.AssetSize = asset.SizeBytes
 		result.CanLaunch = canLaunchInstaller(goos, goarch, asset.Name)
+		result.CanAutoInstall = canAutoInstall(goos, goarch, asset.Name)
 	}
 	return result
 }
