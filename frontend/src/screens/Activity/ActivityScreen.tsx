@@ -1167,12 +1167,31 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             const clientInfo = classifyClientSource(log.client_source);
             const ClientIcon = clientSourceIcon(clientInfo.kind);
             const firstTokenMs = activityFirstOutputMs(log);
-            const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-muted)]'
-              : firstTokenMs <= 2000 ? 'text-emerald-700 dark:text-emerald-400'
-                : firstTokenMs <= 5000 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400';
-            const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-muted)]'
-              : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary)]'
-                : log.duration_ms <= 15000 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400';
+            // 优化首字与总耗时阈值：避免大模型正常思考与长输入生成（如 5s~8s）被误标为错误红
+            const firstTone = firstTokenMs === null || firstTokenMs === 0
+              ? 'text-[var(--studio-text-muted)]'
+              : firstTokenMs <= 3000
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : firstTokenMs <= 8000
+                  ? 'text-[var(--studio-text-primary)]'
+                  : firstTokenMs <= 15000
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-rose-600 dark:text-rose-400';
+
+            const durationTone = log.duration_ms <= 0
+              ? 'text-[var(--studio-text-muted)]'
+              : log.duration_ms <= 6000
+                ? 'text-[var(--studio-text-primary)]'
+                : log.duration_ms <= 18000
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-rose-600 dark:text-rose-400';
+
+            const latencyIconTone =
+              (firstTokenMs !== null && firstTokenMs > 15000) || log.duration_ms > 18000
+                ? 'text-rose-500'
+                : (firstTokenMs !== null && firstTokenMs > 8000) || log.duration_ms > 6000
+                  ? 'text-amber-500'
+                  : 'text-emerald-500';
 
             const isSelected = selectedLog?.id === log.id;
 
@@ -1246,13 +1265,31 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <span className="text-[12.5px] font-mono font-semibold text-[var(--studio-text-secondary)]">
-                        {mainTime}
-                      </span>
-                      {millisPart && <span className="text-xs font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold font-mono border shadow-2xs ${statusClass}`}>
-                        {isZero && <span className="size-1.5 rounded-full bg-current animate-pulse" />}
+                    <div className="flex shrink-0 items-center gap-3">
+                      <div className="inline-flex items-baseline font-mono text-xs">
+                        <span className="text-[12.5px] font-semibold text-[var(--studio-text-secondary)]">
+                          {mainTime}
+                        </span>
+                        {millisPart && (
+                          <span className="text-[11.5px] text-[var(--studio-text-muted)]">
+                            {millisPart}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold font-mono border shadow-2xs ${statusClass}`}>
+                        <span
+                          className={`size-1.5 rounded-full shrink-0 ${
+                            isCancelled
+                              ? 'bg-slate-400 dark:bg-slate-500'
+                              : isZero
+                                ? 'bg-current animate-pulse'
+                                : code < 300
+                                  ? 'bg-emerald-500 dark:bg-emerald-400'
+                                  : code < 500
+                                    ? 'bg-amber-500 dark:bg-amber-400'
+                                    : 'bg-rose-500 dark:bg-rose-400'
+                          }`}
+                        />
                         {statusText}
                       </span>
                     </div>
@@ -1305,60 +1342,69 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       )}
                     </div>
 
-                    {/* 指标仅显示已观测到的值，高对比度键值流 */}
+                    {/* 指标微胶囊组（方案 A：指标解构与微容器聚合） */}
                     {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
-                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-xs">
-                        {firstTokenMs !== null && (
-                          <span
-                            className="inline-flex items-center gap-1 font-mono text-xs"
-                            title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
+                        {/* 耗时链路胶囊 */}
+                        {(firstTokenMs !== null || !isZero) && (
+                          <div
+                            className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs"
+                            title={
+                              firstTokenMs !== null
+                                ? (en ? `TTFT: ${activityDuration(firstTokenMs)}, Total: ${activityDuration(log.duration_ms)}` : `首字耗时: ${activityDuration(firstTokenMs)} · 总耗时: ${activityDuration(log.duration_ms)}`)
+                                : (en ? `Duration: ${activityDuration(log.duration_ms)}` : `总耗时: ${activityDuration(log.duration_ms)}`)
+                            }
                           >
-                            <span className="text-[var(--studio-text-secondary)] font-medium">
-                              {en ? 'TTFT' : '首字'}
-                            </span>
-                            <span className={`font-bold ${firstTone}`}>
-                              {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
-                            </span>
-                          </span>
+                            <Zap size={11} className={`shrink-0 ${latencyIconTone}`} />
+                            {firstTokenMs !== null && (
+                              <span className="inline-flex items-center gap-1">
+                                <span className="text-[var(--studio-text-secondary)] font-medium">
+                                  {en ? 'TTFT' : '首字'}
+                                </span>
+                                <span className={`font-bold ${firstTone}`}>
+                                  {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
+                                </span>
+                              </span>
+                            )}
+                            {firstTokenMs !== null && !isZero && (
+                              <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
+                            )}
+                            {!isZero && (
+                              <span className="inline-flex items-center gap-1">
+                                <span className="text-[var(--studio-text-secondary)] font-medium">
+                                  {en ? 'Total' : '总耗'}
+                                </span>
+                                <span className={`font-bold ${durationTone}`}>
+                                  {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
+                                </span>
+                              </span>
+                            )}
+                          </div>
                         )}
-                        {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && (
-                          <span className="text-[var(--md-sys-color-outline-variant)] font-bold select-none">·</span>
-                        )}
-                        {!isZero && (
-                          <span
-                            className="inline-flex items-center gap-1 font-mono text-xs"
-                            title={en ? 'Total request duration' : '请求端到端总耗时'}
-                          >
-                            <span className="text-[var(--studio-text-secondary)] font-medium">
-                              {en ? 'Duration' : '总耗时'}
-                            </span>
-                            <span className={`font-bold ${durationTone}`}>
-                              {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
-                            </span>
-                          </span>
-                        )}
-                        {!isZero && (tokenTotal !== null || cost) && (
-                          <span className="text-[var(--md-sys-color-outline-variant)] font-bold select-none">·</span>
-                        )}
+
+                        {/* 资源账单胶囊 */}
                         {(tokenTotal !== null || cost) && (
-                          <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                          <div className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs">
                             {tokenTotal !== null && (
                               <span
-                                className="text-[var(--studio-text-primary)] font-semibold"
+                                className="text-[var(--studio-text-primary)] font-semibold cursor-help"
                                 title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
                               >
                                 {activityTokenLabel(tokenTotal)} tokens
                               </span>
                             )}
+                            {tokenTotal !== null && cost && (
+                              <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
+                            )}
                             {cost && (
                               <span
-                                className="font-bold text-[var(--studio-text-accent)]"
+                                className="font-bold text-[var(--studio-text-accent)] cursor-help"
                                 title={cost.tooltip}
                               >
                                 {cost.label}
                               </span>
                             )}
-                          </span>
+                          </div>
                         )}
                       </div>
                     )}
