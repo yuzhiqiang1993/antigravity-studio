@@ -927,6 +927,8 @@ async function main() {
         'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
         StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, t,
+        accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
+        language: 'zh-CN',
         useModelStore: {
           getState: () => ({
             fetchConfig: async () => {
