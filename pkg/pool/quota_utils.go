@@ -265,8 +265,17 @@ func effectiveCandidateMinPercent(percent int) int {
 	return percent
 }
 
-// IsEligibleForWeeklyResetSelection 要求目标模型族的完整配额证据：
-// 周额度非零、周重置时间为有效未来时间，且所有 5 小时桶严格高于有效阈值；余量只比较实际浮点比例。
+// IsEligibleForWeeklyResetSelection 严格准入：要求目标模型族的完整配额证据。
+//
+// 判定口径（与单账号直通 passDirectModelRouting、健康池 isEligibleForHealthyRoutingPool 对齐）：
+//   - 周桶必须存在、未耗尽、真实余量正数，且重置时间是有效未来时间；
+//   - 5h 桶「存在则全部严格高于阈值」，但**不要求必须存在**。
+//
+// 为什么 5h 桶不再强制存在：上游降级响应或新模型未开 5h 限制时，快照可能只带周窗口。
+// 旧实现对此直接返回 false，导致同一份快照下 Failover / Reset First 拒绝该账号，
+// 而 Sticky / RR 与单账号直通都放行——表现为「账号池里有多个号却全部 429，
+// 删到只剩一个反而能用」。这种随账号数反向退化的行为比一次额外 429 更难排查，
+// 故此处以周桶作为唯一充分证据，5h 存在时仍作为额外下限参与校验。
 func IsEligibleForWeeklyResetSelection(
 	snap *model.AccountQuotaSnapshot,
 	family string,
@@ -286,12 +295,9 @@ func IsEligibleForWeeklyResetSelection(
 		*weekly.ResetTimeEpochSeconds <= 0 || *weekly.ResetTimeEpochSeconds <= nowSec {
 		return false
 	}
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if len(fiveHours) == 0 {
-		return false
-	}
+	// 5h 桶是可选的额外约束：有则必须全部达标，没有则以周桶为唯一依据。
 	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
-	for _, q := range fiveHours {
+	for _, q := range FamilyFiveHourQuotas(snap, family) {
 		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
 			return false
 		}

@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"math"
 	"reflect"
 	"sync"
 	"testing"
@@ -45,8 +46,8 @@ func TestTransient429PreservesConfiguredCooldownFallback(t *testing.T) {
 			if condition == "healthy" {
 				want = 15 * time.Second
 			}
-			if condition == "fractional positive rounded to zero" && attempt.cooldown <= want {
-				t.Fatal("fixture did not exercise reset-length smart cooldown")
+			if attempt.cooldown != want || !attempt.cooldownDeadline.IsZero() {
+				t.Fatalf("cooldown=%v deadline=%v; want %v without reset deadline", attempt.cooldown, attempt.cooldownDeadline, want)
 			}
 			// Even if a reset-derived deadline elapsed in flight, transient 429 starts at feedback time.
 			attempt.cooldownDeadline = time.Now().Add(-time.Minute)
@@ -171,7 +172,7 @@ func TestAttemptFreezesScopeAndVersionAcrossRefresh(t *testing.T) {
 }
 
 func TestArgonExhaustionRecoveryRequiresFreshValidPool(t *testing.T) {
-	for _, condition := range []string{"same version", "older", "cooling", "expired reset", "missing reset", "disabled", "exhausted", "error", "healthy low"} {
+	for _, condition := range []string{"same version", "older", "cooling", "expired reset", "missing reset", "shared only", "disabled", "exhausted", "error", "forbidden", "healthy low"} {
 		t.Run(condition, func(t *testing.T) {
 			ct := NewCooldownTracker()
 			key := cooldownKey("a", "quota/"+model.QuotaGroupGeminiArgon)
@@ -191,12 +192,16 @@ func TestArgonExhaustionRecoveryRequiresFreshValidPool(t *testing.T) {
 				snap.Groups[1].Buckets[0].ResetTimeEpochSeconds = &reset
 			case "missing reset":
 				snap.Groups[1].Buckets[0].ResetTimeEpochSeconds = nil
+			case "shared only":
+				snap.Groups = snap.Groups[:1]
 			case "disabled":
 				snap.Groups[1].Buckets[0].Disabled = true
 			case "exhausted":
 				snap.Groups[1].Buckets[0].RemainingFraction = 0
 			case "error":
 				snap.IsError = true
+			case "forbidden":
+				snap.IsForbidden = true
 			}
 			ct.CleanRecovered(map[string]model.AccountQuotaSnapshot{"a": snap}, 5)
 			if recovered := !ct.IsCoolingDown("a", "quota/"+model.QuotaGroupGeminiArgon); recovered != (condition == "healthy low") {
@@ -362,25 +367,36 @@ func TestUnusedAttemptReservationDoesNotProduceFeedback(t *testing.T) {
 }
 
 func TestSharedQuotaRecoveryAllowsRelaxedButNotStrictSelection(t *testing.T) {
-	acc := relayTestAccount("a", true)
-	snap := sharedArgonTestQuota("a")
-	snap.Groups[0].Buckets[1].RemainingFraction = .01
-	snap.Groups[0].Buckets[1].Percentage = 1
-	quotas := map[string]model.AccountQuotaSnapshot{"a": snap}
-	ct := NewCooldownTracker()
-	ct.Record429("a", "quota/gemini", time.Minute, 100)
-	ct.cooldowns["a:quota/gemini"] = time.Now().Add(-time.Second)
-	ct.CleanRecovered(quotas, 5)
-	if ct.IsCoolingDown("a", "quota/gemini") {
-		t.Fatal("positive refreshed shared pool stayed exhausted")
-	}
-	cfg := model.AccountPoolRelayConfig{CandidateMinPercent: 5}
-	dctx := model.AccountDecisionContext{ModelID: argonHigh}
-	for _, relaxed := range []bool{false, true} {
-		got := filterEligibleCandidates([]model.AccountInfo{acc}, quotas, dctx, cfg, ct, nil, relaxed, false)
-		if (len(got) == 1) != relaxed {
-			t.Fatalf("relaxed=%t candidates=%v", relaxed, got)
-		}
+	for _, condition := range []string{"healthy", "no-reset", "expired"} {
+		t.Run(condition, func(t *testing.T) {
+			acc := relayTestAccount("a", true)
+			snap := sharedArgonTestQuota("a")
+			snap.Groups[0].Buckets[1].RemainingFraction = .01
+			snap.Groups[0].Buckets[1].Percentage = 1
+			switch condition {
+			case "no-reset":
+				snap.Groups[0].Buckets[0].ResetTimeEpochSeconds = nil
+			case "expired":
+				reset := time.Now().Add(-time.Second).Unix()
+				snap.Groups[0].Buckets[0].ResetTimeEpochSeconds = &reset
+			}
+			quotas := map[string]model.AccountQuotaSnapshot{"a": snap}
+			ct := NewCooldownTracker()
+			ct.Record429("a", "quota/gemini", time.Minute, 100)
+			ct.cooldowns["a:quota/gemini"] = time.Now().Add(-time.Second)
+			ct.CleanRecovered(quotas, 5)
+			if ct.IsCoolingDown("a", "quota/gemini") {
+				t.Fatal("positive refreshed shared pool stayed exhausted")
+			}
+			cfg := model.AccountPoolRelayConfig{CandidateMinPercent: 5}
+			dctx := model.AccountDecisionContext{ModelID: argonHigh}
+			for _, relaxed := range []bool{false, true} {
+				got := filterEligibleCandidates([]model.AccountInfo{acc}, quotas, dctx, cfg, ct, nil, relaxed, false)
+				if (len(got) == 1) != (relaxed && condition == "healthy") {
+					t.Fatalf("relaxed=%t candidates=%v", relaxed, got)
+				}
+			}
+		})
 	}
 }
 
@@ -457,10 +473,32 @@ func TestDelayedAttemptCannotAdoptReplacementReservation(t *testing.T) {
 	}
 }
 
+func TestHasQuotaExhaustionLockIsScopeLocal(t *testing.T) {
+	ct := NewCooldownTracker()
+	ct.MarkCooldown("a", time.Hour)
+	ct.Record429("a", "", time.Hour, 100)
+	ct.Record429("a", "default", time.Hour, 100)
+	ct.MarkCooldown("a", time.Hour, "quota/gemini")
+	if ct.HasQuotaExhaustionLock("a", "gemini") {
+		t.Fatal("global/default locks or a deadline were mistaken for a scoped quota lock")
+	}
+	ct.Record429("a", "quota/claude", 0, 0)
+	if !ct.HasQuotaExhaustionLock("a", "claude") {
+		t.Fatal("quota lock without a deadline or positive version was ignored")
+	}
+	if ct.HasQuotaExhaustionLock("a", "gemini") || ct.HasQuotaExhaustionLock("b", "claude") {
+		t.Fatal("quota lock leaked to another scope or account")
+	}
+}
+
 func TestOrdinarySingleWindowQuotaRecovery(t *testing.T) {
 	for _, family := range []string{"gemini", "claude"} {
 		for _, window := range []string{"weekly", "five-hour"} {
-			for _, condition := range []string{"healthy", "same-version", "empty", "expired", "no-reset", "disabled", "exhausted", "error"} {
+			for _, condition := range []string{
+				"healthy", "same-version", "older-version", "cooling", "empty", "expired", "no-reset",
+				"disabled", "exhausted", "exhausted-flag", "negative", "nan", "infinity", "invalid-fraction",
+				"fractional positive rounded to zero", "error", "forbidden",
+			} {
 				t.Run(family+"/"+window+"/"+condition, func(t *testing.T) {
 					acc := relayTestAccount("a", true)
 					snap := relayTestQuota("a", family, .8, .8)
@@ -476,6 +514,10 @@ func TestOrdinarySingleWindowQuotaRecovery(t *testing.T) {
 					switch condition {
 					case "same-version":
 						snap.FetchedAt = 100
+					case "older-version":
+						snap.FetchedAt = 99
+					case "cooling":
+						ct.cooldowns[key] = time.Now().Add(time.Hour)
 					case "empty":
 						snap.Groups = nil
 					case "expired":
@@ -487,19 +529,50 @@ func TestOrdinarySingleWindowQuotaRecovery(t *testing.T) {
 						snap.Groups[0].Buckets[0].Disabled = true
 					case "exhausted":
 						snap.Groups[0].Buckets[0].RemainingFraction = 0
+					case "exhausted-flag":
+						snap.Groups[0].Buckets[0].IsExhausted = true
+					case "negative":
+						snap.Groups[0].Buckets[0].RemainingFraction = -.1
+					case "nan":
+						snap.Groups[0].Buckets[0].RemainingFraction = math.NaN()
+					case "infinity":
+						snap.Groups[0].Buckets[0].RemainingFraction = math.Inf(1)
+					case "invalid-fraction":
+						snap.Groups[0].Buckets[0].RemainingFraction = 1.1
+					case "fractional positive rounded to zero":
+						snap.Groups[0].Buckets[0].RemainingFraction = .004
+						snap.Groups[0].Buckets[0].Percentage = 0
 					case "error":
 						snap.IsError = true
+					case "forbidden":
+						snap.IsForbidden = true
 					}
 					quotas := map[string]model.AccountQuotaSnapshot{"a": snap}
 					ct.CleanRecovered(quotas, 5)
-					if recovered := !ct.IsCoolingDown("a", "quota/"+family); recovered != (condition == "healthy") {
-						t.Fatalf("recovered=%t", recovered)
+					wantRecovered := condition == "healthy" || condition == "expired" || condition == "no-reset" || condition == "fractional positive rounded to zero"
+					if recovered := !ct.IsCoolingDown("a", "quota/"+family); recovered != wantRecovered {
+						t.Fatalf("recovered=%t want %t", recovered, wantRecovered)
+					}
+					if condition == "expired" || condition == "no-reset" {
+						got := filterEligibleCandidates([]model.AccountInfo{acc}, quotas, model.AccountDecisionContext{ModelID: family}, model.AccountPoolRelayConfig{CandidateMinPercent: 5}, ct, nil, false, false)
+						if len(got) != 0 {
+							t.Fatalf("quota recovery bypassed strict selection: %v", got)
+						}
 					}
 					if condition == "healthy" {
 						for _, relaxed := range []bool{false, true} {
 							got := filterEligibleCandidates([]model.AccountInfo{acc}, quotas, model.AccountDecisionContext{ModelID: family}, model.AccountPoolRelayConfig{CandidateMinPercent: 5}, ct, nil, relaxed, false)
-							if (len(got) == 1) != relaxed {
-								t.Fatalf("relaxed=%t candidates=%v", relaxed, got)
+							// 单窗口快照的严格准入结论取决于缺的是哪个窗口：
+							//   - 只有周桶：周桶本身已是充分证据，严格准入与放宽层同样放行。
+							//     旧实现额外要求 5h 桶必须存在，导致同一份快照下严格策略拒绝、
+							//     而单账号直通与 Sticky/RR 放行；账号越多反而越不可用。
+							//   - 只有 5h 桶：缺周桶即缺重置时间证据，严格准入仍然拒绝，只有放宽层接受。
+							wantCandidates := 1
+							if window == "five-hour" && !relaxed {
+								wantCandidates = 0
+							}
+							if len(got) != wantCandidates {
+								t.Fatalf("window=%s relaxed=%t candidates=%v, want %d", window, relaxed, got, wantCandidates)
 							}
 						}
 					}
