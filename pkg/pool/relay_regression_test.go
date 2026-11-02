@@ -440,8 +440,464 @@ func TestPoolNormalizesLegacyExclusions(t *testing.T) {
 					t.Fatal(err)
 				}
 				got, err := p.SelectAccountWithContext(context.Background(), dCtx)
-				if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
-					t.Fatalf("disabled relay no longer passes host through: %+v, err=%v", got, err)
+				if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed || got.Strategy != "" || got.Reservation != nil {
+					t.Fatalf("disabled scheduling did not bypass pool state: %+v, err=%v", got, err)
+				}
+			})
+		}
+	}
+}
+
+type disabledQuotaReadGuard struct {
+	store.QuotaStore
+	t *testing.T
+}
+
+func (s disabledQuotaReadGuard) GetAllSnapshots(context.Context) (map[string]model.AccountQuotaSnapshot, error) {
+	s.t.Error("disabled scheduling read quota snapshots")
+	return nil, nil
+}
+
+func TestDisabledSchedulingUsesOnlyCurrentHostWithoutAdmission(t *testing.T) {
+	for _, strategy := range argonStrategies {
+		for _, single := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/single=%t", strategy, single), func(t *testing.T) {
+				host, other := relayTestAccount("host", true), relayTestAccount("other", false)
+				host.Tokens = model.OAuthTokens{}
+				host.Status = model.AccountStatusExpired
+				accounts := []model.AccountInfo{host}
+				if !single {
+					accounts = append(accounts, other)
+				}
+				cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := cs.Update(func(cfg *model.AppConfig) error {
+					cfg.AccountPoolRelayConfig.Enabled = false
+					cfg.AccountPoolRelayConfig.Strategy = strategy
+					cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{host.ID, other.ID}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				runtimeStrategy := model.StrategyFailoverRelay
+				if strategy == runtimeStrategy {
+					runtimeStrategy = model.StrategyStickySession
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, nil), WithConfigStore(cs), WithStrategy(runtimeStrategy), WithQuotaStore(disabledQuotaReadGuard{t: t}), WithParentSessionResolver(func(string) string {
+					t.Error("disabled scheduling resolved parent session")
+					return ""
+				}))
+				p.cooldownTracker.MarkCooldown(host.ID, time.Hour)
+				groups := []string{"gemini", "claude", model.QuotaGroupGeminiArgon}
+				generations := make(map[string]uint64)
+				for _, group := range groups {
+					entry := p.circuitBreaker.getEntry(host.ID, group)
+					entry.state = model.CircuitBreakerHalfOpen
+					entry.halfOpenProbeLeased = group == "claude"
+					generations[group] = entry.generation
+				}
+				failover := p.selectors.Get(model.StrategyFailoverRelay).(*FailoverRelayAccountSelector)
+				reset := p.selectors.Get(model.StrategyResetFirst).(*ResetFirstAccountSelector)
+				rr := p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector)
+				seed := func() {
+					failover.SetServingAccount(host.ID, "gemini", other.ID)
+					reset.SetServingAccount(host.ID, "gemini", other.ID)
+					p.GetStickySelector().BindSession("parent", "gemini", other.ID)
+					rr.currentWeights["gemini:"+other.ID] = 10
+				}
+				assertCleared := func() {
+					t.Helper()
+					if len(failover.GetServingMap()) != 0 || len(reset.GetServingMap()) != 0 || len(p.GetSessionServingAccounts()) != 0 || len(rr.currentWeights) != 0 {
+						t.Fatal("disabled scheduling retained selector state")
+					}
+				}
+				for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", argonHigh} {
+					dCtx := model.AccountDecisionContext{HostAccountID: host.ID, HostAccountEmail: other.Profile.Email, ModelID: requested, SessionID: "parent::child", FailedAccountIDs: []string{host.ID, other.ID}}
+					seed()
+					got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+					if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.Strategy != "" || got.IsRelayed || got.Reservation != nil || !strings.Contains(got.Reason, "disabled") {
+						t.Fatalf("disabled %s routed through scheduling: %+v %v", requested, got, err)
+					}
+					assertCleared()
+					seed()
+					if got, err := p.SelectNextAfterFailure(context.Background(), host.ID, dCtx); got != nil || err != nil {
+						t.Fatal("disabled scheduling reselected after failure")
+					}
+					assertCleared()
+					seed()
+					if reservation, ok := p.AcquireRetryLease(host.ID, dCtx); !ok || reservation != nil {
+						t.Fatal("disabled host retry acquired a pool lease")
+					}
+					if reservation, ok := p.AcquireRetryLease(other.ID, dCtx); ok || reservation != nil {
+						t.Fatal("disabled retry crossed accounts")
+					}
+					assertCleared()
+					seed()
+					if account, relayed := p.SelectControlPlaneAccount(dCtx); account == nil || account.ID != host.ID || relayed {
+						t.Fatal("disabled control plane reused serving account")
+					}
+					assertCleared()
+					seed()
+					p.CheckAndRestoreHostRelay()
+					assertCleared()
+				}
+				for _, dCtx := range []model.AccountDecisionContext{
+					{HostAccountID: "missing"},
+					{HostAccountEmail: "missing@example.invalid"},
+					{HostAccountID: "missing", HostAccountEmail: host.Profile.Email},
+				} {
+					if got, err := p.SelectAccountWithContext(context.Background(), dCtx); got != nil || err != ErrRoutingDenied {
+						t.Fatal("unknown explicit host fell back to another account")
+					}
+					if got, relayed := p.SelectControlPlaneAccount(dCtx); got != nil || relayed {
+						t.Fatal("unknown control-plane host fell back")
+					}
+					if reservation, ok := p.AcquireRetryLease(host.ID, dCtx); ok || reservation != nil {
+						t.Fatal("unknown retry host crossed accounts")
+					}
+				}
+				if got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{}); err != nil || got == nil || got.SelectedAccount.ID != host.ID {
+					t.Fatal("legacy host inference changed")
+				}
+				emailHost := host
+				if !single {
+					emailHost = other
+				}
+				emailCtx := model.AccountDecisionContext{HostAccountEmail: strings.ToUpper(emailHost.Profile.Email)}
+				if got, err := p.SelectAccountWithContext(context.Background(), emailCtx); err != nil || got == nil || got.SelectedAccount.ID != emailHost.ID {
+					t.Fatal("explicit host email was ignored")
+				}
+				if reservation, ok := p.AcquireRetryLease(emailHost.ID, emailCtx); !ok || reservation != nil {
+					t.Fatal("email host retry was rejected")
+				}
+				for _, group := range groups {
+					entry := p.circuitBreaker.getEntry(host.ID, group)
+					if entry.state != model.CircuitBreakerHalfOpen || entry.generation != generations[group] || entry.halfOpenProbeLeased != (group == "claude") {
+						t.Fatal("disabled routing changed breaker/probe state")
+					}
+				}
+				if p.GetStrategy() != runtimeStrategy || p.bindingStrategy != runtimeStrategy || len(p.telemetryTracker.stats) != 0 {
+					t.Fatal("disabled routing synchronized strategy or emitted feedback")
+				}
+				// Cleanup is required even if all managed accounts have already been removed.
+				empty := NewAccountPool(nil, WithConfigStore(cs), WithQuotaStore(disabledQuotaReadGuard{t: t}))
+				empty.GetStickySelector().BindSession("old", "gemini", other.ID)
+				empty.CheckAndRestoreHostRelay()
+				if len(empty.GetSessionServingAccounts()) != 0 {
+					t.Fatal("disabled empty pool retained bindings")
+				}
+			})
+		}
+	}
+}
+
+func TestSWRRPreservesDebtAcrossCandidateSubsets(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false), relayTestAccount("c", false)}
+	quotas := make(map[string]model.AccountQuotaSnapshot)
+	for _, acc := range accounts {
+		snap := argonTestQuota(acc.ID, .8, 48*time.Hour)
+		if acc.ID != "a" {
+			for i := range snap.Models {
+				if snap.Models[i].ID == "gemini-4-argon-medium" {
+					snap.Models[i].Disabled = true
+				}
+			}
+		}
+		quotas[acc.ID] = snap
+	}
+	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(model.StrategyRoundRobin))
+	selectOne := func(modelID string) string {
+		t.Helper()
+		got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: modelID, HostAccountID: "a"})
+		if err != nil || got == nil || got.SelectedAccount == nil {
+			t.Fatalf("selection: %+v %v", got, err)
+		}
+		p.BeginRelayAttempt(got.SelectedAccount.ID, modelID, got.Reservation).Cancel()
+		return got.SelectedAccount.ID
+	}
+	for _, interleaved := range []bool{false, true} {
+		p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector).Clear()
+		counts := make(map[string]int)
+		for range 30 {
+			counts[selectOne(argonHigh)]++
+			if interleaved && selectOne("gemini-4-argon-medium") != "a" {
+				t.Fatal("subset permission was bypassed")
+			}
+		}
+		for _, acc := range accounts {
+			if counts[acc.ID] != 10 {
+				t.Fatalf("interleaved=%t counts=%v; temporary absence must retain debt", interleaved, counts)
+			}
+		}
+	}
+}
+
+func TestRoundRobinQuotaRefreshPreservesParentBinding(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 48*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(model.StrategyRoundRobin))
+	dCtx := model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent", HostAccountID: "a"}
+	parent, err := p.SelectAccountWithContext(context.Background(), dCtx)
+	if err != nil || parent == nil {
+		t.Fatal(parent, err)
+	}
+	p.CheckAndRestoreHostRelay()
+	if id, ok := p.GetStickySelector().GetBoundAccount("parent", model.QuotaGroupGeminiArgon); !ok || id != parent.SelectedAccount.ID {
+		t.Fatal("quota refresh cleared RR parent affinity")
+	}
+	dCtx.SessionID = "parent::child"
+	child, err := p.SelectAccountWithContext(context.Background(), dCtx)
+	if err != nil || child == nil || child.SelectedAccount.ID != parent.SelectedAccount.ID {
+		t.Fatalf("child=%+v parent=%+v err=%v", child, parent, err)
+	}
+}
+
+type pausedRoundRobinSelector struct {
+	*SWRRAccountSelector
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (s *pausedRoundRobinSelector) SelectAccount(ctx context.Context, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, dCtx model.AccountDecisionContext) (*model.AccountSelectionDecision, error) {
+	close(s.entered)
+	<-s.resume
+	return s.SWRRAccountSelector.SelectAccount(ctx, accounts, quotas, dCtx)
+}
+
+func TestStrategySwitchSerializesSelectorCommit(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	sticky := NewStickySessionAccountSelector()
+	paused := &pausedRoundRobinSelector{SWRRAccountSelector: NewSWRRAccountSelector(nil, sticky), entered: make(chan struct{}), resume: make(chan struct{})}
+	var once sync.Once
+	release := func() { once.Do(func() { close(paused.resume) }) }
+	defer release()
+	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithSelector(sticky), WithSelector(paused), WithStrategy(model.StrategyRoundRobin))
+	dCtx := model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent", HostAccountID: "a"}
+	selected := make(chan struct{})
+	var old *model.AccountSelectionDecision
+	var oldErr error
+	go func() {
+		old, oldErr = p.SelectAccountWithContext(context.Background(), dCtx)
+		close(selected)
+	}()
+	<-paused.entered
+	switched := make(chan struct{})
+	go func() { p.SetStrategy(model.StrategyStickySession); close(switched) }()
+	select {
+	case <-switched:
+		t.Fatal("strategy reset passed an unfinished selector commit")
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	<-selected
+	<-switched
+	if oldErr != nil || old == nil || old.SelectedAccount.ID != "a" {
+		t.Fatalf("old RR selection: %+v %v", old, oldErr)
+	}
+	for range 2 {
+		got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+		if err != nil || got == nil || got.Strategy != model.StrategyStickySession || got.SelectedAccount.ID != "b" {
+			t.Fatalf("old RR overwrote the new sticky binding: %+v %v", got, err)
+		}
+	}
+	if len(paused.currentWeights) != 0 {
+		t.Fatal("strategy reset retained old RR weights")
+	}
+}
+
+func TestDelayedStrategyApplyPreservesAlreadyCommittedBindings(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Enabled = true
+		cfg.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithConfigStore(cs), WithStrategy(model.StrategyRoundRobin))
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Strategy = model.StrategyStickySession
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// New requests apply the committed config before its runtime callback arrives.
+	for _, session := range []string{"first", "second"} {
+		got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: argonHigh, SessionID: session})
+		if err != nil || got == nil || got.Strategy != model.StrategyStickySession {
+			t.Fatal(got, err)
+		}
+	}
+	before := p.GetSessionServingAccounts()
+	p.SetStrategy(model.StrategyRoundRobin)
+	after := p.GetSessionServingAccounts()
+	if len(before) != 2 || len(after) != len(before) {
+		t.Fatalf("delayed apply cleared new bindings: %v -> %v", before, after)
+	}
+	for key, accountID := range before {
+		if after[key] != accountID {
+			t.Fatalf("binding %s changed on delayed apply", key)
+		}
+	}
+}
+
+func TestStrategySwitchDoesNotHoldSelectorLockDuringParentLookup(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	entered, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(resume) }) }
+	defer release()
+	var p *AccountPool
+	calls := 0
+	p = NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(model.StrategyRoundRobin), WithParentSessionResolver(func(string) string {
+		calls++
+		if p.selectorMu.TryLock() {
+			p.selectorMu.Unlock()
+		} else {
+			t.Error("parent lookup ran under selectorMu")
+		}
+		if calls == 1 {
+			close(entered)
+			<-resume
+		}
+		return ""
+	}))
+	selected := make(chan struct{})
+	var got *model.AccountSelectionDecision
+	var err error
+	go func() {
+		got, err = p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent"})
+		close(selected)
+	}()
+	<-entered
+	switched := make(chan struct{})
+	go func() { p.SetStrategy(model.StrategyStickySession); close(switched) }()
+	select {
+	case <-switched:
+	case <-time.After(2 * time.Second):
+		t.Fatal("strategy switch waited for parent-session I/O")
+	}
+	release()
+	<-selected
+	if err != nil || got == nil || got.Strategy != model.StrategyStickySession || got.SelectedAccount.ID != "b" || calls != 1 {
+		t.Fatalf("stale strategy or repeated lookup: %+v %v calls=%d", got, err, calls)
+	}
+}
+
+func TestFailoverConcurrentFirstElectionAcrossQuotaSnapshots(t *testing.T) {
+	accounts := []model.AccountInfo{relayTestAccount("a", false), relayTestAccount("b", false)}
+	// A nontrivial candidate set widens the original check/sort/commit gap without production hooks.
+	for i := range 10000 {
+		accounts = append(accounts, model.AccountInfo{ID: fmt.Sprintf("other-%05d", i)})
+	}
+	oldA, newA := relayTestQuota("a", "gemini", .8, .8), relayTestQuota("a", "gemini", .8, .8)
+	b := relayTestQuota("b", "gemini", .8, .8)
+	oldReset, newReset, bReset := time.Now().Add(time.Hour).Unix(), time.Now().Add(3*time.Hour).Unix(), time.Now().Add(2*time.Hour).Unix()
+	oldA.Groups[0].Buckets[0].ResetTimeEpochSeconds = &oldReset
+	newA.Groups[0].Buckets[0].ResetTimeEpochSeconds = &newReset
+	b.Groups[0].Buckets[0].ResetTimeEpochSeconds = &bReset
+	snapshots := []map[string]model.AccountQuotaSnapshot{{"a": oldA, "b": b}, {"a": newA, "b": b}}
+	s := NewFailoverRelayAccountSelector()
+	for range 10 {
+		s.Clear()
+		start := make(chan struct{})
+		results := make(chan string, 2)
+		var wg sync.WaitGroup
+		for _, quotas := range snapshots {
+			wg.Go(func() {
+				<-start
+				got, err := s.SelectAccount(context.Background(), accounts, quotas, model.AccountDecisionContext{ModelID: "gemini", HostAccountID: "host"})
+				if err != nil || got == nil {
+					results <- "invalid"
+					return
+				}
+				results <- got.SelectedAccount.ID
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(results)
+		bound := s.GetServingAccount("host", "gemini")
+		for id := range results {
+			if bound == "" || id != bound {
+				t.Fatalf("overlapping elections returned %s and %s", id, bound)
+			}
+		}
+	}
+}
+
+func TestRequestFailuresAreExcludedBeforeQuotaTiersAndProbeAdmission(t *testing.T) {
+	for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", argonHigh} {
+		for _, strategy := range argonStrategies {
+			t.Run(requested+"/"+strategy, func(t *testing.T) {
+				accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false), relayTestAccount("c", false)}
+				quotas := make(map[string]model.AccountQuotaSnapshot)
+				for _, acc := range accounts {
+					remaining := .8
+					if acc.ID == "b" {
+						remaining = .01
+					}
+					snap := relayTestQuota(acc.ID, ResolveModelFamily(requested), .8, remaining)
+					snap.Models = []model.ModelQuotaInfo{{ID: requested}}
+					if requested == argonHigh {
+						snap = argonTestQuota(acc.ID, remaining, 48*time.Hour)
+					}
+					quotas[acc.ID] = snap
+				}
+				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+				group := ResolveQuotaFamily(requested)
+				entry := p.circuitBreaker.getEntry("a", group)
+				entry.state = model.CircuitBreakerHalfOpen
+				dCtx := model.AccountDecisionContext{ModelID: requested, HostAccountID: "a", FailedAccountIDs: []string{"c"}}
+				got, err := p.SelectNextAfterFailure(context.Background(), "a", dCtx)
+				relaxed := strategy == model.StrategyStickySession || strategy == model.StrategyRoundRobin
+				check := func(got *model.AccountSelectionDecision, err error) {
+					t.Helper()
+					if err != nil || (got != nil) != relaxed || (got != nil && got.SelectedAccount.ID != "b") {
+						t.Fatalf("failed healthy accounts blocked relaxed tier: %+v %v", got, err)
+					}
+				}
+				check(got, err)
+				dCtx.FailedAccountIDs = []string{"a", "c"}
+				got, err = p.SelectAccountWithContext(context.Background(), dCtx)
+				check(got, err)
+				if _, ok := p.AcquireRetryLease("a", dCtx); ok {
+					t.Fatal("same-account retry ignored failure set")
+				}
+				if _, ok := p.AcquireRetryLease("c", dCtx); ok {
+					t.Fatal("retry ignored earlier failed account")
+				}
+				if entry.halfOpenProbeLeased {
+					t.Fatal("failed account acquired a probe")
+				}
+				if relaxed {
+					fallback := p.selectLastGaspFallback(&accounts[0], accounts, quotas, group, p.getRelayConfig(), dCtx)
+					if fallback == nil || fallback.SelectedAccount.ID != "b" {
+						t.Fatal("fallback ignored request failure set")
+					}
+				}
+				// With no remaining positive quota, rejecting fallback must not leak the failed host probe.
+				snap := quotas["b"]
+				for gi := range snap.Groups {
+					for bi := range snap.Groups[gi].Buckets {
+						snap.Groups[gi].Buckets[bi].IsExhausted = true
+					}
+				}
+				if err := p.accountStore.SaveQuotaSnapshot("b", snap); err != nil {
+					t.Fatal(err)
+				}
+				got, err = p.SelectNextAfterFailure(context.Background(), "a", dCtx)
+				if err != nil || got != nil || entry.halfOpenProbeLeased {
+					t.Fatalf("rejected fallback leaked probe: %+v %v", got, err)
 				}
 			})
 		}

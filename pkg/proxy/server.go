@@ -488,8 +488,6 @@ func extractEmailFromJWT(token string) string {
 	return ""
 }
 
-// findHostOrActiveAccount 根据请求自带 Token 匹配宿主账号，未命中时回退到当前激活账号。
-// 1:1 对齐 CMP AccountPoolManager.findAccountByToken（AccessToken -> IDToken -> JWT Email 解析）。
 // resolveActiveHostIDs 将宿主当前活跃邮箱（IDE 与 App/CLI）解析为账号 ID。
 // 用于调度时排除其它客户端正在登录的宿主账号。
 func (s *Server) resolveActiveHostIDs() []string {
@@ -523,7 +521,8 @@ func (s *Server) resolveActiveHostIDs() []string {
 	return ids
 }
 
-func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt ...string) *model.AccountInfo {
+// findHostAccount 非空 Token 只精确匹配；仅无 Token 时按来源取真实宿主，不猜测凭据身份。
+func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string) *model.AccountInfo {
 	if s.accountStore == nil {
 		return nil
 	}
@@ -546,18 +545,10 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 				return &cp
 			}
 		}
-		// 3. 若为 JWT，解码出 email 匹配（解决 Antigravity IDE / VS Code 换发 Token 后的账号归属）
-		if jwtEmail := extractEmailFromJWT(incomingToken); jwtEmail != "" {
-			for i := range accounts {
-				if strings.EqualFold(accounts[i].Profile.Email, jwtEmail) {
-					cp := accounts[i]
-					return &cp
-				}
-			}
-		}
+		return nil
 	}
 
-	// 4. 按客户端来源使用宿主真实活跃账号（IDE 与 App/CLI 账号可能不同）。
+	// 按客户端来源使用宿主真实活跃账号（IDE 与 App/CLI 账号可能不同）。
 	s.mu.RLock()
 	provider := s.hostActiveEmailProvider
 	s.mu.RUnlock()
@@ -572,6 +563,32 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 		}
 	}
 
+	return nil
+}
+
+// findHostOrActiveAccount 保留启用调度时的历史推断与默认主号回退。
+func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt ...string) *model.AccountInfo {
+	if host := s.findHostAccount(incomingToken); host != nil {
+		return host
+	}
+	if s.accountStore == nil {
+		return nil
+	}
+	accounts := s.accountStore.GetAccounts()
+	if len(accounts) == 0 {
+		return nil
+	}
+	if jwtEmail := extractEmailFromJWT(incomingToken); jwtEmail != "" {
+		for i := range accounts {
+			if strings.EqualFold(accounts[i].Profile.Email, jwtEmail) {
+				cp := accounts[i]
+				return &cp
+			}
+		}
+	}
+	if host := s.findHostAccount("", clientSourceOpt...); host != nil {
+		return host
+	}
 	for i := range accounts {
 		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
 			cp := accounts[i]

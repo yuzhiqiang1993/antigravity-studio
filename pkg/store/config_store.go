@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -14,10 +16,11 @@ import (
 const previousDefaultGoProxyPort = 8345
 
 type ConfigStore struct {
-	mu       sync.RWMutex
-	paths    *AppDataPaths
-	filePath string
-	config   model.AppConfig
+	mu          sync.RWMutex
+	paths       *AppDataPaths
+	filePath    string
+	config      model.AppConfig
+	relayConfig atomic.Pointer[model.AccountPoolRelayConfig]
 }
 
 // NewConfigStore 初始化全局配置存储，支持可选自定义路径解析器
@@ -141,7 +144,7 @@ func (s *ConfigStore) load() error {
 		return s.saveLocked(cfg)
 	}
 
-	s.config = cfg
+	s.publishLocked(cfg)
 	return nil
 }
 
@@ -167,6 +170,17 @@ func (s *ConfigStore) Get() model.AppConfig {
 	if err != nil {
 		panic(fmt.Sprintf("invalid in-memory config: %v", err))
 	}
+	return cfg
+}
+
+// GetRelayConfig 获取最近成功提交的调度配置独立副本，不等待配置落盘。
+func (s *ConfigStore) GetRelayConfig() model.AccountPoolRelayConfig {
+	relay := s.relayConfig.Load()
+	if relay == nil {
+		return model.AccountPoolRelayConfig{}
+	}
+	cfg := *relay
+	cfg.ExcludedAccountIDs = slices.Clone(cfg.ExcludedAccountIDs)
 	return cfg
 }
 
@@ -229,8 +243,15 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		return fmt.Errorf("failed to atomically write config: %w", err)
 	}
 
-	s.config = stored
+	s.publishLocked(stored)
 	return nil
+}
+
+func (s *ConfigStore) publishLocked(cfg model.AppConfig) {
+	relay := cfg.AccountPoolRelayConfig
+	relay.ExcludedAccountIDs = slices.Clone(relay.ExcludedAccountIDs)
+	s.config = cfg
+	s.relayConfig.Store(&relay)
 }
 
 func cloneAppConfig(cfg model.AppConfig) (model.AppConfig, error) {

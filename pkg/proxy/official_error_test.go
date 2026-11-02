@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -91,6 +92,58 @@ func TestOfficialErrorActivity(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 		})
+	}
+}
+
+func TestOfficialCatalogReadFailureReturnsBadGateway(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		for _, direct := range []bool{false, true} {
+			name := "disabled"
+			if enabled {
+				name = "enabled"
+			}
+			if direct {
+				name += "/catalog-request"
+			} else {
+				name += "/official-handler"
+			}
+			t.Run(name, func(t *testing.T) {
+				s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+				if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = enabled; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				attempts := 0
+				s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+					attempts++
+					body := io.MultiReader(strings.NewReader(`{"models":{"partial":{"displayName":"partial-catalog"}}}`),
+						officialErrorReaderFunc(func([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }))
+					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(body), Request: r}, nil
+				})}
+				probe := catalog.NewProbeWithHTTPDoer(s.httpClient)
+				const cached = `{"models":{"cached":{"displayName":"cached-catalog"}}}`
+				if err := probe.SetRawCatalog(cached, nil); err != nil {
+					t.Fatal(err)
+				}
+				s.SetCatalogProbe(probe)
+				const path = "/v1internal:fetchAvailableModels"
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+				req.Header.Set("Authorization", "Bearer backup-token")
+				response := httptest.NewRecorder()
+				if direct {
+					s.handleOfficialCatalogRequest(response, req, path)
+				} else {
+					s.handleOfficialRequest(response, req)
+				}
+				body := response.Body.String()
+				if response.Code != http.StatusBadGateway || attempts != 1 || !strings.Contains(body, io.ErrUnexpectedEOF.Error()) ||
+					strings.Contains(body, "cached-catalog") || strings.Contains(body, "partial-catalog") {
+					t.Fatalf("status=%d attempts=%d body=%q; want explicit 502 without partial/cached success", response.Code, attempts, body)
+				}
+				if probe.RawBody() != cached {
+					t.Fatal("failed response overwrote the cached catalog")
+				}
+			})
+		}
 	}
 }
 

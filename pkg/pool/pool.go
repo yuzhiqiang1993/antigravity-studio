@@ -61,6 +61,9 @@ func WithParentSessionResolver(resolve func(string) string) Option {
 
 // AccountPool 账号池调度引擎统一外观门面类
 type AccountPool struct {
+	// selectorMu serializes in-memory selection/binding commits with strategy resets.
+	// Store reads and host parent-session I/O must finish before taking it.
+	selectorMu            sync.Mutex
 	mu                    sync.RWMutex
 	accountStore          *store.AccountStore
 	configStore           *store.ConfigStore
@@ -100,10 +103,8 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		}
 	}
 
+	// Host parent lookup is performed by the pool before selectorMu, not inside a selector commit.
 	registeredSticky := p.stickySelector()
-	if registeredSticky != nil {
-		registeredSticky.setParentSessionResolver(p.parentSessionResolver)
-	}
 	if registeredSWRR, ok := p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector); ok {
 		registeredSWRR.SetStickySelector(registeredSticky)
 	}
@@ -129,9 +130,10 @@ func (p *AccountPool) SetQuotaStore(qs store.QuotaStore) {
 // SetStrategy 只应用运行时策略，不负责持久化。
 // 有配置存储时，在应用锁内读取最新提交值，避免延迟的旧调用覆盖较新的策略。
 func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
+	p.selectorMu.Lock()
 	p.mu.Lock()
 	if p.configStore != nil {
-		strategy = p.configStore.Get().AccountPoolRelayConfig.Strategy
+		strategy = p.configStore.GetRelayConfig().Strategy
 	}
 	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy
 	p.currentStrategy = strategy
@@ -140,14 +142,21 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 
 	if changed {
 		p.selectors.ClearAll()
+	}
+	p.selectorMu.Unlock()
+	if changed {
+		// This reads stores and reacquires selectorMu; never call it while holding the commit lock.
 		p.CheckAndRestoreHostRelay()
 	}
 }
 
 // syncBindingStrategy 在每次选号前同步当前生效策略；
-// 若策略与上次绑定时不同（例如配置文件被外部修改），清空旧策略的绑定。
+// 若策略与上次绑定时不同（例如配置文件被外部修改），清空旧策略的绑定。调用方须持有 selectorMu。
 func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrategy) {
 	p.mu.Lock()
+	// A request may observe a committed config before its delayed SetStrategy callback.
+	// Publish both runtime views together so that callback cannot clear the new bindings again.
+	p.currentStrategy = strategy
 	if p.bindingStrategy == strategy {
 		p.mu.Unlock()
 		return
@@ -185,8 +194,6 @@ func (p *AccountPool) GetCooldownTracker() *CooldownTracker {
 func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) []model.AccountInfo {
 	p.mu.RLock()
 	accountStore := p.accountStore
-	cooldownTracker := p.cooldownTracker
-	circuitBreaker := p.circuitBreaker
 	p.mu.RUnlock()
 	if accountStore == nil {
 		return []model.AccountInfo{}
@@ -201,6 +208,10 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		return []model.AccountInfo{}
 	}
 	quotas := p.getQuotas()
+	return p.rankedBackupCandidates(hostAccountID, modelID, accounts, quotas, cfg)
+}
+
+func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) []model.AccountInfo {
 	routingID, valid := routingModelID(accounts, quotas, modelID)
 	if !valid {
 		return nil
@@ -236,7 +247,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		if snapshot.IsForbidden || snapshot.IsError || CredentialExpired(account, &snapshot) {
 			continue
 		}
-		if !passScopedRouting(account, &snapshot, modelID, cooldownTracker, circuitBreaker) {
+		if !passScopedRouting(account, &snapshot, modelID, p.cooldownTracker, p.circuitBreaker) {
 			continue
 		}
 		if !passStage1ProviderMatch(account, &snapshot, routingID) || !passModelSupport(&snapshot, modelID) {
@@ -269,6 +280,8 @@ func (p *AccountPool) GetStickySelector() *StickySessionAccountSelector {
 
 // MarkCooldown 遇到 429 限流或网络异常时，将账号置入冷却队列（支持模型族隔离）
 func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, family ...string) {
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
 	p.cooldownTracker.MarkCooldown(accountID, duration, family...)
 	if duration > 0 {
 		if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {
@@ -320,11 +333,14 @@ func (p *AccountPool) ReportRelayResult(accountID string, result *model.RelayRes
 //  1. 若目标族存在已耗尽且带重置时间的配额桶，冷却延长至“重置时间 + 5 秒”（最少 10 秒）；
 //  2. 若配额整体健康（>5%），冷却缩短至最多 15 秒；
 //  3. 否则使用静态配置值。
-func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured time.Duration) time.Duration {
+//
+// The nonzero deadline freezes reset-based cooldowns before I/O; request duration must not extend them.
+func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured time.Duration) (time.Duration, time.Time) {
 	if snap == nil {
-		return configured
+		return configured, time.Time{}
 	}
-	nowSec := time.Now().Unix()
+	now := time.Now()
+	nowSec := now.Unix()
 
 	var buckets []model.ModelQuotaInfo
 	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
@@ -332,7 +348,7 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 	}
 	buckets = append(buckets, FamilyFiveHourQuotas(snap, family)...)
 	if len(buckets) == 0 {
-		return configured
+		return configured, time.Time{}
 	}
 
 	var minResetSec int64 = -1
@@ -347,11 +363,11 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 		}
 	}
 	if minResetSec > 0 {
-		d := time.Duration(minResetSec+5) * time.Second
-		if d < 10*time.Second {
-			d = 10 * time.Second
+		deadline := time.Unix(nowSec+minResetSec+5, 0)
+		if minimum := now.Add(10 * time.Second); deadline.Before(minimum) {
+			deadline = minimum
 		}
-		return d
+		return deadline.Sub(now), deadline
 	}
 
 	healthy := true
@@ -362,9 +378,9 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 		}
 	}
 	if healthy && configured > 15*time.Second {
-		return 15 * time.Second
+		return 15 * time.Second, time.Time{}
 	}
-	return configured
+	return configured, time.Time{}
 }
 
 func (p *AccountPool) getRelayConfig() model.AccountPoolRelayConfig {
@@ -374,8 +390,7 @@ func (p *AccountPool) getRelayConfig() model.AccountPoolRelayConfig {
 	p.mu.RUnlock()
 
 	if cs != nil {
-		cfg := cs.Get()
-		return cfg.AccountPoolRelayConfig
+		return cs.GetRelayConfig()
 	}
 	return model.AccountPoolRelayConfig{
 		Enabled:                  true,
@@ -428,6 +443,28 @@ func (p *AccountPool) resolveParentSessionID(sessionID string) string {
 	return strings.TrimSpace(p.parentSessionResolver(sessionID))
 }
 
+// disabledHostAccount checks the switch before any quota/parent lookup and serializes cleanup
+// with in-flight selector commits. A disabled request never enters a selection strategy.
+func (p *AccountPool) disabledHostAccount(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) (*model.AccountInfo, bool) {
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
+	if p.getRelayConfig().Enabled {
+		return nil, false
+	}
+	p.selectors.ClearAll()
+	return resolveDisabledHost(accounts, dCtx), true
+}
+
+func disabledHostDecision(host *model.AccountInfo) (*model.AccountSelectionDecision, error) {
+	if host == nil {
+		return nil, ErrRoutingDenied
+	}
+	return &model.AccountSelectionDecision{
+		SelectedAccount: host,
+		Reason:          "Account scheduling disabled; use current host account",
+	}, nil
+}
+
 // SelectAccount 兼容既有调用方方法签名 (sessionID, modelID) -> (*model.AccountInfo, isRelayed)
 func (p *AccountPool) SelectAccount(sessionID string, modelID string) (*model.AccountInfo, bool) {
 	dCtx := model.AccountDecisionContext{
@@ -450,7 +487,6 @@ func (p *AccountPool) SelectAccountWithContext(
 ) (*model.AccountSelectionDecision, error) {
 	p.mu.RLock()
 	accStore := p.accountStore
-	baseStrategy := p.currentStrategy
 	p.mu.RUnlock()
 
 	if accStore == nil {
@@ -461,12 +497,30 @@ func (p *AccountPool) SelectAccountWithContext(
 	if len(allAccounts) == 0 {
 		return nil, nil
 	}
-
-	relayCfg := p.getRelayConfigForAccounts(allAccounts)
-	activeStrategy := baseStrategy
-	if relayCfg.Strategy != "" {
-		activeStrategy = relayCfg.Strategy
+	if host, disabled := p.disabledHostAccount(allAccounts, dCtx); disabled {
+		return disabledHostDecision(host)
 	}
+	quotas := p.getQuotas()
+	parentID := dCtx.ParentSessionID
+	if parentID == "" && dCtx.SessionID != "" {
+		parentID = p.resolveParentSessionID(dCtx.SessionID)
+	}
+	isSubagent := dCtx.IsSubagent || parentID != ""
+	dCtx.IsSubagent, dCtx.ParentSessionID = isSubagent, parentID
+	effectiveSessionID := dCtx.SessionID
+	if isSubagent && parentID != "" {
+		effectiveSessionID = parentID
+	}
+
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
+	// Read the latest in-memory config only after joining the commit lock.
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
+	if !relayCfg.Enabled {
+		p.selectors.ClearAll()
+		return disabledHostDecision(resolveDisabledHost(allAccounts, dCtx))
+	}
+	activeStrategy := p.activeStrategyForFallback(relayCfg)
 	p.syncBindingStrategy(activeStrategy)
 
 	// 解析宿主主号（effective host），并回填上下文供各选择器共享。
@@ -484,8 +538,8 @@ func (p *AccountPool) SelectAccountWithContext(
 		}
 	}
 
-	// 对齐 CMP isRelayEnabled：开关关闭或仅有一个账号时，直接由宿主主号/唯一账号服务，绝不切号。
-	if !relayCfg.Enabled || len(allAccounts) < 2 {
+	// Enabled single-account routing still enforces permissions, quota, cooldown and probe ownership.
+	if len(allAccounts) < 2 {
 		p.selectors.ClearAll()
 		chosen := host
 		if chosen == nil {
@@ -495,16 +549,15 @@ func (p *AccountPool) SelectAccountWithContext(
 			SelectedAccount: chosen,
 			Strategy:        activeStrategy,
 			IsRelayed:       false,
-			Reason:          "Relay disabled or single account",
+			Reason:          "Single account; scheduling admission enforced",
 		}
-		if !p.reserveDirectDecision(decision, dCtx.ModelID) {
+		if accountFailed(chosen.ID, dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
 			return nil, ErrRoutingDenied
 		}
 		return decision, nil
 	}
 
-	quotas := p.getQuotas()
-	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, dCtx), quotas, dCtx.ModelID)
 	if !valid {
 		return nil, ErrRoutingDenied
 	}
@@ -547,17 +600,6 @@ func (p *AccountPool) SelectAccountWithContext(
 			}
 		}
 		return nil, nil
-	}
-
-	parentID := dCtx.ParentSessionID
-	if parentID == "" && dCtx.SessionID != "" {
-		parentID = p.resolveParentSessionID(dCtx.SessionID)
-	}
-	isSubagent := dCtx.IsSubagent || parentID != ""
-	dCtx.IsSubagent, dCtx.ParentSessionID = isSubagent, parentID
-	effectiveSessionID := dCtx.SessionID
-	if isSubagent && parentID != "" {
-		effectiveSessionID = parentID
 	}
 
 	// 仅 STICKY_SESSION 对主会话复用绑定；ROUND_ROBIN 仅子代理跟随父会话，
@@ -672,6 +714,9 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 	if len(allAccounts) == 0 {
 		return nil, false
 	}
+	if host, disabled := p.disabledHostAccount(allAccounts, dCtx); disabled {
+		return host, false
+	}
 
 	host := ResolveHostAccount(allAccounts, dCtx)
 	if host == nil && dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
@@ -681,13 +726,20 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 		return nil, false
 	}
 
+	quotas := p.getQuotas()
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(allAccounts)
-	if !cfg.Enabled || len(allAccounts) < 2 {
+	if !cfg.Enabled {
+		p.selectors.ClearAll()
+		return resolveDisabledHost(allAccounts, dCtx), false
+	}
+	if len(allAccounts) < 2 {
 		return host, false
 	}
 
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-	p.cooldownTracker.CleanRecovered(p.getQuotas(), minPercent)
+	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
 	// 宿主主号未受限时保持主号，不切换。
 	hostBlocked := p.cooldownTracker.IsCoolingDown(host.ID) ||
@@ -730,6 +782,8 @@ func (p *AccountPool) selectLastGaspFallback(
 	cfg model.AccountPoolRelayConfig,
 	dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
+	// Exclude before any fallback candidate can acquire a half-open reservation.
+	allAccounts = excludeFailedAccounts(allAccounts, dCtx)
 	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
 	if !valid {
 		return nil
@@ -741,7 +795,7 @@ func (p *AccountPool) selectLastGaspFallback(
 	}
 
 	isUsable := func(acc model.AccountInfo, requireRefresh bool) bool {
-		if excluded[acc.ID] {
+		if excluded[acc.ID] || accountFailed(acc.ID, dCtx) {
 			return false
 		}
 		if (host == nil || acc.ID != host.ID) && slices.Contains(dCtx.ActiveHostIDs, acc.ID) {
@@ -872,9 +926,14 @@ func (p *AccountPool) SelectNextAfterFailure(
 	failedAccountID string,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
+	if _, disabled := p.disabledHostAccount(nil, model.AccountDecisionContext{}); disabled {
+		return nil, nil
+	}
+	if failedAccountID != "" {
+		dCtx.FailedAccountIDs = append(slices.Clone(dCtx.FailedAccountIDs), failedAccountID)
+	}
 	p.mu.RLock()
 	accStore := p.accountStore
-	baseStrategy := p.currentStrategy
 	p.mu.RUnlock()
 
 	if accStore == nil {
@@ -885,11 +944,20 @@ func (p *AccountPool) SelectNextAfterFailure(
 		return nil, nil
 	}
 
-	relayCfg := p.getRelayConfigForAccounts(allAccounts)
-	activeStrategy := baseStrategy
-	if relayCfg.Strategy != "" {
-		activeStrategy = relayCfg.Strategy
+	quotas := p.getQuotas()
+	if dCtx.ParentSessionID == "" && dCtx.SessionID != "" {
+		dCtx.ParentSessionID = p.resolveParentSessionID(dCtx.SessionID)
 	}
+	dCtx.IsSubagent = dCtx.IsSubagent || dCtx.ParentSessionID != ""
+
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
+	if !relayCfg.Enabled {
+		p.selectors.ClearAll()
+		return nil, nil
+	}
+	activeStrategy := p.activeStrategyForFallback(relayCfg)
 	p.syncBindingStrategy(activeStrategy)
 
 	host := ResolveHostAccount(allAccounts, dCtx)
@@ -905,15 +973,15 @@ func (p *AccountPool) SelectNextAfterFailure(
 		}
 	}
 
-	if !relayCfg.Enabled || len(allAccounts) < 2 {
-		if host != nil && host.ID != failedAccountID {
+	if len(allAccounts) < 2 {
+		if host != nil && !accountFailed(host.ID, dCtx) {
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
 				IsRelayed:       false,
-				Reason:          "Relay disabled; keep host account",
+				Reason:          "Single account; keep admitted host account",
 			}
-			if !p.reserveDirectDecision(decision, dCtx.ModelID) {
+			if !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
 				return nil, ErrRoutingDenied
 			}
 			return decision, nil
@@ -921,8 +989,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 		return nil, nil
 	}
 
-	quotas := p.getQuotas()
-	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, dCtx), quotas, dCtx.ModelID)
 	if !valid {
 		return nil, ErrRoutingDenied
 	}
@@ -930,15 +997,6 @@ func (p *AccountPool) SelectNextAfterFailure(
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
-	if dCtx.ParentSessionID == "" {
-		dCtx.ParentSessionID = p.resolveParentSessionID(dCtx.SessionID)
-	}
-	dCtx.IsSubagent = dCtx.IsSubagent || dCtx.ParentSessionID != ""
-
-	// 失败号不能占住 Argon 健康池，阻止其它账号进入低水位降级池。
-	if family == model.QuotaGroupGeminiArgon {
-		relayCfg.ExcludedAccountIDs = append(slices.Clone(relayCfg.ExcludedAccountIDs), failedAccountID)
-	}
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
 	candidates := filterEligibleCandidates(allAccounts, quotas, dCtx, relayCfg, p.cooldownTracker, p.circuitBreaker, allowRelaxed, activeStrategy != model.StrategyResetFirst)
 	if allowRelaxed {
@@ -948,7 +1006,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 	if len(candidates) == 0 {
 		if allowRelaxed {
 			fallback := p.selectLastGaspFallback(host, allAccounts, quotas, family, relayCfg, dCtx)
-			if fallback != nil && fallback.SelectedAccount != nil && fallback.SelectedAccount.ID != failedAccountID {
+			if fallback != nil {
 				return fallback, nil
 			}
 		}
@@ -967,7 +1025,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 			return nil, nil
 		}
 		chosenID := decision.SelectedAccount.ID
-		if chosenID != failedAccountID && p.reserveDecision(decision, family) {
+		if !accountFailed(chosenID, dCtx) && p.reserveDecision(decision, family) {
 			return decision, nil
 		}
 		remaining := make([]model.AccountInfo, 0, len(candidates))
@@ -986,6 +1044,8 @@ func (p *AccountPool) SelectNextAfterFailure(
 
 // ResetToHostActive 清空全部冷却、断路器、接力代跑与会话绑定，恢复由主账号原生服务（1:1 对齐 CMP AccountPoolManager.resetToHostActive）
 func (p *AccountPool) ResetToHostActive() {
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
 	p.mu.RLock()
 	cooldown := p.cooldownTracker
 	telemetry := p.telemetryTracker
@@ -1178,20 +1238,29 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 
 // CheckAndRestoreHostRelay 主动检查并恢复宿主主号服务（1:1 对齐 CMP AccountPoolManager.checkAndRestoreHostRelay）
 func (p *AccountPool) CheckAndRestoreHostRelay() {
-	if p.accountStore == nil {
+	var accounts []model.AccountInfo
+	if p.accountStore != nil {
+		accounts = p.accountStore.GetAccounts()
+	}
+	if _, disabled := p.disabledHostAccount(accounts, model.AccountDecisionContext{}); disabled {
 		return
 	}
-	accounts := p.accountStore.GetAccounts()
+	if len(accounts) == 0 {
+		return
+	}
+	quotas := p.getQuotas()
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(accounts)
+	if !cfg.Enabled {
+		p.selectors.ClearAll()
+		return
+	}
 	strategy := cfg.Strategy
 	if strategy == "" {
 		strategy = p.GetStrategy()
 	}
 	p.syncBindingStrategy(strategy)
-	if !cfg.Enabled || len(accounts) == 0 {
-		return
-	}
-	quotas := p.getQuotas()
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	// 1. 检查并清理 429 冷却与版本锁
@@ -1290,7 +1359,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			}
 
 			if !servingEligible {
-				backups := p.GetRankedBackupCandidates(hostID, family)
+				backups := p.rankedBackupCandidates(hostID, family, accounts, quotas, cfg)
 				var nextServingID string
 				for _, b := range backups {
 					if b.ID != hostID && b.ID != servingID {

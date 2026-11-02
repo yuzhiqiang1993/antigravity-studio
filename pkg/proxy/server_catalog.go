@@ -68,16 +68,31 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	}
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	account := s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
-	tokens := s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
+	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
+	var account *model.AccountInfo
+	var tokens []string
+	if relayDisabled {
+		account = s.findHostAccount(incomingToken, DetectClientSource(r))
+		if token := s.resolveUpstreamBearerToken(r.Context(), account, account, incomingToken, false, false, false); token != "" {
+			tokens = append(tokens, token)
+		}
+	} else {
+		account = s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
+		tokens = s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
+	}
 	if len(tokens) == 0 {
-		fallback("宿主未提供可用凭据")
+		if relayDisabled {
+			http.Error(w, "宿主未提供可用凭据", http.StatusBadGateway)
+		} else {
+			fallback("宿主未提供可用凭据")
+		}
 		return
 	}
 
 	var lastStatus int
 	var lastBody []byte
-	for _, token := range tokens {
+	for index := 0; index < len(tokens); index++ {
+		token := tokens[index]
 		req, err := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
 		if err != nil {
 			fallback("构造上游请求失败: " + err.Error())
@@ -100,18 +115,31 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		if err != nil {
 			lastStatus = 0
 			lastBody = []byte(err.Error())
+			if relayDisabled && index == 0 && r.Context().Err() == nil {
+				tokens = append(tokens, token)
+			}
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		_ = resp.Body.Close()
 		if readErr != nil {
-			lastStatus = resp.StatusCode
-			lastBody = []byte(readErr.Error())
-			continue
+			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)
+			return
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			lastStatus = resp.StatusCode
 			lastBody = body
+			if relayDisabled && resp.StatusCode == http.StatusUnauthorized && index == 0 {
+				if refreshed, ok := s.recoverFromUnauthorized(r.Context(), account, false); ok {
+					account = refreshed
+					tokens = append(tokens, refreshed.Tokens.AccessToken)
+					continue
+				}
+			}
+			if relayDisabled && index == 0 && r.Context().Err() == nil && ShouldRetryUpstream(resp.StatusCode) {
+				tokens = append(tokens, token)
+				continue
+			}
 			// 403 时换下一个候选 Token 再试
 			if resp.StatusCode == http.StatusForbidden {
 				continue
@@ -130,6 +158,10 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
+	if relayDisabled && lastStatus > 0 {
+		writeCatalog(string(lastBody), lastStatus)
+		return
+	}
 	fallback(fmt.Sprintf("上游目录不可用 (HTTP %d): %s", lastStatus, truncateForLog(lastBody, 200)))
 }
 
@@ -203,15 +235,25 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 	}
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	hostAccount := s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
+	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
+	var hostAccount *model.AccountInfo
+	if relayDisabled {
+		hostAccount = s.findHostAccount(incomingToken, DetectClientSource(r))
+	} else {
+		hostAccount = s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
+	}
 	tokenRefreshed := false
 
 	// 目录拉取以 App 活跃账号为准：IDE 与 App 同时登录时，双方账号权限视角可能不同
 	// （如 Argon 仅部分账号可见），目录内容必须与 App「模型管理」页的 syncOfficialModels 口径一致。
 	// 找不到 App 活跃账号时才回落宿主匹配账号。
-	catalogAccount := s.findActiveAppAccount()
-	if catalogAccount == nil {
-		catalogAccount = hostAccount
+	catalogAccount := hostAccount
+	catalogIncomingToken := incomingToken
+	if !relayDisabled {
+		catalogIncomingToken = ""
+		if active := s.findActiveAppAccount(); active != nil {
+			catalogAccount = active
+		}
 	}
 
 	var respBody []byte
@@ -231,12 +273,19 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		upstreamReq.Header.Set("Accept-Encoding", "identity")
 		upstreamReq.Header.Del("Content-Length")
 
-		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, "", false, false, tokenRefreshed)
+		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, catalogIncomingToken, false, false, tokenRefreshed)
 		if token == "" && incomingToken != "" {
 			token = incomingToken
 		}
+		if relayDisabled && token == "" {
+			http.Error(w, "宿主未提供可用凭据", http.StatusBadGateway)
+			return
+		}
 		if token != "" {
 			upstreamReq.Header.Set("Authorization", "Bearer "+token)
+			if relayDisabled && token != incomingToken {
+				tokenRefreshed = true
+			}
 		}
 
 		client := s.httpClient
@@ -248,19 +297,29 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		}
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
+			if relayDisabled && attempt == 0 && r.Context().Err() == nil {
+				continue
+			}
 			break
 		}
-		data, _ := io.ReadAll(resp.Body)
+		data, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if readErr != nil {
+			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)
+			return
+		}
 		respStatus = resp.StatusCode
 		respBody = data
 
 		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount); ok {
+			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, !relayDisabled); ok {
 				catalogAccount = refreshedAcc
 				tokenRefreshed = true
 				continue
 			}
+		}
+		if relayDisabled && attempt == 0 && r.Context().Err() == nil && ShouldRetryUpstream(respStatus) {
+			continue
 		}
 		break
 	}
@@ -287,6 +346,12 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 			_, _ = w.Write([]byte(modified))
 			return
 		}
+		w.WriteHeader(respStatus)
+		_, _ = w.Write(respBody)
+		return
+	}
+
+	if relayDisabled && respStatus > 0 {
 		w.WriteHeader(respStatus)
 		_, _ = w.Write(respBody)
 		return

@@ -130,11 +130,10 @@ func eligibleArgonQuota(snap *model.AccountQuotaSnapshot, thresholdPercent int, 
 }
 
 // Direct routing cannot bypass exact model permissions or scoped feedback.
-func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID string) bool {
+func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {
 	if acc == nil {
 		return false
 	}
-	quotas := p.getQuotas()
 	p.cooldownTracker.CleanRecovered(quotas, 0)
 	snap := quotas[acc.ID]
 	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID) {
@@ -144,17 +143,24 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	if !valid {
 		return false
 	}
-	if ResolveQuotaFamily(routingID) != model.QuotaGroupGeminiArgon {
-		// Keep legacy relay-disabled pass-through, but shared quota exhaustion and
-		// explicit model/account denial must still be enforced.
-		return !p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(&snap, modelID)) &&
-			passModelCooldown(acc.ID, &snap, modelID, p.cooldownTracker)
-	}
-	if !passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker) {
+	if !passStage1ProviderMatch(*acc, &snap, routingID) || !passStage2Credential(*acc, &snap) ||
+		!passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker) {
 		return false
 	}
-	if !passStage2Credential(*acc, &snap) || !eligibleArgonQuota(&snap, 0, time.Now().Unix()) {
+	group := ResolveQuotaFamily(routingID)
+	if group == model.QuotaGroupGeminiArgon {
+		return eligibleArgonQuota(&snap, 0, time.Now().Unix())
+	}
+	// Direct routing checks real balances, not rounded display percentages or pool thresholds.
+	// Validate every relevant bucket before minimum selection/deduplication can hide invalid evidence.
+	buckets := append(familyWeeklyQuotas(&snap, group), familyFiveHourQuotas(&snap, group)...)
+	if len(buckets) == 0 {
 		return false
+	}
+	for _, q := range buckets {
+		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 {
+			return false
+		}
 	}
 	return true
 }

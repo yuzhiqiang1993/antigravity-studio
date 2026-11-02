@@ -565,6 +565,19 @@ func TestArgonDirectRoutingGuards(t *testing.T) {
 				}
 				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithConfigStore(cs))
 				dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: argonHigh}
+				if relayDisabled {
+					got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+					if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.Strategy != "" || got.Reservation != nil {
+						t.Fatalf("disabled scheduling did not pass through Argon host: %+v %v", got, err)
+					}
+					if next, err := p.SelectNextAfterFailure(context.Background(), "other", dCtx); next != nil || err != nil {
+						t.Fatal("disabled scheduling reselected after failure")
+					}
+					if reservation, ok := p.AcquireRetryLease(host.ID, dCtx); !ok || reservation != nil {
+						t.Fatal("disabled retry used Argon pool admission")
+					}
+					return
+				}
 				for _, retry := range []bool{false, true} {
 					var got *model.AccountSelectionDecision
 					if retry {
@@ -578,8 +591,14 @@ func TestArgonDirectRoutingGuards(t *testing.T) {
 					}
 				}
 				dCtx.ModelID = "gemini"
-				if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got == nil || got.SelectedAccount.ID != host.ID {
-					t.Fatalf("ordinary direct compatibility changed: %+v, %v", got, err)
+				got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+				wantDenied := guard == "shared legacy weekly exhausted" || guard == "forbidden" || guard == "error" || guard == "no snapshot"
+				if wantDenied {
+					if got != nil || err != ErrRoutingDenied {
+						t.Fatalf("ordinary direct admission bypassed %s: %+v, %v", guard, got, err)
+					}
+				} else if err != nil || got == nil || got.SelectedAccount.ID != host.ID {
+					t.Fatalf("independent Argon denial blocked healthy ordinary quota: %+v, %v", got, err)
 				}
 			})
 		}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"strings"
 	"sync"
 	"time"
 
@@ -125,16 +124,7 @@ func (s *SWRRAccountSelector) step(accounts []model.AccountInfo, weights map[str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// 清理已下线的账号权重
-	validIDs := make(map[string]bool, len(accounts))
-	for _, a := range accounts {
-		validIDs[group+":"+a.ID] = true
-	}
-	for id := range s.currentWeights {
-		if strings.HasPrefix(id, group+":") && !validIDs[id] {
-			delete(s.currentWeights, id)
-		}
-	}
+	// 请求候选集可能只是同组的模型权限子集；暂时缺席不能抹掉账号的轮询债务。
 
 	totalEffectiveWeight := 0
 	var chosen *model.AccountInfo
@@ -196,8 +186,9 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
 	// 清理失败账号的会话绑定，避免子代理继续跟随已故障账号。
-	if s.sticky != nil {
-		s.sticky.InvalidateAccountFamily(failedAccountID, ResolveQuotaFamily(dCtx.ModelID))
+	sticky := s.stickySelector()
+	if sticky != nil {
+		sticky.InvalidateAccountFamily(failedAccountID, ResolveQuotaFamily(dCtx.ModelID))
 	}
 
 	remaining := make([]model.AccountInfo, 0, len(accounts))
@@ -250,12 +241,12 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	chosen := s.step(remaining, weights, family)
 
 	// 失败重选时把新账号绑定到父会话（若有），保证子代理后续跟随。
-	if s.sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask {
+	if sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask {
 		sessionID := dCtx.SessionID
 		if dCtx.ParentSessionID != "" {
 			sessionID = dCtx.ParentSessionID
 		}
-		s.sticky.BindSession(sessionID, family, chosen.ID)
+		sticky.BindSession(sessionID, family, chosen.ID)
 	}
 
 	host := ResolveHostAccount(remaining, dCtx)
