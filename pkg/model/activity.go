@@ -86,6 +86,11 @@ type ActivityLogFilter struct {
 	Page       int    `json:"page"`
 	PageSize   int    `json:"page_size"`
 
+	// 时间范围：today / 1d / 24h / 7d / 14d / 30d / custom；空或 all 不限制时间。
+	// 未知预设或无效自定义区间返回错误；日期按本地时区解析，起止边界均包含。
+	TimeRange   string           `json:"time_range,omitempty"`
+	CustomRange *CustomDateRange `json:"custom_range,omitempty"`
+
 	// 来源客户端集合，空表示不限制
 	Clients []string `json:"clients,omitempty"`
 	// 端点路径集合（原始 path 精确匹配），空表示不限制

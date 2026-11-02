@@ -54,6 +54,10 @@ test('unknown metrics stay absent, known zero stays visible', () => {
 test('clock and duration formatting keep CMP list boundaries', () => {
   assert.deepEqual(activityTimeParts(0), { time: '-', millis: '' });
   assert.equal(activityTimeParts(123456789).millis, '.789');
+  const instant = new Date(2026, 0, 2, 3, 4, 5, 6).getTime();
+  assert.deepEqual(activityTimeParts(instant), { time: '03:04:05', millis: '.006' });
+  assert.deepEqual(activityTimeParts(instant, true), { time: '2026-01-02 03:04:05', millis: '.006' });
+  assert.deepEqual(activityTimeParts(0, true), { time: '-', millis: '' });
   assert.equal(activityDuration(0), '0 ms');
   assert.equal(activityDuration(999), '999 ms');
   assert.equal(activityDuration(1500), '1.5 s');

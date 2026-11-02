@@ -349,6 +349,12 @@ export interface ActivityLogFilter {
   status_code?: number;
   page: number;
   page_size: number;
+  /**
+   * 时间范围：today / 1d / 24h / 7d / 14d / 30d / custom；空或 all 不限制时间。
+   * 未知预设或无效自定义区间返回错误；日期按本地时区解析，起止边界均包含。
+   */
+  time_range?: string;
+  custom_range?: CustomDateRange;
   /** 来源客户端集合，空表示不限制 */
   clients?: string[];
   /** 端点路径集合（原始 path 精确匹配），空表示不限制 */
@@ -1562,11 +1568,11 @@ export const StudioService = {
   getActivityDbSizeBytes(): Promise<number> {
     return call("StudioService.GetActivityDbSizeBytes");
   },
-  /** GetActivityFilterFacets 返回调用日志筛选面板的候选维度与真实计数。 */
-  getActivityFilterFacets(limit: number): Promise<ActivityFilterFacets | null> {
-    return call("StudioService.GetActivityFilterFacets", limit);
+  /** GetActivityFilterFacets 返回时间范围内的候选维度与真实计数；query 仅取时间字段，nil 表示全量。 */
+  getActivityFilterFacets(limit: number, query: ActivityLogFilter | null): Promise<ActivityFilterFacets | null> {
+    return call("StudioService.GetActivityFilterFacets", limit, query);
   },
-  /** GetActivityLogs 结构化分页查询调用日志（支持六个维度过滤）。 */
+  /** GetActivityLogs 结构化分页查询调用日志（支持时间范围与六个维度过滤）。 */
   getActivityLogs(query: ActivityLogFilter | null): Promise<ActivityLogPage | null> {
     return call("StudioService.GetActivityLogs", query);
   },

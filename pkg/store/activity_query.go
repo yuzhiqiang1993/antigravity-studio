@@ -288,13 +288,40 @@ func clientKindCaseSQL() string {
 	return b.String()
 }
 
+type activityTimeBounds struct {
+	start, end int64
+}
+
+func resolveActivityTimeBounds(filter *model.ActivityLogFilter, now time.Time) (*activityTimeBounds, error) {
+	if filter == nil {
+		return nil, nil
+	}
+	switch filter.TimeRange {
+	case "", "all":
+		return nil, nil
+	case "today", "1d", "24h", "7d", "14d", "30d":
+	case "custom":
+		if filter.CustomRange == nil {
+			return nil, fmt.Errorf("自定义日志时间范围缺少 custom_range")
+		}
+	default:
+		return nil, fmt.Errorf("不支持的日志时间范围 %q", filter.TimeRange)
+	}
+	start, end, valid := usageTimeRange(filter.TimeRange, filter.CustomRange, now)
+	if !valid {
+		return nil, fmt.Errorf("无效的日志时间范围 %q：日期和时间必须有效，且开始时间须早于结束时间", filter.TimeRange)
+	}
+	return &activityTimeBounds{start: start, end: end}, nil
+}
+
 // buildActivityWhere 构造日志查询的多维过滤 WHERE 子句与绑定参数（对齐 CMP 筛选口径）。
 func buildActivityWhere(
 	search, modelID string,
 	statusCode int,
 	filter *model.ActivityLogFilter,
+	bounds *activityTimeBounds,
 ) (string, []any) {
-	return buildActivityWhereInternal(search, modelID, statusCode, filter, true)
+	return buildActivityWhereInternal(search, modelID, statusCode, filter, bounds, true)
 }
 
 // buildActivityWhereWithoutStatus 构造不含状态过滤的 WHERE 子句（用于统计全量基数与异常数）。
@@ -302,19 +329,25 @@ func buildActivityWhereWithoutStatus(
 	search, modelID string,
 	statusCode int,
 	filter *model.ActivityLogFilter,
+	bounds *activityTimeBounds,
 ) (string, []any) {
-	return buildActivityWhereInternal(search, modelID, statusCode, filter, false)
+	return buildActivityWhereInternal(search, modelID, statusCode, filter, bounds, false)
 }
 
 func buildActivityWhereInternal(
 	search, modelID string,
 	statusCode int,
 	filter *model.ActivityLogFilter,
+	bounds *activityTimeBounds,
 	includeStatus bool,
 ) (string, []any) {
 	whereClauses := []string{"1=1"}
 	var args []any
 
+	if bounds != nil {
+		whereClauses = append(whereClauses, "timestamp >= ?", "timestamp <= ?")
+		args = append(args, bounds.start, bounds.end)
+	}
 	if search != "" {
 		// 富匹配字段（1:1 对齐 CMP matchesLogQuery 的可结构化字段子集）：
 		// 命中任一列即可（OR 连接），全部参数化；NULL 列 LIKE 结果为空、自然不命中。
@@ -434,8 +467,13 @@ func (s *ActivityStore) QueryLogsMulti(
 	}
 	offset := (page - 1) * pageSize
 
-	whereSQL, args := buildActivityWhere(search, modelID, statusCode, filter)
-	statsWhereSQL, statsArgs := buildActivityWhereWithoutStatus(search, modelID, statusCode, filter)
+	// 固定一次 now，避免滚动范围的列表、分页计数与去状态 KPI 使用不同边界。
+	bounds, err := resolveActivityTimeBounds(filter, time.Now())
+	if err != nil {
+		return model.ActivityLogPage{}, err
+	}
+	whereSQL, args := buildActivityWhere(search, modelID, statusCode, filter, bounds)
+	statsWhereSQL, statsArgs := buildActivityWhereWithoutStatus(search, modelID, statusCode, filter, bounds)
 
 	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI。
 	//    口径对齐 CMP `calculateActivityStatistics`：
@@ -570,6 +608,11 @@ func (s *ActivityStore) QueryLogsFilter(filter model.ActivityLogFilter) (model.A
 // 1:1 对齐 Kotlin `ActivityFilterDialog` 的
 // clientCounts / endpointCounts / routeCounts / statusCounts 入参来源。
 func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFacets, error) {
+	return s.ActivityFilterFacetsForQuery(limit, nil)
+}
+
+// ActivityFilterFacetsForQuery 仅按 query 的时间范围统计候选，不联动搜索、模型或其他维度。
+func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.ActivityQuery) (model.ActivityFilterFacets, error) {
 	facets := model.ActivityFilterFacets{
 		Clients:           []model.ActivityFilterFacet{},
 		Endpoints:         []model.ActivityFilterFacet{},
@@ -583,6 +626,12 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 	if s.db == nil {
 		return facets, fmt.Errorf("数据库未初始化")
 	}
+	bounds, err := resolveActivityTimeBounds(query, time.Now())
+	if err != nil {
+		return facets, err
+	}
+	whereSQL, args := buildActivityWhere("", "", 0, nil, bounds)
+	queryArgs := append(args, limit)
 
 	// 与查询过滤共用客户端和路由表达式，避免候选计数与筛选口径分离。
 	groupQueries := []struct {
@@ -590,15 +639,15 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 		where  string
 		out    *[]model.ActivityFilterFacet
 	}{
-		{"path", " WHERE path IS NOT NULL AND path != ''", &facets.Endpoints},
-		{"coalesce(compression_state, '')", " WHERE coalesce(compression_state, '') != ''", &facets.CompressionStates},
-		{clientKindCaseSQL(), " WHERE client_source IS NOT NULL AND client_source != ''", &facets.Clients},
+		{"path", " AND path IS NOT NULL AND path != ''", &facets.Endpoints},
+		{"coalesce(compression_state, '')", " AND coalesce(compression_state, '') != ''", &facets.CompressionStates},
+		{clientKindCaseSQL(), " AND client_source IS NOT NULL AND client_source != ''", &facets.Clients},
 		{activityRouteKeySQL(), "", &facets.Routes},
 	}
 	for _, q := range groupQueries {
 		rows, err := s.db.Query(
-			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs"+q.where+" GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
-			limit,
+			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs"+whereSQL+q.where+" GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
+			queryArgs...,
 		)
 		if err != nil {
 			return facets, fmt.Errorf("查询日志筛选项失败: %w", err)
@@ -625,7 +674,7 @@ func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFac
 		coalesce(sum(case when status_code >= 400 then 1 else 0 end), 0),
 		coalesce(sum(case when status_code = 0 or status_code is null then 1 else 0 end), 0),
 		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
-		FROM activity_logs`).Scan(&success, &failed, &pending, &retried); err != nil {
+		FROM activity_logs`+whereSQL, args...).Scan(&success, &failed, &pending, &retried); err != nil {
 		return facets, fmt.Errorf("查询日志状态计数失败: %w", err)
 	}
 	facets.Statuses = append(facets.Statuses,

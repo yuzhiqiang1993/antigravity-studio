@@ -170,7 +170,7 @@ func (s *StudioService) QueryLogs(page, pageSize int, search, modelID string, st
 	return s.activityStore.QueryLogs(page, pageSize, search, modelID, statusCode)
 }
 
-// GetActivityLogs 结构化分页查询调用日志（支持六个维度过滤）。
+// GetActivityLogs 结构化分页查询调用日志（支持时间范围与六个维度过滤）。
 func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.ActivityPage, error) {
 	if query == nil {
 		query = &model.ActivityQuery{Page: 1, PageSize: 20}
@@ -210,12 +210,12 @@ func (s *StudioService) GetActivityDbDirectory() (string, error) {
 	return filepath.Dir(dbPath), nil
 }
 
-// GetActivityFilterFacets 返回调用日志筛选面板的候选维度与真实计数。
-func (s *StudioService) GetActivityFilterFacets(limit int) (*model.ActivityFilterFacets, error) {
+// GetActivityFilterFacets 返回时间范围内的候选维度与真实计数；query 仅取时间字段，nil 表示全量。
+func (s *StudioService) GetActivityFilterFacets(limit int, query *model.ActivityQuery) (*model.ActivityFilterFacets, error) {
 	if s.activityStore == nil {
 		return &model.ActivityFilterFacets{}, fmt.Errorf("活动存储未初始化")
 	}
-	facets, err := s.activityStore.ActivityFilterFacets(limit)
+	facets, err := s.activityStore.ActivityFilterFacetsForQuery(limit, query)
 	if err != nil {
 		return nil, err
 	}

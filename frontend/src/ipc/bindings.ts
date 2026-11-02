@@ -15,6 +15,7 @@ import type {
   SessionCatalogResult,
   AccountWakeProgress,
   AccountWakeRequest,
+  ActivityLogFilter,
 } from '../mygo';
 import { DEFAULT_GATEWAY_PORT } from '../utils/gatewayPort';
 import type {
@@ -505,8 +506,8 @@ export const StudioApi = {
     }
   },
 
-  // 多维过滤查询（1:1 对齐 CMP ActivityFilterDialog 六个维度）
-  queryLogsFiltered: async (query: any) => {
+  // 时间范围与多维过滤共用后端查询，分页及统计由后端统一计算。
+  queryLogsFiltered: async (query: ActivityLogFilter) => {
     try {
       const res = await StudioService.getActivityLogs(query);
       return res;
@@ -516,8 +517,8 @@ export const StudioApi = {
     }
   },
 
-  // 全量模型耗时与生成速率统计（覆盖当前筛选条件的整库全量历史）
-  getModelLatencyStats: async (query: any) => {
+  // 聚合所选时间与筛选范围内的全部样本，不受分页影响。
+  getModelLatencyStats: async (query: ActivityLogFilter) => {
     try {
       const res = await StudioService.getModelLatencyStats(query);
       return res;
@@ -536,9 +537,9 @@ export const StudioApi = {
     }
   },
 
-  getActivityFilterFacets: async (limit: number = 50) => {
+  getActivityFilterFacets: async (limit: number = 50, query: ActivityLogFilter | null = null) => {
     try {
-      const res = await StudioService.getActivityFilterFacets(limit);
+      const res = await StudioService.getActivityFilterFacets(limit, query);
       return res;
     } catch (err) {
       console.warn('[IPC] getActivityFilterFacets fallback:', err);
