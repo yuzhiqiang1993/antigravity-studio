@@ -243,7 +243,8 @@ func CredentialExpired(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) 
 // HasUsableCredential 判定账号是否持有可用凭据。
 func HasUsableCredential(acc model.AccountInfo) bool {
 	nowSec := time.Now().Unix()
-	hasValidAccess := strings.TrimSpace(acc.Tokens.AccessToken) != "" &&
+	access := strings.TrimSpace(acc.Tokens.AccessToken)
+	hasValidAccess := access != "" && !strings.HasPrefix(access, "host:") &&
 		(acc.Tokens.ExpiryTimestamp == 0 || acc.Tokens.ExpiryTimestamp > nowSec)
 	hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
 	return hasValidAccess || hasRefresh
