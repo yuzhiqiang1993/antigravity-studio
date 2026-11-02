@@ -308,14 +308,19 @@ func (ct *CooldownTracker) MarkCooldown(accountID string, duration time.Duration
 // 版本锁保证即便时间冷却结束，也必须等到更新的健康配额快照才能恢复调度，
 // 避免“冷却一过立刻又被同一耗尽账号打崩”的振荡。
 func (ct *CooldownTracker) Record429(accountID, family string, duration time.Duration, fetchedAt int64) {
+	var until time.Time
+	if duration > 0 {
+		until = time.Now().Add(duration)
+	}
+	ct.record429Until(accountID, family, until, fetchedAt)
+}
+
+func (ct *CooldownTracker) record429Until(accountID, family string, until time.Time, fetchedAt int64) {
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
 	key := cooldownKey(accountID, family)
-	if duration > 0 {
-		until := time.Now().Add(duration)
-		if until.After(ct.cooldowns[key]) {
-			ct.cooldowns[key] = until
-		}
+	if until.After(ct.cooldowns[key]) {
+		ct.cooldowns[key] = until
 	}
 	if previous, ok := ct.exhaustedVersions[key]; !ok || fetchedAt > previous {
 		ct.exhaustedVersions[key] = fetchedAt

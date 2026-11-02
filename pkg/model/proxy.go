@@ -51,6 +51,8 @@ type AccountDecisionContext struct {
 	ActiveHostIDs    []string `json:"active_host_ids,omitempty"`
 	IsAuxiliaryTask  bool     `json:"is_auxiliary_task,omitempty"`
 	ClientSource     string   `json:"client_source,omitempty"`
+	// FailedAccountIDs excludes accounts already failed by this request, before quota tiers or probe admission.
+	FailedAccountIDs []string `json:"-"`
 }
 
 // RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
@@ -112,7 +114,10 @@ type RelayResult struct {
 	Error      string `json:"error,omitempty"`
 	ModelName  string `json:"model_name,omitempty"`
 	ModelID    string `json:"model_id,omitempty"`
-	// FailureKind requires explicit upstream evidence, never just an HTTP status.
+	// FailureKind requires explicit evidence, never just an HTTP status.
+	// client_cancelled / downstream_error only release the reservation, without telemetry or breaker feedback.
+	// upstream_transport records an upstream transport failure for the breaker, never a model/account/quota denial.
+	// quota_exhausted / account_unavailable retain their explicit upstream denial scopes.
 	FailureKind string `json:"failure_kind,omitempty"`
 }
 

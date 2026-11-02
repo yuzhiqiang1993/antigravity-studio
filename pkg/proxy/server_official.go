@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +43,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	if s.configStore != nil {
 		requestCfg = s.configStore.Get()
 	}
+	relayDisabledForRequest := s.configStore != nil && !requestCfg.AccountPoolRelayConfig.Enabled
 	if s.configStore != nil && explicitModelID != "" {
 		if _, ok := ResolveBYOKRouteWithIntent(requestCfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -81,12 +82,19 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	var routingStrategy model.AccountSelectionStrategy
 	var decisionReason string
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
+	var hostAccount *model.AccountInfo
+	if relayDisabledForRequest {
+		hostAccount = s.findHostAccount(incomingToken, clientSource)
+	} else {
+		hostAccount = s.findHostOrActiveAccount(incomingToken, clientSource)
+	}
 	if hostAccount != nil {
 		dCtx.HostAccountEmail = hostAccount.Profile.Email
 		dCtx.HostAccountID = hostAccount.ID
 	}
-	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
+	if !relayDisabledForRequest {
+		dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
+	}
 	attribution := model.SessionAttribution{
 		RequestedModelID: explicitModelID,
 		HostAccountEmail: dCtx.HostAccountEmail,
@@ -101,7 +109,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		requestRelayConfig = requestCfg.AccountPoolRelayConfig
 	}
 	requestStrategy := requestRelayConfig.Strategy
-	if requestStrategy == "" && s.accountPool != nil {
+	if !relayDisabledForRequest && requestStrategy == "" && s.accountPool != nil {
 		requestStrategy = s.accountPool.GetStrategy()
 	}
 	relayEnabledForRequest := s.accountPool != nil && s.accountStore != nil && requestRelayConfig.Enabled && len(s.accountStore.GetAccounts()) >= 2
@@ -109,14 +117,18 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	routingDenied := false
 
 	if isAiChat {
-		if s.accountPool != nil {
+		if relayDisabledForRequest {
+			account = hostAccount
+		} else if s.accountPool != nil {
 			decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx)
 			routingDenied = errors.Is(err, pool.ErrRoutingDenied)
 			if err == nil && decision != nil {
 				reservation = decision.Reservation
 				account = decision.SelectedAccount
 				isRelayed = decision.IsRelayed
-				routingStrategy = decision.Strategy
+				if relayEnabledForRequest {
+					routingStrategy = decision.Strategy
+				}
 				decisionReason = decision.Reason
 				requestStrategy = decision.Strategy
 			}
@@ -128,7 +140,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 
 		// 账号池预检快速失败拦截（1:1 对齐 CMP OfficialPassthroughPreflight）
 		// 当开启账号池调度且经多级流水线后全池无可用账号时，直接返回友好错误，杜绝无效向上游重试空耗
-		if s.accountPool != nil && (routingDenied || requestRelayConfig.Enabled || pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon) && account == nil {
+		if !relayDisabledForRequest && s.accountPool != nil && (routingDenied || requestRelayConfig.Enabled || pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon) && account == nil {
 			family := pool.ResolveModelFamily(modelID)
 			familyName := family
 			if pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon {
@@ -256,10 +268,9 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		// 控制面请求（如 loadCodeAssist）：默认使用宿主自身凭据或当前激活主号；
-		// 仅当主号被限流时复用当前代跑账号（对齐 CMP getActiveServingAccountForControlPlane）。
+		// 关闭调度只使用真实宿主；启用时保留控制面复用当前代跑账号的行为。
 		account = hostAccount
-		if s.accountPool != nil {
+		if !relayDisabledForRequest && s.accountPool != nil {
 			if cpAccount, cpRelayed := s.accountPool.SelectControlPlaneAccount(dCtx); cpAccount != nil {
 				account = cpAccount
 				isRelayed = cpRelayed
@@ -311,7 +322,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			if metrics != nil {
 				tokens = int64(metrics.TotalTokens)
 			}
-			if r.Context().Err() == context.Canceled {
+			if r.Context().Err() != nil {
 				terminalPhase = model.PhaseCancelled
 			} else if responseErr != nil && terminalPhase == model.PhaseCompleted {
 				terminalPhase = model.PhaseInterrupted
@@ -350,7 +361,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// 宿主 Token 与账号 Token 都可能有效（宿主可能刚刷新过，账号库可能是切号前残留），
 	// 依次尝试，遇到 403 PERMISSION_DENIED 自动换下一个，避免宿主报「Error Loading Models」。
 	controlPlaneTokens := []string{}
-	if !isAiChat {
+	if !isAiChat && !relayDisabledForRequest {
 		controlPlaneTokens = s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
 	}
 	controlPlaneAuthIndex := 0
@@ -365,6 +376,13 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	)
 
 	strictPoolRequest := isAiChat && relayEnabledForRequest && (requestStrategy == model.StrategyFailoverRelay || requestStrategy == model.StrategyResetFirst)
+	var failedAccountIDs []string
+	refreshedAccounts := make(map[string]bool)
+	releaseReservation := func(token *model.RelayReservation) {
+		if token != nil && s.accountPool != nil {
+			s.accountPool.GetCircuitBreaker().ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
+		}
+	}
 	var pendingDecision *model.AccountSelectionDecision
 	onRelayDecision := func(decision *model.AccountSelectionDecision) {
 		reservation = decision.Reservation
@@ -384,21 +402,23 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	selectPoolRetry := func(failed *model.AccountInfo) *model.AccountSelectionDecision {
-		if !relayModeActive() {
+		if relayDisabledForRequest || r.Context().Err() != nil || !relayModeActive() {
 			return nil
 		}
 		var decision *model.AccountSelectionDecision
 		var err error
 		retryContext := dCtx
 		retryContext.ActiveHostIDs = s.resolveActiveHostIDs()
+		retryContext.FailedAccountIDs = slices.Clone(failedAccountIDs)
 		if failed == nil {
 			decision, err = s.accountPool.SelectAccountWithContext(r.Context(), retryContext)
 		} else {
 			decision, err = s.accountPool.SelectNextAfterFailure(r.Context(), failed.ID, retryContext)
 		}
-		if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != requestStrategy || !relayModeActive() {
-			if decision != nil && decision.SelectedAccount != nil {
-				s.accountPool.BeginRelayAttempt(decision.SelectedAccount.ID, retryContext.ModelID, decision.Reservation).Cancel()
+		if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != requestStrategy ||
+			r.Context().Err() != nil || !relayModeActive() || slices.Contains(failedAccountIDs, decision.SelectedAccount.ID) {
+			if decision != nil {
+				releaseReservation(decision.Reservation)
 			}
 			return nil
 		}
@@ -407,8 +427,11 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	selectRetryAccount := func(failed *model.AccountInfo) (*model.AccountInfo, bool) {
 		// 控制面故障仅原地退避，不创建生成 serving 映射或占用生成探针。
 		// 401/403 的凭据候选与刷新仍由下方独立鉴权路径处理。
-		if !isAiChat || !relayEnabledForRequest {
+		if !isAiChat || !relayEnabledForRequest || r.Context().Err() != nil {
 			return nil, false
+		}
+		if failed != nil && !slices.Contains(failedAccountIDs, failed.ID) {
+			failedAccountIDs = append(failedAccountIDs, failed.ID)
 		}
 		if decision := selectPoolRetry(failed); decision != nil {
 			onRelayDecision(decision)
@@ -469,7 +492,10 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	acquireInPlaceRetry := func() bool {
-		if !isAiChat || finalAccount == nil || s.accountPool == nil {
+		if r.Context().Err() != nil {
+			return false
+		}
+		if relayDisabledForRequest || !isAiChat || finalAccount == nil || s.accountPool == nil {
 			return true
 		}
 		if relayEnabledForRequest && !relayModeActive() {
@@ -477,19 +503,35 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		retryContext := dCtx
 		retryContext.ActiveHostIDs = s.resolveActiveHostIDs()
+		// 跨号重选已无合格候选时，原地重试只临时豁免本号；不清除跨号失败历史。
+		retryContext.FailedAccountIDs = slices.DeleteFunc(slices.Clone(failedAccountIDs), func(id string) bool {
+			return id == finalAccount.ID
+		})
 		var admitted bool
 		reservation, admitted = s.accountPool.AcquireRetryLease(finalAccount.ID, retryContext)
+		if r.Context().Err() != nil || (relayEnabledForRequest && !relayModeActive()) {
+			releaseReservation(reservation)
+			reservation = nil
+			return false
+		}
 		return admitted
 	}
 	var finalAttempt *pool.RelayAttempt
 	var attemptStart time.Time
-	defer func() { finalAttempt.Cancel() }()
+	defer func() {
+		finalAttempt.Cancel()
+		releaseReservation(reservation)
+	}()
 retryLoop:
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
 		attemptStart = time.Now()
 		finalAttempt = nil
-		if isAiChat && finalAccount != nil && s.accountPool != nil {
+		if !relayDisabledForRequest && isAiChat && finalAccount != nil && s.accountPool != nil {
 			finalAttempt = s.accountPool.BeginRelayAttempt(finalAccount.ID, modelID, reservation)
+			reservation = nil
+		}
+		if r.Context().Err() != nil {
+			break
 		}
 		upstreamReq, buildErr := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
 		if buildErr != nil {
@@ -510,11 +552,14 @@ retryLoop:
 		if !isAiChat && len(controlPlaneTokens) > 0 {
 			upstreamReq.Header.Set("Authorization", "Bearer "+controlPlaneTokens[controlPlaneAuthIndex])
 		} else {
-			overrideToken := s.resolveUpstreamBearerToken(r.Context(), finalAccount, hostAccount, incomingToken, isAiChat, finalRelayed, tokenRefreshed)
-			if isAiChat && finalAccount != nil && overrideToken == "" {
+			overrideToken := s.resolveUpstreamBearerToken(r.Context(), finalAccount, hostAccount, incomingToken, isAiChat && !relayDisabledForRequest, finalRelayed, tokenRefreshed)
+			if (relayDisabledForRequest || (isAiChat && finalAccount != nil)) && overrideToken == "" {
 				// 尚未发送请求：只释放 reservation，不伪造该账号的上游失败反馈。
 				statusCode, source := http.StatusBadGateway, "STUDIO_PROXY"
 				message := "无法获取所选账号的上游凭据，已停止转发"
+				if relayDisabledForRequest {
+					message = "宿主未提供可用凭据，已停止转发"
+				}
 				if r.Context().Err() != nil {
 					statusCode, source = 499, "REQUEST_CANCELLED"
 					message = "客户端取消了请求"
@@ -532,6 +577,9 @@ retryLoop:
 			}
 			if overrideToken != "" {
 				upstreamReq.Header.Set("Authorization", "Bearer "+overrideToken)
+				if relayDisabledForRequest && overrideToken != incomingToken {
+					tokenRefreshed = true
+				}
 			}
 		}
 
@@ -544,17 +592,26 @@ retryLoop:
 		upstreamAttempts++
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
-			code := http.StatusBadGateway
-			if r.Context().Err() != nil {
-				code = 499
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
 			}
-			finalAttempt.Complete(&model.RelayResult{StatusCode: code, DurationMs: time.Since(attemptStart).Milliseconds()})
+			code, kind := http.StatusBadGateway, "upstream_transport"
+			if r.Context().Err() != nil {
+				code, kind = 499, "client_cancelled"
+			}
+			finalAttempt.Complete(&model.RelayResult{StatusCode: code,
+				DurationMs: time.Since(attemptStart).Milliseconds(), FailureKind: kind})
 			lastErr = doErr
-			// 传输层异常同样按退避重试处理
 			if r.Context().Err() != nil {
 				break
 			}
 			if attempt < maxOfficialRetries {
+				// 尚未交付响应，传输失败可按相同准入规则换号；已交付流不会回到此循环。
+				if nextAccount, nextRelayed := selectRetryAccount(finalAccount); nextAccount != nil {
+					finalAccount, finalRelayed = nextAccount, nextRelayed
+					tokenRefreshed = false
+					continue
+				}
 				select {
 				case <-r.Context().Done():
 					break retryLoop
@@ -604,21 +661,25 @@ retryLoop:
 					cleanPath, controlPlaneAuthIndex+1, len(controlPlaneTokens))
 				continue
 			}
-			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), finalAccount, !isAiChat); ok {
-				if isAiChat && relayEnabledForRequest {
-					// 刷新凭据不恢复调度资格；所有池策略都按最新状态重新准入。
-					// 若选择器不再选择原号，换号统一交给下方失败重选路径。
-					if decision := selectPoolRetry(nil); decision != nil {
-						tokenRefreshed = decision.SelectedAccount.ID == refreshedAcc.ID
-						if tokenRefreshed {
-							decision.SelectedAccount.Tokens = refreshedAcc.Tokens
+			if (!isAiChat && !relayDisabledForRequest) || (finalAccount != nil && !refreshedAccounts[finalAccount.ID]) {
+				if isAiChat || relayDisabledForRequest {
+					refreshedAccounts[finalAccount.ID] = true
+				}
+				if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), finalAccount, !isAiChat && !relayDisabledForRequest); ok {
+					if isAiChat && relayEnabledForRequest {
+						// 首次自愈不排除原号，但刷新凭据后仍须按当前资格重新准入。
+						if decision := selectPoolRetry(nil); decision != nil {
+							tokenRefreshed = decision.SelectedAccount.ID == refreshedAcc.ID
+							if tokenRefreshed {
+								decision.SelectedAccount.Tokens = refreshedAcc.Tokens
+							}
+							onRelayDecision(decision)
+							_ = resp.Body.Close()
+							finalAccount, finalRelayed = decision.SelectedAccount, decision.IsRelayed
+							continue
 						}
-						onRelayDecision(decision)
-						_ = resp.Body.Close()
-						finalAccount, finalRelayed = decision.SelectedAccount, decision.IsRelayed
-						continue
 					}
-				} else {
+					// 复用同号重试入口：调度启用时重新准入，关闭时只检查请求取消。
 					if isAiChat && !acquireInPlaceRetry() {
 						upstreamResp = resp
 						break
@@ -657,6 +718,7 @@ retryLoop:
 						_ = resp.Body.Close()
 						finalAccount = nextAccount
 						finalRelayed = nextRelayed
+						tokenRefreshed = false
 						continue
 					}
 				}
@@ -681,10 +743,11 @@ retryLoop:
 			_ = resp.Body.Close()
 			finalAccount = nextAccount
 			finalRelayed = nextRelayed
+			tokenRefreshed = false
 			continue
 		}
 
-		if (strictPoolRequest || (isAiChat && pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon)) && resp.StatusCode == http.StatusTooManyRequests {
+		if !relayDisabledForRequest && (strictPoolRequest || (isAiChat && pool.ResolveQuotaFamily(modelID) == model.QuotaGroupGeminiArgon)) && resp.StatusCode == http.StatusTooManyRequests {
 			// 429 已进入冷却；严格策略无合格替代号时保留原始错误，不退守冷却账号。
 			upstreamResp = resp
 			break
@@ -711,7 +774,7 @@ retryLoop:
 		msg := "上游服务不可达"
 		statusCode := http.StatusBadGateway
 		errorSource := "UPSTREAM_TRANSPORT"
-		if r.Context().Err() == context.Canceled {
+		if r.Context().Err() != nil {
 			msg = "客户端取消了请求"
 			statusCode = 499
 			errorSource = "REQUEST_CANCELLED"
@@ -881,11 +944,22 @@ retryLoop:
 		s.enqueueActivity(finalLog, payload)
 	}
 
-	// 真实回执闭环：成功结果同样反馈给断路器与遥测
+	failureKind := ""
+	if r.Context().Err() != nil {
+		failureKind = "client_cancelled"
+	} else if responseErr != nil {
+		if responseBody.errorSource(responseErr) == "UPSTREAM_TRANSPORT" {
+			failureKind = "upstream_transport"
+		} else {
+			failureKind = "downstream_error"
+		}
+	}
+	// 保留线上 HTTP 状态；只给真实上游传输中断反馈熔断信号，不重放已交付流。
 	finalAttempt.Complete(&model.RelayResult{
-		StatusCode: upstreamResp.StatusCode,
-		DurationMs: time.Since(attemptStart).Milliseconds(),
-		IsSuccess:  upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && !responseFailed && responseErr == nil && r.Context().Err() == nil,
+		StatusCode:  upstreamResp.StatusCode,
+		DurationMs:  time.Since(attemptStart).Milliseconds(),
+		IsSuccess:   upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && !responseFailed && responseErr == nil && r.Context().Err() == nil,
+		FailureKind: failureKind,
 	})
 
 	if isAiChat && s.onEvent != nil {

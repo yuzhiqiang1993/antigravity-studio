@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -19,12 +20,28 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if first.ConfigRevision != 1 {
 		t.Fatalf("initial revision=%d", first.ConfigRevision)
 	}
-	if err := cs.Update(func(cfg *model.AppConfig) error { cfg.Language = "en-US"; return nil }); err != nil {
+	if !reflect.DeepEqual(cs.GetRelayConfig(), first.AccountPoolRelayConfig) {
+		t.Fatal("initial relay snapshot does not match committed config")
+	}
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.Language = "en-US"
+		cfg.AccountPoolRelayConfig.Strategy = model.StrategyStickySession
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"account-a"}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	committed := cs.Get()
 	if committed.ConfigRevision != first.ConfigRevision+1 {
 		t.Fatalf("revision=%d", committed.ConfigRevision)
+	}
+	relay := cs.GetRelayConfig()
+	if !reflect.DeepEqual(relay, committed.AccountPoolRelayConfig) {
+		t.Fatal("successful update did not publish relay snapshot")
+	}
+	relay.ExcludedAccountIDs[0] = "caller-mutated"
+	if !reflect.DeepEqual(cs.GetRelayConfig(), committed.AccountPoolRelayConfig) || !reflect.DeepEqual(cs.Get(), committed) {
+		t.Fatal("relay snapshot retained a caller slice reference")
 	}
 	reloaded, err := NewConfigStore(paths)
 	if err != nil {
@@ -33,17 +50,66 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(reloaded.Get(), committed) {
 		t.Fatal("revision or data changed on reload")
 	}
+	if !reflect.DeepEqual(reloaded.GetRelayConfig(), committed.AccountPoolRelayConfig) {
+		t.Fatal("load did not publish relay snapshot")
+	}
 	if err := os.Remove(paths.ConfigFile()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(paths.ConfigFile(), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.Update(func(cfg *model.AppConfig) error { cfg.Language = "zh-CN"; return nil }); err == nil {
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.Language = "zh-CN"
+		cfg.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs[0] = "failed-write"
+		return nil
+	}); err == nil {
 		t.Fatal("write unexpectedly succeeded")
 	}
 	if !reflect.DeepEqual(cs.Get(), committed) {
 		t.Fatal("failed write advanced revision or published data")
+	}
+	if !reflect.DeepEqual(cs.GetRelayConfig(), committed.AccountPoolRelayConfig) {
+		t.Fatal("failed write published relay snapshot")
+	}
+}
+
+func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
+	cs, err := NewConfigStore(NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	committed := cs.GetRelayConfig()
+	mutating := make(chan struct{})
+	resume := make(chan struct{})
+	updated := make(chan error, 1)
+	go func() {
+		updated <- cs.Update(func(cfg *model.AppConfig) error {
+			cfg.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
+			cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"account-a"}
+			close(mutating)
+			<-resume
+			return nil
+		})
+	}()
+	<-mutating
+	read := make(chan model.AccountPoolRelayConfig, 1)
+	go func() { read <- cs.GetRelayConfig() }()
+	select {
+	case got := <-read:
+		if !reflect.DeepEqual(got, committed) {
+			t.Errorf("uncommitted relay snapshot: %+v, want %+v", got, committed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("relay snapshot read blocked on config update")
+	}
+	close(resume)
+	if err := <-updated; err != nil {
+		t.Fatal(err)
+	}
+	if got := cs.GetRelayConfig(); got.Strategy != model.StrategyRoundRobin || !reflect.DeepEqual(got.ExcludedAccountIDs, []string{"account-a"}) {
+		t.Fatalf("successful update did not publish relay snapshot: %+v", got)
 	}
 }
 
@@ -69,6 +135,9 @@ func TestLoadMigratesLegacyRelayDefaultsWithoutChangingEnablement(t *testing.T) 
 	got := cs.Get()
 	if got.ConfigRevision != 18 || got.AccountPoolRelayConfig.Enabled || got.AccountPoolRelayConfig.Strategy != model.StrategyFailoverRelay || got.AccountPoolRelayConfig.CandidateMinPercent != 5 || got.AccountPoolRelayConfig.RateLimitCooldownSeconds != 60 || !reflect.DeepEqual(got.AccountPoolRelayConfig.ExcludedAccountIDs, []string{"account-a"}) {
 		t.Fatalf("legacy config not normalized: %+v", got)
+	}
+	if !reflect.DeepEqual(cs.GetRelayConfig(), got.AccountPoolRelayConfig) {
+		t.Fatal("migration did not publish normalized relay snapshot")
 	}
 	reloaded, err := NewConfigStore(paths)
 	if err != nil {

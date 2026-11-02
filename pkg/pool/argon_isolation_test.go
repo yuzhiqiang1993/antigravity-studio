@@ -48,6 +48,8 @@ func TestTransient429PreservesConfiguredCooldownFallback(t *testing.T) {
 			if condition == "fractional positive rounded to zero" && attempt.cooldown <= want {
 				t.Fatal("fixture did not exercise reset-length smart cooldown")
 			}
+			// Even if a reset-derived deadline elapsed in flight, transient 429 starts at feedback time.
+			attempt.cooldownDeadline = time.Now().Add(-time.Minute)
 			before := time.Now()
 			attempt.Complete(&model.RelayResult{StatusCode: 429})
 			after := time.Now()
@@ -76,6 +78,10 @@ func TestAttemptFeedbackScopes(t *testing.T) {
 			{"argon model denied", argonHigh, "", 403, 1, false, true, false},
 			{"argon server errors", argonHigh, "", 503, FailuresToTrip, false, true, true},
 			{"account revoked", argonHigh, "account_unavailable", 403, 1, true, true, true},
+			{"client cancelled", argonHigh, "client_cancelled", 429, FailuresToTrip, false, false, false},
+			{"downstream failed", argonHigh, "downstream_error", 503, FailuresToTrip, false, false, false},
+			{"upstream transport", argonHigh, "upstream_transport", 0, FailuresToTrip, false, true, true},
+			{"transport is not model denial", argonHigh, "upstream_transport", 403, FailuresToTrip, false, true, true},
 		} {
 			t.Run(tc.name+map[bool]string{true: "/shared", false: "/independent"}[shared], func(t *testing.T) {
 				acc := relayTestAccount("a", true)
@@ -102,6 +108,12 @@ func TestAttemptFeedbackScopes(t *testing.T) {
 				}
 				if tc.name == "argon model denied" && p.accountStore.GetAccounts()[0].GeminiStatus != model.ProviderStatusAvailable {
 					t.Fatal("model 403 mutated account status")
+				}
+				if tc.kind == "upstream_transport" && (len(p.cooldownTracker.cooldowns) != 0 || len(p.cooldownTracker.exhaustedVersions) != 0) {
+					t.Fatal("transport failure fabricated a model/account/quota denial")
+				}
+				if (tc.kind == "client_cancelled" || tc.kind == "downstream_error") && len(p.telemetryTracker.stats) != 0 {
+					t.Fatal("local failure changed upstream telemetry")
 				}
 			})
 		}
@@ -535,6 +547,66 @@ func TestArgonFailoverRecoveryAndDashboard(t *testing.T) {
 			}
 			if candidates := p.GetTopRelayBackupAccounts(host.ID, argonHigh); len(candidates) != 1 {
 				t.Fatal("exact model preview rejected known permission")
+			}
+		})
+	}
+}
+
+func TestLocalAttemptFailureOnlyReleasesOwnedProbe(t *testing.T) {
+	for _, kind := range []string{"client_cancelled", "downstream_error"} {
+		t.Run(kind, func(t *testing.T) {
+			p := NewAccountPool(nil)
+			entry := p.circuitBreaker.getEntry("a", "gemini")
+			entry.state = model.CircuitBreakerHalfOpen
+			reservation, ok := p.circuitBreaker.AcquireLease("a", "gemini")
+			if !ok {
+				t.Fatal("probe not admitted")
+			}
+			attempt := p.BeginRelayAttempt("a", "gemini", reservation)
+			attempt.Complete(&model.RelayResult{StatusCode: 429, FailureKind: kind})
+			attempt.Complete(&model.RelayResult{StatusCode: 200, IsSuccess: true})
+			if entry.halfOpenProbeLeased || entry.state != model.CircuitBreakerHalfOpen || entry.consecutiveFailures != 0 || len(p.telemetryTracker.stats) != 0 || p.cooldownTracker.IsCoolingDown("a") {
+				t.Fatal("local failure changed upstream health or leaked its probe")
+			}
+			second, ok := p.circuitBreaker.AcquireLease("a", "gemini")
+			if !ok {
+				t.Fatal("local failure did not release probe")
+			}
+			// A stale local outcome may not release a replacement request reservation.
+			p.BeginRelayAttempt("a", "gemini", reservation).Complete(&model.RelayResult{FailureKind: kind})
+			if !entry.halfOpenProbeLeased || entry.generation != second.Generation {
+				t.Fatal("local failure released another request probe")
+			}
+			p.BeginRelayAttempt("a", "gemini", second).Cancel()
+		})
+	}
+}
+
+func TestResetCooldownKeepsAttemptStartDeadline(t *testing.T) {
+	for _, requested := range []string{"gemini", argonHigh} {
+		t.Run(requested, func(t *testing.T) {
+			acc := relayTestAccount("a", true)
+			snap := relayTestQuota("a", "gemini", 0, .8)
+			if requested == argonHigh {
+				snap = argonTestQuota("a", 0, 2*time.Hour)
+			}
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{"a": snap}))
+			attempt := p.BeginRelayAttempt("a", requested)
+			weekly := FamilyWeeklyQuota(&snap, ResolveQuotaFamily(requested))
+			want := time.Unix(*weekly.ResetTimeEpochSeconds+5, 0)
+			if !attempt.cooldownDeadline.Equal(want) {
+				t.Fatalf("deadline=%v want reset+5s=%v", attempt.cooldownDeadline, want)
+			}
+			// Simulate completing after the frozen reset without waiting hours or changing the duration.
+			frozen := time.Now().Add(-time.Minute)
+			attempt.cooldownDeadline = frozen
+			attempt.Complete(&model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted"})
+			until, ok := p.cooldownTracker.GetThawTime("a", "quota/"+ResolveQuotaFamily(requested))
+			if !ok || !until.Equal(frozen) {
+				t.Fatalf("attempt duration was added again: until=%v want=%v", until, frozen)
+			}
+			if !p.cooldownTracker.IsCoolingDown("a", "quota/"+ResolveQuotaFamily(requested)) {
+				t.Fatal("elapsed deadline bypassed quota version lock")
 			}
 		})
 	}

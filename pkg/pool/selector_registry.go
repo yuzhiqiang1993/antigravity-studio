@@ -66,7 +66,8 @@ func (r *selectorRegistry) ClearExcept(active model.AccountSelectionStrategy) {
 		return
 	}
 	for _, selector := range r.ordered {
-		if selector.Strategy() == active {
+		// RR uses sticky bindings for parent/subagent affinity even though its main requests rotate.
+		if selector.Strategy() == active || (active == model.StrategyRoundRobin && selector.Strategy() == model.StrategyStickySession) {
 			continue
 		}
 		if state, ok := selector.(selectorStateCleaner); ok {

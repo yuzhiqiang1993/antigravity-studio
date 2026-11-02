@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -128,6 +129,23 @@ func FilterEligibleCandidates(
 	return filterEligibleCandidates(accounts, quotas, dCtx, cfg, tracker, breaker, true, true)
 }
 
+func accountFailed(accountID string, dCtx model.AccountDecisionContext) bool {
+	return slices.Contains(dCtx.FailedAccountIDs, accountID)
+}
+
+func excludeFailedAccounts(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) []model.AccountInfo {
+	if len(dCtx.FailedAccountIDs) == 0 {
+		return accounts
+	}
+	remaining := make([]model.AccountInfo, 0, len(accounts))
+	for _, account := range accounts {
+		if !accountFailed(account.ID, dCtx) {
+			remaining = append(remaining, account)
+		}
+	}
+	return remaining
+}
+
 // filterEligibleCandidates 按策略选择是否允许阈值降级与排除其它宿主活跃账号：
 //   - STICKY_SESSION / ROUND_ROBIN：健康池枯竭后退守“5h 仍有剩余”的底池，并排除其它宿主账号；
 //   - FAILOVER_RELAY：严格准入，排除其它宿主账号（CMP rankBackupCandidates）；
@@ -142,6 +160,8 @@ func filterEligibleCandidates(
 	allowRelaxed bool,
 	excludeActiveHosts bool,
 ) []model.AccountInfo {
+	// Request failures must not occupy the healthy tier and suppress usable relaxed candidates.
+	accounts = excludeFailedAccounts(accounts, dCtx)
 	if len(accounts) == 0 {
 		return nil
 	}

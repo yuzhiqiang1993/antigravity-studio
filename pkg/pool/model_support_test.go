@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -231,15 +232,155 @@ func TestOfficialModelDirectRoutingRequiresSupport(t *testing.T) {
 			p := NewAccountPool(relayTestStore(t, accounts, map[string]model.AccountQuotaSnapshot{host.ID: snap}), WithConfigStore(cs))
 			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: target}
 			got, err := p.SelectAccountWithContext(context.Background(), dCtx)
-			if supported {
+			if supported || relayDisabled {
 				if err != nil || got == nil || got.SelectedAccount.ID != host.ID {
 					t.Fatalf("matching direct account rejected: %+v %v", got, err)
 				}
 			} else if err != ErrRoutingDenied || got != nil {
 				t.Fatalf("unsupported direct account allowed: %+v %v", got, err)
 			}
-			if _, ok := p.AcquireRetryLease(host.ID, dCtx); ok != supported {
-				t.Fatal("direct retry bypassed model permissions")
+			if relayDisabled && (got.Strategy != "" || got.Reservation != nil) {
+				t.Fatal("disabled routing entered a strategy or acquired a reservation")
+			}
+			if reservation, ok := p.AcquireRetryLease(host.ID, dCtx); ok != (supported || relayDisabled) || (relayDisabled && reservation != nil) {
+				t.Fatal("retry did not respect scheduling enabled/disabled semantics")
+			}
+		}
+	}
+}
+
+func TestOrdinaryDirectRoutingHonorsScopedAdmissionAndProbeOwnership(t *testing.T) {
+	for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet"} {
+		for _, relayDisabled := range []bool{false, true} {
+			for _, guard := range []string{"healthy", "other group", "group cooldown", "quota lock", "model denial", "open", "half-open", "weekly zero", "5h zero", "weekly rounded zero", "5h rounded zero", "weekly exhausted flag", "5h exhausted flag", "second weekly NaN", "second weekly Inf", "duplicate 5h exhausted", "missing permission", "failed request"} {
+				t.Run(requested+"/"+map[bool]string{true: "relay off", false: "single account"}[relayDisabled]+"/"+guard, func(t *testing.T) {
+					host := relayTestAccount("host", true)
+					accounts := []model.AccountInfo{host}
+					if relayDisabled {
+						accounts = append(accounts, relayTestAccount("backup", false))
+					}
+					group := ResolveQuotaFamily(requested)
+					snap := relayTestQuota(host.ID, group, .8, .8)
+					snap.Models = []model.ModelQuotaInfo{{ID: requested}}
+					switch guard {
+					case "weekly zero":
+						snap.Groups[0].Buckets[0].RemainingFraction = 0
+					case "5h zero":
+						snap.Groups[0].Buckets[1].RemainingFraction = 0
+					case "weekly rounded zero":
+						snap.Groups[0].Buckets[0].RemainingFraction = .001
+						snap.Groups[0].Buckets[0].Percentage = 0
+					case "5h rounded zero":
+						snap.Groups[0].Buckets[1].RemainingFraction = .001
+						snap.Groups[0].Buckets[1].Percentage = 0
+					case "weekly exhausted flag":
+						snap.Groups[0].Buckets[0].IsExhausted = true
+					case "5h exhausted flag":
+						snap.Groups[0].Buckets[1].IsExhausted = true
+					case "second weekly NaN", "second weekly Inf":
+						q := snap.Groups[0].Buckets[0]
+						q.RemainingFraction = math.NaN()
+						if guard == "second weekly Inf" {
+							q.RemainingFraction = math.Inf(1)
+						}
+						snap.Groups[0].Buckets = append(snap.Groups[0].Buckets, q)
+					case "duplicate 5h exhausted":
+						q := snap.Groups[0].Buckets[1]
+						q.IsExhausted = true
+						snap.Groups[0].Buckets = append(snap.Groups[0].Buckets, q)
+					case "missing permission":
+						snap.Models = nil
+					}
+					if !relayDisabled && (guard == "second weekly NaN" || guard == "second weekly Inf") {
+						// Nonfinite upstream values cannot be JSON-persisted; exercise admission with an in-memory snapshot.
+						p := NewAccountPool(nil)
+						if p.passDirectModelRouting(&host, requested, map[string]model.AccountQuotaSnapshot{host.ID: snap}) {
+							t.Fatalf("direct quota check ignored %s", guard)
+						}
+						return
+					}
+					cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := cs.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = !relayDisabled; return nil }); err != nil {
+						t.Fatal(err)
+					}
+					quotas := map[string]model.AccountQuotaSnapshot{host.ID: snap}
+					if relayDisabled {
+						quotas = nil
+					}
+					p := NewAccountPool(relayTestStore(t, accounts, quotas), WithConfigStore(cs))
+					dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: requested}
+					switch guard {
+					case "group cooldown":
+						p.MarkCooldown(host.ID, time.Hour, group)
+					case "quota lock":
+						p.cooldownTracker.Record429(host.ID, "quota/"+group, time.Hour, snap.FetchedAt)
+					case "model denial":
+						p.BeginRelayAttempt(host.ID, requested).Complete(&model.RelayResult{StatusCode: 403})
+					case "open":
+						for range FailuresToTrip {
+							p.circuitBreaker.RecordFailure(host.ID, group, 503)
+						}
+					case "half-open":
+						p.circuitBreaker.getEntry(host.ID, group).state = model.CircuitBreakerHalfOpen
+					case "failed request":
+						dCtx.FailedAccountIDs = []string{host.ID}
+					case "other group":
+						other := "claude"
+						if group == other {
+							other = "gemini"
+						}
+						p.MarkCooldown(host.ID, time.Hour, other)
+						for range FailuresToTrip {
+							p.circuitBreaker.RecordFailure(host.ID, other, 503)
+						}
+					}
+					got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+					if relayDisabled {
+						if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.Strategy != "" || got.Reservation != nil {
+							t.Fatalf("disabled scheduling did not pass through host: %+v %v", got, err)
+						}
+						if reservation, ok := p.AcquireRetryLease(host.ID, dCtx); !ok || reservation != nil {
+							t.Fatal("disabled retry used pool admission")
+						}
+						return
+					}
+					allowed := guard == "healthy" || guard == "other group" || guard == "half-open" || guard == "weekly rounded zero" || guard == "5h rounded zero"
+					if !allowed {
+						if got != nil || err != ErrRoutingDenied {
+							t.Fatalf("direct routing bypassed %s: %+v %v", guard, got, err)
+						}
+						if _, ok := p.AcquireRetryLease(host.ID, dCtx); ok {
+							t.Fatal("in-place retry bypassed admission")
+						}
+						return
+					}
+					if err != nil || got == nil || got.Reservation == nil {
+						t.Fatalf("direct reservation missing: %+v %v", got, err)
+					}
+					if guard == "half-open" {
+						if second, err := p.SelectAccountWithContext(context.Background(), dCtx); second != nil || err != ErrRoutingDenied {
+							t.Fatal("direct routing admitted a second probe")
+						}
+						if _, ok := p.AcquireRetryLease(host.ID, dCtx); ok {
+							t.Fatal("in-place retry stole the active probe")
+						}
+						p.BeginRelayAttempt(host.ID, requested, got.Reservation).Complete(&model.RelayResult{FailureKind: "client_cancelled"})
+						reservation, ok := p.AcquireRetryLease(host.ID, dCtx)
+						if !ok || reservation == nil {
+							t.Fatal("released direct probe could not retry")
+						}
+						p.BeginRelayAttempt(host.ID, requested, reservation).Cancel()
+					} else {
+						reservation, ok := p.AcquireRetryLease(host.ID, dCtx)
+						if !ok || reservation == nil {
+							t.Fatal("positive direct quota could not retry")
+						}
+						p.BeginRelayAttempt(host.ID, requested, reservation).Cancel()
+					}
+				})
 			}
 		}
 	}

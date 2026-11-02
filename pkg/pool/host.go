@@ -26,6 +26,18 @@ func ResolveHostAccount(accounts []model.AccountInfo, dCtx model.AccountDecision
 	return nil
 }
 
+// resolveDisabledHost never substitutes another identity for an explicit, unknown host.
+func resolveDisabledHost(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) *model.AccountInfo {
+	if dCtx.HostAccountID != "" {
+		dCtx.HostAccountEmail = ""
+		return ResolveHostAccount(accounts, dCtx)
+	}
+	if strings.TrimSpace(dCtx.HostAccountEmail) != "" {
+		return ResolveHostAccount(accounts, dCtx)
+	}
+	return InferHostAccount(accounts)
+}
+
 // IsRelayedAccount 判定选中账号是否偏离宿主主号（即需要代跑）。
 func IsRelayedAccount(chosen *model.AccountInfo, host *model.AccountInfo) bool {
 	if chosen == nil {

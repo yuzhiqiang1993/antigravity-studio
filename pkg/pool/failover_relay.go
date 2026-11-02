@@ -55,6 +55,13 @@ func (s *FailoverRelayAccountSelector) SetServingAccount(hostID, family, serving
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.setServingAccountLocked(hostID, family, servingID)
+}
+
+func (s *FailoverRelayAccountSelector) setServingAccountLocked(hostID, family, servingID string) {
+	if hostID == "" {
+		return
+	}
 	key := servingKey(hostID, family)
 	if servingID == "" || servingID == hostID {
 		delete(s.serving, key)
@@ -146,13 +153,17 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 		return nil, fmt.Errorf("no candidate accounts available")
 	}
 
+	// Keep the current-serving check and election commit atomic, including across quota snapshots.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	family := ResolveQuotaFamily(dCtx.ModelID)
 	host := ResolveHostAccount(accounts, dCtx)
 	hostID := ResolveHostKey(host, dCtx)
 
 	// 1. 主号健康且在候选集中：独占优先，并清除历史代跑映射。
 	if host != nil {
-		s.SetServingAccount(hostID, family, "")
+		s.setServingAccountLocked(hostID, family, "")
 		return &model.AccountSelectionDecision{
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,
@@ -163,7 +174,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 
 	// 2. 主号不合格但已有合格代跑账号：保持稳定，避免账号抖动。
 	if hostID != "" {
-		if current := s.GetServingAccount(hostID, family); current != "" {
+		if current := s.serving[servingKey(hostID, family)]; current != "" {
 			for i := range accounts {
 				if accounts[i].ID == current {
 					return &model.AccountSelectionDecision{
@@ -175,7 +186,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 				}
 			}
 			// 当前代跑账号已不可用，废除旧映射。
-			s.SetServingAccount(hostID, family, "")
+			s.setServingAccountLocked(hostID, family, "")
 		}
 	}
 
@@ -183,7 +194,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 	sorted := SortAccountsByResetPriority(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID))
 	backup := &sorted[0]
 	if hostID != "" {
-		s.SetServingAccount(hostID, family, backup.ID)
+		s.setServingAccountLocked(hostID, family, backup.ID)
 	}
 
 	return &model.AccountSelectionDecision{
@@ -201,6 +212,9 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	family := ResolveQuotaFamily(dCtx.ModelID)
 
 	remaining := make([]model.AccountInfo, 0, len(accounts))
@@ -218,7 +232,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 
 	// 当前代跑账号仍可用时保持稳定。
 	if hostID != "" {
-		if current := s.GetServingAccount(hostID, family); current != "" && current != failedAccountID {
+		if current := s.serving[servingKey(hostID, family)]; current != "" && current != failedAccountID {
 			for i := range remaining {
 				if remaining[i].ID == current {
 					return &model.AccountSelectionDecision{
@@ -244,7 +258,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 		sorted := SortAccountsByResetPriority(backups, quotas, ResolveQuotaFamily(dCtx.ModelID))
 		next := &sorted[0]
 		if hostID != "" {
-			s.SetServingAccount(hostID, family, next.ID)
+			s.setServingAccountLocked(hostID, family, next.ID)
 		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: next,
@@ -255,7 +269,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	}
 
 	if host != nil {
-		s.SetServingAccount(hostID, family, "")
+		s.setServingAccountLocked(hostID, family, "")
 		return &model.AccountSelectionDecision{
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,

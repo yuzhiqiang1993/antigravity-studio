@@ -16,6 +16,10 @@ const WeeklyWeightMultiplier = 1.5
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
 // 优先 Groups，其次 Models；多槽位取剩余最少者。独立 Argon 有 summary 时不从 Models 补窗口。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
+	return pickLowestQuota(familyWeeklyQuotas(snap, family))
+}
+
+func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
 	}
@@ -42,12 +46,16 @@ func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.M
 			}
 		}
 	}
-	return pickLowestQuota(candidates)
+	return candidates
 }
 
 // FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
 // 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。独立 Argon 有 summary 时不从 Models 补窗口。
 func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	return dedupeQuota(familyFiveHourQuotas(snap, family))
+}
+
+func familyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
 	}
@@ -74,7 +82,7 @@ func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 			}
 		}
 	}
-	return dedupeQuota(result)
+	return result
 }
 
 func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {

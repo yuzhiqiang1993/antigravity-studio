@@ -76,20 +76,34 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 }
 
 // AcquireRetryLease rechecks the same account before an in-place retry. A retry
-// is not allowed to bypass cooldown, refreshed permissions or the half-open lease.
+// is not allowed to bypass cooldown, refreshed permissions or the half-open lease when enabled.
+// With scheduling disabled, only the current host may retry, without a pool reservation.
 func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDecisionContext) (*model.RelayReservation, bool) {
 	if p.accountStore == nil {
 		return nil, false
 	}
 	accounts := p.accountStore.GetAccounts()
-	cfg := p.getRelayConfigForAccounts(accounts)
+	if host, disabled := p.disabledHostAccount(accounts, dCtx); disabled {
+		return nil, host != nil && host.ID == accountID
+	}
+	if accountFailed(accountID, dCtx) {
+		return nil, false
+	}
 	quotas := p.getQuotas()
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
+	cfg := p.getRelayConfigForAccounts(accounts)
+	if !cfg.Enabled {
+		p.selectors.ClearAll()
+		host := resolveDisabledHost(accounts, dCtx)
+		return nil, host != nil && host.ID == accountID
+	}
 	p.cooldownTracker.CleanRecovered(quotas, effectiveCandidateMinPercent(cfg.CandidateMinPercent))
-	if !cfg.Enabled || len(accounts) < 2 {
+	if len(accounts) < 2 {
 		for i := range accounts {
 			if accounts[i].ID == accountID {
 				decision := &model.AccountSelectionDecision{SelectedAccount: &accounts[i]}
-				ok := p.reserveDirectDecision(decision, dCtx.ModelID)
+				ok := p.reserveDirectDecision(decision, dCtx.ModelID, quotas)
 				return decision.Reservation, ok
 			}
 		}
@@ -100,7 +114,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, strategy != model.StrategyResetFirst)
 	for _, account := range candidates {
 		if account.ID == accountID {
-			routingID, valid := routingModelID(accounts, quotas, dCtx.ModelID)
+			routingID, valid := routingModelID(excludeFailedAccounts(accounts, dCtx), quotas, dCtx.ModelID)
 			if !valid {
 				return nil, false
 			}
@@ -116,18 +130,12 @@ func (p *AccountPool) reserveDecision(decision *model.AccountSelectionDecision, 
 	return ok
 }
 
-func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDecision, modelID string) bool {
-	if !p.passDirectModelRouting(decision.SelectedAccount, modelID) {
+func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDecision, modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {
+	if !p.passDirectModelRouting(decision.SelectedAccount, modelID, quotas) {
 		return false
 	}
-	routingID, _ := accountRoutingModelID(snapshotForAccount(p.getQuotas(), decision.SelectedAccount.ID), modelID)
-	group := ResolveQuotaFamily(routingID)
-	if group != model.QuotaGroupGeminiArgon {
-		// Legacy relay-disabled routing does not acquire a half-open probe.
-		decision.Reservation = p.circuitBreaker.closedReservation(decision.SelectedAccount.ID, group)
-		return true
-	}
-	return p.reserveDecision(decision, group)
+	routingID, _ := accountRoutingModelID(snapshotForAccount(quotas, decision.SelectedAccount.ID), modelID)
+	return p.reserveDecision(decision, ResolveQuotaFamily(routingID))
 }
 
 // RelayAttempt freezes scope and quota evidence before I/O. Complete is idempotent,
@@ -140,6 +148,7 @@ type RelayAttempt struct {
 	breakerGeneration                     uint64
 	cooldown                              time.Duration
 	transientCooldown                     time.Duration
+	cooldownDeadline                      time.Time
 	quotaExhausted                        bool
 }
 
@@ -153,9 +162,10 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 		configured = time.Minute
 	}
 	scope := ResolveQuotaScope(&snap, modelID)
+	cooldown, deadline := smartCooldown(&snap, scope, configured)
 	a := &RelayAttempt{pool: p, accountID: accountID, modelID: modelID,
 		group: ResolveQuotaFamily(modelID), quotaScope: scope, version: snap.FetchedAt,
-		cooldown: smartCooldown(&snap, scope, configured)}
+		cooldown: cooldown, cooldownDeadline: deadline}
 	// Healthy quotas retain the smart short backoff; low/unknown quotas retain
 	// the configured fallback, without a reset-length wait for ambiguous 429s.
 	a.transientCooldown = min(a.cooldown, configured)
@@ -195,7 +205,18 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 	}
 	a.once.Do(func() {
 		p := a.pool
-		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, result.IsSuccess, a.group)
+		if result.FailureKind == "client_cancelled" || result.FailureKind == "downstream_error" {
+			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+			return
+		}
+		transportFailure := result.FailureKind == "upstream_transport"
+		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, result.IsSuccess && !transportFailure, a.group)
+		if transportFailure {
+			// No upstream HTTP response exists: trip the breaker, never infer any denial scope.
+			p.circuitBreaker.RecordFailure(a.accountID, a.group, 502, a.breakerGeneration)
+			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+			return
+		}
 		if result.IsSuccess {
 			p.circuitBreaker.RecordSuccess(a.accountID, a.group, a.breakerGeneration)
 			return
@@ -204,7 +225,11 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			p.cooldownTracker.RecordForbidden(a.accountID, "", 30*time.Minute)
 		} else if result.StatusCode == 429 {
 			if result.FailureKind == "quota_exhausted" || a.quotaExhausted {
-				p.cooldownTracker.Record429(a.accountID, "quota/"+a.quotaScope, a.cooldown, a.version)
+				if !a.cooldownDeadline.IsZero() {
+					p.cooldownTracker.record429Until(a.accountID, "quota/"+a.quotaScope, a.cooldownDeadline, a.version)
+				} else {
+					p.cooldownTracker.Record429(a.accountID, "quota/"+a.quotaScope, a.cooldown, a.version)
+				}
 			} else {
 				// RESOURCE_EXHAUSTED/429 alone also describes transient rate limits.
 				p.cooldownTracker.MarkCooldown(a.accountID, a.transientCooldown, a.group)
