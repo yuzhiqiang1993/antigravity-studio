@@ -10,15 +10,29 @@ const credentials = JSON.stringify([{
   name: 'Backup Account',
   custom_note: '迁移账号',
 }]);
+const getAccountToken = mock(async () => '1//fake-export-token');
 const exportAccounts = mock(async () => credentials);
 const exportAccountsForFormat = mock(async () => credentials);
 const exportAccountsToFile = mock(async () => '/tmp/accounts.json');
 mock.module('../src/mygo.ts', () => ({
-  StudioService: { exportAccounts, exportAccountsForFormat, exportAccountsToFile },
+  StudioService: { getAccountToken, exportAccounts, exportAccountsForFormat, exportAccountsToFile },
   events: {},
 }));
 afterAll(() => mock.restore());
 const { StudioApi } = await import('../src/ipc/bindings.ts');
+
+test('single-account copy reads credentials on demand without relying on redacted list tokens', async () => {
+  assert.equal(getAccountToken.mock.calls.length, 0);
+  assert.equal(await StudioApi.getAccountToken('backup'), '1//fake-export-token');
+  assert.deepEqual(getAccountToken.mock.calls.at(-1), ['backup']);
+  const failure = new Error('account has no usable token');
+  getAccountToken.mockRejectedValueOnce(failure);
+  await assert.rejects(StudioApi.getAccountToken('missing'), (error) => error === failure);
+  const screen = readFileSync(new URL('../src/screens/Accounts/AccountsScreen.tsx', import.meta.url), 'utf8');
+  const action = screen.slice(screen.indexOf('onCopyToken: async'), screen.indexOf('onDelete: () => handleDeleteAccount'));
+  assert.match(action, /await StudioApi\.getAccountToken\(acc\.id\)/);
+  assert.doesNotMatch(action, /acc\.tokens/);
+});
 
 test('exported JSON contains email and renewable credentials recognized by the import dialog', async () => {
   const json = await StudioApi.exportAccounts();
@@ -54,6 +68,8 @@ test('account menu selects a format before copying or saving and does not copy e
   assert.match(screen, /onCopyAllAccounts=\{\(\) => setExportMode\('copy'\)\}/);
   assert.match(screen, /onExportAccountsToFile=\{\(\) => setExportMode\('file'\)\}/);
   assert.match(screen, /<AccountExportDialog/);
+  assert.match(screen, /exportAccountCount=\{exportAccountCount\}/);
+  assert.match(screen, /accountCount=\{exportAccountCount\}/);
   assert.doesNotMatch(screen, /handleCopyAllEmails/);
   const action = screen.slice(screen.indexOf('const handleAccountExport'), screen.indexOf('const unimportedHostEmail'));
   assert.match(action, /await StudioApi\.exportAccountsForFormat\(format\)/);

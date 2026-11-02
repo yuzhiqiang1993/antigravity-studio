@@ -22,6 +22,118 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func TestAccountIPCProjectionCredentials(t *testing.T) {
+	now := time.Now().Unix()
+	cases := []struct {
+		name       string
+		tokens     model.OAuthTokens
+		usable     bool
+		hasRefresh bool
+	}{
+		{"refresh", model.OAuthTokens{RefreshToken: " fixture-refresh ", ExpiryTimestamp: now - 1}, true, true},
+		{"access-only", model.OAuthTokens{AccessToken: "fixture-access", ExpiryTimestamp: now + 3600}, true, false},
+		{"access-no-expiry", model.OAuthTokens{AccessToken: "fixture-access"}, true, false},
+		{"expired-access", model.OAuthTokens{AccessToken: "fixture-access", ExpiryTimestamp: now - 1}, false, false},
+		{"host-placeholder", model.OAuthTokens{AccessToken: " host:identity ", ExpiryTimestamp: now + 3600}, false, false},
+		{"host-with-refresh", model.OAuthTokens{AccessToken: "host:identity", RefreshToken: "fixture-refresh", ExpiryTimestamp: now + 3600}, true, true},
+		{"whitespace", model.OAuthTokens{AccessToken: " \t", RefreshToken: " \n"}, false, false},
+		{"missing", model.OAuthTokens{}, false, false},
+	}
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := make([]model.AccountInfo, len(cases))
+	idToken := "fixture-id-token"
+	for i, tc := range cases {
+		tokens := tc.tokens
+		tokens.IDToken, tokens.TokenType = &idToken, "Bearer"
+		accounts[i] = model.AccountInfo{
+			ID: tc.name, Profile: model.AccountProfile{Email: tc.name + "@example.invalid"},
+			Tokens: tokens, HasUsableCredential: !tc.usable, HasRefreshToken: !tc.hasRefresh,
+		}
+	}
+	if err := accountStore.SaveAccounts(accounts); err != nil {
+		t.Fatal(err)
+	}
+	// Reload deliberately stale flags to prove disk state is not the source of truth.
+	accountStore, err = store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{accountStore: accountStore, eventBus: NewEventBus()}
+	before := accountStore.GetAccounts()
+	for name, project := range map[string]func() []model.AccountInfo{
+		"get":           svc.GetAccounts,
+		"sync":          svc.SyncHostAccounts,
+		"event-payload": func() []model.AccountInfo { return accountsForIPC(before) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := project()
+			if len(got) != len(cases) {
+				t.Fatalf("accounts=%d, want %d", len(got), len(cases))
+			}
+			for i, tc := range cases {
+				if got[i].HasUsableCredential != tc.usable || got[i].HasUsableCredential != pool.HasUsableCredential(before[i]) {
+					t.Errorf("%s: credential projection differs from pool", tc.name)
+				}
+				if got[i].HasRefreshToken != tc.hasRefresh {
+					t.Errorf("%s: refresh-token projection used stale state or untrimmed token", tc.name)
+				}
+				if got[i].Tokens != (model.OAuthTokens{}) {
+					t.Errorf("%s: tokens not redacted", tc.name)
+				}
+			}
+			data, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload []map[string]any
+			if err := json.Unmarshal(data, &payload); err != nil {
+				t.Fatal(err)
+			}
+			for i, tc := range cases {
+				if payload[i]["has_usable_credential"] != tc.usable {
+					t.Errorf("%s: missing or incorrect JSON credential flag", tc.name)
+				}
+				if payload[i]["has_refresh_token"] != tc.hasRefresh {
+					t.Errorf("%s: missing or incorrect JSON refresh-token flag", tc.name)
+				}
+			}
+			if strings.Contains(string(data), "fixture-") {
+				t.Fatal("serialized IPC payload leaked a token")
+			}
+		})
+	}
+	for i, tc := range cases {
+		t.Run("copy-token/"+tc.name, func(t *testing.T) {
+			token, err := svc.GetAccountToken(before[i].ID)
+			if !tc.usable {
+				if err == nil || token != "" {
+					t.Fatalf("unusable credential returned token=%q err=%v", token, err)
+				}
+				return
+			}
+			want := strings.TrimSpace(tc.tokens.RefreshToken)
+			if want == "" {
+				want = strings.TrimSpace(tc.tokens.AccessToken)
+			}
+			if err != nil || token != want {
+				t.Fatalf("copy token=%q want=%q err=%v", token, want, err)
+			}
+		})
+	}
+	if token, err := svc.GetAccountToken("unknown"); err == nil || token != "" {
+		t.Fatalf("unknown account returned token=%q err=%v", token, err)
+	}
+	svc.eventBus.EmitAccountListChanged(before)
+	svc.eventBus.EmitOAuthCompleted(model.OAuthCompletedEvent{Success: true, Account: &before[0]})
+	if !reflect.DeepEqual(before, accounts) || !reflect.DeepEqual(before, accountStore.GetAccounts()) {
+		t.Fatal("IPC projection or event modified original accounts")
+	}
+}
+
 func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 	syncer := host.NewHostAccountSyncService(nil, nil, nil)
 	if err := syncer.BeginSwitch(context.Background(), true, true); err != nil {

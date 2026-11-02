@@ -39,10 +39,10 @@ import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
-import { accountSessionSignature, collectAccountModelActivity } from './accountActivity';
+import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
-import { relayCandidateSelectionState } from './dialogs/accountPoolRelayLogic';
+import { relayCandidateSelectionState, relaySuspensionMessageKeys } from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
@@ -179,17 +179,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   >({});
   const [relayPreview, setRelayPreview] = useState<{ tab: AccountModelTab; accounts: AccountInfo[] } | null>(null);
   const topRelayAccounts = relayPreview?.tab === modelTab ? relayPreview.accounts : [];
-  const [hostServingAccounts, setHostServingAccounts] = useState<Record<string, string>>({});
   const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
   const switchFeedbackSequence = useRef(0);
 
   const refreshServingState = React.useCallback(async () => {
     try {
-      const [servingMap, assignments] = await Promise.all([
-        StudioApi.getHostServingAccounts(),
-        StudioApi.getActiveRelayAssignments(),
-      ]);
-      setHostServingAccounts(servingMap || {});
+      const assignments = await StudioApi.getActiveRelayAssignments();
       setActiveRelayAssignments(assignments || []);
     } catch (err) {
       console.warn('[AccountsScreen] refreshServingState error:', err);
@@ -398,35 +393,22 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
   }, [accounts]);
 
-  // 当前 Tab 模型族下生效的代跑服务账号集合（1:1 对齐 CMP currentTabServingAccountIds）
+  // 保留的绑定只有匹配来源主号、服务账号与调度组的在途请求才能激活。
   const isRelayStrategyActive =
     Boolean(relayConfig.enabled) &&
     (relayConfig.strategy === 'FAILOVER_RELAY' || relayConfig.strategy === 'RESET_FIRST');
   const targetFamily = modelTabFamilyKey(modelTab);
 
-  const currentTabServingAccountIds = useMemo(() => {
-    if (!isRelayStrategyActive) return new Set<string>();
-    const assignedServingIds = new Set<string>();
-    for (const a of activeRelayAssignments) {
-      const fam = runtimeSchedulingGroup(a);
-      if (fam === targetFamily) {
-        const sid = a.serving_account_id || a.servingAccountId;
-        if (sid) assignedServingIds.add(sid);
-      }
-    }
-    if (assignedServingIds.size > 0) {
-      return assignedServingIds;
-    }
-    const sids = new Set<string>();
-    for (const [key, sid] of Object.entries(hostServingAccounts)) {
-      if (key.endsWith(`:${targetFamily}`) && sid) sids.add(sid);
-    }
-    return sids;
-  }, [isRelayStrategyActive, activeRelayAssignments, hostServingAccounts, targetFamily, modelTab]);
-
   const accountActivity = useMemo(
     () => collectAccountModelActivity(accounts, activeSessions),
     [accounts, activeSessions]
+  );
+  const activeTabRelays = useMemo(
+    () => isRelayStrategyActive
+      ? collectActiveAccountRelays(accounts, activeRelayAssignments, accountActivity).filter((assignment) =>
+          modelTab === 'GEMINI' ? runtimeSchedulingGroup(assignment) !== 'claude' : runtimeSchedulingGroup(assignment) === 'claude')
+      : [],
+    [isRelayStrategyActive, accounts, activeRelayAssignments, accountActivity, modelTab]
   );
 
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
@@ -710,7 +692,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
     );
 
-  const exportAccountCount = accounts.filter((account) => (account.tokens?.refresh_token || '').trim() !== '').length;
+  const exportAccountCount = accounts.filter((account) => account.has_refresh_token === true).length;
   const handleAccountExport = async (format: AccountExportFormat): Promise<boolean> => {
     if (!exportMode) return false;
     try {
@@ -956,70 +938,32 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               (session) => [String(session.session_id || session.id || ''), String(session.title || session.session_id || session.id || '')] as [string, string]
             );
 
-            // 调度策略与代跑服务态判断（1:1 对齐 CMP）
-            const isRelayEnabled = Boolean(relayConfig.enabled);
-            const currentStrategy = isRelayEnabled ? relayConfig.strategy : null;
-            const isFailoverRelay = currentStrategy === 'FAILOVER_RELAY';
-            const isExpiringRelay = currentStrategy === 'RESET_FIRST';
             const isInPool = isAccountPoolMember(acc, snap ?? undefined, new Set(relayConfig.excluded_account_ids));
-
-            const isServingThis =
-              isRelayEnabled &&
-              (isFailoverRelay || isExpiringRelay) &&
-              currentTabServingAccountIds.has(acc.id);
-
             const isHostAccount = isIdeActive || isAppCliActive;
-
-            const targetRelay = activeRelayAssignments.find(
-              (a: any) =>
-                (a.host_account_id || a.hostAccountId) === acc.id &&
-                runtimeSchedulingGroup(a) === targetFamily &&
-                (a.serving_account_id || a.servingAccountId) &&
-                (a.serving_account_id || a.servingAccountId) !== acc.id
-            );
-            // 让位原因由后端统一判定（429 冷却优先于低额度），前端只负责映射文案。
-            const targetRelayReason = String(
-              targetRelay?.suspended_reason || targetRelay?.suspendedReason || ''
-            ).toUpperCase();
-            const activeSuspendedServingAccountId = targetRelay
-              ? targetRelay.serving_account_id || targetRelay.servingAccountId
-              : null;
-            // 代跑关系在空闲时仍然保留，但只有代跑账号此刻真的在承接官方请求时才提示主号让位。
-            const servingActivity = activeSuspendedServingAccountId
-              ? accountActivity.get(activeSuspendedServingAccountId)
-              : undefined;
-            const servingHasActiveRequest =
-              modelTab === 'GEMINI'
-                ? Boolean(servingActivity && (servingActivity.gemini || servingActivity.argon))
-                : Boolean(servingActivity?.claude);
-
-            const isHostSuspended =
-              isRelayEnabled &&
-              (isFailoverRelay || isExpiringRelay) &&
-              isHostAccount &&
-              activeSuspendedServingAccountId != null &&
-              servingHasActiveRequest;
-
-            let suspendedBadgeLabel: string | null = null;
-            let suspendedTooltip: string | null = null;
-            if (isHostSuspended) {
-              const servingAccount = accounts.find((a) => a.id === activeSuspendedServingAccountId);
-              const servingEmail = servingAccount?.profile?.email || activeSuspendedServingAccountId || '';
-              const displayServingEmail = (isPrivacyMode ? maskEmail(servingEmail) : servingEmail) || '';
-
-              if (targetRelayReason === 'RATE_LIMITED') {
-                suspendedBadgeLabel = t('accountsBadgeSuspendedRateLimitedLabel');
-                suspendedTooltip = t('accountsBadgeSuspendedRateLimitedTooltip', { servingEmail: displayServingEmail });
-              } else if (targetRelayReason === 'QUOTA_LOW') {
-                suspendedBadgeLabel = t('accountsBadgeSuspendedQuotaLowLabel');
-                suspendedTooltip = t('accountsBadgeSuspendedQuotaLowTooltip', {
+            const relayByGroup: AccountCardState['relayByGroup'] = {};
+            for (const group of ['gemini', 'gemini-argon', 'claude'] as const) {
+              const groupRelays = activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === group);
+              const targetRelay = isHostAccount ? groupRelays.find((assignment) =>
+                (assignment.host_account_id || assignment.hostAccountId) === acc.id
+              ) : undefined;
+              const status: NonNullable<AccountCardState['relayByGroup']>[typeof group] = {
+                isServing: groupRelays.some((assignment) =>
+                  (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
+              };
+              if (targetRelay) {
+                const servingId = targetRelay.serving_account_id || targetRelay.servingAccountId;
+                const servingAccount = accounts.find((account) => account.id === servingId);
+                const servingEmail = servingAccount?.profile?.email || String(servingId);
+                const keys = relaySuspensionMessageKeys(
+                  String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''), relayConfig.strategy
+                );
+                status.suspendedBadgeLabel = t(keys.label);
+                status.suspendedTooltip = t(keys.tooltip, {
                   threshold: relayConfig.candidate_min_percent,
-                  servingEmail: displayServingEmail,
+                  servingEmail: isPrivacyMode ? maskEmail(servingEmail) : servingEmail,
                 });
-              } else {
-                suspendedBadgeLabel = t('accountsBadgeSuspendedPreemptiveLabel');
-                suspendedTooltip = t('accountsBadgeSuspendedPreemptiveTooltip', { servingEmail: displayServingEmail });
               }
+              relayByGroup[group] = status;
             }
 
             const cardState: AccountCardState = {
@@ -1033,10 +977,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               isAppActive,
               isSwitching: switchingAccountId === acc.id,
               switchFeedback: switchFeedbackByAccountId[acc.id] ?? null,
-              isRelayServing: isServingThis,
-              isHostSuspended,
-              suspendedBadgeLabel,
-              suspendedTooltip,
+              relayByGroup,
               strategy: relayConfig.strategy,
               boundSessionCount,
               boundSessions,
@@ -1058,16 +999,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 setShowSwitchModal(true);
               },
               onRefresh: () => handleRefreshSingleAccount(acc.id),
-              onCopyToken: () => {
-                const token =
-                  acc.tokens?.refresh_token ||
-                  (acc.tokens as any)?.refreshToken ||
-                  acc.tokens?.access_token ||
-                  '';
-                if (token) {
-                  copyTextToClipboard(token, 'Token 已成功复制到剪贴板！');
-                } else {
-                  notify.warning('该账号暂无有效 Token');
+              onCopyToken: async () => {
+                try {
+                  const token = await StudioApi.getAccountToken(acc.id);
+                  await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
+                } catch (error) {
+                  notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
                 }
               },
               onDelete: () => handleDeleteAccount(acc),

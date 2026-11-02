@@ -12,7 +12,7 @@ func TestArgonDashboardBackupPreview(t *testing.T) {
 	svc, _ := newRelayConfigService(t)
 	accounts := []model.AccountInfo{}
 	for _, id := range []string{"host", "backup"} {
-		accounts = append(accounts, model.AccountInfo{ID: id, IsActive: id == "host", Status: model.AccountStatusActive, Tokens: model.OAuthTokens{RefreshToken: "fixture-" + id}})
+		accounts = append(accounts, model.AccountInfo{ID: id, IsActive: id == "host", Status: model.AccountStatusActive, Tokens: model.OAuthTokens{AccessToken: "fixture-" + id, ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}})
 	}
 	if err := svc.accountStore.SaveAccounts(accounts); err != nil {
 		t.Fatal(err)
@@ -35,11 +35,18 @@ func TestArgonDashboardBackupPreview(t *testing.T) {
 	// this preview proves group recognition without mutating serving state.
 	svc.accountPool.ResetToHostActive()
 	before := svc.GetConfig()
+	accountsBefore := svc.accountStore.GetAccounts()
 	for _, requested := range []string{model.QuotaGroupGeminiArgon, "gemini-4-argon-high"} {
 		got := svc.GetTopRelayBackupAccounts("host", requested)
 		if len(got) != 1 || got[0].ID != "backup" {
 			t.Fatalf("%s preview=%v", requested, got)
 		}
+		if !got[0].HasUsableCredential || got[0].Tokens != (model.OAuthTokens{}) {
+			t.Fatal("access-only backup must expose usable status without tokens")
+		}
+	}
+	if !reflect.DeepEqual(accountsBefore, svc.accountStore.GetAccounts()) {
+		t.Fatal("dashboard projection mutated stored accounts")
 	}
 	if !reflect.DeepEqual(before, svc.GetConfig()) || len(svc.GetActiveRelayAssignments()) != 0 {
 		t.Fatal("dashboard query mutated global config or serving assignments")

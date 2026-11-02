@@ -4,7 +4,7 @@ import { accountCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } 
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
-import { accountSessionSignature, collectAccountModelActivity } from '../src/screens/Accounts/accountActivity.ts';
+import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays } from '../src/screens/Accounts/accountActivity.ts';
 
 const now = 1_800_000_000;
 const model = (id, percentage = 80, extra = {}) => ({ id, window: '5h', percentage, remainingFraction: percentage / 100, isExhausted: percentage === 0, ...extra });
@@ -76,7 +76,7 @@ test('inline Argon weekly evidence stays separate from Gemini sorting and urgenc
   assert.equal(argonQuotaDisplay(a).weekly.percentage, 20);
   assert.deepEqual(calculateAccountDiagnosis(a, 'gemini', now),
     calculateAccountDiagnosis({ ...a, groups: a.groups.slice(1) }, 'gemini', now));
-  const accounts = ['a', 'b'].map((id) => ({ id, profile: { email: `${id}@test` }, tokens: { refresh_token: 'r' } }));
+  const accounts = ['a', 'b'].map((id) => ({ id, profile: { email: `${id}@test` }, has_usable_credential: true }));
 
   assert.deepEqual(calculateDisplayAccounts(accounts, '', 'GEMINI_WEEKLY_QUOTA_DESC', 'DESC', { a, b }, null, 'GEMINI', now).map((a) => a.id), ['a', 'b']);
 });
@@ -87,6 +87,16 @@ test('shared Argon requires actual shared evidence; unknown/disabled evidence cr
   assert.deepEqual(argonQuotaDisplay(snapshot(argon)), { state: 'unknown' });
   assert.deepEqual(argonQuotaDisplay({ ...snapshot(disabled(argon)), groups: [standard] }), { state: 'disabled' });
   assert.equal(argonQuotaDisplay({ models: [], groups: [standard] }), null);
+});
+
+test('redacted refresh and access-only accounts stay available; plaintext tokens cannot override credential flags', () => {
+  const accounts = [
+    { id: 'invalid', has_usable_credential: false, has_refresh_token: false, tokens: { refresh_token: 'stale' } },
+    { id: 'refresh', has_usable_credential: true, has_refresh_token: true },
+    { id: 'access-only', has_usable_credential: true, has_refresh_token: false },
+  ];
+  assert.deepEqual(calculateDisplayAccounts(accounts, '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now,
+    { pinActive: false }).map((account) => account.id), ['access-only', 'refresh', 'invalid']);
 });
 
 test('working activity uses authoritative account IDs and separates all three groups', () => {
@@ -109,9 +119,30 @@ test('event dedup ignores progress but tracks group, identity and fade boundarie
     account_id: 'a', runtime_model_id: 'gemini-3-pro', tokens_per_second: 1 };
   assert.equal(accountSessionSignature(session), accountSessionSignature({ ...session, tokens_per_second: 200, elapsed_seconds: 5 }));
   for (const extra of [{ runtime_model_id: 'gemini-4-argon-high' }, { account_id: 'b' }, { is_official: false },
-    { is_retiring: true }, { exit_alpha: 0.79 }]) {
+    { is_retiring: true }, { exit_alpha: 0.79 }, { host_account_email: 'another@test' }]) {
     assert.notEqual(accountSessionSignature(session), accountSessionSignature({ ...session, ...extra }));
   }
+});
+
+test('relay activation requires the same source host, serving account and scheduling group', () => {
+  const accounts = ['host', 'other', 'serving'].map((id) => ({ id, profile: { email: `${id}@test` } }));
+  const assignment = { host_account_id: 'host', serving_account_id: 'serving', family: 'gemini' };
+  const session = { is_official: true, flow_phase: 'THINKING', exit_alpha: 1,
+    account_id: 'serving', host_account_email: ' HOST@Test ', runtime_model_id: 'gemini-3-pro' };
+  const active = (sessions, assignments = [assignment]) =>
+    collectActiveAccountRelays(accounts, assignments, collectAccountModelActivity(accounts, sessions));
+  assert.deepEqual(active([session]), [assignment]);
+  for (const extra of [{ host_account_email: 'other@test' }, { host_account_email: '' },
+    { account_id: 'other' }, { account_id: 'unknown', account_email: 'serving@test' },
+    { runtime_model_id: 'gemini-4-argon-high' }, { runtime_model_id: 'claude-opus-5-5' },
+    { is_official: false }, { is_retiring: true }, { flow_phase: 'COMPLETED' }, { exit_alpha: 0.79 }]) {
+    assert.deepEqual(active([{ ...session, ...extra }]), [], JSON.stringify(extra));
+  }
+  assert.deepEqual(active([]), []);
+  const argon = { ...assignment, scheduling_group: 'gemini-argon' };
+  const claude = { ...assignment, family: 'claude' };
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'gemini-4-argon-high' }], [assignment, argon]), [argon]);
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'claude-opus-5-5' }], [assignment, argon, claude]), [claude]);
 });
 
 test('runtime serving is group-scoped while model family remains gemini', () => {

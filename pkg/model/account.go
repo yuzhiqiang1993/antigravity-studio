@@ -85,6 +85,10 @@ type AccountInfo struct {
 	ProxyConfig      *AccountProxyConfig `json:"proxy_config"`
 	GeminiStatus     ProviderStatus      `json:"gemini_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
 	ClaudeStatus     ProviderStatus      `json:"claude_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
+	// HasUsableCredential 仅用于 IPC 投影，发送前从真实凭据重算；持久化值不能用于调度判断。
+	HasUsableCredential bool `json:"has_usable_credential"`
+	// HasRefreshToken 仅用于 IPC 投影，发送前从真实 Refresh Token 重算；不信任持久化值。
+	HasRefreshToken bool `json:"has_refresh_token"`
 }
 
 type AccountProfile struct {

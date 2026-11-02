@@ -218,7 +218,7 @@ function screenValues(names, context) {
 }
 
 test('Gemini scope keeps all accounts regardless of Argon capability; Claude retains its existing scope', () => {
-  const accounts = ['enabled', 'disabled', 'unknown'].map((id) => ({ id, tokens: { refresh_token: 'r' } }));
+  const accounts = ['enabled', 'disabled', 'unknown'].map((id) => ({ id, has_usable_credential: true }));
   const claudeEligibleAccounts = accounts.slice(0, 1);
   for (const modelTab of ['GEMINI', 'CLAUDE']) {
     const { targetScopeAccounts } = screenValues(['targetScopeAccounts'], { accounts, modelTab, claudeEligibleAccounts });
@@ -227,6 +227,39 @@ test('Gemini scope keeps all accounts regardless of Argon capability; Claude ret
       accounts, quotas: {}, relayConfig: { excluded_account_ids: ['disabled'] },
     });
     assert.equal(poolAccountCount, 2);
+  }
+});
+
+test('refresh export count uses the projected flag, not redacted tokens or access-only usability', async () => {
+  dictionary = enUS;
+  const refresh = { id: 'refresh', has_refresh_token: true, has_usable_credential: true };
+  const accessOnly = { id: 'access-only', has_refresh_token: false, has_usable_credential: true };
+  const stalePlaintext = { id: 'stale', has_refresh_token: false, tokens: { refresh_token: 'stale' } };
+  const missingFlag = { id: 'legacy', tokens: { refresh_token: 'stale' } };
+  for (const [accounts, expected] of [
+    [[accessOnly, stalePlaintext, missingFlag], 0],
+    [[refresh, accessOnly, stalePlaintext], 1],
+    [[refresh, { ...refresh, id: 'second' }, accessOnly], 2],
+  ]) {
+    const { exportAccountCount } = screenValues(['exportAccountCount'], { accounts });
+    assert.equal(exportAccountCount, expected);
+    for (const mode of ['copy', 'file']) {
+      for (const format of ['studio', 'cpa']) {
+        const { AccountExportDialog: Dialog } = compile('dialogs/AccountExportDialog.tsx', ['AccountExportDialog'], {
+          ...base, Copy: icons.Copy, FolderOpen: icons.FolderOpen, ShieldAlert: icons.ShieldAlert,
+          StudioDialogScaffold: 'StudioDialogScaffold', StudioButton: 'StudioButton', StudioSelect: 'StudioSelect',
+          useState: (initial) => [initial === 'studio' ? format : initial, () => {}],
+        });
+        const confirmed = [];
+        const tree = Dialog({ mode, accountCount: exportAccountCount,
+          onConfirm: async (value) => { confirmed.push(value); return true; }, onDismiss: () => {} });
+        const submit = findAll(tree.props.actions, (node) => node.type === 'StudioButton' && 'loading' in node.props)[0];
+        const blocked = expected === 0 || (mode === 'copy' && format === 'cpa' && expected !== 1);
+        assert.equal(submit.props.disabled, blocked);
+        await submit.props.onClick();
+        assert.deepEqual(confirmed, blocked ? [] : [format]);
+      }
+    }
   }
 });
 
@@ -248,18 +281,85 @@ test('screen tier filter preserves search/sort results and includes all Pro capa
   assert.deepEqual(visibleAccounts, proAccounts.slice(1));
 });
 
-test('screen relay state never falls back to another group or unscoped serving IDs', () => {
-  for (const activeRelayAssignments of [[], [{ family: 'gemini', serving_account_id: 'ordinary' }],
-    [{ family: 'gemini-argon', serving_account_id: 'argon' }],
-    [{ family: 'gemini', scheduling_group: 'gemini-argon', serving_account_id: 'argon' }]]) {
-    const { currentTabServingAccountIds } = screenValues(['currentTabServingAccountIds'], {
-      isRelayStrategyActive: true, activeRelayAssignments, targetFamily: 'gemini', modelTab: 'GEMINI',
-      hostServingAccounts: { host: 'unscoped', 'host:gemini': 'ordinary', 'host:gemini-argon': 'argon' },
-    });
-    assert.deepEqual([...currentTabServingAccountIds], ['ordinary']);
+test('screen relay state includes both Gemini groups only with attributed requests, never serving-map fallback', () => {
+  const accounts = ['host', 'serving'].map((id) => ({ id, profile: { email: `${id}@test` } }));
+  const assignments = ['gemini', 'gemini-argon', 'claude'].map((scheduling_group) => ({
+    host_account_id: 'host', serving_account_id: 'serving', scheduling_group,
+  }));
+  const sessions = ['gemini-3-pro', 'gemini-4-argon-high', 'claude-opus-5-5'].map((runtime_model_id) => ({
+    is_official: true, account_id: 'serving', host_account_email: 'host@test', flow_phase: 'THINKING', runtime_model_id,
+  }));
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    for (const isRelayStrategyActive of [true, false]) {
+      const context = { accounts, modelTab, isRelayStrategyActive, activeRelayAssignments: assignments,
+        accountActivity: accountActivity.collectAccountModelActivity(accounts, sessions),
+        hostServingAccounts: { host: 'unscoped', 'host:gemini': 'ordinary', 'host:gemini-argon': 'argon' } };
+      const { activeTabRelays } = screenValues(['activeTabRelays'], context);
+      assert.deepEqual(activeTabRelays, !isRelayStrategyActive ? [] : modelTab === 'GEMINI' ? assignments.slice(0, 2) : assignments.slice(2));
+      assert.deepEqual(screenValues(['activeTabRelays'], { ...context, activeRelayAssignments: [] }).activeTabRelays, []);
+      assert.deepEqual(screenValues(['activeTabRelays'], { ...context,
+        accountActivity: accountActivity.collectAccountModelActivity(accounts, sessions.map((session) => ({ ...session, host_account_email: 'other@test' }))),
+      }).activeTabRelays, []);
+    }
   }
   const { topRelayAccounts } = screenValues(['topRelayAccounts'], { modelTab: 'CLAUDE', relayPreview: { tab: 'GEMINI', accounts: [{ id: 'ordinary' }] } });
   assert.deepEqual(topRelayAccounts, []);
+});
+
+test('suspension copy reserves expiring-quota claims for explicit reset-first preemption in both locales', () => {
+  for (const dict of [zhCN, enUS]) {
+    dictionary = dict;
+    for (const strategy of ['FAILOVER_RELAY', 'RESET_FIRST']) {
+      for (const reason of ['', 'FAILOVER', 'AUTH_FAILED', 'UNKNOWN', 'PREEMPTIVE', 'RATE_LIMITED', 'QUOTA_LOW']) {
+        const keys = relayLogic.relaySuspensionMessageKeys(reason, strategy);
+        const expected = reason === 'RATE_LIMITED' ? 'RateLimited' : reason === 'QUOTA_LOW' ? 'QuotaLow'
+          : reason === 'PREEMPTIVE' && strategy === 'RESET_FIRST' ? 'Preemptive' : 'Failover';
+        assert.equal(keys.label, `accountsBadgeSuspended${expected}Label`);
+        assert.equal(keys.tooltip, `accountsBadgeSuspended${expected}Tooltip`);
+        assert.ok(dict[keys.label]);
+        const tooltip = t(keys.tooltip, { servingEmail: 'backup@test', threshold: 5 });
+        assert.ok(tooltip.includes('backup@test'));
+        assert.doesNotMatch(tooltip, /\$(?:servingEmail|threshold)/);
+      }
+    }
+  }
+});
+
+test('relay and suspended badges stay on their actual Gemini/Argon/Claude row', () => {
+  for (const dict of [zhCN, enUS]) {
+    dictionary = dict;
+    for (const strategy of ['FAILOVER_RELAY', 'RESET_FIRST']) {
+      const label = strategy === 'FAILOVER_RELAY' ? dict.accountsBadgeRelayServing : dict.accountsBadgeExpiringServing;
+      for (const group of ['gemini', 'gemini-argon', 'claude']) {
+        for (const suspended of [false, true]) {
+          const state = { modelTab: group === 'claude' ? 'CLAUDE' : 'GEMINI', strategy, isInPool: true,
+            isActivelyServing: !suspended, isGeminiActive: !suspended && group === 'gemini',
+            isArgonActive: !suspended && group === 'gemini-argon', isClaudeActive: !suspended && group === 'claude',
+            relayByGroup: { [group]: suspended
+              ? { isServing: false, suspendedBadgeLabel: dict.accountsBadgeSuspendedFailoverLabel,
+                  suspendedTooltip: t('accountsBadgeSuspendedFailoverTooltip', { servingEmail: 'backup@test' }) }
+              : { isServing: true } } };
+          const html = renderCard({ state });
+          const marker = `>${suspended ? dict.accountsBadgeSuspendedFailoverLabel : label}</span>`;
+          assert.equal(html.split(marker).length - 1, 1);
+          if (group !== 'claude') {
+            const argonRow = html.indexOf('class="w-full shrink-0 border-t py-2"');
+            assert.ok(argonRow > 0);
+            assert.equal(html.indexOf(marker) > argonRow, group === 'gemini-argon');
+          }
+          if (!suspended) {
+            const idle = renderCard({ state: { ...state, isActivelyServing: false,
+              isGeminiActive: false, isArgonActive: false, isClaudeActive: false } });
+            assert.ok(!idle.includes(marker));
+          }
+        }
+      }
+      const both = renderCard({ state: { modelTab: 'GEMINI', strategy, isInPool: true,
+        isActivelyServing: true, isGeminiActive: true, isArgonActive: true,
+        relayByGroup: { gemini: { isServing: true }, 'gemini-argon': { isServing: true } } } });
+      assert.equal(both.split(`>${label}</span>`).length - 1, 2);
+    }
+  }
 });
 
 test('tab control and AccountModelTab expose only Gemini / Claude', () => {
@@ -301,10 +401,10 @@ function dialogHarness() {
   const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
     ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(),
   });
-  const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, tokens: { refresh_token: 'r' }, ...extra });
+  const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
   const props = { open: true, config: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
     rate_limit_cooldown_seconds: 60, excluded_account_ids: ['hidden-excluded'] },
-    accounts: [account('argon'), account('hidden-selected', { claude_status: 'RESTRICTED' }), account('hidden-excluded', { claude_status: 'AVAILABLE' }), account('invalid', { tokens: {} })],
+    accounts: [account('argon'), account('hidden-selected', { claude_status: 'RESTRICTED' }), account('hidden-excluded', { claude_status: 'AVAILABLE' }), account('invalid', { has_usable_credential: false })],
     quotas: { argon: independent, invalid: independent, 'hidden-selected': { models: [enabledModels[1]] } }, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
     onSave: async () => {}, onClose: () => {} };
   const render = () => { cursor = 0; return Dialog(props); };
@@ -351,7 +451,7 @@ test('all strategies include host accounts in the full pool list and count, with
       const { props, render } = dialogHarness();
       props.config = { ...props.config, strategy, excluded_account_ids: [] };
       props.accounts = Array.from({ length: 16 }, (_, i) => ({ id: `account-${i}`,
-        profile: { email: `account-${i}@example.test` }, tokens: { refresh_token: 'r' },
+        profile: { email: `account-${i}@example.test` }, has_usable_credential: true,
         is_active: hostMode === 'active-fallback' && i === 0 }));
       props.quotas = {};
       props.ideActiveEmail = hostMode !== 'active-fallback' ? 'account-0@example.test' : undefined;
@@ -479,7 +579,7 @@ test('Gemini dashboard excludes independent Argon quota and retains global contr
     StudioSwitch: () => null, StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass,
     StudioCircularGauge: () => null, SettingsIcon: icons.Settings, ChevronDownIcon: icons.ChevronDown,
   });
-  const accounts = ['independent', 'shared'].map((id) => ({ id, tokens: { refresh_token: 'r' } }));
+  const accounts = ['independent', 'shared'].map((id) => ({ id, has_usable_credential: true }));
   const html = renderToStaticMarkup(React.createElement(Dashboard, {
     accounts, poolAccountCount: 2, quotas: { independent, shared: { ...independent, groups: independent.groups.slice(1) } },
     relayConfig: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5, excluded_account_ids: [] },

@@ -101,8 +101,22 @@ export function isRelayTokenInvalid(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined
 ): boolean {
-  if (!String(account.tokens?.refresh_token || '').trim()) return true;
+  if (account.has_usable_credential !== true) return true;
   return !isAccountPoolMember(account, snapshot, new Set());
+}
+
+export function relaySuspensionMessageKeys(reason: string, strategy: string) {
+  switch (reason.toUpperCase()) {
+    case 'RATE_LIMITED':
+      return { label: 'accountsBadgeSuspendedRateLimitedLabel', tooltip: 'accountsBadgeSuspendedRateLimitedTooltip' } as const;
+    case 'QUOTA_LOW':
+      return { label: 'accountsBadgeSuspendedQuotaLowLabel', tooltip: 'accountsBadgeSuspendedQuotaLowTooltip' } as const;
+    case 'PREEMPTIVE':
+      if (strategy === 'RESET_FIRST') {
+        return { label: 'accountsBadgeSuspendedPreemptiveLabel', tooltip: 'accountsBadgeSuspendedPreemptiveTooltip' } as const;
+      }
+  }
+  return { label: 'accountsBadgeSuspendedFailoverLabel', tooltip: 'accountsBadgeSuspendedFailoverTooltip' } as const;
 }
 
 export function relayCandidateSelectionState(

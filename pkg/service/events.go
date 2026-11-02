@@ -100,9 +100,9 @@ func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	_ = MyGoEventAccountQuotaUpdate.Broadcast(event)
 }
 
-// EmitAccountListChanged 广播账号列表更新事件
+// EmitAccountListChanged 广播脱敏账号列表及当前凭据可用性，不修改输入账号。
 func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
-	_ = MyGoEventAccountListUpdate.Broadcast(accounts)
+	_ = MyGoEventAccountListUpdate.Broadcast(accountsForIPC(accounts))
 }
 
 // EmitProxyStatusChanged 广播本地反向代理端口、服务启动/停止事件
@@ -148,8 +148,12 @@ func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
 	_ = MyGoEventConfigChanged.Broadcast(cfg)
 }
 
-// EmitOAuthCompleted 广播 Google OAuth 授权完成事件
+// EmitOAuthCompleted 广播 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
 func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
+	if event.Account != nil {
+		account := accountForIPC(*event.Account)
+		event.Account = &account
+	}
 	_ = MyGoEventOAuthCompleted.Broadcast(event)
 }
 

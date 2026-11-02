@@ -155,6 +155,7 @@ async function main() {
     id,
     profile: { email, name: '', tier: 'PRO' },
     tokens: { access_token: 'at-' + id, refresh_token: 'rt-' + id },
+    has_usable_credential: true,
     is_active: false,
     is_pinned: false,
     sort_order: 0,
@@ -1825,14 +1826,19 @@ async function main() {
   );
   check(
     'relay invalid token detected',
-    relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { tokens: { access_token: '', refresh_token: '' } }), undefined),
+    relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { has_usable_credential: false }), undefined),
     true
   );
+
+  check('relay redacted account remains selectable',
+    relay.isRelayTokenInvalid(account('redacted', 'r@test.com', { tokens: undefined }), undefined), false);
+  check('relay never falls back to plaintext tokens when credential flag is missing',
+    relay.isRelayTokenInvalid(account('legacy', 'l@test.com', { has_usable_credential: undefined }), undefined), true);
 
   const selectionAccounts = [
     account('selected', 'selected@test.com'),
     account('excluded', 'excluded@test.com'),
-    account('invalid', 'invalid@test.com', { tokens: { access_token: '', refresh_token: '' } }),
+    account('invalid', 'invalid@test.com', { has_usable_credential: false }),
     account('expired', 'expired@test.com', { status: 'EXPIRED' }),
   ];
   const selectionExclusions = new Set(['excluded']);
