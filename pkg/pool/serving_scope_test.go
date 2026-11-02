@@ -138,3 +138,28 @@ func withDecisionModel(dCtx model.AccountDecisionContext, modelID string) model.
 	dCtx.ModelID = modelID
 	return dCtx
 }
+
+// TestRankedBackupCandidatesExcludeActiveHosts 覆盖预览与真实选号的口径一致性。
+//
+// 其它宿主正在登录的账号不会被真实选号当作备用；预览若不排除，
+// 界面会显示一个实际用不上的候选。
+func TestRankedBackupCandidatesExcludeActiveHosts(t *testing.T) {
+	host, activeHost, backup := relayTestAccount("host", true), relayTestAccount("active-host", false), relayTestAccount("backup", false)
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:       relayTestQuota(host.ID, "gemini", 0, .8),
+		activeHost.ID: relayTestQuota(activeHost.ID, "gemini", .9, .9),
+		backup.ID:     relayTestQuota(backup.ID, "gemini", .8, .8),
+	}
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, activeHost, backup}, quotas))
+
+	// 未注入提供者时保持原有行为：两个备用号都出现在预览里。
+	if preview := p.GetRankedBackupCandidates(host.ID, "gemini"); len(preview) != 2 {
+		t.Fatalf("preview without provider=%d accounts, want 2", len(preview))
+	}
+
+	p.SetActiveHostIDsProvider(func() []string { return []string{activeHost.ID} })
+	preview := p.GetRankedBackupCandidates(host.ID, "gemini")
+	if len(preview) != 1 || preview[0].ID != backup.ID {
+		t.Fatalf("preview with provider=%+v, want only %s", preview, backup.ID)
+	}
+}
