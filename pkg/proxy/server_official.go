@@ -315,7 +315,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 				terminalPhase = model.PhaseCancelled
 			} else if responseErr != nil && terminalPhase == model.PhaseCompleted {
 				terminalPhase = model.PhaseInterrupted
-			} else if responseFailed || (metrics != nil && metrics.ResponseError) {
+			} else if responseFailed {
 				terminalPhase = model.PhaseFailed
 			}
 			publishAttribution()
@@ -405,30 +405,16 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		return decision
 	}
 	selectRetryAccount := func(failed *model.AccountInfo) (*model.AccountInfo, bool) {
-		if isAiChat && !relayEnabledForRequest {
+		// 控制面故障仅原地退避，不创建生成 serving 映射或占用生成探针。
+		// 401/403 的凭据候选与刷新仍由下方独立鉴权路径处理。
+		if !isAiChat || !relayEnabledForRequest {
 			return nil, false
 		}
-		if isAiChat {
-			if decision := selectPoolRetry(failed); decision != nil {
-				onRelayDecision(decision)
-				return decision.SelectedAccount, decision.IsRelayed
-			}
-			return nil, false
-		}
-		var decision *model.AccountSelectionDecision
-		nextAccount, nextRelayed := s.selectRelayAccount(r.Context(), failed, sessionID, modelID, clientSource, hostAccount, func(selected *model.AccountSelectionDecision) {
-			decision = selected
-		})
-		if decision != nil {
-			// Control-plane success is not a generation probe. Release the exact
-			// reservation now; this path never completes a RelayAttempt.
-			if token := decision.Reservation; token != nil {
-				s.accountPool.GetCircuitBreaker().ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
-				decision.Reservation = nil
-			}
+		if decision := selectPoolRetry(failed); decision != nil {
 			onRelayDecision(decision)
+			return decision.SelectedAccount, decision.IsRelayed
 		}
-		return nextAccount, nextRelayed
+		return nil, false
 	}
 	// 只在实际尝试前推进账号归因，避免把尚未发送的候选当作最后承载账号。
 	// 控制面 401 自愈仍可在池外换号，不能继承上一账号的策略和决策原因。
@@ -525,6 +511,25 @@ retryLoop:
 			upstreamReq.Header.Set("Authorization", "Bearer "+controlPlaneTokens[controlPlaneAuthIndex])
 		} else {
 			overrideToken := s.resolveUpstreamBearerToken(r.Context(), finalAccount, hostAccount, incomingToken, isAiChat, finalRelayed, tokenRefreshed)
+			if isAiChat && finalAccount != nil && overrideToken == "" {
+				// 尚未发送请求：只释放 reservation，不伪造该账号的上游失败反馈。
+				statusCode, source := http.StatusBadGateway, "STUDIO_PROXY"
+				message := "无法获取所选账号的上游凭据，已停止转发"
+				if r.Context().Err() != nil {
+					statusCode, source = 499, "REQUEST_CANCELLED"
+					message = "客户端取消了请求"
+				}
+				attribution.StatusCode = statusCode
+				recordFailure(statusCode, message, source)
+				http.Error(w, message, statusCode)
+				if s.onEvent != nil {
+					s.onEvent(model.TopologyEvent{
+						Type: "request_end", RequestID: reqID, ModelID: modelID,
+						DurationMs: time.Since(start).Milliseconds(),
+					})
+				}
+				return
+			}
 			if overrideToken != "" {
 				upstreamReq.Header.Set("Authorization", "Bearer "+overrideToken)
 			}
@@ -740,7 +745,7 @@ retryLoop:
 		terminalPhase = model.PhaseCompleted
 	}
 
-	if upstreamResp.StatusCode == http.StatusTooManyRequests && finalAccount != nil {
+	if isAiChat && upstreamResp.StatusCode == http.StatusTooManyRequests && finalAccount != nil {
 		// 429 已由 ReportRelayResult 按模型族写入智能冷却与配额版本锁，此处不再重复全局冷却。
 		log.Printf("[ProxyServer] 账号 %s 遭遇 429 限流，已标记冷却", finalAccount.Profile.Email)
 	}
@@ -790,8 +795,8 @@ retryLoop:
 		}, onResponseModel)
 	} else {
 		metrics, responseErr = copyResponseWithUsageObservation(w, responseBody, onResponseModel)
-		responseFailed = metrics.ResponseError
 	}
+	responseFailed = metrics != nil && metrics.ResponseError
 
 	duration := time.Since(start).Milliseconds()
 
@@ -862,12 +867,12 @@ retryLoop:
 		if responseErr != nil {
 			responseErrorSource = responseBody.errorSource(responseErr)
 			responseErrorMessage = responseErr.Error()
-		} else if metrics != nil && metrics.ResponseError {
-			responseErrorSource = "UPSTREAM_RESPONSE"
-			responseErrorMessage = "上游流返回错误事件"
 		} else if responseFailed {
 			responseErrorSource = "UPSTREAM_RESPONSE"
 			responseErrorMessage = "上游响应包含错误"
+			if isStreaming {
+				responseErrorMessage = "上游流返回错误事件"
+			}
 		}
 		applyTerminalActivityError(finalLog, r.Context().Err(), responseErrorSource, responseErrorMessage)
 
@@ -927,51 +932,6 @@ func applyOfficialActivityAttribution(log *model.ActivityLog, attribution model.
 	raw, _ := json.Marshal(metadata)
 	metadataJSON := string(raw)
 	log.ExtraMetadataJSON = &metadataJSON
-}
-
-// selectRelayAccount 在账号遭遇限流/故障后挑选接力账号。
-// 传入当前失败账号时，池会将其排除并返回下一个可用候选。
-func (s *Server) selectRelayAccount(ctx context.Context, failed *model.AccountInfo, sessionID string, modelID string, clientSource string, hostAccount *model.AccountInfo, onDecision ...func(*model.AccountSelectionDecision)) (*model.AccountInfo, bool) {
-	if s.accountPool == nil {
-		return nil, false
-	}
-	dCtx := model.AccountDecisionContext{
-		ModelID:      modelID,
-		SessionID:    sessionID,
-		ClientSource: clientSource,
-	}
-	if hostAccount != nil {
-		dCtx.HostAccountEmail = hostAccount.Profile.Email
-		dCtx.HostAccountID = hostAccount.ID
-	}
-	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
-	if sessionID != "" {
-		if parentID := s.resolveParentSessionID(sessionID); parentID != "" {
-			dCtx.ParentSessionID = parentID
-			dCtx.IsSubagent = true
-		}
-	}
-
-	publishDecision := func(decision *model.AccountSelectionDecision) {
-		for _, callback := range onDecision {
-			if callback != nil {
-				callback(decision)
-			}
-		}
-	}
-	if failed != nil {
-		if decision, err := s.accountPool.SelectNextAfterFailure(ctx, failed.ID, dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
-			publishDecision(decision)
-			return decision.SelectedAccount, decision.IsRelayed
-		}
-		return nil, false
-	}
-
-	if decision, err := s.accountPool.SelectAccountWithContext(ctx, dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
-		publishDecision(decision)
-		return decision.SelectedAccount, decision.IsRelayed
-	}
-	return nil, false
 }
 
 func accountEmailOf(acc *model.AccountInfo) string {
