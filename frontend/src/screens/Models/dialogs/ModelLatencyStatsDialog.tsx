@@ -2,13 +2,13 @@ import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { Timer, Zap, Gauge, Clock, TimerOff, Loader2, Search, Check, ListFilter, Activity, Columns3, LayoutList, Layers, Trophy } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
-import type { ActivityFilterState } from '../../Activity/ActivityFilterDialog';
+
 import { fillTemplate } from '../providerUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioInputClearButton } from '../../../components/StudioTextField';
-import type { ModelLatencyOverview } from '../../../mygo';
+import type { ActivityLogFilter, ModelLatencyOverview } from '../../../mygo';
 import {
   averageGenerationTokensPerSecond,
   calculateModelLatencyStats,
@@ -27,8 +27,7 @@ import {
 
 export interface ModelLatencyStatsDialogProps {
   logs?: LatencyLogLike[];
-  filter?: ActivityFilterState;
-  search?: string;
+  query?: ActivityLogFilter;
   onDismiss: () => void;
 }
 
@@ -54,7 +53,7 @@ type LatencyViewMode = 'cards' | 'compare' | 'best';
 /**
  * 各模型耗时与速度统计弹窗（1:1 对齐 CMP `ModelLatencyStatsDialog.kt`）。
  *
- * - 优先基于当前多维筛选范围拉取整库全量历史统计，确保与主界面 6 大 KPI 看板同源一致；
+ * - 继承日志页的时间与多维筛选范围，不受分页影响，保留后端既有状态及有效样本口径；
  * - 顶部 4 项核心汇总：模型数量 / 首字均值 / 平均生成速率 / 总耗时均值，随对比范围重算；
  * - 模型对比筛选：搜索 + 多选 chip + 排序（调用量 / 首字 / 速率 / 耗时），只保留要对比的模型；
  * - 列表每模型三指标并列卡片：首字响应 TTFT、生成速率 TPS、会话总耗时 Duration；
@@ -63,8 +62,7 @@ type LatencyViewMode = 'cards' | 'compare' | 'best';
  */
 export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = ({
   logs,
-  filter,
-  search,
+  query,
   onDismiss,
 }) => {
   const { s } = useTranslation();
@@ -81,22 +79,12 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
   // 优先通过后端接口获取当前筛选上下文下的全量统计（避免单页分页切片失真）
   useEffect(() => {
     let cancelled = false;
-    // 如果显式传入了 filter 或没有提供 logs，则请求后端整库聚合
-    if (filter !== undefined || search !== undefined || !logs || logs.length === 0) {
+    // 显式查询上下文优先于分页切片，避免遗漏时间或其他筛选条件。
+    if (query !== undefined || !logs || logs.length === 0) {
       setLoading(true);
       (async () => {
         try {
-          const res = await StudioApi.getModelLatencyStats({
-            page: 1,
-            page_size: 1,
-            search: search?.trim() || undefined,
-            clients: filter?.clients?.length ? filter.clients : undefined,
-            endpoints: filter?.endpoints?.length ? filter.endpoints : undefined,
-            routes: filter?.routes?.length ? filter.routes : undefined,
-            statuses: filter?.statuses?.length ? filter.statuses : undefined,
-            compression_states: filter?.compressionStates?.length ? filter.compressionStates : undefined,
-            only_ai_chat: filter?.onlyAiChat || undefined,
-          });
+          const res = await StudioApi.getModelLatencyStats(query ?? { page: 1, page_size: 1 });
           if (!cancelled && res) {
             setOverview(res as ModelLatencyOverview);
           }
@@ -110,7 +98,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
     return () => {
       cancelled = true;
     };
-  }, [filter, search, logs]);
+  }, [query, logs]);
 
   const summary: OverallSummary = useMemo(() => {
     if (overview) {

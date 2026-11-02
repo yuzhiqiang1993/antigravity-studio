@@ -79,13 +79,15 @@ export function activityRoutingReason(log: ActivityLog): string {
   }
 }
 
-export function activityTimeParts(timestamp: number): { time: string; millis: string } {
+export function activityTimeParts(timestamp: number, includeDate = false): { time: string; millis: string } {
   if (!Number.isFinite(timestamp) || timestamp <= 0) return { time: '-', millis: '' };
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return { time: '-', millis: '' };
   const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+  const prefix = includeDate
+    ? `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` : '';
   return {
-    time: `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
+    time: `${prefix}${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
     millis: `.${pad(date.getMilliseconds(), 3)}`,
   };
 }

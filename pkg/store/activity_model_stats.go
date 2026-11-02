@@ -6,13 +6,14 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // GetModelLatencyOverview 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。
 //
-// 统计范围为当前筛选条件下的整库全量历史数据，与 QueryLogsMulti 的 6 大 KPI 卡片保持完全一致的口径与作用域。
+// 不受分页限制，保留状态过滤；时间边界与 QueryLogsMulti 共用解析规则，耗时与速率仅取成功样本。
 func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) (model.ModelLatencyOverview, error) {
 	emptyOverview := model.ModelLatencyOverview{
 		ActiveModelCount:       0,
@@ -29,7 +30,11 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		return emptyOverview, fmt.Errorf("数据库未初始化")
 	}
 
-	whereSQL, args := buildActivityWhere(filter.Search, filter.ModelID, filter.StatusCode, &filter)
+	bounds, err := resolveActivityTimeBounds(&filter, time.Now())
+	if err != nil {
+		return emptyOverview, err
+	}
+	whereSQL, args := buildActivityWhere(filter.Search, filter.ModelID, filter.StatusCode, &filter, bounds)
 
 	// 查询当前筛选范围内全部记录的指标关键列（不取大字段报文，极速轻量扫描）
 	querySQL := fmt.Sprintf(`SELECT

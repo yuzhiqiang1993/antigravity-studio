@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { StudioApi } from '../../ipc/bindings';
+import type { ActivityLogFilter } from '../../mygo';
 import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
@@ -103,6 +104,7 @@ const SOURCE_LABELS: Record<string, string> = {
 interface ActivityFilterDialogProps {
   open: boolean;
   filter: ActivityFilterState;
+  query: ActivityLogFilter;
   totalCount: number;
   matchingCount: number;
   showEndpointsFilter?: boolean;
@@ -320,6 +322,7 @@ const FacetGroupCard: React.FC<FacetGroupCardProps> = ({
 export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   open,
   filter,
+  query,
   totalCount,
   matchingCount,
   showEndpointsFilter = true,
@@ -344,9 +347,10 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   useEffect(() => {
     if (!open) return;
     setDraft(filter);
+    setFacets(null);
     setEndpointTab('all');
     let cancelled = false;
-    StudioApi.getActivityFilterFacets(50)
+    StudioApi.getActivityFilterFacets(50, query)
       .then((res) => {
         if (!cancelled && res) setFacets(res as unknown as Facets);
       })
@@ -356,7 +360,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, filter]);
+  }, [open, filter, query]);
 
   const endpointFacets = facets ? facets.endpoints : EMPTY_ENDPOINT_FACETS;
 

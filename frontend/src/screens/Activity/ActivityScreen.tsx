@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import filterAnim from 'react-useanimations/lib/filter';
 import playPause from 'react-useanimations/lib/playPause';
 import trash2 from 'react-useanimations/lib/trash2';
@@ -36,6 +36,9 @@ import {
   Monitor,
   X,
   SearchX,
+  Calendar,
+  ChevronDown,
+  Loader2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
@@ -52,6 +55,9 @@ import { PageHeader } from '../../components/PageHeader';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
+import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
+import type { ActivityLogFilter, CustomDateRange } from '../../mygo';
+import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
@@ -216,6 +222,10 @@ function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): Luc
 }
 
 interface ActivityMasterHeaderProps {
+  timeRange: string;
+  customRange: CustomDateRange | null;
+  onTimeRangeChange: (value: string) => void;
+  retentionHint: string;
   searchTerm: string;
   onSearchTermChange: (val: string) => void;
   filter: ActivityFilterState;
@@ -248,12 +258,16 @@ interface ActivityMasterHeaderProps {
 }
 
 /**
- * 调用日志顶栏控制台（磨砂玻璃卡片，1:1 对齐会话管理 SessionMasterHeader 架构）。
- * 双行一体化卡片：
- * 1. 上行：全局检索与操作控制台（搜索框 + 日志筛选 + 自动滚动 + 清空日志）
- * 2. 下行：极细中隔线 + 状态维度标牌 + StudioSegmented 分段切换 + 性能/速率/缓存指标流
+ * 调用日志顶栏控制台（磨砂玻璃卡片）。
+ * 优化为双行紧凑布局：
+ * 1. 上行：时间维度切片 + 视口运维（自动滚动 + 清空日志 + 保留周期）
+ * 2. 下行：极细中隔线 + 状态切换分段器 + 关键词检索 + 多维筛选 + 性能延迟大盘(支持下钻) + 缓存命中率
  */
 const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
+  timeRange,
+  customRange,
+  onTimeRangeChange,
+  retentionHint,
   searchTerm,
   onSearchTermChange,
   filter,
@@ -272,40 +286,46 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   s,
 }) => {
   const isFailedSelected = filter.statuses.length === 1 && filter.statuses.includes("failed");
+  const customEnd = customRange?.follow_now || !customRange?.end_date
+    ? s.activityTimeNow : customRange.end_date;
+  const customLabel = customRange
+    ? customRange.start_date === customEnd ? customRange.start_date : `${customRange.start_date} ~ ${customEnd}`
+    : s.usageTimeRangeCustom;
+  const customTitle = customRange
+    ? `${customRange.start_date} ${customRange.start_time || '00:00'} — ${customEnd}${customRange.follow_now || !customRange.end_date ? '' : ` ${customRange.end_time || '23:59'}`}`
+    : s.usageSupportDateAndTime;
 
   return (
-    <StudioGlassSurface variant="card" className="flex flex-col overflow-visible select-none shrink-0">
-      {/* 1. 第一行：全局检索与操作工具栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        {/* 左侧控制组：搜索框 + 日志筛选 */}
-        <div className="flex flex-1 items-center gap-2.5 min-w-[300px]">
-          {/* 搜索框 */}
-          <div
-            className="flex h-[34px] flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-3 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
-            style={{
-              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
-              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
-            }}
-          >
-            <Search size={14} className="shrink-0 text-[var(--studio-text-muted,#64748B)]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => onSearchTermChange(e.target.value)}
-              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型、账号或错误..."}
-              className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
-            />
-            {searchTerm !== "" && (
-              <button
-                type="button"
-                onClick={() => onSearchTermChange("")}
-                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+    <StudioGlassSurface variant="card" className="flex min-w-0 flex-col overflow-visible select-none shrink-0">
+      {/* 1. 第一行：时间范围分段器 + 视口运维（自动滚动 / 清空 / 保留说明） */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
+        <div className="min-w-0 flex-1 overflow-x-auto">
+          <StudioSegmented<string>
+            size="md"
+            value={timeRange}
+            onChange={onTimeRangeChange}
+            aria-label={s.activityTimeRangeLabel}
+            className="whitespace-nowrap"
+            options={[
+              { value: 'today', label: s.usagePresetToday, title: s.activityTimeTodayHint },
+              { value: '1d', label: s.usagePreset1Day, title: s.activityTimeDayHint },
+              { value: '7d', label: s.usagePreset7Days },
+              { value: '14d', label: s.usagePreset14Days },
+              { value: '30d', label: s.usagePreset30Days },
+              {
+                value: 'custom',
+                label: <span className="max-w-[230px] truncate">{customLabel}</span>,
+                title: customTitle,
+                icon: <Calendar size={13} />,
+                trailingIcon: <ChevronDown size={12} />,
+              },
+              { value: 'all', label: s.activityTimeAll, title: s.activityRetentionHint },
+            ]}
+          />
+        </div>
 
+        {/* 右侧：日志筛选 + 自动滚动 + 清空日志 + 保留说明 */}
+        <div className="flex items-center gap-2 shrink-0">
           {/* 日志筛选 */}
           <StudioAnimatedIcon
             animation={filterAnim}
@@ -324,7 +344,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                   events.onClick?.(e);
                   onOpenFilterDialog();
                 }}
-                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                className="flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
                 style={{
                   borderColor: isFilterActive(filter)
                     ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
@@ -345,10 +365,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
               </button>
             )}
           />
-        </div>
 
-        {/* 右侧控制组：自动滚动 + 清空日志 */}
-        <div className="flex items-center gap-2 shrink-0">
           {/* 自动滚动切换 */}
           <StudioAnimatedIcon
             animation={playPause}
@@ -369,7 +386,8 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                   events.onClick?.(e);
                   onToggleAutoScroll();
                 }}
-                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                className="flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                title={s.activityAutoScrollTimeHint}
                 style={{
                   borderColor: autoScroll
                     ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
@@ -382,7 +400,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                     : "var(--studio-text-secondary, #334155)",
                 }}
               >
-                {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+                {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
                 {animatedIcon}
                 <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
               </button>
@@ -404,7 +422,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                   events.onClick?.(e);
                   onClearLogs();
                 }}
-                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                className="flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
                   borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
                   backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
@@ -412,58 +430,101 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                 }}
               >
                 {animatedIcon}
-                <span>{(s as any).activityClearLogsButton || "清空日志"}</span>
+                <span>{(s as any).activityClearLogsButton || "清空全部日志"}</span>
               </button>
             )}
           />
+
+          <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 mx-1 shrink-0" />
+
+          {/* 保留天数说明 */}
+          <span
+            className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]"
+            title={s.activityRetentionHint}
+          >
+            <Clock size={12} />
+            {retentionHint}
+          </span>
         </div>
       </div>
 
       {/* 极细中隔水平分割线 */}
-      <div className="h-px w-full bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/40" />
+      <div className="h-px w-full bg-[var(--md-sys-color-outline-variant)]/40" />
 
-      {/* 2. 第二行：状态维度与性能/缓存指标流 */}
+      {/* 2. 第二行：状态维度 + 搜索 + 性能/缓存指标流 */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
-        {/* 左侧：状态滑动分段器 */}
-        <div className="flex items-center shrink-0">
-          <StudioSegmented<string>
-            size="sm"
-            value={isFailedSelected ? "failed" : "all"}
-            onChange={(val) => {
-              if (val === "failed") {
-                setFilter((prev) => ({ ...prev, statuses: ["failed"] }));
-              } else {
-                setFilter((prev) => ({ ...prev, statuses: [] }));
-              }
+        {/* 左侧控制组：状态分段器 + 搜索框 */}
+        <div className="flex flex-1 items-center gap-2.5 min-w-[280px]">
+          {/* 状态滑动分段器 */}
+          <div className="flex items-center shrink-0">
+            <StudioSegmented<string>
+              size="sm"
+              value={isFailedSelected ? "failed" : "all"}
+              onChange={(val) => {
+                if (val === "failed") {
+                  setFilter((prev) => ({ ...prev, statuses: ["failed"] }));
+                } else {
+                  setFilter((prev) => ({ ...prev, statuses: [] }));
+                }
+              }}
+              options={[
+                {
+                  value: "all",
+                  label: s.activityStatusAll,
+                  count: stats.total_count,
+                },
+                {
+                  value: "failed",
+                  label: s.activityStatusFailed,
+                  count: stats.failed_count,
+                  activeColor: stats.failed_count > 0 ? "#E11D48" : undefined,
+                },
+              ]}
+            />
+          </div>
+
+          <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
+
+          {/* 搜索框 */}
+          <div
+            className="flex h-[32px] flex-1 max-w-[340px] items-center gap-2 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
+            style={{
+              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
             }}
-            options={[
-              {
-                value: "all",
-                label: "全部",
-                count: stats.total_count,
-              },
-              {
-                value: "failed",
-                label: "异常",
-                count: stats.failed_count,
-                activeColor: stats.failed_count > 0 ? "#E11D48" : undefined,
-              },
-            ]}
-          />
+          >
+            <Search size={13} className="shrink-0 text-[var(--studio-text-muted,#64748B)]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => onSearchTermChange(e.target.value)}
+              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型、账号或错误..."}
+              className="flex-1 min-w-0 bg-transparent text-xs outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
+            />
+            {searchTerm !== "" && (
+              <button
+                type="button"
+                onClick={() => onSearchTermChange("")}
+                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* 右侧：性能延迟指标 (支持下钻) + 缓存命中率 */}
-        <div className="flex items-center gap-3 shrink-0">
-          {/* 性能指标组合 */}
+        {/* 右侧：性能延迟指标 (支持下钻微卡片) + 缓存命中率 */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {/* 性能指标组合微卡片 */}
           <div
             onClick={onOpenLatencyStats}
             title={(s as any).activityMetricLatencyDrillTitle || "点击查看模型延迟统计下钻"}
-            className="group flex items-center gap-3 px-2.5 py-1 rounded-lg cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 border border-transparent hover:border-[var(--md-sys-color-outline-variant,#CBD5E1)]/50 transition-all text-xs"
+            className="group flex items-center gap-2.5 px-3 py-1.5 rounded-lg cursor-pointer bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/70 dark:bg-white/5 border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-all text-xs shadow-2xs"
           >
             {/* 首字耗时 */}
-            <div className="flex items-center gap-1.5">
-              <Zap size={12.5} className="text-amber-500 shrink-0" />
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+            <div className="flex items-center gap-1">
+              <Zap size={12} className="text-amber-500 shrink-0" />
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
                 {(s as any).activityMetricFirstToken || "首字"}
               </span>
               <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
@@ -471,11 +532,11 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
               </span>
             </div>
 
-            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+            <span className="w-px h-2.5 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
 
             {/* 输出速率 */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+            <div className="flex items-center gap-1">
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
                 {(s as any).activityMetricTps || "速率"}
               </span>
               <div className="flex items-baseline gap-0.5">
@@ -493,11 +554,11 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
               )}
             </div>
 
-            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+            <span className="w-px h-2.5 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
 
             {/* 会话耗时 */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
+            <div className="flex items-center gap-1">
+              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
                 {(s as any).activityMetricDuration || "耗时"}
               </span>
               <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
@@ -506,25 +567,23 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             </div>
 
             {/* 下钻箭头 */}
-            <div className="flex items-center gap-0.5 text-[11px] text-[var(--studio-text-muted,#94A3B8)] group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0">
-              <ArrowUpRight
-                size={12}
-                className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-              />
-            </div>
+            <ArrowUpRight
+              size={12}
+              className="text-[var(--studio-text-muted,#94A3B8)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
+            />
           </div>
 
           {/* 细竖分割线 */}
-          <div className="h-4 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+          <div className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
 
           {/* 缓存命中率 */}
           <div
-            className="flex items-center gap-1.5 text-xs shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/40 dark:bg-white/5 border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40 text-xs shrink-0"
             title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
           >
-            <Database size={12.5} className="text-emerald-500 shrink-0" />
-            <span className="text-[var(--studio-text-secondary,#475569)] text-[11.5px]">
-              {(s as any).activityMetricCacheHit || "缓存命中"}
+            <Database size={12} className="text-emerald-500 shrink-0" />
+            <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
+              {(s as any).activityMetricCacheHit || "缓存"}
             </span>
             <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
               {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
@@ -579,6 +638,13 @@ function upsertActivityLogs(page: ActivityLogPage, updates: Iterable<ActivityLog
 export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSettings }) => {
   const { t, s, language } = useTranslation();
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
+  const [timeRange, setTimeRange] = useState('today');
+  const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [retentionDays, setRetentionDays] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const isPageVisible = usePageVisibility();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [searchTerm, setSearchTerm] = useState('');
@@ -596,7 +662,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [showLatencyStats, setShowLatencyStats] = useState(false);
   const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
-  const [liveTick, setLiveTick] = useState(0);
+
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const modelConfig = useModelStore((state) => state.config);
 
@@ -624,7 +690,22 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     return () => { cancelled = true; };
   }, [selectedLogId, developerMode]);
 
-  const canUpsert = currentPage === 1 && !debouncedSearch && !isFilterActive(filter);
+  const query = useMemo<ActivityLogFilter>(() => ({
+    page: currentPage,
+    page_size: pageSize,
+    search: debouncedSearch,
+    time_range: timeRange,
+    custom_range: timeRange === 'custom' ? customRange ?? undefined : undefined,
+    clients: filter.clients.length ? filter.clients : undefined,
+    endpoints: filter.endpoints.length ? filter.endpoints : undefined,
+    routes: filter.routes.length ? filter.routes : undefined,
+    statuses: filter.statuses.length ? filter.statuses : undefined,
+    compression_states: filter.compressionStates.length ? filter.compressionStates : undefined,
+    only_ai_chat: filter.onlyAiChat || undefined,
+  }), [currentPage, pageSize, debouncedSearch, timeRange, customRange, filter]);
+  const followsNow = timeRange !== 'custom' || !customRange?.end_date || customRange.follow_now;
+  // 时间筛选也走后端匹配，不能把范围外的新事件直接插入当前列表。
+  const canUpsert = timeRange === 'all' && currentPage === 1 && !debouncedSearch && !isFilterActive(filter);
   const requestSequence = React.useRef(0);
   const pendingQuery = React.useRef<{
     updates: Map<string, ActivityLog>;
@@ -639,44 +720,51 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     const sequence = ++requestSequence.current;
     const pending = { updates: new Map<string, ActivityLog>(), refresh: false };
     pendingQuery.current = pending;
+    setIsLoading(true);
+    setLoadError(false);
     try {
-      const res = await StudioApi.queryLogsFiltered({
-        page: currentPage,
-        page_size: pageSize,
-        search: debouncedSearch,
-        clients: filter.clients.length ? filter.clients : undefined,
-        endpoints: filter.endpoints.length ? filter.endpoints : undefined,
-        routes: filter.routes.length ? filter.routes : undefined,
-        statuses: filter.statuses.length ? filter.statuses : undefined,
-        compression_states: filter.compressionStates.length ? filter.compressionStates : undefined,
-        only_ai_chat: filter.onlyAiChat || undefined,
-      });
-      if (res && sequence === requestSequence.current) {
-        // 查询快照可能早于终态事件；重放在途增量，不能把终态退回 pending。
-        setPageData(canUpsert ? upsertActivityLogs(res, pending.updates.values(), pageSize) : res);
+      const res = await StudioApi.queryLogsFiltered(query);
+      if (sequence === requestSequence.current) {
+        if (res) {
+          // 查询快照可能早于终态事件；重放在途增量，不能把终态退回 pending。
+          setPageData(canUpsert ? upsertActivityLogs(res, pending.updates.values(), pageSize) : res);
+        } else {
+          setLoadError(true);
+        }
       }
     } catch (err) {
       console.error('[ActivityScreen] failed to query logs:', err);
+      if (sequence === requestSequence.current) setLoadError(true);
     } finally {
       if (sequence === requestSequence.current) {
+        setIsLoading(false);
         pendingQuery.current = null;
         if (pending.refresh) void fetchLogsRef.current();
       }
     }
-  }, [currentPage, pageSize, debouncedSearch, filter, canUpsert]);
+  }, [query, pageSize, canUpsert]);
 
-  // 聚合指标与筛选结果由后端刷新，用原有短防抖合并突发写入。
   const fetchLogsRef = React.useRef(fetchLogs);
+  const liveRefreshTimer = React.useRef<number | null>(null);
   useEffect(() => {
     fetchLogsRef.current = fetchLogs;
   }, [fetchLogs]);
-  useEffect(() => {
-    if (liveTick === 0) return;
-    const timer = window.setTimeout(() => {
-      void fetchLogsRef.current();
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [liveTick]);
+
+  // 即使没有新日志，滚动范围也会过期或跨越午夜；仅在可见时刷新本地查询。
+  useVisibilityAwarePolling(isPageVisible, () => fetchLogsRef.current(), 60_000, { enabled: followsNow });
+
+  const changeTimeRange = (next: string, custom: CustomDateRange | null = null) => {
+    if (next === timeRange && custom === customRange) return;
+    requestSequence.current++;
+    pendingQuery.current = null;
+    setPageData(null);
+    setIsLoading(true);
+    setLoadError(false);
+    setSelectedLog(null);
+    setTimeRange(next);
+    setCustomRange(custom);
+    setCurrentPage(1);
+  };
 
   // 搜索防抖 200ms（1:1 对齐 CMP ActivityScreen 的 debouncedQuery）
   useEffect(() => {
@@ -709,7 +797,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const handleClearLogs = () => {
     notify.confirm({
       title: t('activityClearConfirmTitle' as never) || '清空日志记录',
-      message: t('activityClearConfirmMessage' as never) || '确定要清空全部调用历史日志吗？此操作将彻底删除数据库中的全部请求历史与 Payload 报文。',
+      message: t('activityClearAllConfirmMessage'),
       confirmLabel: t('commonClear' as never) || '确认清空',
       isDestructive: true,
       onConfirm: async () => {
@@ -718,7 +806,12 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           requestSequence.current++;
           pendingQuery.current = null;
           setPageData(null);
-          setLiveTick(0);
+          setTimeRange('today');
+          setCustomRange(null);
+          if (liveRefreshTimer.current !== null) {
+            window.clearTimeout(liveRefreshTimer.current);
+            liveRefreshTimer.current = null;
+          }
           notify.success(t('activityClearSuccess' as never) || '调用日志已清空');
           setSelectedLog(null);
           setPayloadState(null);
@@ -742,7 +835,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   // 翻页或改页大小后回到列表顶部，避免停在上一页的滚动位置。
   useEffect(() => {
     listTopRef.current?.scrollIntoView({ block: 'start' });
-  }, [currentPage, pageSize]);
+  }, [currentPage, pageSize, timeRange, customRange]);
 
   // 选中的日志会被终态覆写：抽屉跟随列表里的同 id 最新对象，避免一直显示在途快照。
   useEffect(() => {
@@ -763,6 +856,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         }
         if (!cancelled && cfg) {
           setCollectNonChatLogs(cfg.collect_non_chat_logs === true);
+          setRetentionDays(cfg.activity_retention_days > 0 ? Math.min(cfg.activity_retention_days, 30) : 30);
         }
       } catch (err) {
         console.warn('[ActivityScreen] failed to load autoScroll config:', err);
@@ -786,17 +880,29 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         pendingQuery.current?.updates.set(incoming.id, incoming);
         setPageData((prev) => prev ? upsertActivityLogs(prev, [incoming], pageSize) : prev);
       }
-      setLiveTick((tick) => tick + 1);
+      // 固定窗口合并刷新，持续事件不能像尾沿防抖一样让时间筛选页一直等不到重查。
+      if (liveRefreshTimer.current === null) {
+        liveRefreshTimer.current = window.setTimeout(() => {
+          liveRefreshTimer.current = null;
+          void fetchLogsRef.current();
+        }, 400);
+      }
     });
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (liveRefreshTimer.current !== null) {
+        window.clearTimeout(liveRefreshTimer.current);
+        liveRefreshTimer.current = null;
+      }
+    };
   }, [canUpsert, pageSize]);
 
   // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶
   useEffect(() => {
-    if (autoScroll && currentPage === 1 && logs.length > 0) {
+    if (autoScroll && followsNow && currentPage === 1 && logs.length > 0) {
       listTopRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [logs[0]?.id, autoScroll, currentPage]);
+  }, [logs[0]?.id, autoScroll, followsNow, currentPage]);
   const stats = (pageData as any)?.statistics || {
     total_count: total,
     failed_count: 0,
@@ -865,7 +971,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         title={(s as any).activityPageTitle || "调用日志"}
         badge={
           <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
-            {stats.total_count || total}
+            {pageData ? stats.total_count : isLoading || loadError ? '—' : 0}
           </span>
         }
         className="pb-0"
@@ -873,6 +979,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
       {/* 2. 顶栏控制台（磨砂玻璃卡片，1:1 对齐会话管理 SessionMasterHeader） */}
       <ActivityMasterHeader
+        timeRange={timeRange}
+        customRange={customRange}
+        onTimeRangeChange={(next) => next === 'custom' ? setShowDatePicker(true) : changeTimeRange(next)}
+        retentionHint={retentionDays == null ? s.activityRetainedLogsOnly : t('activityRetentionDays', { days: retentionDays })}
         searchTerm={searchTerm}
         onSearchTermChange={setSearchTerm}
         filter={filter}
@@ -881,7 +991,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onToggleAutoScroll={() => handleToggleAutoScroll(!autoScroll)}
         onClearLogs={handleClearLogs}
         stats={stats}
-        setFilter={setFilter}
+        setFilter={(next) => {
+          setFilter(next);
+          setCurrentPage(1);
+        }}
         ttftSplit={ttftSplit}
         tpsValue={tpsValue}
         e2eTps={e2eTps}
@@ -932,6 +1045,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               onClick={() => {
                 setFilter(EMPTY_FILTER);
                 setSearchTerm("");
+                changeTimeRange('today');
                 setCurrentPage(1);
               }}
               className="font-semibold text-[var(--studio-text-accent)] cursor-pointer"
@@ -942,28 +1056,39 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+      {loadError && (
+        <div role="alert" className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-[var(--md-sys-color-error)]/30 bg-[var(--md-sys-color-error-container)]/40 px-4 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
+          <span>{s.activityLoadFailed}</span>
+          <button type="button" onClick={() => void fetchLogs()} className="shrink-0 cursor-pointer font-semibold underline">
+            {s.activityRetryQuery}
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
         {/* 日志条目列表 */}
         <div ref={listTopRef} />
         <div className="flex flex-col space-y-3 pb-4">
-          {logs.length === 0 && (
+          {logs.length === 0 && !loadError && (
             <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
-              {hasActiveQuery ? <SearchX size={36} className="stroke-[1.5] opacity-60" /> : <Clock size={36} className="stroke-[1.5] opacity-60" />}
-              <div className="text-sm font-medium">
-                {hasActiveQuery
-                  ? (s as any).activityNoMatchingLogs || '未找到匹配日志'
-                  : (s as any).activityEmpty || '暂无请求日志'}
+              {isLoading ? <Loader2 size={32} className="animate-spin motion-reduce:animate-none opacity-60" />
+                : hasActiveQuery ? <SearchX size={36} className="stroke-[1.5] opacity-60" />
+                  : <Clock size={36} className="stroke-[1.5] opacity-60" />}
+              <div className="text-sm font-medium" role="status">
+                {isLoading ? s.activityLoadingLogs
+                  : hasActiveQuery ? s.activityNoMatchingLogs
+                    : timeRange !== 'all' ? s.activityTimeRangeEmpty : s.activityEmpty}
               </div>
-              <div className="text-xs opacity-70">
-                {hasActiveQuery
-                  ? (s as any).activityNoMatchingDesc || '尝试调整关键词或清除筛选条件'
-                  : (s as any).activityEmptyDesc || '模型调用发生后将在此实时归档'}
-              </div>
+              {!isLoading && (
+                <div className="text-xs opacity-70">
+                  {hasActiveQuery || timeRange !== 'all' ? s.activityTimeRangeEmptyDesc : s.activityEmptyDesc}
+                </div>
+              )}
             </div>
           )}
           {logs.map((log) => {
 
-            const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp);
+            const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, timeRange !== 'today');
 
             // 端点语义按真实路径与工具名解析
             const phaseLabel = log.status_code === 0 && !log.path?.trim()
@@ -1024,16 +1149,37 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 onClick={() => setSelectedLog(log)}
                 className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${isSelected
                     ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
-                    : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
+                    : code >= 500
+                      ? 'border-rose-300/80 dark:border-rose-900/60 shadow-2xs hover:border-rose-400'
+                      : code >= 400
+                        ? 'border-amber-300/80 dark:border-amber-900/60 shadow-2xs hover:border-amber-400'
+                        : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
                   }`}
                 style={{
                   contentVisibility: 'auto',
                   containIntrinsicSize: '96px',
                   backgroundColor: isSelected
                     ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
-                    : 'var(--md-sys-color-surface)',
+                    : code >= 500
+                      ? 'color-mix(in srgb, var(--md-sys-color-error-container) 8%, var(--md-sys-color-surface))'
+                      : 'var(--md-sys-color-surface)',
                 }}
               >
+                {/* 状态指示侧边条 */}
+                <div
+                  className={`absolute left-0 top-0 bottom-0 w-[3px] transition-colors ${
+                    isCancelled
+                      ? 'bg-slate-400 dark:bg-slate-500'
+                      : isZero
+                        ? 'bg-sky-400 animate-pulse'
+                        : code >= 500
+                          ? 'bg-rose-500'
+                          : code >= 400
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500/30 group-hover:bg-emerald-500'
+                  }`}
+                />
+
                 <div className="flex flex-col gap-2.5 px-4 py-3.5">
                   {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
                   <div className="flex items-center justify-between gap-3">
@@ -1117,7 +1263,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       {log.session_id && (
                         <button
                           onClick={(e) => handleCopy(log.session_id!, e)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] text-[var(--studio-text-muted,#94A3B8)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
                           title={en ? 'Copy full session ID' : '点击复制完整会话 ID'}
                         >
                           <span>ID: {log.session_id.slice(0, 8)}</span>
@@ -1168,7 +1314,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                                 className="text-[var(--md-sys-color-on-surface-variant)]"
                                 title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
                               >
-                                {activityTokenLabel(tokenTotal)}
+                                {activityTokenLabel(tokenTotal)} tokens
                               </span>
                             )}
                             {cost && (
@@ -1185,9 +1331,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     )}
                   </div>
 
-                  {/* 错误原因：1:1 对齐 CMP ActivityLogRow 的行内错误展示 */}
+                  {/* 错误原因：带微容器高亮展示 */}
                   {log.error_message?.trim() && (
-                    <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)]">
+                    <div className="line-clamp-3 break-all font-mono text-[11.5px] leading-relaxed text-[var(--md-sys-color-error)] rounded-lg bg-[var(--md-sys-color-error-container)]/25 border border-[var(--md-sys-color-error)]/20 px-2.5 py-1.5">
                       {highlightMatch(log.error_message, searchTerm)}
                     </div>
                   )}
@@ -1208,7 +1354,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               className="ml-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] cursor-pointer"
             >
               <Zap size={11} />
-              {(s as any).activityBackToLive || '回到实时'}
+              {followsNow ? (s as any).activityBackToLive || '回到实时' : s.activityBackToFirstPage}
             </button>
           )}
         </div>
@@ -1255,10 +1401,25 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         </div>
       </div>
 
+      <StudioDateRangePicker
+        open={showDatePicker}
+        initial={customRange}
+        onSelectPreset={(next) => {
+          changeTimeRange(next);
+          setShowDatePicker(false);
+        }}
+        onConfirm={(range) => {
+          changeTimeRange('custom', range);
+          setShowDatePicker(false);
+        }}
+        onDismiss={() => setShowDatePicker(false)}
+      />
+
       {/* 日志筛选弹窗 */}
       <ActivityFilterDialog
         open={showFilterDialog}
         filter={filter}
+        query={query}
         totalCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
         matchingCount={pageData?.total ?? 0}
         showEndpointsFilter={collectNonChatLogs}
@@ -1275,11 +1436,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onDismiss={() => setShowFilterDialog(false)}
       />
 
-      {/* 模型耗时与速度统计弹窗（覆盖当前筛选条件的整库全量历史，与 KPI 卡片 100% 对齐） */}
+      {/* 下钻继承同一时间与筛选上下文，聚合不受当前页切片限制。 */}
       {showLatencyStats && (
         <ModelLatencyStatsDialog
-          filter={filter}
-          search={debouncedSearch}
+          query={query}
           onDismiss={() => setShowLatencyStats(false)}
         />
       )}
