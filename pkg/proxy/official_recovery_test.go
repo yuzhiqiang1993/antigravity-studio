@@ -892,6 +892,144 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 	}
 }
 
+func TestControlPlaneForbiddenTokenFallback(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	var attempts []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		attempts = append(attempts, r.Header.Get("Authorization"))
+		status := http.StatusOK
+		if len(attempts) == 1 {
+			status = http.StatusForbidden
+		}
+		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	})}
+	response := runOfficialRecoveryRequest(t, s, "/v1internal:loadCodeAssist", "host-token")
+	if response.Code != 200 || !reflect.DeepEqual(attempts, []string{"Bearer host-token", "Bearer primary-token"}) {
+		t.Fatalf("status=%d attempts=%v", response.Code, attempts)
+	}
+	if len(s.accountPool.GetActiveRelayAssignments()) != 0 {
+		t.Fatal("control-plane auth fallback created a generation assignment")
+	}
+	if latency, rate := s.accountPool.GetTelemetry().GetEWMA("primary"); latency != pool.DefaultBaselineLatencyMs || rate != 1 {
+		t.Fatalf("control-plane auth fallback recorded generation feedback: latency=%g rate=%g", latency, rate)
+	}
+}
+
+func TestOfficialSelectedAccountCredentials(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		for _, mode := range []string{"empty", "placeholder", "refresh-success", "cancel-refresh"} {
+			t.Run(fmt.Sprintf("retry=%t/%s", retry, mode), func(t *testing.T) {
+				s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+				accounts := s.accountStore.GetAccounts()
+				accounts[1].Tokens.AccessToken = ""
+				if mode == "placeholder" {
+					accounts[1].Tokens.AccessToken = "host:fixture"
+				}
+				if err := s.accountStore.SaveAccounts(accounts); err != nil {
+					t.Fatal(err)
+				}
+				if !retry {
+					if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+						cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"primary"}
+						return nil
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				breaker := s.accountPool.GetCircuitBreaker()
+				probe := !retry && mode == "placeholder"
+				if probe {
+					for range pool.FailuresToTrip {
+						breaker.RecordFailure("backup", "claude", 503)
+					}
+					_, _, retryAt := breaker.GetState("backup", "claude")
+					if wait := time.Until(retryAt); wait > 0 {
+						time.Sleep(wait + time.Millisecond)
+					}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				refreshes := 0
+				s.refreshAccessToken = func(gotCtx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+					refreshes++
+					if gotCtx != ctx || account.ID != "backup" {
+						t.Fatal("refresh lost selected account or request context")
+					}
+					switch mode {
+					case "cancel-refresh":
+						cancel()
+						return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					case "refresh-success":
+						return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					default:
+						return "", 0, errors.New("fixture refresh failed")
+					}
+				}
+				var attempts []string
+				s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+					authorization := r.Header.Get("Authorization")
+					attempts = append(attempts, authorization)
+					status := http.StatusOK
+					if retry && len(attempts) == 1 {
+						if authorization != "Bearer primary-token" {
+							t.Fatalf("first Authorization=%q", authorization)
+						}
+						if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
+							t.Fatal(err)
+						}
+						status = http.StatusServiceUnavailable
+					} else if authorization != "Bearer backup-refreshed" || mode != "refresh-success" {
+						t.Errorf("selected backup borrowed incoming credentials: Authorization=%q mode=%s", authorization, mode)
+					}
+					return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+				})}
+				req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"claude-sonnet-4"}`)).WithContext(ctx)
+				req.Header.Set("Authorization", "Bearer primary-token")
+				response := httptest.NewRecorder()
+				s.handleOfficialRequest(response, req)
+				wantStatus, wantAttempts := http.StatusBadGateway, 0
+				if retry {
+					wantAttempts++
+				}
+				if mode == "refresh-success" {
+					wantStatus = http.StatusOK
+					wantAttempts++
+				} else if mode == "cancel-refresh" {
+					wantStatus = 499
+				}
+				if response.Code != wantStatus || len(attempts) != wantAttempts || refreshes != 1 {
+					t.Fatalf("status=%d attempts=%v refreshes=%d; want %d attempts=%d refreshes=1", response.Code, attempts, refreshes, wantStatus, wantAttempts)
+				}
+				if mode != "refresh-success" && mode != "cancel-refresh" && !strings.Contains(response.Body.String(), "凭据") {
+					t.Fatalf("missing explicit credential error: %s", response.Body.String())
+				}
+				if mode != "refresh-success" {
+					if latency, rate := s.accountPool.GetTelemetry().GetEWMA("backup"); latency != pool.DefaultBaselineLatencyMs || rate != 1 {
+						t.Fatalf("local credential failure fabricated backup feedback: latency=%g rate=%g", latency, rate)
+					}
+				}
+				if probe {
+					if state, _, _ := breaker.GetState("backup", "claude"); state != model.CircuitBreakerHalfOpen {
+						t.Fatalf("credential failure changed breaker state: %s", state)
+					}
+					token, ok := breaker.AcquireLease("backup", "claude")
+					if !ok {
+						t.Fatal("credential failure leaked generation probe")
+					}
+					breaker.ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
+				}
+				wantRate := 1.0
+				if retry {
+					wantRate = .95
+				}
+				if _, rate := s.accountPool.GetTelemetry().GetEWMA("primary"); math.Abs(rate-wantRate) > 1e-9 {
+					t.Fatalf("primary attribution changed: rate=%g want=%g", rate, wantRate)
+				}
+			})
+		}
+	}
+}
+
 func TestActivityPersistsCompressionAndFirstText(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 	s.accountPool = nil

@@ -641,6 +641,13 @@ func (s *Server) resolveUpstreamBearerToken(
 	isRelayed bool,
 	tokenRefreshed bool,
 ) string {
+	if ctx.Err() != nil {
+		return ""
+	}
+	// 生成请求必须使用选号账号的凭据；取不到时由调用方失败关闭，不能借用宿主 Token。
+	if isAiChat && finalAccount != nil {
+		return s.ensureAccountAccessToken(ctx, finalAccount, false)
+	}
 	if !isAiChat && !tokenRefreshed && incomingToken != "" {
 		// 控制面请求：宿主自带的 Token 若确属本地已知账号且已过期，先原地刷新；否则原样放行。
 		// （宿主 Token 未知时的兜底由 controlPlaneAuthTokens 的候选重试承担）
@@ -655,7 +662,7 @@ func (s *Server) resolveUpstreamBearerToken(
 	if finalAccount == nil {
 		return incomingToken
 	}
-	if tokenRefreshed || isAiChat || isRelayed || incomingToken == "" {
+	if tokenRefreshed || isRelayed || incomingToken == "" {
 		if tok := s.ensureAccountAccessToken(ctx, finalAccount, false); tok != "" {
 			return tok
 		}

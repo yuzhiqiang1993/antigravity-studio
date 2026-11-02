@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -95,10 +96,13 @@ func TestControlPlane503RetryDoesNotLeaseGenerationProbe(t *testing.T) {
 		if attempts == 1 {
 			status = http.StatusServiceUnavailable
 		}
+		if r.Header.Get("Authorization") != "Bearer primary-token" {
+			t.Errorf("control-plane retry changed Authorization: %q", r.Header.Get("Authorization"))
+		}
 		if attempts == 2 {
 			assignments := s.accountPool.GetActiveRelayAssignments()
-			if len(assignments) != 1 || assignments[0].ServingAccountID != "backup" {
-				t.Fatalf("503 did not select backup: %+v", assignments)
+			if len(assignments) != 0 {
+				t.Fatalf("control-plane 503 created a generation assignment: %+v", assignments)
 			}
 			if !breaker.CanAcquireLease("backup", "gemini", true) {
 				t.Error("control-plane retry retained the generation probe")
@@ -120,6 +124,99 @@ func TestControlPlane503RetryDoesNotLeaseGenerationProbe(t *testing.T) {
 	breaker.ReleaseLease(token.AccountID, token.SchedulingGroup, token.Generation)
 	if latency, rate := s.accountPool.GetTelemetry().GetEWMA("backup", "gemini"); latency != pool.DefaultBaselineLatencyMs || rate != 1 {
 		t.Fatal("control-plane response recorded generation telemetry")
+	}
+}
+
+func TestControlPlaneRetriesPreserveGenerationServing(t *testing.T) {
+	for _, status := range []int{429, 503} {
+		for _, existing := range []bool{false, true} {
+			t.Run(http.StatusText(status)+map[bool]string{false: "/empty", true: "/existing"}[existing], func(t *testing.T) {
+				s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+				if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				for _, id := range []string{"primary", "backup"} {
+					if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, true)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if existing {
+					decision, err := s.accountPool.SelectNextAfterFailure(context.Background(), "primary", model.AccountDecisionContext{HostAccountID: "primary"})
+					if err != nil || decision == nil || decision.SelectedAccount == nil || decision.SelectedAccount.ID != "backup" {
+						t.Fatalf("seed generation assignment: decision=%+v err=%v", decision, err)
+					}
+					s.accountPool.BeginRelayAttempt("backup", "", decision.Reservation).Cancel()
+				}
+				before := s.accountPool.GetActiveRelayAssignments()
+				attempts := 0
+				s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+					attempts++
+					if got := r.Header.Get("Authorization"); got != "Bearer primary-token" {
+						t.Errorf("attempt %d Authorization=%q", attempts, got)
+					}
+					if got := s.accountPool.GetActiveRelayAssignments(); !reflect.DeepEqual(got, before) {
+						t.Fatalf("control-plane retry changed generation assignments: before=%+v after=%+v", before, got)
+					}
+					code := http.StatusOK
+					if attempts == 1 {
+						code = status
+					}
+					return &http.Response{StatusCode: code, Header: http.Header{"Retry-After": {"0"}}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+				})}
+				response := runOfficialRecoveryRequest(t, s, "/v1internal:loadCodeAssist", "primary-token")
+				if response.Code != 200 || attempts != 2 {
+					t.Fatalf("status=%d attempts=%d", response.Code, attempts)
+				}
+				for _, id := range []string{"primary", "backup"} {
+					if latency, rate := s.accountPool.GetTelemetry().GetEWMA(id); latency != pool.DefaultBaselineLatencyMs || rate != 1 {
+						t.Fatalf("control-plane response changed %s generation telemetry: latency=%g rate=%g", id, latency, rate)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestOfficialSSEResponseFeedback(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload string
+		failed        bool
+	}{
+		{"success", `{"response":{"candidates":[{"finishReason":"STOP"}]}}`, false},
+		{"error event", `{"error":{"code":503,"message":"fixture unavailable"}}`, true},
+		{"embedded quota error", `{"error":{"code":429,"details":[{"reason":"QUOTA_EXHAUSTED"}]}}`, true},
+		{"safety refusal", `{"response":{"promptFeedback":{"blockReason":"SAFETY"}}}`, true},
+		{"candidate safety finish reason", `{"response":{"candidates":[{"finishReason":"SAFETY"}]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			wire := "data: " + tc.payload + "\n\n"
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				if got := r.Header.Get("Authorization"); got != "Bearer primary-token" {
+					t.Errorf("Authorization=%q", got)
+				}
+				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(wire)), Request: r}, nil
+			})}
+			response := runOfficialRecoveryRequest(t, s, "/v1internal:streamGenerateContent", "primary-token")
+			if response.Code != 200 || response.Body.String() != wire || attempts != 1 {
+				t.Fatalf("status=%d attempts=%d body=%q", response.Code, attempts, response.Body.String())
+			}
+			want := 1.0
+			if tc.failed {
+				want = .95
+			}
+			if _, rate := s.accountPool.GetTelemetry().GetEWMA("primary", "claude"); math.Abs(rate-want) > 1e-9 {
+				t.Fatalf("success rate=%g want=%g", rate, want)
+			}
+			if s.accountPool.GetCooldownTracker().IsCoolingDown("primary") {
+				t.Fatal("SSE response error was promoted to account/model/quota denial")
+			}
+			if state, failures, _ := s.accountPool.GetCircuitBreaker().GetState("primary", "claude"); state != model.CircuitBreakerClosed || failures != 0 {
+				t.Fatalf("HTTP 200 SSE changed breaker: state=%s failures=%d", state, failures)
+			}
+		})
 	}
 }
 
