@@ -2,9 +2,11 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -710,5 +712,48 @@ func TestSessionReferencesIncompleteAndCLIFallback(t *testing.T) {
 	items = svc.buildSessionCatalog()
 	if len(items) != 1 || items[0].SourceInferred || len(items[0].SourceInferredHosts) != 0 || !items[0].SourceDetectionIncomplete {
 		t.Fatalf("explicit CLI = %+v", items)
+	}
+}
+
+func TestCollectSessionReferencesExternalContext(t *testing.T) {
+	home := t.TempDir()
+	svc := &StudioService{paths: store.NewAppDataPaths(home)}
+
+	// 1. 正常无 context 调用
+	refs := svc.collectSessionReferences()
+	if refs.incomplete {
+		t.Fatalf("expected complete references for empty paths, got incomplete")
+	}
+
+	// 2. 传入已取消的外部 context，应检测到取消并置 incomplete = true
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	refsCancelled := svc.collectSessionReferences(ctx)
+	if !refsCancelled.incomplete {
+		t.Fatalf("expected incomplete=true when cancelled context passed")
+	}
+
+	// 3. collectSessionReferencesContext 辅助方法一致性
+	refsCtx := svc.collectSessionReferencesContext(ctx)
+	if !refsCtx.incomplete {
+		t.Fatalf("expected incomplete=true when cancelled context passed to collectSessionReferencesContext")
+	}
+
+	// 4. 验证传入 StudioService 取消的 operationContext 时被正确取消
+	svcLifecycle := &StudioService{paths: store.NewAppDataPaths(home)}
+	lCtx, lCancel := context.WithCancel(context.Background())
+	svcLifecycle.lifecycleCtx = lCtx
+	lCancel()
+	refsLifecycleCancelled := svcLifecycle.collectSessionReferences(svcLifecycle.operationContext())
+	if !refsLifecycleCancelled.incomplete {
+		t.Fatalf("expected incomplete=true when StudioService lifecycle context is cancelled")
+	}
+
+	// 5. 验证 readCLIHistory 接收已取消 context 时立即返回 context 取消错误
+	cliFile := filepath.Join(home, "history.jsonl")
+	writeSessionFixture(t, cliFile, "{\"conversationId\":\"c1\",\"display\":\"h1\"}\n")
+	var r sessionReferences
+	if err := r.readCLIHistory(ctx, cliFile); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from readCLIHistory with cancelled ctx, got %v", err)
 	}
 }

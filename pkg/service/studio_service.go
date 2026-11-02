@@ -72,9 +72,10 @@ type StudioService struct {
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
 type StudioServiceDependencies struct {
-	Paths          *store.AppDataPaths
-	EventBus       *EventBus
-	PricingCatalog *store.PricingCatalog
+	Paths                 *store.AppDataPaths
+	EventBus              *EventBus
+	PricingCatalog        *store.PricingCatalog
+	ParentSessionResolver func(string) string
 }
 
 // activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
@@ -208,9 +209,14 @@ func NewStudioServiceWithDependencies(
 		})
 	}
 
+	pricingCatalog := deps.PricingCatalog
+	if pricingCatalog == nil && proxyServer != nil {
+		pricingCatalog = proxyServer.GetPricingCatalog()
+	}
+
 	var usageRepo *store.UsageRepository
-	if deps.PricingCatalog != nil {
-		usageRepo = store.NewUsageRepository(p, deps.PricingCatalog)
+	if pricingCatalog != nil {
+		usageRepo = store.NewUsageRepository(p, pricingCatalog)
 		if activityStore != nil && activityStore.DB() != nil {
 			usageRepo.SetDB(activityStore.DB())
 		}
@@ -273,7 +279,7 @@ func NewStudioServiceWithDependencies(
 		hostAccountSync:  hostAccountSync,
 		claudeScreening:  claudeScreening,
 		quotaPoller:      quotaPoller,
-		pricingCatalog:   deps.PricingCatalog,
+		pricingCatalog:   pricingCatalog,
 		usageRepo:        usageRepo,
 		updateDownloader: update.NewDownloaderWithTransport("", update.SignatureRequired, clientRegistry.GlobalTransport()),
 		prunerStopCh:     make(chan struct{}),
@@ -326,6 +332,11 @@ func NewStudioServiceWithDependencies(
 
 	// 组合根可能先启动 proxy，再启动 service 的后台任务。
 	if proxyServer != nil {
+		resolver := deps.ParentSessionResolver
+		if resolver == nil {
+			resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
+		}
+		proxyServer.SetParentSessionResolver(resolver)
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}
@@ -372,7 +383,7 @@ func (s *StudioService) start() {
 		s.hostAccountSync.Start(5 * time.Second)
 	}
 	if s.quotaPoller != nil {
-		s.quotaPoller.Start()
+		s.quotaPoller.Start(ctx)
 	}
 	s.startActivityLogPruner(ctx)
 	s.startHostWatcherLocked(ctx)
@@ -471,6 +482,9 @@ func (s *StudioService) GetEventBus() *EventBus {
 }
 
 func (s *StudioService) operationContext() context.Context {
+	if s == nil {
+		return context.Background()
+	}
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if s.lifecycleCtx != nil {

@@ -113,7 +113,7 @@ func TestExportAccountsToFileRoundTrip(t *testing.T) {
 	if err != nil || count != len(wantEntries) {
 		t.Fatalf("import = %d, %v", count, err)
 	}
-	accounts := target.GetAccounts()
+	accounts := target.accountStore.GetAccounts()
 	if len(accounts) != len(wantEntries) {
 		t.Fatalf("imported %d accounts, want %d", len(accounts), len(wantEntries))
 	}
@@ -344,7 +344,7 @@ func TestExportCPAAccountFiles(t *testing.T) {
 	if err != nil || len(files) != 2 {
 		t.Fatalf("batch files: %v, %v", files, err)
 	}
-	accounts := svc.GetAccounts()
+	accounts := svc.accountStore.GetAccounts()
 	reversed, err := writeCPAAccountFiles(parent, []model.AccountInfo{accounts[1], accounts[0]}, store.WriteFileAtomically)
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestExportCPAAccountFiles(t *testing.T) {
 	writeErr := errors.New("second file failed")
 	calls := 0
 	failedDir := ""
-	got, err := writeCPAAccountFiles(parent, svc.GetAccounts(), func(path string, data []byte, disallowSymlinks bool) error {
+	got, err := writeCPAAccountFiles(parent, svc.accountStore.GetAccounts(), func(path string, data []byte, disallowSymlinks bool) error {
 		calls++
 		failedDir = filepath.Dir(path)
 		if !disallowSymlinks {
@@ -442,7 +442,7 @@ func TestImportAccountsPlatformBoundary(t *testing.T) {
 	} {
 		svc := newAccountExportTestService(t)
 		count, err := svc.ImportAccounts(input)
-		if err == nil || count != 0 || len(svc.GetAccounts()) != 0 {
+		if err == nil || count != 0 || len(svc.accountStore.GetAccounts()) != 0 {
 			t.Fatalf("invalid platform/JSON accepted: count=%d err=%v", count, err)
 		}
 		if strings.Contains(err.Error(), "1//") {
@@ -462,7 +462,7 @@ func TestImportAccountsPlatformBoundary(t *testing.T) {
 	if n, err := svc.ImportAccounts(string(data)); err != nil || n != 1 {
 		t.Fatalf("full Studio backup import: %d, %v", n, err)
 	}
-	got := svc.GetAccounts()[0]
+	got := svc.accountStore.GetAccounts()[0]
 	if got.ID != account.ID || got.Tokens != account.Tokens || got.Profile != account.Profile || got.CustomNote == nil || *got.CustomNote != note {
 		t.Fatalf("full Studio backup metadata not preserved: %+v", got)
 	}
@@ -475,7 +475,7 @@ func TestImportAccountsPlatformBoundary(t *testing.T) {
 	if n, err := target.ImportAccounts(string(data)); err != nil || n != 1 {
 		t.Fatalf("access-token-only native Studio backup import: %d, %v", n, err)
 	}
-	if got := target.GetAccounts()[0]; got.ID != account.ID || got.Tokens != account.Tokens {
+	if got := target.accountStore.GetAccounts()[0]; got.ID != account.ID || got.Tokens != account.Tokens {
 		t.Fatalf("access-token-only backup changed: %+v", got)
 	}
 }

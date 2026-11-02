@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
@@ -55,7 +54,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
 	if sessionID != "" {
-		parentSessionID = host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID)
+		parentSessionID = s.resolveParentSessionID(sessionID)
 	}
 	if parentSessionID != "" {
 		isSubagent = true

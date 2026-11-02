@@ -52,7 +52,41 @@ func NormalizeProxyPath(path string) string {
 // DetectClientSource 精准探测请求发起方宿主身份
 var (
 	sessionSourceCache sync.Map // sessionID (lowercase) -> clientSource
+
+	parentSessionResolverMu     sync.RWMutex
+	globalParentSessionResolver func(string) string = defaultParentSessionResolver
 )
+
+// SetDefaultParentSessionResolver 注入全局默认父会话解析器（供 DetectClientSource / DetectIsSubagent 使用）
+func SetDefaultParentSessionResolver(resolver func(string) string) {
+	parentSessionResolverMu.Lock()
+	defer parentSessionResolverMu.Unlock()
+	if resolver == nil {
+		globalParentSessionResolver = defaultParentSessionResolver
+		return
+	}
+	globalParentSessionResolver = resolver
+}
+
+func resolveGlobalParentSession(sessionID string) string {
+	parentSessionResolverMu.RLock()
+	resolver := globalParentSessionResolver
+	parentSessionResolverMu.RUnlock()
+	if resolver != nil {
+		if res := strings.TrimSpace(resolver(sessionID)); res != "" {
+			return res
+		}
+	}
+	return defaultParentSessionResolver(sessionID)
+}
+
+func defaultParentSessionResolver(sessionID string) string {
+	parent, _, found := strings.Cut(strings.TrimSpace(sessionID), "::")
+	if !found {
+		return ""
+	}
+	return strings.TrimSpace(parent)
+}
 
 // DetectClientSource 精准探测请求发起方宿主身份（1:1 对齐 CMP ClientSourceDetector.kt）
 func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
@@ -135,7 +169,7 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 				return s
 			}
 		}
-		parentSessionID = strings.ToLower(strings.TrimSpace(host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID)))
+		parentSessionID = strings.ToLower(strings.TrimSpace(resolveGlobalParentSession(sessionID)))
 		if parentSessionID != "" {
 			if cached, ok := sessionSourceCache.Load(parentSessionID); ok {
 				if s, isStr := cached.(string); isStr && s != "" {
@@ -294,7 +328,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 	// 4. 宿主本地目录 / 数据库探测（若 sessionID 真实存在）
 	cleanID := strings.TrimSpace(sessionID)
 	if cleanID != "" {
-		if host.GetDefaultParentSessionResolver().ResolveParentSessionID(cleanID) != "" {
+		if resolveGlobalParentSession(cleanID) != "" {
 			return true
 		}
 	}

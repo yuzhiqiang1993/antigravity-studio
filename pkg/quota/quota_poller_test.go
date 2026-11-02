@@ -227,12 +227,12 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 		}
 	}
 
-	poller.Start()
+	poller.Start(context.Background())
 	waitFor(started, 8, "first generation requests")
 
 	restarted := make(chan struct{})
 	go func() {
-		poller.Restart()
+		poller.Restart(context.Background())
 		close(restarted)
 	}()
 	select {

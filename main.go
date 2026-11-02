@@ -139,7 +139,9 @@ func main() {
 	})
 
 	// 3. 先完成代理与 RPC 服务的依赖装配，再启动网络和后台任务。
-	proxyServer := proxy.NewServer(configStore, accountStore, activityStore, accountPool, onTopologyEvent)
+	parentSessionResolver := host.GetDefaultParentSessionResolver().ResolveParentSessionID
+	proxyServer := proxy.NewServer(configStore, accountStore, activityStore, accountPool, pricingCatalog, onTopologyEvent)
+	proxyServer.SetParentSessionResolver(parentSessionResolver)
 	studioService := service.NewStudioServiceWithDependencies(
 		configStore,
 		accountStore,
@@ -147,9 +149,10 @@ func main() {
 		accountPool,
 		proxyServer,
 		service.StudioServiceDependencies{
-			Paths:          paths,
-			EventBus:       eventBus,
-			PricingCatalog: pricingCatalog,
+			Paths:                 paths,
+			EventBus:              eventBus,
+			PricingCatalog:        pricingCatalog,
+			ParentSessionResolver: parentSessionResolver,
 		},
 	)
 

@@ -1072,3 +1072,55 @@ func TestStreamObserverTTFTDetection(t *testing.T) {
 		}
 	})
 }
+
+func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
+	t.Cleanup(func() { SetDefaultParentSessionResolver(nil) })
+
+	catalog := store.NewPricingCatalogFromJSON([]byte(`{"custom-model":{"input":5}}`))
+	srv := NewServer(nil, nil, nil, nil, catalog, nil)
+	if srv.GetPricingCatalog() != catalog {
+		t.Fatalf("NewServer did not preserve pricingCatalog: got %v, want %v", srv.GetPricingCatalog(), catalog)
+	}
+
+	// 1. 默认解析支持 parent::child 格式
+	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("resolveParentSessionID default failed: got %q, want 'parent-123'", got)
+	}
+	if got := srv.resolveParentSessionID("simple-session"); got != "" {
+		t.Fatalf("resolveParentSessionID default should return empty for non-subagent, got %q", got)
+	}
+
+	// 2. 自定义解析器注入
+	srv.SetParentSessionResolver(func(sessionID string) string {
+		if sessionID == "sub-001" {
+			return "main-001"
+		}
+		return ""
+	})
+	if got := srv.resolveParentSessionID("sub-001"); got != "main-001" {
+		t.Fatalf("resolveParentSessionID injected failed: got %q, want 'main-001'", got)
+	}
+	if got := resolveGlobalParentSession("sub-001"); got != "main-001" {
+		t.Fatalf("resolveGlobalParentSession failed: got %q, want 'main-001'", got)
+	}
+
+	// 3. 自定义解析器未命中的 parent::child 格式，必须能够正确降级回退到默认解析
+	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("resolveParentSessionID fallback failed when injected: got %q, want 'parent-123'", got)
+	}
+	if got := resolveGlobalParentSession("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("resolveGlobalParentSession fallback failed when injected: got %q, want 'parent-123'", got)
+	}
+
+	// 4. 重置为 nil 时正确恢复默认解析器
+	srv.SetParentSessionResolver(nil)
+	if got := srv.resolveParentSessionID("sub-001"); got != "" {
+		t.Fatalf("resolveParentSessionID after reset should be empty, got %q", got)
+	}
+	if got := resolveGlobalParentSession("sub-001"); got != "" {
+		t.Fatalf("resolveGlobalParentSession after reset should be empty, got %q", got)
+	}
+	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("resolveParentSessionID default after reset failed: got %q, want 'parent-123'", got)
+	}
+}
