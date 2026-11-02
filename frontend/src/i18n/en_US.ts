@@ -1842,7 +1842,7 @@ export const enUS = {
   accountsPrimarySetFailed: "Could not set the Studio primary account.",
   noticePinUpdated: "Pin state updated",
   noticeCleanAccountsNone: "No invalid accounts to clean",
-  accountsPoolStrategyLabel: "Pool Strategy",
+  accountsPoolStrategyLabel: "Pool strategy switched",
   accountsPoolThreshold: "Quota threshold updated to",
   accountsExportSuccess: "Account export ready",
   noticeSwitchPartial: "Account switched, but some app updates are incomplete. Check the account after starting or restarting the app.",

@@ -41,7 +41,7 @@ import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { accountSessionSignature, collectAccountModelActivity } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../utils/accountPoolStrategy';
+import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import { relayCandidateSelectionState } from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
@@ -698,7 +698,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
     handleQuickRelaySave(
       { ...relayConfig, strategy },
-      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${strategy}`,
+      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
 
   const handleToggleRelayEnabled = (enabled: boolean) =>
