@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -256,26 +254,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		eligible = append(eligible, account)
 	}
 
-	sort.SliceStable(eligible, func(i, j int) bool {
-		leftSnapshot := quotas[eligible[i].ID]
-		rightSnapshot := quotas[eligible[j].ID]
-		leftReset := int64(math.MaxInt64)
-		rightReset := int64(math.MaxInt64)
-		if weekly := FamilyWeeklyQuota(&leftSnapshot, quotaFamily); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
-			leftReset = *weekly.ResetTimeEpochSeconds
-		}
-		if weekly := FamilyWeeklyQuota(&rightSnapshot, quotaFamily); weekly != nil && weekly.ResetTimeEpochSeconds != nil {
-			rightReset = *weekly.ResetTimeEpochSeconds
-		}
-		if leftReset != rightReset {
-			return leftReset < rightReset
-		}
-		if eligible[i].AddedAt != eligible[j].AddedAt {
-			return eligible[i].AddedAt < eligible[j].AddedAt
-		}
-		return eligible[i].ID < eligible[j].ID
-	})
-	return eligible
+	return SortAccountsByResetPriority(eligible, quotas, quotaFamily)
 }
 
 func (p *AccountPool) stickySelector() *StickySessionAccountSelector {

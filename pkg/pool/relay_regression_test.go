@@ -354,6 +354,49 @@ func TestStickyPreservesAuxiliaryFamilyAndLRUSemantics(t *testing.T) {
 	}
 }
 
+func TestFailoverBackupRankingMatchesRequestSelection(t *testing.T) {
+	for _, criterion := range []string{"weekly reset", "weekly remaining", "five-hour remaining", "added at"} {
+		t.Run(criterion, func(t *testing.T) {
+			host := relayTestAccount("host", true)
+			older, preferred := relayTestAccount("older", false), relayTestAccount("preferred", false)
+			older.AddedAt, preferred.AddedAt = 1, 2
+			olderQuota := relayTestQuota(older.ID, "gemini", .6, .6)
+			preferredQuota := relayTestQuota(preferred.ID, "gemini", .6, .6)
+			preferredQuota.Groups[0].Buckets[0].ResetTimeEpochSeconds = olderQuota.Groups[0].Buckets[0].ResetTimeEpochSeconds
+			switch criterion {
+			case "weekly reset":
+				reset := time.Now().Add(time.Hour).Unix()
+				preferredQuota.Groups[0].Buckets[0].ResetTimeEpochSeconds = &reset
+			case "weekly remaining":
+				preferredQuota.Groups[0].Buckets[0].RemainingFraction = .9
+			case "five-hour remaining":
+				preferredQuota.Groups[0].Buckets[1].RemainingFraction = .9
+			case "added at":
+				preferred.AddedAt = 0
+			}
+			quotas := map[string]model.AccountQuotaSnapshot{
+				host.ID:  relayTestQuota(host.ID, "gemini", 0, .8),
+				older.ID: olderQuota, preferred.ID: preferredQuota,
+			}
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, older, preferred}, quotas))
+			preview := p.GetRankedBackupCandidates(host.ID, "gemini")
+			if len(preview) != 2 || preview[0].ID != preferred.ID {
+				t.Fatalf("backup ranking differs: %+v", preview)
+			}
+			decision, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini"})
+			if err != nil || decision == nil || decision.SelectedAccount.ID != preferred.ID {
+				t.Fatalf("request selection differs: %+v, err=%v", decision, err)
+			}
+			p.BeginRelayAttempt(preferred.ID, "gemini", decision.Reservation).Cancel()
+			p.selectors.ClearAll()
+			p.CheckAndRestoreHostRelay()
+			if serving := p.selectors.FindServingAccount(model.StrategyFailoverRelay, host.ID, "gemini"); serving != preferred.ID {
+				t.Fatalf("background selection=%q, want %q", serving, preferred.ID)
+			}
+		})
+	}
+}
+
 func TestPoolNormalizesLegacyExclusions(t *testing.T) {
 	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyFailoverRelay, model.StrategyResetFirst, model.StrategyStickySession, model.StrategyRoundRobin} {
 		for _, exclusion := range []string{"id", "email"} {
