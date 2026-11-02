@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
 import type { AccountExportFormat, AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
@@ -33,13 +33,13 @@ import {
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
 import { calculateDisplayAccounts } from './displaySorter';
-import { runtimeSchedulingGroup } from './modelCapabilities';
+import { runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
-import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays } from './accountActivity';
+import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import { relayCandidateSelectionState, relaySuspensionMessageKeys } from './dialogs/accountPoolRelayLogic';
@@ -122,6 +122,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
 
   // 6. 已提交配置读取共享 store；排除列表内容未变时保持引用，避免重复查询候选账号。
+  const configRevision = useModelStore((state) => state.config?.config_revision ?? null);
   const relayEnabled = useModelStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
   const relayStrategy = useModelStore((state) => state.config?.account_pool_relay_config?.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
   const candidateMinPercent = useModelStore((state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT);
@@ -147,10 +148,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const hosts = useOverviewStore((state) => state.hosts);
   const refreshSwitchHosts = React.useCallback(() => useOverviewStore.getState().fetchHosts(true), []);
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
-  const [hostActiveEmails, setHostActiveEmails] = useState<{ ide: string; app_cli: string }>({
-    ide: '',
-    app_cli: '',
-  });
+  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
+  const resolvedHostEmails = useMemo(() => resolveAccountHostEmails(hostActiveEmails, hosts), [hostActiveEmails, hosts]);
+  const hostEmailSnapshotVersion = useRef(0);
+  const refreshHostActiveEmails = useCallback(async () => {
+    const version = ++hostEmailSnapshotVersion.current;
+    const emails = await StudioApi.getHostActiveEmails();
+    if (version === hostEmailSnapshotVersion.current) setHostActiveEmails(emails);
+  }, []);
 
   // 9. 弹窗状态
   const [showAddModal, setShowAddModal] = useState(false);
@@ -177,8 +182,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [switchFeedbackByAccountId, setSwitchFeedbackByAccountId] = useState<
     Record<string, AccountOperationFeedback>
   >({});
-  const [relayPreview, setRelayPreview] = useState<{ tab: AccountModelTab; accounts: AccountInfo[] } | null>(null);
-  const topRelayAccounts = relayPreview?.tab === modelTab ? relayPreview.accounts : [];
+  const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
+  const [relayPreview, setRelayPreview] = useState<{ group: SchedulingGroup; revision: number | null; accounts: AccountInfo[] } | null>(null);
+  const topRelayAccounts = relayPreview?.group === relayPreviewGroup && relayPreview.revision === configRevision ? relayPreview.accounts : [];
   const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
   const switchFeedbackSequence = useRef(0);
 
@@ -193,17 +199,21 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   // 配置由 App 全局初始化和订阅；本页同步宿主及原始在途会话。
   useEffect(() => {
+    let disposed = false;
+    let receivedSessionEvent = false;
     refreshServingState();
     const unlistenServing = StudioEvents.onAccountPoolServingChanged(() => {
       refreshServingState();
     });
 
     const refreshHostsAndSessions = async () => {
+      if (disposed) return;
       void useOverviewStore.getState().fetchHosts();
       const data = await StudioApi.getOverviewData().catch(() => null);
-      if (data?.topology_sessions) setActiveSessions(data.topology_sessions);
-      const activeEmails = await StudioApi.getHostActiveEmails().catch(() => null);
-      if (activeEmails) setHostActiveEmails(activeEmails);
+      if (!disposed && !receivedSessionEvent && Array.isArray(data?.topology_sessions)) {
+        setActiveSessions(data.topology_sessions);
+      }
+      if (!disposed) await refreshHostActiveEmails().catch(() => {});
     };
 
     StudioApi.syncHostAccounts()
@@ -212,7 +222,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
     // 实时监听活跃会话事件更新（加入结构性状态比对，阻断流式期间高频 token 广播引发的无意义全屏重渲染）
     const unlistenSessions = StudioEvents.onActiveSessions((sessions: any) => {
-      if (!Array.isArray(sessions)) return;
+      if (!Array.isArray(sessions) || disposed) return;
+      receivedSessionEvent = true;
       setActiveSessions((prev) => {
         if (prev.length !== sessions.length) return sessions;
         let isSame = true;
@@ -233,9 +244,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     });
     const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
       void useOverviewStore.getState().fetchHosts();
-      StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {});
+      void refreshHostActiveEmails().catch(() => {});
     });
     const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
+      if (disposed) return;
+      ++hostEmailSnapshotVersion.current;
       setHostActiveEmails(emails);
     });
 
@@ -254,6 +267,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     }).catch(() => {});
 
     return () => {
+      disposed = true;
+      ++hostEmailSnapshotVersion.current;
       if (typeof unlistenServing === 'function') unlistenServing();
       if (typeof unlistenSessions === 'function') unlistenSessions();
       if (typeof unlistenHosts === 'function') unlistenHosts();
@@ -348,7 +363,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   );
 
   useEffect(() => {
-    if (!relayConfig.enabled || !dashboardHostAccount) {
+    setRelayPreviewGroup(modelTabFamilyKey(modelTab));
+  }, [modelTab]);
+
+  useEffect(() => {
+    if (!relayConfig.enabled || !dashboardHostAccount || configRevision === null) {
       setRelayPreview(null);
       return;
     }
@@ -356,10 +375,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     setRelayPreview(null);
     StudioApi.getTopRelayBackupAccounts(
       dashboardHostAccount.id,
-      modelTabFamilyKey(modelTab)
+      relayPreviewGroup
     )
       .then((accounts) => {
-        if (!cancelled) setRelayPreview({ tab: modelTab, accounts });
+        if (!cancelled) setRelayPreview({ group: relayPreviewGroup, revision: configRevision, accounts });
       })
       .catch(() => {
         if (!cancelled) setRelayPreview(null);
@@ -370,7 +389,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   }, [
     accounts,
     dashboardHostAccount?.id,
-    modelTab,
+    relayPreviewGroup,
+    configRevision,
     quotas,
     relayConfig.enabled,
     relayConfig.strategy,
@@ -393,10 +413,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
   }, [accounts]);
 
-  // 保留的绑定只有匹配来源主号、服务账号与调度组的在途请求才能激活。
-  const isRelayStrategyActive =
-    Boolean(relayConfig.enabled) &&
-    (relayConfig.strategy === 'FAILOVER_RELAY' || relayConfig.strategy === 'RESET_FIRST');
+  // 保留的绑定只有匹配来源主号、服务账号、调度组与请求策略的在途请求才能激活。
   const targetFamily = modelTabFamilyKey(modelTab);
 
   const accountActivity = useMemo(
@@ -404,29 +421,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [accounts, activeSessions]
   );
   const activeTabRelays = useMemo(
-    () => isRelayStrategyActive
-      ? collectActiveAccountRelays(accounts, activeRelayAssignments, accountActivity).filter((assignment) =>
-          modelTab === 'GEMINI' ? runtimeSchedulingGroup(assignment) !== 'claude' : runtimeSchedulingGroup(assignment) === 'claude')
-      : [],
-    [isRelayStrategyActive, accounts, activeRelayAssignments, accountActivity, modelTab]
+    () => collectActiveAccountRelays(accounts, activeRelayAssignments, accountActivity).filter((assignment) =>
+      modelTab === 'GEMINI' ? runtimeSchedulingGroup(assignment) !== 'claude' : runtimeSchedulingGroup(assignment) === 'claude'),
+    [accounts, activeRelayAssignments, accountActivity, modelTab]
   );
 
   // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
   const displayAccounts = useMemo(() => {
-    // 宿主真实登录邮箱优先于活跃会话；无显式宿主登录时与卡片展示徽章同口径以默认主号兜底置顶。
-    const ideEmail =
-      hostActiveEmails.ide || hosts.find((h) => h.type === 'ide')?.active_email || null;
-    const appCliEmail =
-      hostActiveEmails.app_cli ||
-      hosts.find((h) => h.type === 'app')?.active_email ||
-      hosts.find((h) => h.type === 'cli')?.active_email ||
-      hosts.find((h) => h.type === 'extension' || h.type === 'vscode')?.active_email ||
-      null;
-    const hasExplicitHost = Boolean((ideEmail || '').trim() || (appCliEmail || '').trim());
-    const effectiveHostAccount =
-      accounts.find((a) => a.is_active) || (accounts.length > 0 ? accounts[0] : null);
-    const fallbackHostAccountId =
-      !hasExplicitHost && effectiveHostAccount ? effectiveHostAccount.id : null;
+    // 与卡片共用四宿主身份；全部清空时不能把默认主号重新当成运行中的宿主。
     const servingAccountIds = new Set<string>();
     for (const [id, activity] of accountActivity) {
       if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
@@ -444,9 +446,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       modelTab,
       undefined,
       {
-        ideActiveEmail: ideEmail,
-        appCliActiveEmail: appCliEmail,
-        fallbackHostAccountId,
+        activeHostEmails: Object.values(resolvedHostEmails),
         currentlyActiveAccountIds: servingAccountIds,
         candidateMinPercent: relayConfig.candidate_min_percent,
         pinActive: true,
@@ -460,9 +460,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     quotas,
     selectedTag,
     modelTab,
-    hosts,
-    hostActiveEmails,
-    accounts,
+    resolvedHostEmails,
     relayConfig.candidate_min_percent,
     accountActivity,
   ]);
@@ -649,6 +647,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   const saveRelayConfig = async (
     next: AccountPoolRelayConfig,
+    expectedRevision: number,
     successMessage = t('accountsRelayConfigSaved'),
   ): Promise<boolean> => {
     // 同页整份 relay 草稿只允许一个写入，防止快速操作用旧快照覆盖前一次保存。
@@ -656,7 +655,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     relaySavePending.current = true;
     setRelaySaving(true);
     try {
-      await StudioApi.setRelayConfig(next);
+      await StudioApi.setRelayConfig(next, expectedRevision);
       await useModelStore.getState().fetchConfig();
       notify.success(successMessage);
       // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
@@ -670,9 +669,22 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     }
   };
 
+  const refreshRelayConfig = async () => {
+    const config = await StudioApi.getConfig();
+    useModelStore.getState().applyConfig(config);
+    const latest = useModelStore.getState().config;
+    if (!latest?.account_pool_relay_config || latest.config_revision == null) {
+      throw new Error(t('accountsRelayConfigUnavailable'));
+    }
+    return { config: latest.account_pool_relay_config as AccountPoolRelayConfig, revision: latest.config_revision };
+  };
+
   const handleQuickRelaySave = (next: AccountPoolRelayConfig, successMessage?: string) =>
     runConfigSave(
-      () => saveRelayConfig(next, successMessage),
+      () => {
+        if (configRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
+        return saveRelayConfig(next, configRevision, successMessage);
+      },
       () => {},
       (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
     );
@@ -715,16 +727,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   };
 
   const unimportedHostEmail = useMemo(() => {
-    const activeEmails = [
-      hostActiveEmails.ide,
-      hostActiveEmails.app_cli,
-      hosts.find((h) => h.type === 'ide')?.active_email,
-      hosts.find((h) => h.type === 'app')?.active_email,
-      hosts.find((h) => h.type === 'cli')?.active_email,
-      hosts.find((h) => h.type === 'extension' || h.type === 'vscode')?.active_email,
-    ]
-      .filter((e): e is string => Boolean(e && e.trim()))
-      .map((e) => e.trim().toLowerCase());
+    const activeEmails = Object.values(resolvedHostEmails).filter(Boolean);
 
     const accountEmails = new Set(
       accounts.map((a) => (a.profile?.email || '').trim().toLowerCase()).filter(Boolean)
@@ -736,7 +739,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       }
     }
     return null;
-  }, [hostActiveEmails, hosts, accounts]);
+  }, [resolvedHostEmails, accounts]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
@@ -890,39 +893,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const cardUiModel = toUiModel(acc);
             const anomaly = resolveAccountAnomaly(cardUiModel, snap, s);
 
-            // 宿主登录态只认后端真实读到的 active_email：
-            // IDE 来自 state.vscdb，App/CLI 来自 language_server 的 GetUserStatus。
-            // 读不到就是未登录，绝不回退到池内 is_active 猜测。
-            const ideHost = hosts.find((h) => h.type === 'ide');
-            const appHost = hosts.find((h) => h.type === 'app');
-            const cliHost = hosts.find((h) => h.type === 'cli');
-            const extHost = hosts.find((h) => h.type === 'extension' || h.type === 'vscode');
-            const accEmail = (acc.profile?.email || '').toLowerCase();
-            const sameAccount = (host?: HostDetailedStatus) =>
-              Boolean(
-                host?.is_running &&
-                  accEmail &&
-                  host.active_email &&
-                  host.active_email.toLowerCase() === accEmail
-              );
-
-            const ideActiveEmail = hostActiveEmails.ide || ideHost?.active_email || '';
-            const appCliActiveEmail =
-              hostActiveEmails.app_cli ||
-              appHost?.active_email ||
-              cliHost?.active_email ||
-              extHost?.active_email ||
-              '';
-
-            const isIdeActive =
-              Boolean(ideActiveEmail && accEmail === ideActiveEmail.toLowerCase()) ||
-              sameAccount(ideHost);
-            const isAppCliActive =
-              Boolean(appCliActiveEmail && accEmail === appCliActiveEmail.toLowerCase()) ||
-              sameAccount(appHost) ||
-              sameAccount(cliHost) ||
-              sameAccount(extHost);
-            const isAppActive = sameAccount(appHost);
+            const accEmail = (acc.profile?.email || '').trim().toLowerCase();
+            const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
+            const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
+            const isAppActive = matchesHostEmail(resolvedHostEmails.app);
+            const isAppCliActive = [resolvedHostEmails.app, resolvedHostEmails.cli, resolvedHostEmails.vscode, resolvedHostEmails.app_cli]
+              .some(matchesHostEmail);
 
             const activity = accountActivity.get(acc.id);
             const isGeminiActive = activity?.gemini ?? false;
@@ -933,10 +909,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               modelTab === 'CLAUDE' ? runtimeSchedulingGroup(session) === 'claude' : runtimeSchedulingGroup(session) !== 'claude');
             const servingModelFamily = modelTab === 'GEMINI' && isArgonActive && !isGeminiActive ? 'gemini-argon' : targetFamily;
 
-            const boundSessionCount = accSessions.length;
-            const boundSessions = accSessions.map(
-              (session) => [String(session.session_id || session.id || ''), String(session.title || session.session_id || session.id || '')] as [string, string]
-            );
 
             const isInPool = isAccountPoolMember(acc, snap ?? undefined, new Set(relayConfig.excluded_account_ids));
             const isHostAccount = isIdeActive || isAppCliActive;
@@ -949,13 +921,16 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               const status: NonNullable<AccountCardState['relayByGroup']>[typeof group] = {
                 isServing: groupRelays.some((assignment) =>
                   (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
+                servingStrategies: groupRelays.filter((assignment) =>
+                  (assignment.serving_account_id || assignment.servingAccountId) === acc.id)
+                  .map((assignment) => assignment.routing_strategy as AccountPoolRelayStrategy),
               };
               if (targetRelay) {
                 const servingId = targetRelay.serving_account_id || targetRelay.servingAccountId;
                 const servingAccount = accounts.find((account) => account.id === servingId);
                 const servingEmail = servingAccount?.profile?.email || String(servingId);
                 const keys = relaySuspensionMessageKeys(
-                  String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''), relayConfig.strategy
+                  String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''), String(targetRelay.routing_strategy || '')
                 );
                 status.suspendedBadgeLabel = t(keys.label);
                 status.suspendedTooltip = t(keys.tooltip, {
@@ -978,9 +953,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
               isSwitching: switchingAccountId === acc.id,
               switchFeedback: switchFeedbackByAccountId[acc.id] ?? null,
               relayByGroup,
-              strategy: relayConfig.strategy,
-              boundSessionCount,
-              boundSessions,
+              activeSessions: accSessions,
               isInPool,
               isActivelyServing,
               servingModelFamily,
@@ -1134,7 +1107,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
                   useOverviewStore.getState().fetchHosts(),
-                  StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {}),
+                  refreshHostActiveEmails().catch(() => {}),
                   refreshServingState(),
                 ]);
                 if (
@@ -1155,7 +1128,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
                   useOverviewStore.getState().fetchHosts(),
-                  StudioApi.getHostActiveEmails().then(setHostActiveEmails).catch(() => {}),
+                  refreshHostActiveEmails().catch(() => {}),
                   refreshServingState(),
                 ]);
                 onRefresh();
@@ -1289,11 +1262,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           open={showRelayConfigModal}
           onClose={() => setShowRelayConfigModal(false)}
           config={relayConfig}
+          configRevision={configRevision}
+          onRefreshConfig={refreshRelayConfig}
           accounts={accounts}
           quotas={quotas}
           topRelayAccounts={topRelayAccounts}
-          ideActiveEmail={hostActiveEmails.ide}
-          appCliActiveEmail={hostActiveEmails.app_cli}
+          previewGroup={relayPreviewGroup}
+          onPreviewGroupChange={setRelayPreviewGroup}
+          activeHostEmails={Object.values(resolvedHostEmails)}
           isPrivacyMode={isPrivacyMode}
           onSave={saveRelayConfig}
           isDark={isDark}

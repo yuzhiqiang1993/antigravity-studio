@@ -33,7 +33,7 @@ func TestRelayConfigNormalizesAndPersists(t *testing.T) {
 	svc, paths := newRelayConfigService(t)
 	initial := svc.GetConfig()
 	input := model.AccountPoolRelayConfig{Enabled: true, ExcludedAccountIDs: []string{" ALICE@EXAMPLE.INVALID ", "account-a", " account-missing ", ""}}
-	if err := svc.SetRelayConfig(input); err != nil {
+	if err := svc.SetRelayConfig(input, initial.ConfigRevision); err != nil {
 		t.Fatal(err)
 	}
 	got := svc.GetConfig()
@@ -62,7 +62,7 @@ func TestRelayConfigRejectsInvalidAndFailedWrites(t *testing.T) {
 	for _, invalid := range []model.AccountPoolRelayConfig{
 		{Strategy: "UNKNOWN"}, {CandidateMinPercent: 101},
 	} {
-		if err := svc.SetRelayConfig(invalid); err == nil {
+		if err := svc.SetRelayConfig(invalid, before.ConfigRevision); err == nil {
 			t.Fatal("invalid config was accepted")
 		}
 		if !reflect.DeepEqual(svc.GetConfig(), before) {
@@ -78,7 +78,7 @@ func TestRelayConfigRejectsInvalidAndFailedWrites(t *testing.T) {
 	next := before.AccountPoolRelayConfig
 	next.Strategy = model.StrategyRoundRobin
 	next.Enabled = false
-	if err := svc.SetRelayConfig(next); err == nil {
+	if err := svc.SetRelayConfig(next, before.ConfigRevision); err == nil {
 		t.Fatal("unwritable config unexpectedly saved")
 	}
 	if !reflect.DeepEqual(svc.GetConfig(), before) || svc.accountPool.GetStrategy() != before.AccountPoolRelayConfig.Strategy {
@@ -93,7 +93,7 @@ func TestSaveConfigRejectsStaleSnapshotAfterRelayUpdate(t *testing.T) {
 	relay := staleTheme.AccountPoolRelayConfig
 	relay.Enabled = false
 	relay.ExcludedAccountIDs = []string{"account-a"}
-	if err := svc.SetRelayConfig(relay); err != nil {
+	if err := svc.SetRelayConfig(relay, staleTheme.ConfigRevision); err != nil {
 		t.Fatal(err)
 	}
 	committed := svc.GetConfig()
@@ -118,6 +118,64 @@ func TestSaveConfigRejectsStaleSnapshotAfterRelayUpdate(t *testing.T) {
 	got := svc.GetConfig()
 	if got.ThemeMode != "light" || !reflect.DeepEqual(got.AccountPoolRelayConfig, committed.AccountPoolRelayConfig) {
 		t.Fatal("fresh theme save lost relay update")
+	}
+}
+
+func TestRelayConfigRejectsStaleRevision(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	stale := svc.GetConfig()
+	next := stale.AccountPoolRelayConfig
+	next.Strategy = model.StrategyResetFirst
+	next.ExcludedAccountIDs = []string{"account-a"}
+	if err := svc.SetRelayConfig(next, stale.ConfigRevision); err != nil {
+		t.Fatal(err)
+	}
+	committed := svc.GetConfig()
+	before, err := os.ReadFile(paths.ConfigFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []int64{stale.ConfigRevision, 0, -1, committed.ConfigRevision + 1} {
+		if err := svc.SetRelayConfig(stale.AccountPoolRelayConfig, revision); !errors.Is(err, ErrConfigConflict) {
+			t.Fatalf("revision %d: want conflict, got %v", revision, err)
+		}
+		if !reflect.DeepEqual(svc.GetConfig(), committed) || svc.accountPool.GetStrategy() != next.Strategy {
+			t.Fatal("conflict changed config, revision, or running strategy")
+		}
+		after, err := os.ReadFile(paths.ConfigFile())
+		if err != nil || string(after) != string(before) {
+			t.Fatalf("conflict changed config file: %v", err)
+		}
+	}
+}
+
+func TestConcurrentRelayConfigSavesOnlyCommitOneSnapshot(t *testing.T) {
+	svc, _ := newRelayConfigService(t)
+	snapshot := svc.GetConfig()
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyRoundRobin, model.StrategyResetFirst} {
+		go func() {
+			draft := snapshot.AccountPoolRelayConfig
+			draft.Strategy = strategy
+			<-start
+			results <- svc.SetRelayConfig(draft, snapshot.ConfigRevision)
+		}()
+	}
+	close(start)
+	commits, conflicts := 0, 0
+	for range 2 {
+		if err := <-results; err == nil {
+			commits++
+		} else if errors.Is(err, ErrConfigConflict) {
+			conflicts++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	committed := svc.GetConfig()
+	if commits != 1 || conflicts != 1 || committed.ConfigRevision != snapshot.ConfigRevision+1 || svc.accountPool.GetStrategy() != committed.AccountPoolRelayConfig.Strategy {
+		t.Fatalf("commits=%d conflicts=%d config=%+v", commits, conflicts, committed)
 	}
 }
 
@@ -165,7 +223,7 @@ func TestDelayedStrategyApplicationCannotOverwriteNewerCommit(t *testing.T) {
 	staleStrategy := svc.GetConfig().AccountPoolRelayConfig.Strategy
 	next := svc.GetConfig().AccountPoolRelayConfig
 	next.Strategy = model.StrategyResetFirst
-	if err := svc.SetRelayConfig(next); err != nil {
+	if err := svc.SetRelayConfig(next, svc.GetConfig().ConfigRevision); err != nil {
 		t.Fatal(err)
 	}
 	committed := svc.GetConfig()

@@ -20,7 +20,7 @@ import {
 } from '../../../utils/accountPoolStrategy';
 import {
   isRelayTokenInvalid,
-  relayAccountMinPercent,
+
   relayAccountPercent,
   relayCandidateIDsInPriority,
   relayCandidateRank,
@@ -29,7 +29,7 @@ import {
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
-import { matchesCapabilityFilter, type CapabilityFilter } from '../modelCapabilities';
+import { matchesCapabilityFilter, type CapabilityFilter, type SchedulingGroup } from '../modelCapabilities';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 
 function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
@@ -48,14 +48,19 @@ export interface AccountPoolRelayConfigDialogProps {
   open: boolean;
   onClose: () => void;
   config: AccountPoolRelayConfig;
+  configRevision: number | null;
+  onRefreshConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   topRelayAccounts: AccountInfo[];
+  previewGroup: SchedulingGroup;
+  onPreviewGroupChange: (group: SchedulingGroup) => void;
 
+  activeHostEmails?: string[];
   ideActiveEmail?: string;
   appCliActiveEmail?: string;
   isPrivacyMode: boolean;
-  onSave: (config: AccountPoolRelayConfig) => Promise<void | boolean>;
+  onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
   isDark: boolean;
 }
 
@@ -72,10 +77,15 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   open,
   onClose,
   config: initialConfig,
+  configRevision,
+  onRefreshConfig,
   accounts,
   quotas,
   topRelayAccounts,
+  previewGroup,
+  onPreviewGroupChange,
 
+  activeHostEmails,
   ideActiveEmail,
   appCliActiveEmail,
   isPrivacyMode,
@@ -83,6 +93,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   isDark,
 }) => {
   const { t } = useTranslation();
+  const [baseRevision, setBaseRevision] = useState(configRevision);
   const [enabled, setEnabled] = useState(initialConfig.enabled ?? true);
   const [strategy, setStrategy] = useState<AccountPoolRelayStrategy>(
     initialConfig.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY
@@ -103,27 +114,28 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
 
+  const resetDraft = (config: AccountPoolRelayConfig, revision: number | null) => {
+    setEnabled(config.enabled ?? true);
+    setStrategy(config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
+    setCandidateMinPercent(config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT);
+    setCooldownSeconds(config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS);
+    setExcludedIDs(normalizeExcludedIDs(config.excluded_account_ids, accounts));
+    setBaseRevision(revision);
+    setSaveError('');
+  };
+
   React.useEffect(() => {
-    setEnabled(initialConfig.enabled ?? true);
-    setStrategy(initialConfig.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
-    setCandidateMinPercent(
-      initialConfig.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
-    );
-    setCooldownSeconds(
-      initialConfig.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS
-    );
-    setExcludedIDs(normalizeExcludedIDs(initialConfig.excluded_account_ids, accounts));
+    resetDraft(initialConfig, configRevision);
     setSearchQuery('');
     setSelectedTag(null);
     setCapabilityFilter('all');
-    setSaveError('');
     // 每次重新打开时从权威配置重建草稿；账号列表刷新不应覆盖未保存编辑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const hostAccountIDs = useMemo(() => {
     const emails = new Set(
-      [ideActiveEmail, appCliActiveEmail]
+      (activeHostEmails ?? [ideActiveEmail, appCliActiveEmail])
         .map((email) => String(email || '').trim().toLowerCase())
         .filter(Boolean)
     );
@@ -132,12 +144,12 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
         .filter((account) => emails.has(String(account.profile?.email || '').toLowerCase()))
         .map((account) => account.id)
     );
-    if (ids.size === 0) {
+    if (activeHostEmails === undefined && ids.size === 0) {
       const active = accounts.find((account) => account.is_active);
       if (active) ids.add(active.id);
     }
     return ids;
-  }, [accounts, ideActiveEmail, appCliActiveEmail]);
+  }, [accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail]);
 
   const candidates = accounts;
   const hasClaudeAccounts = useMemo(
@@ -170,8 +182,15 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     });
   }, [candidates, quotas, capabilityFilter, searchQuery, selectedTag]);
 
+  const savedExcludedIDs = normalizeExcludedIDs(initialConfig.excluded_account_ids, accounts);
+  const previewMatchesDraft = baseRevision !== null && baseRevision === configRevision &&
+    enabled === initialConfig.enabled && strategy === initialConfig.strategy &&
+    candidateMinPercent === initialConfig.candidate_min_percent &&
+    cooldownSeconds === initialConfig.rate_limit_cooldown_seconds &&
+    excludedIDs.size === savedExcludedIDs.size && [...excludedIDs].every((id) => savedExcludedIDs.has(id));
   const relayContext: RelayCandidateContext = {
     quotas,
+    schedulingGroup: previewMatchesDraft ? previewGroup : undefined,
     excludedIDs,
     servingIDs: hostAccountIDs,
     topRelayAccountIDs: topRelayAccounts.map((account) => account.id),
@@ -179,11 +198,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   };
   const orderedCandidateIDs = relayCandidateIDsInPriority(candidates, relayContext);
   const primaryStandbyID = orderedCandidateIDs[0] || null;
-  const hasSufficientCandidate = candidates.some((account) => {
-    if (hostAccountIDs.has(account.id)) return false;
-    const percent = relayAccountMinPercent(account, quotas[account.id]);
-    return percent == null || percent > candidateMinPercent;
-  });
+
   const { selectedCount: selectedCandidateCount } = relayCandidateSelectionState(candidates, quotas, excludedIDs);
   const visibleSelection = relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
   const isFiltered = capabilityFilter !== 'all' || selectedTag != null || searchQuery.trim() !== '';
@@ -220,16 +235,34 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     setSaveError('');
     try {
       await runConfigSave(
-        () => onSave({
-          enabled,
-          strategy,
-          candidate_min_percent: candidateMinPercent,
-          rate_limit_cooldown_seconds: cooldownSeconds,
-          excluded_account_ids: Array.from(excludedIDs),
-        }),
+        () => {
+          if (baseRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
+          return onSave({
+            enabled,
+            strategy,
+            candidate_min_percent: candidateMinPercent,
+            rate_limit_cooldown_seconds: cooldownSeconds,
+            excluded_account_ids: Array.from(excludedIDs),
+          }, baseRevision);
+        },
         onClose,
         (error) => setSaveError(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
       );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const handleRefreshConfig = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await runConfigSave(async () => {
+        const latest = await onRefreshConfig();
+        resetDraft(latest.config, latest.revision);
+      }, () => {}, (error) => setSaveError(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -250,10 +283,17 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
       disableBackdropClose={saving}
       actions={
         <div className="flex w-full flex-col gap-2">
-          {saveError && (
-            <p role="alert" className="break-words text-xs text-[var(--md-sys-color-error)]">{saveError}</p>
+          {(saveError || baseRevision !== configRevision) && (
+            <p role="alert" className="break-words text-xs text-[var(--md-sys-color-error)]">
+              {saveError || t('accountsRelayConfigStale')}
+            </p>
           )}
           <div className="flex items-center justify-end gap-2.5">
+            {(saveError || baseRevision !== configRevision || baseRevision === null) && (
+              <StudioButton type="button" variant="outlined" size="sm" disabled={saving} onClick={handleRefreshConfig}>
+                {t('accountsRelayConfigRefreshDraft')}
+              </StudioButton>
+            )}
             <StudioButton
               type="button"
               variant="outlined"
@@ -267,6 +307,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               type="button"
               size="sm"
               loading={saving}
+              disabled={baseRevision === null}
               onClick={handleSave}
             >
               {t('commonSave' as never) || '保存策略'}
@@ -445,6 +486,15 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
           </div>
 
           <p className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)]">{t('accountsUnifiedPoolHint')}</p>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
+            <span>{t('relayDialogPreviewGroup')}</span>
+            <StudioSelect value={previewGroup} onChange={onPreviewGroupChange} size="sm" options={[
+              { value: 'gemini' as const, label: 'Gemini' },
+              { value: 'gemini-argon' as const, label: 'Argon' },
+              ...(hasClaudeAccounts ? [{ value: 'claude' as const, label: 'Claude' }] : []),
+            ]} />
+            <span>{t(previewMatchesDraft ? 'relayDialogPreviewHint' : 'relayDialogPreviewDraftHint')}</span>
+          </div>
 
           {candidateTags.length > 0 && (
             <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -514,8 +564,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                 const rank = relayCandidateRank(
                   account,
                   relayContext,
-                  primaryStandbyID,
-                  hasSufficientCandidate
+                  primaryStandbyID
                 );
                 const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
                 const claudePercent = relayAccountPercent(account, snapshot, 'claude');

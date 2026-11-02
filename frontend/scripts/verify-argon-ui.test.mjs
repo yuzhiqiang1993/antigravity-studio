@@ -64,7 +64,7 @@ const enabledModels = [bucket('gemini-4-argon-high', '5h', 0), bucket('claude-op
 const independent = { paidTierId: 'g1-pro-tier', models: enabledModels,
   groups: [{ id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-argon-weekly', 'weekly', 0)] },
     { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 91), bucket('gemini-weekly', 'weekly', 92)] }] };
-const cardProps = { account: { id: 'a', email: 'private-person-with-long-name@example.test', tags: [], status: 'VALID' },
+const cardProps = { account: { id: 'a', email: 'private-person-with-long-name@example.test', tags: [], status: 'VALID', has_usable_credential: true },
   quotaSnapshot: independent, state: { modelTab: 'GEMINI', isInPool: true }, actions: {}, anomaly: null, isDark: false };
 const renderCard = (props = {}) => renderToStaticMarkup(React.createElement(Card, { ...cardProps, ...props }));
 
@@ -217,6 +217,139 @@ function screenValues(names, context) {
   return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
 }
 
+function screenEffect(marker, context) {
+  const source = ts.createSourceFile('AccountsScreen.tsx', readFileSync(new URL('../src/screens/Accounts/AccountsScreen.tsx', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let callback;
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect' && node.arguments[0]?.getText(source).includes(marker)) {
+      callback = node.arguments[0].getText(source);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  assert.ok(callback, `missing effect: ${marker}`);
+  const js = ts.transpileModule(`const effect = ${callback};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const deps = { ...base, ...context };
+  return new Function(...Object.keys(deps), `${js}\nreturn effect;`)(...Object.values(deps));
+}
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+const flushPromises = () => new Promise((done) => setImmediate(done));
+
+test('mount overview snapshot cannot overwrite a received in-flight event, including an empty event', async () => {
+  for (const timing of ['snapshot-only', 'before-sync', 'during-overview', 'after-cleanup']) {
+    const sync = deferred(), overview = deferred(), callbacks = {};
+    let activeSessions = [];
+    const latest = [{ session_id: 'new', flow_phase: 'THINKING', routing_strategy: 'ROUND_ROBIN' }];
+    const old = [{ session_id: 'old', flow_phase: 'THINKING', routing_strategy: 'FAILOVER_RELAY' }];
+    const noop = () => {};
+    const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onActiveSessions', 'onHostStatusChanged',
+      'onHostActiveEmailsChanged', 'onClaudeScreeningProgress', 'onAccountWakeProgress'].map((name) => [name, (callback) => {
+      callbacks[name] = callback;
+      return noop;
+    }]));
+    const effect = screenEffect('StudioEvents.onActiveSessions', {
+      refreshServingState: async () => {}, StudioEvents,
+      refreshHostActiveEmails: async () => {}, hostEmailSnapshotVersion: { current: 0 },
+      useOverviewStore: { getState: () => ({ fetchHosts: async () => {} }) },
+      StudioApi: { syncHostAccounts: () => sync.promise, getOverviewData: () => overview.promise,
+        getHostActiveEmails: async () => ({ ide: '', app_cli: '' }),
+        getClaudeScreeningProgress: async () => null, getAccountWakeProgress: async () => null },
+      setActiveSessions: (next) => { activeSessions = typeof next === 'function' ? next(activeSessions) : next; },
+      setHostActiveEmails: noop, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
+    });
+    const cleanup = effect();
+    if (timing === 'before-sync') callbacks.onActiveSessions(latest);
+    sync.resolve();
+    await flushPromises();
+    if (timing === 'during-overview') {
+      callbacks.onActiveSessions(latest);
+      callbacks.onActiveSessions([]);
+    }
+    if (timing === 'after-cleanup') cleanup();
+    overview.resolve({ topology_sessions: old });
+    await flushPromises();
+    assert.deepEqual(activeSessions, timing === 'snapshot-only' ? old : timing === 'before-sync' ? latest : []);
+    cleanup();
+  }
+});
+
+test('host-email clearing events invalidate pending snapshots and keep stopped stale hosts cleared', async () => {
+  const pending = deferred(), callbacks = {};
+  const hostEmailSnapshotVersion = { current: 0 };
+  const cleared = { ide: '', app: '', cli: '', vscode: '', app_cli: '' };
+  let emails = { ...cleared, app: 'grace@test' };
+  const setHostActiveEmails = (next) => { emails = next; };
+  const { refreshHostActiveEmails } = screenValues(['refreshHostActiveEmails'], {
+    useCallback: (callback) => callback, hostEmailSnapshotVersion, setHostActiveEmails,
+    StudioApi: { getHostActiveEmails: () => pending.promise },
+  });
+  const noop = () => {};
+  const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onActiveSessions', 'onHostStatusChanged',
+    'onHostActiveEmailsChanged', 'onClaudeScreeningProgress', 'onAccountWakeProgress'].map((name) => [name, (callback) => {
+    callbacks[name] = callback;
+    return noop;
+  }]));
+  const effect = screenEffect('StudioEvents.onActiveSessions', {
+    refreshServingState: async () => {}, StudioEvents, refreshHostActiveEmails, hostEmailSnapshotVersion,
+    useOverviewStore: { getState: () => ({ fetchHosts: async () => {} }) },
+    StudioApi: { syncHostAccounts: async () => {}, getOverviewData: async () => null,
+      getClaudeScreeningProgress: async () => null, getAccountWakeProgress: async () => null },
+    setActiveSessions: noop, setHostActiveEmails, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
+  });
+  const cleanup = effect();
+  await flushPromises();
+  callbacks.onHostActiveEmailsChanged(cleared);
+  pending.resolve({ ...cleared, app: 'old-snapshot@test' });
+  await flushPromises();
+  assert.deepEqual(emails, cleared);
+  const resolvedHostEmails = accountActivity.resolveAccountHostEmails(emails,
+    [{ type: 'app', is_running: false, active_email: 'old-snapshot@test' }]);
+  assert.equal(screenValues(['unimportedHostEmail'], { resolvedHostEmails, accounts: [] }).unimportedHostEmail, null);
+  cleanup();
+});
+
+test('screen host recognition and sorting use all four identities without promoting a default primary', () => {
+  const accounts = ['primary', 'ide', 'app', 'cli', 'vscode', 'legacy'].map((id) => ({ id,
+    profile: { email: `${id}@test` }, has_usable_credential: true, is_active: id === 'primary' }));
+  const resolvedHostEmails = accountActivity.resolveAccountHostEmails({ ide: 'ide@test', app: 'app@test', cli: 'cli@test',
+    vscode: 'vscode@test', app_cli: 'legacy@test' }, []);
+  for (const acc of accounts) {
+    const flags = screenValues(['accEmail', 'matchesHostEmail', 'isIdeActive', 'isAppActive', 'isAppCliActive'], { acc, resolvedHostEmails });
+    assert.equal(flags.isIdeActive, acc.id === 'ide');
+    assert.equal(flags.isAppActive, acc.id === 'app');
+    assert.equal(flags.isAppCliActive, ['app', 'cli', 'vscode'].includes(acc.id));
+  }
+  const context = { targetScopeAccounts: accounts, searchQuery: '', sortMode: 'EMAIL_ASC', sortDirection: 'ASC', quotas: {},
+    selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails, accountActivity: new Map(), relayConfig: { candidate_min_percent: 5 } };
+  assert.deepEqual(screenValues(['displayAccounts'], context).displayAccounts.map((account) => account.id),
+    ['app', 'cli', 'ide', 'vscode', 'legacy', 'primary']);
+  const cleared = accountActivity.resolveAccountHostEmails({ ide: '', app: '', cli: '', vscode: '', app_cli: 'legacy@test' }, []);
+  const idle = screenValues(['displayAccounts'], { ...context, resolvedHostEmails: cleared }).displayAccounts;
+  assert.deepEqual(idle.map((account) => account.id), ['app', 'cli', 'ide', 'legacy', 'primary', 'vscode']);
+});
+
+test('preview RPC uses the explicit scheduling group and ignores a response from the previous group', async () => {
+  const pending = deferred();
+  const calls = [], previews = [];
+  const effect = screenEffect('StudioApi.getTopRelayBackupAccounts', {
+    relayConfig: { enabled: true }, dashboardHostAccount: { id: 'fake-host' }, configRevision: 7,
+    relayPreviewGroup: 'gemini-argon', setRelayPreview: (preview) => previews.push(preview),
+    StudioApi: { getTopRelayBackupAccounts: (...args) => { calls.push(args); return pending.promise; } },
+  });
+  const cleanup = effect();
+  assert.deepEqual(calls, [['fake-host', 'gemini-argon']]);
+  cleanup();
+  pending.resolve([{ id: 'old-group-candidate' }]);
+  await flushPromises();
+  assert.deepEqual(previews, [null]);
+});
+
 test('Gemini scope keeps all accounts regardless of Argon capability; Claude retains its existing scope', () => {
   const accounts = ['enabled', 'disabled', 'unknown'].map((id) => ({ id, has_usable_credential: true }));
   const claudeEligibleAccounts = accounts.slice(0, 1);
@@ -288,22 +421,55 @@ test('screen relay state includes both Gemini groups only with attributed reques
   }));
   const sessions = ['gemini-3-pro', 'gemini-4-argon-high', 'claude-opus-5-5'].map((runtime_model_id) => ({
     is_official: true, account_id: 'serving', host_account_email: 'host@test', flow_phase: 'THINKING', runtime_model_id,
+    routing_strategy: 'RESET_FIRST',
   }));
   for (const modelTab of ['GEMINI', 'CLAUDE']) {
-    for (const isRelayStrategyActive of [true, false]) {
-      const context = { accounts, modelTab, isRelayStrategyActive, activeRelayAssignments: assignments,
+    for (const strategy of accountTypes.ALL_RELAY_STRATEGIES) {
+      const context = { accounts, modelTab, relayConfig: { enabled: false, strategy }, activeRelayAssignments: assignments,
         accountActivity: accountActivity.collectAccountModelActivity(accounts, sessions),
         hostServingAccounts: { host: 'unscoped', 'host:gemini': 'ordinary', 'host:gemini-argon': 'argon' } };
       const { activeTabRelays } = screenValues(['activeTabRelays'], context);
-      assert.deepEqual(activeTabRelays, !isRelayStrategyActive ? [] : modelTab === 'GEMINI' ? assignments.slice(0, 2) : assignments.slice(2));
+      assert.deepEqual(activeTabRelays, (modelTab === 'GEMINI' ? assignments.slice(0, 2) : assignments.slice(2))
+        .map((assignment) => ({ ...assignment, routing_strategy: 'RESET_FIRST' })));
       assert.deepEqual(screenValues(['activeTabRelays'], { ...context, activeRelayAssignments: [] }).activeTabRelays, []);
       assert.deepEqual(screenValues(['activeTabRelays'], { ...context,
         accountActivity: accountActivity.collectAccountModelActivity(accounts, sessions.map((session) => ({ ...session, host_account_email: 'other@test' }))),
       }).activeTabRelays, []);
     }
   }
-  const { topRelayAccounts } = screenValues(['topRelayAccounts'], { modelTab: 'CLAUDE', relayPreview: { tab: 'GEMINI', accounts: [{ id: 'ordinary' }] } });
-  assert.deepEqual(topRelayAccounts, []);
+  for (const [relayPreviewGroup, configRevision] of [['gemini-argon', 7], ['claude', 7], ['gemini', 8]]) {
+    const { topRelayAccounts } = screenValues(['topRelayAccounts'], { relayPreviewGroup, configRevision,
+      relayPreview: { group: 'gemini', revision: 7, accounts: [{ id: 'ordinary' }] } });
+    assert.deepEqual(topRelayAccounts, []);
+  }
+});
+
+test('candidate previews preserve backend group order without cross-family quota vetoes or fallback guesses', () => {
+  const accounts = ['gemini', 'argon', 'host'].map((id) => ({ id, has_usable_credential: true }));
+  const groups = (gemini, claude, argon) => ({ paidTierId: 'g1-pro-tier', models: enabledModels,
+    groups: [
+      { family: 'gemini', buckets: [bucket('gemini-5h', '5h', gemini)] },
+      { family: 'claude', buckets: [bucket('claude-5h', '5h', claude)] },
+      { id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-argon-weekly', 'weekly', argon)] },
+    ] });
+  const context = { quotas: { gemini: groups(80, 0, 0), argon: groups(1, 0, 80) },
+    excludedIDs: new Set(), servingIDs: new Set(['host']), candidateMinPercent: 5,
+    topRelayAccountIDs: ['gemini'], schedulingGroup: 'gemini' };
+  assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, context), ['gemini']);
+  assert.equal(relayLogic.relayCandidateRank(accounts[0], context, 'gemini'), 'PRIMARY');
+  assert.equal(relayLogic.relayAccountMinPercent(accounts[0], context.quotas.gemini, 'gemini'), 80);
+  assert.equal(relayLogic.relayAccountMinPercent(accounts[1], context.quotas.argon, 'gemini-argon'), 80);
+  const argonContext = { ...context, schedulingGroup: 'gemini-argon', topRelayAccountIDs: ['argon'] };
+  assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, argonContext), ['argon']);
+  assert.equal(relayLogic.relayCandidateRank(accounts[1], argonContext, 'argon'), 'PRIMARY');
+  assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, { ...context, topRelayAccountIDs: ['argon', 'gemini'] }), ['argon', 'gemini']);
+  for (const scoped of [{ ...context, schedulingGroup: undefined }, { ...context, topRelayAccountIDs: [] }]) {
+    assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, scoped), []);
+    assert.equal(relayLogic.relayCandidateRank(accounts[1], scoped, 'argon'), 'STANDBY');
+  }
+  assert.equal(relayLogic.relayAccountMinPercent(accounts[0], context.quotas.gemini), null);
+  assert.deepEqual(relayLogic.relayCandidateSelectionState(accounts, context.quotas, new Set()),
+    { selectedCount: 3, selectableCount: 3, allSelected: true, noneSelected: false });
 });
 
 test('suspension copy reserves expiring-quota claims for explicit reset-first preemption in both locales', () => {
@@ -338,7 +504,7 @@ test('relay and suspended badges stay on their actual Gemini/Argon/Claude row', 
             relayByGroup: { [group]: suspended
               ? { isServing: false, suspendedBadgeLabel: dict.accountsBadgeSuspendedFailoverLabel,
                   suspendedTooltip: t('accountsBadgeSuspendedFailoverTooltip', { servingEmail: 'backup@test' }) }
-              : { isServing: true } } };
+              : { isServing: true, servingStrategies: [strategy] } } };
           const html = renderCard({ state });
           const marker = `>${suspended ? dict.accountsBadgeSuspendedFailoverLabel : label}</span>`;
           assert.equal(html.split(marker).length - 1, 1);
@@ -356,10 +522,43 @@ test('relay and suspended badges stay on their actual Gemini/Argon/Claude row', 
       }
       const both = renderCard({ state: { modelTab: 'GEMINI', strategy, isInPool: true,
         isActivelyServing: true, isGeminiActive: true, isArgonActive: true,
-        relayByGroup: { gemini: { isServing: true }, 'gemini-argon': { isServing: true } } } });
+        relayByGroup: { gemini: { isServing: true, servingStrategies: [strategy] },
+          'gemini-argon': { isServing: true, servingStrategies: [strategy] } } } });
       assert.equal(both.split(`>${label}</span>`).length - 1, 2);
     }
   }
+});
+
+test('runtime badges use captured per-group strategies, not the latest saved strategy or pool membership', () => {
+  dictionary = enUS;
+  const session = (group, routing_strategy, extra = {}) => ({ is_official: true, flow_phase: 'THINKING',
+    scheduling_group: group, routing_strategy, session_id: `${group}-${routing_strategy}`, ...extra });
+  const state = { modelTab: 'GEMINI', isActivelyServing: true, isGeminiActive: true, isArgonActive: true, isInPool: false };
+  const rrLabel = `>${enUS.accountsBadgeRoundRobinPool}</span>`;
+  for (const strategy of accountTypes.ALL_RELAY_STRATEGIES) {
+    for (const routing_strategy of [undefined, '', 'DIRECT', 'UNKNOWN']) {
+      const html = renderCard({ state: { ...state, strategy, activeSessions: [session('gemini', routing_strategy)] } });
+      assert.ok(!html.includes(rrLabel));
+      assert.ok(!html.includes('>1 Sessions</span>'));
+    }
+    const html = renderCard({ state: { ...state, strategy,
+      activeSessions: [session('gemini', 'ROUND_ROBIN'), session('gemini-argon', 'STICKY_SESSION')] } });
+    assert.equal(html.split(rrLabel).length - 1, 1);
+    const argonRow = html.indexOf('class="w-full shrink-0 border-t py-2"');
+    assert.ok(html.indexOf(rrLabel) < argonRow);
+    assert.ok(html.indexOf('>1 Sessions</span>') > argonRow);
+    const alias = renderCard({ state: { ...state, strategy, activeSessions: [session('gemini-argon', 'SWRR')] } });
+    assert.equal(alias.split(rrLabel).length - 1, 1);
+    assert.ok(alias.indexOf(rrLabel) > alias.indexOf('class="w-full shrink-0 border-t py-2"'));
+  }
+  for (const extra of [{ is_official: false }, { flow_phase: 'COMPLETED' }, { is_retiring: true }]) {
+    assert.ok(!renderCard({ state: { ...state, strategy: 'ROUND_ROBIN', activeSessions: [session('gemini', 'ROUND_ROBIN', extra)] } }).includes(rrLabel));
+  }
+  const oldRelay = renderCard({ state: { ...state, strategy: 'ROUND_ROBIN',
+    relayByGroup: { gemini: { isServing: true, servingStrategies: ['FAILOVER_RELAY'] } } } });
+  assert.ok(oldRelay.includes(`>${enUS.accountsBadgeRelayServing}</span>`));
+  assert.ok(!oldRelay.includes(rrLabel));
+  assert.ok(!oldRelay.includes(`>${enUS.accountsBadgeExpiringServing}</span>`));
 });
 
 test('tab control and AccountModelTab expose only Gemini / Claude', () => {
@@ -396,18 +595,31 @@ function dialogHarness() {
     if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
     return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
   };
-  const mockReact = { ...React, useEffect: () => {} };
+  const effects = [];
+  const mockReact = { ...React, useEffect: (effect, dependencies) => {
+    const index = cursor++;
+    const previous = slots[index];
+    slots[index] = dependencies;
+    if (!previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+  } };
   const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioSelect'].map((key) => [key, key]));
   const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
     ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(),
   });
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
-  const props = { open: true, config: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
+  const props = { open: true, configRevision: 7, previewGroup: 'gemini', onPreviewGroupChange: () => {},
+    onRefreshConfig: async () => ({ config: props.config, revision: props.configRevision }),
+    config: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
     rate_limit_cooldown_seconds: 60, excluded_account_ids: ['hidden-excluded'] },
     accounts: [account('argon'), account('hidden-selected', { claude_status: 'RESTRICTED' }), account('hidden-excluded', { claude_status: 'AVAILABLE' }), account('invalid', { has_usable_credential: false })],
     quotas: { argon: independent, invalid: independent, 'hidden-selected': { models: [enabledModels[1]] } }, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
     onSave: async () => {}, onClose: () => {} };
-  const render = () => { cursor = 0; return Dialog(props); };
+  const render = () => {
+    cursor = 0;
+    const tree = Dialog(props);
+    effects.splice(0).forEach((effect) => effect());
+    return tree;
+  };
   return { props, render };
 }
 const checks = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.type === 'checkbox');
@@ -469,6 +681,21 @@ test('all strategies include host accounts in the full pool list and count, with
   }
 });
 
+test('relay dialog recognizes all explicit hosts and an empty host list does not revive the primary', () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  props.accounts = ['ide', 'app', 'cli', 'vscode', 'primary'].map((id) => ({ id, profile: { email: `${id}@test` },
+    has_usable_credential: true, is_active: id === 'primary' }));
+  props.quotas = {};
+  props.activeHostEmails = ['ide@test', 'app@test', 'cli@test', 'vscode@test'];
+  const ranks = () => findAll(render(), (node) => node.type?.name === 'RankBadge').map((node) => node.props.rank);
+  assert.deepEqual(ranks(), ['SERVING', 'SERVING', 'SERVING', 'SERVING', 'STANDBY']);
+  props.activeHostEmails = [];
+  props.ideActiveEmail = 'primary@test';
+  props.appCliActiveEmail = 'primary@test';
+  assert.deepEqual(ranks(), ['STANDBY', 'STANDBY', 'STANDBY', 'STANDBY', 'STANDBY']);
+});
+
 test('host membership can be deselected and restored without losing the host from the list', async () => {
   dictionary = enUS;
   const { props, render } = dialogHarness();
@@ -527,6 +754,108 @@ test('failed save retains capability filter and membership draft for retry', asy
   assert.equal(checks(tree)[0].props.checked, false);
   assert.equal(closes, 0);
   assert.equal(findAll(tree.props.actions, (node) => node.props.role === 'alert').length, 1);
+});
+
+test('relay draft keeps its original CAS revision across external updates, conflicts and failed refreshes', async () => {
+  for (const dict of [zhCN, enUS]) {
+    dictionary = dict;
+    const { props, render } = dialogHarness();
+    const writes = [];
+    let closes = 0;
+    props.onClose = () => { closes++; };
+    props.onSave = async (config, revision) => {
+      writes.push({ config, revision });
+      if (revision !== props.configRevision) throw new Error('config revision conflict');
+    };
+    const originalRevision = props.configRevision;
+    capabilitySelect(render()).props.onChange('argon');
+    bulk(render(), dict.relayDialogDeselectAll).props.onClick();
+    props.configRevision++;
+    props.config = { ...props.config, strategy: 'RESET_FIRST', candidate_min_percent: 10 };
+    await save(render()).props.onClick();
+    assert.equal(writes.at(-1).revision, originalRevision);
+    assert.equal(writes.at(-1).config.strategy, 'FAILOVER_RELAY');
+    assert.equal(writes.at(-1).config.candidate_min_percent, 5);
+    assert.ok(writes.at(-1).config.excluded_account_ids.includes('argon'));
+    assert.equal(closes, 0);
+    assert.equal(checks(render())[0].props.checked, false);
+    assert.equal(capabilitySelect(render()).props.value, 'argon');
+    const refresh = () => findAll(render().props.actions, (node) => node.props.children === dict.accountsRelayConfigRefreshDraft)[0];
+    props.onRefreshConfig = async () => { throw new Error('fake refresh failure'); };
+    await refresh().props.onClick();
+    assert.equal(checks(render())[0].props.checked, false);
+    await save(render()).props.onClick();
+    assert.equal(writes.at(-1).revision, originalRevision);
+    assert.equal(findAll(render().props.actions, (node) => node.props.role === 'alert').length, 1);
+    props.onRefreshConfig = async () => ({ config: props.config, revision: props.configRevision });
+    await refresh().props.onClick();
+    assert.equal(checks(render())[0].props.checked, true);
+    assert.equal(findAll(render().props.actions, (node) => node.props.role === 'alert').length, 0);
+    await save(render()).props.onClick();
+    assert.equal(writes.at(-1).revision, props.configRevision);
+    assert.equal(writes.at(-1).config.strategy, 'RESET_FIRST');
+    assert.equal(writes.at(-1).config.candidate_min_percent, 10);
+    assert.equal(closes, 1);
+  }
+});
+
+test('a draft without a configuration revision cannot be saved with an invented revision', async () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  props.configRevision = null;
+  let writes = 0;
+  props.onSave = async () => { writes++; };
+  assert.equal(save(render()).props.disabled, true);
+  await save(render()).props.onClick();
+  assert.equal(writes, 0);
+  assert.equal(findAll(render().props.actions, (node) => node.props.role === 'alert').length, 1);
+});
+
+test('draft edits suppress saved previews and group changes never alter global checkboxes', () => {
+  dictionary = enUS;
+  const { props, render } = dialogHarness();
+  props.topRelayAccounts = [props.accounts[0]];
+  let selectedGroup;
+  props.onPreviewGroupChange = (group) => { selectedGroup = group; props.previewGroup = group; };
+  const rank = () => findAll(render(), (node) => node.type?.name === 'RankBadge')[0].props.rank;
+  assert.equal(rank(), 'PRIMARY');
+  const preview = findAll(render(), (node) => node.type === 'StudioSelect' && node.props.options.some((option) => option.value === 'gemini-argon'))[0];
+  preview.props.onChange('gemini-argon');
+  assert.equal(selectedGroup, 'gemini-argon');
+  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, true, false, false]);
+  const threshold = findAll(render(), (node) => node.type === 'StudioSelect' && node.props.value === 5)[0];
+  threshold.props.onChange(10);
+  assert.equal(rank(), 'STANDBY');
+  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, true, false, false]);
+});
+
+test('explicit draft refresh adopts the monotonically merged store snapshot rather than a stale RPC response', async () => {
+  const stale = { config_revision: 8, account_pool_relay_config: { strategy: 'FAILOVER_RELAY' } };
+  const current = { config_revision: 9, account_pool_relay_config: { strategy: 'RESET_FIRST' } };
+  const applied = [];
+  const { refreshRelayConfig } = screenValues(['refreshRelayConfig'], {
+    t, StudioApi: { getConfig: async () => stale },
+    useModelStore: { getState: () => ({ applyConfig: (config) => applied.push(config), config: current }) },
+  });
+  assert.deepEqual(await refreshRelayConfig(), { config: current.account_pool_relay_config, revision: 9 });
+  assert.deepEqual(applied, [stale]);
+});
+
+test('quick relay saves use the revision of their rendered draft, not the latest store revision', async () => {
+  dictionary = enUS;
+  const writes = [], errors = [];
+  const { saveRelayConfig, handleQuickRelaySave } = screenValues(['saveRelayConfig', 'handleQuickRelaySave'], {
+    t, configRevision: 7, relaySavePending: { current: false }, setRelaySaving: () => {},
+    StudioApi: { setRelayConfig: async (...args) => { writes.push(args); } },
+    useModelStore: { getState: () => ({ config: { config_revision: 9 }, fetchConfig: async () => {} }) },
+    refreshServingState: async () => {}, notify: { success: () => {}, error: (error) => errors.push(error) },
+  });
+  const draft = { enabled: true, strategy: 'ROUND_ROBIN', candidate_min_percent: 5, excluded_account_ids: [], rate_limit_cooldown_seconds: 60 };
+  assert.equal(await handleQuickRelaySave(draft), true);
+  assert.deepEqual(writes, [[draft, 7]]);
+  assert.deepEqual(errors, []);
+  await saveRelayConfig(draft, 3);
+  assert.deepEqual(writes.at(-1), [draft, 3]);
 });
 
 test('quota popup shows independent Argon weekly separately, shared source and average semantics', () => {

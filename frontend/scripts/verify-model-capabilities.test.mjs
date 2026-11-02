@@ -4,7 +4,7 @@ import { accountCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } 
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
-import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays } from '../src/screens/Accounts/accountActivity.ts';
+import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/screens/Accounts/accountActivity.ts';
 
 const now = 1_800_000_000;
 const model = (id, percentage = 80, extra = {}) => ({ id, window: '5h', percentage, remainingFraction: percentage / 100, isExhausted: percentage === 0, ...extra });
@@ -13,6 +13,49 @@ const opus = model('claude-opus-5-5-high');
 const snapshot = (...models) => ({ models, groups: [] });
 const disabled = (entry) => ({ ...entry, disabled: true });
 const pool = (id, percentage) => ({ id, family: 'gemini', buckets: [model(`${id}-weekly`, percentage, { window: 'weekly', resetTimeEpochSeconds: now + 86400 })] });
+
+test('host identities stay independent and explicit empty keys suppress legacy and stale detail fallbacks', () => {
+  const empty = { ide: '', app: '', cli: '', vscode: '', app_cli: '' };
+  const detailed = ['ide', 'app', 'cli', 'vscode'].map((type) => ({ type, is_running: true, active_email: `stale-${type}@test` }));
+  assert.deepEqual(resolveAccountHostEmails({ ide: ' IDE@Test ', app: 'app@test', cli: 'cli@test', vscode: 'vscode@test', app_cli: 'wrong@test' }, detailed),
+    { ide: 'ide@test', app: 'app@test', cli: 'cli@test', vscode: 'vscode@test', app_cli: '' });
+  assert.deepEqual(resolveAccountHostEmails({ ...empty, app_cli: 'wrong@test' }, detailed), empty);
+  assert.deepEqual(resolveAccountHostEmails({}, detailed.map((host) => ({ ...host, is_running: false }))), empty);
+  const cliOnly = resolveAccountHostEmails({ ...empty, cli: 'cli@test', app_cli: 'cli@test' }, detailed);
+  assert.deepEqual(cliOnly, { ...empty, cli: 'cli@test' });
+});
+
+test('missing host keys use only same-host running evidence; legacy merged identity never becomes an App identity', () => {
+  const legacy = resolveAccountHostEmails({ ide: 'ide@test', app_cli: 'legacy@test' }, []);
+  assert.deepEqual(legacy, { ide: 'ide@test', app: '', cli: '', vscode: '', app_cli: 'legacy@test' });
+  const current = resolveAccountHostEmails({ ide: '', app: '', app_cli: 'wrong@test' }, [
+    { type: 'ide', is_running: true, active_email: 'stale-ide@test' },
+    { type: 'app', is_running: true, active_email: 'stale-app@test' },
+    { type: 'cli', is_running: true, active_email: 'cli@test' },
+    { type: 'extension', is_running: true, active_email: 'vscode@test' },
+    { type: 'other', is_running: true, active_email: 'other@test' },
+  ]);
+  assert.deepEqual(current, { ide: '', app: '', cli: 'cli@test', vscode: 'vscode@test', app_cli: '' });
+});
+
+test('backend grace identities remain authoritative until an explicit clearing payload arrives', () => {
+  const hosts = [{ type: 'app', is_running: false, active_email: 'old-app@test' }];
+  assert.equal(resolveAccountHostEmails({ app: 'grace-app@test' }, hosts).app, 'grace-app@test');
+  assert.equal(resolveAccountHostEmails({ app: '', app_cli: 'old-app@test' }, hosts).app, '');
+  assert.equal(resolveAccountHostEmails({ app: '', app_cli: 'old-app@test' }, hosts).app_cli, '');
+});
+
+test('sorting pins every confirmed host and explicit empty identities never fall back to a primary or legacy alias', () => {
+  const accounts = ['z-ide', 'y-app', 'x-cli', 'w-vscode', 'a-idle', 'b-legacy'].map((id) => ({
+    id, profile: { email: `${id}@test` }, has_usable_credential: true,
+  }));
+  const sorted = (activeHostEmails) => calculateDisplayAccounts(accounts, '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now, {
+    activeHostEmails, ideActiveEmail: 'b-legacy@test', appCliActiveEmail: 'b-legacy@test', fallbackHostAccountId: 'z-ide',
+  }).map((account) => account.id);
+  assert.deepEqual(sorted([' Z-IDE@Test ', 'y-app@test', 'x-cli@test', 'w-vscode@test']),
+    ['w-vscode', 'x-cli', 'y-app', 'z-ide', 'a-idle', 'b-legacy']);
+  assert.deepEqual(sorted([]), ['a-idle', 'b-legacy', 'w-vscode', 'x-cli', 'y-app', 'z-ide']);
+});
 
 for (const [a, o, cohort] of [
   ['supported', 'supported', 'enabled'], ['supported', 'disabled', 'partial'], ['supported', 'unknown', 'partial'],
@@ -119,7 +162,8 @@ test('event dedup ignores progress but tracks group, identity and fade boundarie
     account_id: 'a', runtime_model_id: 'gemini-3-pro', tokens_per_second: 1 };
   assert.equal(accountSessionSignature(session), accountSessionSignature({ ...session, tokens_per_second: 200, elapsed_seconds: 5 }));
   for (const extra of [{ runtime_model_id: 'gemini-4-argon-high' }, { account_id: 'b' }, { is_official: false },
-    { is_retiring: true }, { exit_alpha: 0.79 }, { host_account_email: 'another@test' }]) {
+    { is_retiring: true }, { exit_alpha: 0.79 }, { host_account_email: 'another@test' },
+    { routing_strategy: 'ROUND_ROBIN' }, { routing_strategy: 'RESET_FIRST' }]) {
     assert.notEqual(accountSessionSignature(session), accountSessionSignature({ ...session, ...extra }));
   }
 });
@@ -127,11 +171,18 @@ test('event dedup ignores progress but tracks group, identity and fade boundarie
 test('relay activation requires the same source host, serving account and scheduling group', () => {
   const accounts = ['host', 'other', 'serving'].map((id) => ({ id, profile: { email: `${id}@test` } }));
   const assignment = { host_account_id: 'host', serving_account_id: 'serving', family: 'gemini' };
-  const session = { is_official: true, flow_phase: 'THINKING', exit_alpha: 1,
+  const session = { is_official: true, flow_phase: 'THINKING', exit_alpha: 1, routing_strategy: 'FAILOVER_RELAY',
     account_id: 'serving', host_account_email: ' HOST@Test ', runtime_model_id: 'gemini-3-pro' };
+  const captured = (assignment, routing_strategy = 'FAILOVER_RELAY') => ({ ...assignment, routing_strategy });
   const active = (sessions, assignments = [assignment]) =>
     collectActiveAccountRelays(accounts, assignments, collectAccountModelActivity(accounts, sessions));
-  assert.deepEqual(active([session]), [assignment]);
+  assert.deepEqual(active([session]), [captured(assignment)]);
+  assert.deepEqual(active([session, { ...session }]), [captured(assignment)]);
+  assert.deepEqual(active([session, { ...session, routing_strategy: 'RESET_FIRST' }]),
+    [captured(assignment), captured(assignment, 'RESET_FIRST')]);
+  for (const routing_strategy of ['', undefined, 'DIRECT', 'ROUND_ROBIN', 'STICKY_SESSION', 'unknown']) {
+    assert.deepEqual(active([{ ...session, routing_strategy }]), []);
+  }
   for (const extra of [{ host_account_email: 'other@test' }, { host_account_email: '' },
     { account_id: 'other' }, { account_id: 'unknown', account_email: 'serving@test' },
     { runtime_model_id: 'gemini-4-argon-high' }, { runtime_model_id: 'claude-opus-5-5' },
@@ -141,8 +192,8 @@ test('relay activation requires the same source host, serving account and schedu
   assert.deepEqual(active([]), []);
   const argon = { ...assignment, scheduling_group: 'gemini-argon' };
   const claude = { ...assignment, family: 'claude' };
-  assert.deepEqual(active([{ ...session, runtime_model_id: 'gemini-4-argon-high' }], [assignment, argon]), [argon]);
-  assert.deepEqual(active([{ ...session, runtime_model_id: 'claude-opus-5-5' }], [assignment, argon, claude]), [claude]);
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'gemini-4-argon-high' }], [assignment, argon]), [captured(argon)]);
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'claude-opus-5-5' }], [assignment, argon, claude]), [captured(claude)]);
 });
 
 test('runtime serving is group-scoped while model family remains gemini', () => {

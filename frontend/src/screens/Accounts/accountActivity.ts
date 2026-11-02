@@ -1,5 +1,25 @@
-import type { AccountInfo } from '../../types';
+import type { AccountInfo, HostDetailedStatus } from '../../types';
 import { runtimeSchedulingGroup } from './modelCapabilities.ts';
+import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
+
+/** Present keys, including empty values, are authoritative; never assign a legacy merged identity to one host. */
+export function resolveAccountHostEmails(emails: Record<string, string>, hosts: HostDetailedStatus[]) {
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(emails, key);
+  const normalize = (email: string | undefined) => String(email || '').trim().toLowerCase();
+  const forHost = (type: 'ide' | 'app' | 'cli' | 'vscode') => {
+    if (has(type)) return normalize(emails[type]);
+    const host = hosts.find((entry) => entry.is_running &&
+      (entry.type === type || (type === 'vscode' && entry.type === 'extension')));
+    return normalize(host?.active_email);
+  };
+  return {
+    ide: forHost('ide'),
+    app: forHost('app'),
+    cli: forHost('cli'),
+    vscode: forHost('vscode'),
+    app_cli: ['app', 'cli', 'vscode'].some(has) ? '' : normalize(emails.app_cli),
+  };
+}
 
 export type AccountRuntimeSession = Record<string, unknown>;
 export interface AccountModelActivity {
@@ -26,6 +46,13 @@ function accountEmail(session: AccountRuntimeSession): string {
   return String(session.account_email || session.host_detail || session.email || '').trim().toLowerCase();
 }
 
+export function accountSessionStrategy(session: AccountRuntimeSession): AccountPoolRelayStrategy | null {
+  const strategy = String(session.routing_strategy || '').trim().toUpperCase();
+  if (strategy === 'SWRR') return 'ROUND_ROBIN';
+  return strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' ||
+    strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN' ? strategy : null;
+}
+
 /** Ignore token/elapsed updates, but never suppress attribution or active-state changes. */
 export function accountSessionSignature(session: AccountRuntimeSession): string {
   return JSON.stringify([
@@ -35,6 +62,7 @@ export function accountSessionSignature(session: AccountRuntimeSession): string 
     accountEmail(session),
     String(session.host_account_email || '').trim().toLowerCase(),
     runtimeSchedulingGroup(session),
+    accountSessionStrategy(session),
     isOfficial(session),
     isWorkingAccountSession(session),
     Boolean(session.is_retiring ?? session.isRetiring),
@@ -76,15 +104,17 @@ export function collectActiveAccountRelays(
   activity: Map<string, AccountModelActivity>,
 ): AccountRuntimeSession[] {
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  return assignments.filter((assignment) => {
+  return assignments.flatMap((assignment) => {
     const hostId = String(assignment.host_account_id || assignment.hostAccountId || '');
     const servingId = String(assignment.serving_account_id || assignment.servingAccountId || '');
     const hostEmail = String(byId.get(hostId)?.profile?.email || '').trim().toLowerCase();
     const group = runtimeSchedulingGroup(assignment);
-    if (!hostEmail || !servingId || hostId === servingId || !group) return false;
-    return activity.get(servingId)?.sessions.some((session) =>
-      runtimeSchedulingGroup(session) === group &&
-      String(session.host_account_email || '').trim().toLowerCase() === hostEmail
-    ) ?? false;
+    if (!hostEmail || !servingId || hostId === servingId || !group) return [];
+    const strategies = new Set((activity.get(servingId)?.sessions ?? [])
+      .filter((session) => runtimeSchedulingGroup(session) === group &&
+        String(session.host_account_email || '').trim().toLowerCase() === hostEmail)
+      .map(accountSessionStrategy)
+      .filter((strategy) => strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST'));
+    return [...strategies].map((routing_strategy) => ({ ...assignment, routing_strategy }));
   });
 }

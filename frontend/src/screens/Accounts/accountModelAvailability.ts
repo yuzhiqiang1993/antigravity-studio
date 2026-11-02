@@ -40,7 +40,7 @@ export function resolveAccountModelAvailability(
       bannedAccount.test(account.lastErrorMessage || ''));
   // isForbidden is account-wide (including license/region rejection), not a model denial.
   // A bare 403/forbidden message without that flag cannot establish account-wide failure.
-  if (account.status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot) || confirmedAccountError ||
+  if (account.has_usable_credential !== true || account.status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot) || confirmedAccountError ||
       (snapshot?.isError && bannedAccount.test(snapshot.errorMessage || '')) ||
       (snapshot?.isForbidden && !isSnapshotNetworkError(snapshot))) {
     return { state: 'error', reason: 'account-error' };

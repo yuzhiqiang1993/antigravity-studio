@@ -119,12 +119,12 @@ export const StudioEvents = {
    * 监听宿主真实登录邮箱变化（含宽限期防抖后的最终状态）。
    */
   onHostActiveEmailsChanged: (
-    callback: EventCallback<{ ide: string; app_cli: string }>
+    callback: EventCallback<Record<string, string>>
   ): (() => void) => {
     try {
       if (events?.hostActiveEmailsChanged?.on) {
-        return events.hostActiveEmailsChanged.on((event: any) => {
-          callback(event || { ide: '', app_cli: '' });
+        return events.hostActiveEmailsChanged.on((event) => {
+          callback(event || { ide: '', app: '', cli: '', vscode: '', app_cli: '' });
         });
       }
       return () => {};

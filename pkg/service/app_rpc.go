@@ -407,9 +407,12 @@ func (s *StudioService) UpdateTheme(theme string, palette string) error {
 	return err
 }
 
-// SetRelayConfig 更新调度池中继策略配置
-func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig) error {
+// SetRelayConfig 按读取时的配置版本更新调度策略，拒绝覆盖已提交的新配置。
+func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error {
 	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		if expectedRevision != cfg.ConfigRevision {
+			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
 		cfg.AccountPoolRelayConfig = config
 		return nil
 	}); err != nil {

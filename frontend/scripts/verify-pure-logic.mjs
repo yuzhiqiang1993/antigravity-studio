@@ -712,6 +712,8 @@ async function main() {
       '--experimental-strip-types', '--test',
       join(FRONTEND, 'src/screens/Usage/lib/usagePresentation.test.mjs'),
     ], { stdio: 'inherit', timeout: 60_000 });
+    execFileSync('bun', ['test', join(FRONTEND, 'scripts/verify-store-snapshots.test.mjs')],
+      { stdio: 'inherit', timeout: 60_000, cwd: FRONTEND });
   }
 
   // 加载真实 IPC/store，用内存 MyGo runtime 代替宿主；TS 转译仅在内存中进行。
@@ -901,6 +903,7 @@ async function main() {
       const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
         rate_limit_cooldown_seconds: 60, excluded_account_ids: ['keep'] };
       let published = initial;
+      let configRevision = 7;
       let saving = false;
       let completeRPC;
       let rejectRPC;
@@ -917,17 +920,18 @@ async function main() {
         },
       };
       let caught;
-      const ipcRejection = StudioApi.setRelayConfig(initial).catch((error) => { caught = error; });
+      const ipcRejection = StudioApi.setRelayConfig(initial, configRevision).catch((error) => { caught = error; });
       rejectRPC(relayError);
       await ipcRejection;
       check('relay IPC preserves original runtime rejection', caught === relayError, true);
+      check('relay IPC forwards the caller revision', writes[0], [initial, configRevision]);
       writes.length = 0;
       const t = (key, args) => args?.error ? `${key}: ${args.error}` : key;
       const renderScreenHandlers = () => compileDeclarations(screen, [
         'saveRelayConfig', 'handleQuickRelaySave', 'handleSelectStrategy',
         'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
-        StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, t,
+        StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, configRevision, t,
         accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
         language: 'zh-CN',
         useModelStore: {
@@ -936,6 +940,7 @@ async function main() {
               const lastWrite = writes.at(-1);
               if (lastWrite?.[0]) {
                 published = lastWrite[0];
+                configRevision++;
                 effects.push('publish');
               }
             },
@@ -990,7 +995,9 @@ async function main() {
           useMemo: (factory) => factory(), useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
         });
       let closes = 0;
-      const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined },
+      const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined }, configRevision,
+        onRefreshConfig: async () => ({ config: published, revision: configRevision }),
+        previewGroup: 'gemini', onPreviewGroupChange: () => {},
         accounts: [], quotas: {}, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
         onClose: () => { closes++; effects.push('close'); }, onSave: renderScreenHandlers().saveRelayConfig };
       const renderDialog = () => { cursor = 0; return Dialog(props); };
@@ -1785,6 +1792,7 @@ async function main() {
     excludedIDs: new Set(),
     servingIDs: new Set(['primary']),
     topRelayAccountIDs: ['rank2', 'rank1'],
+    schedulingGroup: 'gemini',
     candidateMinPercent: 5,
   };
   check(
@@ -1795,11 +1803,11 @@ async function main() {
     ),
     ['rank1']
   );
-  check('relay rank identifies included host', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1', true), 'SERVING');
+  check('relay rank identifies included host', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1'), 'SERVING');
   check('relay rank respects excluded host', relay.relayCandidateRank(account('primary', 'p@test.com'),
-    { ...relayContext, excludedIDs: new Set(['primary']) }, 'rank1', true), 'EXCLUDED');
-  check('relay rank low quota', relay.relayCandidateRank(account('low', 'l@test.com'), relayContext, 'rank1', true), 'LOW_QUOTA');
-  check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@test.com'), relayContext, 'rank1', true), 'PRIMARY');
+    { ...relayContext, excludedIDs: new Set(['primary']) }, 'rank1'), 'EXCLUDED');
+  check('relay rank does not infer exhaustion from absence in preview', relay.relayCandidateRank(account('low', 'l@test.com'), relayContext, 'rank1'), 'STANDBY');
+  check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@test.com'), relayContext, 'rank1'), 'PRIMARY');
   check(
     'relay top relay order',
     relay.relayCandidateIDsInPriority(
@@ -1811,19 +1819,28 @@ async function main() {
   const claudeConstrainedContext = {
     ...relayContext,
     quotas: {
-      rank1: quotaSnapshot('rank1', { geminiWeekly: 90, claudeWeekly: 10 }),
+      rank1: quotaSnapshot('rank1', { geminiWeekly: 90, claudeWeekly: 0 }),
       rank2: quotaSnapshot('rank2', { geminiWeekly: 80, claudeWeekly: 90 }),
     },
     topRelayAccountIDs: [],
   };
   check(
-    'relay order uses all-family weekly minimum',
+    'relay missing authoritative preview does not invent standby ordering',
     relay.relayCandidateIDsInPriority(
       [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
       claudeConstrainedContext
     ),
-    ['rank2', 'rank1']
+    []
   );
+  check('relay explicit Gemini preview is not reordered by exhausted Claude quota',
+    relay.relayCandidateIDsInPriority(
+      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      { ...claudeConstrainedContext, topRelayAccountIDs: ['rank1', 'rank2'] }
+    ), ['rank1', 'rank2']);
+  check('relay missing scheduling group cannot promote a standby',
+    relay.relayCandidateIDsInPriority(
+      [account('rank1', 'r1@test.com')], { ...relayContext, schedulingGroup: undefined }
+    ), []);
   check(
     'relay invalid token detected',
     relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { has_usable_credential: false }), undefined),
