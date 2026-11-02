@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -268,6 +269,16 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acco
 	return SortAccountsByResetPriority(eligible, quotas, quotaFamily)
 }
 
+// accountIDs 提取账号池的全量会员 ID，供 selector 区分「账号已移除」与「无本模型权限」。
+// 只取 ID，避免把整份账号快照复制进每次选号上下文。
+func accountIDs(accounts []model.AccountInfo) []string {
+	ids := make([]string, 0, len(accounts))
+	for i := range accounts {
+		ids = append(ids, accounts[i].ID)
+	}
+	return ids
+}
+
 func (p *AccountPool) stickySelector() *StickySessionAccountSelector {
 	selector, _ := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
 	return selector
@@ -424,6 +435,29 @@ func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
 	return nil
 }
 
+// getQuotaSnapshot 读取单个账号的配额快照，供只需一个账号信息的调用点使用。
+//
+// 与 getQuotas 的复制全表相比，这里避免为了一次尝试复制整份快照映射。
+// 配额仓储不可用时退回账号仓储的内存视图，与 getQuotas 的回退路径一致。
+func (p *AccountPool) getQuotaSnapshot(accountID string) model.AccountQuotaSnapshot {
+	p.mu.RLock()
+	qs := p.quotaStore
+	as := p.accountStore
+	p.mu.RUnlock()
+
+	if qs != nil {
+		if snap, err := qs.GetSnapshot(context.Background(), accountID); err == nil && snap != nil {
+			return *snap
+		}
+	}
+	if as != nil {
+		if snap, ok := as.GetQuotaSnapshot(accountID); ok {
+			return snap
+		}
+	}
+	return model.AccountQuotaSnapshot{}
+}
+
 func (p *AccountPool) activeSelector(strategy model.AccountSelectionStrategy) AccountSelector {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -537,6 +571,9 @@ func (p *AccountPool) SelectAccountWithContext(
 			dCtx.HostAccountEmail = host.Profile.Email
 		}
 	}
+	// 供 Failover 区分「账号已从池中移除」与「账号存在但无本模型权限」：
+	// 候选集已按具体模型过滤，selector 看不到被过滤掉的账号。
+	dCtx.PoolAccountIDs = accountIDs(allAccounts)
 
 	// Enabled single-account routing still enforces permissions, quota, cooldown and probe ownership.
 	if len(allAccounts) < 2 {
@@ -566,14 +603,6 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	// 配额快照更新后自动解除已恢复健康的冷却与版本锁。
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
-
-	allCandidatesBlockedByCooldownOrBreaker := true
-	for _, account := range allAccounts {
-		if passScopedRouting(account, snapshotForAccount(quotas, account.ID), dCtx.ModelID, p.cooldownTracker, p.circuitBreaker) {
-			allCandidatesBlockedByCooldownOrBreaker = false
-			break
-		}
-	}
 
 	// 1. 四级过滤流水线与降级保底
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
@@ -653,21 +682,11 @@ func (p *AccountPool) SelectAccountWithContext(
 		selectorCtx.ModelID = routingID
 		decision, err := selector.SelectAccount(ctx, candidates, quotas, selectorCtx)
 		if err != nil || decision == nil || decision.SelectedAccount == nil {
-			// 兜底降级
-			chosen := &candidates[0]
-			reservation, admitted := p.circuitBreaker.AcquireLease(chosen.ID, family)
-			if admitted {
-				finalDecision = &model.AccountSelectionDecision{
-					SelectedAccount: chosen,
-					Strategy:        activeStrategy,
-					IsRelayed:       IsRelayedAccount(chosen, host),
-					Reason:          "Fallback to first eligible candidate",
-					Reservation:     reservation,
-				}
-				break
-			}
-			candidates = candidates[1:]
-			continue
+			// 策略违反契约（返回错误或无决策）时不能静默取第一个候选冒充策略投票：
+			// 那会让策略实现的 bug 表现为「正常出号」，Strategy 字段却仍标注原策略，
+			// 日志与归因都会失真。这里记录后交回上层走 nil / 预检诊断路径。
+			log.Printf("[AccountPool] selector %s returned no decision (err=%v); aborting election", activeStrategy, err)
+			return nil, nil
 		}
 
 		chosenID := decision.SelectedAccount.ID
@@ -688,10 +707,6 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	if finalDecision == nil || finalDecision.SelectedAccount == nil {
 		return nil, nil
-	}
-	if allCandidatesBlockedByCooldownOrBreaker {
-		finalDecision.IsRelayed = true
-		finalDecision.Reason = "Last-gasp fallback while all accounts are cooling down or circuit-open"
 	}
 
 	return finalDecision, nil
@@ -972,6 +987,9 @@ func (p *AccountPool) SelectNextAfterFailure(
 			dCtx.HostAccountEmail = host.Profile.Email
 		}
 	}
+	// 供 Failover 区分「账号已从池中移除」与「账号存在但无本模型权限」：
+	// 候选集已按具体模型过滤，selector 看不到被过滤掉的账号。
+	dCtx.PoolAccountIDs = accountIDs(allAccounts)
 
 	if len(allAccounts) < 2 {
 		if host != nil && !accountFailed(host.ID, dCtx) {
@@ -1097,7 +1115,7 @@ func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment
 }
 
 // AnnotateSuspendedReasons 为代跑绑定补齐宿主让位原因（1:1 对齐 CMP 卡片挂起标签的分层口径）。
-// 只在接力策略生效时标注；故障转移按“429 冷却优先于低额度”判定，重置优先一律为临期让位。
+// 只在接力策略生效时标注；故障转移区分限流冷却与额度锁，重置优先一律为临期让位。
 func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingAssignment) []model.RelayServingAssignment {
 	cfg := p.getRelayConfig()
 	if !cfg.Enabled || len(assignments) == 0 {
@@ -1118,8 +1136,11 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 		case p.cooldownTracker != nil && p.cooldownTracker.IsCoolingDown(a.HostAccountID, a.SchedulingGroup):
 			a.SuspendedReason = model.SuspendedReasonRateLimited
 		default:
-			snap, ok := quotas[a.HostAccountID]
-			if ok && IsAccountBelowThreshold(&snap, a.SchedulingGroup, threshold) {
+			snap := snapshotForAccount(quotas, a.HostAccountID)
+			quotaLocked := p.cooldownTracker != nil && p.cooldownTracker.HasQuotaExhaustionLock(
+				a.HostAccountID, ResolveQuotaScope(snap, a.SchedulingGroup),
+			)
+			if quotaLocked || (snap != nil && IsAccountBelowThreshold(snap, a.SchedulingGroup, threshold)) {
 				a.SuspendedReason = model.SuspendedReasonQuotaLow
 			}
 		}

@@ -257,8 +257,82 @@ func TestRecoveredLowWeeklyHostRestoresFailover(t *testing.T) {
 	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas))
 	expireRelayTest429(p.cooldownTracker, host.ID, "gemini")
 	got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini"})
-	if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
+	if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed || got.Reason != "Selected primary host account" {
 		t.Fatalf("eligible recovered host must restore: %+v, err=%v", got, err)
+	}
+}
+
+func TestAnnotateSuspendedReasonsQuotaLocks(t *testing.T) {
+	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+	ordinary := relayTestQuota(host.ID, "gemini", .8, .8)
+	shared := sharedArgonTestQuota(host.ID)
+	independent := argonTestQuota(host.ID, .8, time.Hour)
+	for _, tc := range []struct {
+		name               string
+		snapshot           model.AccountQuotaSnapshot
+		group, scope, want string
+	}{
+		{"ordinary Gemini", ordinary, "gemini", "gemini", model.SuspendedReasonQuotaLow},
+		{"shared Argon", shared, model.QuotaGroupGeminiArgon, "gemini", model.SuspendedReasonQuotaLow},
+		{"independent Argon", independent, model.QuotaGroupGeminiArgon, model.QuotaGroupGeminiArgon, model.SuspendedReasonQuotaLow},
+		{"independent Argon does not affect Gemini", independent, "gemini", model.QuotaGroupGeminiArgon, ""},
+		{"Gemini does not affect independent Argon", independent, model.QuotaGroupGeminiArgon, "gemini", ""},
+	} {
+		for _, expired := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/expired=%t", tc.name, expired), func(t *testing.T) {
+				quotas := map[string]model.AccountQuotaSnapshot{
+					host.ID: tc.snapshot, backup.ID: relayTestQuota(backup.ID, "gemini", .8, .8),
+				}
+				p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas))
+				deadline := time.Now().Add(time.Hour)
+				if expired {
+					deadline = time.Now().Add(-time.Minute)
+				}
+				// The healthy snapshot predates the failure; elapsed time alone cannot clear its version lock.
+				p.cooldownTracker.record429Until(host.ID, "quota/"+tc.scope, deadline, tc.snapshot.FetchedAt)
+				got := p.AnnotateSuspendedReasons([]model.RelayServingAssignment{{
+					HostAccountID: host.ID, ServingAccountID: backup.ID, Family: "gemini", SchedulingGroup: tc.group,
+				}})
+				if len(got) != 1 || got[0].SuspendedReason != tc.want {
+					t.Fatalf("scope=%s group=%s: assignments=%+v, want reason %q", tc.scope, tc.group, got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+func TestAnnotateSuspendedReasonsPriority(t *testing.T) {
+	for _, tc := range []struct {
+		name, cooldown string
+		quotaLock      bool
+		strategy       model.AccountSelectionStrategy
+		want           string
+	}{
+		{"snapshot low", "", false, model.StrategyFailoverRelay, model.SuspendedReasonQuotaLow},
+		{"transient group with quota lock", "gemini", true, model.StrategyFailoverRelay, model.SuspendedReasonRateLimited},
+		{"global account", "global", false, model.StrategyFailoverRelay, model.SuspendedReasonRateLimited},
+		{"global account with quota lock", "global", true, model.StrategyFailoverRelay, model.SuspendedReasonRateLimited},
+		{"reset first with cooldown and quota lock", "gemini", true, model.StrategyResetFirst, model.SuspendedReasonPreemptive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+			snap := relayTestQuota(host.ID, "gemini", .8, .01)
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, map[string]model.AccountQuotaSnapshot{host.ID: snap}), WithStrategy(tc.strategy))
+			if tc.quotaLock {
+				p.cooldownTracker.Record429(host.ID, "quota/gemini", time.Hour, snap.FetchedAt)
+			}
+			if tc.cooldown == "global" {
+				p.MarkCooldown(host.ID, time.Hour)
+			} else if tc.cooldown != "" {
+				p.MarkCooldown(host.ID, time.Hour, tc.cooldown)
+			}
+			got := p.AnnotateSuspendedReasons([]model.RelayServingAssignment{{
+				HostAccountID: host.ID, ServingAccountID: backup.ID, Family: "gemini", SchedulingGroup: "gemini",
+			}})
+			if len(got) != 1 || got[0].SuspendedReason != tc.want {
+				t.Fatalf("assignments=%+v, want reason %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -384,7 +458,7 @@ func TestFailoverBackupRankingMatchesRequestSelection(t *testing.T) {
 				t.Fatalf("backup ranking differs: %+v", preview)
 			}
 			decision, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini"})
-			if err != nil || decision == nil || decision.SelectedAccount.ID != preferred.ID {
+			if err != nil || decision == nil || decision.SelectedAccount.ID != preferred.ID || !decision.IsRelayed || decision.Reason != "Primary unavailable; failover relayed to optimal backup account" {
 				t.Fatalf("request selection differs: %+v, err=%v", decision, err)
 			}
 			p.BeginRelayAttempt(preferred.ID, "gemini", decision.Reservation).Cancel()

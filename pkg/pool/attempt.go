@@ -153,7 +153,8 @@ type RelayAttempt struct {
 }
 
 func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation ...*model.RelayReservation) *RelayAttempt {
-	snap := p.getQuotas()[accountID]
+	// 每次上游尝试前读一次目标账号的快照即可；此前调用 getQuotas() 复制全表只为取一个 key。
+	snap := p.getQuotaSnapshot(accountID)
 	if routingID, valid := accountRoutingModelID(&snap, modelID); valid {
 		modelID = routingID
 	}
