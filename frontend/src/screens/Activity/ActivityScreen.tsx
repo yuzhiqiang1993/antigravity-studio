@@ -62,6 +62,9 @@ import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilter
 import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
 import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types';
+import gsap from 'gsap';
+import { MOTION } from '../../components/motion/gsapMotion';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
@@ -338,6 +341,25 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
     ? `${customRange.start_date} ${customRange.start_time || '00:00'} — ${customEnd}${customRange.follow_now || !customRange.end_date ? '' : ` ${customRange.end_time || '23:59'}`}`
     : s.usageSupportDateAndTime;
 
+  const timeRangeOptions = useMemo(
+    () => [
+      { value: 'today', label: s.usagePresetToday, title: s.activityTimeTodayHint },
+      { value: '1d', label: s.usagePreset1Day, title: s.activityTimeDayHint },
+      { value: '7d', label: s.usagePreset7Days },
+      { value: '14d', label: s.usagePreset14Days },
+      { value: '30d', label: s.usagePreset30Days },
+      {
+        value: 'custom',
+        label: <span className="max-w-[230px] truncate">{customLabel}</span>,
+        title: customTitle,
+        icon: <Calendar size={13} />,
+        trailingIcon: <ChevronDown size={12} />,
+      },
+      { value: 'all', label: s.activityTimeAll, title: s.activityRetentionHint },
+    ],
+    [s, customLabel, customTitle]
+  );
+
   return (
     <StudioGlassSurface variant="card" className="flex min-w-0 flex-col overflow-visible select-none shrink-0">
       {/* 1. 第一行：时间范围分段器 + 视口运维（自动滚动 / 清空 / 保留说明） */}
@@ -349,21 +371,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             onChange={onTimeRangeChange}
             aria-label={s.activityTimeRangeLabel}
             className="whitespace-nowrap"
-            options={[
-              { value: 'today', label: s.usagePresetToday, title: s.activityTimeTodayHint },
-              { value: '1d', label: s.usagePreset1Day, title: s.activityTimeDayHint },
-              { value: '7d', label: s.usagePreset7Days },
-              { value: '14d', label: s.usagePreset14Days },
-              { value: '30d', label: s.usagePreset30Days },
-              {
-                value: 'custom',
-                label: <span className="max-w-[230px] truncate">{customLabel}</span>,
-                title: customTitle,
-                icon: <Calendar size={13} />,
-                trailingIcon: <ChevronDown size={12} />,
-              },
-              { value: 'all', label: s.activityTimeAll, title: s.activityRetentionHint },
-            ]}
+            options={timeRangeOptions}
           />
         </div>
 
@@ -791,7 +799,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     if (next === timeRange && custom === customRange) return;
     requestSequence.current++;
     pendingQuery.current = null;
-    setPageData(null);
+    // 保留上一批 pageData，不强行将 pageData 置为 null，
+    // 避免整张列表瞬间卸载导致页面高度塌陷、白屏跳动与主线程 GC 卡顿，确保分段器滑块与列表内容满帧流畅过渡
     setIsLoading(true);
     setLoadError(false);
     setSelectedLog(null);
@@ -865,6 +874,60 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
   const listTopRef = React.useRef<HTMLDivElement>(null);
+  const listContainerRef = React.useRef<HTMLDivElement>(null);
+  const isFirstMountRef = React.useRef(true);
+  const reducedMotion = useReducedMotion();
+
+  // 列表入场编排：1:1 严格对齐会话列表 useSessionListReveal 动效逻辑与参数
+  // 纯垂直微位移 (y: 8 -> 0) + 透明度淡入，无水平偏差，统一全局卡片列表过渡体感
+  React.useLayoutEffect(() => {
+    const container = listContainerRef.current;
+    if (!container) return;
+
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      return;
+    }
+
+    if (reducedMotion) return;
+
+    const items = Array.from(container.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement && child.getAttribute('data-log-item') === 'true'
+    );
+    if (items.length === 0) return;
+
+    // 一次性读取几何，只挑视口内的前 14 项条目（1:1 对齐 MAX_REVEAL_ITEMS / VIEWPORT_BUFFER_PX）
+    const scrollerRect = container.parentElement?.getBoundingClientRect();
+    const targets = items
+      .filter((el) => {
+        if (!scrollerRect) return true;
+        const rect = el.getBoundingClientRect();
+        return rect.bottom > scrollerRect.top - 48 && rect.top < scrollerRect.bottom + 48;
+      })
+      .slice(0, 14);
+
+    if (targets.length === 0) return;
+
+    gsap.killTweensOf(targets);
+    const tween = gsap.fromTo(
+      targets,
+      { y: 8, opacity: 0 },
+      {
+        y: 0,
+        opacity: 1,
+        duration: MOTION.entrance.duration, // 0.26s
+        ease: MOTION.entrance.ease,         // power2.out
+        stagger: { amount: 0.1 },           // 0.1s 均匀交错
+        overwrite: 'auto',
+        clearProps: 'transform,opacity',
+      }
+    );
+
+    return () => {
+      tween.kill();
+      gsap.set(targets, { clearProps: 'transform,opacity' });
+    };
+  }, [pageData, timeRange, reducedMotion]);
 
   // 翻页或改页大小后回到列表顶部，避免停在上一页的滚动位置。
   useEffect(() => {
@@ -1099,10 +1162,21 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
+      <div className="relative flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
+        {/* 有数据时的刷新指示：细进度条，不挤占布局（1:1 对齐会话列表 SessionMasterList） */}
+        {isLoading && pageData && (
+          <div className="pointer-events-none sticky top-0 inset-x-0 z-10 h-[2px] overflow-hidden">
+            <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]" />
+          </div>
+        )}
         {/* 日志条目列表 */}
         <div ref={listTopRef} />
-        <div className="flex flex-col space-y-3 pb-4">
+        <div
+          ref={listContainerRef}
+          className={`flex flex-col space-y-3 pb-4 transition-opacity duration-200 ${
+            isLoading && pageData ? 'opacity-70 pointer-events-none' : 'opacity-100'
+          }`}
+        >
           {logs.length === 0 && !loadError && (
             <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
               {isLoading ? <Loader2 size={32} className="animate-spin motion-reduce:animate-none opacity-60" />
@@ -1198,6 +1272,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             return (
               <div
                 key={log.id}
+                data-log-item="true"
                 onClick={() => setSelectedLog(log)}
                 className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${isSelected
                     ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
@@ -1217,21 +1292,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       : 'var(--md-sys-color-surface)',
                 }}
               >
-                {/* 状态指示侧边条 */}
-                <div
-                  className={`absolute left-0 top-0 bottom-0 w-[3px] transition-colors ${
-                    isCancelled
-                      ? 'bg-slate-400 dark:bg-slate-500'
-                      : isZero
-                        ? 'bg-[var(--md-sys-color-primary)] animate-pulse'
-                        : code >= 500
-                          ? 'bg-[var(--md-sys-color-error)]'
-                          : code >= 400
-                            ? 'bg-amber-500'
-                            : 'bg-emerald-500/40 group-hover:bg-emerald-500'
-                  }`}
-                />
-
                 <div className="flex flex-col gap-2 px-4.5 py-3">
                   {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
                   <div className="flex items-center justify-between gap-3">
