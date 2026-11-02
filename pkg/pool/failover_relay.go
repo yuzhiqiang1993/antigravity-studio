@@ -143,6 +143,37 @@ func (s *FailoverRelayAccountSelector) GetActiveRelayAssignments() []model.Relay
 	return res
 }
 
+// poolMember 判断账号是否仍在本次选号的账号池中。
+//
+// dCtx.PoolAccountIDs 由 AccountPool 在进入策略前填入全量会员 ID；调用方未提供时
+// 退化为「无法证明存在」，返回 false，从而维持旧的清除映射行为——宁可抖动，
+// 也不保留指向已删除账号的僵尸映射。
+func poolMember(accountID string, dCtx model.AccountDecisionContext) bool {
+	for _, id := range dCtx.PoolAccountIDs {
+		if id == accountID {
+			return true
+		}
+	}
+	return false
+}
+
+// selectTemporaryBackupLocked 在 serving 映射保持不变的前提下，为本次请求挑选一个
+// 能服务当前模型的临时账号。调用方必须持有 s.mu。
+//
+// 与正常选举的区别：不写回 serving 映射。映射代表「本模型族的长期代跑选择」，
+// 而这里只是当前模型权限带来的单次例外。
+func (s *FailoverRelayAccountSelector) selectTemporaryBackupLocked(
+	accounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+) *model.AccountInfo {
+	if len(accounts) == 0 {
+		return nil
+	}
+	sorted := SortAccountsByResetPriority(accounts, quotas, family)
+	return &sorted[0]
+}
+
 func (s *FailoverRelayAccountSelector) SelectAccount(
 	ctx context.Context,
 	accounts []model.AccountInfo,
@@ -173,6 +204,15 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 	}
 
 	// 2. 主号不合格但已有合格代跑账号：保持稳定，避免账号抖动。
+	//
+	// 这里必须区分两种「当前 serving 账号不在候选集」的原因，因为 serving 映射的
+	// 粒度是模型族（hostID:family），而 accounts 已按具体模型权限过滤：
+	//   - 账号已从池中移除，或已不可用 → 映射确实失效，清除后重新选举；
+	//   - 账号仍在池中，只是没有本次请求模型的权限 → 映射对本族依然有效，
+	//     保留映射，本次临时另选一个能服务该模型的账号，且不覆盖映射。
+	// 旧实现把两者都当作「已不可用」直接清映射，导致同一模型族下不同模型交替请求时
+	// （例如补全用 flash、对话用 pro）serving 映射反复横跳，破坏故障转移的稳定性
+	// 与上游 Prompt Cache 亲和。
 	if hostID != "" {
 		if current := s.serving[servingKey(hostID, family)]; current != "" {
 			for i := range accounts {
@@ -185,7 +225,18 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 					}, nil
 				}
 			}
-			// 当前代跑账号已不可用，废除旧映射。
+			if poolMember(current, dCtx) {
+				// 账号仍存在，仅缺本模型权限：临时另选，映射保持不变。
+				if temp := s.selectTemporaryBackupLocked(accounts, quotas, family); temp != nil {
+					return &model.AccountSelectionDecision{
+						SelectedAccount: temp,
+						Strategy:        model.StrategyFailoverRelay,
+						IsRelayed:       true,
+						Reason:          "Temporary backup for model-scoped permission; serving mapping preserved",
+					}, nil
+				}
+			}
+			// 账号已不可用，废除旧映射。
 			s.setServingAccountLocked(hostID, family, "")
 		}
 	}
@@ -231,6 +282,9 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	hostID := ResolveHostKey(host, dCtx)
 
 	// 当前代跑账号仍可用时保持稳定。
+	// 与正常选号一致：账号存在但缺本模型权限时，映射对本族仍有效，
+	// 只做临时另选，不把同族其他模型的请求结果写回映射。
+	preserveMapping := false
 	if hostID != "" {
 		if current := s.serving[servingKey(hostID, family)]; current != "" && current != failedAccountID {
 			for i := range remaining {
@@ -243,6 +297,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 					}, nil
 				}
 			}
+			preserveMapping = poolMember(current, dCtx)
 		}
 	}
 
@@ -257,14 +312,18 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	if len(backups) > 0 {
 		sorted := SortAccountsByResetPriority(backups, quotas, ResolveQuotaFamily(dCtx.ModelID))
 		next := &sorted[0]
-		if hostID != "" {
+		if hostID != "" && !preserveMapping {
 			s.setServingAccountLocked(hostID, family, next.ID)
+		}
+		reason := "Failover relayed to next optimal backup account"
+		if preserveMapping {
+			reason = "Failover relayed to next optimal backup account; serving mapping preserved"
 		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: next,
 			Strategy:        model.StrategyFailoverRelay,
 			IsRelayed:       true,
-			Reason:          "Failover relayed to next optimal backup account",
+			Reason:          reason,
 		}, nil
 	}
 

@@ -1,6 +1,9 @@
 package pool
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,4 +44,97 @@ func TestOnlyWeeklyBucketKeepsFiveHourThreshold(t *testing.T) {
 	if IsEligibleForWeeklyResetSelection(&snap, "gemini", 5, time.Now().Unix()) {
 		t.Fatal("five-hour bucket below threshold must still reject strict admission")
 	}
+}
+
+// TestFailoverKeepsServingAcrossModelScopedPermissions 覆盖同模型族内不同模型交替请求。
+//
+// serving 映射的粒度是模型族，而候选集按具体模型过滤。旧实现只要 serving 账号
+// 不在本次候选集里就清除映射，导致「补全用 flash、对话用 pro」这类正常用法
+// 每次请求都翻转代跑号，破坏故障转移的稳定性和 Prompt Cache 亲和。
+func TestFailoverKeepsServingAcrossModelScopedPermissions(t *testing.T) {
+	const flash, pro = "gemini-flash-test", "gemini-pro-test"
+	host, serving := relayTestAccount("host", true), relayTestAccount("serving", false)
+	other := relayTestAccount("other", false)
+
+	// serving 只有 pro 权限；other 只有 flash 权限；宿主无 gemini 额度。
+	servingSnap := relayTestQuota(serving.ID, "gemini", .8, .8)
+	servingSnap.Models = []model.ModelQuotaInfo{{ID: pro}}
+	otherSnap := relayTestQuota(other.ID, "gemini", .8, .8)
+	otherSnap.Models = []model.ModelQuotaInfo{{ID: flash}}
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:    relayTestQuota(host.ID, "gemini", 0, .8),
+		serving.ID: servingSnap,
+		other.ID:   otherSnap,
+	}
+
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, serving, other}, quotas))
+	baseCtx := model.AccountDecisionContext{HostAccountID: host.ID}
+
+	// 首次 pro 请求建立 serving 映射。
+	proDecision, err := p.SelectAccountWithContext(context.Background(), withDecisionModel(baseCtx, pro))
+	if err != nil || proDecision == nil || proDecision.SelectedAccount.ID != serving.ID {
+		t.Fatalf("pro selection=%+v err=%v, want %s", proDecision, err, serving.ID)
+	}
+	p.BeginRelayAttempt(serving.ID, pro, proDecision.Reservation).Cancel()
+	if got := p.selectors.FindServingAccount(model.StrategyFailoverRelay, host.ID, "gemini"); got != serving.ID {
+		t.Fatalf("serving mapping=%q, want %q", got, serving.ID)
+	}
+
+	// flash 请求：serving 无该模型权限，应临时另选且保留映射。
+	flashDecision, err := p.SelectAccountWithContext(context.Background(), withDecisionModel(baseCtx, flash))
+	if err != nil || flashDecision == nil || flashDecision.SelectedAccount.ID != other.ID {
+		t.Fatalf("flash selection=%+v err=%v, want %s", flashDecision, err, other.ID)
+	}
+	p.BeginRelayAttempt(other.ID, flash, flashDecision.Reservation).Cancel()
+	if !strings.Contains(flashDecision.Reason, "mapping preserved") {
+		t.Fatalf("temporary decision reason=%q, want an explicit preservation note", flashDecision.Reason)
+	}
+	if got := p.selectors.FindServingAccount(model.StrategyFailoverRelay, host.ID, "gemini"); got != serving.ID {
+		t.Fatalf("serving mapping after flash=%q, want unchanged %q", got, serving.ID)
+	}
+
+	// 再次 pro 请求应回到原 serving，而不是被 flash 的结果带偏。
+	again, err := p.SelectAccountWithContext(context.Background(), withDecisionModel(baseCtx, pro))
+	if err != nil || again == nil || again.SelectedAccount.ID != serving.ID {
+		t.Fatalf("second pro selection=%+v err=%v, want %s", again, err, serving.ID)
+	}
+	p.BeginRelayAttempt(serving.ID, pro, again.Reservation).Cancel()
+}
+
+// TestFailoverClearsServingForRemovedAccount 确认放宽不等于保留僵尸映射：
+// 账号被移出池后，映射必须清除，而不是因为「不在候选集」被误判为「无权限」。
+func TestFailoverClearsServingForRemovedAccount(t *testing.T) {
+	const pro = "gemini-pro-test"
+	host, serving := relayTestAccount("host", true), relayTestAccount("serving", false)
+	servingSnap := relayTestQuota(serving.ID, "gemini", .8, .8)
+	servingSnap.Models = []model.ModelQuotaInfo{{ID: pro}}
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:    relayTestQuota(host.ID, "gemini", 0, .8),
+		serving.ID: servingSnap,
+	}
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, serving}, quotas))
+	baseCtx := model.AccountDecisionContext{HostAccountID: host.ID}
+
+	first, err := p.SelectAccountWithContext(context.Background(), withDecisionModel(baseCtx, pro))
+	if err != nil || first == nil || first.SelectedAccount.ID != serving.ID {
+		t.Fatalf("initial selection=%+v err=%v", first, err)
+	}
+	p.BeginRelayAttempt(serving.ID, pro, first.Reservation).Cancel()
+
+	if err := p.accountStore.DeleteAccount(serving.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 删号后池内只剩宿主，单账号分支会因宿主无额度返回 ErrRoutingDenied；
+	// 这里只关心映射是否被清除，不要求本次请求成功。
+	if _, err := p.SelectAccountWithContext(context.Background(), withDecisionModel(baseCtx, pro)); err != nil && !errors.Is(err, ErrRoutingDenied) {
+		t.Fatal(err)
+	}
+	if got := p.selectors.FindServingAccount(model.StrategyFailoverRelay, host.ID, "gemini"); got == serving.ID {
+		t.Fatalf("serving mapping kept a removed account: %q", got)
+	}
+}
+
+func withDecisionModel(dCtx model.AccountDecisionContext, modelID string) model.AccountDecisionContext {
+	dCtx.ModelID = modelID
+	return dCtx
 }

@@ -90,6 +90,78 @@ func TestFilterEligibleCandidates_UsesQuotaHealth(t *testing.T) {
 	}
 }
 
+func TestResetPriorityKeepsRoundedPositiveBalance(t *testing.T) {
+	for _, window := range []string{model.QuotaWindowWeekly, model.QuotaWindowFiveHour} {
+		t.Run(window, func(t *testing.T) {
+			near, later := testAccount("near", false), testAccount("later", false)
+			nearQuota := testQuota(near.ID, time.Hour, .004, .004)
+			laterQuota := testQuota(later.ID, 24*time.Hour, .8, .8)
+			if window == model.QuotaWindowFiveHour {
+				nearQuota.Groups[0].Buckets = nearQuota.Groups[0].Buckets[1:]
+				laterQuota.Groups[0].Buckets = laterQuota.Groups[0].Buckets[1:]
+				reset := time.Now().Add(time.Hour).Unix()
+				nearQuota.Groups[0].Buckets[0].ResetTimeEpochSeconds = &reset
+			}
+			if key := pool.BuildSortKey(near, &nearQuota, "gemini", time.Now().Unix()); key.IsExhausted {
+				t.Fatal("rounded 0% hid a positive balance")
+			}
+			got := pool.SortAccountsByResetPriority([]model.AccountInfo{later, near}, map[string]model.AccountQuotaSnapshot{
+				near.ID: nearQuota, later.ID: laterQuota,
+			}, "gemini")
+			if got[0].ID != near.ID {
+				t.Fatalf("first account=%s, want earlier-reset positive account %s", got[0].ID, near.ID)
+			}
+			nearQuota.Groups[0].Buckets[0].IsExhausted = true
+			if key := pool.BuildSortKey(near, &nearQuota, "gemini", time.Now().Unix()); !key.IsExhausted {
+				t.Fatal("explicit exhaustion was ignored")
+			}
+		})
+	}
+}
+
+func TestExplicitExhaustionCooldownUsesRealBalances(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		remaining  float64
+		percentage int
+		disabled   bool
+		cooldown   time.Duration
+	}{
+		{"rounded positive", .004, 0, false, time.Minute},
+		{"healthy rounded to five", .054, 5, false, 15 * time.Second},
+		{"disabled zero", 0, 0, true, time.Minute},
+		{"invalid balance", 1.5, 80, false, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acc := testAccount("rounded", true)
+			as, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := as.SaveAccounts([]model.AccountInfo{acc}); err != nil {
+				t.Fatal(err)
+			}
+			snap := testQuota(acc.ID, 48*time.Hour, tc.remaining, .8)
+			snap.Groups[0].Buckets[0].Percentage = tc.percentage
+			snap.Groups[0].Buckets[0].Disabled = tc.disabled
+			if err := as.SaveQuotaSnapshot(acc.ID, snap); err != nil {
+				t.Fatal(err)
+			}
+			p := pool.NewAccountPool(as)
+			before := time.Now()
+			p.ReportRelayResult(acc.ID, &model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted", ModelID: "gemini-2.5-pro"})
+			after := time.Now()
+			until, ok := p.GetCooldownTracker().GetThawTime(acc.ID, "quota/gemini")
+			if !ok || until.Before(before.Add(tc.cooldown)) || until.After(after.Add(tc.cooldown)) {
+				t.Fatalf("cooldown deadline=%v, want %v from feedback", until, tc.cooldown)
+			}
+			if !p.GetCooldownTracker().HasQuotaExhaustionLock(acc.ID, "gemini") {
+				t.Fatal("explicit upstream exhaustion lost its quota version lock")
+			}
+		})
+	}
+}
+
 func TestAccountSelectors_CoreStrategies(t *testing.T) {
 	ctx := context.Background()
 	host := testAccount("host", true)

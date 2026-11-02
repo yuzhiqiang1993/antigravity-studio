@@ -53,6 +53,10 @@ type AccountDecisionContext struct {
 	ClientSource     string   `json:"client_source,omitempty"`
 	// FailedAccountIDs excludes accounts already failed by this request, before quota tiers or probe admission.
 	FailedAccountIDs []string `json:"-"`
+	// PoolAccountIDs 是本次选号时账号池的全量会员 ID，用于区分「账号已被删除 / 已失效」
+	// 与「账号存在但没有本次请求模型的权限」：候选集已按具体模型过滤，单独看候选集
+	// 无法区分这两种情况，而接管映射的粒度是模型族而非具体模型。
+	PoolAccountIDs []string `json:"-"`
 }
 
 // RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
