@@ -331,6 +331,32 @@ func NewStudioServiceWithDependencies(
 		})
 	}
 
+	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示
+	// 一个实际不会被选中的候选。账号池在此处才拿到宿主同步服务，故用 Option 后置注入。
+	if accountPool != nil && hostAccountSync != nil && accountStore != nil {
+		accountPool.SetActiveHostIDsProvider(func() []string {
+			emails := hostAccountSync.ActiveHostEmails()
+			var ids []string
+			seen := make(map[string]bool, 4)
+			for _, email := range []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]} {
+				email = strings.TrimSpace(email)
+				if email == "" {
+					continue
+				}
+				for _, acc := range accountStore.GetAccounts() {
+					if acc.ID == "" || seen[acc.ID] {
+						continue
+					}
+					if strings.EqualFold(acc.Profile.Email, email) {
+						seen[acc.ID] = true
+						ids = append(ids, acc.ID)
+					}
+				}
+			}
+			return ids
+		})
+	}
+
 	// 组合根可能先启动 proxy，再启动 service 的后台任务。
 	if proxyServer != nil {
 		resolver := deps.ParentSessionResolver

@@ -60,6 +60,20 @@ func WithParentSessionResolver(resolve func(string) string) Option {
 	}
 }
 
+// WithActiveHostIDsProvider 注入「其它宿主当前登录账号」的账号 ID 提供者。
+//
+// 仅用于 GetRankedBackupCandidates / GetTopRelayBackupAccounts 这类预览接口：
+// 真实选号已由代理在 AccountDecisionContext.ActiveHostIDs 逐请求传入。预览若不排除
+// 这些账号，会把实际不会被选中的账号显示成「可用备用」，与请求结果不一致。
+func WithActiveHostIDsProvider(provider func() []string) Option {
+	return func(p *AccountPool) {
+		if provider == nil {
+			return
+		}
+		p.activeHostIDsProvider = provider
+	}
+}
+
 // AccountPool 账号池调度引擎统一外观门面类
 type AccountPool struct {
 	// selectorMu serializes in-memory selection/binding commits with strategy resets.
@@ -74,6 +88,8 @@ type AccountPool struct {
 	telemetryTracker      *AccountTelemetryTracker
 	selectors             *selectorRegistry
 	parentSessionResolver func(string) string
+	// activeHostIDsProvider 仅供预览接口排除其它宿主登录账号；真实选号使用 dCtx.ActiveHostIDs。
+	activeHostIDsProvider func() []string
 	currentStrategy       model.AccountSelectionStrategy
 	bindingStrategy       model.AccountSelectionStrategy
 }
@@ -112,6 +128,14 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 	p.bindingStrategy = p.currentStrategy
 
 	return p
+}
+
+// SetActiveHostIDsProvider 后置注入活跃宿主账号来源。
+// 组合根先构造账号池、后构造宿主同步服务，因此预览用的提供者需要可延迟绑定。
+func (p *AccountPool) SetActiveHostIDsProvider(provider func() []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.activeHostIDsProvider = provider
 }
 
 // SetConfigStore 动态注入全局偏好存储
@@ -192,9 +216,13 @@ func (p *AccountPool) GetCooldownTracker() *CooldownTracker {
 
 // GetRankedBackupCandidates 返回指定模型族的备用候选预览，不改变当前服务账号与策略绑定。
 // 对齐 CMP AccountPoolManager.getRankedBackupCandidates。
+//
+// 预览必须与真实选号口径一致：注入 activeHostIDsProvider 后，这里同样排除其它宿主
+// 正在登录的账号（Reset First 例外由 rankedBackupCandidates 的调用方策略决定）。
 func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) []model.AccountInfo {
 	p.mu.RLock()
 	accountStore := p.accountStore
+	provider := p.activeHostIDsProvider
 	p.mu.RUnlock()
 	if accountStore == nil {
 		return []model.AccountInfo{}
@@ -208,11 +236,15 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 	if !cfg.Enabled {
 		return []model.AccountInfo{}
 	}
+	var activeHostIDs []string
+	if provider != nil {
+		activeHostIDs = provider()
+	}
 	quotas := p.getQuotas()
-	return p.rankedBackupCandidates(hostAccountID, modelID, accounts, quotas, cfg)
+	return p.rankedBackupCandidates(hostAccountID, modelID, activeHostIDs, accounts, quotas, cfg)
 }
 
-func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) []model.AccountInfo {
+func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, activeHostIDs []string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) []model.AccountInfo {
 	routingID, valid := routingModelID(accounts, quotas, modelID)
 	if !valid {
 		return nil
@@ -235,6 +267,13 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acco
 	}
 	for _, accountID := range cfg.ExcludedAccountIDs {
 		excluded[accountID] = true
+	}
+	// 其它宿主正在登录的账号不会被真实选号当作备用；预览也必须排除，
+	// 否则界面会显示一个实际用不上的候选。当前主号自身不在排除之列。
+	for _, accountID := range activeHostIDs {
+		if effectiveHost == nil || accountID != effectiveHost.ID {
+			excluded[accountID] = true
+		}
 	}
 	eligible := make([]model.AccountInfo, 0, len(accounts))
 	for _, account := range accounts {
@@ -340,11 +379,17 @@ func (p *AccountPool) ReportRelayResult(accountID string, result *model.RelayRes
 	p.BeginRelayAttempt(accountID, modelID).Complete(result)
 }
 
-// smartCooldown 与 CMP calculateSmartCooldownMs 对齐：
+// healthyCooldownFloorFraction smartCooldown 判定“配额整体健康”的真实余额下限。
+// 固定为 5%，不随可配置的 CandidateMinPercent 变化：冷却时长是失败反馈参数，
+// 不是准入门槛，二者口径分开才不会因用户调整候选阈值而改变退避行为。
+const healthyCooldownFloorFraction = 0.05
+
+// smartCooldown 根据实际额度余额计算冷却：
 //  1. 若目标族存在已耗尽且带重置时间的配额桶，冷却延长至“重置时间 + 5 秒”（最少 10 秒）；
-//  2. 若配额整体健康（>5%），冷却缩短至最多 15 秒；
+//  2. 若配额整体健康（真实余量 > healthyCooldownFloorFraction），冷却缩短至最多 15 秒；
 //  3. 否则使用静态配置值。
 //
+// 判据一律使用真实 RemainingFraction 与 IsExhausted，不参考展示取整的 Percentage。
 // The nonzero deadline freezes reset-based cooldowns before I/O; request duration must not extend them.
 func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured time.Duration) (time.Duration, time.Time) {
 	if snap == nil {
@@ -364,7 +409,7 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 
 	var minResetSec int64 = -1
 	for _, q := range buckets {
-		if !QuotaExhausted(q) && q.Percentage > 0 {
+		if q.Disabled || !isFiniteFraction(q.RemainingFraction) || (!q.IsExhausted && q.RemainingFraction > 0) {
 			continue
 		}
 		if sec := ResetSeconds(&q, nowSec); sec != nil && *sec > 0 {
@@ -383,7 +428,7 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 
 	healthy := true
 	for _, q := range buckets {
-		if q.IsExhausted || q.Percentage <= 5 {
+		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= healthyCooldownFloorFraction {
 			healthy = false
 			break
 		}
@@ -1380,7 +1425,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			}
 
 			if !servingEligible {
-				backups := p.rankedBackupCandidates(hostID, family, accounts, quotas, cfg)
+				backups := p.rankedBackupCandidates(hostID, family, nil, accounts, quotas, cfg)
 				var nextServingID string
 				for _, b := range backups {
 					if b.ID != hostID && b.ID != servingID {
