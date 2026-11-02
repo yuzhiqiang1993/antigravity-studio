@@ -83,6 +83,11 @@ func cloneAccountProfile(profile *model.AccountProfile) *model.AccountProfile {
 	return &copied
 }
 
+type hostAccountActivity struct {
+	email string
+	at    time.Time
+}
+
 // HostAccountSyncService 宿主账号同步与活跃态感知。
 //
 // 对齐 Kotlin DefaultHostAccountService：
@@ -103,6 +108,7 @@ type HostAccountSyncService struct {
 	ideActiveAt       time.Time
 	appCliActiveEmail string
 	appCliActiveAt    time.Time
+	activeByHost      map[model.HostType]hostAccountActivity
 	generation        int64
 
 	running bool
@@ -241,6 +247,9 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 	if appCli {
 		s.appCliActiveEmail = ""
 		s.appCliActiveAt = time.Time{}
+		for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode} {
+			delete(s.activeByHost, hostType)
+		}
 	}
 	if ide {
 		s.ideActiveEmail = ""
@@ -252,7 +261,10 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 func (s *HostAccountSyncService) ActiveEmails() (ideEmail, appCliEmail string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	return s.activeEmailsLocked(time.Now())
+}
+
+func (s *HostAccountSyncService) activeEmailsLocked(now time.Time) (ideEmail, appCliEmail string) {
 	ideEmail = s.ideActiveEmail
 	appCliEmail = s.appCliActiveEmail
 	if ideEmail != "" && !s.ideActiveAt.IsZero() && now.Sub(s.ideActiveAt) > hostActiveGracePeriod {
@@ -262,6 +274,21 @@ func (s *HostAccountSyncService) ActiveEmails() (ideEmail, appCliEmail string) {
 		appCliEmail = ""
 	}
 	return ideEmail, appCliEmail
+}
+
+// ActiveHostEmails 按实际宿主提供运行态邮箱；app_cli 仅保留为旧界面的聚合别名。
+func (s *HostAccountSyncService) ActiveHostEmails() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	ide, appCli := s.activeEmailsLocked(now)
+	result := map[string]string{"ide": ide, "app_cli": appCli, "app": "", "cli": "", "vscode": ""}
+	for hostType, activity := range s.activeByHost {
+		if now.Sub(activity.at) <= hostActiveGracePeriod {
+			result[hostType] = activity.email
+		}
+	}
+	return result
 }
 
 // Sync 保留旧调用方式；需要感知取消或扫描失败的调用方应使用 SyncContext。
@@ -303,6 +330,22 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 
 	ideEvidence := detectIdeEvidence(ctx, hosts)
 	appCliEvidence := detectAppCliEvidence(hosts)
+	runtimeEmails := make(map[model.HostType]string)
+	for _, h := range hosts {
+		hostType := h.Type
+		if hostType == model.HostTypeExtension {
+			hostType = model.HostTypeVSCode
+		}
+		if (hostType == model.HostTypeApp || hostType == model.HostTypeCLI || hostType == model.HostTypeVSCode) &&
+			h.IsRunning && h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
+			email := strings.TrimSpace(*h.ActiveEmail)
+			if previous, seen := runtimeEmails[hostType]; seen && !strings.EqualFold(previous, email) {
+				runtimeEmails[hostType] = ""
+			} else if !seen {
+				runtimeEmails[hostType] = email
+			}
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -319,11 +362,21 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		(s.appCliActiveAt.IsZero() || now.Sub(s.appCliActiveAt) <= hostActiveGracePeriod)
 	// 活跃态更新（带 60s 宽限期防抖）
 	previousIDE, previousAppCli := s.ideActiveEmail, s.appCliActiveEmail
-	if !s.ideActiveAt.IsZero() && now.Sub(s.ideActiveAt) > hostActiveGracePeriod {
-		previousIDE = ""
+	activeChanged := false
+	if s.activeByHost == nil {
+		s.activeByHost = make(map[model.HostType]hostAccountActivity)
 	}
-	if !s.appCliActiveAt.IsZero() && now.Sub(s.appCliActiveAt) > hostActiveGracePeriod {
-		previousAppCli = ""
+	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode} {
+		previous := s.activeByHost[hostType]
+		next := previous
+		if email := runtimeEmails[hostType]; email != "" {
+			next = hostAccountActivity{email: email, at: now}
+		} else if now.Sub(previous.at) > hostActiveGracePeriod {
+			next = hostAccountActivity{}
+		}
+		restored := next.email != "" && runtimeEmails[hostType] != "" && now.Sub(previous.at) > hostActiveGracePeriod
+		activeChanged = activeChanged || previous.email != next.email || restored
+		s.activeByHost[hostType] = next
 	}
 	if ideEvidence.RuntimeProfile != nil {
 		s.ideActiveAt = now
@@ -341,7 +394,9 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	}
 	nextIDE, nextAppCli := s.ideActiveEmail, s.appCliActiveEmail
 	s.mu.Unlock()
-	activeChanged := previousIDE != nextIDE || previousAppCli != nextAppCli
+	activeChanged = activeChanged || previousIDE != nextIDE || previousAppCli != nextAppCli ||
+		(!wasIDEWithinGrace && ideEvidence.RuntimeProfile != nil) ||
+		(!wasAppCliWithinGrace && appCliEvidence.RuntimeProfile != nil)
 
 	// 自动导入宿主账号（对齐 KMP syncHostAccounts）
 	if profile := ideEvidence.Profile(); profile != nil {
@@ -350,6 +405,19 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	if profile := appCliEvidence.Profile(); profile != nil {
 		// App 与 CLI 共用一份凭据；优先采用能确认运行态的 App，其次 CLI。
 		s.importHostProfile(*profile, appCliEvidence.RuntimeProfile != nil)
+	}
+	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode} {
+		email := runtimeEmails[hostType]
+		if email == "" {
+			continue
+		}
+		if profile := ideEvidence.Profile(); profile != nil && strings.EqualFold(profile.Email, email) {
+			continue
+		}
+		if profile := appCliEvidence.Profile(); profile != nil && strings.EqualFold(profile.Email, email) {
+			continue
+		}
+		s.importHostProfile(model.AccountProfile{Email: email}, true)
 	}
 	if activeChanged && s.onActiveChanged != nil {
 		s.onActiveChanged(nextIDE, nextAppCli)
